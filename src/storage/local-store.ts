@@ -1,0 +1,374 @@
+import type { Segment } from '../domain/models';
+import type { DetectedPitch } from '../audio/pitch';
+import type { WarmupKind } from '../domain/music';
+import type { ReferencePitchEvent } from '../practice/reference-pitch';
+
+const DATABASE_VERSION = 2;
+const TEMPLATE_STORE = 'templates';
+const BLOB_STORE = 'blobs';
+const RECORDING_STORE = 'recordings';
+const RECORDING_CHUNK_STORE = 'recordingChunks';
+const ACTIVE_RECORDING_STORE = 'activeRecordings';
+const APP_SETTINGS_STORE = 'appSettings';
+const APP_SETTINGS_ID = 'app-settings';
+
+export type TemplateKind = 'song' | 'warmup';
+export type DecodeStatus = 'ready' | 'needs-selection';
+export type ThemePreference = 'system' | 'light' | 'dark';
+export type AdConsent = 'unknown' | 'accepted' | 'declined';
+
+export interface AppSettings {
+  id: typeof APP_SETTINGS_ID;
+  theme: ThemePreference;
+  adConsent: AdConsent;
+  microphoneCalibrationCents: number;
+}
+
+export interface TemplateSource {
+  name: string;
+  mimeType: string;
+  durationSec: number;
+  sizeBytes: number;
+  decodeStatus: DecodeStatus;
+  blobKey: string | null;
+  waveformPeaks?: number[];
+}
+
+export interface PracticeTemplate {
+  id: string;
+  name: string;
+  type: TemplateKind;
+  source: TemplateSource;
+  segment: Segment | null;
+  semitoneShift: number;
+  loopCount: number;
+  restSeconds: number;
+  referencePitches?: ReferencePitchEvent[];
+  warmup?: {
+    kind: WarmupKind;
+    root: string;
+    bpm: number;
+    passes: number;
+  };
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RecordingDraft {
+  id: string;
+  templateId: string;
+  mimeType: string;
+  hasVideo: boolean;
+  width: number | null;
+  height: number | null;
+  frameRate: number | null;
+  audioBitrate: number;
+  durationMs: number;
+  createdAt: number;
+}
+
+export interface LocalRecording extends RecordingDraft {
+  blob: Blob;
+  isFinal: boolean;
+  pitchSamples: DetectedPitch[];
+}
+
+interface BlobEntry {
+  key: string;
+  blob: Blob;
+}
+
+interface RecordingChunk {
+  id: string;
+  recordingId: string;
+  index: number;
+  blob: Blob;
+}
+
+interface ActiveRecording {
+  id: string;
+  draft: RecordingDraft;
+  nextChunkIndex: number;
+}
+
+function requestAsPromise<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.addEventListener('success', () => resolve(request.result), { once: true });
+    request.addEventListener('error', () => reject(request.error ?? new Error('IndexedDB 요청에 실패했습니다.')), {
+      once: true
+    });
+  });
+}
+
+function transactionAsPromise(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.addEventListener('complete', () => resolve(), { once: true });
+    transaction.addEventListener('abort', () => reject(transaction.error ?? new Error('IndexedDB 저장에 실패했습니다.')), {
+      once: true
+    });
+    transaction.addEventListener('error', () => reject(transaction.error ?? new Error('IndexedDB 저장에 실패했습니다.')), {
+      once: true
+    });
+  });
+}
+
+function openDatabase(name: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(name, DATABASE_VERSION);
+    request.addEventListener(
+      'upgradeneeded',
+      () => {
+        const database = request.result;
+        if (!database.objectStoreNames.contains(TEMPLATE_STORE)) {
+          database.createObjectStore(TEMPLATE_STORE, { keyPath: 'id' });
+        }
+        if (!database.objectStoreNames.contains(BLOB_STORE)) {
+          database.createObjectStore(BLOB_STORE, { keyPath: 'key' });
+        }
+        if (!database.objectStoreNames.contains(RECORDING_STORE)) {
+          database.createObjectStore(RECORDING_STORE, { keyPath: 'id' });
+        }
+        if (!database.objectStoreNames.contains(RECORDING_CHUNK_STORE)) {
+          const chunks = database.createObjectStore(RECORDING_CHUNK_STORE, { keyPath: 'id' });
+          chunks.createIndex('byRecordingId', 'recordingId');
+        }
+        if (!database.objectStoreNames.contains(ACTIVE_RECORDING_STORE)) {
+          database.createObjectStore(ACTIVE_RECORDING_STORE, { keyPath: 'id' });
+        }
+        if (!database.objectStoreNames.contains(APP_SETTINGS_STORE)) {
+          database.createObjectStore(APP_SETTINGS_STORE, { keyPath: 'id' });
+        }
+      },
+      { once: true }
+    );
+    request.addEventListener('success', () => resolve(request.result), { once: true });
+    request.addEventListener('error', () => reject(request.error ?? new Error('IndexedDB를 열 수 없습니다.')), {
+      once: true
+    });
+  });
+}
+
+export class LocalPracticeStore {
+  private constructor(
+    private readonly databaseName: string,
+    private readonly database: IDBDatabase
+  ) {}
+
+  static async open(databaseName = 'vocal-practice-helper'): Promise<LocalPracticeStore> {
+    return new LocalPracticeStore(databaseName, await openDatabase(databaseName));
+  }
+
+  async saveTemplate(template: PracticeTemplate, sourceBlob?: Blob): Promise<void> {
+    const transaction = this.database.transaction([TEMPLATE_STORE, BLOB_STORE], 'readwrite');
+    transaction.objectStore(TEMPLATE_STORE).put(template);
+    if (sourceBlob && template.source.blobKey) {
+      const blobEntry: BlobEntry = { key: template.source.blobKey, blob: sourceBlob };
+      transaction.objectStore(BLOB_STORE).put(blobEntry);
+    }
+    await transactionAsPromise(transaction);
+  }
+
+  async getTemplate(id: string): Promise<PracticeTemplate | null> {
+    const transaction = this.database.transaction(TEMPLATE_STORE, 'readonly');
+    const result = await requestAsPromise(transaction.objectStore(TEMPLATE_STORE).get(id));
+    await transactionAsPromise(transaction);
+    return (result as PracticeTemplate | undefined) ?? null;
+  }
+
+  async listTemplates(): Promise<PracticeTemplate[]> {
+    const transaction = this.database.transaction(TEMPLATE_STORE, 'readonly');
+    const templates = await requestAsPromise(transaction.objectStore(TEMPLATE_STORE).getAll());
+    await transactionAsPromise(transaction);
+    return (templates as PracticeTemplate[]).sort((left, right) => right.updatedAt - left.updatedAt);
+  }
+
+  async deleteTemplate(templateId: string): Promise<void> {
+    const transaction = this.database.transaction([TEMPLATE_STORE, BLOB_STORE], 'readwrite');
+    const templateStore = transaction.objectStore(TEMPLATE_STORE);
+    const template = (await requestAsPromise(templateStore.get(templateId))) as PracticeTemplate | undefined;
+    if (template?.source.blobKey) {
+      transaction.objectStore(BLOB_STORE).delete(template.source.blobKey);
+    }
+    templateStore.delete(templateId);
+    await transactionAsPromise(transaction);
+  }
+
+  async getAppSettings(): Promise<AppSettings> {
+    const transaction = this.database.transaction(APP_SETTINGS_STORE, 'readonly');
+    const settings = await requestAsPromise(transaction.objectStore(APP_SETTINGS_STORE).get(APP_SETTINGS_ID));
+    await transactionAsPromise(transaction);
+    const saved = settings as Partial<AppSettings> | undefined;
+    return {
+      id: APP_SETTINGS_ID,
+      theme: saved?.theme ?? 'system',
+      adConsent: saved?.adConsent ?? 'unknown',
+      microphoneCalibrationCents: normalizeCalibration(saved?.microphoneCalibrationCents)
+    };
+  }
+
+  async saveAppSettings(settings: AppSettings): Promise<void> {
+    const transaction = this.database.transaction(APP_SETTINGS_STORE, 'readwrite');
+    transaction.objectStore(APP_SETTINGS_STORE).put(settings);
+    await transactionAsPromise(transaction);
+  }
+
+  async getSourceBlob(templateId: string): Promise<Blob | null> {
+    const template = await this.getTemplate(templateId);
+    if (!template?.source.blobKey) {
+      return null;
+    }
+
+    const transaction = this.database.transaction(BLOB_STORE, 'readonly');
+    const entry = await requestAsPromise(transaction.objectStore(BLOB_STORE).get(template.source.blobKey));
+    await transactionAsPromise(transaction);
+    return (entry as BlobEntry | undefined)?.blob ?? null;
+  }
+
+  async startRecordingDraft(draft: RecordingDraft): Promise<void> {
+    const transaction = this.database.transaction(ACTIVE_RECORDING_STORE, 'readwrite');
+    const active: ActiveRecording = { id: draft.id, draft, nextChunkIndex: 0 };
+    transaction.objectStore(ACTIVE_RECORDING_STORE).put(active);
+    await transactionAsPromise(transaction);
+  }
+
+  async appendRecordingChunk(recordingId: string, blob: Blob): Promise<void> {
+    const transaction = this.database.transaction([ACTIVE_RECORDING_STORE, RECORDING_CHUNK_STORE], 'readwrite');
+    const activeStore = transaction.objectStore(ACTIVE_RECORDING_STORE);
+    const active = (await requestAsPromise(activeStore.get(recordingId))) as ActiveRecording | undefined;
+    if (!active) {
+      transaction.abort();
+      throw new Error('진행 중인 녹음을 찾을 수 없습니다.');
+    }
+
+    const chunk: RecordingChunk = {
+      id: `${recordingId}:${active.nextChunkIndex}`,
+      recordingId,
+      index: active.nextChunkIndex,
+      blob
+    };
+    transaction.objectStore(RECORDING_CHUNK_STORE).put(chunk);
+    activeStore.put({ ...active, nextChunkIndex: active.nextChunkIndex + 1 });
+    await transactionAsPromise(transaction);
+  }
+
+  async finalizeRecording(
+    recordingId: string,
+    durationMs: number,
+    pitchSamples: readonly DetectedPitch[] = []
+  ): Promise<LocalRecording> {
+    const active = await this.getActiveRecording(recordingId);
+    if (!active) {
+      throw new Error('진행 중인 녹음을 찾을 수 없습니다.');
+    }
+
+    const chunks = await this.getChunks(recordingId);
+    const recording: LocalRecording = {
+      ...active.draft,
+      durationMs,
+      blob: new Blob(chunks.map((chunk) => chunk.blob), { type: active.draft.mimeType }),
+      isFinal: true,
+      pitchSamples: [...pitchSamples]
+    };
+
+    const transaction = this.database.transaction(
+      [RECORDING_STORE, ACTIVE_RECORDING_STORE, RECORDING_CHUNK_STORE],
+      'readwrite'
+    );
+    transaction.objectStore(RECORDING_STORE).put(recording);
+    transaction.objectStore(ACTIVE_RECORDING_STORE).delete(recordingId);
+    for (const chunk of chunks) {
+      transaction.objectStore(RECORDING_CHUNK_STORE).delete(chunk.id);
+    }
+    await transactionAsPromise(transaction);
+    return recording;
+  }
+
+  async getRecording(recordingId: string): Promise<LocalRecording | null> {
+    const transaction = this.database.transaction(RECORDING_STORE, 'readonly');
+    const recording = await requestAsPromise(transaction.objectStore(RECORDING_STORE).get(recordingId));
+    await transactionAsPromise(transaction);
+    return recording ? normalizeRecording(recording as LocalRecording) : null;
+  }
+
+  async deleteRecording(recordingId: string): Promise<void> {
+    const transaction = this.database.transaction(RECORDING_STORE, 'readwrite');
+    transaction.objectStore(RECORDING_STORE).delete(recordingId);
+    await transactionAsPromise(transaction);
+  }
+
+  async recoverRecording(recordingId: string): Promise<LocalRecording | null> {
+    const active = await this.getActiveRecording(recordingId);
+    if (!active) {
+      return null;
+    }
+    const chunks = await this.getChunks(recordingId);
+    if (chunks.length === 0) {
+      return null;
+    }
+
+    return {
+      ...active.draft,
+      blob: new Blob(chunks.map((chunk) => chunk.blob), { type: active.draft.mimeType }),
+      isFinal: false,
+      pitchSamples: []
+    };
+  }
+
+  async listRecoverableRecordings(): Promise<LocalRecording[]> {
+    const transaction = this.database.transaction(ACTIVE_RECORDING_STORE, 'readonly');
+    const active = (await requestAsPromise(transaction.objectStore(ACTIVE_RECORDING_STORE).getAll())) as ActiveRecording[];
+    await transactionAsPromise(transaction);
+    const recoverable = await Promise.all(active.map((recording) => this.recoverRecording(recording.id)));
+    return recoverable
+      .filter((recording): recording is LocalRecording => recording !== null)
+      .sort((left, right) => right.createdAt - left.createdAt);
+  }
+
+  async discardRecordingDraft(recordingId: string): Promise<void> {
+    const transaction = this.database.transaction([ACTIVE_RECORDING_STORE, RECORDING_CHUNK_STORE], 'readwrite');
+    const chunkStore = transaction.objectStore(RECORDING_CHUNK_STORE);
+    const chunks = (await requestAsPromise(chunkStore.index('byRecordingId').getAll(recordingId))) as RecordingChunk[];
+    transaction.objectStore(ACTIVE_RECORDING_STORE).delete(recordingId);
+    for (const chunk of chunks) {
+      chunkStore.delete(chunk.id);
+    }
+    await transactionAsPromise(transaction);
+  }
+
+  async deleteDatabase(): Promise<void> {
+    this.database.close();
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(this.databaseName);
+      request.addEventListener('success', () => resolve(), { once: true });
+      request.addEventListener('error', () => reject(request.error ?? new Error('로컬 데이터를 지울 수 없습니다.')), {
+        once: true
+      });
+    });
+  }
+
+  private async getActiveRecording(recordingId: string): Promise<ActiveRecording | null> {
+    const transaction = this.database.transaction(ACTIVE_RECORDING_STORE, 'readonly');
+    const active = await requestAsPromise(transaction.objectStore(ACTIVE_RECORDING_STORE).get(recordingId));
+    await transactionAsPromise(transaction);
+    return (active as ActiveRecording | undefined) ?? null;
+  }
+
+  private async getChunks(recordingId: string): Promise<RecordingChunk[]> {
+    const transaction = this.database.transaction(RECORDING_CHUNK_STORE, 'readonly');
+    const index = transaction.objectStore(RECORDING_CHUNK_STORE).index('byRecordingId');
+    const chunks = (await requestAsPromise(index.getAll(recordingId))) as RecordingChunk[];
+    await transactionAsPromise(transaction);
+    return chunks.sort((left, right) => left.index - right.index);
+  }
+}
+
+function normalizeRecording(recording: LocalRecording): LocalRecording {
+  return { ...recording, pitchSamples: recording.pitchSamples ?? [] };
+}
+
+function normalizeCalibration(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(-100, Math.min(100, Math.round(value)));
+}

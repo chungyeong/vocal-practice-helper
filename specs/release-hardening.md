@@ -1,0 +1,69 @@
+# Release-hardening addendum
+
+Status: approved scope — 2026-07-11
+
+This addendum makes the approved first-release requirements in
+`local-vocal-practice-pwa.md` executable as release gates. It does not add a
+server, account, music catalogue, lyric import, or source-melody extraction.
+
+## Release gates
+
+| Gate | Required user-visible behavior | Acceptance evidence |
+| --- | --- | --- |
+| Template workflow | A user can filter local templates, create or reopen one, choose a range from an accessible waveform control, edit its settings, and deliberately delete it. | Unit/UI tests cover filters, range conversion, editing, and confirmation; browser flow uses a local audio fixture. |
+| Recording durability | Before capture, the app shows a headphone notice and checks available quota when supported. It caps capture at ten minutes; quota failure preserves a recoverable partial result, which the user can export or discard. | Unit tests simulate quota and recovery; browser tests cover the visible states. |
+| Vocal feedback | Generated warm-ups render the current target note. The user can save a local A4 calibration offset; imported songs continue to show only the user's live pitch. | Detector, settings, and UI tests cover target and calibrated note labels. |
+| Key shift | Key controls are enabled only after local capability and short processing preflight succeed. A failed preflight leaves unshifted playback usable and explains why. | Deterministic preflight tests plus manual tone/duration and two-minute target-device checklist. |
+| Release boundary | The static app sends no user media or metadata to the network. Production delivery has a CSP that only allows self resources and an optional configured isolated ad frame; launch-ad consent is user-controllable. | Static policy tests, build inspection, and deployed-origin checklist. |
+
+## Template workflow
+
+1. After a song is decoded locally, the editor receives a normalized peak list
+   and source duration. It renders an SVG waveform with two labelled range
+   inputs in seconds. The numerical inputs remain available as the keyboard
+   and precise-entry alternative.
+2. Dragging or typing a boundary clamps it to `[0, duration]`; saving requires
+   `end - start >= 0.5`. An empty range means full-song practice.
+3. Home exposes `전체`, `노래`, `워밍업`, and `최근` local filters. Recent means
+   the most recently updated templates, capped at six in the home list.
+4. A saved template opens in an editor with the stored name, key, loop, rest,
+   and range. Saving updates the original record. Deleting a template requires
+   a confirmation state and removes its local source Blob only after the user
+   confirms.
+
+## Recording durability
+
+1. Selecting Record opens a local preflight notice. The user must explicitly
+   choose `녹음 시작`; the notice explains headphone use and that the source
+   track is not included in the export.
+2. Where `navigator.storage.estimate` is available, capture starts only with at
+   least 200 MB of headroom. An unavailable estimate does not block capture.
+3. The recorder automatically stops at ten minutes. Any chunk write failure
+   stops media tracks, retains chunks, and returns a recoverable partial result.
+4. On boot, incomplete local recording drafts are listed before Home. Each can
+   be recovered for local preview/export or permanently discarded. No recording
+   is deleted as a side effect of recovery.
+5. Result deletion opens an in-app confirmation; the recording is removed only
+   after confirmation. Browser-native `confirm()` is not used.
+
+## Vocal feedback and key shifting
+
+1. Warm-up practice shows a target-note label and horizontal target line for
+   the generated note currently being played. Song practice never claims to
+   know the source melody.
+2. Calibration stores an integer cent offset from -100 through +100 in local
+   settings and is applied only to displayed/detected pitch labels and cents.
+3. A key-shift preflight is a local 15-second processing trial after AudioWorklet
+   and memory checks. Any error or timeout disables the key buttons for the
+   session while leaving normal playback available.
+4. Automated tests validate the decision logic. Manual release evidence is
+   required for the tone, duration, and two-minute target-device checks from
+   `local-vocal-practice-pwa.md`; it cannot be fabricated in CI.
+
+## Non-goals for this hardening cycle
+
+- Automatic vocal-separation, lyrics, a target melody for commercial music,
+  cloud backups, accounts, or a real ad network integration.
+- Safari or Firefox production support before their separate media checks pass.
+- Claiming a production release without the manual-device and deployed-origin
+  evidence stated above.

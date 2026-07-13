@@ -1,0 +1,173 @@
+# Practice reliability and cross-platform UX addendum
+
+Status: approved scope — 2026-07-12
+
+This addendum extends `local-vocal-practice-pwa.md` and
+`release-hardening.md`. It keeps the app local-first: source audio, recording,
+pitch frames, and rendered audio stay on the device. It adds no account,
+server-side media processing, cloud sync, song catalogue, or lyric import.
+
+## Goal
+
+Make practice playback, recorded results, and export reliable before replacing
+the editor and practice UI with a usable, accessible control surface that works
+unchanged in the PWA and a future iOS/Android web-container package.
+
+## Supported-platform boundary
+
+The web app is the source of truth. All production behavior uses standard Web
+APIs behind small capability ports; an app container may supply an equivalent
+port but does not fork the practice flow.
+
+| Capability | Web/PWA implementation | App-container equivalent | Required fallback |
+| --- | --- | --- | --- |
+| Media capture | `getUserMedia` + `MediaRecorder` | Same APIs in WebView, or equivalent bridge | Audio-only capture or a clear unsupported state |
+| Result playback | HTML media element | HTML media element | A visible media error, never a false success message |
+| Export | Web Share with a local `File`, then download link | Native share/save-sheet port | Explain that export is unavailable; do not delete local media |
+| File import | File input | Native picker feeding a `File`/Blob | Keep local source selection available |
+
+Safari and Firefox remain experimental until the manual media gate passes. This
+addendum does not claim their recording, export, or tempo-preserving key-shift
+paths as production-ready.
+
+## Playback lifecycle
+
+1. Practice has five mutually exclusive states: `idle`, `playing`, `paused`,
+   `resting`, and `paused-rest`.
+2. `Pause` during a song retains the current pass, key, resolved segment, and
+   playback offset. `Resume` restarts exactly at that offset; it never creates a
+   new pass.
+3. `Pause` during rest freezes the remaining rest time. `Resume` continues the
+   same countdown and does not start audio early.
+4. Before navigation away from Practice, starting another template, opening a
+   result, or disposing the app, the runtime stops the song or warm-up, clears
+   scheduled rest/countdown callbacks, stops pitch monitoring, and clears any
+   active preview. A result page must never have source playback running.
+5. The scheduler emits pass, rest-start, rest-progress at 100 ms granularity,
+   paused, and complete state. The UI uses structured state rather than parsing
+   status text.
+
+## Recording, playback, and export truthfulness
+
+1. A video container is eligible only when the device reports that it can both
+   record and play that exact MIME type. If no compatible video container exists,
+   the app tells the student before capture and records audio-only instead.
+2. The result view verifies the local Blob with the matching HTML media element.
+   It shows playable controls only after metadata is available. A media error
+   shows a recoverable explanation and keeps the local Blob available.
+3. Export creates a local `File` from the recording Blob. A capable Web Share
+   implementation opens the system share/save sheet. Otherwise a same-origin
+   Blob download link is used. The UI says which action is offered; it never
+   asserts that a file was saved after a browser-level handoff.
+4. An export or playback failure never deletes the source recording. Audio-only
+   is an explicit result type, not a silent substitute for a failed video.
+
+## Key-shift quality gate
+
+1. Key change remains tempo-preserving and applies at the next pass boundary.
+2. The app locally renders the resolved practice segment for the requested key
+   before it is played. It retains only the current source buffer and one
+   requested shifted buffer in memory; requesting another key replaces the
+   cached shifted buffer.
+3. While the shifted render is being prepared, the next-pass key control is
+   visibly pending and playback of the current pass remains unaffected.
+4. A failed render, timeout, non-finite output, or detected processor underrun
+   disables shifted playback for that session while normal original-key playback
+   remains usable. The UI explains this state.
+5. Automated checks cover state and failure handling. Release evidence still
+   requires the 440 Hz, duration, and two-minute real-device checks stated in
+   `local-vocal-practice-pwa.md`.
+
+## Editor: source and range selection
+
+1. File selection is a centred, keyboard-accessible drop/pick control. After a
+   source is decoded it becomes a file summary with filename, duration, and a
+   replacement action.
+2. The editor plays the full decoded source for selection and exposes a moving
+   waveform playhead. Clicking/tapping the waveform seeks; keyboard users can
+   use the current-time input.
+3. `Set start` and `Set end` capture the current preview time. The user can
+   clear the range to return to full-song mode and can preview only the selected
+   range after both points are valid.
+4. Current, start, and end times render as `MM:SS.t`. Direct entry accepts that
+   format and seconds-only numeric input, clamps to the decoded duration, and
+   enforces the existing 0.5-second minimum range.
+5. Key selection in both the editor and Practice uses a labelled decrement,
+   current-value, increment, and original-key control. Disabled/pending state is
+   textual and programmatic, not colour-only.
+
+## Practice feedback and recorded review
+
+1. The live chart has a fixed-width time window that advances even when no voice
+   is detected. Unvoiced frames create gaps rather than freezing or connecting
+   unrelated pitches.
+2. The vertical chart shows one octave at a time: natural-note labels
+   `도, 레, 미, 파, 솔, 라, 시, 도` and semitone tick marks. When the current
+   pitch remains at an edge, the eight-note window moves by one adjacent natural
+   note, never by a full octave jump; hysteresis prevents jitter. A separate
+   range summary reports the session low and high notes.
+3. Status is `입력 대기`, `거의 맞음`, `조금 높음`, or `조금 낮음` alongside the
+   note and cents. It is not conveyed by colour alone.
+4. Video recording overlays the same current-note, state, time-window chart,
+   and octave labels used in Practice. Audio-only recording stores timestamped
+   pitch frames and renders the equivalent review chart on the result page.
+5. The chart is labelled as the student's detected pitch only; imported songs
+   never claim a source-melody target.
+
+## Manual reference-pitch templates
+
+1. A song template may contain an optional local reference-pitch sequence. Each
+   event stores the source-song time and the chosen MIDI note. It is created by
+   the student or teacher while the local source preview is playing; it is never
+   inferred from an uploaded commercial recording.
+2. Pressing a piano key at the current source-preview time creates or replaces
+   the note at that time. A note holds until the next event, the selected range
+   ends, or the source ends. Equal-time edits replace the existing event rather
+   than creating a zero-length note.
+3. Practice renders these held notes as an orange dashed stepped reference line
+   behind the student's blue live-pitch curve. The chart includes the concise
+   explanation: `주황 점선은 기준음, 파란 선은 내 목소리입니다.`
+4. The reference sequence is transposed by the same semitone shift as the
+   practice source, including a queued next-pass key change. Reference notes do
+   not create a false score or an automatic correctness claim.
+5. While a reference note is active, the eight-note pitch viewport keeps the
+   reference visible, and keeps both curves visible whenever they fit within
+   the window. If the curves are more than one octave apart, the reference has
+   priority so the transposed target is never silently clipped. Any move uses
+   adjacent natural notes only; it never jumps a full octave.
+6. If a template has no reference sequence, Practice preserves the existing
+   live-pitch-only chart and offers a clear action to add a reference later.
+
+## UX/UI and accessibility contract
+
+1. The visual direction is a calm, precise studio control surface: one primary
+   action per state, compact supporting controls, restrained cobalt for the
+   primary action, and no decorative card stack.
+2. Existing semantic theme tokens remain the single source of truth. Light and
+   dark modes receive equal component-state coverage.
+3. Primary controls are at least 44 px tall; all controls retain visible focus.
+   Waveform dragging has time-input and set-point alternatives.
+4. Playback, rest countdown, chart movement, and any recording status can be
+   paused or stopped. Reduced-motion mode removes nonessential travel without
+   hiding state changes.
+5. The implementation must pass keyboard operation, 320 px reflow, light/dark
+   contrast-state checks, and an automated accessibility scan for the editor,
+   practice, result, and error states.
+
+## Acceptance criteria
+
+1. Saving a recording and navigating to a result stops all source audio and
+   timers; a regression test proves no new pass can begin afterward.
+2. A result either exposes a playable local medium or a clear retained-media
+   error. Export offers an appropriate local platform handoff without deleting
+   the result.
+3. Pause/resume preserves song offset and rest countdown; the countdown is
+   visible at 100 ms updates.
+4. Source preview advances a waveform playhead, supports start/end capture,
+   renders `MM:SS.t`, and preserves the valid segment contract.
+5. The live and recorded charts advance on elapsed time, preserve unvoiced gaps,
+   have a stable one-octave labelled viewport, and retain low/high summaries.
+6. Shifted playback is not offered after its local quality gate fails. Manual
+   device evidence documents audio quality before release.
+7. Playwright covers browser capability fallbacks with fake media; the manual
+   checklist covers Android, desktop, and iOS/container media behavior.

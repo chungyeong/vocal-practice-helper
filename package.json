@@ -1,0 +1,26 @@
+{
+  "name": "vocal-practice-helper",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test --reporter=line",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.54.1",
+    "@types/node": "^26.1.1",
+    "fake-indexeddb": "^6.2.5",
+    "jsdom": "^29.1.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.1.4",
+    "vitest": "^4.1.10"
+  },
+  "dependencies": {
+    "@soundtouchjs/audio-worklet": "^2.1.0"
+  }
+}

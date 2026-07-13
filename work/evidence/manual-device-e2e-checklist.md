@@ -1,0 +1,29 @@
+# Manual device E2E checklist
+
+Status: required before public production release. Do not mark a row passed
+without the named device and an observed result.
+
+| Device / browser | Flow | Expected result | Evidence |
+| --- | --- | --- | --- |
+| Chrome 122+ on Android 12+ | Import a browser-decodable 2–10 minute MP3, select a waveform range, save, close, reopen offline | Same local template, source, range, loop, rest, and waveform reopen; no network upload | Pending |
+| Chrome 122+ on Android 12+ | Play the source while choosing a range, set start/end from the moving playhead, then preview only that range | Playhead and `MM:SS.t` values advance together; the selected range loops with no full-song leak | Pending |
+| Chrome 122+ on Android 12+ | Pause a song during playback and during rest, then resume | Same pass and playback offset resume; rest timer freezes and visibly resumes without an early pass | Pending |
+| Chrome 122+ on Android 12+ | −12, −6, +6, +12 key shift on a two-minute stereo reference | Pitch changes without intentional tempo change; no audible gap or processor underrun | Pending |
+| Chrome 122+ on Android 12+ | While local source preview plays, enter C4 → E4 → G4 with the reference piano; loop with −2 key shift | Orange stepped reference holds each entered note until the next event; it is B-flat3 → D4 → F4 only after the next loop starts; before the first event it has a gap | Pending |
+| Chrome 122+ on Android 12+ | Deny microphone, then retry; allow microphone and deny camera | Audio practice remains usable after microphone denial; audio-only recording after camera denial | Pending |
+| Chrome 122+ on Android 12+ | Start a video recording with headphones, leave/reload before save, then recover | Source song is absent from exported media; partial recording is offered for recovery/export or discard | Pending |
+| Chrome or Edge 122+ on macOS/Windows | Import, waveform edit, loop/rest, recording, export, local delete | Every local flow completes; delete confirmation protects the result | Pending |
+| Safari 17+ on iOS | Import a local song, record with camera allowed and then denied, verify result and share/save | Compatible video is playable only after verification; unsupported video falls back to audio-only; local export invokes a share/save action | Pending |
+| Safari 17+ on iOS | Enter a C4 → E4 → G4 reference while previewing a local file, repeat with queued −2 key shift | Reference input remains responsive during preview; the orange stepped line and blue live line remain distinguishable; queued shift changes the orange line only at the next pass | Pending |
+| Chosen iOS/Android app container | Import, source preview, pause/rest, recording, result playback, share/save | Same Web capability-port flow works without a separate media implementation or cloud upload | Pending |
+| Production HTTPS origin | Install PWA, restart offline, inspect network during import/recording | PWA shell loads offline after first visit; no app request contains source, recording, pitch, or template data | Pending |
+
+## Release evidence requirements
+
+1. For the four supported key shifts, attach measured pitch error for a 440 Hz
+   tone (must be within ±20 cents) and output-duration comparison for a fixed
+   musical sample (within ±2%).
+2. Record the browser version, device model, file duration, and whether the
+   camera path was video or microphone-only.
+3. If a row fails, preserve its local template/recording and document the
+   recovery behavior before changing code.

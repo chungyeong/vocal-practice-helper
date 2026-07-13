@@ -1,0 +1,292 @@
+# Design: Local Vocal Practice PWA
+
+Status: Approved for implementation
+
+## Product boundary
+
+Create a static, installable web app for personal vocal practice. It runs locally
+in the browser after the site is loaded. The application never sends a user's
+audio file, recording, video, pitch data, or template data in an
+application-controlled network request.
+
+The practice application does not execute third-party ad code in its own origin.
+An optional, separately hosted ad frame may make Google AdSense requests only
+inside a single launch gate. It appears at most once per browser app session,
+before the local library opens. Ads are excluded from Home, Template Library,
+Template Editor, Practice, Recording, and Result screens.
+
+## Target user and job
+
+An individual vocal student repeatedly practices a full song or a difficult
+section of a song using an MP3 they select from their device. They need to lower
+or raise the key, set loop and rest rules, see their live pitch, and record a
+video with their pitch movement for later review.
+
+## First release
+
+### Main capabilities
+
+1. Local MP3, M4A, or WAV file selection.
+2. A reusable local practice template containing:
+   - Template name
+   - Source file stored only in browser-local storage when capacity allows
+   - Optional start and end time, or a full-song mode
+   - Semitone shift
+   - Loop count and rest duration
+   - Recording and pitch-view settings
+3. Playback of the selected full song or segment, with loop and rest behavior.
+4. Key adjustment with tempo preservation. The app must not market playback-rate
+   changes as key adjustment.
+5. Microphone pitch detection showing the detected note and a scrolling curve.
+6. Camera plus microphone recording. The locally exported result contains the
+   camera image, the user's microphone, and the pitch overlay; it does not mix
+   the source song into the export.
+7. A results view where the user can replay a local recording and inspect its
+   pitch curve.
+8. One optional manual AdSense unit only through the isolated launch-gate frame,
+   once per browser app session after explicit consent.
+9. Built-in warm-up templates for lip trills and scale exercises. These use
+   app-generated reference notes and can therefore show a target-note line.
+
+### Explicitly out of scope
+
+- Accounts, login, cloud sync, backup, teacher sharing, a community feed, and
+  any audio-file upload to a product server.
+- YouTube links, YouTube downloading, automatic lyric import, or an in-product
+  commercial-song catalogue.
+- Analysis that extracts the lead vocal melody from a mixed commercial song.
+- A target-melody comparison line for an imported song. In the first release,
+  pitch feedback for an imported song is the user's detected note and pitch
+  curve only. A target-note line is available for app-generated warm-ups.
+- Any ad on recording or active-practice screens.
+
+## User flow
+
+1. The user opens the local library and chooses an existing template or creates
+   a new one.
+2. For a new template, they select a source file from their device, name the
+   template, choose Full Song or select a time range on a waveform, and set key,
+   loop count, and rest time.
+3. The user starts practice. They hear the processed source in headphones while
+   the app reads their microphone locally and displays the live pitch. A warm-up
+   template instead generates reference notes and a target-note line locally.
+4. The loop rest is silent. It includes a visible countdown before the next run.
+5. The user may start a camera recording. They grant camera and microphone
+   permission only when they start that action.
+6. The user reviews or exports the local video or audio-only result and can
+   delete it at any time.
+
+## Information architecture
+
+- Launch gate: one optional, clearly labeled, isolated ad frame before Home.
+  The dismissal action always remains available. It is never shown again in the
+  same browser app session.
+- Home: resume/start a template, recent templates, and a generated warm-up
+  entry. No ad slot.
+- Template Library: all templates, filter by Warm-up, Song, and Recent. No ad
+  slot.
+- Template Editor: source file, waveform/segment, key, repeat, rest, local
+  storage indicator. No ads.
+- Practice: one primary transport control, key control, loop/rest state, live
+  pitch and current-note display, optional record action. No ads.
+- Result: local recording/video or audio player, pitch curve, export/delete.
+  No ad slot.
+
+### Visual-system contract
+
+- The interface is a lesson notebook, not a marketing landing page: compact
+  practice lists, editorial hierarchy, high information density, and a focused
+  practice mode replace repeated oversized cards and promotional hero copy.
+- Light and dark are both first-class themes. Default to the OS preference;
+  offer System, Light, and Dark selection and persist the selection locally.
+- Light uses a warm paper surface, ink navy text, cobalt as the primary action,
+  and restrained terracotta as a secondary accent. Dark uses the same semantic
+  hierarchy with deep ink surfaces and desaturated cobalt.
+- Every UI color, spacing, radius, border, and motion value resolves from one
+  shared semantic token layer. Controls retain visible keyboard focus, textual
+  state, and a 44px primary touch target in both themes.
+
+## Local data model
+
+- `Template`: id, name, type (`song` or `warmup`), source metadata, optional
+  locally stored Blob key, segment range, semitone shift, loop count, rest
+  duration, warm-up note sequence, and timestamps. Source metadata includes
+  detected MIME type, duration, file size, and decode status; it does not rely
+  on the file extension alone.
+- `Recording`: id, template id, local Blob key, MIME type, `hasVideo`, width,
+  height, frame rate, audio bitrate, duration, created time, and pitch-sample
+  list. Width, height, and frame rate are `null` for audio-only recordings. An
+  audio-only recording is a supported end-to-end result when camera permission
+  is unavailable or declined.
+- `PitchSample`: recording-clock timestamp in milliseconds, frequency in Hz,
+  cents from the nearest note, detected note label, confidence, and voiced flag.
+- `AppSettings`: ad-consent status, selected theme (`system`, `light`, or
+  `dark`), microphone calibration, and local launch-gate session state. The
+  one-per-session state is session-scoped and is not reused after the browser
+  app session ends.
+
+Use IndexedDB for templates, locally retained audio blobs, recordings, and pitch
+data. A Blob-backed template can play offline. A settings-only template also
+reopens offline but cannot play until the user selects the source file again.
+If storage is insufficient, keep the settings and ask the user to select the
+file again. The app must never silently delete a user's recording.
+
+## Technical architecture
+
+- Static PWA shell: no product API and no application database.
+- Web Audio API for decoding, gain, loop timing, and microphone input.
+- A client-side tempo-preserving pitch-shift engine for imported audio. This is
+  an implementation gate: the chosen library or algorithm must be verified with
+  a tone and a musical sample before it is exposed as a key-control feature.
+- A local YIN-style detector or an audited browser pitch-detection dependency
+  runs up to 60 times per second and persists decimated samples at 10 Hz. It
+  uses A4=440 Hz by default, supports a user calibration offset, and treats a
+  sample as voiced only at confidence 0.80 or higher.
+- The canvas renders camera frames plus the live pitch overlay. The app captures
+  that canvas as the video track, combines it with the microphone audio track,
+  and records the resulting local `MediaStream`. This makes the overlay part of
+  the exported video rather than preview-only decoration.
+- If camera access is unavailable, `MediaRecorder` produces a microphone-only
+  local result with the same pitch samples and the Result view switches to an
+  audio player plus graph.
+- Recording requests microphone permission first. If granted, it then requests
+  camera permission separately. A camera denial therefore continues into the
+  documented audio-only recording path rather than failing the recording flow.
+- Before recording, select the first supported MIME type in this order:
+  `video/webm;codecs=vp9,opus`, `video/webm;codecs=vp8,opus`, then
+  `audio/webm;codecs=opus`, using `MediaRecorder.isTypeSupported`. Map WebM
+  types to a `.webm` export extension. If no video type is supported, offer an
+  audio-only result; if no listed audio type is supported, disable recording
+  and explain that the current browser cannot create a local recording.
+- Service Worker caches only application assets. It must not proxy or cache user
+  media through a network.
+
+## Operating limits and controls
+
+- First supported devices: Chrome 122+ on Android 12+ and Chrome or Edge 122+
+  on Windows/macOS. Safari and Firefox remain experimental until each media and
+  AudioWorklet path passes the same checks.
+- Source files: a browser-decodable MP3, M4A, or WAV of at most 50 MB and 10
+  minutes. The app decides support from actual decode success, not extension.
+  Key shifting requires a successful device preflight: AudioWorklet available,
+  at least 4 GB reported device memory when exposed, and a 15-second local
+  processing trial that completes without an engine underrun. If the preflight
+  fails, unshifted local playback remains available and key shifting is disabled.
+- Video: default maximum 10 minutes at 960×540, 24 fps, target video bitrate
+  1.2 Mbps and audio bitrate 128 Kbps. Before recording, reserve 200 MB of
+  available browser storage when the browser exposes a storage estimate.
+- The recorder persists one-second chunks in IndexedDB and updates an
+  `ActiveRecording` record after each successful chunk. On normal finish it
+  concatenates the chunks into the final local Blob and marks the record final.
+  On reload or a quota error it offers recovery of the available partial chunks,
+  then keeps or deletes them only by user choice. If capacity fails during a
+  capture, it stops cleanly, keeps the playable partial result, and explains that
+  the user must export or delete a prior result before retrying.
+- Key range is −12 through +12 semitones. A change queues for the next play or
+  loop pass; it never changes an audio graph mid-pass.
+- Loop count means total plays, ranges from 1 through 20, and defaults to 3.
+  Rest ranges from 0 through 10 seconds in 0.5-second steps and defaults to 2
+  seconds. The rest begins after every pass except the last. A song segment must
+  be at least 0.5 seconds and end after it starts; invalid ranges cannot save.
+  At an end-of-file boundary, the app stops rather than extending the segment.
+- A tempo-preserving pitch-shift engine passes release verification only when a
+  440 Hz test tone shifted by each supported semitone is within ±20 cents and a
+  fixed-duration musical sample finishes within ±2 percent of its unshifted
+  duration. It must also play a two-minute stereo music reference at −12, −6,
+  +6, and +12 semitones on the minimum Android target without processor
+  underruns or audible gaps. Unsupported devices disable the control instead of
+  changing speed.
+
+### Warm-up preset contract
+
+- Lip trill: a locally synthesized piano-like reference plays a major scale up
+  and down over one octave. It uses short decaying harmonic partials rather
+  than an externally loaded or sampled piano file. Each note lasts one quarter
+  note at 80 BPM with an 80 ms gain fade.
+- Major scale: the same note sequence is played with a softer triangle-wave
+  reference and target-note lane.
+- The user selects a root from C3 through C5, 60–120 BPM in 5 BPM steps, and
+  1–10 total passes. Song-only source, segment, and semitone-shift controls do
+  not apply; changing the warm-up root supplies the transpose behavior.
+- Warm-up templates use the same loop rest setting and local pitch/recording
+  result pipeline as song templates.
+
+## Advertisements and privacy
+
+- The web build can use an AdSense manual unit only through a cross-origin ad
+  frame hosted separately from the PWA, inside the launch gate. The PWA sends
+  no media, template, or identifier data to that frame and accepts no
+  `postMessage` data from it.
+- The PWA origin applies a Content Security Policy that permits application
+  network requests only to itself and permits the isolated ad origin only as a
+  frame. No AdSense or other third-party script executes in the PWA origin.
+- The ad frame integration is a production gate: it must pass AdSense policy
+  review. If it does not, the app ships with no embedded ad frame; AdSense may
+  instead run only on a separate public information site. A future native app
+  uses AdMob under its own privacy and consent review.
+- The UI labels the launch-gate ad clearly, keeps its dismiss action visually
+  distinct, and never places an ad near Play, Record, Export, Delete, or any
+  practice-time control. No later screen contains an ad container.
+- On first launch, show a privacy disclosure that app media stays local but the
+  advertising provider may process advertising-related device data. The default
+  is no ad request until the user accepts. If accepted and an approved frame is
+  configured, show the launch gate only once in that browser app session.
+  Declining keeps every practice feature available and provides a Settings
+  action to change the choice later.
+- If an ad request fails or the device is offline, the app continues with no ad.
+- HTTPS is mandatory in production for the PWA, service worker, microphone,
+  camera, and AudioWorklet paths. `localhost` is development-only.
+
+## Error and edge behavior
+
+- Unsupported or DRM-protected source: explain that a standard local audio file
+  is required and leave the template unmodified.
+- Missing source file: retain settings but prompt for the file again.
+- No microphone permission: allow audio practice; hide pitch and recording.
+- No camera permission: allow an audio-only pitch recording if microphone access
+  is granted, and render that result without a video player.
+- Camera denial after microphone approval: retain microphone access and continue
+  directly into the audio-only recording path.
+- Storage full: prevent capture when the available estimate is too small; if
+  capacity fails during a capture, preserve the playable partial result and
+  offer export or deletion of prior recordings.
+- Headphone warning: show before recording to reduce source-song leakage into
+  the microphone recording.
+- Browser cannot support tempo-preserving pitch shift: disable that control and
+  explain the capability gap rather than changing playback speed.
+
+## Validation criteria
+
+1. No network request contains selected source audio, recordings, video, pitch
+   samples, or template content.
+2. A template can be created, reopened, edited, and deleted entirely offline
+   after the app has loaded once.
+3. Segment looping respects the configured count and silent rest period.
+4. A semitone control changes pitch without intentionally changing tempo.
+5. The note label and pitch curve respond to a test tone and microphone input.
+6. A recording can be previewed, exported, and deleted locally.
+7. Ad containers are absent from Home, Template Library, Template Editor,
+   Practice, Recording, and Result; an approved isolated ad frame can appear
+   only once in the launch gate per browser app session.
+8. Permission-denied, missing-file, and full-storage paths leave existing local
+   data intact and tell the user what to do next.
+9. An exported video visibly contains the pitch overlay in a sampled frame and
+   audibly contains the user's microphone audio; it never contains the source
+   song track.
+10. A denied camera permission after microphone approval produces a locally
+    playable audio-only result, and an unsupported video codec falls back to the
+    documented audio-only recording path.
+11. The PWA origin runs without third-party scripts and blocks media/template
+    egress by policy; the optional ad frame receives no application message or
+    user-media data.
+
+## Recommended implementation sequence
+
+1. Static PWA shell, local template storage, file selection, standard playback,
+   and minimal generated warm-up exercises.
+2. Segment loop and rest scheduler.
+3. Live microphone pitch view, note labels, and generated warm-up target notes.
+4. Composited camera-and-pitch recording with local result storage; prove this
+   export path before polishing Result UI.
+5. Tempo-preserving key shift after the engine passes audio verification.
+6. Isolated AdSense-frame integration and privacy disclosure after policy review.
