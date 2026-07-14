@@ -41,6 +41,13 @@ describe('local practice app views', () => {
     expect(root.querySelector<HTMLInputElement>('input[type="file"]')?.accept).toBe('audio/mpeg,audio/mp4,audio/wav');
   });
 
+  it('keeps the warm-up entry focused and removes the misleading decorative piano motif', () => {
+    renderApp(root);
+
+    expect(root.querySelector('.piano-motif')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('[data-action="new-warmup"]')?.textContent).toContain('워밍업 만들기');
+  });
+
   it('uses the selected theme across the notebook shell and persists a new choice through its callback', () => {
     const onThemeChange = vi.fn();
     renderApp(root, { theme: 'light', onThemeChange });

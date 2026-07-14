@@ -172,6 +172,10 @@ paths as production-ready.
 6. Before asynchronous local storage and audio capability initialization finish,
    the static app shell shows a visible, local-only preparation state instead
    of an empty viewport. The runtime replaces it with the resolved app view.
+7. Decorative music imagery must not imitate an instrument unless it accurately
+   communicates that instrument's structure or function. The warm-up entry
+   remains a text-and-action surface rather than showing a misleading piano
+   motif.
 
 ## Localized interface contract
 
