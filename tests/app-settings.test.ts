@@ -5,6 +5,7 @@ function createSettings(overrides: Partial<AppSettings> = {}): AppSettings {
   return {
     id: 'app-settings',
     theme: 'system',
+    language: 'system',
     adConsent: 'unknown',
     microphoneCalibrationCents: 0,
     ...overrides

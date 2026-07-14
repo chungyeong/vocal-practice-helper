@@ -53,6 +53,38 @@ describe('local practice app views', () => {
     expect(root.querySelector<HTMLElement>('[data-theme]')?.dataset.theme).toBe('dark');
   });
 
+  it('switches app-owned settings copy immediately while keeping user-created template data unchanged', () => {
+    const onLanguageChange = vi.fn();
+    const app = renderApp(root, { locale: 'ko', languagePreference: 'system', onLanguageChange } as Parameters<typeof renderApp>[1] & { locale: 'ko'; languagePreference: 'system'; onLanguageChange: typeof onLanguageChange });
+    const saved = createTemplate({ name: '설정' });
+    app.setTemplates([saved]);
+
+    root.querySelector<HTMLButtonElement>('[data-action="open-settings"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-language-option="en"]')?.click();
+
+    expect(onLanguageChange).toHaveBeenCalledWith('en');
+    expect(document.documentElement.lang).toBe('en');
+    expect(root.textContent).toContain('Settings');
+    app.navigate('home');
+    expect(root.textContent).toContain('설정');
+  });
+
+  it.each([
+    ['en', 'Practice one section', 'at a time.'],
+    ['ja', '一節ずつ', '正確に。'],
+    ['zh-CN', '逐段', '精准练习。'],
+    ['zh-TW', '逐段', '精準練習。'],
+    ['es', 'Una sección', 'a la vez.']
+  ] as const)('localizes the complete home introduction for %s', (locale, heroFirstLine, heroSecondLine) => {
+    renderApp(root, { locale, languagePreference: locale } as Parameters<typeof renderApp>[1]);
+
+    expect(root.textContent).toContain(heroFirstLine);
+    expect(root.textContent).toContain(heroSecondLine);
+    expect(root.textContent).not.toContain('한 구간씩');
+    expect(root.textContent).not.toContain('정확하게.');
+    expect(document.title).not.toBe('보컬 연습 도우미');
+  });
+
   it('persists a manual local microphone calibration from settings', () => {
     const onCalibrationChange = vi.fn();
     renderApp(root, { calibrationCents: 0, onCalibrationChange } as Parameters<typeof renderApp>[1] & { calibrationCents: number; onCalibrationChange: typeof onCalibrationChange });

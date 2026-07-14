@@ -31,4 +31,11 @@ describe('PWA registration', () => {
       expect.objectContaining({ src: '/icon.svg', purpose: 'any maskable' })
     ]));
   });
+
+  it('shows a static local preparation state before asynchronous app bootstrap replaces it', async () => {
+    const index = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
+
+    expect(index).toContain('data-boot-screen');
+    expect(index).toContain('연습을 준비하고 있어요.');
+  });
 });

@@ -154,3 +154,43 @@ file; they were not represented as passed by this local smoke check:
   active while adding notes; C4 → E4 → G4 must become B-flat3 → D4 → F4 only on
   the next loop after queuing −2; verify the dashed target gap before its first
   event and its distinction from the blue live curve.
+
+## Native-container verification — 2026-07-14
+
+- Capacitor 8.4.1 wraps the same static `dist/` bundle for iOS and Android;
+  there is no separate native media, network, analytics, or advertising path.
+- The iOS app declares only the microphone and camera purpose strings, with
+  packaged `InfoPlist.strings` resources for Korean, English, Japanese,
+  Simplified Chinese, Traditional Chinese, and Spanish. The Android manifest
+  declares only `RECORD_AUDIO`, `CAMERA`, and the standard `INTERNET`
+  permission; it does not request media-library access.
+- `npm run verify:ios` completed with `** BUILD SUCCEEDED **` against the iOS
+  26.5 Simulator SDK. The resulting app was freshly installed on the `Vocal QA
+  iPhone Clean` Simulator and rendered the Korean local home screen from the
+  bundled WebView. The web entry point supplies a visible local preparation
+  screen while IndexedDB settings load; the native launch storyboard contains
+  the matching branded preparation surface and the bridge WebView uses the
+  same light preparation color during its initial transparent state.
+- `JAVA_HOME=/Applications/Android Studio.app/Contents/jbr/Contents/Home npm
+  run verify:android` completed with `BUILD SUCCESSFUL`. The debug APK was
+  installed on the Pixel 8 Android Emulator; its native WebView rendered the
+  bundled application home and settings controls.
+- The native-container regression test proves bundle synchronization, required
+  permission declarations, localized iOS purpose text, the CocoaPods workspace,
+  and the non-empty launch/bridge preparation paths. Full automated
+  verification on this revision: 26 test files / 175 tests, TypeScript,
+  production build, Chromium E2E (4 flows), focused WebKit local-source
+  reference flow, token/emoji static UX checks, and `git diff --check` all
+  passed.
+- `npm audit --omit=dev` reported zero vulnerabilities. The Playwright
+  development dependency was updated to 1.61.1, and a full audit then reported
+  zero vulnerabilities.
+
+This is simulator and build evidence only. The physical-device rows above
+remain mandatory for a public production release; no simulator result is
+substituted for microphone, camera, speaker route, share-sheet, or pitch-shift
+quality on a real iPhone/Android device. In the iOS 26.5 Simulator, a sampled
+first second still shows the OS's black process-transition frame before the
+app's launch/WebView surfaces become visible. This did not prevent the bundled
+home screen from loading, but a real-device cold-launch visual check remains
+open rather than being represented as passed.

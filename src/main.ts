@@ -14,6 +14,7 @@ import { LocalPracticeStore, type PracticeTemplate } from './storage/local-store
 import { renderApp, type LocalPracticeApp } from './ui/app';
 import { advancePitchViewport, createPitchViewport, pitchAxisLabels, projectPitchWindow } from './ui/pitch-chart';
 import { registerPwa } from './pwa';
+import { resolveAppLocale } from './i18n/catalog';
 
 const root = document.querySelector<HTMLElement>('#app');
 if (!root) {
@@ -28,6 +29,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   void registerPwa();
   const store = await LocalPracticeStore.open();
   let appSettings = await store.getAppSettings();
+  const initialLocale = resolveAppLocale(appSettings.language, navigator.languages);
   const launchState = deriveAppLaunchState(
     appSettings,
     window.sessionStorage,
@@ -105,6 +107,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   };
   app = renderApp(rootElement, {
     theme: launchState.theme,
+    locale: initialLocale,
+    languagePreference: appSettings.language,
     calibrationCents: appSettings.microphoneCalibrationCents,
     adConsent: appSettings.adConsent,
     pitchShiftEnabled: pitchShiftCapability.enabled,
@@ -114,6 +118,10 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     onDismissLaunchGate: () => markLaunchGateSeen(window.sessionStorage),
     onThemeChange: async (theme) => {
       appSettings = { ...appSettings, theme };
+      await store.saveAppSettings(appSettings);
+    },
+    onLanguageChange: async (language) => {
+      appSettings = { ...appSettings, language };
       await store.saveAppSettings(appSettings);
     },
     onCalibrationChange: async (microphoneCalibrationCents) => {

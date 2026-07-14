@@ -66,6 +66,47 @@ describe('LocalPracticeStore', () => {
     await expect(store.getSourceBlob(template.id)).resolves.toEqual(sourceBlob);
   });
 
+  it('stores a local source as bytes and reconstructs it for playback', async () => {
+    const template = createTemplate();
+    const sourceBlob = new Blob(['webkit-safe source'], { type: 'audio/wav' });
+    await store.saveTemplate(template, sourceBlob);
+
+    const database = (store as unknown as { database: IDBDatabase }).database;
+    const transaction = database.transaction('blobs', 'readonly');
+    const entry = await new Promise<{ bytes?: ArrayBuffer; blob?: Blob; mimeType?: string }>((resolve, reject) => {
+      const request = transaction.objectStore('blobs').get(template.source.blobKey!);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const restored = await store.getSourceBlob(template.id);
+
+    expect(entry.blob).toBeUndefined();
+    expect(entry.bytes).toBeInstanceOf(ArrayBuffer);
+    expect(entry.mimeType).toBe('audio/wav');
+    await expect(restored?.text()).resolves.toBe('webkit-safe source');
+    expect(restored?.type).toBe('audio/wav');
+  });
+
+  it('reopens a legacy direct-Blob source entry', async () => {
+    const template = createTemplate();
+    const legacyBlob = new Blob(['legacy source'], { type: 'audio/mp4' });
+    await store.saveTemplate(template);
+
+    const database = (store as unknown as { database: IDBDatabase }).database;
+    const transaction = database.transaction('blobs', 'readwrite');
+    transaction.objectStore('blobs').put({ key: template.source.blobKey, blob: legacyBlob });
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+
+    const restored = await store.getSourceBlob(template.id);
+
+    await expect(restored?.text()).resolves.toBe('legacy source');
+    expect(restored?.type).toBe('audio/mp4');
+  });
+
   it('round-trips optional manual reference pitches while leaving legacy templates readable', async () => {
     const withReference = createTemplate({ referencePitches: [{ timeSec: 12.4, midi: 67 }] });
     const legacy = createTemplate({ id: 'legacy-template' });
@@ -89,17 +130,17 @@ describe('LocalPracticeStore', () => {
     await expect(store.getSourceBlob(template.id)).resolves.toBeNull();
   });
 
-  it('persists the local theme and advertising-consent settings without a network request', async () => {
-    const settings: AppSettings = { id: 'app-settings', theme: 'dark', adConsent: 'accepted', microphoneCalibrationCents: 12 };
+  it('persists the local theme, language, and advertising-consent settings without a network request', async () => {
+    const settings: AppSettings = { id: 'app-settings', theme: 'dark', language: 'zh-TW', adConsent: 'accepted', microphoneCalibrationCents: 12 };
 
     await store.saveAppSettings(settings);
 
     await expect(store.getAppSettings()).resolves.toEqual(settings);
   });
 
-  it('defaults microphone calibration to zero cents for existing local settings', async () => {
+  it('defaults language and microphone calibration for existing local settings', async () => {
     await expect(store.getAppSettings()).resolves.toEqual({
-      id: 'app-settings', theme: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0
+      id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0
     });
   });
 

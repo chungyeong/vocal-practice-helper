@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "ローカル録音の結果に自分の映像を含める場合にのみ、カメラを使用します。";
+"NSMicrophoneUsageDescription" = "音程の確認と自分の声のローカル録音のために、マイクを使用します。";

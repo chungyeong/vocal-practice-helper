@@ -2,6 +2,7 @@ import type { Segment } from '../domain/models';
 import type { DetectedPitch } from '../audio/pitch';
 import type { WarmupKind } from '../domain/music';
 import type { ReferencePitchEvent } from '../practice/reference-pitch';
+import { normalizeLanguagePreference, type LanguagePreference } from '../i18n/catalog';
 
 const DATABASE_VERSION = 2;
 const TEMPLATE_STORE = 'templates';
@@ -20,6 +21,7 @@ export type AdConsent = 'unknown' | 'accepted' | 'declined';
 export interface AppSettings {
   id: typeof APP_SETTINGS_ID;
   theme: ThemePreference;
+  language: LanguagePreference;
   adConsent: AdConsent;
   microphoneCalibrationCents: number;
 }
@@ -75,7 +77,9 @@ export interface LocalRecording extends RecordingDraft {
 
 interface BlobEntry {
   key: string;
-  blob: Blob;
+  blob?: Blob;
+  bytes?: ArrayBuffer;
+  mimeType?: string;
 }
 
 interface RecordingChunk {
@@ -159,11 +163,17 @@ export class LocalPracticeStore {
   }
 
   async saveTemplate(template: PracticeTemplate, sourceBlob?: Blob): Promise<void> {
+    const sourceEntry: BlobEntry | null = sourceBlob && template.source.blobKey
+      ? {
+          key: template.source.blobKey,
+          bytes: await sourceBlob.arrayBuffer(),
+          mimeType: sourceBlob.type
+        }
+      : null;
     const transaction = this.database.transaction([TEMPLATE_STORE, BLOB_STORE], 'readwrite');
     transaction.objectStore(TEMPLATE_STORE).put(template);
-    if (sourceBlob && template.source.blobKey) {
-      const blobEntry: BlobEntry = { key: template.source.blobKey, blob: sourceBlob };
-      transaction.objectStore(BLOB_STORE).put(blobEntry);
+    if (sourceEntry) {
+      transaction.objectStore(BLOB_STORE).put(sourceEntry);
     }
     await transactionAsPromise(transaction);
   }
@@ -201,6 +211,7 @@ export class LocalPracticeStore {
     return {
       id: APP_SETTINGS_ID,
       theme: saved?.theme ?? 'system',
+      language: normalizeLanguagePreference(saved?.language),
       adConsent: saved?.adConsent ?? 'unknown',
       microphoneCalibrationCents: normalizeCalibration(saved?.microphoneCalibrationCents)
     };
@@ -221,7 +232,14 @@ export class LocalPracticeStore {
     const transaction = this.database.transaction(BLOB_STORE, 'readonly');
     const entry = await requestAsPromise(transaction.objectStore(BLOB_STORE).get(template.source.blobKey));
     await transactionAsPromise(transaction);
-    return (entry as BlobEntry | undefined)?.blob ?? null;
+    const source = entry as BlobEntry | undefined;
+    if (source?.blob) {
+      return source.blob;
+    }
+    if (source?.bytes) {
+      return new Blob([source.bytes], { type: source.mimeType ?? template.source.mimeType });
+    }
+    return null;
   }
 
   async startRecordingDraft(draft: RecordingDraft): Promise<void> {

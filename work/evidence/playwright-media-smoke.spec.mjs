@@ -1,6 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['ko-KR'] });
+  });
+});
+
 function createSilentWav(durationSec = 1) {
   const sampleRate = 8_000;
   const samples = sampleRate * durationSec;
@@ -73,4 +79,28 @@ test('shows the manual reference legend only after a local source reference is e
 
   await expect(page.getByText('주황 점선은 기준음, 파란 선은 내 목소리입니다.')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('[data-reference-curve] path')).toHaveCount(0);
+});
+
+test('switches and persists every supported interface locale without changing local practice data', async ({ page }) => {
+  const locales = [
+    ['ko', '설정'],
+    ['en', 'Settings'],
+    ['ja', '設定'],
+    ['zh-CN', '设置'],
+    ['zh-TW', '設定'],
+    ['es', 'Configuración']
+  ];
+  await page.goto('/');
+  await page.locator('[data-action="open-settings"]').click();
+
+  for (const [locale, settingsLabel] of locales) {
+    await page.locator(`[data-language-option="${locale}"]`).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await expect(page.locator('.page-label')).toHaveText(settingsLabel);
+  }
+
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+  await page.locator('[data-action="open-settings"]').click();
+  await expect(page.locator('.page-label')).toHaveText('Configuración');
 });

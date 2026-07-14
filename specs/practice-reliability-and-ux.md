@@ -30,6 +30,22 @@ Safari and Firefox remain experimental until the manual media gate passes. This
 addendum does not claim their recording, export, or tempo-preserving key-shift
 paths as production-ready.
 
+## Local source persistence compatibility
+
+1. A selected source file remains entirely on-device when its template is
+   saved. The persistence format must work in Chromium, WebKit/Safari, and a
+   future mobile web container without a network fallback.
+2. Source bytes are persisted as a structured-clone-safe `ArrayBuffer` with
+   their MIME type, then reconstructed as a `Blob` before decoding or playback.
+   This avoids WebKit failures when directly storing a `Blob` or `File` in
+   IndexedDB.
+3. Existing Chromium entries that contain the previous direct-`Blob` form
+   remain readable. Failed persistence must keep the editor open with a clear
+   error and must not claim that a template was saved.
+4. Automated checks prove a newly saved local source has no direct `Blob`
+   payload, can be reopened as an equivalent `Blob`, and lets a reference-pitch
+   template reach Practice in WebKit.
+
 ## Playback lifecycle
 
 1. Practice has five mutually exclusive states: `idle`, `playing`, `paused`,
@@ -153,6 +169,53 @@ paths as production-ready.
 5. The implementation must pass keyboard operation, 320 px reflow, light/dark
    contrast-state checks, and an automated accessibility scan for the editor,
    practice, result, and error states.
+6. Before asynchronous local storage and audio capability initialization finish,
+   the static app shell shows a visible, local-only preparation state instead
+   of an empty viewport. The runtime replaces it with the resolved app view.
+
+## Localized interface contract
+
+1. The application supports Korean (`ko`), English (`en`), Japanese (`ja`),
+   Simplified Chinese (`zh-CN`), Traditional Chinese (`zh-TW`), and Spanish
+   (`es`). The supported language is resolved from the stored preference first,
+   then the browser's language list, and falls back to Korean when no supported
+   language matches.
+2. Settings offers a labelled language control with `Device language` plus all
+   six explicit languages. A changed selection is stored locally with existing
+   app settings and takes effect immediately without losing the current view,
+   local templates, selected source, or recording state.
+3. All app-owned visible copy, status text, accessibility labels, button labels,
+   validation errors, and document language metadata are sourced through a
+   typed local translation catalog. No translation is fetched from a service.
+   User-authored template names, recording names, and uploaded filenames are
+   never machine-translated or modified.
+4. Music notation stays musically unambiguous: the letter-and-octave form (for
+   example, `C4`) remains available in every locale. Localized solfege labels
+   may supplement it in the pitch chart, but localized UI copy must never
+   change the stored MIDI value, playback shift, or template data.
+5. All six locales retain the existing light/dark theme tokens, keyboard
+   operation, 44 px control target minimum, 320 px reflow, and left-to-right
+   layout. Locale changes update `document.documentElement.lang` immediately.
+6. Existing saved settings without a language preference remain valid and use
+   device-language resolution. Unsupported or malformed stored values fall
+   back safely without preventing the app from opening.
+
+## Localization acceptance criteria
+
+1. Unit tests prove supported-locale normalization, browser-language fallback,
+   and the absence of a persisted preference all resolve deterministically.
+2. Storage tests prove language preferences round-trip and legacy app settings
+   remain readable.
+3. UI tests prove the settings language control changes visible navigation,
+   practice, and accessibility copy without changing a user-authored template
+   name or its musical settings.
+4. Browser E2E covers switching Korean to English, Japanese, Simplified
+   Chinese, Traditional Chinese, and Spanish, then verifies that the selected
+   locale persists after reload.
+5. Simulator evidence covers each locale's home, editor, practice, and
+   settings screens on an iOS Simulator Safari session and Android Emulator
+   Chrome session. Camera, microphone, local export, and shifted-audio quality
+   remain separate real-device release gates.
 
 ## Acceptance criteria
 

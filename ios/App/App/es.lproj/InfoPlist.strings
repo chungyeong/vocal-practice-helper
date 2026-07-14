@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "La cámara solo se usa si eliges incluir tu imagen en un resultado de grabación local.";
+"NSMicrophoneUsageDescription" = "El micrófono se usa para comprobar el tono y grabar tu voz de forma local.";

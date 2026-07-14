@@ -1,0 +1,8 @@
+{
+  "appId": "com.vocalpractice.helper",
+  "appName": "Vocal Practice",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -6,13 +6,17 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:ios": "npm run build && cap sync ios",
+    "build:android": "npm run build && cap sync android",
+    "verify:ios": "npm run build:ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath .native-build/ios build CODE_SIGNING_ALLOWED=NO",
+    "verify:android": "npm run build:android && cd android && ./gradlew assembleDebug",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test --reporter=line",
     "test:watch": "vitest"
   },
   "devDependencies": {
-    "@playwright/test": "1.54.1",
+    "@playwright/test": "^1.61.1",
     "@types/node": "^26.1.1",
     "fake-indexeddb": "^6.2.5",
     "jsdom": "^29.1.1",
@@ -21,6 +25,10 @@
     "vitest": "^4.1.10"
   },
   "dependencies": {
+    "@capacitor/android": "^8.4.1",
+    "@capacitor/cli": "^8.4.1",
+    "@capacitor/core": "^8.4.1",
+    "@capacitor/ios": "^8.4.1",
     "@soundtouchjs/audio-worklet": "^2.1.0"
   }
 }

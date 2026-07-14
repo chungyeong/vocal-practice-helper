@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "仅当您选择在本地录音结果中包含自己的画面时，才会使用相机。";
+"NSMicrophoneUsageDescription" = "麦克风仅用于检查音高和在本地录制您的声音。";

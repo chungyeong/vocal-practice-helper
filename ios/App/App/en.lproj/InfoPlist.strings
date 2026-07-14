@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "Camera access is used only when you choose to include your image in a local recording result.";
+"NSMicrophoneUsageDescription" = "Microphone access is used to check pitch and record your voice locally.";

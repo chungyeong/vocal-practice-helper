@@ -15,6 +15,7 @@ server, account, music catalogue, lyric import, or source-melody extraction.
 | Vocal feedback | Generated warm-ups render the current target note. The user can save a local A4 calibration offset; imported songs continue to show only the user's live pitch. | Detector, settings, and UI tests cover target and calibrated note labels. |
 | Key shift | Key controls are enabled only after local capability and short processing preflight succeed. A failed preflight leaves unshifted playback usable and explains why. | Deterministic preflight tests plus manual tone/duration and two-minute target-device checklist. |
 | Release boundary | The static app sends no user media or metadata to the network. Production delivery has a CSP that only allows self resources and an optional configured isolated ad frame; launch-ad consent is user-controllable. | Static policy tests, build inspection, and deployed-origin checklist. |
+| Native delivery | The same compiled web bundle can be delivered in chosen iOS and Android containers without a separate media or cloud implementation. | Capacitor configuration, both native projects, and simulator build/install evidence. |
 
 ## Template workflow
 
@@ -67,3 +68,23 @@ server, account, music catalogue, lyric import, or source-melody extraction.
 - Safari or Firefox production support before their separate media checks pass.
 - Claiming a production release without the manual-device and deployed-origin
   evidence stated above.
+
+## Native container delivery
+
+1. iOS and Android use the same locally built `dist/` web bundle through a
+   Capacitor container. No native path may upload source audio, recordings,
+   pitch data, templates, or telemetry.
+2. The container allows only the explicit camera and microphone capabilities
+   required by the existing local recording flow. It must not request a
+   permission before the student initiates pitch monitoring or recording. iOS
+   camera and microphone purpose text is localized for the six supported app
+   languages.
+3. `npm run build:ios` and `npm run build:android` first build the web bundle,
+   then synchronize it into the corresponding container. The iOS Simulator
+   build must succeed before an iOS release candidate; Android compilation must
+   succeed before an Android release candidate.
+4. A native build is not a substitute for the manual media rows in the release
+   checklist. Physical-device permission, audio-route, export/share, and key
+   quality results remain release gates.
+5. Before the iOS WebView is ready, the native launch screen shows a non-empty
+   branded preparation surface instead of a blank or opaque splash image.
