@@ -275,6 +275,14 @@ export class LocalPracticeSession {
     this.queuedShift = next.queuedShift;
   }
 
+  updateRepeatSettings(settings: Pick<PracticeTemplate, 'loopCount' | 'restSeconds'>): void {
+    if (!this.template) {
+      return;
+    }
+    this.template = { ...this.template, ...settings };
+    this.scheduler?.updateSettings(settings);
+  }
+
   async pause(): Promise<void> {
     if (!this.playing || this.paused) {
       return;

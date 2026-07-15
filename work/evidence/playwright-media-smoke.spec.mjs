@@ -41,14 +41,47 @@ test('keeps the local practice shell within a 320px viewport in light and dark t
   await expect(page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).resolves.toBe(true);
 });
 
+test('keeps the piano-scale controls operable without horizontal overflow at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  await page.getByRole('button', { name: '스케일 만들기' }).click();
+
+  await expect(page.locator('select[name="warmup-start"]')).toBeVisible();
+  await expect(page.locator('select[name="warmup-highest"]')).toBeVisible();
+  await expect(page.locator('select[name="warmup-interval"]')).toHaveValue('2');
+  await expect(page.locator('select[name="warmup-direction"]')).toHaveValue('up-down');
+  await expect(page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).resolves.toBe(true);
+});
+
+test('persists repeat and rest changes made after saving a piano scale', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '스케일 만들기' }).click();
+  await page.locator('select[name="warmup-start"]').selectOption('C3');
+  await page.locator('select[name="warmup-highest"]').selectOption('C5');
+  await page.locator('select[name="warmup-interval"]').selectOption('3');
+  await page.locator('select[name="warmup-direction"]').selectOption('up');
+  await page.getByRole('button', { name: '저장하고 스케일 시작' }).click();
+
+  await page.locator('select[name="practice-loop-count"]').selectOption('5');
+  await page.locator('select[name="practice-rest"]').selectOption('4');
+  await expect(page.locator('[data-practice-settings]')).toContainText('5회 반복 / 4초 휴식');
+
+  await page.getByRole('button', { name: '연습 끝내기' }).click();
+  await page.getByRole('button', { name: /피아노 스케일 · C3–C5/ }).click();
+  await expect(page.locator('select[name="practice-loop-count"]')).toHaveValue('5');
+  await expect(page.locator('select[name="practice-rest"]')).toHaveValue('4');
+});
+
 test('records a generated warm-up with fake microphone and camera devices', async ({ page, context }) => {
   const origin = 'http://127.0.0.1:4173';
   await context.grantPermissions(['microphone', 'camera'], { origin });
   await page.goto('/');
 
-  await page.getByRole('button', { name: '워밍업 만들기' }).click();
-  await page.getByRole('button', { name: '저장하고 워밍업 시작' }).click();
+  await page.getByRole('button', { name: '스케일 만들기' }).click();
+  await page.getByRole('button', { name: '저장하고 스케일 시작' }).click();
   await expect(page.locator('[data-reference-curve]')).toHaveCount(0);
+  await page.getByRole('button', { name: '기준음 재생' }).click();
+  await expect(page.locator('[data-target-note]')).toHaveText('C3');
   await page.getByRole('button', { name: '녹음 시작' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '녹음 시작' }).click();
 
@@ -73,6 +106,7 @@ test('shows the manual reference legend only after a local source reference is e
   });
 
   await expect(page.locator('[data-source-preview]')).toBeVisible();
+  await page.getByRole('button', { name: '기준음 가이드 추가 (선택)' }).click();
   await page.locator('[data-reference-midi="64"]').click();
   await expect(page.getByText('00:00.0 · E4')).toBeVisible();
   await page.getByRole('button', { name: '저장하고 연습 시작' }).click();

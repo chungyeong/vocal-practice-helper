@@ -1,10 +1,14 @@
 import { validateRestSeconds } from '../domain/models';
-import { buildWarmup, type WarmupKind } from '../domain/music';
+import { buildWarmup, type WarmupDirection, type WarmupKind } from '../domain/music';
 import type { PracticeTemplate } from '../storage/local-store';
 
 export interface WarmupTemplateInput {
   kind: WarmupKind;
-  root: string;
+  root?: string;
+  startNote?: string;
+  highestNote?: string;
+  stepDegrees?: number;
+  direction?: WarmupDirection;
   bpm: number;
   passes: number;
   restSeconds: number;
@@ -28,7 +32,8 @@ export function createWarmupTemplate(
   const createId = dependencies.createId ?? crypto.randomUUID.bind(crypto);
   const now = dependencies.now ?? Date.now;
   const timestamp = now();
-  const name = input.name?.trim() || `${input.kind === 'lip-trill' ? '립트릴' : '메이저 스케일'} · ${input.root}`;
+  const directionName: Record<WarmupDirection, string> = { up: '상행', down: '하행', 'up-down': '왕복' };
+  const name = input.name?.trim() || `피아노 스케일 · ${warmup.startNote}–${warmup.highestNote} · ${warmup.stepDegrees}도 · ${directionName[warmup.direction]}`;
   return {
     id: createId(),
     name,
@@ -45,7 +50,16 @@ export function createWarmupTemplate(
     semitoneShift: 0,
     loopCount: input.passes,
     restSeconds: input.restSeconds,
-    warmup: { kind: input.kind, root: input.root, bpm: input.bpm, passes: input.passes },
+    warmup: {
+      kind: 'scale',
+      root: warmup.startNote,
+      startNote: warmup.startNote,
+      highestNote: warmup.highestNote,
+      stepDegrees: warmup.stepDegrees,
+      direction: warmup.direction,
+      bpm: input.bpm,
+      passes: input.passes
+    },
     createdAt: timestamp,
     updatedAt: timestamp
   };

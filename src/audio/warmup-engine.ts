@@ -5,29 +5,45 @@ export interface WarmupScheduleNote {
   frequencyHz: number;
   startSec: number;
   durationSec: number;
-  partials: WarmupPartial[];
-  envelope: WarmupEnvelope;
+  sample: WarmupSample;
 }
 
-export interface WarmupPartial {
-  ratio: number;
-  gain: number;
-  detuneCents: number;
-  waveform: OscillatorType;
+export interface WarmupSample {
+  id: string;
+  path: string;
+  sourceMidi: number;
+  playbackRate: number;
 }
 
-export interface WarmupEnvelope {
-  attackSec: number;
-  decayTo: number;
+interface PianoSource {
+  id: string;
+  path: string;
+  midi: number;
 }
 
-const PIANO_PARTIALS: WarmupPartial[] = [
-  { ratio: 1, gain: 0.18, detuneCents: 0, waveform: 'sine' },
-  { ratio: 2, gain: 0.09, detuneCents: -2, waveform: 'sine' },
-  { ratio: 3, gain: 0.045, detuneCents: 3, waveform: 'sine' }
+const PIANO_SOURCES: readonly PianoSource[] = [
+  { id: 'C2', path: './audio/piano/kawai-c2.mp3', midi: 36 },
+  { id: 'F♯2', path: './audio/piano/kawai-fs2.mp3', midi: 42 },
+  { id: 'C3', path: './audio/piano/kawai-c3.mp3', midi: 48 },
+  { id: 'F♯3', path: './audio/piano/kawai-fs3.mp3', midi: 54 },
+  { id: 'C4', path: './audio/piano/kawai-c4.mp3', midi: 60 },
+  { id: 'F♯4', path: './audio/piano/kawai-fs4.mp3', midi: 66 },
+  { id: 'C5', path: './audio/piano/kawai-c5.mp3', midi: 72 },
+  { id: 'F♯5', path: './audio/piano/kawai-fs5.mp3', midi: 78 },
+  { id: 'C6', path: './audio/piano/kawai-c6.mp3', midi: 84 }
 ];
-const TRIANGLE_PARTIALS: WarmupPartial[] = [{ ratio: 1, gain: 0.18, detuneCents: 0, waveform: 'triangle' }];
-const PIANO_ENVELOPE: WarmupEnvelope = { attackSec: 0.01, decayTo: 0.0001 };
+
+export function selectWarmupSample(targetMidi: number): WarmupSample {
+  const source = PIANO_SOURCES.reduce((closest, candidate) => (
+    Math.abs(candidate.midi - targetMidi) < Math.abs(closest.midi - targetMidi) ? candidate : closest
+  ));
+  return {
+    id: source.id,
+    path: source.path,
+    sourceMidi: source.midi,
+    playbackRate: 2 ** ((targetMidi - source.midi) / 12)
+  };
+}
 
 export function createWarmupSchedule(options: WarmupOptions & { restSeconds: number }): WarmupScheduleNote[] {
   const warmup = buildWarmup(options);
@@ -40,10 +56,7 @@ export function createWarmupSchedule(options: WarmupOptions & { restSeconds: num
         frequencyHz: 440 * 2 ** ((note.midi - 69) / 12),
         startSec,
         durationSec: warmup.noteDurationSec,
-        partials: warmup.referenceVoice.kind === 'piano' ? PIANO_PARTIALS : TRIANGLE_PARTIALS,
-        envelope: warmup.referenceVoice.kind === 'piano'
-          ? PIANO_ENVELOPE
-          : { attackSec: warmup.fadeMs / 1_000, decayTo: 0.0001 }
+        sample: selectWarmupSample(note.midi)
       });
       startSec += warmup.noteDurationSec;
     }
@@ -56,42 +69,21 @@ export function createWarmupSchedule(options: WarmupOptions & { restSeconds: num
 
 export class WarmupAudioEngine {
   private context: AudioContext | null = null;
-  private activeOscillators: OscillatorNode[] = [];
+  private activeSources: AudioScheduledSourceNode[] = [];
   private targetTimers: number[] = [];
+  private readonly sampleBuffers = new Map<string, AudioBuffer>();
 
   async play(options: WarmupOptions & { restSeconds: number }, onTargetNote?: (note: string) => void): Promise<void> {
     this.stop();
     const context = this.getContext();
     const schedule = createWarmupSchedule(options);
+    await this.loadSampleBuffers(context, schedule);
     this.targetTimers = schedule.map((item) => window.setTimeout(() => onTargetNote?.(item.targetNote), item.startSec * 1_000));
     await context.resume();
     const now = context.currentTime + 0.05;
-    this.activeOscillators = schedule.flatMap((item) => item.partials.map((partial) => {
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      const startsAt = now + item.startSec;
-      const endsAt = startsAt + item.durationSec;
-      oscillator.type = partial.waveform;
-      oscillator.frequency.setValueAtTime(item.frequencyHz * partial.ratio, startsAt);
-      oscillator.detune.setValueAtTime(partial.detuneCents, startsAt);
-      gain.gain.setValueAtTime(0.0001, startsAt);
-      gain.gain.linearRampToValueAtTime(partial.gain, startsAt + item.envelope.attackSec);
-      gain.gain.exponentialRampToValueAtTime(item.envelope.decayTo, endsAt);
-      oscillator.connect(gain);
-      gain.connect(context.destination);
-      oscillator.addEventListener(
-        'ended',
-        () => {
-          oscillator.disconnect();
-          gain.disconnect();
-          this.activeOscillators = this.activeOscillators.filter((active) => active !== oscillator);
-        },
-        { once: true }
-      );
-      oscillator.start(startsAt);
-      oscillator.stop(endsAt);
-      return oscillator;
-    }));
+    for (const item of schedule) {
+      this.scheduleSampleNote(context, item, now + item.startSec);
+    }
   }
 
   stop(): void {
@@ -99,11 +91,61 @@ export class WarmupAudioEngine {
       window.clearTimeout(timer);
     }
     this.targetTimers = [];
-    for (const oscillator of this.activeOscillators) {
-      oscillator.stop();
-      oscillator.disconnect();
+    for (const source of this.activeSources) {
+      try {
+        source.stop();
+      } catch {
+        // A source that has already ended has no remaining audio to stop.
+      }
+      source.disconnect();
     }
-    this.activeOscillators = [];
+    this.activeSources = [];
+  }
+
+  private async loadSampleBuffers(context: AudioContext, schedule: readonly WarmupScheduleNote[]): Promise<void> {
+    const missingSamples = new Map(
+      schedule
+        .map((item) => item.sample)
+        .filter((sample) => !this.sampleBuffers.has(sample.path))
+        .map((sample) => [sample.path, sample])
+    );
+    await Promise.all([...missingSamples.values()].map(async (sample) => {
+      const response = await fetch(new URL(sample.path, document.baseURI));
+      if (!response.ok) {
+        throw new Error('피아노 기준음 파일을 불러오지 못했습니다.');
+      }
+      this.sampleBuffers.set(sample.path, await context.decodeAudioData(await response.arrayBuffer()));
+    }));
+  }
+
+  private scheduleSampleNote(context: AudioContext, item: WarmupScheduleNote, startsAt: number): void {
+    const buffer = this.sampleBuffers.get(item.sample.path);
+    if (!buffer) {
+      throw new Error('피아노 기준음 파일을 준비하지 못했습니다.');
+    }
+    const endsAt = startsAt + item.durationSec;
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    source.buffer = buffer;
+    source.playbackRate.setValueAtTime(item.sample.playbackRate, startsAt);
+    gain.gain.setValueAtTime(0.82, startsAt);
+    gain.gain.exponentialRampToValueAtTime(0.0001, Math.max(startsAt + 0.04, endsAt - 0.035));
+    source.connect(gain);
+    gain.connect(context.destination);
+    this.trackSource(source, [gain]);
+    source.start(startsAt);
+    source.stop(endsAt);
+  }
+
+  private trackSource(source: AudioScheduledSourceNode, nodes: AudioNode[]): void {
+    this.activeSources.push(source);
+    source.addEventListener('ended', () => {
+      source.disconnect();
+      for (const node of nodes) {
+        node.disconnect();
+      }
+      this.activeSources = this.activeSources.filter((active) => active !== source);
+    }, { once: true });
   }
 
   private getContext(): AudioContext {

@@ -12,6 +12,7 @@ describe('native Capacitor delivery', () => {
 
     expect(config).toContain('"webDir": "dist"');
     expect(config).toContain('"appId": "com.vocalpractice.helper"');
+    expect(config).toContain('"appName": "Vocal Drill"');
     expect(scripts['build:ios']).toContain('npm run build');
     expect(scripts['build:ios']).toContain('cap sync ios');
     expect(scripts['build:android']).toContain('npm run build');
@@ -53,14 +54,21 @@ describe('native Capacitor delivery', () => {
     }
   });
 
-  it('uses a non-empty branded iOS launch screen before the WebView is ready', async () => {
-    const [launchScreen, bridgeViewController] = await Promise.all([
+  it('uses the canonical product name across native launch and app surfaces', async () => {
+    const [launchScreen, bridgeViewController, iosPlist, androidStrings, appUi] = await Promise.all([
       readFile(new URL('../../ios/App/App/Base.lproj/LaunchScreen.storyboard', import.meta.url), 'utf8'),
-      readFile(new URL('../../ios/App/App/VocalBridgeViewController.swift', import.meta.url), 'utf8')
+      readFile(new URL('../../ios/App/App/VocalBridgeViewController.swift', import.meta.url), 'utf8'),
+      readFile(new URL('../../ios/App/App/Info.plist', import.meta.url), 'utf8'),
+      readFile(new URL('../../android/app/src/main/res/values/strings.xml', import.meta.url), 'utf8'),
+      readFile(new URL('../../src/ui/app.ts', import.meta.url), 'utf8')
     ]);
 
-    expect(launchScreen).toContain('보컬 연습');
+    expect(launchScreen).toContain('Vocal Drill');
     expect(launchScreen).toContain('연습을 준비하고 있어요.');
+    expect(iosPlist).toContain('<string>Vocal Drill</string>');
+    expect(androidStrings).toContain('<string name="app_name">Vocal Drill</string>');
+    expect(androidStrings).toContain('<string name="title_activity_main">Vocal Drill</string>');
+    expect(appUi).toContain('<span class="wordmark">Vocal Drill</span>');
     expect(launchScreen).not.toContain('image="Splash"');
     expect(bridgeViewController).toContain('backgroundColor');
     expect(bridgeViewController).toContain('isOpaque = false');

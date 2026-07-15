@@ -62,13 +62,13 @@ The visible setting is a three-option control: System, Light, Dark. It applies
 to the launch gate and every screen without an intermediate flash. The stored
 choice never leaves the browser.
 
-## Piano-like lip trill reference
+## Piano scale reference
 
-Lip trill keeps its major-scale timing and pitch sequence but renders each note
-as a local piano-like voice: a fundamental plus low-amplitude, slightly detuned
-harmonic partials with a fast attack and decaying envelope. No piano sample,
-network download, third-party soundfont, or asset license is introduced.
-Major scale retains its softer triangle reference.
+Warm-up is a configurable piano scale: start note, maximum note, interval, and
+direction are explicit controls rather than hidden behind a routine label.
+Every scale uses a local bank of real CC0 Kawai piano recordings, with only a
+nearby-note playback-rate adjustment. The samples are bundled with the app;
+there is no network download or third-party runtime soundfont.
 
 ## Acceptance criteria
 
@@ -76,8 +76,8 @@ Major scale retains its softer triangle reference.
    choice persists locally.
 2. A launch gate appears no more than once per browser app session and no
    later view renders an ad container.
-3. The lip-trill schedule creates piano-like partial voices locally; major
-   scale remains triangle-based.
+3. The scale schedule follows the chosen range, interval, and direction and
+   plays locally bundled real piano recordings.
 4. Existing local template, song, warm-up, pitch, recorder, and result flows
    remain operable with keyboard focus and mobile touch targets.
 5. Visual QA covers both themes and mobile widths; behavior tests cover theme

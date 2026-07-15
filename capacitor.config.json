@@ -1,6 +1,6 @@
 {
   "appId": "com.vocalpractice.helper",
-  "appName": "Vocal Practice",
+  "appName": "Vocal Drill",
   "webDir": "dist",
   "android": {
     "allowMixedContent": false

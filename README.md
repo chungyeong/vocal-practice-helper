@@ -1,6 +1,6 @@
-# 보컬 연습 도우미
+# Vocal Drill
 
-로컬 파일로 구간 반복, 키 조절, 실시간 피치, 워밍업, 카메라/마이크 녹음을 하는 정적 PWA입니다. 현재 앱 이름은 임시 표기이며 제품명은 확정하지 않았습니다.
+로컬 파일로 구간 반복, 키 조절, 실시간 피치, 워밍업, 카메라/마이크 녹음을 하는 정적 PWA입니다.
 
 ## 실행
 
@@ -17,7 +17,7 @@ npm run dev
 - 전체 곡 또는 직접 지정한 시작/끝 구간을 1–20회 반복하고, 반복 사이에 0–10초 휴식
 - −12~+12반음 키 변경(재생 중 변경은 다음 반복부터 적용)
 - 마이크 기반 음명, 센트, 실시간 피치 곡선
-- 립트릴과 메이저 스케일의 앱 생성 기준음 워밍업(C3–C5, 60–120 BPM)
+- 시작음·최고음·2/3/4/5/8도 간격·상행/하행/왕복을 정하는 로컬 피아노 스케일(C2–C6, 60–120 BPM). CC0 실제 Kawai 피아노 샘플을 앱에 번들해 이 기기에서만 재생
 - 카메라+마이크+피치 오버레이 녹화 및 카메라 거부 시 오디오 전용 결과
 - 결과의 로컬 재생, `.webm` 내보내기, 삭제
 
@@ -41,6 +41,17 @@ npm run dev
 npm test
 npm run typecheck
 npm run build
+npm run test:e2e
+npm run verify:ios
+```
+
+Android Debug APK 검증은 JDK 21이 필요합니다. Android Studio를 설치했다면
+다음처럼 내장 JDK를 사용할 수 있습니다.
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+export PATH="$JAVA_HOME/bin:$PATH"
+npm run verify:android
 ```
 
 자동 검증과 현재 수동 확인 기록은 [validation.md](work/evidence/validation.md)에 있습니다.

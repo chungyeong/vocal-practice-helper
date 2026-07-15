@@ -70,6 +70,29 @@ describe('PracticeScheduler', () => {
     expect(remaining).toEqual([1_900]);
   });
 
+  it('keeps an active rest countdown while using changed settings for the next boundary', () => {
+    vi.useFakeTimers();
+    const events: string[] = [];
+    const scheduler = new PracticeScheduler({ loopCount: 3, restSeconds: 2 }, (event) => {
+      if (event.type !== 'rest-progress') {
+        events.push(event.type === 'play' ? `play:${event.pass}` : event.type === 'rest' ? `rest:${event.durationMs}` : event.type);
+      }
+    });
+
+    scheduler.start();
+    scheduler.completePass();
+    vi.advanceTimersByTime(500);
+    scheduler.updateSettings({ loopCount: 3, restSeconds: 0 });
+    vi.advanceTimersByTime(1_499);
+
+    expect(events).toEqual(['play:1', 'rest:2000']);
+
+    vi.advanceTimersByTime(1);
+    scheduler.completePass();
+
+    expect(events).toEqual(['play:1', 'rest:2000', 'play:2', 'rest:0', 'play:3']);
+  });
+
   it('pauses a rest countdown and resumes the same next pass after the remaining time', () => {
     vi.useFakeTimers();
     const events: string[] = [];

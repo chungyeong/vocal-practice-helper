@@ -1,6 +1,6 @@
 import type { Segment } from '../domain/models';
 import type { DetectedPitch } from '../audio/pitch';
-import type { WarmupKind } from '../domain/music';
+import type { WarmupDirection, WarmupKind } from '../domain/music';
 import type { ReferencePitchEvent } from '../practice/reference-pitch';
 import { normalizeLanguagePreference, type LanguagePreference } from '../i18n/catalog';
 
@@ -51,6 +51,10 @@ export interface PracticeTemplate {
     root: string;
     bpm: number;
     passes: number;
+    startNote?: string;
+    highestNote?: string;
+    stepDegrees?: number;
+    direction?: WarmupDirection;
   };
   createdAt: number;
   updatedAt: number;

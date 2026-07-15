@@ -206,6 +206,36 @@ describe('local practice runtime', () => {
     expect((session as unknown as { activeSemitoneShift?: number }).activeSemitoneShift).toBe(-4);
   });
 
+  it('applies changed repeat settings after the current pass without restarting it', async () => {
+    let onEnded: (() => void) | undefined;
+    const events: string[] = [];
+    const play = vi.fn(async (request: { onEnded: () => void }) => {
+      onEnded = request.onEnded;
+    });
+    const stop = vi.fn();
+    const session = new LocalPracticeSession({ play, stop }, undefined, (event) => events.push(event.type));
+    session.setTemplate({
+      id: 'template-repeat-settings', name: '연습', type: 'song',
+      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 1, decodeStatus: 'ready', blobKey: 'template-repeat-settings:source' },
+      segment: null, semitoneShift: 0, loopCount: 3, restSeconds: 2, createdAt: 1, updatedAt: 1
+    });
+    stop.mockClear();
+
+    await session.start();
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+
+    (session as LocalPracticeSession & { updateRepeatSettings(settings: { loopCount: number; restSeconds: number }): void })
+      .updateRepeatSettings({ loopCount: 2, restSeconds: 0 });
+    expect(stop).not.toHaveBeenCalled();
+
+    onEnded?.();
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+    onEnded?.();
+
+    await vi.waitFor(() => expect(events).toContain('complete'));
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+
   it('reports the key actually active for a pass after applying a queued change', async () => {
     let onEnded: (() => void) | undefined;
     const observedShifts: number[] = [];

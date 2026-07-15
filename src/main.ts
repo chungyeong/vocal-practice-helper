@@ -9,19 +9,22 @@ import { assessRecordingStorage, startLocalRecording, type ActiveLocalRecording 
 import { createWebExportPort, exportLocalRecording } from './media/export';
 import { createWarmupTemplate } from './practice/warmup-template';
 import { stopPracticeLifecycle } from './practice/lifecycle';
+import { stopRecordingBeforePracticeTeardown } from './practice/recording-lifecycle';
 import { markLaunchGateSeen } from './privacy';
 import { LocalPracticeStore, type PracticeTemplate } from './storage/local-store';
 import { renderApp, type LocalPracticeApp } from './ui/app';
+import { renderBootstrapFailure } from './ui/bootstrap-error';
 import { advancePitchViewport, createPitchViewport, pitchAxisLabels, projectPitchWindow } from './ui/pitch-chart';
 import { registerPwa } from './pwa';
-import { resolveAppLocale } from './i18n/catalog';
+import { practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale } from './i18n/catalog';
+import { createRuntimeLocale } from './i18n/runtime-locale';
 
 const root = document.querySelector<HTMLElement>('#app');
 if (!root) {
   throw new Error('앱 루트를 찾을 수 없습니다.');
 }
 
-void bootstrap(root);
+void bootstrap(root).catch(() => renderBootstrapFailure(root, () => window.location.reload(), resolveAppLocale('system', navigator.languages)));
 
 const MAX_RECORDING_DURATION_MS = 10 * 60 * 1_000;
 
@@ -30,6 +33,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   const store = await LocalPracticeStore.open();
   let appSettings = await store.getAppSettings();
   const initialLocale = resolveAppLocale(appSettings.language, navigator.languages);
+  const runtimeLocale = createRuntimeLocale(appSettings.language, navigator.languages);
   const launchState = deriveAppLaunchState(
     appSettings,
     window.sessionStorage,
@@ -49,27 +53,27 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       if (event.type === 'play') {
         app.setRestCountdown(null);
         app.setReferenceSemitoneShift(session.activeSemitoneShift);
-        app.setPracticeMessage(`${event.pass}회차 재생 중`);
+        app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'playing', { pass: event.pass }));
       }
       if (event.type === 'preparing-shift') {
-        app.setPracticeMessage(`키 ${event.semitoneShift > 0 ? '+' : ''}${event.semitoneShift}반음 준비 중`);
+        app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'preparing-shift', { semitoneShift: event.semitoneShift }));
       }
       if (event.type === 'playback-started') {
-        app.setPracticeMessage(`${event.pass}회차 재생 중`);
+        app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'playing', { pass: event.pass }));
       }
       if (event.type === 'rest') {
         app.setRestCountdown({ nextPass: event.nextPass, remainingMs: event.durationMs, totalMs: event.durationMs });
-        app.setPracticeMessage(`다음 ${event.nextPass}회차 전 휴식`);
+        app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'rest', { nextPass: event.nextPass }));
       }
       if (event.type === 'rest-progress') {
-        app.setRestCountdown({ nextPass: event.nextPass, remainingMs: event.remainingMs, totalMs: currentTemplate?.restSeconds ? currentTemplate.restSeconds * 1_000 : event.remainingMs });
+        app.setRestCountdown({ nextPass: event.nextPass, remainingMs: event.remainingMs, totalMs: event.totalMs });
       }
       if (event.type === 'paused') {
-        app.setPracticeMessage('연습을 일시정지했습니다.');
+        app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'paused'));
       }
       if (event.type === 'complete') {
         app.setRestCountdown(null);
-        app.setPracticeMessage('설정한 반복 연습이 끝났습니다.');
+        app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'complete'));
       }
     }
   );
@@ -101,9 +105,19 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       window.clearTimeout(recordingLimitTimer);
       recordingLimitTimer = null;
     }
-    const finished = await active.stop();
-    await stopPractice();
-    app.showRecording(finished);
+    try {
+      const finished = await stopRecordingBeforePracticeTeardown(active, stopPractice);
+      app.showRecording(finished);
+    } catch (error) {
+      try {
+        app.setRecoverableRecordings(await store.listRecoverableRecordings());
+      } catch {
+        // The original recording failure remains the actionable error if the recovery list cannot refresh.
+      }
+      throw new Error(recordingRecoveryMessage(runtimeLocale.current()), {
+        cause: error
+      });
+    }
   };
   app = renderApp(rootElement, {
     theme: launchState.theme,
@@ -122,6 +136,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     },
     onLanguageChange: async (language) => {
       appSettings = { ...appSettings, language };
+      runtimeLocale.update(language);
       await store.saveAppSettings(appSettings);
     },
     onCalibrationChange: async (microphoneCalibrationCents) => {
@@ -217,6 +232,26 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       app.setTemplates(await store.listTemplates());
       return template;
     },
+    onPracticeRepeatSettingsChange: async ({ loopCount, restSeconds }) => {
+      if (!currentTemplate) {
+        throw new Error('연습 템플릿을 먼저 열어주세요.');
+      }
+      const updated = updatePracticeTemplate(currentTemplate, {
+        name: currentTemplate.name,
+        semitoneShift: currentTemplate.semitoneShift,
+        loopCount,
+        restSeconds,
+        segmentStartSec: currentTemplate.segment?.startSec ?? null,
+        segmentEndSec: currentTemplate.segment?.endSec ?? null
+      }, Date.now());
+      await store.saveTemplate(updated);
+      currentTemplate = updated;
+      if (updated.type === 'song') {
+        session.updateRepeatSettings({ loopCount: updated.loopCount, restSeconds: updated.restSeconds });
+      }
+      app.setTemplates(await store.listTemplates());
+      return updated;
+    },
     onSemitoneChange: (delta) => {
       requestedSemitone = Math.max(-12, Math.min(12, requestedSemitone + delta));
       session.changeSemitone(requestedSemitone);
@@ -250,8 +285,12 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         getPitchSamples: () => recordingPitchSamples
       });
       recordingLimitTimer = window.setTimeout(() => {
-        app.setPracticeMessage('최대 10분에 도달해 녹음을 저장합니다.');
-        void stopActiveRecording();
+        app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'recording-limit'));
+        void stopActiveRecording()
+          .catch((error: unknown) => {
+            app.setPracticeMessage(error instanceof Error ? error.message : recordingRecoveryMessage(runtimeLocale.current()));
+          })
+          .finally(() => app.setRecordingActive(false));
       }, MAX_RECORDING_DURATION_MS);
       try {
         await pitchMonitor.start(reportLivePitch);

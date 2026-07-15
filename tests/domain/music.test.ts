@@ -12,18 +12,44 @@ describe('local music helpers', () => {
     expect(Math.abs(pitch.cents)).toBeLessThanOrEqual(5);
   });
 
-  it('builds a one-octave major scale up and down for lip trills', () => {
-    const warmup = buildWarmup({ kind: 'lip-trill', root: 'C3', bpm: 80, passes: 1 });
+  it('builds a selected third-by-third piano scale through the requested maximum note', () => {
+    const warmup = buildWarmup({
+      kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 3, direction: 'up', bpm: 80, passes: 1
+    } as never);
 
     expect(warmup.notes.map((note) => note.label)).toEqual([
-      'C3', 'D3', 'E3', 'F3', 'G3', 'A3', 'B3', 'C4', 'B3', 'A3', 'G3', 'F3', 'E3', 'D3', 'C3'
+      'C3', 'E3', 'G3', 'B3', 'C4'
     ]);
     expect(warmup.referenceVoice).toEqual({ kind: 'piano' });
     expect(warmup.noteDurationSec).toBe(0.75);
     expect(warmup.fadeMs).toBe(80);
   });
 
-  it('keeps major-scale practice on the softer triangle reference voice', () => {
-    expect(buildWarmup({ kind: 'major-scale', root: 'C3', bpm: 80, passes: 1 }).referenceVoice).toEqual({ kind: 'triangle' });
+  it('mirrors the chosen scale only after the upper note for ascending then descending practice', () => {
+    const warmup = buildWarmup({
+      kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 3, direction: 'up-down', bpm: 80, passes: 1
+    } as never);
+
+    expect(warmup.notes.map((note) => note.label)).toEqual([
+      'C3', 'E3', 'G3', 'B3', 'C4', 'B3', 'G3', 'E3', 'C3'
+    ]);
+  });
+
+  it('runs the selected scale downward from its maximum note without an ascending lead-in', () => {
+    const warmup = buildWarmup({
+      kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 3, direction: 'down', bpm: 80, passes: 1
+    } as never);
+
+    expect(warmup.notes.map((note) => note.label)).toEqual(['C4', 'B3', 'G3', 'E3', 'C3']);
+  });
+
+  it('rejects a maximum note that is not above the scale start', () => {
+    expect(() => buildWarmup({
+      kind: 'scale', startNote: 'C4', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 1
+    } as never)).toThrow('최고음은 시작음보다 높아야 합니다.');
+  });
+
+  it('keeps legacy scale templates playable through the piano reference voice', () => {
+    expect(buildWarmup({ kind: 'major-scale', root: 'C3', bpm: 80, passes: 1 }).referenceVoice).toEqual({ kind: 'piano' });
   });
 });

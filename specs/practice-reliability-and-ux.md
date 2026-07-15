@@ -57,11 +57,17 @@ paths as production-ready.
    same countdown and does not start audio early.
 4. Before navigation away from Practice, starting another template, opening a
    result, or disposing the app, the runtime stops the song or warm-up, clears
-   scheduled rest/countdown callbacks, stops pitch monitoring, and clears any
-   active preview. A result page must never have source playback running.
+   scheduled rest/countdown callbacks, stops pitch monitoring, and pauses any
+   active source-preview media before its element is removed or its object URL
+   is revoked. A result page must never have source playback running.
 5. The scheduler emits pass, rest-start, rest-progress at 100 ms granularity,
    paused, and complete state. The UI uses structured state rather than parsing
    status text.
+6. A saved song template exposes its repeat count and pre-repeat rest in
+   Practice, not only while the template is first created. A confirmed change
+   persists locally and updates the active session. If playback is active, the
+   current song pass and any rest countdown already in progress are preserved;
+   the changed values govern the next scheduler boundary and every later pass.
 
 ## Recording, playback, and export truthfulness
 
@@ -153,6 +159,16 @@ paths as production-ready.
    adjacent natural notes only; it never jumps a full octave.
 6. If a template has no reference sequence, Practice preserves the existing
    live-pitch-only chart and offers a clear action to add a reference later.
+7. The source editor may show manually entered reference notes in a separate,
+   one-octave reference lane beneath the amplitude waveform. Its left axis
+   shows `도, 레, 미, 파, 솔, 라, 시, 도` plus letter-and-octave labels. The
+   lane follows the octave selected in the reference-note editor. The amplitude
+   waveform itself never receives an octave axis or is presented as pitch data.
+8. The manual reference-note editor is an optional advanced workflow. It is
+   collapsed by default so the student’s primary sequence remains: choose a
+   local file, preview it, set a range, then save. Opening it explicitly says
+   that it records notes entered by a student or teacher; it does not analyse
+   or infer the uploaded song’s melody.
 
 ## UX/UI and accessibility contract
 
@@ -171,7 +187,10 @@ paths as production-ready.
    practice, result, and error states.
 6. Before asynchronous local storage and audio capability initialization finish,
    the static app shell shows a visible, local-only preparation state instead
-   of an empty viewport. The runtime replaces it with the resolved app view.
+   of an empty viewport. The runtime replaces it with the resolved app view. If
+   local storage initialization fails, that shell is replaced with an explicit
+   local-storage error and retry action; it must never remain indefinitely in a
+   preparation state or fail silently.
 7. Decorative music imagery must not imitate an instrument unless it accurately
    communicates that instrument's structure or function. The warm-up entry
    remains a text-and-action surface rather than showing a misleading piano
@@ -187,7 +206,9 @@ paths as production-ready.
 2. Settings offers a labelled language control with `Device language` plus all
    six explicit languages. A changed selection is stored locally with existing
    app settings and takes effect immediately without losing the current view,
-   local templates, selected source, or recording state.
+   local templates, selected source, or recording state. Subsequent runtime
+   practice statuses and recovery messages use the new language without a
+   reload.
 3. All app-owned visible copy, status text, accessibility labels, button labels,
    validation errors, and document language metadata are sourced through a
    typed local translation catalog. No translation is fetched from a service.
@@ -238,3 +259,6 @@ paths as production-ready.
    device evidence documents audio quality before release.
 7. Playwright covers browser capability fallbacks with fake media; the manual
    checklist covers Android, desktop, and iOS/container media behavior.
+8. A saved song template can change repeat count and pre-repeat rest from
+   Practice. The persisted template, displayed practice summary, and later
+   playback boundaries agree, without restarting the current pass.

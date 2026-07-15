@@ -6,7 +6,7 @@ export interface SchedulerSettings {
 export type SchedulerEvent =
   | { type: 'play'; pass: number }
   | { type: 'rest'; nextPass: number; durationMs: number }
-  | { type: 'rest-progress'; nextPass: number; remainingMs: number }
+  | { type: 'rest-progress'; nextPass: number; remainingMs: number; totalMs: number }
   | { type: 'paused' }
   | { type: 'complete' };
 
@@ -18,15 +18,20 @@ export class PracticeScheduler {
   private restProgressTimer: ReturnType<typeof setInterval> | null = null;
   private restDeadlineMs: number | null = null;
   private restRemainingMs: number | null = null;
+  private restTotalMs: number | null = null;
   private nextPass: number | null = null;
 
   constructor(
-    private readonly settings: SchedulerSettings,
+    private settings: SchedulerSettings,
     private readonly onEvent: (event: SchedulerEvent) => void
   ) {}
 
   get isResting(): boolean {
     return this.nextPass !== null;
+  }
+
+  updateSettings(settings: SchedulerSettings): void {
+    this.settings = settings;
   }
 
   start(): void {
@@ -55,6 +60,7 @@ export class PracticeScheduler {
     this.onEvent({ type: 'rest', nextPass, durationMs });
     this.nextPass = nextPass;
     this.restRemainingMs = durationMs;
+    this.restTotalMs = durationMs;
 
     if (durationMs === 0) {
       this.advanceRest();
@@ -98,6 +104,7 @@ export class PracticeScheduler {
     this.clearRestTimers();
     this.restDeadlineMs = null;
     this.restRemainingMs = null;
+    this.restTotalMs = null;
     this.nextPass = null;
   }
 
@@ -113,7 +120,8 @@ export class PracticeScheduler {
       this.onEvent({
         type: 'rest-progress',
         nextPass: this.nextPass,
-        remainingMs: Math.max(0, this.restDeadlineMs - Date.now())
+        remainingMs: Math.max(0, this.restDeadlineMs - Date.now()),
+        totalMs: this.restTotalMs ?? durationMs
       });
     }, 100);
   }
@@ -122,6 +130,7 @@ export class PracticeScheduler {
     this.clearRestTimers();
     this.restDeadlineMs = null;
     this.restRemainingMs = null;
+    this.restTotalMs = null;
     const nextPass = this.nextPass;
     this.nextPass = null;
     if (!this.running || this.paused || nextPass === null) {

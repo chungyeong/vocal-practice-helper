@@ -1,6 +1,6 @@
 {
-  "name": "보컬 연습 도우미",
-  "short_name": "보컬 연습",
+  "name": "Vocal Drill",
+  "short_name": "Vocal Drill",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#111318",

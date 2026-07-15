@@ -14,7 +14,7 @@
                         <rect key="frame" x="0.0" y="0.0" width="375" height="667"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
-                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="보컬 연습" textAlignment="center" lineBreakMode="tailTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="L1B-0t-001">
+                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="Vocal Drill" textAlignment="center" lineBreakMode="tailTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="L1B-0t-001">
                                 <fontDescription key="fontDescription" type="system" weight="bold" pointSize="30"/>
                                 <color key="textColor" red="0.09019607843" green="0.13725490196" blue="0.20392156863" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                                 <nil key="highlightedColor"/>

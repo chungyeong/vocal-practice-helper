@@ -15,6 +15,21 @@ inside a single launch gate. It appears at most once per browser app session,
 before the local library opens. Ads are excluded from Home, Template Library,
 Template Editor, Practice, Recording, and Result screens.
 
+## Product branding
+
+- The canonical public product name is **Vocal Drill**. It appears unchanged in
+  the web document title, web bootstrap state, installed PWA name, in-app
+  wordmark, Capacitor app name, Android display resources, iOS display name,
+  and iOS native launch screen.
+- Localized feature copy may describe the product as vocal practice, but it
+  must not replace the canonical product name in a brand surface.
+- The existing web origin, `com.vocalpractice.helper` application identifier,
+  and native bridge/class filenames remain unchanged. A visual product rename
+  must not create a second installed app or break updates for existing users.
+- Acceptance: the web, installed PWA, Android, and iOS launch surfaces all
+  expose `Vocal Drill`; automated file-level tests protect those surfaces and
+  the stable app identifier.
+
 ## Target user and job
 
 An individual vocal student repeatedly practices a full song or a difficult
@@ -197,19 +212,38 @@ file again. The app must never silently delete a user's recording.
   underruns or audible gaps. Unsupported devices disable the control instead of
   changing speed.
 
-### Warm-up preset contract
+### Piano scale warm-up contract
 
-- Lip trill: a locally synthesized piano-like reference plays a major scale up
-  and down over one octave. It uses short decaying harmonic partials rather
-  than an externally loaded or sampled piano file. Each note lasts one quarter
-  note at 80 BPM with an 80 ms gain fade.
-- Major scale: the same note sequence is played with a softer triangle-wave
-  reference and target-note lane.
-- The user selects a root from C3 through C5, 60–120 BPM in 5 BPM steps, and
-  1–10 total passes. Song-only source, segment, and semitone-shift controls do
-  not apply; changing the warm-up root supplies the transpose behavior.
-- Warm-up templates use the same loop rest setting and local pitch/recording
-  result pipeline as song templates.
+1. A warm-up template is a configurable local piano scale, not a fixed
+   lip-trill or triangle-wave preset. It stores a start note, a maximum note,
+   a diatonic step interval (2nd, 3rd, 4th, 5th, or octave), and a direction:
+   ascending, descending, or ascending then descending.
+2. The generated notes follow the equal-tempered major scale rooted at the
+   selected start note and never exceed the selected maximum note. Ascending
+   then descending does not duplicate its turning note. The maximum note must
+   be higher than the start note; invalid templates cannot save.
+3. The editor supports notes from C2 through C6, 60–120 BPM in 5 BPM steps,
+   and 1–10 total passes. Song-only source, segment, and semitone-shift
+   controls do not apply.
+4. Every generated note plays a real, bundled piano recording selected from a
+   local chromatic sample bank. The engine may change its playback rate only to
+   reach a neighbouring note; it must not synthesize the reference from
+   oscillators, triangle waves, noise bursts, or harmonic partials. The
+   target-note lane remains available while it plays.
+5. The bundled piano recordings must have a commercial-safe, documented
+   license. The initial bank is the Kawai Grand Piano material from the
+   Versilian Community Sample Library (VCSL), pinned to source revision
+   `dfcf4a4918771eee884b96ad4493de82ef84daf6` and CC0-1.0. A source notice,
+   license, source URL, source revision, and conversion details ship with the
+   asset. Playback fetches only app-bundled same-origin files: it never loads a
+   remote sample, soundfont, or third-party audio at runtime.
+6. Existing stored lip-trill and major-scale templates remain playable. They
+   are interpreted as the legacy one-octave, ascending-and-descending scale and
+   rendered through the local piano sample bank.
+7. Warm-up templates use the same loop rest setting and local pitch/recording
+   result pipeline as song templates. After saving, both song and warm-up
+   templates expose editable repeat and rest settings; the changed values
+   persist locally and affect the next playback.
 
 ## Advertisements and privacy
 

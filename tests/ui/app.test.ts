@@ -45,7 +45,7 @@ describe('local practice app views', () => {
     renderApp(root);
 
     expect(root.querySelector('.piano-motif')).toBeNull();
-    expect(root.querySelector<HTMLButtonElement>('[data-action="new-warmup"]')?.textContent).toContain('워밍업 만들기');
+    expect(root.querySelector<HTMLButtonElement>('[data-action="new-warmup"]')?.textContent).toContain('스케일 만들기');
   });
 
   it('uses the selected theme across the notebook shell and persists a new choice through its callback', () => {
@@ -225,22 +225,28 @@ describe('local practice app views', () => {
     await vi.waitFor(() => expect(root.textContent).toContain('저장된 원곡 파일을 찾을 수 없습니다. 새 파일로 템플릿을 다시 만드세요.'));
   });
 
-  it('creates a generated lip-trill warm-up without asking for a commercial song file', async () => {
-    const onStartWarmup = vi.fn(async (_input: unknown) => createTemplate({ id: 'warmup-1', type: 'warmup', name: '립트릴 · C3' }));
+  it('creates a generated piano-scale warm-up with range, interval, and direction controls', async () => {
+    const onStartWarmup = vi.fn(async (_input: unknown) => createTemplate({ id: 'warmup-1', type: 'warmup', name: '피아노 스케일 · C3–C4' }));
     renderApp(root, { onStartWarmup });
 
     root.querySelector<HTMLButtonElement>('[data-action="new-warmup"]')?.click();
-    const rootNote = root.querySelector<HTMLSelectElement>('select[name="warmup-root"]');
+    const startNote = root.querySelector<HTMLSelectElement>('select[name="warmup-start"]');
+    const highestNote = root.querySelector<HTMLSelectElement>('select[name="warmup-highest"]');
+    const interval = root.querySelector<HTMLSelectElement>('select[name="warmup-interval"]');
+    const direction = root.querySelector<HTMLSelectElement>('select[name="warmup-direction"]');
     const passes = root.querySelector<HTMLSelectElement>('select[name="warmup-passes"]');
-    if (rootNote && passes) {
-      rootNote.value = 'C3';
+    if (startNote && highestNote && interval && direction && passes) {
+      startNote.value = 'C3';
+      highestNote.value = 'C4';
+      interval.value = '3';
+      direction.value = 'up-down';
       passes.value = '3';
     }
     root.querySelector<HTMLButtonElement>('[data-action="start-warmup"]')?.click();
 
     await vi.waitFor(() =>
       expect(onStartWarmup).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'lip-trill', root: 'C3', bpm: 80, passes: 3, restSeconds: 2 })
+        expect.objectContaining({ kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 3, direction: 'up-down', bpm: 80, passes: 3, restSeconds: 2 })
       )
     );
     expect(root.querySelector<HTMLInputElement>('input[type="file"]')).toBeNull();
@@ -383,6 +389,30 @@ describe('local practice app views', () => {
     expect(root.querySelector<HTMLInputElement>('[name="segment-start"]')?.value).toBe('00:05.4');
   });
 
+  it('seeks the local source preview when the student taps a waveform position', async () => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:waveform-seek'), revokeObjectURL: vi.fn() });
+    const onInspectSource = vi.fn(async () => ({ durationSec: 112, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
+    renderApp(root, { onInspectSource } as Parameters<typeof renderApp>[1] & { onInspectSource: typeof onInspectSource });
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    const source = new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' });
+    Object.defineProperty(input, 'files', { value: [source] });
+    input?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector<HTMLAudioElement>('[data-source-preview]')).not.toBeNull());
+    const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
+    const waveform = root.querySelector<SVGSVGElement>('[data-waveform]');
+    if (!preview || !waveform) {
+      return;
+    }
+    vi.spyOn(waveform, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 0, 200, 88));
+
+    waveform.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 120 }));
+
+    expect(preview.currentTime).toBeCloseTo(56);
+    expect(root.querySelector<HTMLOutputElement>('[data-waveform-current]')?.textContent).toBe('00:56.0');
+  });
+
   it('adds, replaces, and clears manual reference notes at the local preview playhead', async () => {
     vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:reference-preview'), revokeObjectURL: vi.fn() });
     const onInspectSource = vi.fn(async () => ({ durationSec: 112, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
@@ -399,6 +429,7 @@ describe('local practice app views', () => {
       return;
     }
     Object.defineProperty(preview, 'currentTime', { value: 12.4, configurable: true });
+    root.querySelector<HTMLButtonElement>('[data-action="open-reference-guide"]')?.click();
 
     root.querySelector<HTMLButtonElement>('[data-reference-midi="67"]')?.click();
     expect(root.querySelector('[data-reference-event="12.4"]')?.textContent).toContain('G4');
@@ -410,6 +441,37 @@ describe('local practice app views', () => {
 
     root.querySelector<HTMLButtonElement>('[data-action="clear-reference-pitches"]')?.click();
     expect(root.querySelector('[data-reference-event]')).toBeNull();
+  });
+
+  it('renders manually entered source reference notes in a separate octave-labelled lane', async () => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:reference-lane'), revokeObjectURL: vi.fn() });
+    const onInspectSource = vi.fn(async () => ({ durationSec: 112, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
+    renderApp(root, { onInspectSource } as Parameters<typeof renderApp>[1] & { onInspectSource: typeof onInspectSource });
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    const source = new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' });
+    Object.defineProperty(input, 'files', { value: [source] });
+    input?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="open-reference-guide"]')).not.toBeNull());
+    expect(root.querySelector('[data-reference-pitch-editor]')).toBeNull();
+    expect(root.querySelector('[data-source-reference-chart]')).toBeNull();
+    expect(root.querySelector('[data-waveform]')?.getAttribute('aria-label')).toContain('원곡 파형');
+
+    root.querySelector<HTMLButtonElement>('[data-action="open-reference-guide"]')?.click();
+    expect(root.querySelector('[data-reference-pitch-editor]')).not.toBeNull();
+    expect(root.textContent).toContain('자동으로 분석하지 않습니다');
+    expect(root.querySelector('[data-source-reference-axis]')?.textContent).toContain('C4');
+
+    const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
+    if (!preview) {
+      return;
+    }
+    Object.defineProperty(preview, 'currentTime', { value: 12.4, configurable: true });
+    root.querySelector<HTMLButtonElement>('[data-reference-midi="67"]')?.click();
+
+    expect(root.querySelector('[data-source-reference-curve] path')).not.toBeNull();
+    expect(root.textContent).toContain('파형은 소리 크기');
   });
 
   it('repeats only the selected local source preview range', async () => {
@@ -442,6 +504,51 @@ describe('local practice app views', () => {
     expect(preview.currentTime).toBe(10);
   });
 
+  it('pauses an active source preview before navigation replaces the editor', async () => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:navigation-preview'), revokeObjectURL: vi.fn() });
+    const onInspectSource = vi.fn(async () => ({ durationSec: 112, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
+    const app = renderApp(root, { onInspectSource } as Parameters<typeof renderApp>[1] & { onInspectSource: typeof onInspectSource });
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    const source = new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' });
+    Object.defineProperty(input, 'files', { value: [source] });
+    input?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector<HTMLAudioElement>('[data-source-preview]')).not.toBeNull());
+    const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
+    if (!preview) {
+      return;
+    }
+    const pause = vi.spyOn(preview, 'pause').mockImplementation(() => undefined);
+
+    app.navigate('home');
+
+    expect(pause).toHaveBeenCalledOnce();
+  });
+
+  it('pauses the previous source preview before replacing it with another local file', async () => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:replacement-preview'), revokeObjectURL: vi.fn() });
+    const onInspectSource = vi.fn(async () => ({ durationSec: 112, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
+    renderApp(root, { onInspectSource } as Parameters<typeof renderApp>[1] & { onInspectSource: typeof onInspectSource });
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const initialInput = root.querySelector<HTMLInputElement>('input[type="file"]');
+    Object.defineProperty(initialInput, 'files', { value: [new File(['first'], 'first.mp3', { type: 'audio/mpeg' })] });
+    initialInput?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector<HTMLAudioElement>('[data-source-preview]')).not.toBeNull());
+    const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
+    const replacementInput = root.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!preview || !replacementInput) {
+      return;
+    }
+    const pause = vi.spyOn(preview, 'pause').mockImplementation(() => undefined);
+    Object.defineProperty(replacementInput, 'files', { value: [new File(['second'], 'second.mp3', { type: 'audio/mpeg' })] });
+
+    replacementInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+    expect(pause).toHaveBeenCalledOnce();
+  });
+
   it('does not render an ad container outside the launch gate', () => {
     const app = renderApp(root);
 
@@ -466,6 +573,75 @@ describe('local practice app views', () => {
     expect(onTogglePlayback).toHaveBeenCalledOnce();
     expect(onSemitoneChange).toHaveBeenCalledWith(-1);
     expect(onStartPitchMonitor).toHaveBeenCalledOnce();
+  });
+
+  it('changes and persists repeat settings from an opened song template', async () => {
+    const saved = createTemplate({ loopCount: 3, restSeconds: 2 });
+    const onPracticeRepeatSettingsChange = vi.fn(async (settings: { loopCount: number; restSeconds: number }) => ({ ...saved, ...settings }));
+    const app = renderApp(root, {
+      onPracticeRepeatSettingsChange
+    } as Parameters<typeof renderApp>[1] & { onPracticeRepeatSettingsChange: typeof onPracticeRepeatSettingsChange });
+
+    app.navigate('practice');
+    root.querySelector<HTMLButtonElement>('[data-action="shift-up"]')?.click();
+    expect(root.querySelector<HTMLOutputElement>('[data-practice-key]')?.textContent).toBe('+1 반음');
+    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+    expect(loopCount).not.toBeNull();
+    if (!loopCount) {
+      return;
+    }
+    loopCount.value = '5';
+    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledWith({ loopCount: 5, restSeconds: 2 }));
+    expect(root.querySelector('[data-practice-settings]')?.textContent).toContain('5회 반복 / 2초 휴식');
+    root.querySelector<HTMLButtonElement>('[data-action="shift-up"]')?.click();
+    expect(root.querySelector<HTMLOutputElement>('[data-practice-key]')?.textContent).toBe('+2 반음');
+
+    const rest = root.querySelector<HTMLSelectElement>('[name="practice-rest"]');
+    expect(rest).not.toBeNull();
+    if (!rest) {
+      return;
+    }
+    rest.value = '4';
+    rest.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenLastCalledWith({ loopCount: 5, restSeconds: 4 }));
+    expect(root.querySelector('[data-practice-settings]')?.textContent).toContain('5회 반복 / 4초 휴식');
+  });
+
+  it('changes and persists repeat settings from an opened piano-scale template', async () => {
+    const saved = createTemplate({ type: 'warmup', loopCount: 3, restSeconds: 2, name: '피아노 스케일 · C3–C4' });
+    const onPracticeRepeatSettingsChange = vi.fn(async (settings: { loopCount: number; restSeconds: number }) => ({ ...saved, ...settings }));
+    const app = renderApp(root, {
+      onOpenTemplate: async () => saved,
+      onPracticeRepeatSettingsChange
+    } as Parameters<typeof renderApp>[1] & { onPracticeRepeatSettingsChange: typeof onPracticeRepeatSettingsChange });
+
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-practice-settings]')?.textContent).toContain('피아노 스케일'));
+    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+    expect(loopCount).not.toBeNull();
+    if (!loopCount) {
+      return;
+    }
+    loopCount.value = '5';
+    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledWith({ loopCount: 5, restSeconds: 2 }));
+    expect(root.querySelector('[data-practice-settings]')?.textContent).toContain('5회 반복 / 2초 휴식');
+  });
+
+  it('localizes in-practice repeat controls without changing their saved numeric values', () => {
+    const app = renderApp(root, { locale: 'en', languagePreference: 'en' } as Parameters<typeof renderApp>[1]);
+
+    app.navigate('practice');
+
+    expect(root.querySelector('.practice-repeat-controls legend')?.textContent).toBe('Repeat settings');
+    expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.value).toBe('3');
+    expect(root.querySelector<HTMLSelectElement>('[name="practice-rest"]')?.value).toBe('2');
+    expect(root.textContent).toContain('Changes while playing apply from the next repeat.');
   });
 
   it('changes the song transport from play to pause and resume using runtime state', async () => {
@@ -651,6 +827,19 @@ describe('local practice app views', () => {
     await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledOnce());
   });
 
+  it('keeps a recording finalization recovery message instead of replacing it with a generic permission error', async () => {
+    const onToggleRecording = vi.fn(async () => {
+      throw new Error('녹음을 저장하지 못했지만 가능한 부분은 중단된 녹음으로 보관했습니다. 연습 노트에서 복구할 수 있습니다.');
+    });
+    const app = renderApp(root, { onToggleRecording });
+    app.navigate('practice');
+
+    root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toContain('중단된 녹음으로 보관했습니다.'));
+  });
+
   it('stops local practice adapters before returning to the template library', async () => {
     const onLeavePractice = vi.fn(async () => true);
     const app = renderApp(root, { onLeavePractice });
@@ -660,6 +849,18 @@ describe('local practice app views', () => {
 
     await vi.waitFor(() => expect(onLeavePractice).toHaveBeenCalledOnce());
     expect(root.textContent).toContain('오늘의 연습');
+  });
+
+  it('preserves a recording recovery message when leaving Practice cannot finalize a retained recording', async () => {
+    const onLeavePractice = vi.fn(async () => {
+      throw new Error('녹음을 저장하지 못했지만 가능한 부분은 중단된 녹음으로 보관했습니다. 연습 노트에서 복구할 수 있습니다.');
+    });
+    const app = renderApp(root, { onLeavePractice });
+    app.navigate('practice');
+
+    root.querySelector<HTMLButtonElement>('[data-action="open-library"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toContain('중단된 녹음으로 보관했습니다.'));
   });
 
   it('renders an audio-only result without a video element', () => {
