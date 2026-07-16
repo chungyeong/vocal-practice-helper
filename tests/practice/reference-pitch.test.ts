@@ -30,4 +30,33 @@ describe('manual reference pitches', () => {
     expect(heldReferenceMidiAt(events, 4, -2)).toBe(69);
     expect(heldReferenceMidiAt(events, null, -2)).toBeNull();
   });
+
+  it('keeps a local-analysis gap as a gap instead of holding the preceding estimate', () => {
+    const events = normalizeReferencePitchEvents(
+      [
+        { timeSec: 0, midi: 60, origin: 'analysis', confidence: 0.84 },
+        { timeSec: 1, midi: null, origin: 'analysis' }
+      ],
+      4
+    );
+
+    expect(events).toEqual([
+      { timeSec: 0, midi: 60, origin: 'analysis', confidence: 0.84 },
+      { timeSec: 1, midi: null, origin: 'analysis' }
+    ]);
+    expect(heldReferenceMidiAt(events, 0.8, 2)).toBe(62);
+    expect(heldReferenceMidiAt(events, 1.1, 2)).toBeNull();
+  });
+
+  it('keeps legacy manual notes compatible and gives a manual same-time edit priority over analysis', () => {
+    expect(
+      normalizeReferencePitchEvents(
+        [
+          { timeSec: 1, midi: 64, origin: 'analysis' },
+          { timeSec: 1, midi: 67 }
+        ],
+        4
+      )
+    ).toEqual([{ timeSec: 1, midi: 67 }]);
+  });
 });

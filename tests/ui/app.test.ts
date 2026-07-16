@@ -460,7 +460,7 @@ describe('local practice app views', () => {
 
     root.querySelector<HTMLButtonElement>('[data-action="open-reference-guide"]')?.click();
     expect(root.querySelector('[data-reference-pitch-editor]')).not.toBeNull();
-    expect(root.textContent).toContain('자동으로 분석하지 않습니다');
+    expect(root.textContent).toContain('자동 분석 결과와 별도로 필요한 음만 직접 표시하세요.');
     expect(root.querySelector('[data-source-reference-axis]')?.textContent).toContain('C4');
 
     const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
@@ -472,6 +472,59 @@ describe('local practice app views', () => {
 
     expect(root.querySelector('[data-source-reference-curve] path')).not.toBeNull();
     expect(root.textContent).toContain('파형은 소리 크기');
+  });
+
+  it('runs automatic reference analysis only after an explicit editor action and keeps its gaps', async () => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:auto-reference'), revokeObjectURL: vi.fn() });
+    const onInspectSource = vi.fn(async () => ({ durationSec: 12, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
+    const onAnalyzeReferencePitches = vi.fn(async () => [
+      { timeSec: 0, midi: 60, origin: 'analysis' as const, confidence: 0.91 },
+      { timeSec: 0.15, midi: null, origin: 'analysis' as const }
+    ]);
+    renderApp(root, {
+      onInspectSource,
+      onAnalyzeReferencePitches
+    } as Parameters<typeof renderApp>[1] & { onInspectSource: typeof onInspectSource; onAnalyzeReferencePitches: typeof onAnalyzeReferencePitches });
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    const source = new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' });
+    Object.defineProperty(input, 'files', { value: [source] });
+    input?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="analyze-reference-pitches"]')).not.toBeNull());
+    expect(onAnalyzeReferencePitches).not.toHaveBeenCalled();
+
+    root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
+
+    await vi.waitFor(() => expect(onAnalyzeReferencePitches).toHaveBeenCalledTimes(1));
+    expect(root.textContent).toContain('자동 분석 기준선');
+    expect(root.querySelector('[data-source-reference-curve] path')).not.toBeNull();
+  });
+
+  it('prevents saving a template while its local baseline analysis is still running', async () => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:auto-reference-pending'), revokeObjectURL: vi.fn() });
+    let completeAnalysis: (events: readonly { timeSec: number; midi: number | null; origin: 'analysis' }[]) => void = () => {
+      throw new Error('analysis resolver was not initialized');
+    };
+    const onInspectSource = vi.fn(async () => ({ durationSec: 12, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
+    const onAnalyzeReferencePitches = vi.fn(() => new Promise<readonly { timeSec: number; midi: number | null; origin: 'analysis' }[]>((resolve) => {
+      completeAnalysis = resolve;
+    }));
+    renderApp(root, {
+      onInspectSource,
+      onAnalyzeReferencePitches
+    } as Parameters<typeof renderApp>[1] & { onInspectSource: typeof onInspectSource; onAnalyzeReferencePitches: typeof onAnalyzeReferencePitches });
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    Object.defineProperty(input, 'files', { value: [new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' })] });
+    input?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="analyze-reference-pitches"]')).not.toBeNull());
+    root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
+    expect(root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.disabled).toBe(true);
+
+    completeAnalysis([{ timeSec: 0, midi: 60, origin: 'analysis' }]);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.disabled).toBe(false));
   });
 
   it('repeats only the selected local source preview range', async () => {
@@ -786,6 +839,22 @@ describe('local practice app views', () => {
 
     expect(root.querySelector<SVGPathElement>('[data-reference-curve] path')?.getAttribute('d')).not.toBe(initialPath);
     expect(root.querySelector('[data-pitch-octave-label="A3"]')).not.toBeNull();
+  });
+
+  it('labels a persisted automatic reference estimate separately from the student pitch', async () => {
+    const saved = createTemplate({
+      semitoneShift: -1,
+      referencePitches: [{ timeSec: 0, midi: 64, origin: 'analysis', confidence: 0.9 }]
+    });
+    const app = renderApp(root, { onOpenTemplate: async () => saved });
+    app.setTemplates([saved]);
+
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-reference-curve]')).not.toBeNull());
+    app.setLivePitch({ timestampMs: 0, sourceTimeSec: 0, note: 'D4', cents: 0, confidence: 0.92, voiced: true });
+
+    expect(root.textContent).toContain('주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.');
+    expect(root.querySelector('[data-reference-curve] path')).not.toBeNull();
   });
 
   it('scrolls the practice pitch labels by one natural note instead of replacing the full octave', () => {

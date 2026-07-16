@@ -1,6 +1,8 @@
 export interface ReferencePitchEvent {
   timeSec: number;
-  midi: number;
+  midi: number | null;
+  origin?: 'manual' | 'analysis';
+  confidence?: number;
 }
 
 const MIN_REFERENCE_MIDI = 24;
@@ -18,7 +20,16 @@ export function normalizeReferencePitchEvents(
     }
 
     const timeSec = Number(event.timeSec.toFixed(3));
-    byTime.set(timeSec, { timeSec, midi: event.midi });
+    const normalized = {
+      timeSec,
+      midi: event.midi,
+      ...(event.origin === undefined ? {} : { origin: event.origin }),
+      ...(event.confidence === undefined ? {} : { confidence: event.confidence })
+    } satisfies ReferencePitchEvent;
+    const existing = byTime.get(timeSec);
+    if (!existing || referencePriority(normalized) >= referencePriority(existing)) {
+      byTime.set(timeSec, normalized);
+    }
   }
 
   return [...byTime.values()].sort((left, right) => left.timeSec - right.timeSec);
@@ -41,7 +52,7 @@ export function heldReferenceMidiAt(
     held = event;
   }
 
-  return held ? held.midi + semitoneShift : null;
+  return !held || held.midi === null ? null : held.midi + semitoneShift;
 }
 
 function isValidReferencePitchEvent(event: ReferencePitchEvent, sourceDurationSec: number): boolean {
@@ -51,8 +62,12 @@ function isValidReferencePitchEvent(event: ReferencePitchEvent, sourceDurationSe
     Number.isFinite(event.timeSec) &&
     event.timeSec >= 0 &&
     event.timeSec <= sourceDurationSec &&
-    Number.isInteger(event.midi) &&
-    event.midi >= MIN_REFERENCE_MIDI &&
-    event.midi <= MAX_REFERENCE_MIDI
+    (event.midi === null || (Number.isInteger(event.midi) && event.midi >= MIN_REFERENCE_MIDI && event.midi <= MAX_REFERENCE_MIDI)) &&
+    (event.origin === undefined || event.origin === 'manual' || event.origin === 'analysis') &&
+    (event.confidence === undefined || (Number.isFinite(event.confidence) && event.confidence >= 0 && event.confidence <= 1))
   );
+}
+
+function referencePriority(event: ReferencePitchEvent): number {
+  return event.origin === 'analysis' ? 0 : 1;
 }

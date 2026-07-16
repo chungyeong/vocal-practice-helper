@@ -149,6 +149,9 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       await store.saveAppSettings(appSettings);
     },
     onInspectSource: (source) => inspectLocalSource(source, audio),
+    onAnalyzeReferencePitches: (onProgress) => audio.analyzeReferencePitches({
+      onProgress: ({ ratio }) => onProgress(ratio)
+    }),
     onStartPractice: async (input) => {
       const template = await startPractice(input);
       app.setPitchShiftCapability(await audio.preflightPitchShift());
@@ -185,6 +188,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       if (!template || !source) {
         return null;
       }
+      await audio.load(source);
       return new File([source], template.source.name, { type: template.source.mimeType });
     },
     onSaveTemplateEdit: async (templateId, input) => {

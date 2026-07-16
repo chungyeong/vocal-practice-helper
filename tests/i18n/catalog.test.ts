@@ -44,6 +44,12 @@ describe('local interface translations', () => {
     expect(localizeAppCopy('es', '기준음 가이드 편집')).toBe('Editar guía de referencia');
   });
 
+  it.each<Exclude<AppLocale, 'ko'>>(['en', 'ja', 'zh-CN', 'zh-TW', 'es'])('localizes the automatic local-reference explanation for %s', (locale) => {
+    expect(localizeAppCopy(locale, '자동 분석 기준선')).not.toBe('자동 분석 기준선');
+    expect(localizeAppCopy(locale, '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.')).not.toContain('반주가');
+    expect(localizeAppCopy(locale, '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.')).not.toContain('내 목소리');
+  });
+
   it.each<[Exclude<AppLocale, 'ko'>, string]>([
     ['en', 'Piano scale'],
     ['ja', 'ピアノスケール'],

@@ -28,4 +28,12 @@ describe('responsive style contract', () => {
     expect(css).toContain('min-block-size: var(--control-height);');
     expect(css).toContain('background: var(--color-surface-raised);');
   });
+
+  it('gives local automatic reference analysis its own compact, token-based action panel', async () => {
+    const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
+
+    expect(css).toContain('.reference-analysis');
+    expect(css).toContain('border: var(--border-hairline) solid var(--color-line);');
+    expect(css).toContain('background: var(--color-surface-raised);');
+  });
 });

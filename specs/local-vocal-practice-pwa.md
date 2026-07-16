@@ -69,10 +69,10 @@ video with their pitch movement for later review.
   any audio-file upload to a product server.
 - YouTube links, YouTube downloading, automatic lyric import, or an in-product
   commercial-song catalogue.
-- Analysis that extracts the lead vocal melody from a mixed commercial song.
-- A target-melody comparison line for an imported song. In the first release,
-  pitch feedback for an imported song is the user's detected note and pitch
-  curve only. A target-note line is available for app-generated warm-ups.
+- Server-side or cloud-hosted analysis that extracts the lead vocal melody from
+  a mixed commercial song. The app may perform the explicitly requested,
+  lightweight local dominant-pitch estimate on a user-selected file; this is
+  not represented as an isolated or ground-truth vocal transcription.
 - Any ad on recording or active-practice screens.
 
 ## User flow
@@ -82,9 +82,12 @@ video with their pitch movement for later review.
 2. For a new template, they select a source file from their device, name the
    template, choose Full Song or select a time range on a waveform, and set key,
    loop count, and rest time.
-3. The user starts practice. They hear the processed source in headphones while
-   the app reads their microphone locally and displays the live pitch. A warm-up
-   template instead generates reference notes and a target-note line locally.
+3. The user may explicitly run local baseline analysis after selecting a song.
+   The editor stores the resulting estimated reference sequence with the
+   template only when the user saves the template. The user then starts
+   practice, hears the processed source in headphones, and sees their live
+   pitch and, when available, the estimated reference line. A warm-up template
+   instead generates reference notes and a target-note line locally.
 4. The loop rest is silent. It includes a visible countdown before the next run.
 5. The user may start a camera recording. They grant camera and microphone
    permission only when they start that action.

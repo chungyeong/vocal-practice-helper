@@ -133,42 +133,56 @@ paths as production-ready.
 4. Video recording overlays the same current-note, state, time-window chart,
    and octave labels used in Practice. Audio-only recording stores timestamped
    pitch frames and renders the equivalent review chart on the result page.
-5. The chart is labelled as the student's detected pitch only; imported songs
-   never claim a source-melody target.
+5. When a local estimated reference is available, the chart distinguishes it
+   from the student's detected pitch in text and by a dashed orange line. The
+   estimate never creates a score or a correctness claim.
 
-## Manual reference-pitch templates
+## Local reference-pitch templates
 
 1. A song template may contain an optional local reference-pitch sequence. Each
-   event stores the source-song time and the chosen MIDI note. It is created by
-   the student or teacher while the local source preview is playing; it is never
-   inferred from an uploaded commercial recording.
-2. Pressing a piano key at the current source-preview time creates or replaces
+   event stores source-song time, either a MIDI note or an explicit unvoiced
+   gap, and an origin of `manual` or `analysis`. A legacy event without an
+   origin is treated as `manual`.
+2. A user must explicitly start local automatic analysis in the source editor.
+   It operates on the decoded local file only, yields between batches so the
+   editor can repaint, and stores confident dominant-pitch estimates as
+   `analysis` events. Low-confidence and silent windows are stored as gaps so
+   the graph does not draw a false continuous melody. No source audio, model
+   input, or analysis result is sent to a server.
+3. The UI labels the output `자동 분석 기준선` and explains that dense
+   accompaniment can be mistaken for the vocal; it never calls the result an
+   exact vocal melody. Running analysis again replaces previous `analysis`
+   events while preserving manually entered events.
+4. Pressing a piano key at the current source-preview time creates or replaces
    the note at that time. A note holds until the next event, the selected range
    ends, or the source ends. Equal-time edits replace the existing event rather
    than creating a zero-length note.
-3. Practice renders these held notes as an orange dashed stepped reference line
-   behind the student's blue live-pitch curve. The chart includes the concise
-   explanation: `주황 점선은 기준음, 파란 선은 내 목소리입니다.`
-4. The reference sequence is transposed by the same semitone shift as the
+5. Practice renders these held notes as an orange dashed stepped reference line
+   behind the student's blue live-pitch curve. Gaps remain gaps. When automatic
+   events are present, the concise explanation is: `주황 점선은 자동 분석 기준선,
+   파란 선은 내 목소리입니다.`
+6. The reference sequence is transposed by the same semitone shift as the
    practice source, including a queued next-pass key change. Reference notes do
    not create a false score or an automatic correctness claim.
-5. While a reference note is active, the eight-note pitch viewport keeps the
+7. While a reference note is active, the eight-note pitch viewport keeps the
    reference visible, and keeps both curves visible whenever they fit within
    the window. If the curves are more than one octave apart, the reference has
    priority so the transposed target is never silently clipped. Any move uses
    adjacent natural notes only; it never jumps a full octave.
-6. If a template has no reference sequence, Practice preserves the existing
-   live-pitch-only chart and offers a clear action to add a reference later.
-7. The source editor may show manually entered reference notes in a separate,
+8. If a template has no reference sequence, Practice preserves the existing
+   live-pitch-only chart and offers a clear action to analyse or add a reference
+   later.
+9. The source editor may show manually entered or automatically analysed
+   reference notes in a separate,
    one-octave reference lane beneath the amplitude waveform. Its left axis
    shows `도, 레, 미, 파, 솔, 라, 시, 도` plus letter-and-octave labels. The
    lane follows the octave selected in the reference-note editor. The amplitude
    waveform itself never receives an octave axis or is presented as pitch data.
-8. The manual reference-note editor is an optional advanced workflow. It is
+10. The manual reference-note editor is an optional advanced workflow. It is
    collapsed by default so the student’s primary sequence remains: choose a
    local file, preview it, set a range, then save. Opening it explicitly says
-   that it records notes entered by a student or teacher; it does not analyse
-   or infer the uploaded song’s melody.
+   that it records notes entered by a student or teacher. It is separate from
+   the explicit automatic-analysis action.
 
 ## UX/UI and accessibility contract
 

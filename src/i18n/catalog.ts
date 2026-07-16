@@ -148,7 +148,17 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '반복 설정': 'Repeat settings',
     '반복': 'Repeat',
     '반복 전 휴식': 'Rest before repeat',
-    '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': 'Changes while playing apply from the next repeat.'
+    '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': 'Changes while playing apply from the next repeat.',
+    '자동 분석 기준선': 'Automatic reference estimate',
+    '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.': 'This device estimates a reference line from the source. Dense accompaniment can make some notes inaccurate.',
+    '자동 기준선 분석': 'Analyze reference locally',
+    '분석 다시 하기': 'Analyze again',
+    '저장하고 연습 시작을 누르면 이 템플릿에 저장됩니다.': 'Save and start practice to keep this in the template.',
+    '분석 중…': 'Analyzing…',
+    '파형은 소리 크기, 아래 레인은 이 기기에서 추정한 원곡 기준선입니다.': 'The waveform shows volume; the lane below is this device’s estimated source reference.',
+    '자동 분석 기준선과 옥타브': 'Automatic reference estimate and octave',
+    '자동 분석 결과와 별도로 필요한 음만 직접 표시하세요.': 'Add only the notes you need manually, separately from the automatic estimate.',
+    '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.': 'The orange dashed line is the automatic reference estimate; the blue line is your voice.'
   },
   ja: {
     '한 구간씩': '一節ずつ',
@@ -196,7 +206,17 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '반복 설정': '反復設定',
     '반복': '反復',
     '반복 전 휴식': '反復前の休憩',
-    '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': '再生中の変更は、現在の区間が終わった後の次の反復から適用されます。'
+    '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': '再生中の変更は、現在の区間が終わった後の次の反復から適用されます。',
+    '자동 분석 기준선': '自動解析の基準線',
+    '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.': 'このデバイスで原曲を解析し、基準線を作成します。伴奏が複雑な場合、一部の音が異なることがあります。',
+    '자동 기준선 분석': '基準線を自動解析',
+    '분석 다시 하기': '再解析',
+    '저장하고 연습 시작을 누르면 이 템플릿에 저장됩니다.': '保存して練習開始を押すと、このテンプレートに保存されます。',
+    '분석 중…': '解析中…',
+    '파형은 소리 크기, 아래 레인은 이 기기에서 추정한 원곡 기준선입니다.': '波形は音量を示し、下のレーンはこのデバイスが推定した原曲の基準線です。',
+    '자동 분석 기준선과 옥타브': '自動解析の基準線とオクターブ',
+    '자동 분석 결과와 별도로 필요한 음만 직접 표시하세요.': '自動解析結果とは別に、必要な音だけを手入力してください。',
+    '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.': 'オレンジの破線は自動解析の基準線、青い線はあなたの声です。'
   },
   'zh-CN': {
     '한 구간씩': '逐段',
@@ -244,7 +264,17 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '반복 설정': '重复设置',
     '반복': '重复',
     '반복 전 휴식': '重复前休息',
-    '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': '播放期间的更改会在当前片段结束后的下一次重复时生效。'
+    '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': '播放期间的更改会在当前片段结束后的下一次重复时生效。',
+    '자동 분석 기준선': '自动分析参考线',
+    '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.': '此设备会分析原曲并生成参考线。伴奏复杂时，部分音符可能不准确。',
+    '자동 기준선 분석': '自动分析参考线',
+    '분석 다시 하기': '重新分析',
+    '저장하고 연습 시작을 누르면 이 템플릿에 저장됩니다.': '点击保存并开始练习后，将保存到此模板。',
+    '분석 중…': '分析中…',
+    '파형은 소리 크기, 아래 레인은 이 기기에서 추정한 원곡 기준선입니다.': '波形显示音量，下方音轨是此设备估计的原曲参考线。',
+    '자동 분석 기준선과 옥타브': '自动分析参考线和八度',
+    '자동 분석 결과와 별도로 필요한 음만 직접 표시하세요.': '请将所需音符与自动分析结果分开手动标记。',
+    '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.': '橙色虚线是自动分析参考线，蓝线是你的声音。'
   },
   'zh-TW': {
     '한 구간씩': '逐段',
@@ -292,7 +322,17 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '반복 설정': '重複設定',
     '반복': '重複',
     '반복 전 휴식': '重複前休息',
-    '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': '播放期間的變更會在目前片段結束後的下一次重複時生效。'
+    '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': '播放期間的變更會在目前片段結束後的下一次重複時生效。',
+    '자동 분석 기준선': '自動分析參考線',
+    '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.': '此裝置會分析原曲並建立參考線。伴奏複雜時，部分音符可能不準確。',
+    '자동 기준선 분석': '自動分析參考線',
+    '분석 다시 하기': '重新分析',
+    '저장하고 연습 시작을 누르면 이 템플릿에 저장됩니다.': '按下儲存並開始練習後，會儲存到此範本。',
+    '분석 중…': '分析中…',
+    '파형은 소리 크기, 아래 레인은 이 기기에서 추정한 원곡 기준선입니다.': '波形顯示音量，下方音軌是此裝置估計的原曲參考線。',
+    '자동 분석 기준선과 옥타브': '自動分析參考線和八度',
+    '자동 분석 결과와 별도로 필요한 음만 직접 표시하세요.': '請將所需音符與自動分析結果分開手動標記。',
+    '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.': '橙色虛線是自動分析參考線，藍線是你的聲音。'
   },
   es: {
     '한 구간씩': 'Una sección',
@@ -340,7 +380,17 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '반복 설정': 'Ajustes de repetición',
     '반복': 'Repeticiones',
     '반복 전 휴식': 'Descanso antes de repetir',
-    '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': 'Los cambios durante la reproducción se aplican desde la siguiente repetición.'
+    '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': 'Los cambios durante la reproducción se aplican desde la siguiente repetición.',
+    '자동 분석 기준선': 'Línea de referencia automática',
+    '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.': 'Este dispositivo estima una línea de referencia a partir de la canción. Un acompañamiento denso puede hacer que algunas notas sean imprecisas.',
+    '자동 기준선 분석': 'Analizar referencia localmente',
+    '분석 다시 하기': 'Analizar de nuevo',
+    '저장하고 연습 시작을 누르면 이 템플릿에 저장됩니다.': 'Guarda e inicia la práctica para conservarlo en esta plantilla.',
+    '분석 중…': 'Analizando…',
+    '파형은 소리 크기, 아래 레인은 이 기기에서 추정한 원곡 기준선입니다.': 'La forma de onda muestra el volumen; la pista inferior es la referencia de la canción estimada por este dispositivo.',
+    '자동 분석 기준선과 옥타브': 'Línea de referencia automática y octava',
+    '자동 분석 결과와 별도로 필요한 음만 직접 표시하세요.': 'Marca manualmente solo las notas necesarias, por separado de la estimación automática.',
+    '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.': 'La línea naranja discontinua es la referencia automática; la línea azul es tu voz.'
   }
 };
 

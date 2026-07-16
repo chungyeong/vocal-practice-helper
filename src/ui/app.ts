@@ -72,6 +72,7 @@ export interface RenderAppOptions {
   onAdConsentChange?: (consent: AdConsent) => Promise<void> | void;
   onStartPractice?: (input: PracticeStartInput) => Promise<PracticeTemplate | void> | PracticeTemplate | void;
   onInspectSource?: (source: File) => Promise<SourcePreview> | SourcePreview;
+  onAnalyzeReferencePitches?: (onProgress: (ratio: number) => void) => Promise<readonly ReferencePitchEvent[]> | readonly ReferencePitchEvent[];
   onEditTemplate?: (templateId: string) => Promise<PracticeTemplate | null> | PracticeTemplate | null;
   onLoadTemplateSource?: (templateId: string) => Promise<File | null> | File | null;
   onSaveTemplateEdit?: (templateId: string, input: PracticeTemplateUpdateInput) => Promise<PracticeTemplate> | PracticeTemplate;
@@ -137,6 +138,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let editingReferencePitches: ReferencePitchEvent[] = [];
   let referenceEditorOctave = 4;
   let referenceGuideVisible = false;
+  let referenceAnalysisGeneration = 0;
+  let referenceAnalysisInProgress = false;
   let pendingTemplateDeletion: PracticeTemplate | null = null;
   let recoverableRecordings: LocalRecording[] = [];
   let pendingRecordingDeletion: RecordingViewState | null = null;
@@ -161,6 +164,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   const navigate = (nextView: View) => {
     stopSourcePreview();
+    if (view === 'editor' && nextView !== 'editor') {
+      referenceAnalysisGeneration += 1;
+      referenceAnalysisInProgress = false;
+    }
     if (nextView === 'practice' && view !== 'practice') {
       pitchHistory.splice(0);
       pitchViewport = createPitchViewport();
@@ -265,6 +272,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (action === 'new-template') {
       editingTemplate = null;
       editingReferencePitches = [];
+      referenceAnalysisGeneration += 1;
+      referenceAnalysisInProgress = false;
       referenceEditorOctave = 4;
       referenceGuideVisible = false;
       selectedSource = null;
@@ -300,6 +309,56 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       updateSourceReferenceLane(root, sourcePreview, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale);
       return;
     }
+    if (action === 'analyze-reference-pitches' && sourcePreview) {
+      if (!options.onAnalyzeReferencePitches || referenceAnalysisInProgress) {
+        if (!referenceAnalysisInProgress) {
+          setMessage(root, uiFeedbackMessage(locale, 'source-analyze-failed'));
+        }
+        return;
+      }
+      const generation = referenceAnalysisGeneration;
+      referenceAnalysisInProgress = true;
+      const button = root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]');
+      if (button) {
+        button.disabled = true;
+        button.textContent = '분석 중…';
+      }
+      root.querySelectorAll<HTMLButtonElement>('[data-action="start-practice"], [data-action="save-template-edit"]')
+        .forEach((saveAction) => { saveAction.disabled = true; });
+      updateReferenceAnalysisProgress(root, 0, locale);
+      void Promise.resolve(options.onAnalyzeReferencePitches((ratio) => {
+        if (generation !== referenceAnalysisGeneration) {
+          return;
+        }
+        updateReferenceAnalysisProgress(root, ratio, locale);
+      }))
+        .then((events) => {
+          if (generation !== referenceAnalysisGeneration || !sourcePreview) {
+            return;
+          }
+          editingReferencePitches = normalizeReferencePitchEvents([
+            ...editingReferencePitches.filter((event) => event.origin !== 'analysis'),
+            ...events
+          ], sourcePreview.durationSec);
+          referenceAnalysisInProgress = false;
+          render();
+        })
+        .catch((error: unknown) => {
+          if (generation !== referenceAnalysisGeneration) {
+            return;
+          }
+          referenceAnalysisInProgress = false;
+          const current = root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]');
+          if (current) {
+            current.disabled = false;
+            current.textContent = current.dataset.referenceAnalysisLabel ?? '자동 기준선 분석';
+          }
+          root.querySelectorAll<HTMLButtonElement>('[data-action="start-practice"], [data-action="save-template-edit"]')
+            .forEach((saveAction) => { saveAction.disabled = false; });
+          setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'source-analyze-failed')));
+        });
+      return;
+    }
     if (action === 'add-reference-pitch' && sourcePreview) {
       const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
       const midi = Number(target.closest<HTMLElement>('[data-reference-midi]')?.dataset.referenceMidi);
@@ -309,7 +368,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       editingReferencePitches = normalizeReferencePitchEvents([
         ...editingReferencePitches,
-        { timeSec: Number(preview.currentTime.toFixed(1)), midi }
+        { timeSec: Number(preview.currentTime.toFixed(1)), midi, origin: 'manual' }
       ], sourcePreview.durationSec);
       updateReferencePitchEditor(root, sourcePreview, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave);
       updateSourceReferenceLane(root, sourcePreview, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale);
@@ -325,7 +384,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'clear-reference-pitches') {
-      editingReferencePitches = [];
+      editingReferencePitches = editingReferencePitches.filter((event) => event.origin === 'analysis');
       updateReferencePitchEditor(root, sourcePreview, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave);
       updateSourceReferenceLane(root, sourcePreview, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale);
       return;
@@ -371,6 +430,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             const openEditor = (retainedSource: File | null) => {
               editingTemplate = template;
               editingReferencePitches = normalizeReferencePitchEvents(template.referencePitches ?? [], template.source.durationSec);
+              referenceAnalysisGeneration += 1;
+              referenceAnalysisInProgress = false;
               referenceEditorOctave = 4;
               referenceGuideVisible = false;
               selectedSource = retainedSource;
@@ -677,6 +738,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       selectedSource = input.files?.[0] ?? null;
       sourcePreview = null;
       editingReferencePitches = [];
+      referenceAnalysisGeneration += 1;
+      referenceAnalysisInProgress = false;
       rangePreviewActive = false;
       if (!selectedSource) {
         setMessage(root, '');
@@ -957,9 +1020,11 @@ function renderView(
       : '<span></span><button class="button button-primary transport-play" type="button" data-action="toggle-playback">기준음 재생</button><span></span>';
     const targetLane = practiceTemplate.type === 'warmup' ? warmupTargetLane(warmupTargetNote) : '';
     const targetNoteInfo = practiceTemplate.type === 'warmup' ? `<p class="target-note">피아노 기준음 <strong data-target-note>${escapeHtml(warmupTargetNote ?? '대기')}</strong></p>` : '';
+    const hasReference = (practiceTemplate.referencePitches?.length ?? 0) > 0;
+    const hasAutomaticReference = practiceTemplate.referencePitches?.some((event) => event.origin === 'analysis') ?? false;
     const pitchPanel = microphoneUnavailable
       ? '<p class="microphone-unavailable">마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.</p>'
-      : `<div class="pitch-canvas"><div class="pitch-heading"><div><p class="kicker">현재 음정</p><strong data-live-note>감지 전</strong></div><span class="status-pill" data-live-status>입력 대기</span></div>${targetNoteInfo}${livePitchChartMarkup(createPitchViewport(), targetLane, (practiceTemplate.referencePitches?.length ?? 0) > 0)}<div class="pitch-range-summary" aria-label="이번 연습에서 감지된 음역"><span>내 음역</span><strong data-pitch-low>—</strong><span>부터</span><strong data-pitch-high>—</strong></div>${(practiceTemplate.referencePitches?.length ?? 0) > 0 ? '<p data-pitch-legend>주황 점선은 기준음, 파란 선은 내 목소리입니다.</p>' : ''}<p data-pitch-window>원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.</p></div>`;
+      : `<div class="pitch-canvas"><div class="pitch-heading"><div><p class="kicker">현재 음정</p><strong data-live-note>감지 전</strong></div><span class="status-pill" data-live-status>입력 대기</span></div>${targetNoteInfo}${livePitchChartMarkup(createPitchViewport(), targetLane, hasReference)}<div class="pitch-range-summary" aria-label="이번 연습에서 감지된 음역"><span>내 음역</span><strong data-pitch-low>—</strong><span>부터</span><strong data-pitch-high>—</strong></div>${hasReference ? `<p data-pitch-legend>${hasAutomaticReference ? '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.' : '주황 점선은 기준음, 파란 선은 내 목소리입니다.'}</p>` : ''}<p data-pitch-window>원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.</p></div>`;
     const practiceActions = microphoneUnavailable
       ? ''
       : `<div class="practice-actions"><button class="button button-secondary button-wide" type="button" data-action="start-pitch-monitor">피치 보기 시작</button><button class="button button-record button-wide" type="button" data-action="toggle-recording">${recordingActive ? '녹음 저장' : '녹음 시작'}</button></div>`;
@@ -1082,8 +1147,15 @@ function waveformRangeControls(
 }
 
 function sourceReferenceLaneMarkup(events: readonly ReferencePitchEvent[], durationSec: number, selectedOctave: number): string {
-  const viewport = createPitchViewport((Math.max(2, Math.min(6, selectedOctave)) + 1) * 12);
-  return `<section class="source-reference-lane" data-source-reference-lane aria-labelledby="source-reference-title"><div class="source-reference-heading"><strong id="source-reference-title">직접 입력한 기준음</strong><span>파형은 소리 크기, 아래 레인은 직접 입력한 기준음입니다.</span></div><svg class="source-reference-chart" data-source-reference-chart viewBox="0 0 400 132" role="img" aria-label="직접 입력한 원곡 기준음과 옥타브"><g data-source-reference-axis>${sourceReferenceAxisMarkup(viewport)}</g><g data-source-reference-curve>${sourceReferencePathMarkup(events, durationSec, viewport)}</g></svg></section>`;
+  const automatic = events.some((event) => event.origin === 'analysis');
+  const automaticMidis = events.flatMap((event) => event.origin === 'analysis' && event.midi !== null ? [event.midi] : []).sort((left, right) => left - right);
+  const medianMidi = automaticMidis[Math.floor(automaticMidis.length / 2)] ?? (Math.max(2, Math.min(6, selectedOctave)) + 1) * 12;
+  const viewport = createPitchViewport(medianMidi);
+  const title = automatic ? '자동 분석 기준선' : '직접 입력한 기준음';
+  const description = automatic
+    ? '파형은 소리 크기, 아래 레인은 이 기기에서 추정한 원곡 기준선입니다.'
+    : '파형은 소리 크기, 아래 레인은 직접 입력한 기준음입니다.';
+  return `<section class="source-reference-lane" data-source-reference-lane aria-labelledby="source-reference-title"><div class="source-reference-heading"><strong id="source-reference-title">${title}</strong><span>${description}</span></div><svg class="source-reference-chart" data-source-reference-chart viewBox="0 0 400 132" role="img" aria-label="${automatic ? '자동 분석 기준선과 옥타브' : '직접 입력한 원곡 기준음과 옥타브'}"><g data-source-reference-axis>${sourceReferenceAxisMarkup(viewport)}</g><g data-source-reference-curve>${sourceReferencePathMarkup(events, durationSec, viewport)}</g></svg></section>`;
 }
 
 function sourceReferenceAxisMarkup(viewport: PitchViewport): string {
@@ -1105,13 +1177,17 @@ function sourceReferencePathMarkup(events: readonly ReferencePitchEvent[], durat
   const height = 112;
   const xAt = (timeSec: number) => left + (Math.max(0, Math.min(durationSec, timeSec)) / durationSec) * width;
   const yAt = (midi: number) => Math.max(top, Math.min(top + height, top + height - (height * (midi - viewport.lowMidi)) / 12));
-  const path = events.map((event, index) => {
-    const next = events[index + 1];
-    const start = index === 0 ? `M ${xAt(event.timeSec).toFixed(1)} ${yAt(event.midi).toFixed(1)}` : '';
-    const holdEnd = xAt(next?.timeSec ?? durationSec).toFixed(1);
-    const nextStep = next ? ` V ${yAt(next.midi).toFixed(1)}` : '';
-    return `${start} H ${holdEnd}${nextStep}`;
-  }).join('');
+  let drawing = false;
+  const path = events.map((event) => {
+    if (event.midi === null) {
+      drawing = false;
+      return '';
+    }
+    const point = `${xAt(event.timeSec).toFixed(1)} ${yAt(event.midi).toFixed(1)}`;
+    const command = drawing ? `L ${point}` : `M ${point}`;
+    drawing = true;
+    return command;
+  }).join(' ');
   return `<path d="${path}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
 
@@ -1125,22 +1201,26 @@ function referencePitchEditor(events: readonly ReferencePitchEvent[], selectedOc
       return `<button class="reference-piano-key${accidental}" type="button" data-action="add-reference-pitch" data-reference-midi="${midi}" aria-label="${note} 기준음 추가">${note}</button>`;
     })
     .join('');
-  const eventRows = events.length === 0
+  const manualEvents = events.filter((event) => event.origin !== 'analysis' && event.midi !== null);
+  const eventRows = manualEvents.length === 0
     ? '<p class="reference-empty">아직 기준음이 없습니다.</p>'
-    : `<ol class="reference-event-list">${events.map((event) => `<li data-reference-event="${event.timeSec}"><span>${formatPracticeTime(event.timeSec)} · ${midiToNote(event.midi)}</span><button class="button button-quiet" type="button" data-action="delete-reference-pitch" data-reference-time="${event.timeSec}">삭제</button></li>`).join('')}</ol>`;
-  const clearAction = events.length > 0
+    : `<ol class="reference-event-list">${manualEvents.map((event) => `<li data-reference-event="${event.timeSec}"><span>${formatPracticeTime(event.timeSec)} · ${midiToNote(event.midi as number)}</span><button class="button button-quiet" type="button" data-action="delete-reference-pitch" data-reference-time="${event.timeSec}">삭제</button></li>`).join('')}</ol>`;
+  const clearAction = manualEvents.length > 0
     ? '<button class="button button-quiet reference-clear" type="button" data-action="clear-reference-pitches">모두 지우기</button>'
     : '';
 
-  return `<fieldset class="reference-editor" data-reference-pitch-editor><legend>기준음 직접 입력</legend><p>현재 위치에서 건반을 누르면 다음 음까지 기준음으로 유지됩니다.</p><div class="reference-octave"><button class="button button-secondary" type="button" data-action="reference-octave-down"${octave <= 2 ? ' disabled' : ''}>옥타브 낮춤</button><output>${octave}옥타브</output><button class="button button-secondary" type="button" data-action="reference-octave-up"${octave >= 6 ? ' disabled' : ''}>옥타브 높임</button></div><div class="reference-piano" role="group" aria-label="${octave}옥타브 기준음 건반">${keys}</div><div class="reference-events"><div><strong>저장한 기준음</strong><span>${events.length}개</span></div>${eventRows}${clearAction}</div></fieldset>`;
+  return `<fieldset class="reference-editor" data-reference-pitch-editor><legend>기준음 직접 입력</legend><p>현재 위치에서 건반을 누르면 다음 음까지 기준음으로 유지됩니다.</p><div class="reference-octave"><button class="button button-secondary" type="button" data-action="reference-octave-down"${octave <= 2 ? ' disabled' : ''}>옥타브 낮춤</button><output>${octave}옥타브</output><button class="button button-secondary" type="button" data-action="reference-octave-up"${octave >= 6 ? ' disabled' : ''}>옥타브 높임</button></div><div class="reference-piano" role="group" aria-label="${octave}옥타브 기준음 건반">${keys}</div><div class="reference-events"><div><strong>직접 입력한 기준음</strong><span>${manualEvents.length}개</span></div>${eventRows}${clearAction}</div></fieldset>`;
 }
 
 function referencePitchGuideMarkup(events: readonly ReferencePitchEvent[], selectedOctave: number, visible: boolean): string {
+  const analysisCount = events.filter((event) => event.origin === 'analysis' && event.midi !== null).length;
+  const analysisAction = analysisCount > 0 ? '분석 다시 하기' : '자동 기준선 분석';
+  const automaticGuide = `<section class="reference-analysis" aria-labelledby="reference-analysis-title"><div><strong id="reference-analysis-title">자동 분석 기준선</strong><p>이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.</p></div><button class="button button-secondary" type="button" data-action="analyze-reference-pitches" data-reference-analysis-label="${analysisAction}">${analysisAction}</button><p data-reference-analysis-status role="status">${analysisCount > 0 ? '저장하고 연습 시작을 누르면 이 템플릿에 저장됩니다.' : ''}</p></section>`;
   if (!visible) {
     const action = events.length > 0 ? '기준음 가이드 편집' : '기준음 가이드 추가 (선택)';
-    return `<section class="reference-guide reference-guide-collapsed" data-reference-pitch-guide><div><strong>기준음 가이드 (선택)</strong><p>필요할 때만 직접 입력한 음으로 연습 기준선을 만듭니다.</p></div><button class="button button-secondary" type="button" data-action="open-reference-guide">${action}</button></section>`;
+    return `<div data-reference-pitch-guide>${automaticGuide}<section class="reference-guide reference-guide-collapsed"><div><strong>기준음 가이드 (선택)</strong><p>필요할 때만 직접 입력한 음으로 연습 기준선을 만듭니다.</p></div><button class="button button-secondary" type="button" data-action="open-reference-guide">${action}</button></section></div>`;
   }
-  return `<section class="reference-guide" data-reference-pitch-guide><div class="reference-guide-heading"><div><strong>기준음 가이드</strong><p>원곡 멜로디를 자동으로 분석하지 않습니다. 필요한 음만 직접 표시하세요.</p></div><button class="button button-quiet" type="button" data-action="close-reference-guide">닫기</button></div>${referencePitchEditor(events, selectedOctave)}</section>`;
+  return `<div data-reference-pitch-guide>${automaticGuide}<section class="reference-guide"><div class="reference-guide-heading"><div><strong>기준음 가이드</strong><p>자동 분석 결과와 별도로 필요한 음만 직접 표시하세요.</p></div><button class="button button-quiet" type="button" data-action="close-reference-guide">닫기</button></div>${referencePitchEditor(events, selectedOctave)}</section></div>`;
 }
 
 function updateReferencePitchEditor(
@@ -1186,6 +1266,13 @@ function updateSourceReferenceLane(
   }
   slot.innerHTML = visible || events.length > 0 ? sourceReferenceLaneMarkup(events, sourcePreview.durationSec, selectedOctave) : '';
   localizeRenderedCopy(root, locale);
+}
+
+function updateReferenceAnalysisProgress(root: HTMLElement, ratio: number, locale: AppLocale): void {
+  const status = root.querySelector<HTMLElement>('[data-reference-analysis-status]');
+  if (status) {
+    status.textContent = `${localizeAppCopy(locale, '분석 중…')} ${Math.round(Math.max(0, Math.min(1, ratio)) * 100)}%`;
+  }
 }
 
 function templateDeletionDialog(template: PracticeTemplate): string {

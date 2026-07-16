@@ -383,6 +383,11 @@ input, select {
 .source-reference-chart { display: block; overflow: visible; color: var(--color-primary); }
 .source-reference-chart text { fill: var(--color-ink-muted); font-family: var(--font-sans); font-size: 0.625rem; }
 .source-reference-chart [data-source-reference-curve] path { stroke: var(--color-focus-record); stroke-dasharray: 5 4; }
+.reference-analysis { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3) var(--space-5); align-items: center; padding: var(--space-5); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
+.reference-analysis strong { color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
+.reference-analysis p { margin: var(--space-1) 0 0; color: var(--color-ink-muted); font-size: var(--text-xs); line-height: var(--leading-body); }
+.reference-analysis > .button { min-inline-size: 9rem; }
+.reference-analysis [data-reference-analysis-status] { grid-column: 1 / -1; min-block-size: 1.1rem; margin: 0; font-variant-numeric: tabular-nums; }
 .reference-guide { display: grid; gap: var(--space-4); padding: var(--space-5); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
 .reference-guide-collapsed { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-5); }
 .reference-guide strong { color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
@@ -532,6 +537,8 @@ input, select {
   .setting-grid { grid-template-columns: 1fr; }
   .waveform-actions { grid-template-columns: 1fr; }
   .reference-guide-collapsed { grid-template-columns: 1fr; }
+  .reference-analysis { grid-template-columns: 1fr; }
+  .reference-analysis > .button { inline-size: 100%; }
   .reference-piano { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .reference-octave { grid-template-columns: 1fr 1fr; }
   .reference-octave output { grid-column: 1 / -1; grid-row: 1; justify-self: center; }

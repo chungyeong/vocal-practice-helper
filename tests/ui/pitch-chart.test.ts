@@ -45,6 +45,21 @@ describe('pitch chart projection', () => {
     expect(projection.segments.map((segment) => segment.points[0]?.midi)).toEqual([58, 62]);
   });
 
+  it('keeps a low-confidence automatic-analysis gap out of the practice reference curve', () => {
+    const projection = projectReferencePitchLine([
+      { ...sample({ timestampMs: 0 }), sourceTimeSec: 0.05 },
+      { ...sample({ timestampMs: 100 }), sourceTimeSec: 0.2 },
+      { ...sample({ timestampMs: 200 }), sourceTimeSec: 0.35 }
+    ], [
+      { timeSec: 0, midi: 60, origin: 'analysis' },
+      { timeSec: 0.15, midi: null, origin: 'analysis' },
+      { timeSec: 0.3, midi: 64, origin: 'analysis' }
+    ], 0, { viewport: createPitchViewport(60), nowMs: 200, windowMs: 1_000 });
+
+    expect(projection.segments).toHaveLength(2);
+    expect(projection.segments.map((segment) => segment.points[0]?.midi)).toEqual([60, 64]);
+  });
+
   it('keeps a compact one-octave natural-note axis with semitone ticks', () => {
     const labels = pitchAxisLabels(createPitchViewport(60));
 
