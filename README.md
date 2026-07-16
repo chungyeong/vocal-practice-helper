@@ -54,4 +54,3 @@ export PATH="$JAVA_HOME/bin:$PATH"
 npm run verify:android
 ```
 
-자동 검증과 현재 수동 확인 기록은 [validation.md](work/evidence/validation.md)에 있습니다.
