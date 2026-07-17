@@ -41,6 +41,15 @@ type PlaybackState = 'idle' | 'playing' | 'paused';
 type RecordingMode = 'audio' | 'camera';
 
 const PRACTICE_VIEWPORT_HIGHEST_MIDIS = [48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84] as const;
+const KOREAN_NATURAL_NOTE_NAMES: Partial<Record<number, string>> = {
+  0: '도',
+  2: '레',
+  4: '미',
+  5: '파',
+  7: '솔',
+  9: '라',
+  11: '시'
+};
 
 export interface LocalPracticeApp {
   navigate(view: Exclude<View, 'launch' | 'settings'>): void;
@@ -1267,7 +1276,7 @@ function renderView(
     const hasAutomaticReference = practiceTemplate.referencePitches?.some((event) => event.origin === 'analysis') ?? false;
     const pitchPanel = microphoneUnavailable
       ? '<p class="microphone-unavailable">마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.</p>'
-      : `<div class="pitch-canvas"><div class="pitch-heading"><div><p class="kicker">현재 음정</p><strong data-live-note>감지 전</strong></div><span class="status-pill" data-live-status>입력 대기</span></div>${targetNoteInfo}${livePitchChartMarkup(pitchViewport, targetLane, hasReference)}${pitchViewportControlsMarkup(fixedPitchHighestMidi, pitchViewport)}<div class="pitch-range-summary" aria-label="이번 연습 전체 음역"><span>이번 연습 전체 음역</span><strong data-pitch-low>—</strong><span>부터</span><strong data-pitch-high>—</strong></div>${hasReference ? `<p data-pitch-legend>${escapeHtml(referenceLegendMessage(locale, hasAutomaticReference ? 'automatic' : 'manual'))}</p>` : ''}<p data-pitch-window>원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.</p></div>`;
+      : `<div class="pitch-canvas"><div class="pitch-heading"><div><p class="kicker">현재 음정</p><strong data-live-note>감지 전</strong></div><span class="status-pill" data-live-status>입력 대기</span></div>${targetNoteInfo}${livePitchChartMarkup(pitchViewport, targetLane, hasReference)}${pitchViewportControlsMarkup(fixedPitchHighestMidi, pitchViewport, locale)}<div class="pitch-range-summary" aria-label="이번 연습 전체 음역"><span>이번 연습 전체 음역</span><strong data-pitch-low>—</strong><span>부터</span><strong data-pitch-high>—</strong></div>${hasReference ? `<p data-pitch-legend>${escapeHtml(referenceLegendMessage(locale, hasAutomaticReference ? 'automatic' : 'manual'))}</p>` : ''}<p data-pitch-window>원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.</p></div>`;
     const practiceActions = microphoneUnavailable
       ? ''
       : `<fieldset class="recording-mode"><legend>녹음 방식</legend><div class="theme-options" role="group" aria-label="녹음 방식"><button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="audio" aria-pressed="${recordingMode === 'audio'}"${recordingActive ? ' disabled' : ''}>음성 + 피치</button><button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="camera" aria-pressed="${recordingMode === 'camera'}"${recordingActive ? ' disabled' : ''}>카메라 포함</button></div><p>${recordingMode === 'audio' ? '기본: 내 목소리와 큰 피치 그래프를 저장합니다.' : '카메라 영상과 목소리, 피치 오버레이를 함께 저장합니다.'}</p></fieldset><div class="practice-actions"><button class="button button-secondary button-wide" type="button" data-action="start-pitch-monitor">피치 보기 시작</button><button class="button button-record button-wide" type="button" data-action="toggle-recording">${recordingActive ? '녹음 저장' : '녹음 시작'}</button></div>`;
@@ -1792,18 +1801,27 @@ function restOptions(selected = 2): string {
     .join('');
 }
 
-function pitchViewportControlsMarkup(fixedHighestMidi: number | null, viewport: PitchViewport): string {
+function pitchViewportControlsMarkup(fixedHighestMidi: number | null, viewport: PitchViewport, locale: AppLocale): string {
   const status = fixedHighestMidi === null
     ? '<p data-pitch-viewport-status>현재 음에 맞춰 자동으로 움직입니다.</p>'
-    : `<p data-pitch-viewport-status><span>최고음</span> <strong>${midiToNote(fixedHighestMidi)}</strong><span> · 그래프 상단</span> <strong>${midiToNote(viewport.highMidi)}</strong><span>에 고정됩니다.</span></p>`;
-  return `<fieldset class="pitch-viewport-controls"><legend>그래프 높이 고정</legend><label>연습 최고음<select name="pitch-viewport-highest">${pitchViewportHighestOptions(fixedHighestMidi)}</select></label>${status}</fieldset>`;
+    : `<p data-pitch-viewport-status><span>그래프 상단</span> <strong>${practiceHighNoteLabel(viewport.highMidi, locale)}</strong><span>에 고정됩니다.</span></p>`;
+  return `<fieldset class="pitch-viewport-controls"><legend>그래프 높이 고정</legend><label>연습 최고음<select name="pitch-viewport-highest">${pitchViewportHighestOptions(fixedHighestMidi, locale)}</select></label>${status}</fieldset>`;
 }
 
-function pitchViewportHighestOptions(selectedMidi: number | null): string {
+function pitchViewportHighestOptions(selectedMidi: number | null, locale: AppLocale): string {
   const automatic = `<option value=""${selectedMidi === null ? ' selected' : ''}>자동 조절</option>`;
   return automatic + PRACTICE_VIEWPORT_HIGHEST_MIDIS
-    .map((midi) => `<option value="${midi}"${midi === selectedMidi ? ' selected' : ''}>${midiToNote(midi)}</option>`)
+    .map((midi) => `<option value="${midi}"${midi === selectedMidi ? ' selected' : ''}>${practiceHighNoteLabel(midi, locale)}</option>`)
     .join('');
+}
+
+function practiceHighNoteLabel(midi: number, locale: AppLocale): string {
+  const scientific = midiToNote(midi);
+  if (locale !== 'ko') {
+    return scientific;
+  }
+  const syllable = KOREAN_NATURAL_NOTE_NAMES[((midi % 12) + 12) % 12];
+  return syllable ? `${scientific} (${Math.floor(midi / 12) - 3}옥 ${syllable})` : scientific;
 }
 
 function isPracticeViewportHighestMidi(midi: number): midi is typeof PRACTICE_VIEWPORT_HIGHEST_MIDIS[number] {

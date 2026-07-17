@@ -16,7 +16,7 @@
 - Modify: `tests/ui/pitch-chart.test.ts`
 - Modify: `src/ui/pitch-chart.ts`
 
-- [ ] **Step 1: Write the failing viewport test**
+- [x] **Step 1: Write the failing viewport test**
 
 Replace the existing two-natural-note-headroom expectation with:
 
@@ -30,7 +30,7 @@ it('places the selected practice high note at the fixed chart top', () => {
 });
 ```
 
-- [ ] **Step 2: Run the test to verify RED**
+- [x] **Step 2: Run the test to verify RED**
 
 Run:
 
@@ -40,7 +40,7 @@ npm test -- tests/ui/pitch-chart.test.ts -t "selected practice high note"
 
 Expected: FAIL because C5 still produces `{ lowMidi: 64, highMidi: 76 }`.
 
-- [ ] **Step 3: Implement the exact-top viewport**
+- [x] **Step 3: Implement the exact-top viewport**
 
 Change `createFixedPitchViewport` to:
 
@@ -51,7 +51,7 @@ export function createFixedPitchViewport(highestMidi: number): PitchViewport {
 }
 ```
 
-- [ ] **Step 4: Run the focused test to verify GREEN**
+- [x] **Step 4: Run the focused test to verify GREEN**
 
 Run:
 
@@ -67,7 +67,7 @@ Expected: all pitch-chart tests pass.
 - Modify: `tests/ui/app.test.ts`
 - Modify: `src/ui/app.ts`
 
-- [ ] **Step 1: Write failing Korean UI assertions**
+- [x] **Step 1: Write failing Korean UI assertions**
 
 Update the fixed-height practice test after selecting MIDI 72:
 
@@ -79,7 +79,7 @@ expect(root.querySelector('[data-pitch-octave-label="C5"]')).not.toBeNull();
 expect(root.querySelector('[data-pitch-octave-label="E5"]')).toBeNull();
 ```
 
-- [ ] **Step 2: Write a failing non-Korean UI assertion**
+- [x] **Step 2: Write a failing non-Korean UI assertion**
 
 Add:
 
@@ -93,7 +93,7 @@ it('keeps scientific-only high-note labels outside Korean', () => {
 });
 ```
 
-- [ ] **Step 3: Run the tests to verify RED**
+- [x] **Step 3: Run the tests to verify RED**
 
 Run:
 
@@ -103,7 +103,7 @@ npm test -- tests/ui/app.test.ts -t "high note|high-note labels"
 
 Expected: FAIL because Korean options show only `C5` and the status still reports E5.
 
-- [ ] **Step 4: Add locale-aware natural-note formatting**
+- [x] **Step 4: Add locale-aware natural-note formatting**
 
 In `src/ui/app.ts`, pass `locale` into the controls:
 
@@ -130,7 +130,7 @@ function practiceHighNoteLabel(midi: number, locale: AppLocale): string {
 
 Update both the selected option and fixed status to use `practiceHighNoteLabel`.
 
-- [ ] **Step 5: Run focused tests to verify GREEN**
+- [x] **Step 5: Run focused tests to verify GREEN**
 
 Run:
 
@@ -150,7 +150,7 @@ Expected: both files pass.
 - Verify: `tests/ui/pitch-chart.test.ts`
 - Verify: `tests/ui/app.test.ts`
 
-- [ ] **Step 1: Review the diff against the M-tier mini-spec**
+- [x] **Step 1: Review the diff against the M-tier mini-spec**
 
 Confirm:
 
@@ -162,7 +162,7 @@ Automatic viewport behavior unchanged
 No template persistence added
 ```
 
-- [ ] **Step 2: Run the production and regression gates**
+- [x] **Step 2: Run the production and regression gates**
 
 Run:
 
@@ -175,7 +175,17 @@ git diff --check
 
 Expected: build exits 0, all Vitest and Playwright tests pass, and diff check is empty.
 
-- [ ] **Step 3: Commit the implementation**
+Execution evidence:
+
+```text
+npm run build: PASS
+npm test: 401 passed
+npm run test:e2e: 12 passed
+git diff --check: PASS
+mobile and desktop render inspection: C5 option, status, and chart top visible
+```
+
+- [x] **Step 3: Commit the implementation**
 
 ```bash
 git add src/ui/pitch-chart.ts src/ui/app.ts tests/ui/pitch-chart.test.ts tests/ui/app.test.ts docs/superpowers/plans/2026-07-17-practice-chart-high-note.md

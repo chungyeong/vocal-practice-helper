@@ -1872,14 +1872,17 @@ describe('local practice app views', () => {
     highest.value = '72';
     highest.dispatchEvent(new Event('change', { bubbles: true }));
 
-    expect(root.textContent).toContain('그래프 상단 E5에 고정됩니다.');
+    expect(highest.selectedOptions[0]?.textContent).toBe('C5 (3옥 도)');
+    expect(Array.from(highest.options).find((option) => option.value === '71')?.textContent).toBe('B4 (2옥 시)');
+    expect(Array.from(highest.options).find((option) => option.value === '74')?.textContent).toBe('D5 (3옥 레)');
+    expect(root.textContent).toContain('그래프 상단 C5 (3옥 도)에 고정됩니다.');
     [0, 100, 200, 300].forEach((timestampMs) => {
       app.setLivePitch({ timestampMs, note: 'C6', cents: 0, confidence: 0.92, voiced: true });
     });
 
-    expect(root.querySelector('[data-pitch-octave-label="E4"]')).not.toBeNull();
-    expect(root.querySelector('[data-pitch-octave-label="E5"]')).not.toBeNull();
-    expect(root.querySelector('[data-pitch-octave-label="D4"]')).toBeNull();
+    expect(root.querySelector('[data-pitch-octave-label="C4"]')).not.toBeNull();
+    expect(root.querySelector('[data-pitch-octave-label="C5"]')).not.toBeNull();
+    expect(root.querySelector('[data-pitch-octave-label="E5"]')).toBeNull();
 
     const automatic = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
     if (!automatic) {
@@ -1891,6 +1894,21 @@ describe('local practice app views', () => {
     app.setLivePitch({ timestampMs: 400, note: 'C6', cents: 0, confidence: 0.92, voiced: true });
 
     expect(root.querySelector('[data-pitch-octave-label="D4"]')).not.toBeNull();
+  });
+
+  it('keeps scientific-only high-note labels outside Korean', () => {
+    const app = renderApp(root, { locale: 'en' });
+    app.navigate('practice');
+
+    const highest = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
+    expect(Array.from(highest?.options ?? []).find((option) => option.value === '72')?.textContent).toBe('C5');
+    if (!highest) {
+      throw new Error('Fixed chart control is unavailable.');
+    }
+    highest.value = '72';
+    highest.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(root.querySelector('[data-pitch-viewport-status]')?.textContent).toBe('Chart top C5 is locked.');
+    expect(root.querySelector('[data-pitch-viewport-status]')?.textContent).not.toContain('옥');
   });
 
   it('keeps a fixed chart axis when an active reference line falls outside the selected range', async () => {
@@ -1909,8 +1927,8 @@ describe('local practice app views', () => {
     app.setLivePitch({ timestampMs: 0, sourceTimeSec: 0, note: 'C5', cents: 0, confidence: 0.92, voiced: true });
     app.setReferenceSemitoneShift(-1);
 
-    expect(root.querySelector('[data-pitch-octave-label="E4"]')).not.toBeNull();
-    expect(root.querySelector('[data-pitch-octave-label="E5"]')).not.toBeNull();
+    expect(root.querySelector('[data-pitch-octave-label="C4"]')).not.toBeNull();
+    expect(root.querySelector('[data-pitch-octave-label="C5"]')).not.toBeNull();
     expect(root.querySelector('[data-pitch-octave-label="C3"]')).toBeNull();
   });
 

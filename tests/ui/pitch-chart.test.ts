@@ -82,11 +82,11 @@ describe('pitch chart projection', () => {
     expect(fitPitchViewportToMidi(createPitchViewport(60), 58)).toEqual({ lowMidi: 57, highMidi: 69 });
   });
 
-  it('places two natural-note steps above a selected practice high note at the fixed chart top', () => {
+  it('places the selected practice high note at the fixed chart top', () => {
     const viewport = createFixedPitchViewport(72);
 
-    expect(viewport).toEqual({ lowMidi: 64, highMidi: 76 });
-    expect(pitchAxisLabels(viewport).map((label) => label.note)).toEqual(['E4', 'F4', 'G4', 'A4', 'B4', 'C5', 'D5', 'E5']);
+    expect(viewport).toEqual({ lowMidi: 60, highMidi: 72 });
+    expect(pitchAxisLabels(viewport).map((label) => label.note)).toEqual(['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5']);
   });
 
   it('keeps consecutive natural-note labels when the window has moved from do to re', () => {

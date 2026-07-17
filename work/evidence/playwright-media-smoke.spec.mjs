@@ -63,6 +63,21 @@ test('keeps the piano-scale controls operable without horizontal overflow at 320
   await expect(page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).resolves.toBe(true);
 });
 
+test('uses the selected Korean high note as the exact practice chart top', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '스케일 만들기' }).click();
+  await page.getByRole('button', { name: '저장하고 스케일 시작' }).click();
+
+  const highest = page.locator('select[name="pitch-viewport-highest"]');
+  await highest.selectOption('72');
+
+  await expect(highest.locator('option:checked')).toHaveText('C5 (3옥 도)');
+  await expect(page.locator('[data-pitch-viewport-status]')).toHaveText('그래프 상단 C5 (3옥 도)에 고정됩니다.');
+  await expect(page.locator('[data-pitch-octave-label="C4"]')).toBeVisible();
+  await expect(page.locator('[data-pitch-octave-label="C5"]')).toBeVisible();
+  await expect(page.locator('[data-pitch-octave-label="E5"]')).toHaveCount(0);
+});
+
 test('advances an English two-pass warm-up header only at the next first-note clock boundary', async ({ page }) => {
   await page.clock.install();
   await page.goto('/');
