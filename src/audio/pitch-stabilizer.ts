@@ -1,7 +1,6 @@
 import type { PitchEstimate } from './pitch';
 
 const LARGE_JUMP_SEMITONES = 5;
-const SEMITONE_COMPARISON_TOLERANCE = 0.05;
 const CANDIDATE_TOLERANCE_SEMITONES = 1;
 
 function semitoneDistance(leftHz: number, rightHz: number): number {
@@ -20,7 +19,7 @@ export class PitchStabilizer {
     if (
       !this.stable
       || semitoneDistance(this.stable.frequencyHz, estimate.frequencyHz)
-        < LARGE_JUMP_SEMITONES - SEMITONE_COMPARISON_TOLERANCE
+        < LARGE_JUMP_SEMITONES
     ) {
       this.stable = estimate;
       this.candidate = null;

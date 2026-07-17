@@ -173,6 +173,17 @@ export class LivePitchMonitor {
       } catch (cleanupError) {
         attachSecondaryError(error, cleanupError);
       }
+      if (generation === this.generation) {
+        this.stream = null;
+        this.context = null;
+        this.source = null;
+        this.analyser = null;
+        this.frameHandle = null;
+        this.isRunning = false;
+        this.onPitch = null;
+        this.lastAnalysisMs = Number.NEGATIVE_INFINITY;
+        this.stabilizer.reset();
+      }
       throw error;
     }
   }

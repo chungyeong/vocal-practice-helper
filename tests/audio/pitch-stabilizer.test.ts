@@ -13,10 +13,11 @@ describe('PitchStabilizer', () => {
 
   it('accepts a sustained large leap on the second consistent frame', () => {
     const stabilizer = new PitchStabilizer();
+    const fiveSemitonesUp = 392 * 2 ** (5 / 12);
 
     stabilizer.accept(estimate(392));
-    expect(stabilizer.accept(estimate(523.25))).toBeNull();
-    expect(stabilizer.accept(estimate(525))?.frequencyHz).toBe(525);
+    expect(stabilizer.accept(estimate(fiveSemitonesUp))).toBeNull();
+    expect(stabilizer.accept(estimate(fiveSemitonesUp + 1))?.frequencyHz).toBe(fiveSemitonesUp + 1);
   });
 
   it('keeps normal nearby movement immediate', () => {
@@ -25,5 +26,14 @@ describe('PitchStabilizer', () => {
     stabilizer.accept(estimate(392));
 
     expect(stabilizer.accept(estimate(415.3))?.frequencyHz).toBe(415.3);
+  });
+
+  it('keeps movement just below five semitones immediate', () => {
+    const stabilizer = new PitchStabilizer();
+    const justBelowFiveSemitones = 440 * 2 ** (4.97 / 12);
+
+    stabilizer.accept(estimate(440));
+
+    expect(stabilizer.accept(estimate(justBelowFiveSemitones))?.frequencyHz).toBe(justBelowFiveSemitones);
   });
 });

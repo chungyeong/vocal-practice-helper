@@ -153,6 +153,59 @@ describe('LivePitchMonitor', () => {
     expect(audioContext.close).toHaveBeenCalledOnce();
   });
 
+  it('can acquire a fresh microphone after the first sample fails during startup', async () => {
+    const firstTrackStop = vi.fn();
+    const secondTrackStop = vi.fn();
+    const firstMicrophone = { getTracks: () => [{ stop: firstTrackStop }] } as unknown as MediaStream;
+    const secondMicrophone = { getTracks: () => [{ stop: secondTrackStop }] } as unknown as MediaStream;
+    const getUserMedia = vi.fn()
+      .mockResolvedValueOnce(firstMicrophone)
+      .mockResolvedValueOnce(secondMicrophone);
+    const firstContext: AudioContextLike = {
+      sampleRate: 48_000,
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+      createAnalyser: () => ({
+        fftSize: 0,
+        getFloatTimeDomainData: () => {
+          throw new Error('first sample failed');
+        },
+        connect: vi.fn(),
+        disconnect: vi.fn()
+      }),
+      close: vi.fn().mockResolvedValue(undefined)
+    };
+    const secondContext: AudioContextLike = {
+      sampleRate: 48_000,
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+      createAnalyser: () => ({
+        fftSize: 0,
+        getFloatTimeDomainData: (buffer) => buffer.set(sineWave(440, 48_000, buffer.length)),
+        connect: vi.fn(),
+        disconnect: vi.fn()
+      }),
+      close: vi.fn().mockResolvedValue(undefined)
+    };
+    const createAudioContext = vi.fn()
+      .mockReturnValueOnce(firstContext)
+      .mockReturnValueOnce(secondContext);
+    const monitor = new LivePitchMonitor({
+      mediaDevices: { getUserMedia },
+      createAudioContext,
+      animationFrames: { request: () => 1, cancel: vi.fn() }
+    });
+    const received = vi.fn();
+
+    await expect(monitor.start(received)).rejects.toThrow('first sample failed');
+    await monitor.start(received);
+
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(firstTrackStop).toHaveBeenCalledOnce();
+    expect(firstContext.close).toHaveBeenCalledOnce();
+    expect(received).toHaveBeenCalledOnce();
+    await monitor.stop();
+    expect(secondTrackStop).toHaveBeenCalledOnce();
+  });
+
   it('requests a raw-oriented mono microphone stream', async () => {
     const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [] } as unknown as MediaStream);
     const audioContext: AudioContextLike = {
