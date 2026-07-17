@@ -9,3 +9,15 @@ export async function stopPracticeLifecycle(ports: PracticeLifecyclePorts): Prom
   ports.warmup.stop();
   await ports.pitchMonitor.stop();
 }
+
+export async function handlePracticeRuntimeFailure(
+  stopActiveWork: () => Promise<void>,
+  reportFailure: (error: unknown) => void,
+  error: unknown
+): Promise<void> {
+  try {
+    await stopActiveWork();
+  } finally {
+    reportFailure(error);
+  }
+}

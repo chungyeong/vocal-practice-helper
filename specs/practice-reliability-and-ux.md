@@ -187,7 +187,9 @@ paths as production-ready.
    disconnected, and adjacent voiced samples that differ by five semitones or
    more start separate graph segments instead of a vertical connecting line.
    Starting or stopping a recording does not restart, interrupt, or stop the
-   already-running Practice pitch monitor.
+   already-running Practice pitch monitor. If that monitor fails at runtime,
+   active playback or recording is finalized before the retry-only microphone
+   gate replaces its controls.
 8. Video recording overlays the same current-note, state, time-window chart,
    and octave labels used in Practice. Audio-only recording stores timestamped
    pitch frames and renders the equivalent review chart on the result page.

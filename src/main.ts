@@ -8,7 +8,7 @@ import { WarmupAudioEngine } from './audio/warmup-engine';
 import { assessRecordingStorage, startLocalRecording, type ActiveLocalRecording } from './media/recording';
 import { createWebExportPort, exportLocalRecording } from './media/export';
 import { createWarmupTemplate } from './practice/warmup-template';
-import { stopPracticeLifecycle } from './practice/lifecycle';
+import { handlePracticeRuntimeFailure, stopPracticeLifecycle } from './practice/lifecycle';
 import {
   attachRecordingOrCleanup,
   createRecordingOperationCoordinator,
@@ -343,7 +343,15 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       session.changeSemitone(requestedSemitone);
     },
     onStartPitchMonitor: (onFailure) => {
-      return pitchMonitor.start(reportLivePitch, onFailure);
+      return pitchMonitor.start(reportLivePitch, (error) => {
+        const recordingToken = currentRecordingToken;
+        const stopActiveWork = recordingToken
+          ? () => stopActiveRecording(recordingToken)
+          : stopPractice;
+        void handlePracticeRuntimeFailure(stopActiveWork, onFailure, error).catch(() => {
+          // The retry gate is reported from the helper even if cleanup also fails.
+        });
+      });
     },
     onToggleRecording: async (mode) => {
       if (currentRecordingToken) {
