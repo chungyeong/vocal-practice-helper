@@ -57,6 +57,15 @@ docker build \
   --build-arg "VCS_REF=$commit_sha" \
   -t "$VOCAL_DRILL_IMAGE" \
   .
+built_image_revision=$(
+  docker image inspect \
+    --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' \
+    "$VOCAL_DRILL_IMAGE" 2>/dev/null || true
+)
+if [[ "$built_image_revision" != "$commit_sha" ]]; then
+  echo 'built image OCI revision does not match the current Git SHA' >&2
+  exit 1
+fi
 docker compose \
   --env-file "$environment_file" \
   -f docker-compose.yml \
