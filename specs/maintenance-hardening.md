@@ -112,6 +112,8 @@ the rendering architecture.
    revision through the current revision; checking only the clean CI worktree is
    not an acceptable substitute. Artifact upload and download actions use the
    protocol generation supported by the configured Gitea artifact backend.
+   Boolean workflow-dispatch inputs are evaluated as booleans so an explicitly
+   selected preview deployment is not silently skipped.
 4. No completed gate may claim physical-device media, installed-PWA upgrade, or
    signed native-release approval without the existing manual evidence.
 
