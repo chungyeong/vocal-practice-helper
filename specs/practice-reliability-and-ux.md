@@ -148,12 +148,14 @@ paths as production-ready.
    range summary reports the entire practice session's low and high notes, not
    only the pitches retained in the current fixed-width chart window.
    Students may instead choose an expected highest natural note for the active
-   practice. This fixes the chart top two adjacent natural notes above it (for
-   example, C5 fixes E5 at the top) and disables all automatic vertical
-   movement, including movement for a reference line. Notes outside the fixed
-   window remain visibly clamped at its edge; returning to automatic mode
-   restores the existing adaptive viewport. This display preference is not
-   saved into a template.
+   practice. This fixes that exact note at the chart top (for example, C5
+   produces a C4–C5 viewport) and disables all automatic vertical movement,
+   including movement for a reference line. In Korean, the control and fixed
+   status pair the scientific note with familiar vocal-range notation, for
+   example `C5 (3옥 도)`; other locales retain the scientific note only. Notes
+   outside the fixed window remain visibly clamped at its edge; returning to
+   automatic mode restores the existing adaptive viewport. This display
+   preference is not saved into a template.
 3. Status is `입력 대기`, `거의 맞음`, `조금 높음`, or `조금 낮음` alongside the
    note and cents. It is not conveyed by colour alone.
 4. Video recording overlays the same current-note, state, time-window chart,
