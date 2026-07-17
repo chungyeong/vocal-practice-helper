@@ -1795,6 +1795,15 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('입력 대기');
   });
 
+  it('renders a single voiced pitch as a visible point', () => {
+    const app = renderApp(root);
+    app.navigate('practice');
+
+    app.setLivePitch({ timestampMs: 0, note: 'G4', cents: 0, confidence: 0.92, voiced: true });
+
+    expect(root.querySelector('[data-live-curve] circle')).not.toBeNull();
+  });
+
   it('advances the pitch timeline through silence while showing a compact octave axis and range summary', () => {
     const app = renderApp(root);
 
@@ -1805,7 +1814,7 @@ describe('local practice app views', () => {
 
     expect(root.querySelector('[data-pitch-octave-label="C4"]')).not.toBeNull();
     expect(root.querySelector('[data-pitch-octave-label="C5"]')).not.toBeNull();
-    expect(root.querySelectorAll('[data-live-curve] path')).toHaveLength(2);
+    expect(root.querySelectorAll('[data-live-curve] circle')).toHaveLength(2);
     expect(root.querySelector('[data-pitch-low]')?.textContent).toBe('C4');
     expect(root.querySelector('[data-pitch-high]')?.textContent).toBe('E4');
   });
@@ -2194,7 +2203,7 @@ describe('local practice app views', () => {
     });
 
     expect(root.querySelector('[data-result-pitch-axis] [data-pitch-octave-label="C4"]')).not.toBeNull();
-    expect(root.querySelectorAll('[data-result-pitch-curve] path')).toHaveLength(2);
+    expect(root.querySelectorAll('[data-result-pitch-curve] circle')).toHaveLength(2);
     expect(root.querySelector('[data-result-pitch-low]')?.textContent).toBe('C4');
     expect(root.querySelector('[data-result-pitch-high]')?.textContent).toBe('E4');
   });

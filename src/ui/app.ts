@@ -2055,6 +2055,10 @@ function recordedPitchReviewMarkup(pitches: readonly LivePitchView[]): string {
 
 function pitchPathMarkup(segments: readonly { points: readonly { x: number; y: number }[] }[]): string {
   return segments.map((segment) => {
+    if (segment.points.length === 1) {
+      const point = segment.points[0];
+      return `<circle cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="3.5" fill="currentColor"/>`;
+    }
     const path = segment.points
       .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`)
       .join(' ');

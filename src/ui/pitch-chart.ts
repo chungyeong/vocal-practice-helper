@@ -137,6 +137,11 @@ export function projectPitchWindow(
       }
       continue;
     }
+    const previousMidi = current.at(-1)?.midi;
+    if (previousMidi !== undefined && Math.abs(midi - previousMidi) >= 5) {
+      segments.push({ points: current });
+      current = [];
+    }
     const x = left + ((sample.timestampMs - windowStartMs) / windowMs) * width;
     const normalized = (midi - options.viewport.lowMidi) / (options.viewport.highMidi - options.viewport.lowMidi);
     const y = top + height - normalized * height;

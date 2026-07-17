@@ -32,6 +32,15 @@ describe('pitch chart projection', () => {
     expect(projection.segments.every((segment) => segment.points.length === 1)).toBe(true);
   });
 
+  it('starts a new segment across a five-semitone jump', () => {
+    const projection = projectPitchWindow([
+      sample({ timestampMs: 0, note: 'G4' }),
+      sample({ timestampMs: 80, note: 'C5' })
+    ], { viewport: createPitchViewport(60), nowMs: 80, windowMs: 1_000 });
+
+    expect(projection.segments.map((segment) => segment.points.length)).toEqual([1, 1]);
+  });
+
   it('projects held, transposed reference notes from source time without bridging unavailable source time', () => {
     const projection = projectReferencePitchLine([
       { ...sample({ timestampMs: 0, note: 'C4' }), sourceTimeSec: 1 },
