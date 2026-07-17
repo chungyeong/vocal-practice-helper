@@ -14,16 +14,19 @@
     "build:android": "npm run build && cap sync android",
     "verify:ios": "npm run build:ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath .native-build/ios build CODE_SIGNING_ALLOWED=NO",
     "verify:android": "npm run build:android && cd android && ./gradlew assembleDebug",
+    "benchmark:pitch": "npm run typecheck:benchmark:pitch && vitest run --config bench/pitch/vitest.config.ts --reporter=verbose",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test --reporter=line",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "typecheck:benchmark:pitch": "tsc --noEmit -p bench/pitch/tsconfig.json"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",
     "@types/node": "^26.1.1",
     "fake-indexeddb": "^6.2.5",
     "jsdom": "^29.1.1",
+    "pitchy": "4.1.0",
     "typescript": "^7.0.2",
     "vite": "^8.1.4",
     "vitest": "^4.1.10"

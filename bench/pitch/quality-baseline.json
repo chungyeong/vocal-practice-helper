@@ -1,0 +1,155 @@
+{
+  "pitchyVersion": "4.1.0",
+  "frameSizes": [
+    { "sampleRate": 44100, "frameSize": 2048 },
+    { "sampleRate": 48000, "frameSize": 2048 },
+    { "sampleRate": 96000, "frameSize": 2048 }
+  ],
+  "fixtures": {
+    "total": 150,
+    "voiced": 42,
+    "unvoiced": 108,
+    "sampleRates": [44100, 48000, 96000],
+    "categories": [
+      "agc-envelope",
+      "clipping",
+      "dc-offset",
+      "harmonic-noise",
+      "harmonic-rich",
+      "missing-fundamental",
+      "pure-tone",
+      "seeded-noise"
+    ],
+    "pureToneMatrix": [
+      { "note": "C2", "sampleRate": 44100, "frameSize": 2048 },
+      { "note": "C3", "sampleRate": 44100, "frameSize": 2048 },
+      { "note": "C4", "sampleRate": 44100, "frameSize": 2048 },
+      { "note": "C5", "sampleRate": 44100, "frameSize": 2048 },
+      { "note": "C6", "sampleRate": 44100, "frameSize": 2048 },
+      { "note": "C2", "sampleRate": 48000, "frameSize": 2048 },
+      { "note": "C3", "sampleRate": 48000, "frameSize": 2048 },
+      { "note": "C4", "sampleRate": 48000, "frameSize": 2048 },
+      { "note": "C5", "sampleRate": 48000, "frameSize": 2048 },
+      { "note": "C6", "sampleRate": 48000, "frameSize": 2048 },
+      { "note": "C2", "sampleRate": 96000, "frameSize": 2048 },
+      { "note": "C3", "sampleRate": 96000, "frameSize": 2048 },
+      { "note": "C4", "sampleRate": 96000, "frameSize": 2048 },
+      { "note": "C5", "sampleRate": 96000, "frameSize": 2048 },
+      { "note": "C6", "sampleRate": 96000, "frameSize": 2048 }
+    ]
+  },
+  "currentYin": {
+    "voiced": { "expected": 42, "detected": 40, "missed": 2, "recall": 0.9524 },
+    "unvoiced": { "expected": 108, "correctlyRejected": 108, "falseVoiced": 0, "falseVoicedRate": 0 },
+    "centsError": { "count": 40, "meanSigned": 5.673, "medianAbsolute": 0.004, "p95Absolute": 52.131, "maxAbsolute": 68.232 },
+    "exactToneCentsError": { "expected": 15, "detected": 14, "missed": 1, "medianAbsolute": 0.009, "p95Absolute": 0.453, "maxAbsolute": 0.453 },
+    "grossErrors": { "count": 3, "denominator": 42, "rate": 0.0714 },
+    "octaveErrors": { "count": 0, "denominator": 42, "rate": 0 }
+  },
+  "pitchyPostClaritySweep": [
+    {
+      "threshold": 0.8,
+      "metrics": {
+        "voiced": { "expected": 42, "detected": 40, "missed": 2, "recall": 0.9524 },
+        "unvoiced": { "expected": 108, "correctlyRejected": 85, "falseVoiced": 23, "falseVoicedRate": 0.213 },
+        "centsError": { "count": 40, "meanSigned": 0.621, "medianAbsolute": 0.002, "p95Absolute": 8.62, "maxAbsolute": 34.4 },
+        "exactToneCentsError": { "expected": 15, "detected": 14, "missed": 1, "medianAbsolute": 0.001, "p95Absolute": 0.015, "maxAbsolute": 0.015 },
+        "grossErrors": { "count": 0, "denominator": 42, "rate": 0 },
+        "octaveErrors": { "count": 0, "denominator": 42, "rate": 0 }
+      },
+      "decision": {
+        "qualityEligible": false,
+        "qualityGates": {
+          "exactToneMedianAtMostFiveCents": true,
+          "exactToneP95AtMostFifteenCents": true,
+          "grossErrorRateBelowOnePercent": true,
+          "grossErrorReductionAtLeastHalf": true,
+          "octaveErrorRateBelowOnePercent": true,
+          "octaveErrorReductionAtLeastHalf": true,
+          "falseVoicedRateAtMostOnePercent": false,
+          "recallWithinFivePercentagePoints": true
+        },
+        "failReasons": ["falseVoicedRateAtMostOnePercent"]
+      }
+    },
+    {
+      "threshold": 0.85,
+      "metrics": {
+        "voiced": { "expected": 42, "detected": 39, "missed": 3, "recall": 0.9286 },
+        "unvoiced": { "expected": 108, "correctlyRejected": 98, "falseVoiced": 10, "falseVoicedRate": 0.0926 },
+        "centsError": { "count": 39, "meanSigned": -0.245, "medianAbsolute": 0.002, "p95Absolute": 8.62, "maxAbsolute": 12.468 },
+        "exactToneCentsError": { "expected": 15, "detected": 14, "missed": 1, "medianAbsolute": 0.001, "p95Absolute": 0.015, "maxAbsolute": 0.015 },
+        "grossErrors": { "count": 0, "denominator": 42, "rate": 0 },
+        "octaveErrors": { "count": 0, "denominator": 42, "rate": 0 }
+      },
+      "decision": {
+        "qualityEligible": false,
+        "qualityGates": {
+          "exactToneMedianAtMostFiveCents": true,
+          "exactToneP95AtMostFifteenCents": true,
+          "grossErrorRateBelowOnePercent": true,
+          "grossErrorReductionAtLeastHalf": true,
+          "octaveErrorRateBelowOnePercent": true,
+          "octaveErrorReductionAtLeastHalf": true,
+          "falseVoicedRateAtMostOnePercent": false,
+          "recallWithinFivePercentagePoints": true
+        },
+        "failReasons": ["falseVoicedRateAtMostOnePercent"]
+      }
+    },
+    {
+      "threshold": 0.9,
+      "metrics": {
+        "voiced": { "expected": 42, "detected": 39, "missed": 3, "recall": 0.9286 },
+        "unvoiced": { "expected": 108, "correctlyRejected": 103, "falseVoiced": 5, "falseVoicedRate": 0.0463 },
+        "centsError": { "count": 39, "meanSigned": -0.245, "medianAbsolute": 0.002, "p95Absolute": 8.62, "maxAbsolute": 12.468 },
+        "exactToneCentsError": { "expected": 15, "detected": 14, "missed": 1, "medianAbsolute": 0.001, "p95Absolute": 0.015, "maxAbsolute": 0.015 },
+        "grossErrors": { "count": 0, "denominator": 42, "rate": 0 },
+        "octaveErrors": { "count": 0, "denominator": 42, "rate": 0 }
+      },
+      "decision": {
+        "qualityEligible": false,
+        "qualityGates": {
+          "exactToneMedianAtMostFiveCents": true,
+          "exactToneP95AtMostFifteenCents": true,
+          "grossErrorRateBelowOnePercent": true,
+          "grossErrorReductionAtLeastHalf": true,
+          "octaveErrorRateBelowOnePercent": true,
+          "octaveErrorReductionAtLeastHalf": true,
+          "falseVoicedRateAtMostOnePercent": false,
+          "recallWithinFivePercentagePoints": true
+        },
+        "failReasons": ["falseVoicedRateAtMostOnePercent"]
+      }
+    },
+    {
+      "threshold": 0.95,
+      "metrics": {
+        "voiced": { "expected": 42, "detected": 34, "missed": 8, "recall": 0.8095 },
+        "unvoiced": { "expected": 108, "correctlyRejected": 105, "falseVoiced": 3, "falseVoicedRate": 0.0278 },
+        "centsError": { "count": 34, "meanSigned": 0.158, "medianAbsolute": 0.002, "p95Absolute": 1.405, "maxAbsolute": 4.013 },
+        "exactToneCentsError": { "expected": 15, "detected": 14, "missed": 1, "medianAbsolute": 0.001, "p95Absolute": 0.015, "maxAbsolute": 0.015 },
+        "grossErrors": { "count": 0, "denominator": 42, "rate": 0 },
+        "octaveErrors": { "count": 0, "denominator": 42, "rate": 0 }
+      },
+      "decision": {
+        "qualityEligible": false,
+        "qualityGates": {
+          "exactToneMedianAtMostFiveCents": true,
+          "exactToneP95AtMostFifteenCents": true,
+          "grossErrorRateBelowOnePercent": true,
+          "grossErrorReductionAtLeastHalf": true,
+          "octaveErrorRateBelowOnePercent": true,
+          "octaveErrorReductionAtLeastHalf": true,
+          "falseVoicedRateAtMostOnePercent": false,
+          "recallWithinFivePercentagePoints": false
+        },
+        "failReasons": ["falseVoicedRateAtMostOnePercent", "recallWithinFivePercentagePoints"]
+      }
+    }
+  ],
+  "qualityThresholdDecision": {
+    "eligibleThresholds": [],
+    "anyQualityEligible": false
+  }
+}
