@@ -36,4 +36,12 @@ describe('responsive style contract', () => {
     expect(css).toContain('border: var(--border-hairline) solid var(--color-line);');
     expect(css).toContain('background: var(--color-surface-raised);');
   });
+
+  it('shows a motion-safe spinner while local reference analysis is busy', async () => {
+    const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
+
+    expect(css).toContain('[data-analysis-busy="true"]::before');
+    expect(css).toContain('@keyframes reference-analysis-spin');
+    expect(css).toMatch(/prefers-reduced-motion:\s*reduce[\s\S]*data-analysis-busy="true"[\s\S]*animation:\s*none/);
+  });
 });

@@ -545,9 +545,128 @@ describe('local practice app views', () => {
 
     root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
     await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.disabled).toBe(true));
+    await vi.waitFor(() => expect(onAnalyzeReferencePitches).toHaveBeenCalledOnce());
 
     completeAnalysis([{ timeSec: 0, midi: 60, origin: 'analysis' }]);
     await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.disabled).toBe(false));
+  });
+
+  it('paints an accessible busy indicator before starting local reference analysis', async () => {
+    const paintState: { frame?: FrameRequestCallback } = {};
+    let completeAnalysis: (events: readonly { timeSec: number; midi: number | null; origin: 'analysis' }[]) => void = () => {
+      throw new Error('analysis resolver was not initialized');
+    };
+    vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => {
+      paintState.frame = callback;
+      return 1;
+    }));
+    const onInspectSource = vi.fn(async () => ({ durationSec: 12, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
+    const onAnalyzeReferencePitches = vi.fn(() => new Promise<readonly { timeSec: number; midi: number | null; origin: 'analysis' }[]>((resolve) => {
+      completeAnalysis = resolve;
+    }));
+    renderApp(root, {
+      onInspectSource,
+      onAnalyzeReferencePitches
+    } as Parameters<typeof renderApp>[1]);
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    Object.defineProperty(input, 'files', { value: [new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' })] });
+    input?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="analyze-reference-pitches"]')).not.toBeNull());
+    const analysis = root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]');
+    analysis?.click();
+
+    expect(analysis?.disabled).toBe(true);
+    expect(analysis?.getAttribute('aria-busy')).toBe('true');
+    expect(analysis?.dataset.analysisBusy).toBe('true');
+    expect(root.querySelector('[data-reference-analysis-status]')?.textContent).toContain('0%');
+    await Promise.resolve();
+    expect(onAnalyzeReferencePitches).not.toHaveBeenCalled();
+
+    const paintFrame = paintState.frame;
+    if (!paintFrame) {
+      throw new Error('analysis busy state did not request a browser rendering opportunity');
+    }
+    paintFrame(performance.now());
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+    expect(onAnalyzeReferencePitches).toHaveBeenCalledOnce();
+
+    completeAnalysis([{ timeSec: 0, midi: 60, origin: 'analysis' }]);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.disabled).toBe(false));
+    expect(root.querySelector('[data-action="analyze-reference-pitches"]')?.hasAttribute('aria-busy')).toBe(false);
+    expect(root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.dataset.analysisBusy).toBeUndefined();
+  });
+
+  it('aborts active local reference analysis when leaving the editor', async () => {
+    const analysisState: { signal?: AbortSignal } = {};
+    const onInspectSource = vi.fn(async () => ({ durationSec: 12, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
+    const onAnalyzeReferencePitches = vi.fn((_onProgress: (ratio: number) => void, signal: AbortSignal) => {
+      analysisState.signal = signal;
+      return new Promise<never>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    });
+    const app = renderApp(root, {
+      onInspectSource,
+      onAnalyzeReferencePitches
+    } as Parameters<typeof renderApp>[1]);
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    Object.defineProperty(input, 'files', { value: [new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' })] });
+    input?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="analyze-reference-pitches"]')).not.toBeNull());
+    const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
+    if (!preview) {
+      throw new Error('source preview is unavailable');
+    }
+    vi.spyOn(preview, 'pause').mockImplementation(() => undefined);
+    root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
+    await vi.waitFor(() => expect(onAnalyzeReferencePitches).toHaveBeenCalledOnce());
+
+    app.navigate('home');
+
+    expect(analysisState.signal?.aborted).toBe(true);
+    expect(root.querySelector('[data-action="analyze-reference-pitches"]')).toBeNull();
+  });
+
+  it('clears the busy analysis controls when replacement source inspection fails', async () => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:replacement-source'), revokeObjectURL: vi.fn() });
+    const onInspectSource = vi.fn()
+      .mockResolvedValueOnce({ durationSec: 12, waveformPeaks: [0.1, 0.8, 0.3, 0.6] })
+      .mockRejectedValueOnce(new Error('replacement decode failed'));
+    const onAnalyzeReferencePitches = vi.fn((_onProgress: (ratio: number) => void, signal: AbortSignal) => (
+      new Promise<never>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      })
+    ));
+    renderApp(root, {
+      onInspectSource,
+      onAnalyzeReferencePitches
+    } as Parameters<typeof renderApp>[1]);
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const firstInput = root.querySelector<HTMLInputElement>('input[type="file"]');
+    Object.defineProperty(firstInput, 'files', { value: [new File(['first'], 'first.mp3', { type: 'audio/mpeg' })] });
+    firstInput?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="analyze-reference-pitches"]')).not.toBeNull());
+    const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
+    if (!preview) {
+      throw new Error('source preview is unavailable');
+    }
+    vi.spyOn(preview, 'pause').mockImplementation(() => undefined);
+    root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-analysis-busy="true"]')).not.toBeNull());
+
+    const replacementInput = root.querySelector<HTMLInputElement>('input[type="file"]');
+    Object.defineProperty(replacementInput, 'files', { value: [new File(['second'], 'broken.mp3', { type: 'audio/mpeg' })] });
+    replacementInput?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.textContent).toContain('replacement decode failed'));
+    expect(root.querySelector('[data-analysis-busy="true"]')).toBeNull();
+    expect(root.querySelector('[data-action="analyze-reference-pitches"]')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.disabled).toBe(false);
   });
 
   it('restores English analysis controls after a synchronous callback failure and allows retry', async () => {
@@ -619,6 +738,7 @@ describe('local practice app views', () => {
 
     await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.textContent).toBe('Analyzing…'));
     expect(root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.disabled).toBe(true);
+    await vi.waitFor(() => expect(onAnalyzeReferencePitches).toHaveBeenCalledOnce());
 
     rejectAnalysis(new Error('analysis failed'));
     await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.disabled).toBe(false));

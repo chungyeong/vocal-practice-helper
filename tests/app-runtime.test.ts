@@ -86,6 +86,26 @@ describe('local practice runtime', () => {
     expect(audio.load).toHaveBeenCalledWith(source);
   });
 
+  it('rejects a source larger than 50 MB before decoding it in the waveform editor', async () => {
+    const { inspectLocalSource } = await import('../src/app-runtime');
+    const source = new File(['local source'], 'oversized.mp3', { type: 'audio/mpeg' });
+    Object.defineProperty(source, 'size', { value: 50 * 1024 * 1024 + 1 });
+    const audio = { load: vi.fn(async () => 185), getWaveformPeaks: vi.fn(() => [0.1, 0.9]) };
+
+    await expect(inspectLocalSource(source, audio)).rejects.toThrow('원곡 파일은 50MB 이하만 사용할 수 있습니다.');
+    expect(audio.load).not.toHaveBeenCalled();
+    expect(audio.getWaveformPeaks).not.toHaveBeenCalled();
+  });
+
+  it('rejects a decoded source longer than ten minutes before exposing waveform analysis', async () => {
+    const { inspectLocalSource } = await import('../src/app-runtime');
+    const source = new File(['local source'], 'too-long.mp3', { type: 'audio/mpeg' });
+    const audio = { load: vi.fn(async () => 601), getWaveformPeaks: vi.fn(() => [0.1, 0.9]) };
+
+    await expect(inspectLocalSource(source, audio)).rejects.toThrow('원곡 파일은 10분 이하만 사용할 수 있습니다.');
+    expect(audio.getWaveformPeaks).not.toHaveBeenCalled();
+  });
+
   it('decodes a selected source locally and saves its template with the same local Blob', async () => {
     const source = new Blob(['local source'], { type: 'audio/mpeg' });
     const load = vi.fn(async () => 185);

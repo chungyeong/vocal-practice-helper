@@ -18,6 +18,7 @@ export interface ReferenceAnalysisOptions {
   yieldEveryFrames?: number;
   onProgress?: (progress: ReferenceAnalysisProgress) => void;
   yieldToEventLoop?: () => Promise<void>;
+  signal?: AbortSignal;
 }
 
 const ANALYSIS_SAMPLE_RATE = 4_000;
@@ -40,17 +41,23 @@ export async function analyzeLocalReferencePitches(
   if (!isUsableSource(source)) {
     throw new Error('분석할 수 있는 원곡 파일을 먼저 불러와야 합니다.');
   }
+  throwIfAborted(options.signal);
 
   const cadenceSec = clamp(options.cadenceSec ?? 0.15, 0.08, 0.5);
-  const yieldEveryFrames = Math.max(1, Math.floor(options.yieldEveryFrames ?? 24));
+  const yieldEveryFrames = Math.min(8, Math.max(1, Math.floor(options.yieldEveryFrames ?? 8)));
   const durationSec = source.length / source.sampleRate;
   const halfFrameSec = FRAME_SIZE / ANALYSIS_SAMPLE_RATE / 2;
   const totalFrames = Math.max(1, Math.floor(Math.max(0, durationSec - halfFrameSec) / cadenceSec) + 1);
+  const channelViews = Array.from(
+    { length: source.numberOfChannels },
+    (_, channel) => source.getChannelData(channel)
+  );
   const events: ReferencePitchEvent[] = [];
 
   for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
+    throwIfAborted(options.signal);
     const timeSec = Math.min(durationSec, halfFrameSec + frameIndex * cadenceSec);
-    const estimate = estimateFrameMidi(source, timeSec);
+    const estimate = estimateFrameMidi(source, channelViews, timeSec);
     events.push({
       timeSec: Number(timeSec.toFixed(3)),
       midi: estimate?.midi ?? null,
@@ -58,22 +65,31 @@ export async function analyzeLocalReferencePitches(
       ...(estimate ? { confidence: Number(estimate.confidence.toFixed(3)) } : {})
     });
     const completedFrames = frameIndex + 1;
-    options.onProgress?.({ completedFrames, totalFrames, ratio: completedFrames / totalFrames });
-    if (completedFrames < totalFrames && completedFrames % yieldEveryFrames === 0) {
+    const completedBatch = completedFrames % yieldEveryFrames === 0;
+    const completedAnalysis = completedFrames === totalFrames;
+    if (completedBatch || completedAnalysis) {
+      options.onProgress?.({ completedFrames, totalFrames, ratio: completedFrames / totalFrames });
+    }
+    if (!completedAnalysis && completedBatch) {
       await (options.yieldToEventLoop?.() ?? yieldToEventLoop());
+      throwIfAborted(options.signal);
     }
   }
 
   return events;
 }
 
-function estimateFrameMidi(source: AnalysisAudioBuffer, centerTimeSec: number): { midi: number; confidence: number } | null {
+function estimateFrameMidi(
+  source: AnalysisAudioBuffer,
+  channelViews: readonly Float32Array[],
+  centerTimeSec: number
+): { midi: number; confidence: number } | null {
   const frame = new Float32Array(FRAME_SIZE);
   const centerSample = Math.round(centerTimeSec * ANALYSIS_SAMPLE_RATE);
   const startSample = centerSample - Math.floor(FRAME_SIZE / 2);
   let mean = 0;
   for (let index = 0; index < FRAME_SIZE; index += 1) {
-    const sample = mixedResampledSample(source, startSample + index);
+    const sample = mixedResampledSample(source, channelViews, startSample + index);
     frame[index] = sample;
     mean += sample;
   }
@@ -123,7 +139,11 @@ function estimateFrameMidi(source: AnalysisAudioBuffer, centerTimeSec: number): 
   return { midi, confidence: chosen.score };
 }
 
-function mixedResampledSample(source: AnalysisAudioBuffer, targetSample: number): number {
+function mixedResampledSample(
+  source: AnalysisAudioBuffer,
+  channelViews: readonly Float32Array[],
+  targetSample: number
+): number {
   if (targetSample < 0) {
     return 0;
   }
@@ -132,10 +152,10 @@ function mixedResampledSample(source: AnalysisAudioBuffer, targetSample: number)
     return 0;
   }
   let sample = 0;
-  for (let channel = 0; channel < source.numberOfChannels; channel += 1) {
-    sample += source.getChannelData(channel)[sourceSample] ?? 0;
+  for (const channelView of channelViews) {
+    sample += channelView[sourceSample] ?? 0;
   }
-  return sample / source.numberOfChannels;
+  return sample / channelViews.length;
 }
 
 function isUsableSource(source: AnalysisAudioBuffer): boolean {
@@ -148,4 +168,11 @@ function clamp(value: number, min: number, max: number): number {
 
 function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+}
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (!signal?.aborted) {
+    return;
+  }
+  throw signal.reason ?? new DOMException('Analysis aborted.', 'AbortError');
 }

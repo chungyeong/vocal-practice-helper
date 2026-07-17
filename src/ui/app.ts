@@ -94,7 +94,7 @@ export interface RenderAppOptions {
   onAdConsentChange?: (consent: AdConsent) => Promise<void> | void;
   onStartPractice?: (input: PracticeStartInput) => Promise<PracticeTemplate | void> | PracticeTemplate | void;
   onInspectSource?: (source: File) => Promise<SourcePreview> | SourcePreview;
-  onAnalyzeReferencePitches?: (onProgress: (ratio: number) => void) => Promise<readonly ReferencePitchEvent[]> | readonly ReferencePitchEvent[];
+  onAnalyzeReferencePitches?: (onProgress: (ratio: number) => void, signal: AbortSignal) => Promise<readonly ReferencePitchEvent[]> | readonly ReferencePitchEvent[];
   onEditTemplate?: (templateId: string) => Promise<PracticeTemplate | null> | PracticeTemplate | null;
   onLoadTemplateSource?: (templateId: string) => Promise<File | null> | File | null;
   onSaveTemplateEdit?: (templateId: string, input: PracticeTemplateUpdateInput) => Promise<PracticeTemplate> | PracticeTemplate;
@@ -171,6 +171,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let referenceGuideVisible = false;
   let referenceAnalysisGeneration = 0;
   let referenceAnalysisInProgress = false;
+  let referenceAnalysisAbortController: AbortController | null = null;
   let pendingTemplateDeletion: PracticeTemplate | null = null;
   let recoverableRecordings: LocalRecording[] = [];
   let pendingRecordingDeletion: RecordingViewState | null = null;
@@ -224,11 +225,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     rangePreviewActive = false;
   };
 
+  const cancelReferenceAnalysis = () => {
+    referenceAnalysisAbortController?.abort();
+    referenceAnalysisAbortController = null;
+    referenceAnalysisGeneration += 1;
+    referenceAnalysisInProgress = false;
+  };
+
   const navigate = (nextView: View) => {
     stopSourcePreview();
     if (view === 'editor' && nextView !== 'editor') {
-      referenceAnalysisGeneration += 1;
-      referenceAnalysisInProgress = false;
+      cancelReferenceAnalysis();
     }
     if (nextView === 'practice' && view !== 'practice') {
       resetPracticePitchState();
@@ -297,32 +304,39 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     const generation = referenceAnalysisGeneration;
+    const analysisController = new AbortController();
+    referenceAnalysisAbortController = analysisController;
     referenceAnalysisInProgress = true;
     const button = root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]');
     if (button) {
       button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      button.dataset.analysisBusy = 'true';
       button.textContent = localizeAppCopy(locale, '분석 중…');
     }
     root.querySelectorAll<HTMLButtonElement>('[data-action="start-practice"], [data-action="save-template-edit"]')
       .forEach((saveAction) => { saveAction.disabled = true; });
     updateReferenceAnalysisProgress(root, 0, locale);
     let callbackThrewSynchronously = false;
-    void Promise.resolve()
+    void waitForBrowserRender()
       .then(() => {
+        if (generation !== referenceAnalysisGeneration || !sourcePreview) {
+          return null;
+        }
         try {
           return options.onAnalyzeReferencePitches!((ratio) => {
             if (generation !== referenceAnalysisGeneration) {
               return;
             }
             updateReferenceAnalysisProgress(root, ratio, locale);
-          });
+          }, analysisController.signal);
         } catch (error) {
           callbackThrewSynchronously = true;
           throw error;
         }
       })
       .then((events) => {
-        if (generation !== referenceAnalysisGeneration || !sourcePreview) {
+        if (!events || generation !== referenceAnalysisGeneration || !sourcePreview) {
           return;
         }
         editingReferencePitches = normalizeReferencePitchEvents([
@@ -344,9 +358,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           return;
         }
         referenceAnalysisInProgress = false;
+        if (referenceAnalysisAbortController === analysisController) {
+          referenceAnalysisAbortController = null;
+        }
         const current = root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]');
         if (current) {
           current.disabled = false;
+          current.removeAttribute('aria-busy');
+          delete current.dataset.analysisBusy;
           current.textContent = localizeAppCopy(locale, current.dataset.referenceAnalysisLabel ?? '자동 기준선 분석');
         }
         root.querySelectorAll<HTMLButtonElement>('[data-action="start-practice"], [data-action="save-template-edit"]')
@@ -401,8 +420,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (action === 'new-template') {
       editingTemplate = null;
       editingReferencePitches = [];
-      referenceAnalysisGeneration += 1;
-      referenceAnalysisInProgress = false;
+      cancelReferenceAnalysis();
       referenceEditorOctave = 4;
       referenceGuideVisible = false;
       selectedSource = null;
@@ -513,8 +531,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             const openEditor = (retainedSource: File | null) => {
               editingTemplate = template;
               editingReferencePitches = normalizeReferencePitchEvents(template.referencePitches ?? [], template.source.durationSec);
-              referenceAnalysisGeneration += 1;
-              referenceAnalysisInProgress = false;
+              cancelReferenceAnalysis();
               referenceEditorOctave = 4;
               referenceGuideVisible = false;
               selectedSource = retainedSource;
@@ -898,14 +915,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       selectedSource = input.files?.[0] ?? null;
       sourcePreview = null;
       editingReferencePitches = [];
-      referenceAnalysisGeneration += 1;
-      referenceAnalysisInProgress = false;
+      cancelReferenceAnalysis();
       rangePreviewActive = false;
-      if (!selectedSource) {
+      const source = selectedSource;
+      render();
+      if (!source) {
         setMessage(root, '');
         return;
       }
-      const source = selectedSource;
       sourcePreviewObjectUrl = createSourcePreviewObjectUrl(source);
       void Promise.resolve(options.onInspectSource?.(source))
         .then((preview) => {
@@ -1134,6 +1151,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       root.removeEventListener('loadedmetadata', onResultMediaEvent, true);
       root.removeEventListener('error', onResultMediaEvent, true);
       root.removeEventListener('timeupdate', onSourcePreviewTimeUpdate, true);
+      cancelReferenceAnalysis();
       stopSourcePreview();
       revokeSourcePreviewObjectUrl(sourcePreviewObjectUrl);
       if (recording) {
@@ -1485,6 +1503,19 @@ function updateReferenceAnalysisProgress(root: HTMLElement, ratio: number, local
   if (status) {
     status.textContent = `${localizeAppCopy(locale, '분석 중…')} ${Math.round(Math.max(0, Math.min(1, ratio)) * 100)}%`;
   }
+}
+
+function waitForBrowserRender(): Promise<void> {
+  return new Promise((resolve) => {
+    const resolveAfterPaint = () => {
+      globalThis.setTimeout(resolve, 0);
+    };
+    if (typeof globalThis.requestAnimationFrame === 'function') {
+      globalThis.requestAnimationFrame(resolveAfterPaint);
+      return;
+    }
+    resolveAfterPaint();
+  });
 }
 
 function templateDeletionDialog(template: PracticeTemplate): string {

@@ -46,4 +46,54 @@ describe('local automatic reference analysis', () => {
     expect(result.length).toBeGreaterThan(0);
     expect(result.every((event) => event.midi === null)).toBe(true);
   });
+
+  it('captures each decoded channel view once instead of crossing the AudioBuffer boundary per sample', async () => {
+    const sampleRate = 4_000;
+    const channels = [
+      new Float32Array(sampleRate),
+      new Float32Array(sampleRate)
+    ];
+    const getChannelData = vi.fn((channel: number) => channels[channel]);
+
+    await analyzeLocalReferencePitches({
+      sampleRate,
+      length: sampleRate,
+      numberOfChannels: channels.length,
+      getChannelData
+    });
+
+    expect(getChannelData).toHaveBeenCalledTimes(2);
+    expect(getChannelData).toHaveBeenNthCalledWith(1, 0);
+    expect(getChannelData).toHaveBeenNthCalledWith(2, 1);
+  });
+
+  it('yields after at most eight pitch frames and reports progress only at batch boundaries by default', async () => {
+    const yieldToEventLoop = vi.fn(async () => {});
+    const progress: number[] = [];
+
+    const result = await analyzeLocalReferencePitches(sineBuffer(220, 3, 4_000), {
+      yieldToEventLoop,
+      onProgress: ({ ratio }) => progress.push(ratio)
+    });
+
+    expect(result).toHaveLength(20);
+    expect(yieldToEventLoop).toHaveBeenCalledTimes(2);
+    expect(progress).toEqual([8 / 20, 16 / 20, 1]);
+  });
+
+  it('aborts obsolete analysis at the next batch boundary without reporting more progress', async () => {
+    const controller = new AbortController();
+    const progress: number[] = [];
+    const options = {
+      signal: controller.signal,
+      onProgress: ({ ratio }: { ratio: number }) => progress.push(ratio),
+      yieldToEventLoop: vi.fn(async () => controller.abort())
+    };
+
+    await expect(analyzeLocalReferencePitches(sineBuffer(220, 3, 4_000), options)).rejects.toMatchObject({
+      name: 'AbortError'
+    });
+    expect(options.yieldToEventLoop).toHaveBeenCalledOnce();
+    expect(progress).toEqual([8 / 20]);
+  });
 });

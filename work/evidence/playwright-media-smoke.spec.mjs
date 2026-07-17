@@ -27,6 +27,16 @@ function createSilentWav(durationSec = 1) {
   return wav;
 }
 
+function createToneWav(durationSec = 1, frequencyHz = 220) {
+  const sampleRate = 8_000;
+  const wav = createSilentWav(durationSec);
+  const samples = sampleRate * durationSec;
+  for (let index = 0; index < samples; index += 1) {
+    wav.writeFloatLE(0.35 * Math.sin((2 * Math.PI * frequencyHz * index) / sampleRate), 44 + index * 4);
+  }
+  return wav;
+}
+
 test('keeps the local practice shell within a 320px viewport in light and dark themes', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.setViewportSize({ width: 320, height: 720 });
@@ -170,6 +180,52 @@ test('shows the automatic reference legend while keeping manual reference correc
   await saveButton.click();
 
   await expect(page.locator('[data-pitch-legend]')).toHaveText('주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.', { timeout: 15_000 });
+});
+
+test('paints analysis progress and keeps the page heartbeat responsive for a long local source', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '새 연습 만들기' }).click();
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'two-minute-tone.wav',
+    mimeType: 'audio/wav',
+    buffer: createToneWav(2 * 60)
+  });
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+  await page.evaluate(() => {
+    window.__analysisHeartbeat = 0;
+    window.__analysisHeartbeatTimer = window.setInterval(() => {
+      window.__analysisHeartbeat += 1;
+    }, 10);
+  });
+
+  const analysisButton = page.locator('[data-action="analyze-reference-pitches"]');
+  await expect(analysisButton).toHaveText('자동 기준선 분석');
+  await analysisButton.click();
+
+  await expect(analysisButton).toHaveAttribute('aria-busy', 'true');
+  expect(await analysisButton.evaluate((button) => getComputedStyle(button, '::before').animationName)).toBe('reference-analysis-spin');
+  const analysisStatus = page.locator('[data-reference-analysis-status]');
+  await expect(analysisStatus).toContainText(/분석 중… (?:[1-9]|[1-9]\d)%/);
+  const activeBaseline = await page.evaluate(() => {
+    const text = document.querySelector('[data-reference-analysis-status]')?.textContent ?? '';
+    return {
+      heartbeat: window.__analysisHeartbeat,
+      progress: Number(/(\d+)%/.exec(text)?.[1] ?? 0)
+    };
+  });
+  await expect.poll(() => page.evaluate((baseline) => {
+    const button = document.querySelector('[data-action="analyze-reference-pitches"]');
+    const text = document.querySelector('[data-reference-analysis-status]')?.textContent ?? '';
+    const progress = Number(/(\d+)%/.exec(text)?.[1] ?? 0);
+    return button?.getAttribute('aria-busy') === 'true'
+      && window.__analysisHeartbeat >= baseline.heartbeat + 2
+      && progress > baseline.progress
+      && progress < 100;
+  }, activeBaseline), { intervals: [10], timeout: 10_000 }).toBe(true);
+
+  await expect(analysisButton).toBeEnabled({ timeout: 20_000 });
+  await expect(analysisButton).not.toHaveAttribute('aria-busy');
+  await page.evaluate(() => window.clearInterval(window.__analysisHeartbeatTimer));
 });
 
 test('saves an in-place practice title and restores it when the template is reopened', async ({ page }) => {

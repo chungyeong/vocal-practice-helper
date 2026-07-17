@@ -198,8 +198,9 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       await store.saveAppSettings(appSettings);
     },
     onInspectSource: (source) => inspectLocalSource(source, audio),
-    onAnalyzeReferencePitches: (onProgress) => audio.analyzeReferencePitches({
-      onProgress: ({ ratio }) => onProgress(ratio)
+    onAnalyzeReferencePitches: (onProgress, signal) => audio.analyzeReferencePitches({
+      onProgress: ({ ratio }) => onProgress(ratio),
+      signal
     }),
     onStartPractice: async (input) => {
       const template = await startPractice(input);

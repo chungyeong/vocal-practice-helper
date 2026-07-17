@@ -69,7 +69,13 @@ export async function inspectLocalSource(
   source: Blob,
   audio: Pick<LocalAudioEngine, 'load' | 'getWaveformPeaks'>
 ): Promise<{ durationSec: number; waveformPeaks: number[] }> {
+  if (source.size > MAX_SOURCE_BYTES) {
+    throw new Error('원곡 파일은 50MB 이하만 사용할 수 있습니다.');
+  }
   const durationSec = await audio.load(source);
+  if (durationSec > MAX_SOURCE_DURATION_SEC) {
+    throw new Error('원곡 파일은 10분 이하만 사용할 수 있습니다.');
+  }
   return { durationSec, waveformPeaks: audio.getWaveformPeaks() };
 }
 
