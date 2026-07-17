@@ -1,4 +1,6 @@
-const CACHE_NAME = 'vocal-practice-shell-v7';
+const CACHE_NAME = 'vocal-practice-shell-v8';
+const PITCH_CAPTURE_WORKLET = '/pitch-frame-capture.worklet.js';
+const PITCH_DETECTOR_WORKER = '/assets/pitch-detector.worker.js';
 const PIANO_SAMPLE_BANK = [
   '/audio/piano/kawai-c2.mp3',
   '/audio/piano/kawai-fs2.mp3',
@@ -10,7 +12,15 @@ const PIANO_SAMPLE_BANK = [
   '/audio/piano/kawai-fs5.mp3',
   '/audio/piano/kawai-c6.mp3'
 ];
-const APP_SHELL = ['/', '/manifest.webmanifest', '/fonts/NanumSquareNeo-Variable.woff2', '/icon.svg', ...PIANO_SAMPLE_BANK];
+const APP_SHELL = [
+  '/',
+  '/manifest.webmanifest',
+  '/fonts/NanumSquareNeo-Variable.woff2',
+  '/icon.svg',
+  PITCH_CAPTURE_WORKLET,
+  PITCH_DETECTOR_WORKER,
+  ...PIANO_SAMPLE_BANK
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
@@ -32,13 +42,14 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   const requestUrl = new URL(request.url);
-  if (request.method !== 'GET' || requestUrl.origin !== self.location.origin || requestUrl.protocol !== 'https:') {
+  if (request.method !== 'GET' || requestUrl.origin !== self.location.origin) {
     return;
   }
   const isAppAsset = requestUrl.pathname === '/'
     || requestUrl.pathname === '/manifest.webmanifest'
     || requestUrl.pathname === '/sw.js'
     || requestUrl.pathname === '/icon.svg'
+    || requestUrl.pathname === '/pitch-frame-capture.worklet.js'
     || requestUrl.pathname.startsWith('/assets/')
     || requestUrl.pathname.startsWith('/fonts/')
     || requestUrl.pathname.startsWith('/audio/piano/');
@@ -51,13 +62,25 @@ self.addEventListener('fetch', (event) => {
         if (cached) {
           return cached;
         }
-        return fetch(request).then((response) => {
-          if (!response.ok) {
-            return response;
-          }
-          return cache.put(request, response.clone()).then(() => response);
-        });
+        if (request.mode === 'navigate') {
+          return cache.match('/').then((appShell) => {
+            if (appShell) {
+              return appShell;
+            }
+            return fetchAndCache(cache, request);
+          });
+        }
+        return fetchAndCache(cache, request);
       })
     ))
   );
 });
+
+function fetchAndCache(cache, request) {
+  return fetch(request).then((response) => {
+    if (!response.ok) {
+      return response;
+    }
+    return cache.put(request, response.clone()).then(() => response);
+  });
+}

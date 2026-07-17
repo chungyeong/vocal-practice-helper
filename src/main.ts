@@ -3,6 +3,7 @@ import { deriveAppLaunchState } from './app-settings';
 import { createStartPracticeHandler, inspectLocalSource, LocalPracticeSession, updatePracticeTemplate } from './app-runtime';
 import { LocalAudioEngine } from './audio/engine';
 import { LivePitchMonitor } from './audio/live-pitch-monitor';
+import { NextLivePitchMonitor } from './audio/next-live-pitch-monitor';
 import type { DetectedPitch } from './audio/pitch';
 import { WarmupAudioEngine } from './audio/warmup-engine';
 import { assessRecordingStorage, startLocalRecording, type ActiveLocalRecording } from './media/recording';
@@ -24,6 +25,7 @@ import { advancePitchViewport, createPitchViewport, pitchAxisLabels, projectPitc
 import { registerPwa } from './pwa';
 import { practiceRuntimeMessage, recordingOverlayCopy, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, type AppLocale } from './i18n/catalog';
 import { createRuntimeLocale } from './i18n/runtime-locale';
+import { selectPitchPipeline } from './pitch-pipeline-preview';
 
 const root = document.querySelector<HTMLElement>('#app');
 if (!root) {
@@ -95,7 +97,11 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       }
     }
   );
-  const pitchMonitor = new LivePitchMonitor({ tuningOffsetCents: appSettings.microphoneCalibrationCents });
+  const pitchPipeline = selectPitchPipeline(window.location.search);
+  document.documentElement.dataset.pitchPipeline = pitchPipeline;
+  const pitchMonitor = pitchPipeline === 'next'
+    ? new NextLivePitchMonitor({ tuningOffsetCents: appSettings.microphoneCalibrationCents })
+    : new LivePitchMonitor({ tuningOffsetCents: appSettings.microphoneCalibrationCents });
   const warmupAudio = new WarmupAudioEngine();
   const exportPort = createWebExportPort();
   const startPractice = createStartPracticeHandler({ store, audio });

@@ -181,20 +181,25 @@ paths as production-ready.
    2,048 samples through 48 kHz and 4,096 samples above 48 kHz; its hop is at
    most one quarter of the frame so both represent roughly 43 ms of signal and
    produce a new candidate about every 11 ms. Allocation-heavy pitch detection
-   runs outside the audio rendering callback. At most one frame may wait behind
-   the frame currently being detected; newer input replaces stale queued input
-   so UI load cannot create an ever-growing latency backlog. The visible status
-   is decimated to at most 25 updates per second. Every acquired media,
-   worklet, worker, port, and audio-context resource is released after startup
-   or runtime failure.
+   runs outside the audio rendering callback. An acknowledgement/credit
+   protocol bounds the Worklet-to-main MessagePort as well as the detector
+   queue: at most one frame may wait behind the frame currently being handled,
+   and newer input replaces stale queued input so UI load cannot create an
+   ever-growing latency backlog. The visible status is decimated to at most 25
+   updates per second. A processor error, ended microphone track, or audio
+   context that leaves `running` is a runtime failure. Every acquired media,
+   worklet, worker, port, blob URL, and audio-context resource is released
+   after startup or runtime failure.
 6. The detector first applies the benchmarked RMS/noise-floor, vocal-range, and
-   clarity gates. From silence, a pitch becomes voiced only after two successive
-   candidates agree within 50 cents. A change of five semitones or more requires
-   three agreeing candidates and begins a new graph segment; inconsistent
-   candidates are gaps. Four hundred milliseconds without a voiced candidate
-   expires the previous pitch so a new vocal onset is not compared with stale
-   history. This keeps confirmation delay below 80 ms at the normal hop while
-   rejecting isolated harmonic and noise estimates.
+   clarity gates. The adaptive floor learns low-clarity noise and decays during
+   sustained silence so earlier noise cannot lock out a later voice. From
+   silence, a pitch becomes voiced only after two successive candidates agree
+   within 50 cents. A change of three semitones or more requires three agreeing
+   candidates; an accepted change of five semitones or more begins a new graph
+   segment. Inconsistent candidates are gaps. Four hundred milliseconds without
+   a voiced candidate expires the previous pitch so a new vocal onset is not
+   compared with stale history. This keeps confirmation delay below 80 ms at the
+   normal hop while rejecting isolated harmonic and noise estimates.
 7. A single voiced frame is rendered as a visible point. Unvoiced gaps remain
    disconnected, and adjacent voiced samples that differ by five semitones or
    more start separate graph segments instead of a vertical connecting line.

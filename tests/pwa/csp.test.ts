@@ -14,7 +14,18 @@ describe('static production security boundary', () => {
     expect(html).toContain("default-src 'self'");
     expect(html).toContain("connect-src 'self'");
     expect(html).toContain("media-src 'self' blob:");
+    expect(html).toContain("script-src 'self' blob:");
+    expect(html).toContain("worker-src 'self' blob:");
     expect(html).toContain("frame-src 'none'");
     expect(html).toContain("object-src 'none'");
+    const charsetPosition = html.indexOf('<meta charset=');
+    const cspPosition = html.indexOf('http-equiv="Content-Security-Policy"');
+    const firstAssetPosition = Math.min(
+      html.indexOf('<script type="module"'),
+      html.indexOf('<link rel="stylesheet"')
+    );
+    expect(charsetPosition).toBeGreaterThanOrEqual(0);
+    expect(cspPosition).toBeGreaterThan(charsetPosition);
+    expect(firstAssetPosition).toBeGreaterThan(cspPosition);
   });
 });

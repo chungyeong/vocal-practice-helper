@@ -1,0 +1,84 @@
+{
+  "pitchyVersion": "4.1.0",
+  "captures": [
+    {
+      "sampleRate": 48000,
+      "frameSize": 2048,
+      "hopSize": 512,
+      "hopMs": 10.667
+    },
+    {
+      "sampleRate": 96000,
+      "frameSize": 4096,
+      "hopSize": 1024,
+      "hopMs": 10.667
+    }
+  ],
+  "sequences": {
+    "total": 20,
+    "frames": 3408,
+    "categories": [
+      "changing-noise",
+      "glide",
+      "intentional-leap",
+      "near-jump-transient",
+      "noise-recovery",
+      "octave-alias",
+      "onset-offset",
+      "stationary-noise",
+      "sustained",
+      "vibrato"
+    ],
+    "bySampleRate": [
+      {
+        "sampleRate": 48000,
+        "total": 10,
+        "frames": 1704
+      },
+      {
+        "sampleRate": 96000,
+        "total": 10,
+        "frames": 1704
+      }
+    ],
+    "overlapSamplesVerified": true
+  },
+  "metrics": {
+    "noiseFrames": 1680,
+    "noiseFalseVoiced": 0,
+    "noiseFalseVoicedRate": 0,
+    "voicedExpectedFrames": 1404,
+    "voicedAcceptedFrames": 1380,
+    "voicedRecall": 0.9829,
+    "voicedP95AbsoluteCents": 0.4255,
+    "isolatedOctaveAliasesAccepted": 0,
+    "repeatedOctaveAliasesAccepted": 0,
+    "nearJumpTransientsAccepted": 0,
+    "noiseRecoveryRecall": 0.9677,
+    "vibratoRecall": 0.9929,
+    "glideRecall": 0.9938,
+    "intentionalLeapLatencyMs": 64
+  },
+  "decision": {
+    "sequenceEligible": true,
+    "gates": {
+      "exactToneMedianAtMostFiveCents": true,
+      "exactToneP95AtMostFifteenCents": true,
+      "grossErrorRateBelowOnePercent": true,
+      "grossErrorReductionAtLeastHalf": true,
+      "octaveErrorRateBelowOnePercent": true,
+      "octaveErrorReductionAtLeastHalf": true,
+      "recallWithinFivePercentagePoints": true,
+      "noiseFalseVoicedRateAtMostOnePercent": true,
+      "isolatedOctaveAliasesRejected": true,
+      "repeatedOctaveAliasesRejected": true,
+      "nearJumpTransientsRejected": true,
+      "noiseRecoveryRecallAtLeastNinetyPercent": true,
+      "voicedP95AtMostFiftyCents": true,
+      "vibratoRecallAtLeastNinetyPercent": true,
+      "glideRecallAtLeastNinetyPercent": true,
+      "intentionalLeapVisibleWithinEightyMs": true
+    },
+    "failedGates": []
+  }
+}

@@ -1,7 +1,8 @@
 # Pitch estimator comparison benchmark
 
 Run `npm run benchmark:pitch` to compare the production `estimatePitchYin`
-function with the benchmark-only `pitchy@4.1.0` dependency.
+function with the exact-pinned `pitchy@4.1.0` candidate and to exercise the
+separate temporal preview gate.
 
 The fixture set is deterministic and preserves production parity: every
 44.1, 48, and 96 kHz fixture contains exactly 2,048 samples, matching
@@ -35,10 +36,38 @@ double-count timing samples. The report separately evaluates every available
 synthetic quality gate and the CI p95 gate for each threshold, lists failed
 gates, and reports whether any threshold is eligible on this evidence without
 auto-selecting one. Device, consented vocal, bundle-size, and delivery gates
-remain outside this harness. Pitchy is not imported by production code or the
-normal unit-test configuration.
+remain outside this harness. Pitchy is imported only by the preview detector
+Worker and never by the default `LivePitchMonitor`.
 
 `quality-baseline.json` commits the timing-free fixture counts, quality metrics,
 per-threshold quality decisions, and failure reasons. The benchmark deep-checks
 that projection, while machine-dependent compute timing and its CI gate remain
 runtime-reported only.
+
+`sequence-quality-baseline.json` separately locks the production capture
+configurations: 48 kHz with 2,048/512 frame/hop and 96 kHz with 4,096/1,024.
+Every generated transition uses the same 75% frame overlap as the Worklet.
+The deterministic sequences cover sustained voice, onset/offset, stationary
+and changing noise, noise-to-silence-to-voice recovery, isolated and repeated
+octave aliases, a near-five-semitone transient, vibrato, a glide, and an
+intentional octave leap. The gate reports post-filter recall and cents error,
+false-voiced noise output, recovery, transient and alias acceptance, and leap
+latency. Leap latency is causal: it starts at the exact acoustic transition
+sample and ends only when the first accepted frame is fully available, so it
+includes the detector window-completion cost instead of counting only filter
+frame-index hops. The filter treats an exact three-semitone change as the
+confirmation boundary using a cents comparison with a floating-point tolerance,
+while changes genuinely below that boundary remain immediately trackable. The
+sequence gate also reuses the independent-frame decision function to enforce
+exact-tone, gross-error, octave-error, reduction, and recall thresholds rather
+than duplicating those formulas. A passing result permits only the explicit
+`pitchPipeline=next` preview; it does not replace the default detector or stand
+in for consented real-device vocal evidence.
+
+The preview bundles `pitchy@4.1.0` and its `fft.js@4.0.4` transitive dependency.
+Both packages declare the MIT license. The AudioWorklet only assembles and
+transfers overlapping frames; Pitchy runs in the dedicated detector Worker.
+The monitor resolves both static modules through same-origin fetches into
+temporary Blob URLs for offline startup, and revokes those URLs during every
+cleanup path. An ACK/credit protocol bounds Worklet-to-main delivery to one
+outstanding and one latest pending frame.

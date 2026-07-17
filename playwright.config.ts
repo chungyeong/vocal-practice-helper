@@ -18,7 +18,7 @@ export default defineConfig({
     }
   },
   webServer: {
-    command: `npm run dev -- --host 127.0.0.1 --port ${port}`,
+    command: `npm run build && npm exec vite preview -- --host 127.0.0.1 --port ${port}`,
     url: baseURL,
     reuseExistingServer: false
   }

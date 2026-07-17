@@ -112,6 +112,46 @@ test('shows only the microphone gate until the automatic monitor is ready', asyn
   await expect(page.locator('[data-action="start-pitch-monitor"]')).toHaveCount(0);
 });
 
+test('starts the next pitch pipeline preview without blocking the practice UI', async ({ page }) => {
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error));
+
+  await page.goto('/?pitchPipeline=next');
+  await page.getByRole('button', { name: '스케일 만들기' }).click();
+  await page.getByRole('button', { name: '저장하고 스케일 시작' }).click();
+
+  await expect(page.locator('html')).toHaveAttribute('data-pitch-pipeline', 'next');
+  await expect(page.locator('.pitch-canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-live-status]')).toBeVisible();
+  await expect(pageErrors).toEqual([]);
+});
+
+test('reloads and starts the next pitch pipeline with worker assets offline', async ({ page, context }) => {
+  const failedRequests = [];
+  page.on('requestfailed', (request) => failedRequests.push(request.url()));
+
+  await page.goto('/?pitchPipeline=next');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(
+    () => page.evaluate(() => Boolean(navigator.serviceWorker.controller)),
+    { timeout: 15_000 }
+  ).toBe(true);
+
+  // Warm hashed application assets under service-worker control before going offline.
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-pitch-pipeline', 'next');
+  await context.setOffline(true);
+  await page.reload();
+
+  await page.getByRole('button', { name: '스케일 만들기' }).click();
+  await page.getByRole('button', { name: '저장하고 스케일 시작' }).click();
+
+  await expect(page.locator('html')).toHaveAttribute('data-pitch-pipeline', 'next');
+  await expect(page.locator('.pitch-canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-live-status]')).toBeVisible();
+  expect(failedRequests).toEqual([]);
+});
+
 test('uses the selected Korean high note as the exact practice chart top', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '스케일 만들기' }).click();

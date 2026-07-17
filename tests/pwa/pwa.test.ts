@@ -4,14 +4,14 @@ import { runInNewContext } from 'node:vm';
 
 type WorkerEventHandler = (event: unknown) => void;
 
-async function loadServiceWorkerHarness() {
+async function loadServiceWorkerHarness(origin = 'https://vocal.test') {
   const worker = await readFile(new URL('../../public/sw.js', import.meta.url), 'utf8');
   const handlers = new Map<string, WorkerEventHandler>();
   const currentResponse = { source: 'current-cache' };
   const supersededResponse = { source: 'superseded-cache' };
   const currentCache = {
     addAll: vi.fn(async () => undefined),
-    match: vi.fn(async () => currentResponse),
+    match: vi.fn(async (_request: unknown): Promise<typeof currentResponse | undefined> => currentResponse),
     put: vi.fn(async () => undefined)
   };
   const caches = {
@@ -23,6 +23,7 @@ async function loadServiceWorkerHarness() {
       'vocal-practice-shell-v5',
       'vocal-practice-shell-v6',
       'vocal-practice-shell-v7',
+      'vocal-practice-shell-v8',
       'third-party-cache'
     ]),
     match: vi.fn(async () => supersededResponse),
@@ -37,7 +38,7 @@ async function loadServiceWorkerHarness() {
     self: {
       addEventListener: (type: string, handler: WorkerEventHandler) => handlers.set(type, handler),
       clients: { claim },
-      location: { origin: 'https://vocal.test' },
+      location: { origin },
       skipWaiting: vi.fn()
     }
   });
@@ -62,9 +63,18 @@ describe('PWA registration', () => {
 
     expect(worker).toContain("requestUrl.pathname.startsWith('/assets/')");
     expect(worker).toContain("requestUrl.pathname.startsWith('/audio/piano/')");
+    expect(worker).toContain("requestUrl.pathname === '/pitch-frame-capture.worklet.js'");
+    expect(worker).toContain("'/pitch-frame-capture.worklet.js'");
+    expect(worker).toContain("'/assets/pitch-detector.worker.js'");
     expect(worker).toContain('cache.put(request, response.clone())');
     expect(worker).not.toContain("requestUrl.pathname.startsWith('/audio/')");
     expect(worker).not.toContain('video/');
+  });
+
+  it('builds the detector worker at the stable path pre-cached by the app shell', async () => {
+    const config = await readFile(new URL('../../vite.config.ts', import.meta.url), 'utf8');
+
+    expect(config).toContain("entryFileNames: 'assets/[name].js'");
   });
 
   it('deletes superseded app-shell caches on activation while preserving current and unrelated caches', async () => {
@@ -88,16 +98,18 @@ describe('PWA registration', () => {
     await vi.waitFor(() => expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v4'));
     await vi.waitFor(() => expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v5'));
     await vi.waitFor(() => expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v6'));
+    await vi.waitFor(() => expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v7'));
     expect(claim).not.toHaveBeenCalled();
     resolveDeletion?.(true);
     await activationWork;
-    expect(caches.delete).toHaveBeenCalledTimes(5);
+    expect(caches.delete).toHaveBeenCalledTimes(6);
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v2');
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v3');
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v4');
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v5');
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v6');
-    expect(caches.delete).not.toHaveBeenCalledWith('vocal-practice-shell-v7');
+    expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v7');
+    expect(caches.delete).not.toHaveBeenCalledWith('vocal-practice-shell-v8');
     expect(caches.delete).not.toHaveBeenCalledWith('third-party-cache');
     expect(claim).toHaveBeenCalledOnce();
   });
@@ -116,9 +128,35 @@ describe('PWA registration', () => {
 
     expect(responseWork).toBeDefined();
     await expect(responseWork).resolves.toBe(currentResponse);
-    expect(caches.open).toHaveBeenCalledWith('vocal-practice-shell-v7');
+    expect(caches.open).toHaveBeenCalledWith('vocal-practice-shell-v8');
     expect(currentCache.match).toHaveBeenCalledWith(request);
     expect(caches.match).not.toHaveBeenCalled();
+  });
+
+  it('serves a query-string navigation from the cached app shell on local HTTP', async () => {
+    const origin = 'http://127.0.0.1:4175';
+    const { currentCache, currentResponse, handlers } = await loadServiceWorkerHarness(origin);
+    const request = {
+      method: 'GET',
+      mode: 'navigate',
+      url: `${origin}/?pitchPipeline=next`
+    };
+    currentCache.match
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(currentResponse);
+    let responseWork: Promise<unknown> | undefined;
+
+    handlers.get('fetch')?.({
+      request,
+      respondWith: (work: Promise<unknown>) => {
+        responseWork = work;
+      }
+    });
+
+    expect(responseWork).toBeDefined();
+    await expect(responseWork).resolves.toBe(currentResponse);
+    expect(currentCache.match).toHaveBeenNthCalledWith(1, request);
+    expect(currentCache.match).toHaveBeenNthCalledWith(2, '/');
   });
 
   it('declares a local install icon for the standalone PWA', async () => {
@@ -159,5 +197,18 @@ describe('PWA registration', () => {
     await Promise.all(['c2', 'fs2', 'c3', 'fs3', 'c4', 'fs4', 'c5', 'fs5', 'c6'].map(
       (note) => expect(access(new URL(`kawai-${note}.mp3`, pianoRoot))).resolves.toBeUndefined()
     ));
+  });
+
+  it('ships production dependency notices with the deployed application', async () => {
+    const notices = await readFile(
+      new URL('../../public/THIRD_PARTY_NOTICES.txt', import.meta.url),
+      'utf8'
+    );
+
+    expect(notices).toContain('Pitchy 4.1.0');
+    expect(notices).toContain('Copyright 2018-2021 Ian Johnson');
+    expect(notices).toContain('fft.js 4.0.4');
+    expect(notices).toContain('Copyright Fedor Indutny, 2017.');
+    expect(notices.match(/Permission is hereby granted/g)).toHaveLength(2);
   });
 });
