@@ -110,7 +110,8 @@ the rendering architecture.
    `npm test`, `npm run build`, browser E2E, and diff checks are release gates.
    The CI diff gate examines the committed event range from its base or previous
    revision through the current revision; checking only the clean CI worktree is
-   not an acceptable substitute.
+   not an acceptable substitute. Artifact upload and download actions use the
+   protocol generation supported by the configured Gitea artifact backend.
 4. No completed gate may claim physical-device media, installed-PWA upgrade, or
    signed native-release approval without the existing manual evidence.
 
