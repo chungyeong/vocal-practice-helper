@@ -7,11 +7,23 @@ export interface DetectedPitch {
   cents: number;
   confidence: number;
   voiced: boolean;
+  inputLevel?: number;
 }
 
 export interface PitchEstimate {
   frequencyHz: number;
   confidence: number;
+}
+
+export const MIN_SIGNAL_RMS = 0.01;
+const YIN_THRESHOLD = 0.15;
+
+export function calculateRms(samples: Float32Array): number {
+  let energy = 0;
+  for (const sample of samples) {
+    energy += sample * sample;
+  }
+  return Math.sqrt(energy / samples.length);
 }
 
 export function estimatePitchYin(samples: Float32Array, sampleRate: number): PitchEstimate | null {
@@ -20,11 +32,7 @@ export function estimatePitchYin(samples: Float32Array, sampleRate: number): Pit
     return null;
   }
 
-  let energy = 0;
-  for (const sample of samples) {
-    energy += sample * sample;
-  }
-  if (Math.sqrt(energy / samples.length) < 0.01) {
+  if (calculateRms(samples) < MIN_SIGNAL_RMS) {
     return null;
   }
 
@@ -46,10 +54,9 @@ export function estimatePitchYin(samples: Float32Array, sampleRate: number): Pit
     cumulativeMean[lag] = cumulativeTotal === 0 ? 1 : (difference[lag] * lag) / cumulativeTotal;
   }
 
-  const threshold = 0.1;
   let period = -1;
   for (let lag = 2; lag < halfLength - 1; lag += 1) {
-    if (cumulativeMean[lag] < threshold) {
+    if (cumulativeMean[lag] < YIN_THRESHOLD) {
       period = lag;
       while (period + 1 < halfLength && cumulativeMean[period + 1] < cumulativeMean[period]) {
         period += 1;
