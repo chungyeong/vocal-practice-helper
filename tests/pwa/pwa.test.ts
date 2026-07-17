@@ -22,6 +22,7 @@ async function loadServiceWorkerHarness() {
       'vocal-practice-shell-v4',
       'vocal-practice-shell-v5',
       'vocal-practice-shell-v6',
+      'vocal-practice-shell-v7',
       'third-party-cache'
     ]),
     match: vi.fn(async () => supersededResponse),
@@ -86,15 +87,17 @@ describe('PWA registration', () => {
     await vi.waitFor(() => expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v3'));
     await vi.waitFor(() => expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v4'));
     await vi.waitFor(() => expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v5'));
+    await vi.waitFor(() => expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v6'));
     expect(claim).not.toHaveBeenCalled();
     resolveDeletion?.(true);
     await activationWork;
-    expect(caches.delete).toHaveBeenCalledTimes(4);
+    expect(caches.delete).toHaveBeenCalledTimes(5);
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v2');
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v3');
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v4');
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v5');
-    expect(caches.delete).not.toHaveBeenCalledWith('vocal-practice-shell-v6');
+    expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v6');
+    expect(caches.delete).not.toHaveBeenCalledWith('vocal-practice-shell-v7');
     expect(caches.delete).not.toHaveBeenCalledWith('third-party-cache');
     expect(claim).toHaveBeenCalledOnce();
   });
@@ -113,7 +116,7 @@ describe('PWA registration', () => {
 
     expect(responseWork).toBeDefined();
     await expect(responseWork).resolves.toBe(currentResponse);
-    expect(caches.open).toHaveBeenCalledWith('vocal-practice-shell-v6');
+    expect(caches.open).toHaveBeenCalledWith('vocal-practice-shell-v7');
     expect(currentCache.match).toHaveBeenCalledWith(request);
     expect(caches.match).not.toHaveBeenCalled();
   });

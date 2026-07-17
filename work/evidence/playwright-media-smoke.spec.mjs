@@ -63,6 +63,55 @@ test('keeps the piano-scale controls operable without horizontal overflow at 320
   await expect(page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).resolves.toBe(true);
 });
 
+test('preserves the new-song draft while local source inspection rerenders the editor', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '새 연습 만들기' }).click();
+  await page.locator('input[name="template-name"]').fill('내가 정한 후렴');
+  await page.getByRole('button', { name: '키 한 반음 낮춤' }).click();
+  await page.locator('select[name="loops"]').selectOption('5');
+  await page.locator('select[name="rest"]').selectOption('1.5');
+
+  await page.locator('input[type="file"]').setInputFiles('public/audio/piano/kawai-c4.mp3');
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+
+  await expect(page.locator('input[name="template-name"]')).toHaveValue('내가 정한 후렴');
+  await expect(page.locator('input[name="semitone"]')).toHaveValue('-1');
+  await expect(page.locator('select[name="loops"]')).toHaveValue('5');
+  await expect(page.locator('select[name="rest"]')).toHaveValue('1.5');
+});
+
+test('shows only the microphone gate until the automatic monitor is ready', async ({ page }) => {
+  await page.addInitScript(() => {
+    const originalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      configurable: true,
+      value: (constraints) => new Promise((resolve, reject) => {
+        window.__completeMicrophoneRequest = async () => {
+          try {
+            resolve(await originalGetUserMedia(constraints));
+          } catch (error) {
+            reject(error);
+          }
+        };
+      })
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '스케일 만들기' }).click();
+  await page.getByRole('button', { name: '저장하고 스케일 시작' }).click();
+
+  await expect(page.locator('[data-microphone-gate]')).toBeVisible();
+  await expect(page.locator('[data-action="toggle-playback"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="toggle-recording"]')).toHaveCount(0);
+
+  await page.evaluate(() => window.__completeMicrophoneRequest());
+
+  await expect(page.locator('.pitch-canvas')).toBeVisible();
+  await expect(page.locator('[data-live-curve]')).toBeAttached();
+  await expect(page.locator('[data-action="toggle-playback"]')).toBeVisible();
+  await expect(page.locator('[data-action="start-pitch-monitor"]')).toHaveCount(0);
+});
+
 test('uses the selected Korean high note as the exact practice chart top', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '스케일 만들기' }).click();

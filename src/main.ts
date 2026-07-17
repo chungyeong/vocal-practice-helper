@@ -12,7 +12,6 @@ import { stopPracticeLifecycle } from './practice/lifecycle';
 import {
   attachRecordingOrCleanup,
   createRecordingOperationCoordinator,
-  resolveStartedResourceOwnership,
   stopRecordingBeforePracticeTeardown,
   type RecordingOperationToken
 } from './practice/recording-lifecycle';
@@ -431,22 +430,6 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
           });
         }, MAX_RECORDING_DURATION_MS);
         recordingLimitTimer = { token, timerId };
-        try {
-          const pitchMonitorOwned = await resolveStartedResourceOwnership(
-            pitchMonitor.start(reportLivePitch),
-            () => recordingCoordinator.isActive(token),
-            () => pitchMonitor.stop()
-          );
-          if (!pitchMonitorOwned) {
-            return false;
-          }
-        } catch {
-          if (!recordingCoordinator.isActive(token)) {
-            await refreshRecoverableRecordings();
-            return false;
-          }
-          // The microphone recording can still continue when a separate live-pitch analyser is unavailable.
-        }
         return recordingCoordinator.isActive(token);
       } catch (error) {
         clearRecordingLimitTimer(token);
