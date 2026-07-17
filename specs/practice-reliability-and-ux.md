@@ -68,20 +68,38 @@ paths as production-ready.
    persists locally and updates the active session. If playback is active, the
    current song pass and any rest countdown already in progress are preserved;
    the changed values govern the next scheduler boundary and every later pass.
+7. A transport may optimistically show `Pause` while a local source is starting,
+   but if audio start or shifted rendering fails, the runtime emits a structured
+   playback-failure event. Practice returns to `Play`, stops the scheduler, and
+   keeps the actionable error visible. A failure must never leave the UI
+   implying that audio is playing.
+8. The Practice title is a directly editable field, without a separate edit
+   action. Keyboard and pointer users can focus it in place; a non-empty changed
+   value saves on Enter or focus loss. The saved template, the active runtime
+   template, and the visible title update together without interrupting a
+   current pass or rest countdown. A rejected save restores the prior title and
+   exposes the error.
+9. When the configured final repeat completes, the transport visibly returns to
+   `Play`. Starting it again creates a new first pass; the screen must never
+   remain stranded on `Pause` after a completed practice.
 
 ## Recording, playback, and export truthfulness
 
-1. A video container is eligible only when the device reports that it can both
+1. Recording defaults to microphone audio plus the separately stored, full-size
+   pitch review graph. The student may explicitly opt into a camera-inclusive
+   recording; only that choice requests camera permission. The source song is
+   never included in either result.
+2. A video container is eligible only when the device reports that it can both
    record and play that exact MIME type. If no compatible video container exists,
    the app tells the student before capture and records audio-only instead.
-2. The result view verifies the local Blob with the matching HTML media element.
+3. The result view verifies the local Blob with the matching HTML media element.
    It shows playable controls only after metadata is available. A media error
    shows a recoverable explanation and keeps the local Blob available.
-3. Export creates a local `File` from the recording Blob. A capable Web Share
+4. Export creates a local `File` from the recording Blob. A capable Web Share
    implementation opens the system share/save sheet. Otherwise a same-origin
    Blob download link is used. The UI says which action is offered; it never
    asserts that a file was saved after a browser-level handoff.
-4. An export or playback failure never deletes the source recording. Audio-only
+5. An export or playback failure never deletes the source recording. Audio-only
    is an explicit result type, not a silent substitute for a failed video.
 
 ## Key-shift quality gate
@@ -127,7 +145,15 @@ paths as production-ready.
    `도, 레, 미, 파, 솔, 라, 시, 도` and semitone tick marks. When the current
    pitch remains at an edge, the eight-note window moves by one adjacent natural
    note, never by a full octave jump; hysteresis prevents jitter. A separate
-   range summary reports the session low and high notes.
+   range summary reports the entire practice session's low and high notes, not
+   only the pitches retained in the current fixed-width chart window.
+   Students may instead choose an expected highest natural note for the active
+   practice. This fixes the chart top two adjacent natural notes above it (for
+   example, C5 fixes E5 at the top) and disables all automatic vertical
+   movement, including movement for a reference line. Notes outside the fixed
+   window remain visibly clamped at its edge; returning to automatic mode
+   restores the existing adaptive viewport. This display preference is not
+   saved into a template.
 3. Status is `입력 대기`, `거의 맞음`, `조금 높음`, or `조금 낮음` alongside the
    note and cents. It is not conveyed by colour alone.
 4. Video recording overlays the same current-note, state, time-window chart,

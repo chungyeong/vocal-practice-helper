@@ -82,9 +82,11 @@ video with their pitch movement for later review.
 2. For a new template, they select a source file from their device, name the
    template, choose Full Song or select a time range on a waveform, and set key,
    loop count, and rest time.
-3. The user may explicitly run local baseline analysis after selecting a song.
-   The editor stores the resulting estimated reference sequence with the
-   template only when the user saves the template. The user then starts
+3. After selecting a song, the editor exposes an explicit action for lightweight
+   local baseline analysis. Analysis starts only after the user selects that
+   action and shows progress while it runs. The user may correct the result
+   manually when necessary. The editor stores the resulting estimated reference
+   sequence with the template only when the user saves the template. The user then starts
    practice, hears the processed source in headphones, and sees their live
    pitch and, when available, the estimated reference line. A warm-up template
    instead generates reference notes and a target-note line locally.
