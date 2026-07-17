@@ -236,6 +236,27 @@ describe('local practice runtime', () => {
     expect(play).toHaveBeenCalledTimes(2);
   });
 
+  it('returns to idle after the final pass and can start a new practice run', async () => {
+    let onEnded: (() => void) | undefined;
+    const play = vi.fn(async (request: { onEnded: () => void }) => {
+      onEnded = request.onEnded;
+    });
+    const session = new LocalPracticeSession({ play, stop: vi.fn() });
+    session.setTemplate({
+      id: 'template-replay', name: '연습', type: 'song',
+      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 1, decodeStatus: 'ready', blobKey: 'template-replay:source' },
+      segment: null, semitoneShift: 0, loopCount: 1, restSeconds: 0, createdAt: 1, updatedAt: 1
+    });
+
+    await session.start();
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+    onEnded?.();
+    await vi.waitFor(() => expect(session.playbackState).toBe('idle'));
+
+    await session.start();
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+  });
+
   it('reports the key actually active for a pass after applying a queued change', async () => {
     let onEnded: (() => void) | undefined;
     const observedShifts: number[] = [];
@@ -263,11 +284,16 @@ describe('local practice runtime', () => {
     await vi.waitFor(() => expect(observedShifts).toEqual([-2, -4]));
   });
 
-  it('stops a local session and reports a playback capability error instead of leaving it running', async () => {
+  it('stops a local session and reports a typed playback capability reason instead of display-ready prose', async () => {
     const onError = vi.fn();
+    const onProgress = vi.fn();
+    const failure = Object.assign(new Error('arbitrary external capability prose'), {
+      reason: 'audio-worklet-unavailable'
+    });
     const session = new LocalPracticeSession(
-      { play: vi.fn(async () => Promise.reject(new Error('이 브라우저는 템포 유지 키 조절을 지원하지 않습니다.'))), stop: vi.fn() },
-      onError
+      { play: vi.fn(async () => Promise.reject(failure)), stop: vi.fn() },
+      onError,
+      onProgress
     );
     session.setTemplate({
       id: 'template-1',
@@ -284,7 +310,43 @@ describe('local practice runtime', () => {
 
     await session.start();
 
-    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('이 브라우저는 템포 유지 키 조절을 지원하지 않습니다.'));
+    await vi.waitFor(() => expect(onProgress).toHaveBeenCalledWith({
+      type: 'playback-failed',
+      reason: 'audio-worklet-unavailable'
+    }));
+    expect(session.playbackState).toBe('idle');
+    expect(onError).not.toHaveBeenCalledWith('arbitrary external capability prose');
+  });
+
+  it('maps an unknown external playback rejection to a finite generic reason', async () => {
+    const onError = vi.fn();
+    const onProgress = vi.fn();
+    const session = new LocalPracticeSession(
+      { play: vi.fn(async () => Promise.reject(new Error('vendor secret 42'))), stop: vi.fn() },
+      onError,
+      onProgress
+    );
+    session.setTemplate({
+      id: 'template-unknown-playback',
+      name: '연습',
+      type: 'song',
+      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 1, decodeStatus: 'ready', blobKey: 'template-unknown-playback:source' },
+      segment: null,
+      semitoneShift: 0,
+      loopCount: 1,
+      restSeconds: 0,
+      createdAt: 1,
+      updatedAt: 1
+    });
+
+    await session.start();
+
+    await vi.waitFor(() => expect(onProgress).toHaveBeenCalledWith({
+      type: 'playback-failed',
+      reason: 'unknown'
+    }));
+    expect(session.playbackState).toBe('idle');
+    expect(onError).not.toHaveBeenCalledWith('vendor secret 42');
   });
 
   it('reports a pending shifted render before the first shifted pass begins', async () => {

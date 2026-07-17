@@ -9,14 +9,20 @@ import { assessRecordingStorage, startLocalRecording, type ActiveLocalRecording 
 import { createWebExportPort, exportLocalRecording } from './media/export';
 import { createWarmupTemplate } from './practice/warmup-template';
 import { stopPracticeLifecycle } from './practice/lifecycle';
-import { stopRecordingBeforePracticeTeardown } from './practice/recording-lifecycle';
+import {
+  attachRecordingOrCleanup,
+  createRecordingOperationCoordinator,
+  resolveStartedResourceOwnership,
+  stopRecordingBeforePracticeTeardown,
+  type RecordingOperationToken
+} from './practice/recording-lifecycle';
 import { markLaunchGateSeen } from './privacy';
-import { LocalPracticeStore, type PracticeTemplate } from './storage/local-store';
+import { LocalPracticeStore, type LocalRecording, type PracticeTemplate } from './storage/local-store';
 import { renderApp, type LocalPracticeApp } from './ui/app';
 import { renderBootstrapFailure } from './ui/bootstrap-error';
 import { advancePitchViewport, createPitchViewport, pitchAxisLabels, projectPitchWindow } from './ui/pitch-chart';
 import { registerPwa } from './pwa';
-import { practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale } from './i18n/catalog';
+import { practiceRuntimeMessage, recordingOverlayCopy, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, type AppLocale } from './i18n/catalog';
 import { createRuntimeLocale } from './i18n/runtime-locale';
 
 const root = document.querySelector<HTMLElement>('#app');
@@ -42,17 +48,20 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   );
   const audio = new LocalAudioEngine();
   const pitchShiftCapability = audio.getPitchShiftCapability();
+  let currentTemplate: PracticeTemplate | null = null;
+  let activeSongTotalPasses: number | null = null;
   let app: LocalPracticeApp;
   const session = new LocalPracticeSession(
     audio,
-    (message) => {
-      app.setPracticeMessage(message);
+    (reason) => {
       app.setPitchShiftCapability(audio.getPitchShiftCapability());
+      app.setPlaybackFailure(reason);
     },
     (event) => {
       if (event.type === 'play') {
         app.setRestCountdown(null);
         app.setReferenceSemitoneShift(session.activeSemitoneShift);
+        app.setPracticePass(event.pass, activeSongTotalPasses ?? currentTemplate?.loopCount ?? event.pass);
         app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'playing', { pass: event.pass }));
       }
       if (event.type === 'preparing-shift') {
@@ -60,6 +69,12 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       }
       if (event.type === 'playback-started') {
         app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'playing', { pass: event.pass }));
+      }
+      if (event.type === 'playback-failed') {
+        app.setRestCountdown(null);
+        app.setPlaybackState('idle');
+        activeSongTotalPasses = null;
+        app.setPracticePass(1);
       }
       if (event.type === 'rest') {
         app.setRestCountdown({ nextPass: event.nextPass, remainingMs: event.durationMs, totalMs: event.durationMs });
@@ -73,7 +88,10 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       }
       if (event.type === 'complete') {
         app.setRestCountdown(null);
+        app.setPlaybackState('idle');
         app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'complete'));
+        activeSongTotalPasses = null;
+        app.setPracticePass(1);
       }
     }
   );
@@ -82,42 +100,73 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   const exportPort = createWebExportPort();
   const startPractice = createStartPracticeHandler({ store, audio });
   let requestedSemitone = 0;
-  let activeRecording: ActiveLocalRecording | null = null;
-  let recordingLimitTimer: number | null = null;
-  let currentTemplate: PracticeTemplate | null = null;
+  let currentRecordingToken: RecordingOperationToken | null = null;
+  let recordingLimitTimer: { token: RecordingOperationToken; timerId: number } | null = null;
   let latestPitch: DetectedPitch | null = null;
   let recordingPitchSamples: DetectedPitch[] = [];
+  const stopPractice = () => stopPracticeLifecycle({ session, warmup: warmupAudio, pitchMonitor });
+  const recordingCoordinator = createRecordingOperationCoordinator<ActiveLocalRecording, LocalRecording>(
+    (recording) => stopRecordingBeforePracticeTeardown(recording, stopPractice)
+  );
+  const fatalRecordingTokens = new WeakSet<RecordingOperationToken>();
+  const recordingStopPromises = new WeakMap<RecordingOperationToken, Promise<void>>();
+  const clearRecordingLimitTimer = (token: RecordingOperationToken) => {
+    if (recordingLimitTimer?.token !== token) {
+      return;
+    }
+    window.clearTimeout(recordingLimitTimer.timerId);
+    recordingLimitTimer = null;
+  };
+  const refreshRecoverableRecordings = async (): Promise<void> => {
+    try {
+      app.setRecoverableRecordings(await store.listRecoverableRecordings());
+    } catch {
+      // The recording failure remains the actionable error if the recovery list cannot refresh.
+    }
+  };
   const reportLivePitch = (pitch: DetectedPitch) => {
     latestPitch = pitch;
-    if (activeRecording) {
+    if (currentRecordingToken && recordingCoordinator.isActive(currentRecordingToken)) {
       recordingPitchSamples.push(pitch);
     }
     app.setLivePitch({ ...pitch, sourceTimeSec: audio.playbackPositionSec });
   };
-  const stopPractice = () => stopPracticeLifecycle({ session, warmup: warmupAudio, pitchMonitor });
-  const stopActiveRecording = async (): Promise<void> => {
-    const active = activeRecording;
-    if (!active) {
-      return;
+  const stopActiveRecording = (token: RecordingOperationToken): Promise<void> => {
+    const cached = recordingStopPromises.get(token);
+    if (cached) {
+      return cached;
     }
-    activeRecording = null;
-    if (recordingLimitTimer !== null) {
-      window.clearTimeout(recordingLimitTimer);
-      recordingLimitTimer = null;
+    const stopping = recordingCoordinator.stop(token);
+    if (!stopping) {
+      return Promise.resolve();
     }
-    try {
-      const finished = await stopRecordingBeforePracticeTeardown(active, stopPractice);
-      app.showRecording(finished);
-    } catch (error) {
-      try {
-        app.setRecoverableRecordings(await store.listRecoverableRecordings());
-      } catch {
-        // The original recording failure remains the actionable error if the recovery list cannot refresh.
-      }
-      throw new Error(recordingRecoveryMessage(runtimeLocale.current()), {
-        cause: error
+    clearRecordingLimitTimer(token);
+    const stopPromise = stopping
+      .then((finished) => {
+        if (currentRecordingToken === token && !fatalRecordingTokens.has(token)) {
+          app.showRecording(finished);
+        }
+      })
+      .catch(async (error: unknown) => {
+        await refreshRecoverableRecordings();
+        if (fatalRecordingTokens.has(token)) {
+          return;
+        }
+        const message = recordingRecoveryMessage(runtimeLocale.current());
+        if (currentRecordingToken === token) {
+          app.setPracticeMessage(message);
+        }
+        throw new Error(message, { cause: error });
+      })
+      .finally(() => {
+        if (currentRecordingToken === token) {
+          currentRecordingToken = null;
+          app.setRecordingActive(false);
+        }
+        recordingStopPromises.delete(token);
       });
-    }
+    recordingStopPromises.set(token, stopPromise);
+    return stopPromise;
   };
   app = renderApp(rootElement, {
     theme: launchState.theme,
@@ -198,6 +247,17 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       }
       const updated = updatePracticeTemplate(existing, input, Date.now());
       await store.saveTemplate(updated);
+      if (currentTemplate?.id === updated.id) {
+        currentTemplate = updated;
+      }
+      app.setTemplates(await store.listTemplates());
+      return updated;
+    },
+    onPracticeTitleChange: async (templateId, name) => {
+      const updated = await store.updateTemplateTitle(templateId, name, Date.now());
+      if (currentTemplate?.id === updated.id) {
+        currentTemplate = updated;
+      }
       app.setTemplates(await store.listTemplates());
       return updated;
     },
@@ -214,7 +274,20 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       if (currentTemplate?.type === 'warmup') {
         const warmup = currentTemplate.warmup;
         if (warmup) {
-          await warmupAudio.play({ ...warmup, restSeconds: currentTemplate.restSeconds }, (note) => app.setWarmupTargetNote(note));
+          const totalPasses = currentTemplate.loopCount;
+          app.setPracticePass(1, totalPasses);
+          await warmupAudio.play(
+            { ...warmup, passes: totalPasses, restSeconds: currentTemplate.restSeconds },
+            (note) => app.setWarmupTargetNote(note),
+            (event) => {
+              if (event.type === 'pass-start') {
+                app.setPracticePass(event.pass, event.totalPasses);
+                return;
+              }
+              app.setWarmupTargetNote(null);
+              app.setPracticePass(1);
+            }
+          );
         }
         return 'idle' as const;
       }
@@ -226,6 +299,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         await session.resume();
         return 'playing' as const;
       }
+      activeSongTotalPasses = currentTemplate?.loopCount ?? 1;
+      app.setPracticePass(1, activeSongTotalPasses);
       await session.start();
       return 'playing' as const;
     },
@@ -240,18 +315,16 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       if (!currentTemplate) {
         throw new Error('연습 템플릿을 먼저 열어주세요.');
       }
-      const updated = updatePracticeTemplate(currentTemplate, {
-        name: currentTemplate.name,
-        semitoneShift: currentTemplate.semitoneShift,
-        loopCount,
-        restSeconds,
-        segmentStartSec: currentTemplate.segment?.startSec ?? null,
-        segmentEndSec: currentTemplate.segment?.endSec ?? null
-      }, Date.now());
-      await store.saveTemplate(updated);
-      currentTemplate = updated;
-      if (updated.type === 'song') {
-        session.updateRepeatSettings({ loopCount: updated.loopCount, restSeconds: updated.restSeconds });
+      const updated = await store.updateTemplateRepeatSettings(
+        currentTemplate.id,
+        { loopCount, restSeconds },
+        Date.now()
+      );
+      if (currentTemplate?.id === updated.id) {
+        currentTemplate = updated;
+        if (updated.type === 'song') {
+          session.updateRepeatSettings({ loopCount: updated.loopCount, restSeconds: updated.restSeconds });
+        }
       }
       app.setTemplates(await store.listTemplates());
       return updated;
@@ -267,49 +340,126 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     onStartPitchMonitor: () => {
       return pitchMonitor.start(reportLivePitch);
     },
-    onToggleRecording: async () => {
-      if (activeRecording) {
-        await stopActiveRecording();
+    onToggleRecording: async (mode) => {
+      if (currentRecordingToken) {
+        await stopActiveRecording(currentRecordingToken);
         return false;
       }
       if (!currentTemplate) {
         throw new Error('먼저 원곡 파일을 선택해 연습 템플릿을 만드세요.');
       }
-      const storage = 'storage' in navigator ? navigator.storage : undefined;
-      const storageAssessment = await assessRecordingStorage(storage);
-      if (!storageAssessment.allowed) {
-        throw new Error(storageAssessment.reason ?? '이 브라우저의 저장 공간을 확인하세요.');
+      const token = recordingCoordinator.begin();
+      if (!token) {
+        return false;
       }
-      recordingPitchSamples = [];
-      activeRecording = await startLocalRecording({
-        recordingId: crypto.randomUUID(),
-        templateId: currentTemplate.id,
-        sink: store,
-        drawPitchOverlay: (context, width, height) => drawPitchOverlay(context, width, height, latestPitch, recordingPitchSamples),
-        getPitchSamples: () => recordingPitchSamples
-      });
-      recordingLimitTimer = window.setTimeout(() => {
-        app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'recording-limit'));
-        void stopActiveRecording()
-          .catch((error: unknown) => {
-            app.setPracticeMessage(error instanceof Error ? error.message : recordingRecoveryMessage(runtimeLocale.current()));
-          })
-          .finally(() => app.setRecordingActive(false));
-      }, MAX_RECORDING_DURATION_MS);
+      currentRecordingToken = token;
       try {
-        await pitchMonitor.start(reportLivePitch);
-      } catch {
-        // The microphone recording can still continue when a separate live-pitch analyser is unavailable.
+        const storage = 'storage' in navigator ? navigator.storage : undefined;
+        const storageAssessment = await assessRecordingStorage(storage);
+        if (!storageAssessment.allowed) {
+          const storageMessage = runtimeLocale.current() === 'ko'
+            ? storageAssessment.reason ?? '이 브라우저의 저장 공간을 확인하세요.'
+            : uiFeedbackMessage(runtimeLocale.current(), 'recording-generic');
+          throw new Error(storageMessage);
+        }
+        recordingPitchSamples = [];
+        const startedRecording = await startLocalRecording({
+          recordingId: crypto.randomUUID(),
+          templateId: currentTemplate.id,
+          sink: store,
+          drawPitchOverlay: (context, width, height) => drawPitchOverlay(context, width, height, latestPitch, recordingPitchSamples, runtimeLocale.current()),
+          getPitchSamples: () => recordingPitchSamples,
+          includeCamera: mode === 'camera',
+          onFallback: (reason) => {
+            if (currentRecordingToken !== token) {
+              return;
+            }
+            const feedbackKey = {
+              'video-unsupported': 'recording-video-unsupported',
+              'camera-denied': 'recording-camera-denied',
+              'camera-unavailable': 'recording-camera-unavailable'
+            } as const;
+            app.setPracticeMessage(uiFeedbackMessage(runtimeLocale.current(), feedbackKey[reason]));
+          },
+          onFatalError: () => {
+            if (!recordingCoordinator.markFatal(token) || currentRecordingToken !== token) {
+              return;
+            }
+            fatalRecordingTokens.add(token);
+            clearRecordingLimitTimer(token);
+            app.setRecordingActive(false);
+            app.setPracticeMessage(uiFeedbackMessage(runtimeLocale.current(), 'recording-write-failed'));
+            void stopActiveRecording(token)
+              .catch(() => {
+                // The localized write failure remains actionable after cleanup failure.
+              })
+              .finally(refreshRecoverableRecordings);
+          }
+        });
+        const attached = await attachRecordingOrCleanup(
+          recordingCoordinator,
+          token,
+          startedRecording,
+          () => {
+            void refreshRecoverableRecordings();
+            if (currentRecordingToken === token && !fatalRecordingTokens.has(token)) {
+              app.setPracticeMessage(recordingRecoveryMessage(runtimeLocale.current()));
+            }
+          }
+        );
+        if (!attached) {
+          if (currentRecordingToken === token) {
+            currentRecordingToken = null;
+          }
+          return false;
+        }
+        if (!recordingCoordinator.isActive(token)) {
+          return false;
+        }
+        const timerId = window.setTimeout(() => {
+          if (currentRecordingToken !== token || !recordingCoordinator.isActive(token)) {
+            return;
+          }
+          app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'recording-limit'));
+          void stopActiveRecording(token).catch(() => {
+            // stopActiveRecording reports the localized recovery error for this token.
+          });
+        }, MAX_RECORDING_DURATION_MS);
+        recordingLimitTimer = { token, timerId };
+        try {
+          const pitchMonitorOwned = await resolveStartedResourceOwnership(
+            pitchMonitor.start(reportLivePitch),
+            () => recordingCoordinator.isActive(token),
+            () => pitchMonitor.stop()
+          );
+          if (!pitchMonitorOwned) {
+            return false;
+          }
+        } catch {
+          if (!recordingCoordinator.isActive(token)) {
+            await refreshRecoverableRecordings();
+            return false;
+          }
+          // The microphone recording can still continue when a separate live-pitch analyser is unavailable.
+        }
+        return recordingCoordinator.isActive(token);
+      } catch (error) {
+        clearRecordingLimitTimer(token);
+        const completed = recordingCoordinator.complete(token);
+        if (completed && currentRecordingToken === token) {
+          currentRecordingToken = null;
+        }
+        throw error;
       }
-      return true;
     },
     onExportRecording: (recording) => exportLocalRecording(recording, exportPort),
     onLeavePractice: async () => {
-      if (activeRecording) {
-        await stopActiveRecording();
+      if (currentRecordingToken) {
+        await stopActiveRecording(currentRecordingToken);
         return false;
       }
       await stopPractice();
+      activeSongTotalPasses = null;
       return true;
     },
     onDeleteRecording: (recordingId) => store.deleteRecording(recordingId)
@@ -323,7 +473,8 @@ function drawPitchOverlay(
   width: number,
   height: number,
   latestPitch: DetectedPitch | null,
-  samples: readonly DetectedPitch[]
+  samples: readonly DetectedPitch[],
+  locale: AppLocale
 ): void {
   const panelX = 24;
   const panelY = 24;
@@ -348,21 +499,17 @@ function drawPitchOverlay(
     left: chartLeft,
     top: chartTop
   });
-  const status = !latestPitch?.voiced
-    ? '입력 대기'
-    : Math.abs(latestPitch.cents) <= 10
-      ? '거의 맞음'
-      : latestPitch.cents > 0 ? '조금 높음' : '조금 낮음';
+  const overlayCopy = recordingOverlayCopy(locale, latestPitch);
 
   // ds-allow-hardcode:start Canvas frames are recorded pixels and cannot resolve the CSS theme token values.
   context.fillStyle = 'rgba(12, 20, 32, 0.78)';
   context.fillRect(panelX, panelY, panelWidth, panelHeight);
   context.fillStyle = '#edf4ff';
   context.font = '700 21px system-ui';
-  context.fillText(latestPitch?.voiced ? latestPitch.note : '감지 전', panelX + 16, panelY + 30);
+  context.fillText(overlayCopy.note, panelX + 16, panelY + 30);
   context.font = '600 13px system-ui';
   context.fillStyle = '#c5d5ec';
-  context.fillText(status, panelX + 16, panelY + 51);
+  context.fillText(overlayCopy.status, panelX + 16, panelY + 51);
   if (latestPitch?.voiced) {
     context.textAlign = 'right';
     context.fillText(`${latestPitch.cents > 0 ? '+' : ''}${latestPitch.cents} cents`, panelX + panelWidth - 16, panelY + 30);

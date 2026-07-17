@@ -4,13 +4,17 @@ describe('tempo-preserving pitch-shift gate', () => {
   it('disables key shifting when AudioWorklet is unavailable while preserving normal playback', () => {
     expect(assessPitchShiftCapability({ hasAudioWorklet: false, deviceMemoryGb: 8 })).toEqual({
       enabled: false,
-      reason: '이 브라우저는 템포 유지 키 조절을 지원하지 않습니다.',
+      reason: 'audio-worklet-unavailable',
       standardPlaybackEnabled: true
     });
   });
 
   it('disables key shifting on a reported low-memory device', () => {
-    expect(assessPitchShiftCapability({ hasAudioWorklet: true, deviceMemoryGb: 2 }).enabled).toBe(false);
+    expect(assessPitchShiftCapability({ hasAudioWorklet: true, deviceMemoryGb: 2 })).toEqual({
+      enabled: false,
+      reason: 'insufficient-memory',
+      standardPlaybackEnabled: true
+    });
   });
 
   it('allows the key-shift preflight when AudioWorklet is present and memory is sufficient', () => {
@@ -29,9 +33,27 @@ describe('tempo-preserving pitch-shift gate', () => {
       )
     ).resolves.toEqual({
       enabled: false,
-      reason: '이 기기에서 키 조절 사전 검증을 완료하지 못했습니다.',
+      reason: 'preflight-failed',
       standardPlaybackEnabled: true
     });
+  });
+
+  it('exposes only finite machine-readable capability reasons across assessment and preflight', async () => {
+    const capabilities = [
+      assessPitchShiftCapability({ hasAudioWorklet: false, deviceMemoryGb: 8 }),
+      assessPitchShiftCapability({ hasAudioWorklet: true, deviceMemoryGb: 2 }),
+      await verifyPitchShiftPreflight(
+        { hasAudioWorklet: true, deviceMemoryGb: 8 },
+        async () => Promise.reject(new Error('arbitrary external text'))
+      )
+    ];
+
+    expect(capabilities.map((capability) => capability.reason)).toEqual([
+      'audio-worklet-unavailable',
+      'insufficient-memory',
+      'preflight-failed'
+    ]);
+    expect(capabilities.every((capability) => !/[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(capability.reason ?? ''))).toBe(true);
   });
 
   it('queues a valid key change for the next loop pass instead of applying it mid-pass', () => {

@@ -1,4 +1,34 @@
 import { bootstrapFailureCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, type AppLocale } from '../../src/i18n/catalog';
+import * as catalogModule from '../../src/i18n/catalog';
+
+type RecordingOverlayCopy = (
+  locale: AppLocale,
+  pitch: { note: string; cents: number; voiced: boolean } | null
+) => { note: string; status: string };
+
+const recordingOverlayCopy = (catalogModule as unknown as {
+  recordingOverlayCopy?: RecordingOverlayCopy;
+}).recordingOverlayCopy;
+
+type PitchShiftFailureReason =
+  | 'audio-worklet-unavailable'
+  | 'insufficient-memory'
+  | 'preflight-failed'
+  | 'render-failed';
+type PlaybackFailureReason = PitchShiftFailureReason | 'source-not-loaded' | 'unknown';
+type PitchShiftCapabilityMessage = (locale: AppLocale, reason: PitchShiftFailureReason) => string;
+type PlaybackFailureMessage = (locale: AppLocale, reason: PlaybackFailureReason) => string;
+type ReferenceLegendMessage = (locale: AppLocale, variant: 'manual' | 'automatic') => string;
+
+const pitchShiftCapabilityMessage = (catalogModule as unknown as {
+  pitchShiftCapabilityMessage?: PitchShiftCapabilityMessage;
+}).pitchShiftCapabilityMessage;
+const playbackFailureMessage = (catalogModule as unknown as {
+  playbackFailureMessage?: PlaybackFailureMessage;
+}).playbackFailureMessage;
+const referenceLegendMessage = (catalogModule as unknown as {
+  referenceLegendMessage?: ReferenceLegendMessage;
+}).referenceLegendMessage;
 
 describe('local interface translations', () => {
   it('resolves an explicit supported preference before browser languages', () => {
@@ -48,6 +78,16 @@ describe('local interface translations', () => {
     expect(localizeAppCopy(locale, '자동 분석 기준선')).not.toBe('자동 분석 기준선');
     expect(localizeAppCopy(locale, '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.')).not.toContain('반주가');
     expect(localizeAppCopy(locale, '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.')).not.toContain('내 목소리');
+  });
+
+  it.each<Exclude<AppLocale, 'ko'>>(['en', 'ja', 'zh-CN', 'zh-TW', 'es'])('localizes the whole-practice pitch-range label for %s', (locale) => {
+    expect(localizeAppCopy(locale, '이번 연습 전체 음역')).not.toBe('이번 연습 전체 음역');
+  });
+
+  it.each<Exclude<AppLocale, 'ko'>>(['en', 'ja', 'zh-CN', 'zh-TW', 'es'])('localizes the fixed chart-range controls for %s', (locale) => {
+    expect(localizeAppCopy(locale, '그래프 높이 고정')).not.toBe('그래프 높이 고정');
+    expect(localizeAppCopy(locale, '연습 최고음')).not.toBe('연습 최고음');
+    expect(localizeAppCopy(locale, '자동 조절')).not.toBe('자동 조절');
   });
 
   it.each<[Exclude<AppLocale, 'ko'>, string]>([
@@ -102,16 +142,152 @@ describe('local interface translations', () => {
     expect(uiFeedbackMessage('en', 'template-open-failed')).not.toBe(uiFeedbackMessage('en', 'source-open-failed'));
   });
 
+  it('provides English copy for every post-render runtime mutation', () => {
+    const runtimeCopy = [
+      ['일시정지', 'Pause'],
+      ['이어 재생', 'Resume'],
+      ['재생', 'Play'],
+      ['감지 전', 'Not detected'],
+      ['입력 대기', 'Waiting for input'],
+      ['거의 맞음', 'Nearly in tune'],
+      ['조금 높음', 'Slightly sharp'],
+      ['조금 낮음', 'Slightly flat'],
+      ['대기', 'Waiting'],
+      ['녹음 저장', 'Save recording'],
+      ['녹음 시작', 'Start recording'],
+      ['이 기기에서 재생할 수 있는 결과입니다.', 'This result can be played on this device.'],
+      ['공유 시트를 열었습니다.', 'Opened the share sheet.'],
+      ['파일 다운로드를 시작했습니다.', 'Started the file download.']
+    ] as const;
+
+    expect(runtimeCopy.map(([source]) => localizeAppCopy('en', source))).toEqual(
+      runtimeCopy.map(([, translated]) => translated)
+    );
+  });
+
+  it('provides typed localized recorded-canvas overlay copy for every pitch state and locale', () => {
+    expect(typeof recordingOverlayCopy).toBe('function');
+    if (!recordingOverlayCopy) {
+      return;
+    }
+    const expected = {
+      ko: ['감지 전', '입력 대기', '거의 맞음', '조금 높음', '조금 낮음'],
+      en: ['Not detected', 'Waiting for input', 'Nearly in tune', 'Slightly sharp', 'Slightly flat'],
+      ja: ['未検出', '入力待ち', 'ほぼ合っています', '少し高め', '少し低め'],
+      'zh-CN': ['尚未检测', '等待输入', '音准接近', '稍高', '稍低'],
+      'zh-TW': ['尚未偵測', '等待輸入', '音準接近', '稍高', '稍低'],
+      es: ['Sin detectar', 'Esperando entrada', 'Casi afinado', 'Un poco alto', 'Un poco bajo']
+    } satisfies Record<AppLocale, readonly [string, string, string, string, string]>;
+
+    for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+      const [notDetected, waiting, inTune, sharp, flat] = expected[locale];
+      expect(recordingOverlayCopy(locale, null)).toEqual({ note: notDetected, status: waiting });
+      expect(recordingOverlayCopy(locale, { note: 'A4', cents: 5, voiced: true })).toEqual({ note: 'A4', status: inTune });
+      expect(recordingOverlayCopy(locale, { note: 'F#4', cents: 18, voiced: true })).toEqual({ note: 'F#4', status: sharp });
+      expect(recordingOverlayCopy(locale, { note: 'Bb3', cents: -18, voiced: true })).toEqual({ note: 'Bb3', status: flat });
+    }
+  });
+
+  it('provides typed English feedback for camera and recording fallbacks', () => {
+    const feedback = uiFeedbackMessage as (locale: AppLocale, key: string) => string;
+
+    expect([
+      feedback('en', 'recording-video-unsupported'),
+      feedback('en', 'recording-camera-denied'),
+      feedback('en', 'recording-write-failed')
+    ]).toEqual([
+      'Video recording is unavailable. Continuing with audio only.',
+      'Camera access was unavailable. Continuing with audio only.',
+      'Recording stopped because local saving failed. Any saved portion remains on this device.'
+    ]);
+  });
+
+  it('provides typed English feedback for repeat-settings persistence failures', () => {
+    const feedback = uiFeedbackMessage as (locale: AppLocale, key: string) => string;
+
+    expect(feedback('en', 'repeat-settings-save-failed')).toBe('Could not save repeat settings. Try again.');
+  });
+
   it.each<AppLocale>(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'])('provides every typed editor and practice feedback fallback for %s', (locale) => {
+    const feedback = uiFeedbackMessage as (selectedLocale: AppLocale, key: string, params?: { sourceName?: string; semitoneShift?: number }) => string;
+
     for (const key of [
       'microphone-recording', 'recording-generic', 'reference-preview-unavailable', 'source-preview-unavailable',
       'invalid-range', 'source-preview-play-failed', 'source-required', 'source-preparing', 'source-open-failed', 'template-open-failed',
       'warmup-create-failed', 'playback-start-failed', 'microphone-pitch', 'pitch-start-failed',
       'source-selected', 'source-analyze-failed', 'source-preview-resume-failed', 'leave-recording-failed', 'queued-key',
-      'template-save-failed', 'template-delete-failed', 'recording-recover-failed', 'recording-discard-failed'
+      'template-save-failed', 'template-delete-failed', 'recording-recover-failed', 'recording-discard-failed',
+      'repeat-settings-save-failed'
     ] as const) {
-      expect(uiFeedbackMessage(locale, key, { sourceName: 'song.mp3', semitoneShift: -2 })).toEqual(expect.any(String));
-      expect(uiFeedbackMessage(locale, key, { sourceName: 'song.mp3', semitoneShift: -2 }).length).toBeGreaterThan(0);
+      expect(feedback(locale, key, { sourceName: 'song.mp3', semitoneShift: -2 })).toEqual(expect.any(String));
+      expect(feedback(locale, key, { sourceName: 'song.mp3', semitoneShift: -2 }).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('formats every finite pitch-shift capability reason as a complete six-locale explanation', () => {
+    expect(typeof pitchShiftCapabilityMessage).toBe('function');
+    if (!pitchShiftCapabilityMessage) {
+      return;
+    }
+    const originalKeyMarkers: Record<AppLocale, string> = {
+      ko: '원키',
+      en: 'original key',
+      ja: '原キー',
+      'zh-CN': '原调',
+      'zh-TW': '原調',
+      es: 'tono original'
+    };
+    const reasons: PitchShiftFailureReason[] = [
+      'audio-worklet-unavailable',
+      'insufficient-memory',
+      'preflight-failed',
+      'render-failed'
+    ];
+
+    for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+      const messages = reasons.map((reason) => pitchShiftCapabilityMessage(locale, reason));
+      expect(new Set(messages).size).toBe(reasons.length);
+      expect(messages.every((message) => message.toLocaleLowerCase().includes(originalKeyMarkers[locale].toLocaleLowerCase()))).toBe(true);
+      if (locale !== 'ko') {
+        expect(messages.join(' ')).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+      }
+    }
+  });
+
+  it('formats typed playback failures and keeps unknown failures on a generic localized fallback', () => {
+    expect(typeof playbackFailureMessage).toBe('function');
+    if (!playbackFailureMessage) {
+      return;
+    }
+
+    expect(playbackFailureMessage('en', 'render-failed')).not.toBe(playbackFailureMessage('en', 'source-not-loaded'));
+    expect(playbackFailureMessage('en', 'unknown')).toBe('Could not start source playback.');
+    for (const locale of ['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+      expect(playbackFailureMessage(locale, 'unknown')).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+      expect(playbackFailureMessage(locale, 'unknown')).not.toContain('vendor secret 42');
+    }
+  });
+
+  it('formats typed manual and automatic reference legends in every supported locale', () => {
+    expect(typeof referenceLegendMessage).toBe('function');
+    if (!referenceLegendMessage) {
+      return;
+    }
+
+    expect(referenceLegendMessage('en', 'manual')).toBe(
+      'The orange dashed line is the reference pitch; the blue line is your voice.'
+    );
+    expect(referenceLegendMessage('en', 'automatic')).toBe(
+      'The orange dashed line is the automatic reference estimate; the blue line is your voice.'
+    );
+    for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+      expect(referenceLegendMessage(locale, 'manual')).not.toBe('');
+      expect(referenceLegendMessage(locale, 'automatic')).not.toBe('');
+      expect(referenceLegendMessage(locale, 'manual')).not.toBe(referenceLegendMessage(locale, 'automatic'));
+      if (locale !== 'ko') {
+        expect(`${referenceLegendMessage(locale, 'manual')} ${referenceLegendMessage(locale, 'automatic')}`)
+          .not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+      }
     }
   });
 });

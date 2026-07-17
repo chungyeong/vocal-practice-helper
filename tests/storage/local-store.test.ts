@@ -45,11 +45,69 @@ function createDraft(overrides: Partial<RecordingDraft> = {}): RecordingDraft {
   };
 }
 
+function openDatabaseWithin(databaseName: string, version: number, timeoutMs = 100): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(databaseName, version);
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      reject(new Error(`IndexedDB v${version} open timed out`));
+    }, timeoutMs);
+
+    request.addEventListener('success', () => {
+      if (settled) {
+        request.result.close();
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      resolve(request.result);
+    }, { once: true });
+    request.addEventListener('error', () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      reject(request.error ?? new Error(`IndexedDB v${version} open failed`));
+    }, { once: true });
+  });
+}
+
+function withTimeout<T>(promise: Promise<T>, message: string, timeoutMs = 100): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
+async function deleteDatabaseWithin(databaseName: string, timeoutMs = 100): Promise<void> {
+  const deletion = new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(databaseName);
+    request.addEventListener('success', () => resolve(), { once: true });
+    request.addEventListener('error', () => reject(request.error ?? new Error('IndexedDB cleanup failed')), {
+      once: true
+    });
+  });
+  await withTimeout(deletion, 'IndexedDB cleanup timed out', timeoutMs);
+}
+
 describe('LocalPracticeStore', () => {
   let store: LocalPracticeStore;
+  let databaseName: string;
 
   beforeEach(async () => {
-    store = await LocalPracticeStore.open(`vocal-practice-test-${crypto.randomUUID()}`);
+    databaseName = `vocal-practice-test-${crypto.randomUUID()}`;
+    store = await LocalPracticeStore.open(databaseName);
   });
 
   afterEach(async () => {
@@ -151,6 +209,73 @@ describe('LocalPracticeStore', () => {
     const templates = await store.listTemplates();
 
     expect(templates.map((template) => template.id)).toEqual(['newer', 'older']);
+  });
+
+  it('closes an open connection on versionchange so a higher database version can open', async () => {
+    const upgradedDatabase = await openDatabaseWithin(databaseName, 3);
+
+    expect(upgradedDatabase.version).toBe(3);
+    upgradedDatabase.close();
+  });
+
+  it('rejects a blocked upgrade with actionable guidance and closes a late successful connection', async () => {
+    const blockedDatabaseName = `vocal-practice-blocked-${crypto.randomUUID()}`;
+    const blocker = await openDatabaseWithin(blockedDatabaseName, 1);
+    const blockedOpen = LocalPracticeStore.open(blockedDatabaseName);
+
+    try {
+      await expect(withTimeout(
+        blockedOpen,
+        'blocked IndexedDB open remained pending'
+      )).rejects.toThrow(/다른 탭.*(닫|종료).*다시 시도/);
+
+      blocker.close();
+      const nextUpgrade = await openDatabaseWithin(blockedDatabaseName, 3);
+      expect(nextUpgrade.version).toBe(3);
+      nextUpgrade.close();
+    } finally {
+      blocker.close();
+      try {
+        const unexpectedlyOpenedStore = await withTimeout(
+          blockedOpen,
+          'late blocked IndexedDB open did not settle'
+        );
+        await unexpectedlyOpenedStore.deleteDatabase();
+      } catch {
+        await deleteDatabaseWithin(blockedDatabaseName).catch(() => undefined);
+      }
+    }
+  });
+
+  it('serializes concurrent title and repeat updates without losing either field', async () => {
+    const original = createTemplate();
+    await store.saveTemplate(original);
+    const fieldStore = store as unknown as {
+      updateTemplateTitle: (id: string, name: string, updatedAt: number) => Promise<PracticeTemplate>;
+      updateTemplateRepeatSettings: (
+        id: string,
+        settings: { loopCount: number; restSeconds: number },
+        updatedAt: number
+      ) => Promise<PracticeTemplate>;
+    };
+
+    expect(typeof fieldStore.updateTemplateTitle).toBe('function');
+    expect(typeof fieldStore.updateTemplateRepeatSettings).toBe('function');
+
+    const [titleResult, repeatResult] = await Promise.all([
+      fieldStore.updateTemplateTitle(original.id, '새 제목', 2),
+      fieldStore.updateTemplateRepeatSettings(original.id, { loopCount: 5, restSeconds: 4 }, 3)
+    ]);
+
+    expect(titleResult).toEqual({ ...original, name: '새 제목', updatedAt: 2 });
+    expect(repeatResult).toEqual({
+      ...original,
+      name: '새 제목',
+      loopCount: 5,
+      restSeconds: 4,
+      updatedAt: 3
+    });
+    await expect(store.getTemplate(original.id)).resolves.toEqual(repeatResult);
   });
 
   it('deletes a confirmed template together with its retained local source Blob', async () => {

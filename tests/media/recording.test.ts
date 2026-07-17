@@ -2,11 +2,264 @@ import {
   choosePlayableRecordingMimeType,
   chooseRecordingMimeType,
   requestRecordingStreams,
-  type MediaDevicesLike
+  startLocalRecording,
+  type ActiveLocalRecording,
+  type MediaDevicesLike,
+  type RecordingChunkSink,
+  type RecordingMediaSupport,
+  type StartRecordingOptions
 } from '../../src/media/recording';
+import type { LocalRecording, RecordingDraft } from '../../src/storage/local-store';
 import * as recordingModule from '../../src/media/recording';
 
+type RecordingFallbackReason = 'video-unsupported' | 'camera-denied' | 'camera-unavailable';
+
+type HardenedRecordingSink = RecordingChunkSink & {
+  discardRecordingDraft(recordingId: string): Promise<void>;
+};
+
+type HardenedStartRecordingOptions = Omit<StartRecordingOptions, 'sink' | 'onFallback'> & {
+  sink: HardenedRecordingSink;
+  mediaSupport?: RecordingMediaSupport;
+  createRecorder?: (stream: MediaStream, options: MediaRecorderOptions) => MediaRecorder;
+  onFallback?: (reason: RecordingFallbackReason) => void;
+  onFatalError?: (error: Error) => void;
+};
+
+const startHardenedRecording = startLocalRecording as unknown as (
+  options: HardenedStartRecordingOptions
+) => Promise<ActiveLocalRecording>;
+
+function withTimeout<T>(promise: Promise<T>, label: string, timeoutMs = 150): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out`)), timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
+function createTrack(kind: 'audio' | 'video') {
+  return { kind, stop: vi.fn() } as unknown as MediaStreamTrack & { stop: ReturnType<typeof vi.fn> };
+}
+
+function createStream(tracks: readonly MediaStreamTrack[]): MediaStream {
+  return {
+    getTracks: () => [...tracks],
+    getAudioTracks: () => tracks.filter((track) => track.kind === 'audio'),
+    getVideoTracks: () => tracks.filter((track) => track.kind === 'video')
+  } as MediaStream;
+}
+
+interface RecordingHarnessConfig {
+  includeCamera?: boolean;
+  cameraDenied?: boolean;
+  cameraError?: Error;
+  canvasContextMissing?: boolean;
+  capturedVideoTrackCount?: number;
+  compositionError?: Error;
+  draftError?: Error;
+  discardError?: Error;
+  finalChunk?: Blob;
+  microphoneStopError?: Error;
+  recorderConstructionError?: Error;
+  recorderStartError?: Error;
+  support?: RecordingMediaSupport;
+}
+
+function createRecordingHarness(config: RecordingHarnessConfig = {}) {
+  const support = config.support ?? {
+    canRecord: (mimeType: string) => mimeType === 'video/webm;codecs=vp8,opus' || mimeType === 'audio/webm;codecs=opus',
+    canPlay: (mimeType: string) => mimeType === 'video/webm;codecs=vp8,opus' || mimeType === 'audio/webm;codecs=opus'
+  };
+  const microphoneTrack = createTrack('audio');
+  const cameraTrack = createTrack('video');
+  const compositionTrack = createTrack('video');
+  if (config.microphoneStopError) {
+    microphoneTrack.stop.mockImplementation(() => {
+      throw config.microphoneStopError;
+    });
+  }
+  const microphone = createStream([microphoneTrack]);
+  const camera = createStream([cameraTrack]);
+  const getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => {
+    if (constraints.audio) {
+      return microphone;
+    }
+    if (config.cameraDenied || config.cameraError) {
+      throw config.cameraError ?? new DOMException('Denied', 'NotAllowedError');
+    }
+    return camera;
+  });
+  const drafts: RecordingDraft[] = [];
+  const sink: HardenedRecordingSink = {
+    startRecordingDraft: vi.fn(async (draft: RecordingDraft) => {
+      drafts.push(draft);
+      if (config.draftError) {
+        throw config.draftError;
+      }
+    }),
+    appendRecordingChunk: vi.fn(async () => undefined),
+    finalizeRecording: vi.fn(async (recordingId: string) => ({
+      id: recordingId,
+      blob: new Blob(),
+      isFinal: true
+    }) as LocalRecording),
+    discardRecordingDraft: vi.fn(async () => {
+      if (config.discardError) {
+        throw config.discardError;
+      }
+    })
+  };
+  const onFallback = vi.fn<(reason: RecordingFallbackReason) => void>();
+  const onFatalError = vi.fn<(error: Error) => void>();
+  const recorderInstances: FakeMediaRecorder[] = [];
+
+  class FakeMediaStream {
+    private readonly tracks: MediaStreamTrack[];
+
+    constructor(tracks: MediaStreamTrack[] = []) {
+      if (config.compositionError) {
+        throw config.compositionError;
+      }
+      this.tracks = tracks;
+    }
+
+    getTracks() {
+      return [...this.tracks];
+    }
+
+    getAudioTracks() {
+      return this.tracks.filter((track) => track.kind === 'audio');
+    }
+
+    getVideoTracks() {
+      return this.tracks.filter((track) => track.kind === 'video');
+    }
+  }
+
+  class FakeMediaRecorder {
+    static isTypeSupported(mimeType: string) {
+      return support.canRecord(mimeType);
+    }
+
+    state: RecordingState = 'inactive';
+    stopCalls = 0;
+    readonly mimeType: string;
+    private readonly listeners = new Map<string, Set<(event: { data?: Blob }) => void>>();
+
+    constructor(stream: MediaStream, options: MediaRecorderOptions) {
+      void stream;
+      this.mimeType = options.mimeType ?? '';
+      recorderInstances.push(this);
+      if (config.recorderConstructionError) {
+        throw config.recorderConstructionError;
+      }
+    }
+
+    addEventListener(type: string, listener: (event: { data?: Blob }) => void) {
+      const listeners = this.listeners.get(type) ?? new Set();
+      listeners.add(listener);
+      this.listeners.set(type, listeners);
+    }
+
+    start() {
+      if (config.recorderStartError) {
+        throw config.recorderStartError;
+      }
+      this.state = 'recording';
+    }
+
+    stop() {
+      this.stopCalls += 1;
+      this.state = 'inactive';
+      if (config.finalChunk) {
+        queueMicrotask(() => {
+          this.dispatch('dataavailable', { data: config.finalChunk });
+          this.dispatch('stop', {});
+        });
+        return;
+      }
+      this.dispatch('stop', {});
+    }
+
+    emitData(blob: Blob) {
+      this.dispatch('dataavailable', { data: blob });
+    }
+
+    private dispatch(type: string, event: { data?: Blob }) {
+      this.listeners.get(type)?.forEach((listener) => listener(event));
+    }
+  }
+
+  const createRecorder = vi.fn((stream: MediaStream, options: MediaRecorderOptions) => (
+    new FakeMediaRecorder(stream, options) as unknown as MediaRecorder
+  ));
+  const videoElement = {
+    canPlayType: (mimeType: string) => support.canPlay(mimeType) ? 'probably' : '',
+    muted: false,
+    pause: vi.fn(),
+    play: vi.fn(async () => undefined),
+    playsInline: false,
+    srcObject: null as MediaStream | null
+  };
+  const canvas = {
+    captureStream: () => createStream(config.capturedVideoTrackCount === 0 ? [] : [compositionTrack]),
+    getContext: () => config.canvasContextMissing ? null : { drawImage: vi.fn() },
+    height: 0,
+    width: 0
+  };
+
+  vi.stubGlobal('MediaStream', FakeMediaStream);
+  vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+  vi.stubGlobal('document', {
+    createElement: (tagName: string) => tagName === 'canvas' ? canvas : videoElement
+  });
+  const requestAnimationFrame = vi.fn(() => 1);
+  const cancelAnimationFrame = vi.fn();
+  vi.stubGlobal('requestAnimationFrame', requestAnimationFrame);
+  vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrame);
+
+  return {
+    cameraTrack,
+    cancelAnimationFrame,
+    compositionTrack,
+    createRecorder,
+    drafts,
+    getUserMedia,
+    microphoneTrack,
+    onFallback,
+    onFatalError,
+    recorderInstances,
+    sink,
+    videoElement,
+    start: () => startHardenedRecording({
+      recordingId: 'recording-1',
+      templateId: 'song-template',
+      sink,
+      includeCamera: config.includeCamera,
+      mediaDevices: { getUserMedia },
+      mediaSupport: support,
+      createRecorder,
+      onFallback,
+      onFatalError,
+      now: () => 10
+    })
+  };
+}
+
 describe('local recording adapters', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('selects the first supported video container before audio-only fallback', () => {
     const selected = chooseRecordingMimeType((mimeType) => mimeType === 'video/webm;codecs=vp8,opus');
 
@@ -28,7 +281,7 @@ describe('local recording adapters', () => {
     expect(selected).toEqual({ mimeType: 'audio/webm;codecs=opus', hasVideo: false, extension: 'webm' });
   });
 
-  it('requests microphone permission before camera permission', async () => {
+  it('requests only microphone permission for the default voice-and-pitch recording', async () => {
     const calls: MediaStreamConstraints[] = [];
     const mediaDevices: MediaDevicesLike = {
       getUserMedia: async (constraints) => {
@@ -38,6 +291,20 @@ describe('local recording adapters', () => {
     };
 
     await requestRecordingStreams(mediaDevices);
+
+    expect(calls).toEqual([{ audio: true, video: false }]);
+  });
+
+  it('requests camera only after microphone when the student explicitly includes video', async () => {
+    const calls: MediaStreamConstraints[] = [];
+    const mediaDevices: MediaDevicesLike = {
+      getUserMedia: async (constraints) => {
+        calls.push(constraints);
+        return {} as MediaStream;
+      }
+    };
+
+    await requestRecordingStreams(mediaDevices, { includeCamera: true });
 
     expect(calls).toEqual([{ audio: true, video: false }, { audio: false, video: { width: 960, height: 540, frameRate: 24 } }]);
   });
@@ -53,7 +320,7 @@ describe('local recording adapters', () => {
       }
     };
 
-    await expect(requestRecordingStreams(mediaDevices)).resolves.toEqual({ microphone, camera: null });
+    await expect(requestRecordingStreams(mediaDevices, { includeCamera: true })).resolves.toEqual({ microphone, camera: null });
   });
 
   it('blocks a new capture only when a supported browser storage estimate has less than the local reserve', async () => {
@@ -73,5 +340,404 @@ describe('local recording adapters', () => {
       allowed: false, availableBytes: 199 * 1024 * 1024, reason: '녹음을 시작하려면 이 브라우저에 200MB 이상의 여유 공간이 필요합니다.'
     });
     await expect(assessRecordingStorage()).resolves.toEqual({ allowed: true, availableBytes: null, reason: null });
+  });
+
+  it('starts the default recording with an audio container and microphone permission only', async () => {
+    const harness = createRecordingHarness();
+
+    const active = await withTimeout(harness.start(), 'default recording start');
+    await withTimeout(active.stop(), 'default recording stop');
+
+    expect(active.hasVideo).toBe(false);
+    expect(harness.getUserMedia).toHaveBeenCalledTimes(1);
+    expect(harness.getUserMedia).toHaveBeenCalledWith({ audio: true, video: false });
+    expect(harness.createRecorder).toHaveBeenCalledOnce();
+    expect(harness.recorderInstances[0]?.mimeType).toBe('audio/webm;codecs=opus');
+  });
+
+  it('skips camera permission and reports fallback when camera mode has no playable video container', async () => {
+    const harness = createRecordingHarness({
+      includeCamera: true,
+      support: {
+        canRecord: (mimeType) => mimeType === 'video/webm;codecs=vp8,opus' || mimeType === 'audio/webm;codecs=opus',
+        canPlay: (mimeType) => mimeType === 'audio/webm;codecs=opus'
+      }
+    });
+
+    const active = await withTimeout(harness.start(), 'unsupported video fallback start');
+    await withTimeout(active.stop(), 'unsupported video fallback stop');
+
+    expect(harness.getUserMedia).toHaveBeenCalledTimes(1);
+    expect(harness.onFallback).toHaveBeenCalledExactlyOnceWith('video-unsupported');
+    expect(active.hasVideo).toBe(false);
+  });
+
+  it('reports an audio-only fallback when camera permission is denied', async () => {
+    const harness = createRecordingHarness({ includeCamera: true, cameraDenied: true });
+
+    const active = await withTimeout(harness.start(), 'denied camera fallback start');
+    await withTimeout(active.stop(), 'denied camera fallback stop');
+
+    expect(harness.getUserMedia).toHaveBeenCalledTimes(2);
+    expect(harness.onFallback).toHaveBeenCalledExactlyOnceWith('camera-denied');
+    expect(active.hasVideo).toBe(false);
+  });
+
+  it.each([
+    ['composition', { compositionError: new Error('composition failed') }, false],
+    ['draft creation', { includeCamera: true, draftError: new Error('draft failed') }, true],
+    ['recorder construction', { includeCamera: true, recorderConstructionError: new Error('constructor failed') }, true],
+    ['recorder start', { includeCamera: true, recorderStartError: new Error('start failed') }, true]
+  ] as const)('cleans up every acquired resource after %s failure', async (_stage, config, shouldDiscardDraft) => {
+    const harness = createRecordingHarness(config);
+
+    await expect(withTimeout(harness.start(), `${_stage} failure`)).rejects.toThrow(/failed/);
+
+    expect(harness.microphoneTrack.stop).toHaveBeenCalledOnce();
+    if ('includeCamera' in config && config.includeCamera) {
+      expect(harness.cameraTrack.stop).toHaveBeenCalledOnce();
+      expect(harness.compositionTrack.stop).toHaveBeenCalledOnce();
+    }
+    if (shouldDiscardDraft) {
+      expect(harness.sink.discardRecordingDraft).toHaveBeenCalledExactlyOnceWith('recording-1');
+    } else {
+      expect(harness.sink.discardRecordingDraft).not.toHaveBeenCalled();
+    }
+  });
+
+  it('stops capture and retains a draft when a later chunk write fails after one successful chunk', async () => {
+    const harness = createRecordingHarness();
+    const writeError = new Error('chunk write failed');
+    vi.mocked(harness.sink.appendRecordingChunk)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(writeError);
+    const active = await withTimeout(harness.start(), 'partial writer start');
+    const recorder = harness.recorderInstances[0]!;
+
+    recorder.emitData(new Blob(['recoverable']));
+    recorder.emitData(new Blob(['fails']));
+    await vi.waitFor(() => expect(harness.onFatalError).toHaveBeenCalledExactlyOnceWith(writeError), { timeout: 150 });
+
+    expect(recorder.stopCalls).toBe(1);
+    expect(harness.microphoneTrack.stop).toHaveBeenCalledOnce();
+    expect(harness.sink.discardRecordingDraft).not.toHaveBeenCalled();
+    await expect(withTimeout(active.stop(), 'partial writer stop')).rejects.toThrow(writeError);
+  });
+
+  it('stops capture and discards an empty draft when the first chunk write fails', async () => {
+    const harness = createRecordingHarness();
+    const writeError = new Error('first chunk failed');
+    vi.mocked(harness.sink.appendRecordingChunk).mockRejectedValueOnce(writeError);
+    await withTimeout(harness.start(), 'empty writer start');
+    const recorder = harness.recorderInstances[0]!;
+
+    recorder.emitData(new Blob(['fails']));
+    await vi.waitFor(() => expect(harness.onFatalError).toHaveBeenCalledExactlyOnceWith(writeError), { timeout: 150 });
+
+    expect(recorder.stopCalls).toBe(1);
+    expect(harness.microphoneTrack.stop).toHaveBeenCalledOnce();
+    expect(harness.sink.discardRecordingDraft).toHaveBeenCalledExactlyOnceWith('recording-1');
+  });
+
+  it('keeps cleanup idempotent when user stop races a chunk-write failure', async () => {
+    const harness = createRecordingHarness();
+    const writeError = new Error('racing chunk failed');
+    let rejectWrite: ((error: Error) => void) | undefined;
+    vi.mocked(harness.sink.appendRecordingChunk).mockImplementationOnce(() => new Promise((_, reject) => {
+      rejectWrite = reject;
+    }));
+    const active = await withTimeout(harness.start(), 'racing writer start');
+    const recorder = harness.recorderInstances[0]!;
+    recorder.emitData(new Blob(['fails']));
+    await vi.waitFor(() => expect(harness.sink.appendRecordingChunk).toHaveBeenCalledOnce(), { timeout: 150 });
+
+    const firstStop = withTimeout(active.stop(), 'first racing stop');
+    const secondStop = withTimeout(active.stop(), 'second racing stop');
+    rejectWrite?.(writeError);
+    const results = await Promise.allSettled([firstStop, secondStop]);
+
+    expect(results).toEqual([
+      expect.objectContaining({ status: 'rejected', reason: writeError }),
+      expect.objectContaining({ status: 'rejected', reason: writeError })
+    ]);
+    expect(recorder.stopCalls).toBe(1);
+    expect(harness.microphoneTrack.stop).toHaveBeenCalledOnce();
+    expect(harness.sink.discardRecordingDraft).toHaveBeenCalledOnce();
+    expect(harness.onFatalError).toHaveBeenCalledExactlyOnceWith(writeError);
+  });
+
+  it('cleans camera composition resources when composed stream construction fails after capture starts', async () => {
+    const compositionError = new Error('composed stream failed');
+    const harness = createRecordingHarness({ includeCamera: true, compositionError });
+
+    await expect(withTimeout(harness.start(), 'late composition failure')).rejects.toBe(compositionError);
+
+    expect(harness.cancelAnimationFrame).toHaveBeenCalledOnce();
+    expect(harness.videoElement.pause).toHaveBeenCalledOnce();
+    expect(harness.videoElement.srcObject).toBeNull();
+    expect(harness.compositionTrack.stop).toHaveBeenCalledOnce();
+    expect(harness.cameraTrack.stop).toHaveBeenCalledOnce();
+    expect(harness.microphoneTrack.stop).toHaveBeenCalledOnce();
+  });
+
+  it('preserves writer cleanup and the original failure when the fatal callback throws', async () => {
+    const harness = createRecordingHarness();
+    const writeError = new Error('writer failed');
+    const callbackError = new Error('fatal callback failed');
+    harness.onFatalError.mockImplementation(() => {
+      throw callbackError;
+    });
+    vi.mocked(harness.sink.appendRecordingChunk).mockRejectedValueOnce(writeError);
+    const active = await withTimeout(harness.start(), 'throwing fatal callback start');
+    const recorder = harness.recorderInstances[0]!;
+
+    recorder.emitData(new Blob(['fails']));
+    const stopResult = await Promise.allSettled([withTimeout(active.stop(), 'throwing fatal callback stop')]);
+
+    expect(recorder.stopCalls).toBe(1);
+    expect(harness.microphoneTrack.stop).toHaveBeenCalledOnce();
+    expect(stopResult).toEqual([expect.objectContaining({ status: 'rejected', reason: writeError })]);
+  });
+
+  it('attempts every cleanup and preserves startup failure when cleanup and discard also fail', async () => {
+    const startupError = new Error('draft startup failed');
+    const harness = createRecordingHarness({
+      includeCamera: true,
+      draftError: startupError,
+      microphoneStopError: new Error('microphone cleanup failed'),
+      discardError: new Error('discard failed')
+    });
+
+    const result = await Promise.allSettled([withTimeout(harness.start(), 'secondary startup cleanup')]);
+
+    expect(harness.compositionTrack.stop).toHaveBeenCalledOnce();
+    expect(harness.microphoneTrack.stop).toHaveBeenCalledOnce();
+    expect(harness.cameraTrack.stop).toHaveBeenCalledOnce();
+    expect(harness.sink.discardRecordingDraft).toHaveBeenCalledExactlyOnceWith('recording-1');
+    expect(result).toEqual([expect.objectContaining({ status: 'rejected', reason: startupError })]);
+  });
+
+  it('preserves writer failure when discarding its empty draft also fails', async () => {
+    const writeError = new Error('writer failed before first chunk');
+    const harness = createRecordingHarness({ discardError: new Error('discard failed') });
+    vi.mocked(harness.sink.appendRecordingChunk).mockRejectedValueOnce(writeError);
+    const active = await withTimeout(harness.start(), 'discard failure writer start');
+    harness.recorderInstances[0]!.emitData(new Blob(['fails']));
+
+    await expect(withTimeout(active.stop(), 'discard failure writer stop')).rejects.toBe(writeError);
+    expect(harness.sink.discardRecordingDraft).toHaveBeenCalledExactlyOnceWith('recording-1');
+  });
+
+  it('rejects camera mode before permissions when audio fallback cannot be guaranteed', async () => {
+    const harness = createRecordingHarness({
+      includeCamera: true,
+      cameraDenied: true,
+      support: {
+        canRecord: (mimeType) => mimeType === 'video/webm;codecs=vp8,opus',
+        canPlay: (mimeType) => mimeType === 'video/webm;codecs=vp8,opus'
+      }
+    });
+
+    await expect(withTimeout(harness.start(), 'missing audio fallback')).rejects.toThrow(/오디오/);
+    expect(harness.getUserMedia).not.toHaveBeenCalled();
+    expect(harness.onFallback).not.toHaveBeenCalled();
+  });
+
+  it('reports non-permission camera unavailability separately before continuing audio-only', async () => {
+    const harness = createRecordingHarness({
+      includeCamera: true,
+      cameraError: new DOMException('Camera busy', 'NotReadableError')
+    });
+
+    const active = await withTimeout(harness.start(), 'unavailable camera fallback');
+    await withTimeout(active.stop(), 'unavailable camera fallback stop');
+
+    expect(harness.onFallback).toHaveBeenCalledExactlyOnceWith('camera-unavailable');
+    expect(active.hasVideo).toBe(false);
+  });
+
+  it('serializes distinct chunk writes in emission order', async () => {
+    const harness = createRecordingHarness();
+    const first = new Blob(['first']);
+    const second = new Blob(['second']);
+    const persisted: string[] = [];
+    let resolveFirst: (() => void) | undefined;
+    vi.mocked(harness.sink.appendRecordingChunk).mockImplementation(async (_recordingId, blob) => {
+      persisted.push(await blob.text());
+      if (blob === first) {
+        await new Promise<void>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+    });
+    const active = await withTimeout(harness.start(), 'serialized writer start');
+    const recorder = harness.recorderInstances[0]!;
+
+    recorder.emitData(first);
+    recorder.emitData(second);
+    await vi.waitFor(() => expect(harness.sink.appendRecordingChunk).toHaveBeenCalledTimes(1), { timeout: 150 });
+    expect(persisted).toEqual(['first']);
+
+    resolveFirst?.();
+    await vi.waitFor(() => expect(harness.sink.appendRecordingChunk).toHaveBeenCalledTimes(2), { timeout: 150 });
+    expect(persisted).toEqual(['first', 'second']);
+    await withTimeout(active.stop(), 'serialized writer stop');
+  });
+
+  it('awaits a slow final dataavailable chunk before finalizing the recording', async () => {
+    const finalChunk = new Blob(['final chunk']);
+    const harness = createRecordingHarness({ finalChunk });
+    let finishFinalWrite: (() => void) | undefined;
+    const order: string[] = [];
+    vi.mocked(harness.sink.appendRecordingChunk).mockImplementation((_recordingId, blob) => {
+      expect(blob).toBe(finalChunk);
+      order.push('append:start');
+      return new Promise<void>((resolve) => {
+        finishFinalWrite = () => {
+          order.push('append:done');
+          resolve();
+        };
+      });
+    });
+    vi.mocked(harness.sink.finalizeRecording).mockImplementation(async (recordingId) => {
+      order.push('finalize');
+      return {
+        id: recordingId,
+        blob: new Blob(),
+        isFinal: true
+      } as LocalRecording;
+    });
+    const active = await withTimeout(harness.start(), 'final chunk start');
+
+    const stopping = active.stop();
+    await vi.waitFor(() => expect(harness.sink.appendRecordingChunk).toHaveBeenCalledExactlyOnceWith('recording-1', finalChunk), { timeout: 150 });
+    const finalizedBeforeWriteCompleted = vi.mocked(harness.sink.finalizeRecording).mock.calls.length > 0;
+
+    finishFinalWrite?.();
+    await expect(withTimeout(stopping, 'final chunk stop')).resolves.toEqual(expect.objectContaining({ id: 'recording-1', isFinal: true }));
+    expect(finalizedBeforeWriteCompleted).toBe(false);
+    expect(order).toEqual(['append:start', 'append:done', 'finalize']);
+    expect(harness.sink.finalizeRecording).toHaveBeenCalledOnce();
+  });
+
+  it('treats a rejected final dataavailable chunk as fatal and never finalizes', async () => {
+    const finalChunk = new Blob(['rejected final chunk']);
+    const writeError = new Error('final chunk write failed');
+    const harness = createRecordingHarness({ finalChunk });
+    vi.mocked(harness.sink.appendRecordingChunk).mockRejectedValueOnce(writeError);
+    const active = await withTimeout(harness.start(), 'rejected final chunk start');
+
+    await expect(withTimeout(active.stop(), 'rejected final chunk stop')).rejects.toBe(writeError);
+
+    expect(harness.sink.appendRecordingChunk).toHaveBeenCalledExactlyOnceWith('recording-1', finalChunk);
+    expect(harness.onFatalError).toHaveBeenCalledExactlyOnceWith(writeError);
+    expect(harness.sink.finalizeRecording).not.toHaveBeenCalled();
+  });
+
+  it('cancels queued chunk writes after the first append fails and never writes after discard', async () => {
+    const harness = createRecordingHarness();
+    const first = new Blob(['first']);
+    const second = new Blob(['second']);
+    const third = new Blob(['third']);
+    const writeError = new Error('first append failed');
+    let rejectFirst: ((error: Error) => void) | undefined;
+    let discarded = false;
+    const postDiscardWrites: Blob[] = [];
+    vi.mocked(harness.sink.discardRecordingDraft).mockImplementation(async () => {
+      discarded = true;
+    });
+    vi.mocked(harness.sink.appendRecordingChunk).mockImplementation(async (_recordingId, blob) => {
+      if (blob === first) {
+        await new Promise<void>((_resolve, reject) => {
+          rejectFirst = reject;
+        });
+        return;
+      }
+      if (discarded) {
+        postDiscardWrites.push(blob);
+      }
+    });
+    const active = await withTimeout(harness.start(), 'queued writer start');
+    const recorder = harness.recorderInstances[0]!;
+    recorder.emitData(first);
+    recorder.emitData(second);
+    recorder.emitData(third);
+    await vi.waitFor(() => expect(harness.sink.appendRecordingChunk).toHaveBeenCalledOnce(), { timeout: 150 });
+
+    rejectFirst?.(writeError);
+    await expect(withTimeout(active.stop(), 'queued writer stop')).rejects.toBe(writeError);
+
+    expect(harness.sink.appendRecordingChunk).toHaveBeenCalledTimes(1);
+    expect(harness.sink.discardRecordingDraft).toHaveBeenCalledOnce();
+    expect(postDiscardWrites).toEqual([]);
+  });
+
+  it('falls back immediately when camera composition has no 2D context', async () => {
+    const harness = createRecordingHarness({ includeCamera: true, canvasContextMissing: true });
+
+    const active = await withTimeout(harness.start(), 'missing canvas context start');
+    const cameraStopsBeforeUserStop = harness.cameraTrack.stop.mock.calls.length;
+    const microphoneStopsBeforeUserStop = harness.microphoneTrack.stop.mock.calls.length;
+    await withTimeout(active.stop(), 'missing canvas context stop');
+
+    expect(active.hasVideo).toBe(false);
+    expect(harness.recorderInstances[0]?.mimeType).toBe('audio/webm;codecs=opus');
+    expect(harness.onFallback).toHaveBeenCalledExactlyOnceWith('video-unsupported');
+    expect(cameraStopsBeforeUserStop).toBe(1);
+    expect(microphoneStopsBeforeUserStop).toBe(0);
+    expect(harness.cameraTrack.stop).toHaveBeenCalledOnce();
+    expect(harness.microphoneTrack.stop).toHaveBeenCalledOnce();
+  });
+
+  it('falls back immediately when camera capture produces no video track', async () => {
+    const harness = createRecordingHarness({ includeCamera: true, capturedVideoTrackCount: 0 });
+
+    const active = await withTimeout(harness.start(), 'empty camera capture start');
+    const cameraStopsBeforeUserStop = harness.cameraTrack.stop.mock.calls.length;
+    const microphoneStopsBeforeUserStop = harness.microphoneTrack.stop.mock.calls.length;
+    await withTimeout(active.stop(), 'empty camera capture stop');
+
+    expect(active.hasVideo).toBe(false);
+    expect(harness.recorderInstances[0]?.mimeType).toBe('audio/webm;codecs=opus');
+    expect(harness.onFallback).toHaveBeenCalledExactlyOnceWith('video-unsupported');
+    expect(cameraStopsBeforeUserStop).toBe(1);
+    expect(microphoneStopsBeforeUserStop).toBe(0);
+    expect(harness.cameraTrack.stop).toHaveBeenCalledOnce();
+    expect(harness.microphoneTrack.stop).toHaveBeenCalledOnce();
+  });
+
+  it('attaches secondary cleanup and discard failures to the preserved startup error', async () => {
+    const startupError = new Error('draft startup failed');
+    const cleanupError = new Error('microphone cleanup failed');
+    const discardError = new Error('discard failed');
+    const harness = createRecordingHarness({
+      includeCamera: true,
+      draftError: startupError,
+      microphoneStopError: cleanupError,
+      discardError
+    });
+
+    const result = await Promise.allSettled([withTimeout(harness.start(), 'observable secondary cleanup')]);
+    const rejection = result[0] as PromiseRejectedResult;
+
+    expect(rejection.status).toBe('rejected');
+    expect(rejection.reason).toBe(startupError);
+    expect((rejection.reason as Error & { secondaryErrors?: readonly unknown[] }).secondaryErrors).toEqual(
+      expect.arrayContaining([cleanupError, discardError])
+    );
+  });
+
+  it('rejects normal stop and skips finalization when resource cleanup fails', async () => {
+    const cleanupError = new Error('microphone cleanup failed');
+    const harness = createRecordingHarness({ microphoneStopError: cleanupError });
+    const active = await withTimeout(harness.start(), 'normal cleanup failure start');
+
+    const result = await Promise.allSettled([withTimeout(active.stop(), 'normal cleanup failure stop')]);
+    const rejection = result[0] as PromiseRejectedResult;
+
+    expect(rejection.status).toBe('rejected');
+    expect(rejection.reason).toBeInstanceOf(AggregateError);
+    expect((rejection.reason as AggregateError).errors).toContain(cleanupError);
+    expect(harness.sink.finalizeRecording).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,10 @@
 import type { Segment } from '../domain/models';
-import { assessPitchShiftCapability, verifyPitchShiftPreflight, type PitchShiftCapability } from './pitch-shift';
+import {
+  assessPitchShiftCapability,
+  verifyPitchShiftPreflight,
+  type PitchShiftCapability,
+  type PitchShiftFailureReason
+} from './pitch-shift';
 import { analyzeLocalReferencePitches, type ReferenceAnalysisOptions } from './reference-analysis';
 import type { ReferencePitchEvent } from '../practice/reference-pitch';
 
@@ -20,6 +25,30 @@ export interface WaveformSource {
 
 export interface ShiftRenderSource extends WaveformSource {
   duration: number;
+}
+
+export type LocalAudioPlaybackFailureReason = PitchShiftFailureReason | 'source-not-loaded';
+
+export class LocalAudioPlaybackError extends Error {
+  constructor(
+    readonly reason: LocalAudioPlaybackFailureReason,
+    cause?: unknown
+  ) {
+    super(reason, cause === undefined ? undefined : { cause });
+    this.name = 'LocalAudioPlaybackError';
+  }
+}
+
+export function isLocalAudioPlaybackFailure(error: unknown): error is { reason: LocalAudioPlaybackFailureReason } {
+  if (!error || typeof error !== 'object' || !('reason' in error)) {
+    return false;
+  }
+  const reason = error.reason;
+  return reason === 'audio-worklet-unavailable'
+    || reason === 'insufficient-memory'
+    || reason === 'preflight-failed'
+    || reason === 'render-failed'
+    || reason === 'source-not-loaded';
 }
 
 export class PreparedShiftCache<T> {
@@ -218,7 +247,7 @@ export class LocalAudioEngine {
 
   async play(request: PlayRequest): Promise<void> {
     if (!this.decodedSource) {
-      throw new Error('먼저 원곡 파일을 불러와야 합니다.');
+      throw new LocalAudioPlaybackError('source-not-loaded');
     }
     this.stop();
     const intent = this.playbackIntents.begin();
@@ -346,7 +375,7 @@ export class LocalAudioEngine {
     }
     const capability = this.preflightCapability ?? await this.preflightPitchShift();
     if (!capability.enabled) {
-      throw new Error(capability.reason ?? '키 조절을 시작할 수 없습니다.');
+      throw new LocalAudioPlaybackError(capability.reason ?? 'render-failed');
     }
     const context = this.getContext();
     const input = this.createSegmentBuffer(context, segment);
@@ -370,14 +399,14 @@ export class LocalAudioEngine {
       }
       this.preparedShift.set(semitoneShift, segment, rendered);
       return rendered;
-    } catch {
-      const reason = '이 기기에서 깨지지 않는 키 조절 렌더를 만들지 못했습니다.';
+    } catch (error: unknown) {
+      const reason = 'render-failed';
       this.preflightCapability = {
         enabled: false,
         reason,
         standardPlaybackEnabled: true
       };
-      throw new Error(reason);
+      throw new LocalAudioPlaybackError(reason, error);
     }
   }
 

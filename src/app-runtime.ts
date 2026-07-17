@@ -1,4 +1,8 @@
-import type { LocalAudioEngine } from './audio/engine';
+import {
+  isLocalAudioPlaybackFailure,
+  type LocalAudioEngine,
+  type LocalAudioPlaybackFailureReason
+} from './audio/engine';
 import { validateLoopCount, validateRestSeconds, validateSegment, validateSemitoneShift, type Segment } from './domain/models';
 import { queueSemitoneChange } from './audio/pitch-shift';
 import { PracticeScheduler, type SchedulerEvent } from './practice/scheduler';
@@ -22,9 +26,12 @@ interface PlaybackPort {
   resume?(): Promise<void> | void;
 }
 
+export type PlaybackFailureReason = LocalAudioPlaybackFailureReason | 'unknown';
+
 export type PracticeProgressEvent = SchedulerEvent
   | { type: 'preparing-shift'; pass: number; semitoneShift: number }
-  | { type: 'playback-started'; pass: number };
+  | { type: 'playback-started'; pass: number }
+  | { type: 'playback-failed'; reason: PlaybackFailureReason };
 
 export interface StartPracticeDependencies {
   audio: AudioPort | LocalAudioEngine;
@@ -199,7 +206,7 @@ export class LocalPracticeSession {
 
   constructor(
     private readonly audio: PlaybackPort | LocalAudioEngine,
-    private readonly onError: (message: string) => void = () => undefined,
+    private readonly onError: (reason: PlaybackFailureReason) => void = () => undefined,
     private readonly onProgress: (event: PracticeProgressEvent) => void = () => undefined
   ) {}
 
@@ -250,10 +257,13 @@ export class LocalPracticeSession {
             })
             .then(() => this.onProgress({ type: 'playback-started', pass: event.pass }))
             .catch((error: unknown) => {
+              const reason: PlaybackFailureReason = isLocalAudioPlaybackFailure(error) ? error.reason : 'unknown';
               this.scheduler?.stop();
               this.scheduler = null;
               this.playing = false;
-              this.onError(error instanceof Error ? error.message : '원곡 재생을 시작할 수 없습니다.');
+              this.paused = false;
+              this.onProgress({ type: 'playback-failed', reason });
+              this.onError(reason);
             });
         }
         if (event.type === 'complete') {

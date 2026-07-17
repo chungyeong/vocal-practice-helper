@@ -112,4 +112,29 @@ describe('local source playback segments', () => {
     expect(intents.isCurrent(deferredRender)).toBe(false);
     expect(intents.isCurrent(intents.begin())).toBe(true);
   });
+
+  it('rejects app-owned playback failures with a finite structured reason', async () => {
+    const engine = new LocalAudioEngine();
+
+    await expect(engine.play({
+      segment: null,
+      semitoneShift: 0,
+      onEnded: vi.fn()
+    })).rejects.toMatchObject({ reason: 'source-not-loaded' });
+  });
+
+  it('preserves a typed pitch-shift reason when capability blocks shifted rendering', async () => {
+    const engine = new LocalAudioEngine() as unknown as {
+      preflightCapability: { enabled: boolean; reason: string; standardPlaybackEnabled: true };
+      prepareShiftedSegment(segment: { startSec: number; durationSec: number }, semitoneShift: number): Promise<unknown>;
+    };
+    engine.preflightCapability = {
+      enabled: false,
+      reason: 'render-failed',
+      standardPlaybackEnabled: true
+    };
+
+    await expect(engine.prepareShiftedSegment({ startSec: 0, durationSec: 1 }, -2))
+      .rejects.toMatchObject({ reason: 'render-failed' });
+  });
 });

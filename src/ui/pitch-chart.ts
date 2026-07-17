@@ -60,6 +60,12 @@ export function createPitchViewport(centerMidi = 60): PitchViewport {
   return { lowMidi, highMidi: lowMidi + 12 };
 }
 
+export function createFixedPitchViewport(highestMidi: number): PitchViewport {
+  const highestNaturalMidi = naturalMidiAtOrBelow(highestMidi);
+  const chartTopMidi = nextNaturalMidi(nextNaturalMidi(highestNaturalMidi));
+  return { lowMidi: chartTopMidi - 12, highMidi: chartTopMidi };
+}
+
 export function advancePitchViewport(
   viewport: PitchViewport,
   samples: readonly PitchChartSample[],

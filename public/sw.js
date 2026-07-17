@@ -18,7 +18,15 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys()
+      .then((cacheNames) => Promise.all(
+        cacheNames
+          .filter((cacheName) => cacheName.startsWith('vocal-practice-shell-') && cacheName !== CACHE_NAME)
+          .map((cacheName) => caches.delete(cacheName))
+      ))
+      .then(() => self.clients.claim())
+  );
 });
 
 self.addEventListener('fetch', (event) => {
@@ -38,19 +46,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) {
-        return cached;
-      }
-      return fetch(request).then((response) => {
-        if (!response.ok) {
-          return response;
+    caches.open(CACHE_NAME).then((cache) => (
+      cache.match(request).then((cached) => {
+        if (cached) {
+          return cached;
         }
-        return caches.open(CACHE_NAME).then((cache) => {
-          cache.put(request, response.clone());
-          return response;
+        return fetch(request).then((response) => {
+          if (!response.ok) {
+            return response;
+          }
+          return cache.put(request, response.clone()).then(() => response);
         });
-      });
-    })
+      })
+    ))
   );
 });

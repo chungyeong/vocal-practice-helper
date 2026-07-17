@@ -8,9 +8,15 @@ export interface PitchShiftEnvironment {
   deviceMemoryGb?: number;
 }
 
+export type PitchShiftFailureReason =
+  | 'audio-worklet-unavailable'
+  | 'insufficient-memory'
+  | 'preflight-failed'
+  | 'render-failed';
+
 export interface PitchShiftCapability {
   enabled: boolean;
-  reason: string | null;
+  reason: PitchShiftFailureReason | null;
   standardPlaybackEnabled: true;
 }
 
@@ -23,14 +29,14 @@ export function assessPitchShiftCapability(environment: PitchShiftEnvironment): 
   if (!environment.hasAudioWorklet) {
     return {
       enabled: false,
-      reason: '이 브라우저는 템포 유지 키 조절을 지원하지 않습니다.',
+      reason: 'audio-worklet-unavailable',
       standardPlaybackEnabled: true
     };
   }
   if (environment.deviceMemoryGb !== undefined && environment.deviceMemoryGb < 4) {
     return {
       enabled: false,
-      reason: '이 기기의 메모리에서는 안정적인 키 조절을 지원하지 않습니다.',
+      reason: 'insufficient-memory',
       standardPlaybackEnabled: true
     };
   }
@@ -51,7 +57,7 @@ export async function verifyPitchShiftPreflight(
   } catch {
     return {
       enabled: false,
-      reason: '이 기기에서 키 조절 사전 검증을 완료하지 못했습니다.',
+      reason: 'preflight-failed',
       standardPlaybackEnabled: true
     };
   }

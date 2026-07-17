@@ -1,11 +1,12 @@
-import type { PracticeStartInput, PracticeTemplateUpdateInput } from '../app-runtime';
+import type { PlaybackFailureReason, PracticeStartInput, PracticeTemplateUpdateInput } from '../app-runtime';
 import type { IsolatedAdFrame } from '../privacy';
 import type { WarmupTemplateInput } from '../practice/warmup-template';
 import type { AdConsent, LocalRecording, PracticeTemplate, ThemePreference } from '../storage/local-store';
-import type { PitchShiftCapability } from '../audio/pitch-shift';
+import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
 import { heldReferenceMidiAt, normalizeReferencePitchEvents, type ReferencePitchEvent } from '../practice/reference-pitch';
 import {
   advancePitchViewport,
+  createFixedPitchViewport,
   createPitchViewport,
   fitPitchViewportToMidi,
   midiToNote,
@@ -16,15 +17,36 @@ import {
   type PitchViewport
 } from './pitch-chart';
 import { formatPracticeTime, parsePracticeTime } from './time';
-import { localizedDocumentTitle, localizeAppCopy, resolveAppLocale, uiFeedbackMessage, type AppLocale, type LanguagePreference } from '../i18n/catalog';
+import {
+  localizedDocumentTitle,
+  localizeAppCopy,
+  pitchShiftCapabilityMessage,
+  playbackFailureMessage,
+  practiceRuntimeMessage,
+  practiceStageMessage,
+  referenceLegendMessage,
+  resolveAppLocale,
+  uiFeedbackMessage,
+  type AppLocale,
+  type LanguagePreference
+} from '../i18n/catalog';
 
 type View = 'launch' | 'home' | 'editor' | 'warmup-editor' | 'practice' | 'result-audio' | 'result-video' | 'settings';
-type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'type' | 'semitoneShift' | 'loopCount' | 'restSeconds' | 'referencePitches'>;
+type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'type' | 'semitoneShift' | 'loopCount' | 'restSeconds' | 'referencePitches'> & {
+  id?: string;
+  segment?: PracticeTemplate['segment'];
+};
 type TemplateFilter = 'all' | 'song' | 'warmup' | 'recent';
 type PlaybackState = 'idle' | 'playing' | 'paused';
+type RecordingMode = 'audio' | 'camera';
+
+const PRACTICE_VIEWPORT_HIGHEST_MIDIS = [48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84] as const;
 
 export interface LocalPracticeApp {
   navigate(view: Exclude<View, 'launch' | 'settings'>): void;
+  setPlaybackState(state: PlaybackState): void;
+  setPracticePass(pass: number, totalPasses?: number): void;
+  setPlaybackFailure(reason: PlaybackFailureReason): void;
   setLivePitch(pitch: LivePitchView): void;
   setReferenceSemitoneShift(semitoneShift: number): void;
   setPracticeMessage(message: string): void;
@@ -60,7 +82,7 @@ export interface RenderAppOptions {
   calibrationCents?: number;
   adConsent?: AdConsent;
   pitchShiftEnabled?: boolean;
-  pitchShiftReason?: string | null;
+  pitchShiftReason?: PitchShiftFailureReason | null;
   showLaunchGate?: boolean;
   launchAdFrame?: IsolatedAdFrame | null;
   onDismissLaunchGate?: () => Promise<void> | void;
@@ -80,12 +102,13 @@ export interface RenderAppOptions {
   onRecoverRecording?: (recordingId: string) => Promise<LocalRecording | null> | LocalRecording | null;
   onDiscardRecoverableRecording?: (recordingId: string) => Promise<void> | void;
   onTogglePlayback?: () => Promise<PlaybackState | void> | PlaybackState | void;
+  onPracticeTitleChange?: (templateId: string, name: string) => Promise<PracticeTemplate> | PracticeTemplate;
   onPracticeRepeatSettingsChange?: (settings: Pick<PracticeTemplate, 'loopCount' | 'restSeconds'>) => Promise<PracticeTemplate> | PracticeTemplate;
   onStartWarmup?: (input: WarmupTemplateInput) => Promise<PracticeTemplate | void> | PracticeTemplate | void;
   onSemitoneChange?: (delta: -1 | 1) => void;
   onResetSemitone?: () => void;
   onStartPitchMonitor?: () => Promise<void> | void;
-  onToggleRecording?: () => Promise<boolean> | boolean;
+  onToggleRecording?: (mode: RecordingMode) => Promise<boolean> | boolean;
   onExportRecording?: (recording: LocalRecording) => Promise<'shared' | 'downloaded'> | 'shared' | 'downloaded';
   onDeleteRecording?: (recordingId: string) => Promise<void> | void;
   onOpenTemplate?: (templateId: string) => Promise<PracticeTemplate> | PracticeTemplate;
@@ -104,6 +127,11 @@ interface RecordingViewState {
   isFinal: boolean;
   objectUrl: string;
   pitchSamples: LivePitchView[];
+}
+
+interface PracticePitchRange {
+  lowMidi: number | null;
+  highMidi: number | null;
 }
 
 export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): LocalPracticeApp {
@@ -128,9 +156,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
   let activeReferenceSemitoneShift = 0;
   const pitchHistory: TimestampedLivePitchView[] = [];
+  let practicePitchRange: PracticePitchRange = { lowMidi: null, highMidi: null };
   let pitchViewport: PitchViewport = createPitchViewport();
+  let fixedPitchHighestMidi: number | null = null;
   let recording: RecordingViewState | null = null;
   let recordingActive = false;
+  let recordingMode: RecordingMode = 'audio';
   let recordingPreflightVisible = false;
   let templates: PracticeTemplate[] = [];
   let templateFilter: TemplateFilter = 'all';
@@ -146,14 +177,45 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let warmupTargetNote: string | null = null;
   let microphoneUnavailable = false;
   let playbackState: PlaybackState = 'idle';
+  let currentPracticePass = 1;
+  let activePracticeTotalPasses: number | null = null;
+  let hasStartedPracticeRun = false;
+  let titleCommitPromise: Promise<void> | null = null;
   let restCountdown: RestCountdownView | null = null;
 
   const render = () => {
     document.documentElement.lang = locale;
     document.title = localizedDocumentTitle(locale);
-    root.replaceChildren(renderView(view, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, microphoneUnavailable, playbackState, restCountdown, practiceTemplate, warmupTargetNote, recording, recordingActive, recordingPreflightVisible, templates, templateFilter, editingTemplate, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null));
+    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, microphoneUnavailable, playbackState, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null));
     localizeRenderedCopy(root, locale);
+    if (view === 'practice') {
+      const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;
+      currentPracticePass = normalizePracticePass(currentPracticePass, visibleTotalPasses);
+      updatePracticeSettings(root, practiceTemplate, currentPracticePass, visibleTotalPasses, locale);
+      updateRestCountdown(root, restCountdown, locale);
+    }
     updatePitchCurve(root, pitchHistory, pitchViewport, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
+    updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange));
+  };
+
+  const resetPracticePitchState = () => {
+    pitchHistory.splice(0);
+    practicePitchRange = { lowMidi: null, highMidi: null };
+    pitchViewport = createPitchViewport();
+    fixedPitchHighestMidi = null;
+  };
+
+  const applyPlaybackState = (state: PlaybackState) => {
+    const startsNewRun = state === 'playing' && playbackState === 'idle';
+    playbackState = state;
+    if (startsNewRun) {
+      if (hasStartedPracticeRun) {
+        resetPracticePitchState();
+        render();
+      }
+      hasStartedPracticeRun = true;
+    }
+    updateSongTransport(root, playbackState, locale);
   };
 
   const stopSourcePreview = () => {
@@ -169,8 +231,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       referenceAnalysisInProgress = false;
     }
     if (nextView === 'practice' && view !== 'practice') {
-      pitchHistory.splice(0);
-      pitchViewport = createPitchViewport();
+      resetPracticePitchState();
+      currentPracticePass = 1;
+      activePracticeTotalPasses = null;
+      hasStartedPracticeRun = false;
     }
     if (nextView !== 'practice') {
       playbackState = 'idle';
@@ -201,27 +265,92 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (button) {
       button.disabled = true;
     }
-    void Promise.resolve(options.onToggleRecording?.())
+    void Promise.resolve(options.onToggleRecording?.(recordingMode))
       .then((active) => {
         recordingActive = active ?? false;
-        updateRecordingButton(root, recordingActive);
+        updateRecordingButton(root, recordingActive, locale);
       })
       .catch((error: unknown) => {
         recordingActive = false;
-        updateRecordingButton(root, recordingActive);
+        updateRecordingButton(root, recordingActive, locale);
         if (isMicrophonePermissionError(error)) {
           microphoneUnavailable = true;
           render();
           setPracticeMessage(root, uiFeedbackMessage(locale, 'microphone-recording'));
           return;
         }
-        setPracticeMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'recording-generic')));
+        setPracticeMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'recording-generic'), locale));
       })
       .finally(() => {
         const current = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
         if (current) {
           current.disabled = false;
         }
+      });
+  };
+
+  const runReferenceAnalysis = () => {
+    if (!sourcePreview || !options.onAnalyzeReferencePitches || referenceAnalysisInProgress) {
+      if (!referenceAnalysisInProgress) {
+        setMessage(root, uiFeedbackMessage(locale, 'source-analyze-failed'));
+      }
+      return;
+    }
+    const generation = referenceAnalysisGeneration;
+    referenceAnalysisInProgress = true;
+    const button = root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]');
+    if (button) {
+      button.disabled = true;
+      button.textContent = localizeAppCopy(locale, '분석 중…');
+    }
+    root.querySelectorAll<HTMLButtonElement>('[data-action="start-practice"], [data-action="save-template-edit"]')
+      .forEach((saveAction) => { saveAction.disabled = true; });
+    updateReferenceAnalysisProgress(root, 0, locale);
+    let callbackThrewSynchronously = false;
+    void Promise.resolve()
+      .then(() => {
+        try {
+          return options.onAnalyzeReferencePitches!((ratio) => {
+            if (generation !== referenceAnalysisGeneration) {
+              return;
+            }
+            updateReferenceAnalysisProgress(root, ratio, locale);
+          });
+        } catch (error) {
+          callbackThrewSynchronously = true;
+          throw error;
+        }
+      })
+      .then((events) => {
+        if (generation !== referenceAnalysisGeneration || !sourcePreview) {
+          return;
+        }
+        editingReferencePitches = normalizeReferencePitchEvents([
+          ...editingReferencePitches.filter((event) => event.origin !== 'analysis'),
+          ...events
+        ], sourcePreview.durationSec);
+        referenceAnalysisInProgress = false;
+        render();
+      })
+      .catch((error: unknown) => {
+        if (generation !== referenceAnalysisGeneration) {
+          return;
+        }
+        const fallback = uiFeedbackMessage(locale, 'source-analyze-failed');
+        setMessage(root, callbackThrewSynchronously ? fallback : messageFromError(error, fallback, locale));
+      })
+      .finally(() => {
+        if (generation !== referenceAnalysisGeneration) {
+          return;
+        }
+        referenceAnalysisInProgress = false;
+        const current = root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]');
+        if (current) {
+          current.disabled = false;
+          current.textContent = localizeAppCopy(locale, current.dataset.referenceAnalysisLabel ?? '자동 기준선 분석');
+        }
+        root.querySelectorAll<HTMLButtonElement>('[data-action="start-practice"], [data-action="save-template-edit"]')
+          .forEach((saveAction) => { saveAction.disabled = false; });
       });
   };
 
@@ -294,7 +423,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         ? 0
         : Math.max(-12, Math.min(12, current + (action === 'editor-shift-down' ? -1 : 1)));
       input.value = String(next);
-      updateEditorKey(root, next);
+      updateEditorKey(root, next, locale);
       return;
     }
     if (action === 'reference-octave-down' || action === 'reference-octave-up') {
@@ -310,53 +439,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'analyze-reference-pitches' && sourcePreview) {
-      if (!options.onAnalyzeReferencePitches || referenceAnalysisInProgress) {
-        if (!referenceAnalysisInProgress) {
-          setMessage(root, uiFeedbackMessage(locale, 'source-analyze-failed'));
-        }
-        return;
-      }
-      const generation = referenceAnalysisGeneration;
-      referenceAnalysisInProgress = true;
-      const button = root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]');
-      if (button) {
-        button.disabled = true;
-        button.textContent = '분석 중…';
-      }
-      root.querySelectorAll<HTMLButtonElement>('[data-action="start-practice"], [data-action="save-template-edit"]')
-        .forEach((saveAction) => { saveAction.disabled = true; });
-      updateReferenceAnalysisProgress(root, 0, locale);
-      void Promise.resolve(options.onAnalyzeReferencePitches((ratio) => {
-        if (generation !== referenceAnalysisGeneration) {
-          return;
-        }
-        updateReferenceAnalysisProgress(root, ratio, locale);
-      }))
-        .then((events) => {
-          if (generation !== referenceAnalysisGeneration || !sourcePreview) {
-            return;
-          }
-          editingReferencePitches = normalizeReferencePitchEvents([
-            ...editingReferencePitches.filter((event) => event.origin !== 'analysis'),
-            ...events
-          ], sourcePreview.durationSec);
-          referenceAnalysisInProgress = false;
-          render();
-        })
-        .catch((error: unknown) => {
-          if (generation !== referenceAnalysisGeneration) {
-            return;
-          }
-          referenceAnalysisInProgress = false;
-          const current = root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]');
-          if (current) {
-            current.disabled = false;
-            current.textContent = current.dataset.referenceAnalysisLabel ?? '자동 기준선 분석';
-          }
-          root.querySelectorAll<HTMLButtonElement>('[data-action="start-practice"], [data-action="save-template-edit"]')
-            .forEach((saveAction) => { saveAction.disabled = false; });
-          setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'source-analyze-failed')));
-        });
+      runReferenceAnalysis();
       return;
     }
     if (action === 'add-reference-pitch' && sourcePreview) {
@@ -414,7 +497,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             warmupTargetNote = null;
             navigate('practice');
           })
-          .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'))));
+          .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale)));
       }
       return;
     }
@@ -446,7 +529,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             }
             return Promise.resolve(options.onLoadTemplateSource(template.id)).then((source) => openEditor(source ?? null));
           })
-          .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'))));
+          .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale)));
       }
       return;
     }
@@ -462,7 +545,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           practiceTemplate = template;
           navigate('home');
         })
-        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-save-failed'))));
+        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-save-failed'), locale)));
       return;
     }
     if (action === 'request-delete-template') {
@@ -489,7 +572,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           pendingTemplateDeletion = null;
           render();
         })
-        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-delete-failed'))));
+        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-delete-failed'), locale)));
       return;
     }
     if (action === 'recover-recording') {
@@ -501,7 +584,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
               showRecording(partial);
             }
           })
-          .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'recording-recover-failed'))));
+          .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'recording-recover-failed'), locale)));
       }
       return;
     }
@@ -517,7 +600,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
               render();
             }
           })
-          .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'recording-discard-failed'))));
+          .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'recording-discard-failed'), locale)));
       }
       return;
     }
@@ -529,7 +612,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
               navigate('home');
             }
           })
-          .catch((error: unknown) => setPracticeMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'leave-recording-failed'))));
+          .catch((error: unknown) => setPracticeMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'leave-recording-failed'), locale)));
       } else {
         navigate('home');
       }
@@ -593,7 +676,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           }
           navigate('practice');
         })
-        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'source-open-failed'))))
+        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'source-open-failed'), locale)))
         .finally(() => {
           const current = root.querySelector<HTMLButtonElement>('[data-action="start-practice"]');
           if (current) {
@@ -610,26 +693,25 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           }
           navigate('practice');
         })
-        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'warmup-create-failed'))));
+        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'warmup-create-failed'), locale)));
       return;
     }
     if (action === 'toggle-playback') {
       void Promise.resolve(options.onTogglePlayback?.())
         .then((nextState) => {
           if (isPlaybackState(nextState)) {
-            playbackState = nextState;
-            render();
+            applyPlaybackState(nextState);
           }
         })
-        .catch((error: unknown) => {
-          setPracticeMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'playback-start-failed')));
+        .catch(() => {
+          setPracticeMessage(root, playbackFailureMessage(locale, 'unknown'));
         });
       return;
     }
     if (action === 'shift-down') {
       practiceTemplate = { ...practiceTemplate, semitoneShift: Math.max(-12, practiceTemplate.semitoneShift - 1) };
-      updatePracticeSettings(root, practiceTemplate);
-      updatePracticeKey(root, practiceTemplate.semitoneShift);
+      updatePracticeSettings(root, practiceTemplate, currentPracticePass, activePracticeTotalPasses ?? practiceTemplate.loopCount, locale);
+      updatePracticeKey(root, practiceTemplate.semitoneShift, locale);
       if (playbackState === 'playing') {
         setPracticeMessage(root, uiFeedbackMessage(locale, 'queued-key', { semitoneShift: practiceTemplate.semitoneShift }));
       }
@@ -638,8 +720,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'shift-up') {
       practiceTemplate = { ...practiceTemplate, semitoneShift: Math.min(12, practiceTemplate.semitoneShift + 1) };
-      updatePracticeSettings(root, practiceTemplate);
-      updatePracticeKey(root, practiceTemplate.semitoneShift);
+      updatePracticeSettings(root, practiceTemplate, currentPracticePass, activePracticeTotalPasses ?? practiceTemplate.loopCount, locale);
+      updatePracticeKey(root, practiceTemplate.semitoneShift, locale);
       if (playbackState === 'playing') {
         setPracticeMessage(root, uiFeedbackMessage(locale, 'queued-key', { semitoneShift: practiceTemplate.semitoneShift }));
       }
@@ -648,8 +730,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'reset-key') {
       practiceTemplate = { ...practiceTemplate, semitoneShift: 0 };
-      updatePracticeSettings(root, practiceTemplate);
-      updatePracticeKey(root, practiceTemplate.semitoneShift);
+      updatePracticeSettings(root, practiceTemplate, currentPracticePass, activePracticeTotalPasses ?? practiceTemplate.loopCount, locale);
+      updatePracticeKey(root, practiceTemplate.semitoneShift, locale);
       options.onResetSemitone?.();
       return;
     }
@@ -685,6 +767,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       runRecordingToggle();
       return;
     }
+    if (action === 'set-recording-mode' && !recordingActive) {
+      const requestedMode = target.closest<HTMLElement>('[data-recording-mode]')?.dataset.recordingMode;
+      if (requestedMode === 'audio' || requestedMode === 'camera') {
+        recordingMode = requestedMode;
+        render();
+      }
+      return;
+    }
     if (action === 'request-delete-recording' && recording?.isFinal) {
       pendingRecordingDeletion = recording;
       render();
@@ -707,7 +797,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'export-recording' && recording) {
       if (!options.onExportRecording) {
-        setResultMessage(root, '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.');
+        setResultMessage(root, '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.', locale);
         return;
       }
       const button = target.closest<HTMLButtonElement>('[data-action="export-recording"]');
@@ -716,9 +806,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       void Promise.resolve(options.onExportRecording?.(recording.localRecording))
         .then((result) => {
-          setResultMessage(root, result === 'shared' ? '공유 시트를 열었습니다.' : '파일 다운로드를 시작했습니다.');
+          setResultMessage(root, result === 'shared' ? '공유 시트를 열었습니다.' : '파일 다운로드를 시작했습니다.', locale);
         })
-        .catch(() => setResultMessage(root, '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.'))
+        .catch(() => setResultMessage(root, '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.', locale))
         .finally(() => {
           const current = root.querySelector<HTMLButtonElement>('[data-action="export-recording"]');
           if (current) {
@@ -727,6 +817,76 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         });
       return;
     }
+  };
+
+  const commitPracticeTitle = (input: HTMLInputElement) => {
+    if (titleCommitPromise) {
+      return;
+    }
+    const previousTitle = practiceTemplate.name;
+    const nextTitle = input.value.trim();
+    if (!nextTitle) {
+      input.value = previousTitle;
+      setPracticeMessage(root, uiFeedbackMessage(locale, 'template-name-required'));
+      return;
+    }
+    if (nextTitle === previousTitle) {
+      input.value = previousTitle;
+      return;
+    }
+    if (!practiceTemplate.id || (!options.onPracticeTitleChange && !options.onSaveTemplateEdit)) {
+      input.value = previousTitle;
+      setPracticeMessage(root, uiFeedbackMessage(locale, 'template-save-failed'));
+      return;
+    }
+
+    const titleUpdate: PracticeTemplateUpdateInput = {
+      name: nextTitle,
+      semitoneShift: practiceTemplate.semitoneShift,
+      loopCount: practiceTemplate.loopCount,
+      restSeconds: practiceTemplate.restSeconds,
+      segmentStartSec: practiceTemplate.segment?.startSec ?? null,
+      segmentEndSec: practiceTemplate.segment?.endSec ?? null,
+      referencePitches: practiceTemplate.referencePitches
+    };
+    input.disabled = true;
+    const templateId = practiceTemplate.id;
+    titleCommitPromise = Promise.resolve();
+    const persist = new Promise<PracticeTemplate>((resolve, reject) => {
+      try {
+        resolve(options.onPracticeTitleChange
+          ? options.onPracticeTitleChange(templateId, nextTitle)
+          : options.onSaveTemplateEdit!(templateId, titleUpdate));
+      } catch {
+        reject(undefined);
+      }
+    });
+    const commit = persist
+      .then((updatedTemplate) => {
+        practiceTemplate = updatedTemplate;
+        templates = templates.map((saved) => (saved.id === updatedTemplate.id ? updatedTemplate : saved));
+        const current = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+        if (current) {
+          current.value = updatedTemplate.name;
+        }
+      })
+      .catch((error: unknown) => {
+        const current = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+        if (current) {
+          current.value = previousTitle;
+        }
+        setPracticeMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-save-failed'), locale));
+      })
+      .finally(() => {
+        const current = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+        if (current) {
+          current.disabled = false;
+        }
+        if (titleCommitPromise === commit) {
+          titleCommitPromise = null;
+        }
+      });
+    titleCommitPromise = commit;
   };
 
   const onChange = (event: Event) => {
@@ -756,13 +916,24 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           render();
           setMessage(root, uiFeedbackMessage(locale, 'source-selected', { sourceName: source.name }));
         })
-        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'source-analyze-failed'))));
+        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'source-analyze-failed'), locale)));
       return;
     }
     if (input.name === 'microphone-calibration') {
       calibrationCents = Math.max(-100, Math.min(100, Math.round(Number(input.value))));
       void Promise.resolve(options.onCalibrationChange?.(calibrationCents));
       updateCalibrationValue(root, calibrationCents);
+      return;
+    }
+    if (input.name === 'pitch-viewport-highest') {
+      const requestedMidi = Number(input.value);
+      fixedPitchHighestMidi = isPracticeViewportHighestMidi(requestedMidi) ? requestedMidi : null;
+      pitchViewport = fixedPitchHighestMidi === null ? createPitchViewport() : createFixedPitchViewport(fixedPitchHighestMidi);
+      render();
+      return;
+    }
+    if (input.name === 'practice-title') {
+      commitPracticeTitle(input);
       return;
     }
     if (input.name === 'practice-loop-count' || input.name === 'practice-rest') {
@@ -784,14 +955,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             loopCount: updatedTemplate.loopCount,
             restSeconds: updatedTemplate.restSeconds
           };
-          updatePracticeSettings(root, practiceTemplate);
+          const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;
+          currentPracticePass = normalizePracticePass(currentPracticePass, visibleTotalPasses);
+          updatePracticeSettings(root, practiceTemplate, currentPracticePass, visibleTotalPasses, locale);
         })
         .catch((error: unknown) => {
           const currentLoopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
           const currentRest = root.querySelector<HTMLSelectElement>('[name="practice-rest"]');
           if (currentLoopCount) currentLoopCount.value = String(previousTemplate.loopCount);
           if (currentRest) currentRest.value = String(previousTemplate.restSeconds);
-          setPracticeMessage(root, messageFromError(error, '반복 설정을 저장하지 못했습니다. 다시 시도하세요.'));
+          setPracticeMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'repeat-settings-save-failed'), locale));
         })
         .finally(() => {
           root.querySelectorAll<HTMLSelectElement>('[name="practice-loop-count"], [name="practice-rest"]')
@@ -821,6 +994,23 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
   };
 
+  const onKeydown = (event: KeyboardEvent) => {
+    const input = event.target as HTMLInputElement;
+    if (event.key !== 'Enter' || input.name !== 'practice-title') {
+      return;
+    }
+    event.preventDefault();
+    commitPracticeTitle(input);
+    input.blur();
+  };
+
+  const onBlur = (event: FocusEvent) => {
+    const input = event.target as HTMLInputElement;
+    if (input.name === 'practice-title') {
+      commitPracticeTitle(input);
+    }
+  };
+
   const onResultMediaEvent = (event: Event) => {
     const media = event.target;
     if (!(media instanceof HTMLMediaElement) || !media.matches('[data-local-media]')) {
@@ -833,12 +1023,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (event.type === 'loadedmetadata') {
       media.controls = true;
       result.dataset.resultState = 'playable';
-      setResultMessage(root, '이 기기에서 재생할 수 있는 결과입니다.');
+      setResultMessage(root, '이 기기에서 재생할 수 있는 결과입니다.', locale);
       return;
     }
     media.controls = false;
     result.dataset.resultState = 'error';
-    setResultMessage(root, '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.');
+    setResultMessage(root, '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.', locale);
   };
 
   const onSourcePreviewTimeUpdate = (event: Event) => {
@@ -860,6 +1050,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   root.addEventListener('click', onClick);
   root.addEventListener('change', onChange);
   root.addEventListener('input', onInput);
+  root.addEventListener('keydown', onKeydown);
+  root.addEventListener('blur', onBlur, true);
   root.addEventListener('loadedmetadata', onResultMediaEvent, true);
   root.addEventListener('error', onResultMediaEvent, true);
   root.addEventListener('timeupdate', onSourcePreviewTimeUpdate, true);
@@ -869,24 +1061,38 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     setLivePitch: (pitch) => {
       const timestampedPitch: TimestampedLivePitchView = { ...pitch, timestampMs: pitch.timestampMs ?? performance.now() };
       pitchHistory.push(timestampedPitch);
+      practicePitchRange = extendPracticePitchRange(practicePitchRange, timestampedPitch);
       const windowStart = timestampedPitch.timestampMs - 10_000;
       while (pitchHistory.length > 0 && pitchHistory[0].timestampMs < windowStart) {
         pitchHistory.shift();
       }
-      pitchViewport = advancePitchViewport(pitchViewport, pitchHistory);
-      pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
-      updateLivePitch(root, pitch);
+      if (fixedPitchHighestMidi === null) {
+        pitchViewport = advancePitchViewport(pitchViewport, pitchHistory);
+        pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
+      }
+      updateLivePitch(root, pitch, locale);
       updatePitchCurve(root, pitchHistory, pitchViewport, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
+      updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange));
     },
     setReferenceSemitoneShift: (semitoneShift) => {
       activeReferenceSemitoneShift = semitoneShift;
-      pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
+      if (fixedPitchHighestMidi === null) {
+        pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
+      }
       updatePitchCurve(root, pitchHistory, pitchViewport, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
     },
+    setPlaybackState: applyPlaybackState,
+    setPracticePass: (pass, totalPasses) => {
+      activePracticeTotalPasses = totalPasses === undefined ? null : normalizePracticeTotalPasses(totalPasses);
+      const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;
+      currentPracticePass = normalizePracticePass(pass, visibleTotalPasses);
+      updatePracticeStage(root, visibleTotalPasses, currentPracticePass, locale);
+    },
+    setPlaybackFailure: (reason) => setPracticeMessage(root, playbackFailureMessage(locale, reason)),
     setPracticeMessage: (message) => setPracticeMessage(root, message),
     setRestCountdown: (countdown) => {
       restCountdown = countdown;
-      updateRestCountdown(root, countdown);
+      updateRestCountdown(root, countdown, locale);
     },
     setTemplates: (nextTemplates) => {
       templates = [...nextTemplates];
@@ -902,7 +1108,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     },
     setWarmupTargetNote: (note) => {
       warmupTargetNote = note;
-      updateWarmupTarget(root, note);
+      updateWarmupTarget(root, note, locale);
     },
     setPitchShiftCapability: (capability) => {
       pitchShiftEnabled = capability.enabled;
@@ -916,13 +1122,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     },
     setRecordingActive: (isActive) => {
       recordingActive = isActive;
-      updateRecordingButton(root, recordingActive);
+      updateRecordingButton(root, recordingActive, locale);
     },
     showRecording,
     destroy: () => {
       root.removeEventListener('click', onClick);
       root.removeEventListener('change', onChange);
       root.removeEventListener('input', onInput);
+      root.removeEventListener('keydown', onKeydown);
+      root.removeEventListener('blur', onBlur, true);
       root.removeEventListener('loadedmetadata', onResultMediaEvent, true);
       root.removeEventListener('error', onResultMediaEvent, true);
       root.removeEventListener('timeupdate', onSourcePreviewTimeUpdate, true);
@@ -937,19 +1145,23 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
 function renderView(
   view: View,
+  locale: AppLocale,
   theme: ThemePreference,
   languagePreference: LanguagePreference,
   calibrationCents: number,
   adConsent: AdConsent,
   pitchShiftEnabled: boolean,
-  pitchShiftReason: string | null,
+  pitchShiftReason: PitchShiftFailureReason | null,
   microphoneUnavailable: boolean,
   playbackState: PlaybackState,
   restCountdown: RestCountdownView | null,
   practiceTemplate: PracticeViewTemplate,
+  pitchViewport: PitchViewport,
+  fixedPitchHighestMidi: number | null,
   warmupTargetNote: string | null,
   recording: RecordingViewState | null,
   recordingActive: boolean,
+  recordingMode: RecordingMode,
   recordingPreflightVisible: boolean,
   templates: readonly PracticeTemplate[],
   templateFilter: TemplateFilter,
@@ -1024,16 +1236,16 @@ function renderView(
     const hasAutomaticReference = practiceTemplate.referencePitches?.some((event) => event.origin === 'analysis') ?? false;
     const pitchPanel = microphoneUnavailable
       ? '<p class="microphone-unavailable">마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.</p>'
-      : `<div class="pitch-canvas"><div class="pitch-heading"><div><p class="kicker">현재 음정</p><strong data-live-note>감지 전</strong></div><span class="status-pill" data-live-status>입력 대기</span></div>${targetNoteInfo}${livePitchChartMarkup(createPitchViewport(), targetLane, hasReference)}<div class="pitch-range-summary" aria-label="이번 연습에서 감지된 음역"><span>내 음역</span><strong data-pitch-low>—</strong><span>부터</span><strong data-pitch-high>—</strong></div>${hasReference ? `<p data-pitch-legend>${hasAutomaticReference ? '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.' : '주황 점선은 기준음, 파란 선은 내 목소리입니다.'}</p>` : ''}<p data-pitch-window>원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.</p></div>`;
+      : `<div class="pitch-canvas"><div class="pitch-heading"><div><p class="kicker">현재 음정</p><strong data-live-note>감지 전</strong></div><span class="status-pill" data-live-status>입력 대기</span></div>${targetNoteInfo}${livePitchChartMarkup(pitchViewport, targetLane, hasReference)}${pitchViewportControlsMarkup(fixedPitchHighestMidi, pitchViewport)}<div class="pitch-range-summary" aria-label="이번 연습 전체 음역"><span>이번 연습 전체 음역</span><strong data-pitch-low>—</strong><span>부터</span><strong data-pitch-high>—</strong></div>${hasReference ? `<p data-pitch-legend>${escapeHtml(referenceLegendMessage(locale, hasAutomaticReference ? 'automatic' : 'manual'))}</p>` : ''}<p data-pitch-window>원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.</p></div>`;
     const practiceActions = microphoneUnavailable
       ? ''
-      : `<div class="practice-actions"><button class="button button-secondary button-wide" type="button" data-action="start-pitch-monitor">피치 보기 시작</button><button class="button button-record button-wide" type="button" data-action="toggle-recording">${recordingActive ? '녹음 저장' : '녹음 시작'}</button></div>`;
+      : `<fieldset class="recording-mode"><legend>녹음 방식</legend><div class="theme-options" role="group" aria-label="녹음 방식"><button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="audio" aria-pressed="${recordingMode === 'audio'}"${recordingActive ? ' disabled' : ''}>음성 + 피치</button><button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="camera" aria-pressed="${recordingMode === 'camera'}"${recordingActive ? ' disabled' : ''}>카메라 포함</button></div><p>${recordingMode === 'audio' ? '기본: 내 목소리와 큰 피치 그래프를 저장합니다.' : '카메라 영상과 목소리, 피치 오버레이를 함께 저장합니다.'}</p></fieldset><div class="practice-actions"><button class="button button-secondary button-wide" type="button" data-action="start-pitch-monitor">피치 보기 시작</button><button class="button button-record button-wide" type="button" data-action="toggle-recording">${recordingActive ? '녹음 저장' : '녹음 시작'}</button></div>`;
     const restPanel = restCountdown
       ? `<section class="rest-countdown" data-rest-countdown aria-live="polite"><p>다음 <strong data-rest-next-pass>${restCountdown.nextPass}</strong>회차까지</p><output data-rest-remaining>${formatRestCountdown(restCountdown.remainingMs)}</output><progress data-rest-progress max="${restCountdown.totalMs}" value="${Math.max(0, restCountdown.totalMs - restCountdown.remainingMs)}"></progress></section>`
       : '<section class="rest-countdown" data-rest-countdown hidden aria-live="polite"><p>다음 <strong data-rest-next-pass></strong>회차까지</p><output data-rest-remaining></output><progress data-rest-progress max="1" value="0"></progress></section>';
     container.innerHTML = `
       <header class="practice-header"><button class="button button-quiet" type="button" data-action="open-library">연습 끝내기</button><span class="practice-stage">${practiceTemplate.loopCount}회 중 1회</span></header>
-      <section class="practice-page" aria-labelledby="practice-title"><div class="practice-meta"><p class="kicker">현재 연습</p><h1 id="practice-title" data-user-copy>${escapeHtml(practiceTemplate.name)}</h1><p data-practice-settings>${practiceTemplate.type === 'song' ? `키 ${formatSemitone(practiceTemplate.semitoneShift)} / ` : '피아노 스케일 / '}${practiceTemplate.loopCount}회 반복 / ${practiceTemplate.restSeconds}초 휴식</p></div>${pitchPanel}${practiceTemplate.type === 'song' && !pitchShiftEnabled && pitchShiftReason ? `<p class="capability-message">${escapeHtml(pitchShiftReason)} 원키 재생은 가능합니다.</p>` : ''}${restPanel}<fieldset class="practice-repeat-controls"><legend>반복 설정</legend><div><label>반복<select name="practice-loop-count">${loopOptions(practiceTemplate.loopCount)}</select></label><label>반복 전 휴식<select name="practice-rest">${restOptions(practiceTemplate.restSeconds)}</select></label></div><p>재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.</p></fieldset><div class="transport">${keyControls}</div>${practiceActions}<p class="practice-message" role="status"></p></section>${recordingPreflightVisible ? recordingPreflightDialog() : ''}
+      <section class="practice-page" aria-labelledby="practice-title"><div class="practice-meta"><p class="kicker">현재 연습</p><h1 id="practice-title"><input class="practice-title-input" name="practice-title" aria-label="연습 제목" maxlength="60" value="${escapeAttribute(practiceTemplate.name)}"></h1><p data-practice-settings>${practiceTemplate.type === 'song' ? `키 ${formatSemitone(practiceTemplate.semitoneShift)} / ` : '피아노 스케일 / '}${practiceTemplate.loopCount}회 반복 / ${practiceTemplate.restSeconds}초 휴식</p></div>${pitchPanel}${practiceTemplate.type === 'song' && !pitchShiftEnabled && pitchShiftReason ? `<p class="capability-message">${escapeHtml(pitchShiftCapabilityMessage(locale, pitchShiftReason))}</p>` : ''}${restPanel}<fieldset class="practice-repeat-controls"><legend>반복 설정</legend><div><label>반복<select name="practice-loop-count">${loopOptions(practiceTemplate.loopCount)}</select></label><label>반복 전 휴식<select name="practice-rest">${restOptions(practiceTemplate.restSeconds)}</select></label></div><p>재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.</p></fieldset><div class="transport">${keyControls}</div>${practiceActions}<p class="practice-message" role="status"></p></section>${recordingPreflightVisible ? recordingPreflightDialog() : ''}
     `;
   }
 
@@ -1305,7 +1517,17 @@ function setPracticeMessage(root: HTMLElement, message: string): void {
   }
 }
 
-function updateRestCountdown(root: HTMLElement, countdown: RestCountdownView | null): void {
+function updateSongTransport(root: HTMLElement, playbackState: PlaybackState, locale: AppLocale): void {
+  const transport = root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"][data-playback-state]');
+  if (!transport) {
+    return;
+  }
+  transport.dataset.playbackState = playbackState;
+  const label = playbackState === 'playing' ? '일시정지' : playbackState === 'paused' ? '이어 재생' : '재생';
+  transport.textContent = localizeAppCopy(locale, label);
+}
+
+function updateRestCountdown(root: HTMLElement, countdown: RestCountdownView | null, locale: AppLocale): void {
   const panel = root.querySelector<HTMLElement>('[data-rest-countdown]');
   if (!panel) {
     return;
@@ -1318,7 +1540,20 @@ function updateRestCountdown(root: HTMLElement, countdown: RestCountdownView | n
   const remaining = panel.querySelector<HTMLOutputElement>('[data-rest-remaining]');
   const progress = panel.querySelector<HTMLProgressElement>('[data-rest-progress]');
   if (nextPass) {
-    nextPass.textContent = String(countdown.nextPass);
+    const passText = String(countdown.nextPass);
+    const label = nextPass.parentElement;
+    const message = locale === 'ko'
+      ? `다음 ${countdown.nextPass}회차까지`
+      : practiceRuntimeMessage(locale, 'rest', { nextPass: countdown.nextPass });
+    const passIndex = message.indexOf(passText);
+    nextPass.textContent = passText;
+    if (label && passIndex >= 0) {
+      label.replaceChildren(
+        document.createTextNode(message.slice(0, passIndex)),
+        nextPass,
+        document.createTextNode(message.slice(passIndex + passText.length))
+      );
+    }
   }
   if (remaining) {
     remaining.textContent = formatRestCountdown(countdown.remainingMs);
@@ -1371,26 +1606,27 @@ function revokeSourcePreviewObjectUrl(objectUrl: string | null): void {
   }
 }
 
-function setResultMessage(root: HTMLElement, message: string): void {
+function setResultMessage(root: HTMLElement, message: string, locale: AppLocale): void {
   const target = root.querySelector<HTMLElement>('[data-result-message]');
   if (target) {
-    target.textContent = message;
+    target.textContent = localizeAppCopy(locale, message);
   }
 }
 
-function updateLivePitch(root: HTMLElement, pitch: LivePitchView): void {
+function updateLivePitch(root: HTMLElement, pitch: LivePitchView, locale: AppLocale): void {
   const note = root.querySelector<HTMLElement>('[data-live-note]');
   const status = root.querySelector<HTMLElement>('[data-live-status]');
   if (!note || !status) {
     return;
   }
   if (!pitch.voiced) {
-    note.textContent = '감지 전';
-    status.textContent = '입력 대기';
+    note.textContent = localizeAppCopy(locale, '감지 전');
+    status.textContent = localizeAppCopy(locale, '입력 대기');
     return;
   }
   note.textContent = pitch.note;
-  status.textContent = Math.abs(pitch.cents) <= 10 ? '거의 맞음' : pitch.cents > 0 ? '조금 높음' : '조금 낮음';
+  const pitchStatus = Math.abs(pitch.cents) <= 10 ? '거의 맞음' : pitch.cents > 0 ? '조금 높음' : '조금 낮음';
+  status.textContent = localizeAppCopy(locale, pitchStatus);
 }
 
 function warmupTargetLane(note: string | null): string {
@@ -1398,11 +1634,11 @@ function warmupTargetLane(note: string | null): string {
   return `<path data-target-lane d="M 0 ${y} H 340" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="6 6" opacity=".8"/>`;
 }
 
-function updateWarmupTarget(root: HTMLElement, note: string | null): void {
+function updateWarmupTarget(root: HTMLElement, note: string | null, locale: AppLocale): void {
   const targetNote = root.querySelector<HTMLElement>('[data-target-note]');
   const targetLane = root.querySelector<SVGPathElement>('[data-target-lane]');
   if (targetNote) {
-    targetNote.textContent = note ?? '대기';
+    targetNote.textContent = note ?? localizeAppCopy(locale, '대기');
   }
   if (targetLane) {
     targetLane.setAttribute('d', `M 0 ${warmupTargetY(note)} H 340`);
@@ -1487,6 +1723,24 @@ function restOptions(selected = 2): string {
     .join('');
 }
 
+function pitchViewportControlsMarkup(fixedHighestMidi: number | null, viewport: PitchViewport): string {
+  const status = fixedHighestMidi === null
+    ? '<p data-pitch-viewport-status>현재 음에 맞춰 자동으로 움직입니다.</p>'
+    : `<p data-pitch-viewport-status><span>최고음</span> <strong>${midiToNote(fixedHighestMidi)}</strong><span> · 그래프 상단</span> <strong>${midiToNote(viewport.highMidi)}</strong><span>에 고정됩니다.</span></p>`;
+  return `<fieldset class="pitch-viewport-controls"><legend>그래프 높이 고정</legend><label>연습 최고음<select name="pitch-viewport-highest">${pitchViewportHighestOptions(fixedHighestMidi)}</select></label>${status}</fieldset>`;
+}
+
+function pitchViewportHighestOptions(selectedMidi: number | null): string {
+  const automatic = `<option value=""${selectedMidi === null ? ' selected' : ''}>자동 조절</option>`;
+  return automatic + PRACTICE_VIEWPORT_HIGHEST_MIDIS
+    .map((midi) => `<option value="${midi}"${midi === selectedMidi ? ' selected' : ''}>${midiToNote(midi)}</option>`)
+    .join('');
+}
+
+function isPracticeViewportHighestMidi(midi: number): midi is typeof PRACTICE_VIEWPORT_HIGHEST_MIDIS[number] {
+  return (PRACTICE_VIEWPORT_HIGHEST_MIDIS as readonly number[]).includes(midi);
+}
+
 function warmupNoteOptions(selected: string): string {
   const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   return Array.from({ length: 49 }, (_, index) => {
@@ -1557,8 +1811,12 @@ function escapeAttribute(value: string): string {
   return escapeHtml(value).replaceAll('"', '&quot;');
 }
 
-function messageFromError(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
+function messageFromError(error: unknown, fallback: string, locale: AppLocale): string {
+  if (!(error instanceof Error)) {
+    return fallback;
+  }
+  const containsKorean = /[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(error.message);
+  return locale === 'ko' || !containsKorean ? error.message : fallback;
 }
 
 function livePitchChartMarkup(viewport: PitchViewport, targetLane = '', hasReference = false): string {
@@ -1596,7 +1854,6 @@ function updatePitchCurve(
   if (pitches.length === 0) {
     curve.replaceChildren();
     referenceCurve?.replaceChildren();
-    updatePitchRangeSummary(root, { lowNote: null, highNote: null });
     return;
   }
   const nowMs = pitches.at(-1)?.timestampMs ?? 0;
@@ -1615,7 +1872,6 @@ function updatePitchCurve(
     });
     referenceCurve.innerHTML = steppedPitchPathMarkup(referenceProjection.segments);
   }
-  updatePitchRangeSummary(root, summarizePitchRange(pitches));
 }
 
 function fitPitchViewportToActiveReference(
@@ -1638,6 +1894,27 @@ function updatePitchRangeSummary(root: HTMLElement, summary: { lowNote: string |
   if (high) {
     high.textContent = summary.highNote ?? '—';
   }
+}
+
+function extendPracticePitchRange(range: PracticePitchRange, pitch: TimestampedLivePitchView): PracticePitchRange {
+  if (!pitch.voiced) {
+    return range;
+  }
+  const midi = noteToMidi(pitch.note);
+  if (midi === null) {
+    return range;
+  }
+  return {
+    lowMidi: range.lowMidi === null ? midi : Math.min(range.lowMidi, midi),
+    highMidi: range.highMidi === null ? midi : Math.max(range.highMidi, midi)
+  };
+}
+
+function practicePitchRangeSummary(range: PracticePitchRange): { lowNote: string | null; highNote: string | null } {
+  return {
+    lowNote: range.lowMidi === null ? null : midiToNote(range.lowMidi),
+    highNote: range.highMidi === null ? null : midiToNote(range.highMidi)
+  };
 }
 
 function recordedPitchReviewMarkup(pitches: readonly LivePitchView[]): string {
@@ -1683,32 +1960,70 @@ function steppedPitchPathMarkup(segments: readonly { points: readonly { x: numbe
     .join('');
 }
 
-function updatePracticeSettings(root: HTMLElement, practiceTemplate: Pick<PracticeTemplate, 'type' | 'semitoneShift' | 'loopCount' | 'restSeconds'>): void {
+function updatePracticeSettings(
+  root: HTMLElement,
+  practiceTemplate: Pick<PracticeTemplate, 'type' | 'semitoneShift' | 'loopCount' | 'restSeconds'>,
+  currentPass: number,
+  totalPasses: number,
+  locale: AppLocale
+): void {
+  updatePracticeStage(root, totalPasses, currentPass, locale);
   const target = root.querySelector<HTMLElement>('[data-practice-settings]');
   if (target) {
-    target.textContent = `${practiceTemplate.type === 'song' ? `키 ${formatSemitone(practiceTemplate.semitoneShift)} / ` : '피아노 스케일 / '}${practiceTemplate.loopCount}회 반복 / ${practiceTemplate.restSeconds}초 휴식`;
+    const source = practiceTemplate.type === 'song'
+      ? `${localizeAppCopy(locale, '키')} ${formatLocalizedSemitone(practiceTemplate.semitoneShift, locale)}`
+      : localizeAppCopy(locale, '피아노 스케일');
+    const repetitions = locale === 'ko'
+      ? `${practiceTemplate.loopCount}회 반복`
+      : localizeAppCopy(locale, `${practiceTemplate.loopCount}회`);
+    const rest = localizeAppCopy(locale, `${practiceTemplate.restSeconds}초`);
+    target.textContent = `${source} / ${repetitions} / ${rest} ${localizeAppCopy(locale, '휴식')}`;
   }
 }
 
-function updatePracticeKey(root: HTMLElement, semitoneShift: number): void {
+function updatePracticeStage(root: HTMLElement, totalPasses: number, currentPass: number, locale: AppLocale): void {
+  const stage = root.querySelector<HTMLElement>('.practice-stage');
+  if (stage) {
+    stage.textContent = practiceStageMessage(locale, normalizePracticePass(currentPass, totalPasses), totalPasses);
+  }
+}
+
+function normalizePracticePass(pass: number, totalPasses: number): number {
+  const normalizedTotal = normalizePracticeTotalPasses(totalPasses);
+  const normalizedPass = Number.isFinite(pass) ? Math.trunc(pass) : 1;
+  return Math.min(normalizedTotal, Math.max(1, normalizedPass));
+}
+
+function normalizePracticeTotalPasses(totalPasses: number): number {
+  return Number.isFinite(totalPasses) ? Math.max(1, Math.trunc(totalPasses)) : 1;
+}
+
+function updatePracticeKey(root: HTMLElement, semitoneShift: number, locale: AppLocale): void {
   const key = root.querySelector<HTMLOutputElement>('[data-practice-key]');
   if (key) {
-    key.textContent = formatSemitone(semitoneShift);
+    key.textContent = formatLocalizedSemitone(semitoneShift, locale);
   }
 }
 
-function updateEditorKey(root: HTMLElement, semitoneShift: number): void {
+function updateEditorKey(root: HTMLElement, semitoneShift: number, locale: AppLocale): void {
   const key = root.querySelector<HTMLOutputElement>('[data-editor-key]');
   if (key) {
-    key.textContent = formatSemitone(semitoneShift);
+    key.textContent = formatLocalizedSemitone(semitoneShift, locale);
   }
 }
 
-function updateRecordingButton(root: HTMLElement, isActive: boolean): void {
+function updateRecordingButton(root: HTMLElement, isActive: boolean, locale: AppLocale): void {
   const button = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
   if (button) {
-    button.textContent = isActive ? '녹음 저장' : '녹음 시작';
+    button.textContent = localizeAppCopy(locale, isActive ? '녹음 저장' : '녹음 시작');
   }
+}
+
+function formatLocalizedSemitone(value: number, locale: AppLocale): string {
+  if (value === 0) {
+    return localizeAppCopy(locale, '원키');
+  }
+  return `${value > 0 ? '+' : '-'}${Math.abs(value)} ${localizeAppCopy(locale, '반음')}`;
 }
 
 function noteToMidi(note: string): number | null {

@@ -147,7 +147,7 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
 
     await vi.waitFor(() => expect(onOpenTemplate).toHaveBeenCalledWith('template-1'));
-    expect(root.textContent).toContain('후렴 고음 반복');
+    expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.value).toBe('후렴 고음 반복');
     expect(root.querySelector<HTMLInputElement>('input[type="file"]')).toBeNull();
   });
 
@@ -348,7 +348,7 @@ describe('local practice app views', () => {
     expect(save?.disabled).toBe(true);
     expect(root.textContent).toContain('원곡과 키 조절을 준비하는 중');
     resolveStart?.(createTemplate());
-    await vi.waitFor(() => expect(root.textContent).toContain('후렴 고음 반복'));
+    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.value).toBe('후렴 고음 반복'));
   });
 
   it('inspects a selected local source and exposes an accessible waveform range control', async () => {
@@ -364,6 +364,28 @@ describe('local practice app views', () => {
     expect(root.querySelector('svg[data-waveform]')).not.toBeNull();
     expect(root.querySelector<HTMLInputElement>('[data-waveform-boundary="start"]')?.max).toBe('112');
     expect(root.querySelector<HTMLInputElement>('[data-waveform-boundary="end"]')?.max).toBe('112');
+  });
+
+  it('starts local reference analysis only after one explicit user action', async () => {
+    const onInspectSource = vi.fn(async () => ({ durationSec: 112, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
+    const onAnalyzeReferencePitches = vi.fn(async (onProgress: (ratio: number) => void) => {
+      onProgress(1);
+      return [{ timeSec: 0, midi: 60, origin: 'analysis' as const }];
+    });
+    renderApp(root, { onInspectSource, onAnalyzeReferencePitches } as Parameters<typeof renderApp>[1] & { onInspectSource: typeof onInspectSource; onAnalyzeReferencePitches: typeof onAnalyzeReferencePitches });
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    const source = new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' });
+    Object.defineProperty(input, 'files', { value: [source] });
+    input?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="analyze-reference-pitches"]')).not.toBeNull());
+    expect(onAnalyzeReferencePitches).not.toHaveBeenCalled();
+
+    root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
+
+    await vi.waitFor(() => expect(onAnalyzeReferencePitches).toHaveBeenCalledOnce());
+    expect(root.textContent).toContain('자동 분석 기준선');
   });
 
   it('moves a source waveform playhead with local preview time and can set the segment start', async () => {
@@ -474,7 +496,7 @@ describe('local practice app views', () => {
     expect(root.textContent).toContain('파형은 소리 크기');
   });
 
-  it('runs automatic reference analysis only after an explicit editor action and keeps its gaps', async () => {
+  it('keeps analysis gaps after explicit local reference analysis', async () => {
     vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:auto-reference'), revokeObjectURL: vi.fn() });
     const onInspectSource = vi.fn(async () => ({ durationSec: 12, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
     const onAnalyzeReferencePitches = vi.fn(async () => [
@@ -493,15 +515,13 @@ describe('local practice app views', () => {
 
     await vi.waitFor(() => expect(root.querySelector('[data-action="analyze-reference-pitches"]')).not.toBeNull());
     expect(onAnalyzeReferencePitches).not.toHaveBeenCalled();
-
     root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
-
     await vi.waitFor(() => expect(onAnalyzeReferencePitches).toHaveBeenCalledTimes(1));
     expect(root.textContent).toContain('자동 분석 기준선');
     expect(root.querySelector('[data-source-reference-curve] path')).not.toBeNull();
   });
 
-  it('prevents saving a template while its local baseline analysis is still running', async () => {
+  it('disables saving only while explicitly started local reference analysis is pending', async () => {
     vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:auto-reference-pending'), revokeObjectURL: vi.fn() });
     let completeAnalysis: (events: readonly { timeSec: number; midi: number | null; origin: 'analysis' }[]) => void = () => {
       throw new Error('analysis resolver was not initialized');
@@ -520,11 +540,91 @@ describe('local practice app views', () => {
     input?.dispatchEvent(new Event('change', { bubbles: true }));
 
     await vi.waitFor(() => expect(root.querySelector('[data-action="analyze-reference-pitches"]')).not.toBeNull());
+    expect(onAnalyzeReferencePitches).not.toHaveBeenCalled();
+    expect(root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.disabled).toBe(false);
+
     root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
-    expect(root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.disabled).toBe(true);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.disabled).toBe(true));
 
     completeAnalysis([{ timeSec: 0, midi: 60, origin: 'analysis' }]);
     await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.disabled).toBe(false));
+  });
+
+  it('restores English analysis controls after a synchronous callback failure and allows retry', async () => {
+    const escapedErrors: unknown[] = [];
+    const captureWindowError = (event: ErrorEvent) => {
+      escapedErrors.push(event.error);
+      event.preventDefault();
+    };
+    const onInspectSource = vi.fn(async () => ({ durationSec: 12, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
+    const onAnalyzeReferencePitches = vi.fn()
+      .mockImplementationOnce(() => {
+        throw new Error('synchronous analysis failure');
+      })
+      .mockResolvedValueOnce([{ timeSec: 0, midi: 60, origin: 'analysis' as const }]);
+    renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onInspectSource,
+      onAnalyzeReferencePitches
+    } as Parameters<typeof renderApp>[1]);
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    Object.defineProperty(input, 'files', { value: [new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' })] });
+    input?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.textContent).toBe('Analyze reference locally'));
+    const analysis = root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]');
+    const save = root.querySelector<HTMLButtonElement>('[data-action="start-practice"]');
+    if (!analysis || !save) {
+      throw new Error('Reference analysis controls are unavailable.');
+    }
+
+    window.addEventListener('error', captureWindowError);
+    analysis.click();
+    window.removeEventListener('error', captureWindowError);
+
+    expect(escapedErrors).toEqual([]);
+    await vi.waitFor(() => expect(analysis.disabled).toBe(false));
+    expect(analysis.textContent).toBe('Analyze reference locally');
+    expect(save.disabled).toBe(false);
+    expect(root.textContent).toContain('This device could not analyze the source audio file.');
+
+    analysis.click();
+    await vi.waitFor(() => expect(onAnalyzeReferencePitches).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(root.querySelector('[data-source-reference-curve] path')).not.toBeNull());
+  });
+
+  it('keeps English analysis labels while pending and after an asynchronous failure', async () => {
+    let rejectAnalysis: (reason: unknown) => void = () => {
+      throw new Error('analysis rejector was not initialized');
+    };
+    const onInspectSource = vi.fn(async () => ({ durationSec: 12, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
+    const onAnalyzeReferencePitches = vi.fn(() => new Promise<never>((_resolve, reject) => {
+      rejectAnalysis = reject;
+    }));
+    renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onInspectSource,
+      onAnalyzeReferencePitches
+    } as Parameters<typeof renderApp>[1]);
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    Object.defineProperty(input, 'files', { value: [new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' })] });
+    input?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.textContent).toBe('Analyze reference locally'));
+    root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.textContent).toBe('Analyzing…'));
+    expect(root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.disabled).toBe(true);
+
+    rejectAnalysis(new Error('analysis failed'));
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.disabled).toBe(false));
+    expect(root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.textContent).toBe('Analyze reference locally');
+    expect(root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.disabled).toBe(false);
+    expect(root.textContent).toContain('analysis failed');
   });
 
   it('repeats only the selected local source preview range', async () => {
@@ -663,6 +763,258 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-practice-settings]')?.textContent).toContain('5회 반복 / 4초 휴식');
   });
 
+  it('edits an opened practice title in place and persists it without interrupting playback', async () => {
+    const saved = createTemplate();
+    const onSaveTemplateEdit = vi.fn(async (_templateId: string, input: { name: string }) => ({ ...saved, name: input.name }));
+    const onTogglePlayback = vi.fn(async () => 'playing' as const);
+    const app = renderApp(root, {
+      onOpenTemplate: async () => saved,
+      onSaveTemplateEdit,
+      onTogglePlayback
+    } as Parameters<typeof renderApp>[1] & { onSaveTemplateEdit: typeof onSaveTemplateEdit; onTogglePlayback: typeof onTogglePlayback });
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')).not.toBeNull());
+    root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.textContent).toBe('일시정지'));
+
+    const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+    if (!title) {
+      return;
+    }
+    title.value = '이별 택시 고음';
+    title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+    await vi.waitFor(() => expect(onSaveTemplateEdit).toHaveBeenCalledWith('template-1', expect.objectContaining({ name: '이별 택시 고음' })));
+    expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.value).toBe('이별 택시 고음');
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.textContent).toBe('일시정지');
+  });
+
+  it('commits Enter plus focus-loss through the title-specific callback at most once', async () => {
+    const saved = createTemplate();
+    let completeTitleSave: ((template: PracticeTemplate) => void) | undefined;
+    const onPracticeTitleChange = vi.fn(() => new Promise<PracticeTemplate>((resolve) => {
+      completeTitleSave = resolve;
+    }));
+    const onSaveTemplateEdit = vi.fn();
+    const app = renderApp(root, {
+      onOpenTemplate: async () => saved,
+      onSaveTemplateEdit,
+      onPracticeTitleChange
+    } as Parameters<typeof renderApp>[1] & {
+      onPracticeTitleChange: typeof onPracticeTitleChange;
+    });
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')).not.toBeNull());
+    const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+    if (!title) {
+      throw new Error('Practice title input is unavailable.');
+    }
+
+    title.value = '이별 택시 고음';
+    title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    title.dispatchEvent(new Event('change', { bubbles: true }));
+    title.dispatchEvent(new FocusEvent('blur', { bubbles: true }));
+
+    expect(onPracticeTitleChange).toHaveBeenCalledExactlyOnceWith('template-1', '이별 택시 고음');
+    expect(onSaveTemplateEdit).not.toHaveBeenCalled();
+    completeTitleSave?.({ ...saved, name: '이별 택시 고음' });
+    await vi.waitFor(() => expect(title.disabled).toBe(false));
+  });
+
+  it('restores the canonical title when the title-specific save is rejected', async () => {
+    const saved = createTemplate();
+    const onPracticeTitleChange = vi.fn(async () => Promise.reject(new Error('로컬 저장 공간을 확인하세요.')));
+    const app = renderApp(root, {
+      onOpenTemplate: async () => saved,
+      onPracticeTitleChange
+    } as Parameters<typeof renderApp>[1] & {
+      onPracticeTitleChange: typeof onPracticeTitleChange;
+    });
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')).not.toBeNull());
+    const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+    if (!title) {
+      throw new Error('Practice title input is unavailable.');
+    }
+
+    title.value = '저장 실패 제목';
+    title.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(onPracticeTitleChange).toHaveBeenCalledExactlyOnceWith('template-1', '저장 실패 제목'));
+    await vi.waitFor(() => expect(title.value).toBe('후렴 고음 반복'));
+    expect(title.disabled).toBe(false);
+  });
+
+  it('contains a synchronous title callback failure and restores the canonical title', async () => {
+    const saved = createTemplate();
+    const escapedErrors: unknown[] = [];
+    const captureWindowError = (event: ErrorEvent) => {
+      escapedErrors.push(event.error);
+      event.preventDefault();
+    };
+    const onPracticeTitleChange = vi.fn(() => {
+      throw new Error('synchronous title failure');
+    });
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onOpenTemplate: async () => saved,
+      onPracticeTitleChange
+    } as Parameters<typeof renderApp>[1]);
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')).not.toBeNull());
+    const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+    if (!title) {
+      throw new Error('Practice title input is unavailable.');
+    }
+
+    title.value = 'Unsaved title';
+    window.addEventListener('error', captureWindowError);
+    title.dispatchEvent(new Event('change', { bubbles: true }));
+    window.removeEventListener('error', captureWindowError);
+
+    expect(onPracticeTitleChange).toHaveBeenCalledExactlyOnceWith('template-1', 'Unsaved title');
+    expect(escapedErrors).toEqual([]);
+    await vi.waitFor(() => expect(title.value).toBe('후렴 고음 반복'));
+    expect(title.disabled).toBe(false);
+    expect(root.querySelector('.practice-message')?.textContent).toContain('Could not save the practice template.');
+  });
+
+  it('locks a title commit before a synchronous re-entrant blur can dispatch another save', async () => {
+    const saved = createTemplate();
+    let title: HTMLInputElement | null = null;
+    const onPracticeTitleChange = vi.fn((_templateId: string, nextTitle: string) => {
+      if (onPracticeTitleChange.mock.calls.length === 1) {
+        title?.dispatchEvent(new FocusEvent('blur', { bubbles: true }));
+      }
+      return { ...saved, name: nextTitle };
+    });
+    const app = renderApp(root, {
+      onOpenTemplate: async () => saved,
+      onPracticeTitleChange
+    } as Parameters<typeof renderApp>[1]);
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')).not.toBeNull());
+    title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+    if (!title) {
+      throw new Error('Practice title input is unavailable.');
+    }
+
+    title.value = '재진입 방지 제목';
+    title.dispatchEvent(new Event('change', { bubbles: true }));
+
+    expect(onPracticeTitleChange).toHaveBeenCalledExactlyOnceWith('template-1', '재진입 방지 제목');
+    await vi.waitFor(() => expect(title?.disabled).toBe(false));
+    expect(title.value).toBe('재진입 방지 제목');
+  });
+
+  it('applies a pending canonical title result to the current input after practice rerenders', async () => {
+    const saved = createTemplate();
+    let completeTitleSave: ((template: PracticeTemplate) => void) | undefined;
+    const onPracticeTitleChange = vi.fn(() => new Promise<PracticeTemplate>((resolve) => {
+      completeTitleSave = resolve;
+    }));
+    const app = renderApp(root, {
+      onOpenTemplate: async () => saved,
+      onPracticeTitleChange
+    } as Parameters<typeof renderApp>[1]);
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')).not.toBeNull());
+    const staleTitle = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+    if (!staleTitle) {
+      throw new Error('Practice title input is unavailable.');
+    }
+
+    staleTitle.value = '렌더 이후 제목';
+    staleTitle.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(staleTitle.disabled).toBe(true);
+
+    app.setPitchShiftCapability({ enabled: false, reason: 'render-failed', standardPlaybackEnabled: true });
+    const visibleTitle = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+    expect(visibleTitle).not.toBe(staleTitle);
+    completeTitleSave?.({ ...saved, name: '렌더 이후 제목' });
+
+    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.value).toBe('렌더 이후 제목'));
+    expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.disabled).toBe(false);
+  });
+
+  it('restores the saved practice title instead of persisting an empty in-place edit', async () => {
+    const saved = createTemplate();
+    const onSaveTemplateEdit = vi.fn();
+    const app = renderApp(root, {
+      onOpenTemplate: async () => saved,
+      onSaveTemplateEdit
+    } as Parameters<typeof renderApp>[1] & { onSaveTemplateEdit: typeof onSaveTemplateEdit });
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')).not.toBeNull());
+    const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+    if (!title) {
+      return;
+    }
+    title.value = '   ';
+    title.dispatchEvent(new Event('change', { bubbles: true }));
+
+    expect(onSaveTemplateEdit).not.toHaveBeenCalled();
+    expect(title.value).toBe('후렴 고음 반복');
+    expect(root.querySelector('.practice-message')?.textContent).toContain('템플릿 이름을 입력하세요.');
+  });
+
+  it('restores the prior practice title and reports a rejected in-place save', async () => {
+    const saved = createTemplate();
+    const app = renderApp(root, {
+      onOpenTemplate: async () => saved,
+      onSaveTemplateEdit: async () => Promise.reject(new Error('로컬 저장 공간을 확인하세요.'))
+    });
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')).not.toBeNull());
+    const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+    if (!title) {
+      return;
+    }
+    title.value = '저장 실패 제목';
+    title.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toContain('로컬 저장 공간을 확인하세요.'));
+    expect(title.value).toBe('후렴 고음 반복');
+    expect(title.disabled).toBe(false);
+  });
+
+  it('uses typed English fallback copy instead of a Korean title-save Error message', async () => {
+    const saved = createTemplate();
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onOpenTemplate: async () => saved,
+      onPracticeTitleChange: async () => Promise.reject(new Error('로컬 저장 공간을 확인하세요.'))
+    } as Parameters<typeof renderApp>[1]);
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')).not.toBeNull());
+    const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+    if (!title) {
+      throw new Error('Practice title input is unavailable.');
+    }
+    title.value = 'Failed title';
+    title.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toBe('Could not save the practice template.'));
+    expect(root.querySelector('.practice-message')?.textContent).not.toContain('저장 공간');
+    expect(title.value).toBe('후렴 고음 반복');
+    expect(title.disabled).toBe(false);
+  });
+
   it('changes and persists repeat settings from an opened piano-scale template', async () => {
     const saved = createTemplate({ type: 'warmup', loopCount: 3, restSeconds: 2, name: '피아노 스케일 · C3–C4' });
     const onPracticeRepeatSettingsChange = vi.fn(async (settings: { loopCount: number; restSeconds: number }) => ({ ...saved, ...settings }));
@@ -691,10 +1043,335 @@ describe('local practice app views', () => {
 
     app.navigate('practice');
 
+    const summary = root.querySelector('[data-practice-settings]')?.textContent ?? '';
+    expect(summary).toContain('Key Original key');
+    expect(summary).toContain('3 repetitions');
+    expect(summary).toContain('2 seconds rest');
+    expect(summary).not.toMatch(/키|회 반복|초 휴식/);
     expect(root.querySelector('.practice-repeat-controls legend')?.textContent).toBe('Repeat settings');
     expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.value).toBe('3');
     expect(root.querySelector<HTMLSelectElement>('[name="practice-rest"]')?.value).toBe('2');
     expect(root.textContent).toContain('Changes while playing apply from the next repeat.');
+  });
+
+  it('localizes core English Practice labels on the initial render', () => {
+    const app = renderApp(root, { locale: 'en', languagePreference: 'en' } as Parameters<typeof renderApp>[1]);
+
+    app.navigate('practice');
+
+    const endPractice = root.querySelector('[data-action="open-library"]')?.textContent ?? '';
+    const currentPractice = root.querySelector('.practice-meta .kicker')?.textContent ?? '';
+    const startPitchMonitor = root.querySelector('[data-action="start-pitch-monitor"]')?.textContent ?? '';
+    expect(endPractice).toBe('End practice');
+    expect(currentPractice).toBe('Current practice');
+    expect(startPitchMonitor).toBe('Start pitch monitor');
+    expect(`${endPractice} ${currentPractice} ${startPitchMonitor}`).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+  });
+
+  it('localizes English Practice key controls, live chart accessibility, and recent-pitch explanation', () => {
+    const app = renderApp(root, { locale: 'en', languagePreference: 'en' } as Parameters<typeof renderApp>[1]);
+
+    app.navigate('practice');
+
+    const keyGroup = root.querySelector<HTMLElement>('.practice-key-stepper');
+    const lowerKey = root.querySelector<HTMLElement>('[data-action="shift-down"]');
+    const raiseKey = root.querySelector<HTMLElement>('[data-action="shift-up"]');
+    const liveChart = root.querySelector<HTMLElement>('.live-pitch-chart');
+    const pitchWindow = root.querySelector<HTMLElement>('[data-pitch-window]');
+    expect(keyGroup?.getAttribute('aria-label')).toBe('Current key controls');
+    expect(lowerKey?.getAttribute('aria-label')).toBe('Lower key by one semitone');
+    expect(raiseKey?.getAttribute('aria-label')).toBe('Raise key by one semitone');
+    expect(liveChart?.getAttribute('aria-label')).toBe('Voice pitch over the last 10 seconds');
+    expect(pitchWindow?.textContent).toContain('your voice over the last 10 seconds');
+    expect(pitchWindow?.textContent).toContain('Silent sections are not connected.');
+    expect([
+      keyGroup?.getAttribute('aria-label'),
+      lowerKey?.getAttribute('aria-label'),
+      raiseKey?.getAttribute('aria-label'),
+      liveChart?.getAttribute('aria-label'),
+      pitchWindow?.textContent
+    ].join(' ')).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+  });
+
+  it('tracks the current pass truthfully across repeat updates and resets it for a new Practice entry', async () => {
+    const onPracticeRepeatSettingsChange = vi.fn(async (settings: { loopCount: number; restSeconds: number }) => (
+      createTemplate({ ...settings })
+    ));
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onPracticeRepeatSettingsChange
+    } as Parameters<typeof renderApp>[1]);
+    const passAwareApp = app as typeof app & { setPracticePass?: (pass: number) => void };
+    app.navigate('practice');
+
+    expect(typeof passAwareApp.setPracticePass).toBe('function');
+    if (!passAwareApp.setPracticePass) {
+      return;
+    }
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
+    passAwareApp.setPracticePass(2);
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 2 of 3');
+
+    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+    if (!loopCount) {
+      throw new Error('Practice repeat control is unavailable.');
+    }
+    loopCount.value = '5';
+    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledOnce());
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 2 of 5');
+
+    app.setPitchShiftCapability({ enabled: false, reason: 'render-failed', standardPlaybackEnabled: true });
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 2 of 5');
+
+    app.navigate('home');
+    app.navigate('practice');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 5');
+  });
+
+  it('keeps an active run pass and total snapshot stable until the next structured run start', async () => {
+    const saved = createTemplate({ type: 'warmup', loopCount: 3, restSeconds: 2, name: 'Scale C3–C4' });
+    const onPracticeRepeatSettingsChange = vi.fn(async (settings: { loopCount: number; restSeconds: number }) => ({
+      ...saved,
+      ...settings
+    }));
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onOpenTemplate: async () => saved,
+      onPracticeRepeatSettingsChange
+    } as Parameters<typeof renderApp>[1]);
+    const progressAwareApp = app as Omit<typeof app, 'setPracticePass'> & {
+      setPracticePass: (pass: number, totalPasses: number) => void;
+    };
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3'));
+
+    progressAwareApp.setPracticePass(1, 3);
+    app.setRestCountdown({ nextPass: 2, remainingMs: 1_000, totalMs: 2_000 });
+    app.setPitchShiftCapability({ enabled: false, reason: 'audio-worklet-unavailable', standardPlaybackEnabled: true });
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
+
+    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+    if (!loopCount) {
+      throw new Error('Practice repeat control is unavailable.');
+    }
+    loopCount.value = '5';
+    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledWith({ loopCount: 5, restSeconds: 2 }));
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
+
+    progressAwareApp.setPracticePass(2, 3);
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 2 of 3');
+
+    progressAwareApp.setPracticePass(99, 3);
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 3 of 3');
+    progressAwareApp.setPracticePass(1, 5);
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 5');
+
+    app.navigate('home');
+    app.navigate('practice');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 5');
+  });
+
+  it.each(['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)(
+    'renders a complete typed pitch-shift capability explanation without Korean leakage for %s',
+    (locale) => {
+      const app = renderApp(root, {
+        locale,
+        languagePreference: locale,
+        pitchShiftEnabled: false,
+        pitchShiftReason: 'audio-worklet-unavailable'
+      } as Parameters<typeof renderApp>[1]);
+
+      app.navigate('practice');
+
+      const explanation = root.querySelector('.capability-message')?.textContent ?? '';
+      expect(explanation).not.toBe('');
+      expect(explanation).not.toContain('audio-worklet-unavailable');
+      expect(explanation).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+      expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false);
+    }
+  );
+
+  it.each(['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)(
+    'renders typed unknown playback failure fallback without exposing arbitrary text for %s',
+    async (locale) => {
+      const app = renderApp(root, {
+        locale,
+        languagePreference: locale,
+        onTogglePlayback: async () => Promise.reject(new Error('vendor secret 42'))
+      } as Parameters<typeof renderApp>[1]);
+      app.navigate('practice');
+
+      root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.click();
+      await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).not.toBe(''));
+
+      const feedback = root.querySelector('.practice-message')?.textContent ?? '';
+      expect(feedback).not.toBe('');
+      expect(feedback).not.toContain('vendor secret 42');
+      expect(feedback).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+    }
+  );
+
+  it.each(['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)(
+    'localizes typed manual and automatic reference legends while preserving user and musical values for %s',
+    async (locale) => {
+      const manual = createTemplate({
+        id: 'manual-reference',
+        name: 'Student-owned title — C4',
+        referencePitches: [{ timeSec: 0, midi: 60 }]
+      });
+      const automatic = createTemplate({
+        id: 'automatic-reference',
+        name: 'Automatic title — F♯4',
+        referencePitches: [{ timeSec: 0, midi: 66, origin: 'analysis', confidence: 0.9 }]
+      });
+      const app = renderApp(root, {
+        locale,
+        languagePreference: locale,
+        onOpenTemplate: async (templateId) => templateId === manual.id ? manual : automatic
+      } as Parameters<typeof renderApp>[1]);
+      app.setTemplates([manual, automatic]);
+
+      root.querySelector<HTMLButtonElement>('[data-template-id="manual-reference"]')?.click();
+      await vi.waitFor(() => expect(root.querySelector('[data-pitch-legend]')).not.toBeNull());
+      const manualLegend = root.querySelector('[data-pitch-legend]')?.textContent ?? '';
+      expect(manualLegend).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+      expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.value).toBe('Student-owned title — C4');
+      app.setLivePitch({ note: 'C4', cents: 7, confidence: 0.9, voiced: true });
+      expect(root.querySelector('[data-live-note]')?.textContent).toBe('C4');
+
+      app.navigate('home');
+      root.querySelector<HTMLButtonElement>('[data-template-id="automatic-reference"]')?.click();
+      await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.value).toBe('Automatic title — F♯4'));
+      const automaticLegend = root.querySelector('[data-pitch-legend]')?.textContent ?? '';
+      expect(automaticLegend).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+      expect(automaticLegend).not.toBe(manualLegend);
+      expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.value).toBe('Automatic title — F♯4');
+    }
+  );
+
+  it('keeps English transport, live-pitch, and recording labels after runtime mutations', () => {
+    const app = renderApp(root, { locale: 'en', languagePreference: 'en' } as Parameters<typeof renderApp>[1]);
+    app.navigate('practice');
+
+    app.setPlaybackState('playing');
+    expect(root.querySelector('[data-action="toggle-playback"]')?.textContent).toBe('Pause');
+    app.setPlaybackState('paused');
+    expect(root.querySelector('[data-action="toggle-playback"]')?.textContent).toBe('Resume');
+
+    app.setLivePitch({ note: '—', cents: 0, confidence: 0, voiced: false });
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Waiting for input');
+    app.setLivePitch({ note: 'C4', cents: 5, confidence: 0.9, voiced: true });
+    expect(root.querySelector('[data-live-note]')?.textContent).toBe('C4');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Nearly in tune');
+
+    app.setRecordingActive(true);
+    expect(root.querySelector('[data-action="toggle-recording"]')?.textContent).toBe('Save recording');
+    app.setRecordingActive(false);
+    expect(root.querySelector('[data-action="toggle-recording"]')?.textContent).toBe('Start recording');
+  });
+
+  it('keeps practice and editor key labels in English after shift and reset actions', () => {
+    const app = renderApp(root, { locale: 'en', languagePreference: 'en' } as Parameters<typeof renderApp>[1]);
+    app.navigate('practice');
+
+    root.querySelector<HTMLButtonElement>('[data-action="shift-up"]')?.click();
+    expect(root.querySelector<HTMLOutputElement>('[data-practice-key]')?.textContent).toBe('+1 semitones');
+    root.querySelector<HTMLButtonElement>('[data-action="reset-key"]')?.click();
+    expect(root.querySelector<HTMLOutputElement>('[data-practice-key]')?.textContent).toBe('Original key');
+
+    app.navigate('editor');
+    root.querySelector<HTMLButtonElement>('[data-action="editor-shift-down"]')?.click();
+    expect(root.querySelector<HTMLOutputElement>('[data-editor-key]')?.textContent).toBe('-1 semitones');
+    root.querySelector<HTMLButtonElement>('[data-action="editor-reset-key"]')?.click();
+    expect(root.querySelector<HTMLOutputElement>('[data-editor-key]')?.textContent).toBe('Original key');
+    expect(root.textContent).not.toMatch(/(?:원키|반음)/);
+  });
+
+  it('keeps the English practice summary after repeat settings mutate', async () => {
+    const onPracticeRepeatSettingsChange = vi.fn(async (settings: { loopCount: number; restSeconds: number }) => (
+      createTemplate({ ...settings })
+    ));
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onPracticeRepeatSettingsChange
+    } as Parameters<typeof renderApp>[1]);
+    app.navigate('practice');
+    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+    if (!loopCount) {
+      throw new Error('Practice repeat control is unavailable.');
+    }
+
+    loopCount.value = '5';
+    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledOnce());
+    expect(root.querySelector('[data-practice-settings]')?.textContent).toContain('5 repetitions');
+    expect(root.querySelector('[data-practice-settings]')?.textContent).not.toContain('회 반복');
+  });
+
+  it('uses typed English fallback copy for a non-Error repeat-settings rejection', async () => {
+    const onPracticeRepeatSettingsChange = vi.fn(() => Promise.reject('storage unavailable'));
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onPracticeRepeatSettingsChange
+    } as Parameters<typeof renderApp>[1]);
+    app.navigate('practice');
+    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+    if (!loopCount) {
+      throw new Error('Practice repeat control is unavailable.');
+    }
+
+    loopCount.value = '5';
+    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toBe('Could not save repeat settings. Try again.'));
+    expect(root.querySelector('.practice-message')?.textContent).not.toContain('반복 설정');
+    expect(loopCount.disabled).toBe(false);
+  });
+
+  it('uses typed English fallback copy instead of a Korean repeat-settings Error message', async () => {
+    const onPracticeRepeatSettingsChange = vi.fn(() => Promise.reject(new Error('반복 설정을 로컬에 저장하지 못했습니다.')));
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onPracticeRepeatSettingsChange
+    } as Parameters<typeof renderApp>[1]);
+    app.navigate('practice');
+    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+    if (!loopCount) {
+      throw new Error('Practice repeat control is unavailable.');
+    }
+
+    loopCount.value = '5';
+    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toBe('Could not save repeat settings. Try again.'));
+    expect(root.querySelector('.practice-message')?.textContent).not.toContain('반복 설정');
+    expect(loopCount.disabled).toBe(false);
+  });
+
+  it('keeps the English warm-up target label after runtime mutations', async () => {
+    const saved = createTemplate({ type: 'warmup', name: 'Scale C3–C4' });
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onOpenTemplate: async () => saved
+    } as Parameters<typeof renderApp>[1]);
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-target-note]')).not.toBeNull());
+
+    app.setWarmupTargetNote('C4');
+    expect(root.querySelector('[data-target-note]')?.textContent).toBe('C4');
+    app.setWarmupTargetNote(null);
+    expect(root.querySelector('[data-target-note]')?.textContent).toBe('Waiting');
   });
 
   it('changes the song transport from play to pause and resume using runtime state', async () => {
@@ -751,14 +1428,29 @@ describe('local practice app views', () => {
     expect(root.querySelector<HTMLElement>('[data-rest-countdown]')?.hidden).toBe(true);
   });
 
+  it('keeps the English rest countdown localized while preserving pass and time semantics', () => {
+    const app = renderApp(root, { locale: 'en', languagePreference: 'en' } as Parameters<typeof renderApp>[1]);
+    app.navigate('practice');
+
+    app.setRestCountdown({ nextPass: 2, remainingMs: 1_800, totalMs: 2_000 });
+
+    const countdown = root.querySelector<HTMLElement>('[data-rest-countdown]');
+    expect(countdown?.hidden).toBe(false);
+    expect(countdown?.textContent).toContain('Rest before pass 2.');
+    expect(countdown?.textContent).toContain('00:01.8');
+    expect(countdown?.textContent).not.toMatch(/다음|회차|까지/);
+    expect(countdown?.querySelector<HTMLProgressElement>('[data-rest-progress]')?.max).toBe(2_000);
+    expect(countdown?.querySelector<HTMLProgressElement>('[data-rest-progress]')?.value).toBe(200);
+  });
+
   it('keeps normal playback available but disables key controls when the browser cannot pitch-shift safely', () => {
-    const app = renderApp(root, { pitchShiftEnabled: false, pitchShiftReason: '이 기기에서는 키 조절을 지원하지 않습니다.' } as Parameters<typeof renderApp>[1] & { pitchShiftEnabled: boolean; pitchShiftReason: string });
+    const app = renderApp(root, { pitchShiftEnabled: false, pitchShiftReason: 'insufficient-memory' });
     app.navigate('practice');
 
     expect(root.querySelector<HTMLButtonElement>('[data-action="shift-down"]')?.disabled).toBe(true);
     expect(root.querySelector<HTMLButtonElement>('[data-action="shift-up"]')?.disabled).toBe(true);
     expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false);
-    expect(root.textContent).toContain('이 기기에서는 키 조절을 지원하지 않습니다.');
+    expect(root.textContent).toContain('이 기기의 메모리에서는 안정적인 키 조절을 지원하지 않습니다. 원키 재생은 가능합니다.');
   });
 
   it('returns the transport to play when a shifted render fails after playback was requested', async () => {
@@ -768,9 +1460,23 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.click();
     await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.textContent).toBe('일시정지'));
 
-    app.setPitchShiftCapability({ enabled: false, reason: '렌더 실패', standardPlaybackEnabled: true });
+    app.setPitchShiftCapability({ enabled: false, reason: 'render-failed', standardPlaybackEnabled: true });
 
     expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.textContent).toBe('재생');
+  });
+
+  it('returns the transport to play when the runtime reports a failed local audio start', async () => {
+    const app = renderApp(root, { onTogglePlayback: async () => 'playing' } as Parameters<typeof renderApp>[1] & { onTogglePlayback: () => Promise<'playing'> });
+    app.navigate('practice');
+
+    root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.textContent).toBe('일시정지'));
+
+    app.setPlaybackState('idle');
+    app.setPracticeMessage('원곡 재생을 시작할 수 없습니다.');
+
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.textContent).toBe('재생');
+    expect(root.querySelector('.practice-message')?.textContent).toBe('원곡 재생을 시작할 수 없습니다.');
   });
 
   it('keeps the practice screen visible when local playback cannot start', async () => {
@@ -779,7 +1485,8 @@ describe('local practice app views', () => {
 
     root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.click();
 
-    await vi.waitFor(() => expect(root.textContent).toContain('이 기기에서는 키 조절을 시작할 수 없습니다.'));
+    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toBe('원곡 재생을 시작할 수 없습니다.'));
+    expect(root.textContent).not.toContain('이 기기에서는 키 조절을 시작할 수 없습니다.');
   });
 
   it('updates the practice view with a locally detected note', () => {
@@ -814,6 +1521,45 @@ describe('local practice app views', () => {
     expect(root.querySelectorAll('[data-live-curve] path')).toHaveLength(2);
     expect(root.querySelector('[data-pitch-low]')?.textContent).toBe('C4');
     expect(root.querySelector('[data-pitch-high]')?.textContent).toBe('E4');
+  });
+
+  it('keeps the full practice low and high notes after the live chart has scrolled past them', () => {
+    const app = renderApp(root);
+
+    app.navigate('practice');
+    app.setLivePitch({ timestampMs: 0, note: 'C4', cents: 0, confidence: 0.92, voiced: true });
+    app.setLivePitch({ timestampMs: 11_000, note: 'G4', cents: 0, confidence: 0.92, voiced: true });
+
+    expect(root.querySelector('[data-pitch-low]')?.textContent).toBe('C4');
+    expect(root.querySelector('[data-pitch-high]')?.textContent).toBe('G4');
+  });
+
+  it('resets a completed run before replay while pause and resume preserve the current pitch state', () => {
+    const app = renderApp(root);
+    app.navigate('practice');
+    app.setPlaybackState('playing');
+    [0, 100, 200, 300].forEach((timestampMs) => {
+      app.setLivePitch({ timestampMs, note: 'C5', cents: 0, confidence: 0.92, voiced: true });
+    });
+
+    expect(root.querySelector('[data-pitch-octave-label="D4"]')).not.toBeNull();
+    expect(root.querySelector('[data-pitch-low]')?.textContent).toBe('C5');
+
+    app.setPlaybackState('idle');
+    app.setPlaybackState('playing');
+
+    expect(root.querySelectorAll('[data-live-curve] path')).toHaveLength(0);
+    expect(root.querySelector('[data-pitch-low]')?.textContent).toBe('—');
+    expect(root.querySelector('[data-pitch-high]')?.textContent).toBe('—');
+    expect(root.querySelector('[data-pitch-octave-label="C4"]')).not.toBeNull();
+
+    app.setLivePitch({ timestampMs: 1_000, note: 'D4', cents: 0, confidence: 0.92, voiced: true });
+    const replayPath = root.querySelector<SVGPathElement>('[data-live-curve] path')?.getAttribute('d');
+    app.setPlaybackState('paused');
+    app.setPlaybackState('playing');
+
+    expect(root.querySelector('[data-pitch-low]')?.textContent).toBe('D4');
+    expect(root.querySelector<SVGPathElement>('[data-live-curve] path')?.getAttribute('d')).toBe(replayPath);
   });
 
   it('renders a transposed stepped reference behind the live curve and explains both lines', async () => {
@@ -870,6 +1616,60 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-pitch-octave-label="C4"]')).toBeNull();
   });
 
+  it('locks the live chart around the selected practice high note instead of following later pitches', () => {
+    const app = renderApp(root);
+    app.navigate('practice');
+
+    const highest = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
+    expect(highest).not.toBeNull();
+    if (!highest) {
+      return;
+    }
+    highest.value = '72';
+    highest.dispatchEvent(new Event('change', { bubbles: true }));
+
+    expect(root.textContent).toContain('그래프 상단 E5에 고정됩니다.');
+    [0, 100, 200, 300].forEach((timestampMs) => {
+      app.setLivePitch({ timestampMs, note: 'C6', cents: 0, confidence: 0.92, voiced: true });
+    });
+
+    expect(root.querySelector('[data-pitch-octave-label="E4"]')).not.toBeNull();
+    expect(root.querySelector('[data-pitch-octave-label="E5"]')).not.toBeNull();
+    expect(root.querySelector('[data-pitch-octave-label="D4"]')).toBeNull();
+
+    const automatic = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
+    if (!automatic) {
+      throw new Error('Automatic chart control is unavailable.');
+    }
+    automatic.value = '';
+    automatic.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(root.textContent).toContain('현재 음에 맞춰 자동으로 움직입니다.');
+    app.setLivePitch({ timestampMs: 400, note: 'C6', cents: 0, confidence: 0.92, voiced: true });
+
+    expect(root.querySelector('[data-pitch-octave-label="D4"]')).not.toBeNull();
+  });
+
+  it('keeps a fixed chart axis when an active reference line falls outside the selected range', async () => {
+    const saved = createTemplate({ referencePitches: [{ timeSec: 0, midi: 48 }] });
+    const app = renderApp(root, { onOpenTemplate: async () => saved });
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-reference-curve]')).not.toBeNull());
+
+    const highest = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
+    if (!highest) {
+      throw new Error('Fixed chart control is unavailable.');
+    }
+    highest.value = '72';
+    highest.dispatchEvent(new Event('change', { bubbles: true }));
+    app.setLivePitch({ timestampMs: 0, sourceTimeSec: 0, note: 'C5', cents: 0, confidence: 0.92, voiced: true });
+    app.setReferenceSemitoneShift(-1);
+
+    expect(root.querySelector('[data-pitch-octave-label="E4"]')).not.toBeNull();
+    expect(root.querySelector('[data-pitch-octave-label="E5"]')).not.toBeNull();
+    expect(root.querySelector('[data-pitch-octave-label="C3"]')).toBeNull();
+  });
+
   it('keeps practice usable and explains when microphone permission is denied', async () => {
     const app = renderApp(root, { onStartPitchMonitor: async () => Promise.reject(new DOMException('Denied', 'NotAllowedError')) });
 
@@ -880,6 +1680,25 @@ describe('local practice app views', () => {
     expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')).not.toBeNull();
     expect(root.querySelector('[data-action="start-pitch-monitor"]')).toBeNull();
     expect(root.querySelector('[data-action="toggle-recording"]')).toBeNull();
+  });
+
+  it('shows an understandable English replacement when microphone permission is denied', async () => {
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onStartPitchMonitor: async () => Promise.reject(new DOMException('Denied', 'NotAllowedError'))
+    });
+    app.navigate('practice');
+
+    root.querySelector<HTMLButtonElement>('[data-action="start-pitch-monitor"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector('.microphone-unavailable')).not.toBeNull());
+    const explanation = root.querySelector('.microphone-unavailable')?.textContent ?? '';
+    const feedback = root.querySelector('.practice-message')?.textContent ?? '';
+    expect(explanation).toContain('Pitch monitoring and recording are hidden because microphone access is unavailable.');
+    expect(explanation).toContain('Allow access in your browser settings, then reload the page.');
+    expect(feedback).toBe('Allow microphone access to view live pitch.');
+    expect(`${explanation} ${feedback}`).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
   });
 
   it('shows a headphone notice and waits for confirmation before requesting local recording permissions', async () => {
@@ -893,7 +1712,37 @@ describe('local practice app views', () => {
     expect(root.querySelector('[role="dialog"]')?.textContent).toContain('이어폰');
     root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
 
-    await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledWith('audio'));
+  });
+
+  it('localizes the English recording preflight notice, privacy copy, and actions', () => {
+    const app = renderApp(root, { locale: 'en', languagePreference: 'en' } as Parameters<typeof renderApp>[1]);
+    app.navigate('practice');
+
+    root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.click();
+
+    const dialog = root.querySelector<HTMLElement>('[role="dialog"]');
+    expect(dialog?.textContent).toContain('Local recording notice');
+    expect(dialog?.textContent).toContain('Are you using headphones?');
+    expect(dialog?.textContent).toContain('source audio from your speakers');
+    expect(dialog?.textContent).toContain('your voice and the pitch display');
+    expect(dialog?.textContent).toContain('source audio is not included');
+    expect(dialog?.querySelector('[data-action="cancel-recording-preflight"]')?.textContent).toBe('Cancel');
+    expect(dialog?.querySelector('[data-action="confirm-start-recording"]')?.textContent).toBe('Start recording');
+    expect(dialog?.textContent).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+  });
+
+  it('defaults recording to voice and pitch, and passes camera mode only after an explicit choice', async () => {
+    const onToggleRecording = vi.fn(async () => true);
+    const app = renderApp(root, { onToggleRecording });
+    app.navigate('practice');
+
+    expect(root.querySelector<HTMLButtonElement>('[data-recording-mode="audio"]')?.getAttribute('aria-pressed')).toBe('true');
+    root.querySelector<HTMLButtonElement>('[data-recording-mode="camera"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
+
+    await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledWith('camera'));
   });
 
   it('keeps a recording finalization recovery message instead of replacing it with a generic permission error', async () => {
@@ -907,6 +1756,24 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
 
     await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toContain('중단된 녹음으로 보관했습니다.'));
+  });
+
+  it('uses typed English recording fallback instead of a Korean low-storage Error message', async () => {
+    const onToggleRecording = vi.fn(async () => {
+      throw new Error('녹음을 시작하려면 이 브라우저에 200MB 이상의 여유 공간이 필요합니다.');
+    });
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onToggleRecording
+    } as Parameters<typeof renderApp>[1]);
+    app.navigate('practice');
+
+    root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toBe('Check recording permission or local storage on this device.'));
+    expect(root.querySelector('.practice-message')?.textContent).not.toContain('여유 공간');
   });
 
   it('stops local practice adapters before returning to the template library', async () => {
@@ -982,6 +1849,29 @@ describe('local practice app views', () => {
 
     expect(media?.controls).toBe(true);
     expect(root.querySelector<HTMLElement>('[data-result-state]')?.dataset.resultState).toBe('playable');
+  });
+
+  it('keeps English result verification and export feedback after post-render events', async () => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:localized-result'), revokeObjectURL: vi.fn() });
+    const onExportRecording = vi.fn(async () => 'shared' as const);
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onExportRecording
+    } as Parameters<typeof renderApp>[1]);
+    const recording: LocalRecording = {
+      id: 'localized-result', templateId: 'template-1', mimeType: 'audio/webm;codecs=opus', hasVideo: false,
+      width: null, height: null, frameRate: null, audioBitrate: 128_000, durationMs: 1_000, createdAt: 1,
+      isFinal: true, blob: new Blob(['local'], { type: 'audio/webm;codecs=opus' }), pitchSamples: []
+    };
+    app.showRecording(recording);
+
+    root.querySelector<HTMLAudioElement>('[data-local-media]')?.dispatchEvent(new Event('loadedmetadata'));
+    expect(root.querySelector('[data-result-message]')?.textContent).toBe('This result can be played on this device.');
+
+    root.querySelector<HTMLButtonElement>('[data-action="export-recording"]')?.click();
+    await vi.waitFor(() => expect(onExportRecording).toHaveBeenCalledWith(recording));
+    expect(root.querySelector('[data-result-message]')?.textContent).toBe('Opened the share sheet.');
   });
 
   it('keeps recorded pitch review on the same labelled octave scale with the detected range', () => {

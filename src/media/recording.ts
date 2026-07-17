@@ -31,11 +31,18 @@ export interface RecordingStreams {
   camera: MediaStream | null;
 }
 
+export interface RecordingStreamRequestOptions {
+  includeCamera?: boolean;
+}
+
 export interface RecordingChunkSink {
   startRecordingDraft(draft: RecordingDraft): Promise<void>;
   appendRecordingChunk(recordingId: string, blob: Blob): Promise<void>;
   finalizeRecording(recordingId: string, durationMs: number, pitchSamples?: readonly DetectedPitch[]): Promise<LocalRecording>;
+  discardRecordingDraft(recordingId: string): Promise<void>;
 }
+
+export type RecordingFallbackReason = 'video-unsupported' | 'camera-denied' | 'camera-unavailable';
 
 export interface StartRecordingOptions {
   recordingId: string;
@@ -43,7 +50,12 @@ export interface StartRecordingOptions {
   sink: RecordingChunkSink;
   drawPitchOverlay?: (context: CanvasRenderingContext2D, width: number, height: number) => void;
   getPitchSamples?: () => readonly DetectedPitch[];
+  includeCamera?: boolean;
   mediaDevices?: MediaDevicesLike;
+  mediaSupport?: RecordingMediaSupport;
+  createRecorder?: (stream: MediaStream, options: MediaRecorderOptions) => MediaRecorder;
+  onFallback?: (reason: RecordingFallbackReason) => void;
+  onFatalError?: (error: Error) => void;
   now?: () => number;
 }
 
@@ -92,106 +104,226 @@ export function choosePlayableRecordingMimeType(support: RecordingMediaSupport):
   return RECORDING_CONTAINERS.find((container) => support.canRecord(container.mimeType) && support.canPlay(container.mimeType)) ?? null;
 }
 
-export async function requestRecordingStreams(mediaDevices: MediaDevicesLike): Promise<RecordingStreams> {
+export async function requestRecordingStreams(
+  mediaDevices: MediaDevicesLike,
+  options: RecordingStreamRequestOptions = {}
+): Promise<RecordingStreams> {
+  const result = await requestRecordingStreamsWithStatus(mediaDevices, options);
+  return { microphone: result.microphone, camera: result.camera };
+}
+
+interface RecordingStreamRequestResult extends RecordingStreams {
+  cameraError: unknown | null;
+}
+
+async function requestRecordingStreamsWithStatus(
+  mediaDevices: MediaDevicesLike,
+  options: RecordingStreamRequestOptions = {}
+): Promise<RecordingStreamRequestResult> {
   const microphone = await mediaDevices.getUserMedia({ audio: true, video: false });
+  if (!options.includeCamera) {
+    return { microphone, camera: null, cameraError: null };
+  }
   try {
     const camera = await mediaDevices.getUserMedia({
       audio: false,
       video: { width: 960, height: 540, frameRate: 24 }
     });
-    return { microphone, camera };
-  } catch {
-    return { microphone, camera: null };
+    return { microphone, camera, cameraError: null };
+  } catch (error) {
+    return { microphone, camera: null, cameraError: error };
   }
 }
 
 export async function startLocalRecording(options: StartRecordingOptions): Promise<ActiveLocalRecording> {
   const mediaDevices = options.mediaDevices ?? navigator.mediaDevices;
-  const container = choosePlayableRecordingMimeType({
+  const mediaSupport = options.mediaSupport ?? {
     canRecord: MediaRecorder.isTypeSupported.bind(MediaRecorder),
     canPlay: canPlayRecordingMimeType
-  });
-  if (!container) {
-    throw new Error('이 브라우저는 녹화 후 다시 재생할 수 있는 로컬 형식을 지원하지 않습니다.');
-  }
-
-  const streams = await requestRecordingStreams(mediaDevices);
-  const composition = await composeRecordingStream(streams, options.drawPitchOverlay);
-  const supportsVideo = container.hasVideo && composition.hasVideo;
-  const selectedContainer = supportsVideo
-    ? container
-    : RECORDING_CONTAINERS.find((candidate) => !candidate.hasVideo &&
-      MediaRecorder.isTypeSupported(candidate.mimeType) &&
-      canPlayRecordingMimeType(candidate.mimeType)
-    ) ?? null;
-  if (!selectedContainer) {
-    stopTracks(streams.microphone);
-    stopTracks(streams.camera);
-    throw new Error('이 브라우저는 재생 가능한 오디오 전용 로컬 녹화도 지원하지 않습니다.');
-  }
-
-  const now = options.now ?? Date.now;
-  const startedAt = now();
-  const draft: RecordingDraft = {
-    id: options.recordingId,
-    templateId: options.templateId,
-    mimeType: selectedContainer.mimeType,
-    hasVideo: supportsVideo,
-    width: supportsVideo ? 960 : null,
-    height: supportsVideo ? 540 : null,
-    frameRate: supportsVideo ? 24 : null,
-    audioBitrate: 128_000,
-    durationMs: 0,
-    createdAt: startedAt
   };
-  await options.sink.startRecordingDraft(draft);
+  const audioContainer = RECORDING_CONTAINERS.find((candidate) => !candidate.hasVideo &&
+    mediaSupport.canRecord(candidate.mimeType) && mediaSupport.canPlay(candidate.mimeType)) ?? null;
+  const requestedVideoContainer = options.includeCamera
+    ? RECORDING_CONTAINERS.find((candidate) => candidate.hasVideo &&
+      mediaSupport.canRecord(candidate.mimeType) && mediaSupport.canPlay(candidate.mimeType)) ?? null
+    : null;
+  if (!audioContainer) {
+    throw new Error('이 브라우저는 재생 가능한 오디오 전용 로컬 녹화를 지원하지 않습니다.');
+  }
+  const requestCamera = Boolean(options.includeCamera && requestedVideoContainer);
+  if (options.includeCamera && !requestedVideoContainer) {
+    options.onFallback?.('video-unsupported');
+  }
 
-  const recorder = new MediaRecorder(composition.stream, {
-    mimeType: selectedContainer.mimeType,
-    audioBitsPerSecond: 128_000,
-    videoBitsPerSecond: supportsVideo ? 1_200_000 : undefined
-  });
+  let streams: RecordingStreams | null = null;
+  let composition: Awaited<ReturnType<typeof composeRecordingStream>> | null = null;
+  let recorder: MediaRecorder | null = null;
+  let draftCreated = false;
+  let successfulChunks = 0;
   let writerError: Error | null = null;
-  let pendingWrites = Promise.resolve();
-  recorder.addEventListener('dataavailable', (event) => {
-    if (event.data.size === 0 || writerError) {
-      return;
-    }
-    pendingWrites = pendingWrites
-      .then(() => options.sink.appendRecordingChunk(draft.id, event.data))
-      .catch((error: unknown) => {
-        writerError = error instanceof Error ? error : new Error('녹화 저장에 실패했습니다.');
-        if (recorder.state !== 'inactive') {
-          recorder.stop();
-        }
-      });
-  });
+  let fatalNotified = false;
+  let resourceCleanupPromise: Promise<void> | null = null;
+  let discardPromise: Promise<void> | null = null;
+  let failureCleanupPromise: Promise<void> | null = null;
+  let stopPromise: Promise<LocalRecording> | null = null;
 
-  recorder.start(1_000);
-  return {
-    hasVideo: supportsVideo,
-    stop: async () => {
-      if (recorder.state !== 'inactive') {
-        await new Promise<void>((resolve) => {
-          recorder.addEventListener('stop', () => resolve(), { once: true });
-          recorder.stop();
-        });
-      }
-      await pendingWrites;
-      composition.stop();
-      stopTracks(streams.microphone);
-      stopTracks(streams.camera);
-      if (writerError) {
-        throw writerError;
-      }
-      return options.sink.finalizeRecording(draft.id, now() - startedAt, decimatePitchSamples(options.getPitchSamples?.() ?? []));
+  const stopRecorder = (): Promise<void> => {
+    if (!recorder || recorder.state === 'inactive') {
+      return Promise.resolve();
     }
+    return new Promise((resolve, reject) => {
+      try {
+        recorder!.addEventListener('stop', () => resolve(), { once: true });
+        recorder!.stop();
+      } catch (error) {
+        reject(error);
+      }
+    });
   };
+  const cleanupResources = (): Promise<void> => {
+    if (!resourceCleanupPromise) {
+      resourceCleanupPromise = (async () => {
+        const results = await Promise.allSettled([
+          stopRecorder(),
+          Promise.resolve().then(() => composition?.stop()),
+          Promise.resolve().then(() => stopTracks(streams?.microphone ?? null)),
+          Promise.resolve().then(() => stopTracks(streams?.camera ?? null))
+        ]);
+        const errors = settledErrors(results);
+        if (errors.length > 0) {
+          throw new AggregateError(errors, '녹음 자원을 정리하지 못했습니다.');
+        }
+      })();
+    }
+    return resourceCleanupPromise;
+  };
+  const discardEmptyDraft = (): Promise<void> => {
+    if (!draftCreated || successfulChunks > 0) {
+      return Promise.resolve();
+    }
+    discardPromise ??= options.sink.discardRecordingDraft(options.recordingId);
+    return discardPromise;
+  };
+  const failRecording = (error: unknown): Promise<void> => {
+    writerError ??= error instanceof Error ? error : new Error('녹화 저장에 실패했습니다.');
+    failureCleanupPromise ??= collectSecondaryErrors([
+      cleanupResources(),
+      discardEmptyDraft()
+    ]).then((secondaryErrors) => {
+      attachSecondaryErrors(writerError!, secondaryErrors);
+    });
+    if (!fatalNotified) {
+      fatalNotified = true;
+      try {
+        options.onFatalError?.(writerError);
+      } catch {
+        // Cleanup and the primary writer failure take precedence over notification errors.
+      }
+    }
+    return failureCleanupPromise;
+  };
+
+  try {
+    const streamRequest = await requestRecordingStreamsWithStatus(mediaDevices, { includeCamera: requestCamera });
+    streams = streamRequest;
+    if (requestCamera && !streams.camera) {
+      options.onFallback?.(isCameraPermissionError(streamRequest.cameraError) ? 'camera-denied' : 'camera-unavailable');
+    }
+    composition = await composeRecordingStream(streams, options.drawPitchOverlay);
+
+    let selectedContainer = requestCamera && streams.camera ? requestedVideoContainer : audioContainer;
+    if (selectedContainer?.hasVideo && !composition.hasVideo) {
+      options.onFallback?.('video-unsupported');
+      stopTracks(streams.camera);
+      streams = { microphone: streams.microphone, camera: null };
+      selectedContainer = audioContainer;
+    }
+    if (!selectedContainer) {
+      throw new Error('이 브라우저는 재생 가능한 오디오 전용 로컬 녹화를 지원하지 않습니다.');
+    }
+    const supportsVideo = selectedContainer.hasVideo && composition.hasVideo;
+
+    const now = options.now ?? Date.now;
+    const startedAt = now();
+    const draft: RecordingDraft = {
+      id: options.recordingId,
+      templateId: options.templateId,
+      mimeType: selectedContainer.mimeType,
+      hasVideo: supportsVideo,
+      width: supportsVideo ? 960 : null,
+      height: supportsVideo ? 540 : null,
+      frameRate: supportsVideo ? 24 : null,
+      audioBitrate: 128_000,
+      durationMs: 0,
+      createdAt: startedAt
+    };
+    draftCreated = true;
+    await options.sink.startRecordingDraft(draft);
+
+    const createRecorder = options.createRecorder ?? ((stream, recorderOptions) => new MediaRecorder(stream, recorderOptions));
+    recorder = createRecorder(composition.stream, {
+      mimeType: selectedContainer.mimeType,
+      audioBitsPerSecond: 128_000,
+      videoBitsPerSecond: supportsVideo ? 1_200_000 : undefined
+    });
+    let pendingWrites = Promise.resolve();
+    recorder.addEventListener('dataavailable', (event) => {
+      if (event.data.size === 0 || writerError) {
+        return;
+      }
+      pendingWrites = pendingWrites
+        .then(async () => {
+          if (writerError) {
+            return;
+          }
+          await options.sink.appendRecordingChunk(draft.id, event.data);
+          successfulChunks += 1;
+        })
+        .catch((error: unknown) => failRecording(error));
+    });
+
+    recorder.start(1_000);
+    const stop = (): Promise<LocalRecording> => {
+      if (!stopPromise) {
+        stopPromise = (async () => {
+          const cleanupError = await cleanupResources().then(
+            () => null,
+            (error: unknown) => error
+          );
+          await pendingWrites;
+          if (failureCleanupPromise) {
+            await failureCleanupPromise;
+          }
+          if (writerError) {
+            throw writerError;
+          }
+          if (cleanupError) {
+            throw cleanupError;
+          }
+          return options.sink.finalizeRecording(
+            draft.id,
+            now() - startedAt,
+            decimatePitchSamples(options.getPitchSamples?.() ?? [])
+          );
+        })();
+      }
+      return stopPromise;
+    };
+    return { hasVideo: supportsVideo, stop };
+  } catch (error) {
+    const secondaryErrors = await collectSecondaryErrors([cleanupResources(), discardEmptyDraft()]);
+    attachSecondaryErrors(error, secondaryErrors);
+    throw error;
+  }
 }
 
 function canPlayRecordingMimeType(mimeType: string): boolean {
   const media = document.createElement(mimeType.startsWith('video/') ? 'video' : 'audio');
   return media.canPlayType(mimeType) !== '';
+}
+
+function isCameraPermissionError(error: unknown): boolean {
+  return error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError');
 }
 
 async function composeRecordingStream(
@@ -211,31 +343,92 @@ async function composeRecordingStream(
     return { stream: new MediaStream(audioTracks), hasVideo: false, stop: () => undefined };
   }
   const video = document.createElement('video');
-  video.srcObject = streams.camera;
-  video.muted = true;
-  video.playsInline = true;
-  await video.play();
-
-  let frameId = 0;
-  const drawFrame = () => {
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    drawPitchOverlay?.(context, canvas.width, canvas.height);
-    frameId = requestAnimationFrame(drawFrame);
-  };
-  drawFrame();
-  const videoTracks = canvas.captureStream(24).getVideoTracks();
-  return {
-    stream: new MediaStream([...videoTracks, ...audioTracks]),
-    hasVideo: true,
-    stop: () => {
-      cancelAnimationFrame(frameId);
-      video.pause();
-      video.srcObject = null;
-      videoTracks.forEach((track) => track.stop());
+  let frameId: number | null = null;
+  let videoTracks: MediaStreamTrack[] = [];
+  let stopped = false;
+  const stopComposition = () => {
+    if (stopped) {
+      return;
     }
+    stopped = true;
+    if (frameId !== null) {
+      cancelAnimationFrame(frameId);
+    }
+    try {
+      video.pause();
+    } catch {
+      // Continue releasing the remaining local media resources.
+    }
+    video.srcObject = null;
+    stopTrackList(videoTracks);
   };
+
+  try {
+    video.srcObject = streams.camera;
+    video.muted = true;
+    video.playsInline = true;
+    await video.play();
+
+    const drawFrame = () => {
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      drawPitchOverlay?.(context, canvas.width, canvas.height);
+      frameId = requestAnimationFrame(drawFrame);
+    };
+    drawFrame();
+    videoTracks = canvas.captureStream(24).getVideoTracks();
+    if (videoTracks.length === 0) {
+      stopComposition();
+      return { stream: new MediaStream(audioTracks), hasVideo: false, stop: () => undefined };
+    }
+    const stream = new MediaStream([...videoTracks, ...audioTracks]);
+    return { stream, hasVideo: true, stop: stopComposition };
+  } catch (error) {
+    try {
+      stopComposition();
+    } catch (cleanupError) {
+      attachSecondaryErrors(error, errorsFrom(cleanupError));
+    }
+    throw error;
+  }
 }
 
 function stopTracks(stream: MediaStream | null): void {
-  stream?.getTracks().forEach((track) => track.stop());
+  stopTrackList(stream?.getTracks() ?? []);
+}
+
+function stopTrackList(tracks: readonly MediaStreamTrack[]): void {
+  const errors: unknown[] = [];
+  for (const track of tracks) {
+    try {
+      track.stop();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length > 0) {
+    throw new AggregateError(errors, '미디어 트랙을 정리하지 못했습니다.');
+  }
+}
+
+function settledErrors(results: readonly PromiseSettledResult<unknown>[]): unknown[] {
+  return results.flatMap((result) => result.status === 'rejected' ? errorsFrom(result.reason) : []);
+}
+
+function errorsFrom(error: unknown): unknown[] {
+  return error instanceof AggregateError ? [...error.errors] : [error];
+}
+
+async function collectSecondaryErrors(promises: readonly Promise<unknown>[]): Promise<unknown[]> {
+  return settledErrors(await Promise.allSettled(promises));
+}
+
+function attachSecondaryErrors(primary: unknown, secondaryErrors: readonly unknown[]): void {
+  if (secondaryErrors.length === 0 || !(primary instanceof Error)) {
+    return;
+  }
+  const existing = (primary as Error & { secondaryErrors?: readonly unknown[] }).secondaryErrors ?? [];
+  Object.defineProperty(primary, 'secondaryErrors', {
+    configurable: true,
+    value: [...existing, ...secondaryErrors]
+  });
 }

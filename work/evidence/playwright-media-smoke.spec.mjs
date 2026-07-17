@@ -53,6 +53,40 @@ test('keeps the piano-scale controls operable without horizontal overflow at 320
   await expect(page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).resolves.toBe(true);
 });
 
+test('advances an English two-pass warm-up header only at the next first-note clock boundary', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/');
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  await page.locator('[data-action="open-settings"]').click();
+  await page.locator('[data-language-option="en"]').click();
+  await page.locator('[data-action="open-library"]').click();
+  await page.locator('[data-action="new-warmup"]').click();
+  await page.locator('select[name="warmup-passes"]').selectOption('2');
+  await page.locator('select[name="warmup-rest"]').selectOption('2');
+  await page.locator('[data-action="start-warmup"]').click();
+
+  await expect(page.locator('.practice-stage')).toHaveText('Practice 1 of 2');
+  await page.locator('[data-action="toggle-playback"]').click();
+  await expect.poll(async () => {
+    await page.clock.fastForward(1);
+    return page.locator('[data-target-note]').textContent();
+  }, { intervals: [1], timeout: 10_000 }).toBe('C3');
+  await page.clock.fastForward(13_249);
+  await expect(page.locator('.practice-stage')).toHaveText('Practice 1 of 2');
+
+  await page.clock.fastForward(1);
+  await expect(page.locator('.practice-stage')).toHaveText('Practice 2 of 2');
+  await expect(page.locator('.practice-stage')).not.toContainText(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+
+  await page.locator('select[name="practice-loop-count"]').selectOption('5');
+  await expect(page.locator('.practice-stage')).toHaveText('Practice 2 of 2');
+
+  await page.clock.fastForward(11_249);
+  await expect(page.locator('.practice-stage')).toHaveText('Practice 2 of 2');
+  await page.clock.fastForward(1);
+  await expect(page.locator('.practice-stage')).toHaveText('Practice 1 of 5');
+});
+
 test('persists repeat and rest changes made after saving a piano scale', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '스케일 만들기' }).click();
@@ -70,10 +104,18 @@ test('persists repeat and rest changes made after saving a piano scale', async (
   await page.getByRole('button', { name: /피아노 스케일 · C3–C5/ }).click();
   await expect(page.locator('select[name="practice-loop-count"]')).toHaveValue('5');
   await expect(page.locator('select[name="practice-rest"]')).toHaveValue('4');
+  await expect(page.locator('.practice-stage')).toHaveText('5회 중 1회');
+
+  await page.getByRole('button', { name: '기준음 재생' }).click();
+  await expect(page.locator('.practice-stage')).toHaveText('5회 중 1회');
 });
 
-test('records a generated warm-up with fake microphone and camera devices', async ({ page, context }) => {
-  const origin = 'http://127.0.0.1:4173';
+test('records a generated warm-up with fake microphone and camera devices', async ({ page, context }, testInfo) => {
+  const configuredBaseURL = testInfo.project.use.baseURL;
+  if (typeof configuredBaseURL !== 'string') {
+    throw new Error('The camera acceptance test requires a configured Playwright baseURL.');
+  }
+  const origin = new URL(configuredBaseURL).origin;
   await context.grantPermissions(['microphone', 'camera'], { origin });
   await page.goto('/');
 
@@ -82,6 +124,9 @@ test('records a generated warm-up with fake microphone and camera devices', asyn
   await expect(page.locator('[data-reference-curve]')).toHaveCount(0);
   await page.getByRole('button', { name: '기준음 재생' }).click();
   await expect(page.locator('[data-target-note]')).toHaveText('C3');
+  const cameraMode = page.getByRole('button', { name: '카메라 포함', exact: true });
+  await cameraMode.click();
+  await expect(cameraMode).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: '녹음 시작' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '녹음 시작' }).click();
 
@@ -89,30 +134,78 @@ test('records a generated warm-up with fake microphone and camera devices', asyn
   await page.waitForTimeout(750);
   await page.getByRole('button', { name: '녹음 저장' }).click();
 
-  await expect(page.locator('[data-local-media]')).toHaveCount(1, { timeout: 10_000 });
+  await expect(page.locator('video[data-local-media]')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole('button', { name: '파일로 내보내기' })).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: '파일로 내보내기' }).click();
   expect((await download).suggestedFilename()).toBe('vocal-practice-recording.webm');
 });
 
-test('shows the manual reference legend only after a local source reference is entered', async ({ page }) => {
+test('shows the automatic reference legend while keeping manual reference correction available', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '새 연습 만들기' }).click();
+  await page.locator('input[type="file"]').setInputFiles('public/audio/piano/kawai-c4.mp3');
+
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+  const analysisButton = page.getByRole('button', { name: '자동 기준선 분석', exact: true });
+  const saveButton = page.getByRole('button', { name: '저장하고 연습 시작', exact: true });
+  await expect(analysisButton).toBeVisible();
+  await expect(analysisButton).toBeEnabled();
+  await expect(saveButton).toBeEnabled();
+  await expect(page.locator('[data-source-reference-lane]')).toHaveCount(0);
+  await expect(page.locator('[data-pitch-legend]')).toHaveCount(0);
+
+  await analysisButton.click();
+
+  await expect(page.getByRole('button', { name: '분석 다시 하기', exact: true })).toBeEnabled({ timeout: 20_000 });
+  await expect(page.locator('[data-reference-analysis-status]')).toHaveText('저장하고 연습 시작을 누르면 이 템플릿에 저장됩니다.');
+  await expect(page.locator('[data-source-reference-lane]')).toBeVisible();
+  await expect(page.locator('[data-source-reference-chart]')).toHaveAttribute('aria-label', '자동 분석 기준선과 옥타브');
+  await expect(page.locator('[data-source-reference-curve] path')).toHaveCount(1);
+  await expect(saveButton).toBeEnabled();
+
+  await page.getByRole('button', { name: '기준음 가이드 편집' }).click();
+  await page.locator('[data-reference-midi="64"]').click();
+  await expect(page.getByText('00:00.0 · E4')).toBeVisible();
+  await saveButton.click();
+
+  await expect(page.locator('[data-pitch-legend]')).toHaveText('주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.', { timeout: 15_000 });
+});
+
+test('saves an in-place practice title and restores it when the template is reopened', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '새 연습 만들기' }).click();
   await page.locator('input[type="file"]').setInputFiles({
-    name: 'reference.wav',
+    name: 'title.wav',
     mimeType: 'audio/wav',
     buffer: createSilentWav()
   });
-
   await expect(page.locator('[data-source-preview]')).toBeVisible();
-  await page.getByRole('button', { name: '기준음 가이드 추가 (선택)' }).click();
-  await page.locator('[data-reference-midi="64"]').click();
-  await expect(page.getByText('00:00.0 · E4')).toBeVisible();
   await page.getByRole('button', { name: '저장하고 연습 시작' }).click();
 
-  await expect(page.getByText('주황 점선은 기준음, 파란 선은 내 목소리입니다.')).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('[data-reference-curve] path')).toHaveCount(0);
+  const title = page.locator('input[name="practice-title"]');
+  await expect(title).toBeVisible();
+  await title.fill('이별 택시 후렴');
+  await title.press('Enter');
+  await expect(title).toHaveValue('이별 택시 후렴');
+
+  await page.getByRole('button', { name: '연습 끝내기' }).click();
+  await page.getByRole('button', { name: /이별 택시 후렴/ }).click();
+  await expect(page.locator('input[name="practice-title"]')).toHaveValue('이별 택시 후렴');
+});
+
+test('starts tempo-preserving shifted playback for a real bundled MP3 source', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '새 연습 만들기' }).click();
+  await page.locator('input[type="file"]').setInputFiles('public/audio/piano/kawai-c4.mp3');
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+  await page.getByRole('button', { name: '키 한 반음 낮춤' }).click();
+  await page.getByRole('button', { name: '저장하고 연습 시작' }).click();
+
+  const transport = page.locator('[data-action="toggle-playback"]');
+  await expect(transport).toHaveText('재생');
+  await transport.click();
+  await expect(transport).toHaveText('일시정지');
 });
 
 test('switches and persists every supported interface locale without changing local practice data', async ({ page }) => {

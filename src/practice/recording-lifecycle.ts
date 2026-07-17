@@ -2,6 +2,160 @@ export interface StoppableRecording<T> {
   stop(): Promise<T>;
 }
 
+export interface RecordingOperationToken {
+  readonly id: symbol;
+}
+
+export interface RecordingOperationCoordinator<Recording, Result> {
+  begin(): RecordingOperationToken | null;
+  attach(token: RecordingOperationToken, recording: Recording): boolean;
+  markFatal(token: RecordingOperationToken): boolean;
+  isActive(token: RecordingOperationToken): boolean;
+  stop(token: RecordingOperationToken): Promise<Result> | null;
+  complete(token: RecordingOperationToken): boolean;
+}
+
+interface RecordingOperation<Recording, Result> {
+  token: RecordingOperationToken;
+  recording: Recording | null;
+  fatal: boolean;
+  stopping: boolean;
+  stopPromise: Promise<Result> | null;
+}
+
+export function createRecordingOperationCoordinator<Recording, Result>(
+  stopRecording: (recording: Recording) => Promise<Result>
+): RecordingOperationCoordinator<Recording, Result> {
+  let current: RecordingOperation<Recording, Result> | null = null;
+
+  return {
+    begin() {
+      if (current) {
+        return null;
+      }
+      const token: RecordingOperationToken = { id: Symbol('recording-operation') };
+      current = { token, recording: null, fatal: false, stopping: false, stopPromise: null };
+      return token;
+    },
+    attach(token, recording) {
+      if (!current || current.token !== token || current.fatal || current.stopping || current.recording !== null) {
+        return false;
+      }
+      current.recording = recording;
+      return true;
+    },
+    markFatal(token) {
+      if (!current || current.token !== token) {
+        return false;
+      }
+      current.fatal = true;
+      return true;
+    },
+    isActive(token) {
+      return Boolean(current && current.token === token && current.recording && !current.fatal && !current.stopping);
+    },
+    stop(token) {
+      if (!current || current.token !== token || current.recording === null) {
+        return null;
+      }
+      if (current.stopPromise) {
+        return current.stopPromise;
+      }
+      const operation = current;
+      const recording = operation.recording;
+      if (recording === null) {
+        return null;
+      }
+      operation.stopping = true;
+      let resolveStop: (result: Result | PromiseLike<Result>) => void = () => undefined;
+      let rejectStop: (reason?: unknown) => void = () => undefined;
+      const pendingStop = new Promise<Result>((resolve, reject) => {
+        resolveStop = resolve;
+        rejectStop = reject;
+      });
+      const stopPromise = pendingStop.finally(() => {
+        if (current === operation) {
+          current = null;
+        }
+      });
+      operation.stopPromise = stopPromise;
+      try {
+        resolveStop(stopRecording(recording));
+      } catch (error) {
+        rejectStop(error);
+      }
+      return stopPromise;
+    },
+    complete(token) {
+      if (!current || current.token !== token || current.stopping) {
+        return false;
+      }
+      current = null;
+      return true;
+    }
+  };
+}
+
+export async function attachRecordingOrCleanup<Recording extends StoppableRecording<unknown>, Result>(
+  coordinator: RecordingOperationCoordinator<Recording, Result>,
+  token: RecordingOperationToken,
+  recording: Recording,
+  onCleanupError?: (error: unknown) => void
+): Promise<boolean> {
+  if (coordinator.attach(token, recording)) {
+    return true;
+  }
+  try {
+    await recording.stop();
+  } catch (error) {
+    try {
+      onCleanupError?.(error);
+    } catch {
+      // Cleanup ownership release must not depend on an observer succeeding.
+    }
+  } finally {
+    coordinator.complete(token);
+  }
+  return false;
+}
+
+export async function resolveStartedResourceOwnership(
+  started: Promise<void>,
+  isActive: () => boolean,
+  stopResource: () => Promise<void>
+): Promise<boolean> {
+  try {
+    await started;
+  } catch (startError) {
+    try {
+      await stopResource();
+    } catch (cleanupError) {
+      attachSecondaryError(startError, cleanupError);
+    }
+    throw startError;
+  }
+  if (isActive()) {
+    return true;
+  }
+  await stopResource();
+  return false;
+}
+
+function attachSecondaryError(primary: unknown, secondary: unknown): void {
+  if (!(primary instanceof Error)) {
+    return;
+  }
+  try {
+    const existing = (primary as Error & { secondaryErrors?: readonly unknown[] }).secondaryErrors ?? [];
+    Object.defineProperty(primary, 'secondaryErrors', {
+      configurable: true,
+      value: [...existing, secondary]
+    });
+  } catch {
+    // Attaching cleanup diagnostics must never replace the original start failure.
+  }
+}
+
 export async function stopRecordingBeforePracticeTeardown<T>(
   recording: StoppableRecording<T>,
   stopPractice: () => Promise<void>

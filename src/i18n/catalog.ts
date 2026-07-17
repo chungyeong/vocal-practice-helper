@@ -1,3 +1,6 @@
+import type { PlaybackFailureReason } from '../app-runtime';
+import type { PitchShiftFailureReason } from '../audio/pitch-shift';
+
 export const APP_LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
 
 export type AppLocale = (typeof APP_LOCALES)[number];
@@ -10,9 +13,24 @@ export interface PracticeRuntimeMessageParameters {
   nextPass?: number;
 }
 
+export interface RecordingOverlayPitch {
+  note: string;
+  cents: number;
+  voiced: boolean;
+}
+
+export interface RecordingOverlayCopy {
+  note: string;
+  status: string;
+}
+
 export type UiFeedbackMessageKey =
   | 'microphone-recording'
   | 'recording-generic'
+  | 'recording-video-unsupported'
+  | 'recording-camera-denied'
+  | 'recording-camera-unavailable'
+  | 'recording-write-failed'
   | 'reference-preview-unavailable'
   | 'source-preview-unavailable'
   | 'invalid-range'
@@ -22,6 +40,8 @@ export type UiFeedbackMessageKey =
   | 'source-open-failed'
   | 'template-open-failed'
   | 'template-save-failed'
+  | 'repeat-settings-save-failed'
+  | 'template-name-required'
   | 'template-delete-failed'
   | 'recording-recover-failed'
   | 'recording-discard-failed'
@@ -82,6 +102,123 @@ const recordingRecoveryMessages: Record<AppLocale, string> = {
   es: 'No se pudo guardar la grabación, pero la parte disponible se conservó como una grabación interrumpida. Puedes recuperarla desde Notas de práctica.'
 };
 
+const pitchShiftCapabilityMessages: Record<AppLocale, Record<PitchShiftFailureReason, string>> = {
+  ko: {
+    'audio-worklet-unavailable': '이 브라우저는 템포 유지 키 조절을 지원하지 않습니다. 원키 재생은 가능합니다.',
+    'insufficient-memory': '이 기기의 메모리에서는 안정적인 키 조절을 지원하지 않습니다. 원키 재생은 가능합니다.',
+    'preflight-failed': '이 기기에서 키 조절 사전 검증을 완료하지 못했습니다. 원키 재생은 가능합니다.',
+    'render-failed': '이 기기에서 안정적인 키 조절 음원을 준비하지 못했습니다. 원키 재생은 가능합니다.'
+  },
+  en: {
+    'audio-worklet-unavailable': 'This browser does not support tempo-preserving key changes. Original key playback remains available.',
+    'insufficient-memory': 'This device does not have enough memory for stable key changes. Original key playback remains available.',
+    'preflight-failed': 'This device could not complete the key-change preflight. Original key playback remains available.',
+    'render-failed': 'This device could not prepare a stable key-shifted version. Original key playback remains available.'
+  },
+  ja: {
+    'audio-worklet-unavailable': 'このブラウザはテンポを保ったキー変更に対応していません。原キーでの再生は利用できます。',
+    'insufficient-memory': 'このデバイスのメモリでは安定したキー変更を利用できません。原キーでの再生は利用できます。',
+    'preflight-failed': 'このデバイスでキー変更の事前確認を完了できませんでした。原キーでの再生は利用できます。',
+    'render-failed': 'このデバイスで安定したキー変更音源を準備できませんでした。原キーでの再生は利用できます。'
+  },
+  'zh-CN': {
+    'audio-worklet-unavailable': '此浏览器不支持保持速度的移调。仍可按原调播放。',
+    'insufficient-memory': '此设备的内存不足以稳定移调。仍可按原调播放。',
+    'preflight-failed': '此设备未能完成移调预检。仍可按原调播放。',
+    'render-failed': '此设备未能准备稳定的移调音频。仍可按原调播放。'
+  },
+  'zh-TW': {
+    'audio-worklet-unavailable': '此瀏覽器不支援保持速度的移調。仍可按原調播放。',
+    'insufficient-memory': '此裝置的記憶體不足以穩定移調。仍可按原調播放。',
+    'preflight-failed': '此裝置未能完成移調預先檢查。仍可按原調播放。',
+    'render-failed': '此裝置未能準備穩定的移調音訊。仍可按原調播放。'
+  },
+  es: {
+    'audio-worklet-unavailable': 'Este navegador no admite cambios de tono sin alterar el tempo. La reproducción en el tono original sigue disponible.',
+    'insufficient-memory': 'Este dispositivo no tiene memoria suficiente para cambiar el tono de forma estable. La reproducción en el tono original sigue disponible.',
+    'preflight-failed': 'Este dispositivo no pudo completar la comprobación del cambio de tono. La reproducción en el tono original sigue disponible.',
+    'render-failed': 'Este dispositivo no pudo preparar una versión estable con el tono cambiado. La reproducción en el tono original sigue disponible.'
+  }
+};
+
+const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, string>> = {
+  ko: {
+    'audio-worklet-unavailable': '이 브라우저에서 키를 바꾼 원곡 재생을 시작할 수 없습니다.',
+    'insufficient-memory': '이 기기의 메모리에서는 키를 바꾼 원곡 재생을 시작할 수 없습니다.',
+    'preflight-failed': '키 조절 사전 검증에 실패해 원곡 재생을 시작할 수 없습니다.',
+    'render-failed': '안정적인 키 조절 음원을 만들지 못해 원곡 재생을 시작할 수 없습니다.',
+    'source-not-loaded': '먼저 원곡 파일을 불러오세요.',
+    'unknown': '원곡 재생을 시작할 수 없습니다.'
+  },
+  en: {
+    'audio-worklet-unavailable': 'Could not start key-shifted playback in this browser.',
+    'insufficient-memory': 'Could not start key-shifted playback with this device’s available memory.',
+    'preflight-failed': 'Could not start playback because key-change preflight failed.',
+    'render-failed': 'Could not start playback because a stable key-shifted version was unavailable.',
+    'source-not-loaded': 'Load the source audio before starting playback.',
+    'unknown': 'Could not start source playback.'
+  },
+  ja: {
+    'audio-worklet-unavailable': 'このブラウザではキーを変更した原曲の再生を開始できません。',
+    'insufficient-memory': 'このデバイスのメモリではキーを変更した原曲の再生を開始できません。',
+    'preflight-failed': 'キー変更の事前確認に失敗したため、原曲の再生を開始できません。',
+    'render-failed': '安定したキー変更音源を準備できなかったため、原曲の再生を開始できません。',
+    'source-not-loaded': '再生を始める前に原曲を読み込んでください。',
+    'unknown': '原曲の再生を開始できません。'
+  },
+  'zh-CN': {
+    'audio-worklet-unavailable': '此浏览器无法开始播放移调后的原曲。',
+    'insufficient-memory': '此设备的可用内存不足，无法开始播放移调后的原曲。',
+    'preflight-failed': '移调预检失败，无法开始播放原曲。',
+    'render-failed': '无法准备稳定的移调音频，因此无法开始播放原曲。',
+    'source-not-loaded': '请先加载原曲，再开始播放。',
+    'unknown': '无法开始播放原曲。'
+  },
+  'zh-TW': {
+    'audio-worklet-unavailable': '此瀏覽器無法開始播放移調後的原曲。',
+    'insufficient-memory': '此裝置的可用記憶體不足，無法開始播放移調後的原曲。',
+    'preflight-failed': '移調預先檢查失敗，無法開始播放原曲。',
+    'render-failed': '無法準備穩定的移調音訊，因此無法開始播放原曲。',
+    'source-not-loaded': '請先載入原曲，再開始播放。',
+    'unknown': '無法開始播放原曲。'
+  },
+  es: {
+    'audio-worklet-unavailable': 'No se pudo iniciar la reproducción con el tono cambiado en este navegador.',
+    'insufficient-memory': 'No se pudo iniciar la reproducción con el tono cambiado con la memoria disponible.',
+    'preflight-failed': 'No se pudo iniciar la reproducción porque falló la comprobación del cambio de tono.',
+    'render-failed': 'No se pudo iniciar la reproducción porque no había una versión estable con el tono cambiado.',
+    'source-not-loaded': 'Carga el audio original antes de iniciar la reproducción.',
+    'unknown': 'No se pudo iniciar la reproducción.'
+  }
+};
+
+const referenceLegendMessages: Record<AppLocale, Record<'manual' | 'automatic', string>> = {
+  ko: {
+    manual: '주황 점선은 기준음, 파란 선은 내 목소리입니다.',
+    automatic: '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.'
+  },
+  en: {
+    manual: 'The orange dashed line is the reference pitch; the blue line is your voice.',
+    automatic: 'The orange dashed line is the automatic reference estimate; the blue line is your voice.'
+  },
+  ja: {
+    manual: 'オレンジの破線は基準音、青い線はあなたの声です。',
+    automatic: 'オレンジの破線は自動解析の基準線、青い線はあなたの声です。'
+  },
+  'zh-CN': {
+    manual: '橙色虚线是参考音，蓝线是你的声音。',
+    automatic: '橙色虚线是自动分析参考线，蓝线是你的声音。'
+  },
+  'zh-TW': {
+    manual: '橙色虛線是參考音，藍線是你的聲音。',
+    automatic: '橙色虛線是自動分析參考線，藍線是你的聲音。'
+  },
+  es: {
+    manual: 'La línea naranja discontinua es el tono de referencia; la línea azul es tu voz.',
+    automatic: 'La línea naranja discontinua es la referencia automática; la línea azul es tu voz.'
+  }
+};
+
 const catalog = {
   ko: { navigation: { settings: '설정' }, language: { label: '언어', system: '기기 언어', ko: '한국어', en: 'English', ja: '日本語', 'zh-CN': '简体中文', 'zh-TW': '繁體中文', es: 'Español' } },
   en: { navigation: { settings: 'Settings' }, language: { label: 'Language', system: 'Device language', ko: '한국어', en: 'English', ja: '日本語', 'zh-CN': '简体中文', 'zh-TW': '繁體中文', es: 'Español' } },
@@ -103,6 +240,28 @@ const legacyCopy: Record<AppLocale, Record<string, string>> = {
 const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
   ko: {},
   en: {
+    '연습 제목': 'Practice title',
+    '연습 끝내기': 'End practice',
+    '현재 연습': 'Current practice',
+    '현재 음정': 'Current pitch',
+    '현재 키 조절': 'Current key controls',
+    '키 한 반음 낮춤': 'Lower key by one semitone',
+    '키 한 반음 높임': 'Raise key by one semitone',
+    '최근 10초 내 목소리 피치 변화': 'Voice pitch over the last 10 seconds',
+    '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': 'This is your voice over the last 10 seconds, not the original melody. Silent sections are not connected.',
+    '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': 'Pitch monitoring and recording are hidden because microphone access is unavailable. Allow access in your browser settings, then reload the page.',
+    '피치 보기 시작': 'Start pitch monitor',
+    '로컬 녹음 안내': 'Local recording notice',
+    '이어폰을 사용하고 있나요?': 'Are you using headphones?',
+    '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': 'If source audio from your speakers enters the microphone, it may be mixed into the recording. Only your voice and the pitch display are saved; the source audio is not included.',
+    '취소': 'Cancel',
+    '부터': 'to',
+    '도': 'C', '레': 'D', '미': 'E', '파': 'F', '솔': 'G', '라': 'A', '시': 'B',
+    '녹음 방식': 'Recording mode',
+    '음성 + 피치': 'Voice + pitch',
+    '카메라 포함': 'Include camera',
+    '기본: 내 목소리와 큰 피치 그래프를 저장합니다.': 'Default: saves your voice with a full-size pitch graph.',
+    '카메라 영상과 목소리, 피치 오버레이를 함께 저장합니다.': 'Saves camera video, your voice, and a pitch overlay together.',
     '한 구간씩': 'Practice one section',
     '정확하게.': 'at a time.',
     '내 파일을 불러와 키와 반복을 정하고, 목소리의 피치 변화를 확인하세요.': 'Load your file, choose the key and repetitions, and check changes in your vocal pitch.',
@@ -148,6 +307,13 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '반복 설정': 'Repeat settings',
     '반복': 'Repeat',
     '반복 전 휴식': 'Rest before repeat',
+    '그래프 높이 고정': 'Lock chart height',
+    '연습 최고음': 'Practice high note',
+    '자동 조절': 'Auto adjust',
+    '그래프 상단': 'Chart top',
+    '에 고정됩니다.': ' is locked.',
+    '현재 음에 맞춰 자동으로 움직입니다.': 'It moves automatically with your current note.',
+    '이번 연습 전체 음역': 'Full range this practice',
     '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': 'Changes while playing apply from the next repeat.',
     '자동 분석 기준선': 'Automatic reference estimate',
     '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.': 'This device estimates a reference line from the source. Dense accompaniment can make some notes inaccurate.',
@@ -161,6 +327,28 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.': 'The orange dashed line is the automatic reference estimate; the blue line is your voice.'
   },
   ja: {
+    '연습 제목': '練習タイトル',
+    '연습 끝내기': '練習を終了',
+    '현재 연습': '現在の練習',
+    '현재 음정': '現在のピッチ',
+    '현재 키 조절': '現在のキー調整',
+    '키 한 반음 낮춤': 'キーを1半音下げる',
+    '키 한 반음 높임': 'キーを1半音上げる',
+    '최근 10초 내 목소리 피치 변화': '直近10秒間の声のピッチ変化',
+    '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': '原曲のメロディーではなく、直近10秒間の声を表示します。無音区間は線でつなぎません。',
+    '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': 'マイクを利用できないため、ピッチ表示と録音を非表示にしています。ブラウザ設定でアクセスを許可してから、ページを再読み込みしてください。',
+    '피치 보기 시작': 'ピッチ表示を開始',
+    '로컬 녹음 안내': 'ローカル録音の案内',
+    '이어폰을 사용하고 있나요?': 'イヤホンを使用していますか？',
+    '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': 'スピーカーから流れた原曲がマイクに入ると、録音に混ざることがあります。保存されるのは声とピッチ表示だけで、原曲は含まれません。',
+    '취소': 'キャンセル',
+    '부터': 'から',
+    '도': 'ド', '레': 'レ', '미': 'ミ', '파': 'ファ', '솔': 'ソ', '라': 'ラ', '시': 'シ',
+    '녹음 방식': '録音方式',
+    '음성 + 피치': '音声＋ピッチ',
+    '카메라 포함': 'カメラを含める',
+    '기본: 내 목소리와 큰 피치 그래프를 저장합니다.': '標準では、声と大きなピッチグラフを保存します。',
+    '카메라 영상과 목소리, 피치 오버레이를 함께 저장합니다.': 'カメラ映像、声、ピッチオーバーレイを一緒に保存します。',
     '한 구간씩': '一節ずつ',
     '정확하게.': '正確に。',
     '내 파일을 불러와 키와 반복을 정하고, 목소리의 피치 변화를 확인하세요.': '自分のファイルを読み込み、キーと繰り返しを設定して、声のピッチ変化を確認しましょう。',
@@ -206,6 +394,13 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '반복 설정': '反復設定',
     '반복': '反復',
     '반복 전 휴식': '反復前の休憩',
+    '그래프 높이 고정': 'グラフの高さを固定',
+    '연습 최고음': '練習の最高音',
+    '자동 조절': '自動調整',
+    '그래프 상단': 'グラフ上端',
+    '에 고정됩니다.': 'に固定されます。',
+    '현재 음에 맞춰 자동으로 움직입니다.': '現在の音に合わせて自動で動きます。',
+    '이번 연습 전체 음역': '今回の練習全体の音域',
     '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': '再生中の変更は、現在の区間が終わった後の次の反復から適用されます。',
     '자동 분석 기준선': '自動解析の基準線',
     '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.': 'このデバイスで原曲を解析し、基準線を作成します。伴奏が複雑な場合、一部の音が異なることがあります。',
@@ -219,6 +414,28 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.': 'オレンジの破線は自動解析の基準線、青い線はあなたの声です。'
   },
   'zh-CN': {
+    '연습 제목': '练习标题',
+    '연습 끝내기': '结束练习',
+    '현재 연습': '当前练习',
+    '현재 음정': '当前音高',
+    '현재 키 조절': '当前移调控制',
+    '키 한 반음 낮춤': '降低一个半音',
+    '키 한 반음 높임': '升高一个半音',
+    '최근 10초 내 목소리 피치 변화': '最近 10 秒的人声音高变化',
+    '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': '这里显示的是你最近 10 秒的声音，而不是原曲旋律。静音片段不会用线连接。',
+    '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': '麦克风不可用，因此已隐藏音高监测和录音。请在浏览器设置中允许访问，然后重新加载页面。',
+    '피치 보기 시작': '开始查看音高',
+    '로컬 녹음 안내': '本地录音提示',
+    '이어폰을 사용하고 있나요?': '你正在使用耳机吗？',
+    '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': '如果扬声器播放的原曲进入麦克风，声音可能会混入录音。只会保存你的声音和音高画面，不会包含原曲。',
+    '취소': '取消',
+    '부터': '到',
+    '도': 'C', '레': 'D', '미': 'E', '파': 'F', '솔': 'G', '라': 'A', '시': 'B',
+    '녹음 방식': '录音方式',
+    '음성 + 피치': '声音 + 音高',
+    '카메라 포함': '包含摄像头',
+    '기본: 내 목소리와 큰 피치 그래프를 저장합니다.': '默认保存你的声音和完整尺寸的音高图。',
+    '카메라 영상과 목소리, 피치 오버레이를 함께 저장합니다.': '同时保存摄像头画面、你的声音和音高叠加层。',
     '한 구간씩': '逐段',
     '정확하게.': '精准练习。',
     '내 파일을 불러와 키와 반복을 정하고, 목소리의 피치 변화를 확인하세요.': '导入自己的文件，设置音调和重复次数，并查看声音音高的变化。',
@@ -264,6 +481,13 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '반복 설정': '重复设置',
     '반복': '重复',
     '반복 전 휴식': '重复前休息',
+    '그래프 높이 고정': '固定图表高度',
+    '연습 최고음': '练习最高音',
+    '자동 조절': '自动调整',
+    '그래프 상단': '图表顶部',
+    '에 고정됩니다.': '将固定在此处。',
+    '현재 음에 맞춰 자동으로 움직입니다.': '会随当前音高自动移动。',
+    '이번 연습 전체 음역': '本次练习完整音域',
     '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': '播放期间的更改会在当前片段结束后的下一次重复时生效。',
     '자동 분석 기준선': '自动分析参考线',
     '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.': '此设备会分析原曲并生成参考线。伴奏复杂时，部分音符可能不准确。',
@@ -277,6 +501,28 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.': '橙色虚线是自动分析参考线，蓝线是你的声音。'
   },
   'zh-TW': {
+    '연습 제목': '練習標題',
+    '연습 끝내기': '結束練習',
+    '현재 연습': '目前練習',
+    '현재 음정': '目前音高',
+    '현재 키 조절': '目前移調控制',
+    '키 한 반음 낮춤': '降低一個半音',
+    '키 한 반음 높임': '升高一個半音',
+    '최근 10초 내 목소리 피치 변화': '最近 10 秒的人聲音高變化',
+    '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': '這裡顯示的是你最近 10 秒的聲音，而不是原曲旋律。靜音片段不會用線連接。',
+    '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': '麥克風無法使用，因此已隱藏音高監測與錄音。請在瀏覽器設定中允許存取，然後重新載入頁面。',
+    '피치 보기 시작': '開始查看音高',
+    '로컬 녹음 안내': '本機錄音提示',
+    '이어폰을 사용하고 있나요?': '你正在使用耳機嗎？',
+    '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': '如果揚聲器播放的原曲進入麥克風，聲音可能會混入錄音。只會儲存你的聲音和音高畫面，不會包含原曲。',
+    '취소': '取消',
+    '부터': '到',
+    '도': 'C', '레': 'D', '미': 'E', '파': 'F', '솔': 'G', '라': 'A', '시': 'B',
+    '녹음 방식': '錄音方式',
+    '음성 + 피치': '聲音 + 音高',
+    '카메라 포함': '包含相機',
+    '기본: 내 목소리와 큰 피치 그래프를 저장합니다.': '預設儲存你的聲音和完整尺寸的音高圖。',
+    '카메라 영상과 목소리, 피치 오버레이를 함께 저장합니다.': '同時儲存相機畫面、你的聲音和音高疊加層。',
     '한 구간씩': '逐段',
     '정확하게.': '精準練習。',
     '내 파일을 불러와 키와 반복을 정하고, 목소리의 피치 변화를 확인하세요.': '匯入自己的檔案，設定音調與重複次數，並查看聲音音高的變化。',
@@ -322,6 +568,13 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '반복 설정': '重複設定',
     '반복': '重複',
     '반복 전 휴식': '重複前休息',
+    '그래프 높이 고정': '固定圖表高度',
+    '연습 최고음': '練習最高音',
+    '자동 조절': '自動調整',
+    '그래프 상단': '圖表頂端',
+    '에 고정됩니다.': '將固定在此處。',
+    '현재 음에 맞춰 자동으로 움직입니다.': '會隨目前音高自動移動。',
+    '이번 연습 전체 음역': '本次練習完整音域',
     '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': '播放期間的變更會在目前片段結束後的下一次重複時生效。',
     '자동 분석 기준선': '自動分析參考線',
     '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.': '此裝置會分析原曲並建立參考線。伴奏複雜時，部分音符可能不準確。',
@@ -335,6 +588,28 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.': '橙色虛線是自動分析參考線，藍線是你的聲音。'
   },
   es: {
+    '연습 제목': 'Título de práctica',
+    '연습 끝내기': 'Terminar práctica',
+    '현재 연습': 'Práctica actual',
+    '현재 음정': 'Tono actual',
+    '현재 키 조절': 'Controles de tono actuales',
+    '키 한 반음 낮춤': 'Bajar el tono un semitono',
+    '키 한 반음 높임': 'Subir el tono un semitono',
+    '최근 10초 내 목소리 피치 변화': 'Cambios de tono de la voz durante los últimos 10 segundos',
+    '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': 'Se muestra tu voz de los últimos 10 segundos, no la melodía original. Las secciones en silencio no se conectan.',
+    '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': 'El control de tono y la grabación están ocultos porque el micrófono no está disponible. Permite el acceso en la configuración del navegador y vuelve a cargar la página.',
+    '피치 보기 시작': 'Iniciar monitor de tono',
+    '로컬 녹음 안내': 'Aviso de grabación local',
+    '이어폰을 사용하고 있나요?': '¿Estás usando auriculares?',
+    '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': 'Si el audio original de los altavoces entra en el micrófono, puede mezclarse con la grabación. Solo se guardan tu voz y la pantalla de tono; el audio original no se incluye.',
+    '취소': 'Cancelar',
+    '부터': 'a',
+    '도': 'Do', '레': 'Re', '미': 'Mi', '파': 'Fa', '솔': 'Sol', '라': 'La', '시': 'Si',
+    '녹음 방식': 'Modo de grabación',
+    '음성 + 피치': 'Voz + tono',
+    '카메라 포함': 'Incluir cámara',
+    '기본: 내 목소리와 큰 피치 그래프를 저장합니다.': 'De forma predeterminada, guarda tu voz con un gráfico de tono grande.',
+    '카메라 영상과 목소리, 피치 오버레이를 함께 저장합니다.': 'Guarda juntos el vídeo de cámara, tu voz y la superposición de tono.',
     '한 구간씩': 'Una sección',
     '정확하게.': 'a la vez.',
     '내 파일을 불러와 키와 반복을 정하고, 목소리의 피치 변화를 확인하세요.': 'Carga tu archivo, elige la tonalidad y las repeticiones, y revisa los cambios de tono de tu voz.',
@@ -380,6 +655,13 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '반복 설정': 'Ajustes de repetición',
     '반복': 'Repeticiones',
     '반복 전 휴식': 'Descanso antes de repetir',
+    '그래프 높이 고정': 'Fijar altura del gráfico',
+    '연습 최고음': 'Nota más alta de práctica',
+    '자동 조절': 'Ajuste automático',
+    '그래프 상단': 'Parte superior del gráfico',
+    '에 고정됩니다.': ' queda fijada.',
+    '현재 음에 맞춰 자동으로 움직입니다.': 'Se mueve automáticamente con tu nota actual.',
+    '이번 연습 전체 음역': 'Rango completo de esta práctica',
     '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.': 'Los cambios durante la reproducción se aplican desde la siguiente repetición.',
     '자동 분석 기준선': 'Línea de referencia automática',
     '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.': 'Este dispositivo estima una línea de referencia a partir de la canción. Un acompañamiento denso puede hacer que algunas notas sean imprecisas.',
@@ -445,12 +727,62 @@ export function createTranslator(locale: AppLocale) {
   };
 }
 
+const runtimeCopy: Record<AppLocale, Record<string, string>> = {
+  ko: {},
+  en: {
+    '일시정지': 'Pause', '이어 재생': 'Resume', '재생': 'Play', '감지 전': 'Not detected', '입력 대기': 'Waiting for input',
+    '거의 맞음': 'Nearly in tune', '조금 높음': 'Slightly sharp', '조금 낮음': 'Slightly flat', '대기': 'Waiting',
+    '녹음 저장': 'Save recording', '녹음 시작': 'Start recording', '키': 'Key', '원키': 'Original key', '반음': 'semitones', '휴식': 'rest',
+    '이 기기에서 재생할 수 있는 결과입니다.': 'This result can be played on this device.',
+    '공유 시트를 열었습니다.': 'Opened the share sheet.',
+    '파일 다운로드를 시작했습니다.': 'Started the file download.',
+    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.': 'This device cannot export the result file. The recording remains in this browser.',
+    '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': 'This browser cannot preview the result. Try exporting it and keep the result instead of deleting it.'
+  },
+  ja: {
+    '일시정지': '一時停止', '이어 재생': '再開', '재생': '再生', '감지 전': '未検出', '입력 대기': '入力待ち',
+    '거의 맞음': 'ほぼ合っています', '조금 높음': '少し高め', '조금 낮음': '少し低め', '대기': '待機中',
+    '녹음 저장': '録音を保存', '녹음 시작': '録音開始', '키': 'キー', '원키': '原キー', '반음': '半音', '휴식': '休憩',
+    '이 기기에서 재생할 수 있는 결과입니다.': 'このデバイスで再生できる結果です。',
+    '공유 시트를 열었습니다.': '共有シートを開きました。', '파일 다운로드를 시작했습니다.': 'ファイルのダウンロードを開始しました。',
+    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.': 'このデバイスでは結果ファイルを書き出せません。録音はこのブラウザに残ります。',
+    '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': 'このブラウザでは結果をプレビューできません。書き出しを試し、削除せず保管してください。'
+  },
+  'zh-CN': {
+    '일시정지': '暂停', '이어 재생': '继续播放', '재생': '播放', '감지 전': '尚未检测', '입력 대기': '等待输入',
+    '거의 맞음': '音准接近', '조금 높음': '稍高', '조금 낮음': '稍低', '대기': '等待',
+    '녹음 저장': '保存录音', '녹음 시작': '开始录音', '키': '调', '원키': '原调', '반음': '半音', '휴식': '休息',
+    '이 기기에서 재생할 수 있는 결과입니다.': '此结果可在本设备上播放。',
+    '공유 시트를 열었습니다.': '已打开共享面板。', '파일 다운로드를 시작했습니다.': '已开始下载文件。',
+    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.': '此设备无法导出结果文件，录音仍保留在此浏览器中。',
+    '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': '此浏览器无法预览该结果。请尝试导出文件并保留结果，不要删除。'
+  },
+  'zh-TW': {
+    '일시정지': '暫停', '이어 재생': '繼續播放', '재생': '播放', '감지 전': '尚未偵測', '입력 대기': '等待輸入',
+    '거의 맞음': '音準接近', '조금 높음': '稍高', '조금 낮음': '稍低', '대기': '等待',
+    '녹음 저장': '儲存錄音', '녹음 시작': '開始錄音', '키': '調', '원키': '原調', '반음': '半音', '휴식': '休息',
+    '이 기기에서 재생할 수 있는 결과입니다.': '此結果可在本裝置上播放。',
+    '공유 시트를 열었습니다.': '已開啟分享面板。', '파일 다운로드를 시작했습니다.': '已開始下載檔案。',
+    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.': '此裝置無法匯出結果檔案，錄音仍保留在此瀏覽器中。',
+    '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': '此瀏覽器無法預覽該結果。請嘗試匯出檔案並保留結果，不要刪除。'
+  },
+  es: {
+    '일시정지': 'Pausar', '이어 재생': 'Reanudar', '재생': 'Reproducir', '감지 전': 'Sin detectar', '입력 대기': 'Esperando entrada',
+    '거의 맞음': 'Casi afinado', '조금 높음': 'Un poco alto', '조금 낮음': 'Un poco bajo', '대기': 'En espera',
+    '녹음 저장': 'Guardar grabación', '녹음 시작': 'Iniciar grabación', '키': 'Tono', '원키': 'Tono original', '반음': 'semitonos', '휴식': 'descanso',
+    '이 기기에서 재생할 수 있는 결과입니다.': 'Este resultado se puede reproducir en este dispositivo.',
+    '공유 시트를 열었습니다.': 'Se abrió la hoja para compartir.', '파일 다운로드를 시작했습니다.': 'Se inició la descarga del archivo.',
+    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.': 'Este dispositivo no puede exportar el archivo de resultado. La grabación permanece en este navegador.',
+    '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': 'Este navegador no puede previsualizar el resultado. Intenta exportarlo y consérvalo sin eliminarlo.'
+  }
+};
+
 export function localizeAppCopy(locale: AppLocale, source: string): string {
-  const exact = legacyCopy[locale][source] ?? supplementaryCopy[locale][source];
+  const exact = legacyCopy[locale][source] ?? supplementaryCopy[locale][source] ?? runtimeCopy[locale][source];
   if (exact) {
     return exact;
   }
-  const counted = /^(\d+)(개|회|초|옥타브)$/.exec(source);
+  const counted = /^(\d+(?:\.\d+)?)(개|회|초|옥타브)$/.exec(source);
   if (!counted || locale === 'ko') {
     return source;
   }
@@ -468,6 +800,22 @@ export function localizeAppCopy(locale: AppLocale, source: string): string {
   return `${amount}${locale === 'ja' ? '' : ' '}${unitLabels[locale][unit]}`;
 }
 
+export function recordingOverlayCopy(
+  locale: AppLocale,
+  pitch: RecordingOverlayPitch | null
+): RecordingOverlayCopy {
+  const voiced = Boolean(pitch?.voiced);
+  const status = !voiced
+    ? '입력 대기'
+    : Math.abs(pitch?.cents ?? 0) <= 10
+      ? '거의 맞음'
+      : (pitch?.cents ?? 0) > 0 ? '조금 높음' : '조금 낮음';
+  return {
+    note: voiced ? pitch!.note : localizeAppCopy(locale, '감지 전'),
+    status: localizeAppCopy(locale, status)
+  };
+}
+
 export function localizedDocumentTitle(locale: AppLocale): string {
   void locale;
   return 'Vocal Drill';
@@ -479,6 +827,18 @@ export function bootstrapFailureCopy(locale: AppLocale): { title: string; body: 
 
 export function recordingRecoveryMessage(locale: AppLocale): string {
   return recordingRecoveryMessages[locale];
+}
+
+export function pitchShiftCapabilityMessage(locale: AppLocale, reason: PitchShiftFailureReason): string {
+  return pitchShiftCapabilityMessages[locale][reason];
+}
+
+export function playbackFailureMessage(locale: AppLocale, reason: PlaybackFailureReason): string {
+  return playbackFailureMessages[locale][reason];
+}
+
+export function referenceLegendMessage(locale: AppLocale, variant: 'manual' | 'automatic'): string {
+  return referenceLegendMessages[locale][variant];
 }
 
 export function practiceRuntimeMessage(
@@ -544,6 +904,18 @@ export function practiceRuntimeMessage(
   return messages[locale][key];
 }
 
+export function practiceStageMessage(locale: AppLocale, currentPass: number, totalPasses: number): string {
+  const messages: Record<AppLocale, string> = {
+    ko: `${totalPasses}회 중 ${currentPass}회`,
+    en: `Practice ${currentPass} of ${totalPasses}`,
+    ja: `${totalPasses}回中${currentPass}回目`,
+    'zh-CN': `第 ${currentPass} 次，共 ${totalPasses} 次`,
+    'zh-TW': `第 ${currentPass} 次，共 ${totalPasses} 次`,
+    es: `Repetición ${currentPass} de ${totalPasses}`
+  };
+  return messages[locale];
+}
+
 export function uiFeedbackMessage(
   locale: AppLocale,
   key: UiFeedbackMessageKey,
@@ -556,6 +928,10 @@ export function uiFeedbackMessage(
     ko: {
       'microphone-recording': '마이크 권한을 허용하면 녹음할 수 있습니다.',
       'recording-generic': '녹음 권한 또는 이 기기의 로컬 저장 공간을 확인하세요.',
+      'recording-video-unsupported': '비디오 녹화를 지원하지 않아 오디오 전용으로 계속합니다.',
+      'recording-camera-denied': '카메라 권한이 없어 오디오 전용으로 계속합니다.',
+      'recording-camera-unavailable': '카메라를 사용할 수 없어 오디오 전용으로 계속합니다.',
+      'recording-write-failed': '로컬 저장 실패로 녹음을 중단했습니다. 저장된 부분은 이 기기에 남아 있습니다.',
       'reference-preview-unavailable': '원곡 미리듣기를 준비한 뒤 기준음을 추가하세요.',
       'source-preview-unavailable': '원곡 미리듣기를 준비하지 못했습니다.',
       'invalid-range': '0.5초 이상인 시작과 끝 시간을 먼저 정하세요.',
@@ -565,6 +941,8 @@ export function uiFeedbackMessage(
       'source-open-failed': '원곡 파일을 이 기기에서 열 수 없습니다.',
       'template-open-failed': '저장된 템플릿을 열 수 없습니다. 다시 시도하세요.',
       'template-save-failed': '템플릿을 저장할 수 없습니다.',
+      'repeat-settings-save-failed': '반복 설정을 저장하지 못했습니다. 다시 시도하세요.',
+      'template-name-required': '템플릿 이름을 입력하세요.',
       'template-delete-failed': '템플릿을 삭제할 수 없습니다.',
       'recording-recover-failed': '중단된 녹음을 복구할 수 없습니다.',
       'recording-discard-failed': '중단된 녹음을 삭제할 수 없습니다.',
@@ -581,6 +959,10 @@ export function uiFeedbackMessage(
     en: {
       'microphone-recording': 'Allow microphone access to record.',
       'recording-generic': 'Check recording permission or local storage on this device.',
+      'recording-video-unsupported': 'Video recording is unavailable. Continuing with audio only.',
+      'recording-camera-denied': 'Camera access was unavailable. Continuing with audio only.',
+      'recording-camera-unavailable': 'The camera is unavailable. Continuing with audio only.',
+      'recording-write-failed': 'Recording stopped because local saving failed. Any saved portion remains on this device.',
       'reference-preview-unavailable': 'Prepare the source preview before adding a reference note.',
       'source-preview-unavailable': 'The source preview is not ready.',
       'invalid-range': 'Set a start and end at least 0.5 seconds apart.',
@@ -590,6 +972,8 @@ export function uiFeedbackMessage(
       'source-open-failed': 'This device could not open the source audio file.',
       'template-open-failed': 'Could not open the saved practice template. Try again.',
       'template-save-failed': 'Could not save the practice template.',
+      'repeat-settings-save-failed': 'Could not save repeat settings. Try again.',
+      'template-name-required': 'Enter a practice template name.',
       'template-delete-failed': 'Could not delete the practice template.',
       'recording-recover-failed': 'Could not recover the interrupted recording.',
       'recording-discard-failed': 'Could not delete the interrupted recording.',
@@ -606,6 +990,10 @@ export function uiFeedbackMessage(
     ja: {
       'microphone-recording': '録音するにはマイクの権限を許可してください。',
       'recording-generic': '録音権限またはこのデバイスのローカルストレージを確認してください。',
+      'recording-video-unsupported': '動画録画を利用できないため、音声のみで続行します。',
+      'recording-camera-denied': 'カメラの権限がないため、音声のみで続行します。',
+      'recording-camera-unavailable': 'カメラを利用できないため、音声のみで続行します。',
+      'recording-write-failed': 'ローカル保存に失敗したため録音を停止しました。保存済みの部分はこのデバイスに残ります。',
       'reference-preview-unavailable': '基準音を追加する前に原曲プレビューを準備してください。',
       'source-preview-unavailable': '原曲プレビューを準備できませんでした。',
       'invalid-range': '開始と終了を0.5秒以上離して設定してください。',
@@ -615,6 +1003,8 @@ export function uiFeedbackMessage(
       'source-open-failed': 'このデバイスで原曲ファイルを開けません。',
       'template-open-failed': '保存した練習テンプレートを開けません。再試行してください。',
       'template-save-failed': '練習テンプレートを保存できません。',
+      'repeat-settings-save-failed': '繰り返し設定を保存できませんでした。もう一度お試しください。',
+      'template-name-required': '練習テンプレート名を入力してください。',
       'template-delete-failed': '練習テンプレートを削除できません。',
       'recording-recover-failed': '中断された録音を復元できません。',
       'recording-discard-failed': '中断された録音を削除できません。',
@@ -631,6 +1021,10 @@ export function uiFeedbackMessage(
     'zh-CN': {
       'microphone-recording': '允许麦克风权限后即可录音。',
       'recording-generic': '请检查录音权限或此设备的本地存储空间。',
+      'recording-video-unsupported': '无法使用视频录制，将继续仅录制音频。',
+      'recording-camera-denied': '没有摄像头权限，将继续仅录制音频。',
+      'recording-camera-unavailable': '摄像头不可用，将继续仅录制音频。',
+      'recording-write-failed': '本地保存失败，录制已停止。已保存的部分仍保留在此设备上。',
       'reference-preview-unavailable': '添加参考音前请先准备原曲预览。',
       'source-preview-unavailable': '无法准备原曲预览。',
       'invalid-range': '请先设置相隔至少 0.5 秒的开始和结束时间。',
@@ -640,6 +1034,8 @@ export function uiFeedbackMessage(
       'source-open-failed': '此设备无法打开原曲文件。',
       'template-open-failed': '无法打开已保存的练习模板，请重试。',
       'template-save-failed': '无法保存练习模板。',
+      'repeat-settings-save-failed': '无法保存重复设置，请重试。',
+      'template-name-required': '请输入练习模板名称。',
       'template-delete-failed': '无法删除练习模板。',
       'recording-recover-failed': '无法恢复中断的录音。',
       'recording-discard-failed': '无法删除中断的录音。',
@@ -656,6 +1052,10 @@ export function uiFeedbackMessage(
     'zh-TW': {
       'microphone-recording': '允許麥克風權限後即可錄音。',
       'recording-generic': '請檢查錄音權限或此裝置的本機儲存空間。',
+      'recording-video-unsupported': '無法使用影片錄製，將繼續僅錄製音訊。',
+      'recording-camera-denied': '沒有相機權限，將繼續僅錄製音訊。',
+      'recording-camera-unavailable': '相機無法使用，將繼續僅錄製音訊。',
+      'recording-write-failed': '本機儲存失敗，錄音已停止。已儲存的部分仍保留在此裝置上。',
       'reference-preview-unavailable': '新增參考音前請先準備原曲預覽。',
       'source-preview-unavailable': '無法準備原曲預覽。',
       'invalid-range': '請先設定相隔至少 0.5 秒的開始和結束時間。',
@@ -665,6 +1065,8 @@ export function uiFeedbackMessage(
       'source-open-failed': '此裝置無法開啟原曲檔案。',
       'template-open-failed': '無法開啟已儲存的練習範本，請再試一次。',
       'template-save-failed': '無法儲存練習範本。',
+      'repeat-settings-save-failed': '無法儲存重複設定，請再試一次。',
+      'template-name-required': '請輸入練習範本名稱。',
       'template-delete-failed': '無法刪除練習範本。',
       'recording-recover-failed': '無法復原中斷的錄音。',
       'recording-discard-failed': '無法刪除中斷的錄音。',
@@ -681,6 +1083,10 @@ export function uiFeedbackMessage(
     es: {
       'microphone-recording': 'Permite el acceso al micrófono para grabar.',
       'recording-generic': 'Revisa el permiso de grabación o el almacenamiento local de este dispositivo.',
+      'recording-video-unsupported': 'La grabación de vídeo no está disponible. Se continuará solo con audio.',
+      'recording-camera-denied': 'No se pudo acceder a la cámara. Se continuará solo con audio.',
+      'recording-camera-unavailable': 'La cámara no está disponible. Se continuará solo con audio.',
+      'recording-write-failed': 'La grabación se detuvo porque falló el guardado local. La parte guardada permanece en este dispositivo.',
       'reference-preview-unavailable': 'Prepara la vista previa de la canción antes de añadir una nota de referencia.',
       'source-preview-unavailable': 'La vista previa de la canción no está lista.',
       'invalid-range': 'Define un inicio y un final separados por al menos 0,5 segundos.',
@@ -690,6 +1096,8 @@ export function uiFeedbackMessage(
       'source-open-failed': 'Este dispositivo no pudo abrir el archivo de audio.',
       'template-open-failed': 'No se pudo abrir la plantilla de práctica guardada. Inténtalo de nuevo.',
       'template-save-failed': 'No se pudo guardar la plantilla de práctica.',
+      'repeat-settings-save-failed': 'No se pudo guardar la configuración de repetición. Inténtalo de nuevo.',
+      'template-name-required': 'Introduce un nombre para la plantilla de práctica.',
       'template-delete-failed': 'No se pudo eliminar la plantilla de práctica.',
       'recording-recover-failed': 'No se pudo recuperar la grabación interrumpida.',
       'recording-discard-failed': 'No se pudo eliminar la grabación interrumpida.',

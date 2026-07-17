@@ -1,5 +1,45 @@
 import { registerPwa } from '../../src/pwa';
 import { access, readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
+
+type WorkerEventHandler = (event: unknown) => void;
+
+async function loadServiceWorkerHarness() {
+  const worker = await readFile(new URL('../../public/sw.js', import.meta.url), 'utf8');
+  const handlers = new Map<string, WorkerEventHandler>();
+  const currentResponse = { source: 'current-cache' };
+  const supersededResponse = { source: 'superseded-cache' };
+  const currentCache = {
+    addAll: vi.fn(async () => undefined),
+    match: vi.fn(async () => currentResponse),
+    put: vi.fn(async () => undefined)
+  };
+  const caches = {
+    delete: vi.fn(async () => true),
+    keys: vi.fn(async () => [
+      'vocal-practice-shell-v2',
+      'vocal-practice-shell-v3',
+      'third-party-cache'
+    ]),
+    match: vi.fn(async () => supersededResponse),
+    open: vi.fn(async () => currentCache)
+  };
+  const claim = vi.fn(async () => undefined);
+
+  runInNewContext(worker, {
+    URL,
+    caches,
+    fetch: vi.fn(),
+    self: {
+      addEventListener: (type: string, handler: WorkerEventHandler) => handlers.set(type, handler),
+      clients: { claim },
+      location: { origin: 'https://vocal.test' },
+      skipWaiting: vi.fn()
+    }
+  });
+
+  return { caches, claim, currentCache, currentResponse, handlers };
+}
 
 describe('PWA registration', () => {
   it('leaves the app usable when service workers are unavailable', async () => {
@@ -21,6 +61,52 @@ describe('PWA registration', () => {
     expect(worker).toContain('cache.put(request, response.clone())');
     expect(worker).not.toContain("requestUrl.pathname.startsWith('/audio/')");
     expect(worker).not.toContain('video/');
+  });
+
+  it('deletes superseded app-shell caches on activation while preserving current and unrelated caches', async () => {
+    const { caches, claim, handlers } = await loadServiceWorkerHarness();
+    let activationWork: Promise<unknown> | undefined;
+    let resolveDeletion: ((deleted: boolean) => void) | undefined;
+    const deletion = new Promise<boolean>((resolve) => {
+      resolveDeletion = resolve;
+    });
+    caches.delete.mockImplementation(() => deletion);
+
+    handlers.get('activate')?.({
+      waitUntil: (work: Promise<unknown>) => {
+        activationWork = work;
+      }
+    });
+
+    expect(activationWork).toBeDefined();
+    await vi.waitFor(() => expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v2'));
+    expect(claim).not.toHaveBeenCalled();
+    resolveDeletion?.(true);
+    await activationWork;
+    expect(caches.delete).toHaveBeenCalledTimes(1);
+    expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v2');
+    expect(caches.delete).not.toHaveBeenCalledWith('vocal-practice-shell-v3');
+    expect(caches.delete).not.toHaveBeenCalledWith('third-party-cache');
+    expect(claim).toHaveBeenCalledOnce();
+  });
+
+  it('serves fetches only from the current app-shell cache', async () => {
+    const { caches, currentCache, currentResponse, handlers } = await loadServiceWorkerHarness();
+    const request = { method: 'GET', url: 'https://vocal.test/assets/app.js' };
+    let responseWork: Promise<unknown> | undefined;
+
+    handlers.get('fetch')?.({
+      request,
+      respondWith: (work: Promise<unknown>) => {
+        responseWork = work;
+      }
+    });
+
+    expect(responseWork).toBeDefined();
+    await expect(responseWork).resolves.toBe(currentResponse);
+    expect(caches.open).toHaveBeenCalledWith('vocal-practice-shell-v3');
+    expect(currentCache.match).toHaveBeenCalledWith(request);
+    expect(caches.match).not.toHaveBeenCalled();
   });
 
   it('declares a local install icon for the standalone PWA', async () => {

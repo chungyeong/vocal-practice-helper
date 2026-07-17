@@ -123,6 +123,7 @@ function transactionAsPromise(transaction: IDBTransaction): Promise<void> {
 function openDatabase(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(name, DATABASE_VERSION);
+    let settled = false;
     request.addEventListener(
       'upgradeneeded',
       () => {
@@ -149,8 +150,30 @@ function openDatabase(name: string): Promise<IDBDatabase> {
       },
       { once: true }
     );
-    request.addEventListener('success', () => resolve(request.result), { once: true });
-    request.addEventListener('error', () => reject(request.error ?? new Error('IndexedDB를 열 수 없습니다.')), {
+    request.addEventListener('success', () => {
+      const database = request.result;
+      database.addEventListener('versionchange', () => database.close());
+      if (settled) {
+        database.close();
+        return;
+      }
+      settled = true;
+      resolve(database);
+    }, { once: true });
+    request.addEventListener('blocked', () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(new Error('다른 탭에서 이 앱을 닫은 뒤 다시 시도해 주세요.'));
+    }, { once: true });
+    request.addEventListener('error', () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(request.error ?? new Error('IndexedDB를 열 수 없습니다.'));
+    }, {
       once: true
     });
   });
@@ -194,6 +217,38 @@ export class LocalPracticeStore {
     const templates = await requestAsPromise(transaction.objectStore(TEMPLATE_STORE).getAll());
     await transactionAsPromise(transaction);
     return (templates as PracticeTemplate[]).sort((left, right) => right.updatedAt - left.updatedAt);
+  }
+
+  async updateTemplateTitle(id: string, name: string, updatedAt: number): Promise<PracticeTemplate> {
+    const transaction = this.database.transaction(TEMPLATE_STORE, 'readwrite');
+    const templateStore = transaction.objectStore(TEMPLATE_STORE);
+    const template = (await requestAsPromise(templateStore.get(id))) as PracticeTemplate | undefined;
+    if (!template) {
+      transaction.abort();
+      throw new Error('연습 설정을 찾을 수 없습니다.');
+    }
+    const updatedTemplate = { ...template, name, updatedAt };
+    templateStore.put(updatedTemplate);
+    await transactionAsPromise(transaction);
+    return updatedTemplate;
+  }
+
+  async updateTemplateRepeatSettings(
+    id: string,
+    settings: { loopCount: number; restSeconds: number },
+    updatedAt: number
+  ): Promise<PracticeTemplate> {
+    const transaction = this.database.transaction(TEMPLATE_STORE, 'readwrite');
+    const templateStore = transaction.objectStore(TEMPLATE_STORE);
+    const template = (await requestAsPromise(templateStore.get(id))) as PracticeTemplate | undefined;
+    if (!template) {
+      transaction.abort();
+      throw new Error('연습 설정을 찾을 수 없습니다.');
+    }
+    const updatedTemplate = { ...template, ...settings, updatedAt };
+    templateStore.put(updatedTemplate);
+    await transactionAsPromise(transaction);
+    return updatedTemplate;
   }
 
   async deleteTemplate(templateId: string): Promise<void> {
