@@ -175,9 +175,11 @@ paths as production-ready.
    alongside the note and cents. Audible but unvoiced input never creates a
    fabricated curve point. Status is not conveyed by colour alone.
 5. A suspended Web Audio context is resumed before Practice becomes ready.
-   Pitch analysis runs at most once per 80 ms, reuses its frame buffer, uses a
-   YIN threshold of 0.15 with a voiced-confidence floor of 0.80, and releases
-   every acquired media resource if startup fails.
+   Pitch analysis runs at most once per 80 ms, reuses its frame buffer, and
+   releases every acquired media resource if startup fails. The production
+   detector and its voiced-confidence floor are selected only through the
+   detector evaluation gate below; changing either requires committed benchmark
+   evidence rather than tuning against a single test tone.
 6. A detected change of five semitones or more requires two consecutive
    estimates within one semitone before it becomes the displayed pitch. An
    isolated large-jump estimate becomes an unvoiced analysis gap. This prevents
@@ -196,6 +198,38 @@ paths as production-ready.
 9. When a local estimated reference is available, the chart distinguishes it
    from the student's detected pitch in text and by a dashed orange line. The
    estimate never creates a score or a correctness claim.
+
+### Live pitch detector evaluation gate
+
+1. A candidate detector is evaluated against the current production detector
+   with the same deterministic fixtures before it may be imported by production
+   code. Pitchy 4.1.0 may be evaluated as an MIT-licensed MPM candidate, but its
+   inclusion in the benchmark does not approve its production adoption.
+2. The committed fixture suite covers pure tones across C2–C6, harmonic-rich and
+   missing-fundamental tones, deterministic noise, clipped and DC-offset input,
+   changing input gain, and 44.1, 48, and 96 kHz sample rates. Real-device vocal
+   evidence is recorded separately because synthetic fixtures cannot prove
+   singing accuracy.
+3. The benchmark reports cents error, gross or octave errors, voiced recall,
+   false-voiced output on noise, and detector compute p95 for every candidate.
+   Results must be deterministic and must identify the exact dependency version.
+4. A candidate may replace the production detector only when exact-tone median
+   error is at most 5 cents and p95 is at most 15 cents, gross or octave errors
+   are below 1% and at least 50% lower than the current detector, false-voiced
+   noise output is at most 1%, voiced recall is no more than five percentage
+   points below the current detector, and compute p95 is at most 8 ms in the CI
+   benchmark and 20 ms on each target device.
+5. Production adoption also requires short consented vocal fixtures or an
+   equivalent documented device session covering sustained low, middle, and
+   high notes, vibrato, a glide, and an octave leap. Its voiced p95 error is at
+   most 50 cents and an intentional leap becomes visible within 240 ms.
+6. The candidate is statically bundled and works without a CDN, runtime model
+   download, or network request. Its production gzip increase is at most 20 KiB,
+   all direct and transitive licenses are recorded, and offline reload,
+   microphone lifecycle, recording, and result-review tests remain green.
+7. Failure of any adoption threshold leaves the existing detector in production
+   and records the benchmark result; it is not worked around by lowering a
+   confidence threshold until the fixture passes.
 
 ## Local reference-pitch templates
 
