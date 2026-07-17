@@ -1,0 +1,16 @@
+.git
+.gitea
+.env*
+.DS_Store
+*.log
+node_modules
+dist
+coverage
+test-results
+playwright-report
+.native-build
+android
+ios
+work
+tests/ci
+tests/pwa/native-container.test.ts
