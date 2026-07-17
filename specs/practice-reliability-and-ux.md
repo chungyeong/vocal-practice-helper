@@ -178,13 +178,20 @@ paths as production-ready.
    Pitch analysis runs at most once per 80 ms, reuses its frame buffer, uses a
    YIN threshold of 0.15 with a voiced-confidence floor of 0.80, and releases
    every acquired media resource if startup fails.
-6. A single voiced frame is rendered as a visible point. Unvoiced gaps remain
-   disconnected. Starting or stopping a recording does not restart, interrupt,
-   or stop the already-running Practice pitch monitor.
-7. Video recording overlays the same current-note, state, time-window chart,
+6. A detected change of five semitones or more requires two consecutive
+   estimates within one semitone before it becomes the displayed pitch. An
+   isolated large-jump estimate becomes an unvoiced analysis gap. This prevents
+   one-frame octave errors while allowing a sustained real leap within about
+   160 ms at the normal analysis cadence.
+7. A single voiced frame is rendered as a visible point. Unvoiced gaps remain
+   disconnected, and adjacent voiced samples that differ by five semitones or
+   more start separate graph segments instead of a vertical connecting line.
+   Starting or stopping a recording does not restart, interrupt, or stop the
+   already-running Practice pitch monitor.
+8. Video recording overlays the same current-note, state, time-window chart,
    and octave labels used in Practice. Audio-only recording stores timestamped
    pitch frames and renders the equivalent review chart on the result page.
-8. When a local estimated reference is available, the chart distinguishes it
+9. When a local estimated reference is available, the chart distinguishes it
    from the student's detected pitch in text and by a dashed orange line. The
    estimate never creates a score or a correctness claim.
 

@@ -21,6 +21,10 @@ stable enough to draw.
 - An isolated voiced sample is rendered as an SVG path containing only a move
   command, so intermittent valid detections can exist in state while remaining
   invisible on the graph.
+- Consecutive voiced samples are always connected and projected values are
+  clamped to the chart bounds. A one-frame octave error can therefore become a
+  full-height vertical stroke ending exactly at C4 or C5, even though the singer
+  did not make that movement.
 - A newly created `AudioContext` is never resumed when a browser creates it in
   `suspended` state.
 - The quadratic YIN estimate currently runs on every animation frame with a
@@ -78,6 +82,11 @@ Practice has four microphone states:
 - The YIN acceptance threshold is 0.15 while the existing voiced-confidence
   floor remains 0.80. This accepts a moderately noisy periodic vocal frame
   without treating arbitrary audible noise as a pitch.
+- Accepted raw estimates pass through a small temporal stabilizer. A change of
+  five semitones or more is a candidate rather than an immediate displayed
+  pitch. Two consecutive candidate frames within one semitone confirm the new
+  pitch; an isolated candidate becomes an unvoiced analysis gap. Normal
+  vibrato, slides, and smaller note movement remain immediate.
 - Every sample includes a normalized RMS input level. An unvoiced frame below
   the signal floor displays `입력 대기`; an unvoiced frame above the floor
   displays `음높이 분석 중`. A voiced frame keeps the existing note and
@@ -85,6 +94,10 @@ Practice has four microphone states:
 - Only voiced frames draw the curve. Audible but non-periodic input remains a
   visible diagnostic state and never becomes a fabricated note. A single
   voiced frame is rendered as a point; unvoiced gaps are never bridged.
+  Independently of detector stabilization, chart projection starts a new
+  segment instead of drawing a line when adjacent voiced samples differ by five
+  semitones or more. This prevents a full-height vertical stroke while keeping
+  both confirmed endpoints visible.
 - Recording keeps the already-running Practice pitch monitor alive. It does not
   restart the monitor, interrupt the graph, or stop the monitor when recording
   ends.
@@ -98,6 +111,10 @@ Practice has four microphone states:
   not reveal controls or overwrite another screen.
 - Silence remains a graph gap. One accepted noisy periodic frame can draw only
   as a point, without connecting across neighbouring unvoiced frames.
+- An isolated octave error after a stable note becomes a gap, not a C4/C5 edge
+  spike. A real sustained leap is accepted after its second consistent frame
+  but begins a new graph segment instead of drawing an instantaneous vertical
+  line.
 - Starting and stopping recording does not restart or stop the Practice monitor
   and does not mix source-song audio into a recording.
 
@@ -116,9 +133,14 @@ Practice has four microphone states:
   statuses.
 - A deterministic noisy periodic vocal frame rejected by the old 0.10 threshold
   produces a voiced note, while non-periodic noise remains unvoiced.
+- A stable G4 fixture with isolated one-frame octave errors does not emit those
+  errors as voiced display samples. Two consistent large-jump frames establish
+  the new note.
 - Repeated animation frames cannot exceed the 80 ms analysis cadence.
 - A voiced-gap-voiced sequence renders two visible points without a connecting
-  line, and recording startup does not restart the active pitch monitor.
+  line. Adjacent voiced pitches separated by five semitones or more also render
+  as disconnected segments, and recording startup does not restart the active
+  pitch monitor.
 
 ## Non-goals
 
