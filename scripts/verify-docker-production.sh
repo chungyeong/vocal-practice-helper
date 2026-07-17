@@ -31,7 +31,7 @@ if [[ ! "$verify_port" =~ ^[0-9]{1,5}$ ]] \
   exit 1
 fi
 
-COMPOSE_PROJECT_NAME="vocal-drill-verify-${BASHPID}-${RANDOM}"
+COMPOSE_PROJECT_NAME="vocal-drill-verify-$$-${RANDOM}"
 VOCAL_DRILL_IMAGE="vocal-drill:${commit_sha}"
 export COMPOSE_PROJECT_NAME VOCAL_DRILL_IMAGE
 
