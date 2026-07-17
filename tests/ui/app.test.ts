@@ -294,8 +294,11 @@ describe('local practice app views', () => {
     const segmentEnd = root.querySelector<HTMLInputElement>('input[name="segment-end"]');
     if (name && loops && rest && segmentStart && segmentEnd) {
       name.value = '후렴 고음';
+      name.dispatchEvent(new Event('input', { bubbles: true }));
       loops.value = '5';
+      loops.dispatchEvent(new Event('change', { bubbles: true }));
       rest.value = '1.5';
+      rest.dispatchEvent(new Event('change', { bubbles: true }));
       segmentStart.value = '95';
       segmentEnd.value = '112';
     }
@@ -315,6 +318,46 @@ describe('local practice app views', () => {
         referencePitches: []
       })
     );
+  });
+
+  it('preserves source-independent editor values across both source inspection renders', async () => {
+    let finishInspect: ((preview: { durationSec: number; waveformPeaks: number[] }) => void) | undefined;
+    const onInspectSource = vi.fn(() => new Promise<{ durationSec: number; waveformPeaks: number[] }>((resolve) => {
+      finishInspect = resolve;
+    }));
+    renderApp(root, { onInspectSource });
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+
+    const name = root.querySelector<HTMLInputElement>('[name="template-name"]');
+    const loops = root.querySelector<HTMLSelectElement>('[name="loops"]');
+    const rest = root.querySelector<HTMLSelectElement>('[name="rest"]');
+    const file = root.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!name || !loops || !rest || !file) {
+      throw new Error('New-song editor controls are unavailable.');
+    }
+    name.value = '내가 정한 이름';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    loops.value = '5';
+    loops.dispatchEvent(new Event('change', { bubbles: true }));
+    rest.value = '1.5';
+    rest.dispatchEvent(new Event('change', { bubbles: true }));
+    root.querySelector<HTMLButtonElement>('[data-action="editor-shift-down"]')?.click();
+
+    const source = new File(['audio'], 'song.mp3', { type: 'audio/mpeg' });
+    Object.defineProperty(file, 'files', { value: [source] });
+    file.dispatchEvent(new Event('change', { bubbles: true }));
+
+    expect(root.querySelector<HTMLInputElement>('[name="template-name"]')?.value).toBe('내가 정한 이름');
+    expect(root.querySelector<HTMLInputElement>('[name="semitone"]')?.value).toBe('-1');
+    expect(root.querySelector<HTMLSelectElement>('[name="loops"]')?.value).toBe('5');
+    expect(root.querySelector<HTMLSelectElement>('[name="rest"]')?.value).toBe('1.5');
+
+    finishInspect?.({ durationSec: 120, waveformPeaks: [0.2, 0.8] });
+    await vi.waitFor(() => expect(root.querySelector('[data-waveform]')).not.toBeNull());
+    expect(root.querySelector<HTMLInputElement>('[name="template-name"]')?.value).toBe('내가 정한 이름');
+    expect(root.querySelector<HTMLInputElement>('[name="semitone"]')?.value).toBe('-1');
+    expect(root.querySelector<HTMLSelectElement>('[name="loops"]')?.value).toBe('5');
+    expect(root.querySelector<HTMLSelectElement>('[name="rest"]')?.value).toBe('1.5');
   });
 
   it('uses an editor key stepper with an explicit original-key reset', () => {

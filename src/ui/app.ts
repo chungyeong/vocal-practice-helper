@@ -30,6 +30,11 @@ import {
   type AppLocale,
   type LanguagePreference
 } from '../i18n/catalog';
+import {
+  createSongEditorDraft,
+  updateSongEditorDraft,
+  type SongEditorDraft
+} from './editor-draft';
 
 type View = 'launch' | 'home' | 'editor' | 'warmup-editor' | 'practice' | 'result-audio' | 'result-video' | 'settings';
 type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'type' | 'semitoneShift' | 'loopCount' | 'restSeconds' | 'referencePitches'> & {
@@ -183,6 +188,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let templates: PracticeTemplate[] = [];
   let templateFilter: TemplateFilter = 'all';
   let editingTemplate: PracticeTemplate | null = null;
+  let editorDraft = createSongEditorDraft();
   let editingReferencePitches: ReferencePitchEvent[] = [];
   let referenceEditorOctave = 4;
   let referenceGuideVisible = false;
@@ -204,7 +210,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const render = () => {
     document.documentElement.lang = locale;
     document.title = localizedDocumentTitle(locale);
-    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, microphoneUnavailable, playbackState, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null));
+    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, microphoneUnavailable, playbackState, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null));
     localizeRenderedCopy(root, locale);
     if (view === 'practice') {
       const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;
@@ -441,6 +447,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'new-template') {
       editingTemplate = null;
+      editorDraft = createSongEditorDraft();
       editingReferencePitches = [];
       cancelReferenceAnalysis();
       referenceEditorOctave = 4;
@@ -462,6 +469,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const next = action === 'editor-reset-key'
         ? 0
         : Math.max(-12, Math.min(12, current + (action === 'editor-shift-down' ? -1 : 1)));
+      editorDraft = updateSongEditorDraft(editorDraft, { semitoneShift: next });
       input.value = String(next);
       updateEditorKey(root, next, locale);
       return;
@@ -552,6 +560,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             }
             const openEditor = (retainedSource: File | null) => {
               editingTemplate = template;
+              editorDraft = createSongEditorDraft(template);
               editingReferencePitches = normalizeReferencePitchEvents(template.referencePitches ?? [], template.source.durationSec);
               cancelReferenceAnalysis();
               referenceEditorOctave = 4;
@@ -573,7 +582,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'save-template-edit' && editingTemplate) {
-      const input = readTemplateUpdateInput(root, editingReferencePitches);
+      const input = readTemplateUpdateInput(root, editorDraft, editingReferencePitches);
       void Promise.resolve(options.onSaveTemplateEdit?.(editingTemplate.id, input))
         .then((template) => {
           if (!template) {
@@ -700,7 +709,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         setMessage(root, uiFeedbackMessage(locale, 'source-required'));
         return;
       }
-      const input = readPracticeStartInput(root, selectedSource, editingReferencePitches);
+      const input = readPracticeStartInput(root, selectedSource, editorDraft, editingReferencePitches);
       const saveButton = root.querySelector<HTMLButtonElement>('[data-action="start-practice"]');
       if (saveButton) {
         saveButton.disabled = true;
@@ -958,6 +967,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'source-analyze-failed'), locale)));
       return;
     }
+    if (input.name === 'loops') {
+      editorDraft = updateSongEditorDraft(editorDraft, { loopCount: Number(input.value) });
+      return;
+    }
+    if (input.name === 'rest') {
+      editorDraft = updateSongEditorDraft(editorDraft, { restSeconds: Number(input.value) });
+      return;
+    }
     if (input.name === 'microphone-calibration') {
       calibrationCents = Math.max(-100, Math.min(100, Math.round(Number(input.value))));
       void Promise.resolve(options.onCalibrationChange?.(calibrationCents));
@@ -1014,6 +1031,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   const onInput = (event: Event) => {
     const input = event.target as HTMLInputElement;
+    if (input.name === 'template-name') {
+      editorDraft = updateSongEditorDraft(editorDraft, { name: input.value });
+      return;
+    }
     const boundary = input.dataset.waveformBoundary;
     if (!boundary || !sourcePreview) {
       return;
@@ -1206,6 +1227,7 @@ function renderView(
   templates: readonly PracticeTemplate[],
   templateFilter: TemplateFilter,
   editingTemplate: PracticeTemplate | null,
+  editorDraft: SongEditorDraft,
   editingReferencePitches: readonly ReferencePitchEvent[],
   referenceEditorOctave: number,
   referenceGuideVisible: boolean,
@@ -1254,7 +1276,7 @@ function renderView(
         : '<label class="file-picker"><input type="file" accept="audio/mpeg,audio/mp4,audio/wav"><span class="file-picker-action" aria-hidden="true">파일 선택</span><strong>연습할 원곡을 선택하세요</strong><span>MP3, M4A, WAV · 50MB · 10분 이하</span></label>';
     container.innerHTML = `
       ${subpageHeader(isEditing ? '연습 수정' : '새 연습 템플릿')}
-      <section class="editor-page" aria-labelledby="editor-title"><p class="kicker">${isEditing ? '저장한 설정' : '내 파일로 시작'}</p><h1 id="editor-title">${isEditing ? '노래 연습 수정' : '노래 연습 만들기'}</h1><p class="page-copy">파일은 이 브라우저 안에서만 재생과 키 조절에 사용됩니다.</p><div class="form-stack"><label>템플릿 이름<input name="template-name" value="${escapeAttribute(editingTemplate?.name ?? '새 노래 연습')}" maxlength="60"></label>${sourceControl}<div class="setting-grid">${editorKeyStepper(editingTemplate?.semitoneShift)}<label>반복<select name="loops">${loopOptions(editingTemplate?.loopCount)}</select></label></div><label>반복 전 휴식<select name="rest">${restOptions(editingTemplate?.restSeconds)}</select></label><fieldset class="segment-settings"><legend>재생 범위</legend><p>비워 두면 곡 전체를 연습합니다.</p>${sourcePreview ? waveformRangeControls(sourcePreview, segment, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, referenceGuideVisible) : ''}<div class="setting-grid"><label>시작 시간<input name="segment-start" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.startSec) : ''}"></label><label>끝 시간<input name="segment-end" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.endSec) : ''}"></label></div></fieldset>${sourcePreview && sourcePreviewObjectUrl ? referencePitchGuideMarkup(editingReferencePitches, referenceEditorOctave, referenceGuideVisible) : ''}<button class="button button-primary button-wide" type="button" data-action="${isEditing ? 'save-template-edit' : 'start-practice'}">${isEditing ? '변경사항 저장' : '저장하고 연습 시작'}</button><p class="form-message" role="status"></p></div></section>
+      <section class="editor-page" aria-labelledby="editor-title"><p class="kicker">${isEditing ? '저장한 설정' : '내 파일로 시작'}</p><h1 id="editor-title">${isEditing ? '노래 연습 수정' : '노래 연습 만들기'}</h1><p class="page-copy">파일은 이 브라우저 안에서만 재생과 키 조절에 사용됩니다.</p><div class="form-stack"><label>템플릿 이름<input name="template-name" value="${escapeAttribute(editorDraft.name)}" maxlength="60"></label>${sourceControl}<div class="setting-grid">${editorKeyStepper(editorDraft.semitoneShift)}<label>반복<select name="loops">${loopOptions(editorDraft.loopCount)}</select></label></div><label>반복 전 휴식<select name="rest">${restOptions(editorDraft.restSeconds)}</select></label><fieldset class="segment-settings"><legend>재생 범위</legend><p>비워 두면 곡 전체를 연습합니다.</p>${sourcePreview ? waveformRangeControls(sourcePreview, segment, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, referenceGuideVisible) : ''}<div class="setting-grid"><label>시작 시간<input name="segment-start" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.startSec) : ''}"></label><label>끝 시간<input name="segment-end" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.endSec) : ''}"></label></div></fieldset>${sourcePreview && sourcePreviewObjectUrl ? referencePitchGuideMarkup(editingReferencePitches, referenceEditorOctave, referenceGuideVisible) : ''}<button class="button button-primary button-wide" type="button" data-action="${isEditing ? 'save-template-edit' : 'start-practice'}">${isEditing ? '변경사항 저장' : '저장하고 연습 시작'}</button><p class="form-message" role="status"></p></div></section>
     `;
   }
 
@@ -1713,28 +1735,33 @@ function warmupTargetY(note: string | null): number {
 function readPracticeStartInput(
   root: HTMLElement,
   source: File,
+  draft: SongEditorDraft,
   referencePitches: readonly ReferencePitchEvent[]
 ): PracticeStartInput {
   const value = (name: string): string => root.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)?.value ?? '';
   return {
     source,
-    name: value('template-name').trim(),
-    semitoneShift: Number(value('semitone')),
-    loopCount: Number(value('loops')),
-    restSeconds: Number(value('rest')),
+    name: draft.name.trim(),
+    semitoneShift: draft.semitoneShift,
+    loopCount: draft.loopCount,
+    restSeconds: draft.restSeconds,
     segmentStartSec: practiceTimeOrNull(value('segment-start')),
     segmentEndSec: practiceTimeOrNull(value('segment-end')),
     referencePitches: [...referencePitches]
   };
 }
 
-function readTemplateUpdateInput(root: HTMLElement, referencePitches: readonly ReferencePitchEvent[]): PracticeTemplateUpdateInput {
+function readTemplateUpdateInput(
+  root: HTMLElement,
+  draft: SongEditorDraft,
+  referencePitches: readonly ReferencePitchEvent[]
+): PracticeTemplateUpdateInput {
   const value = (name: string): string => root.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)?.value ?? '';
   return {
-    name: value('template-name').trim(),
-    semitoneShift: Number(value('semitone')),
-    loopCount: Number(value('loops')),
-    restSeconds: Number(value('rest')),
+    name: draft.name.trim(),
+    semitoneShift: draft.semitoneShift,
+    loopCount: draft.loopCount,
+    restSeconds: draft.restSeconds,
     segmentStartSec: practiceTimeOrNull(value('segment-start')),
     segmentEndSec: practiceTimeOrNull(value('segment-end')),
     referencePitches: [...referencePitches]
