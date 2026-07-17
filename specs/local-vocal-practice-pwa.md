@@ -91,8 +91,9 @@ video with their pitch movement for later review.
    pitch and, when available, the estimated reference line. A warm-up template
    instead generates reference notes and a target-note line locally.
 4. The loop rest is silent. It includes a visible countdown before the next run.
-5. The user may start a camera recording. They grant camera and microphone
-   permission only when they start that action.
+5. Entering Practice is the explicit action that requests microphone access and
+   starts pitch monitoring. The user may later start a camera recording; only
+   that camera-inclusive action requests camera permission.
 6. The user reviews or exports the local video or audio-only result and can
    delete it at any time.
 
@@ -159,7 +160,7 @@ file again. The app must never silently delete a user's recording.
   an implementation gate: the chosen library or algorithm must be verified with
   a tone and a musical sample before it is exposed as a key-control feature.
 - A local YIN-style detector or an audited browser pitch-detection dependency
-  runs up to 60 times per second and persists decimated samples at 10 Hz. It
+  runs at most once per 80 ms and persists decimated samples at 10 Hz. It
   uses A4=440 Hz by default, supports a user calibration offset, and treats a
   sample as voiced only at confidence 0.80 or higher.
 - The canvas renders camera frames plus the live pitch overlay. The app captures
@@ -169,9 +170,10 @@ file again. The app must never silently delete a user's recording.
 - If camera access is unavailable, `MediaRecorder` produces a microphone-only
   local result with the same pitch samples and the Result view switches to an
   audio player plus graph.
-- Recording requests microphone permission first. If granted, it then requests
-  camera permission separately. A camera denial therefore continues into the
-  documented audio-only recording path rather than failing the recording flow.
+- Practice already owns the live microphone pitch monitor before recording.
+  Recording keeps that monitor running and requests camera permission separately
+  only for camera mode. A camera denial therefore continues into the documented
+  audio-only recording path rather than failing the recording flow.
 - Before recording, select the first supported MIME type in this order:
   `video/webm;codecs=vp9,opus`, `video/webm;codecs=vp8,opus`, then
   `audio/webm;codecs=opus`, using `MediaRecorder.isTypeSupported`. Map WebM
@@ -281,7 +283,10 @@ file again. The app must never silently delete a user's recording.
 - Unsupported or DRM-protected source: explain that a standard local audio file
   is required and leave the template unmodified.
 - Missing source file: retain settings but prompt for the file again.
-- No microphone permission: allow audio practice; hide pitch and recording.
+- No microphone permission: keep Practice behind a microphone-required gate.
+  Do not expose playback, key, repeat, pitch, or recording controls until live
+  microphone pitch monitoring is ready; provide a retry action after denial or
+  startup failure.
 - No camera permission: allow an audio-only pitch recording if microphone access
   is granted, and render that result without a video player.
 - Camera denial after microphone approval: retain microphone access and continue

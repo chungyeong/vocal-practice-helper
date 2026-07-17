@@ -135,13 +135,26 @@ paths as production-ready.
 5. Key selection in both the editor and Practice uses a labelled decrement,
    current-value, increment, and original-key control. Disabled/pending state is
    textual and programmatic, not colour-only.
+6. A new-song editor keeps an explicit session draft for name, semitone shift,
+   repeat count, and rest duration. Selecting or replacing a source preserves
+   those values through immediate and asynchronous inspection renders. A source
+   replacement clears segment boundaries and reference pitches because they are
+   tied to the prior source duration. Opening a saved template seeds the draft;
+   opening another new template restores the defaults. Unsaved drafts do not
+   persist across a page reload.
 
 ## Practice feedback and recorded review
 
-1. The live chart has a fixed-width time window that advances even when no voice
+1. Practice is microphone-first. Entering it requests microphone access and
+   starts live pitch monitoring once. Until startup succeeds, the screen shows
+   only a microphone-required gate; playback, key, repeat, pitch, and recording
+   controls are absent. Permission denial or another startup failure leaves the
+   gate with an actionable retry. A separate `피치 보기 시작` action does not
+   exist.
+2. The live chart has a fixed-width time window that advances even when no voice
    is detected. Unvoiced frames create gaps rather than freezing or connecting
    unrelated pitches.
-2. The vertical chart shows one octave at a time: natural-note labels
+3. The vertical chart shows one octave at a time: natural-note labels
    `도, 레, 미, 파, 솔, 라, 시, 도` and semitone tick marks. When the current
    pitch remains at an edge, the eight-note window moves by one adjacent natural
    note, never by a full octave jump; hysteresis prevents jitter. A separate
@@ -156,12 +169,22 @@ paths as production-ready.
    outside the fixed window remain visibly clamped at its edge; returning to
    automatic mode restores the existing adaptive viewport. This display
    preference is not saved into a template.
-3. Status is `입력 대기`, `거의 맞음`, `조금 높음`, or `조금 낮음` alongside the
-   note and cents. It is not conveyed by colour alone.
-4. Video recording overlays the same current-note, state, time-window chart,
+4. Each live frame reports its local RMS input level. Status is `입력 대기` for
+   silence, `음높이 분석 중` for audible input without a confident periodic
+   estimate, or `거의 맞음`, `조금 높음`, or `조금 낮음` for a voiced estimate,
+   alongside the note and cents. Audible but unvoiced input never creates a
+   fabricated curve point. Status is not conveyed by colour alone.
+5. A suspended Web Audio context is resumed before Practice becomes ready.
+   Pitch analysis runs at most once per 80 ms, reuses its frame buffer, uses a
+   YIN threshold of 0.15 with a voiced-confidence floor of 0.80, and releases
+   every acquired media resource if startup fails.
+6. A single voiced frame is rendered as a visible point. Unvoiced gaps remain
+   disconnected. Starting or stopping a recording does not restart, interrupt,
+   or stop the already-running Practice pitch monitor.
+7. Video recording overlays the same current-note, state, time-window chart,
    and octave labels used in Practice. Audio-only recording stores timestamped
    pitch frames and renders the equivalent review chart on the result page.
-5. When a local estimated reference is available, the chart distinguishes it
+8. When a local estimated reference is available, the chart distinguishes it
    from the student's detected pitch in text and by a dashed orange line. The
    estimate never creates a score or a correctness claim.
 

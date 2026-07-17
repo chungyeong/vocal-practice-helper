@@ -76,9 +76,10 @@ server, account, music catalogue, lyric import, or source-melody extraction.
    pitch data, templates, or telemetry.
 2. The container allows only the explicit camera and microphone capabilities
    required by the existing local recording flow. It must not request a
-   permission before the student initiates pitch monitoring or recording. iOS
-   camera and microphone purpose text is localized for the six supported app
-   languages.
+   permission before the student explicitly enters Practice. Practice entry
+   initiates microphone pitch monitoring; camera permission remains deferred
+   until the student explicitly chooses camera recording. iOS camera and
+   microphone purpose text is localized for the six supported app languages.
 3. `npm run build:ios` and `npm run build:android` first build the web bundle,
    then synchronize it into the corresponding container. The iOS Simulator
    build must succeed before an iOS release candidate; Android compilation must
