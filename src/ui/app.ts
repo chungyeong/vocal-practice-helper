@@ -2103,10 +2103,21 @@ function recordedPitchReviewMarkup(pitches: readonly LivePitchView[]): string {
   return `<section class="recorded-pitch-review" aria-labelledby="recorded-pitch-title"><div><p class="kicker">내 피치 기록</p><h2 id="recorded-pitch-title">시간에 따른 음정</h2></div><svg class="result-pitch-curve" viewBox="0 0 400 180" role="img" aria-label="녹음된 내 피치 변화"><g data-result-pitch-axis>${pitchAxisMarkup(viewport)}</g><g data-result-pitch-curve>${paths}</g></svg><p class="pitch-range-summary"><span>감지 음역</span><strong data-result-pitch-low>${summary.lowNote ?? '—'}</strong><span>부터</span><strong data-result-pitch-high>${summary.highNote ?? '—'}</strong></p></section>`;
 }
 
-function pitchPathMarkup(segments: readonly { points: readonly { x: number; y: number }[] }[]): string {
+function pitchPathMarkup(
+  segments: readonly {
+    points: readonly { x: number; y: number; edge?: 'above' | 'below' }[];
+  }[]
+): string {
   return segments.map((segment) => {
     if (segment.points.length === 1) {
       const point = segment.points[0];
+      if (point.edge) {
+        const direction = point.edge === 'above' ? 1 : -1;
+        const tip = `${point.x.toFixed(1)},${point.y.toFixed(1)}`;
+        const left = `${(point.x - 4).toFixed(1)},${(point.y + 6 * direction).toFixed(1)}`;
+        const right = `${(point.x + 4).toFixed(1)},${(point.y + 6 * direction).toFixed(1)}`;
+        return `<polygon data-pitch-edge="${point.edge}" points="${tip} ${left} ${right}" fill="currentColor"/>`;
+      }
       return `<circle cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="3.5" fill="currentColor"/>`;
     }
     const path = segment.points

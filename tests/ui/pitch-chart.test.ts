@@ -41,6 +41,35 @@ describe('pitch chart projection', () => {
     expect(projection.segments.map((segment) => segment.points.length)).toEqual([1, 1]);
   });
 
+  it('renders consecutive out-of-range samples as isolated directional edge markers', () => {
+    const projection = projectPitchWindow([
+      sample({ timestampMs: 0, note: 'G4' }),
+      sample({ timestampMs: 40, note: 'D5' }),
+      sample({ timestampMs: 80, note: 'E5' }),
+      sample({ timestampMs: 120, note: 'F4' }),
+      sample({ timestampMs: 160, note: 'B3' }),
+      sample({ timestampMs: 200, note: 'A3' })
+    ], {
+      viewport: createFixedPitchViewport(72),
+      nowMs: 200,
+      windowMs: 1_000,
+      height: 100,
+      top: 10
+    });
+
+    expect(projection.segments.map((segment) => segment.points.length)).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(projection.segments.map((segment) => segment.points[0]?.edge ?? null)).toEqual([
+      null,
+      'above',
+      'above',
+      null,
+      'below',
+      'below'
+    ]);
+    expect(projection.segments[1]?.points[0]?.y).toBe(10);
+    expect(projection.segments[4]?.points[0]?.y).toBe(110);
+  });
+
   it('projects held, transposed reference notes from source time without bridging unavailable source time', () => {
     const projection = projectReferencePitchLine([
       { ...sample({ timestampMs: 0, note: 'C4' }), sourceTimeSec: 1 },

@@ -23,6 +23,7 @@ export interface PitchChartPoint {
   y: number;
   timestampMs: number;
   midi: number;
+  edge?: 'above' | 'below';
 }
 
 export interface PitchChartProjection {
@@ -137,12 +138,29 @@ export function projectPitchWindow(
       }
       continue;
     }
+    const x = left + ((sample.timestampMs - windowStartMs) / windowMs) * width;
+    if (midi < options.viewport.lowMidi || midi > options.viewport.highMidi) {
+      if (current.length > 0) {
+        segments.push({ points: current });
+        current = [];
+      }
+      const edge = midi > options.viewport.highMidi ? 'above' : 'below';
+      segments.push({
+        points: [{
+          x: clamp(x, left, left + width),
+          y: edge === 'above' ? top : top + height,
+          timestampMs: sample.timestampMs,
+          midi,
+          edge
+        }]
+      });
+      continue;
+    }
     const previousMidi = current.at(-1)?.midi;
     if (previousMidi !== undefined && Math.abs(midi - previousMidi) >= 5) {
       segments.push({ points: current });
       current = [];
     }
-    const x = left + ((sample.timestampMs - windowStartMs) / windowMs) * width;
     const normalized = (midi - options.viewport.lowMidi) / (options.viewport.highMidi - options.viewport.lowMidi);
     const y = top + height - normalized * height;
     current.push({ x: clamp(x, left, left + width), y: clamp(y, top, top + height), timestampMs: sample.timestampMs, midi });

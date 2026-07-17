@@ -2060,6 +2060,24 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-pitch-octave-label="D4"]')).not.toBeNull();
   });
 
+  it('shows fixed-window overflow as isolated directional markers instead of an edge rail', () => {
+    const app = renderApp(root);
+    app.navigate('practice');
+
+    const highest = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
+    if (!highest) {
+      throw new Error('Fixed chart control is unavailable.');
+    }
+    highest.value = '72';
+    highest.dispatchEvent(new Event('change', { bubbles: true }));
+
+    app.setLivePitch({ timestampMs: 0, note: 'C6', cents: 0, confidence: 0.92, voiced: true });
+    app.setLivePitch({ timestampMs: 40, note: 'D6', cents: 0, confidence: 0.92, voiced: true });
+
+    expect(root.querySelectorAll('[data-live-curve] [data-pitch-edge="above"]')).toHaveLength(2);
+    expect(root.querySelectorAll('[data-live-curve] path')).toHaveLength(0);
+  });
+
   it('keeps scientific-only high-note labels outside Korean', () => {
     const app = renderApp(root, { locale: 'en' });
     app.navigate('practice');

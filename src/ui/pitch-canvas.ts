@@ -1,6 +1,7 @@
 export interface CanvasPitchPoint {
   x: number;
   y: number;
+  edge?: 'above' | 'below';
 }
 
 export interface CanvasPitchSegment {
@@ -27,6 +28,15 @@ export function drawPitchSegments(
     }
     context.beginPath();
     if (rest.length === 0) {
+      if (first.edge) {
+        const direction = first.edge === 'above' ? 1 : -1;
+        context.moveTo(first.x, first.y);
+        context.lineTo(first.x - 4, first.y + 6 * direction);
+        context.lineTo(first.x + 4, first.y + 6 * direction);
+        context.lineTo(first.x, first.y);
+        context.fill();
+        continue;
+      }
       context.arc(first.x, first.y, 3, 0, Math.PI * 2);
       context.fill();
       continue;
