@@ -17,6 +17,7 @@ export interface RecordingOverlayPitch {
   note: string;
   cents: number;
   voiced: boolean;
+  inputLevel?: number;
 }
 
 export interface RecordingOverlayCopy {
@@ -969,7 +970,7 @@ export function recordingOverlayCopy(
 ): RecordingOverlayCopy {
   const voiced = Boolean(pitch?.voiced);
   const status = !voiced
-    ? '입력 대기'
+    ? (pitch?.inputLevel ?? 0) >= 0.01 ? '음높이 분석 중' : '입력 대기'
     : Math.abs(pitch?.cents ?? 0) <= 10
       ? '거의 맞음'
       : (pitch?.cents ?? 0) > 0 ? '조금 높음' : '조금 낮음';

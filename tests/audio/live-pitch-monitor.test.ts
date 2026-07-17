@@ -280,6 +280,55 @@ describe('LivePitchMonitor', () => {
     await monitor.stop();
   });
 
+  it('releases resources and reports a runtime analysis failure', async () => {
+    const callbacks: FrameRequestCallback[] = [];
+    const trackStop = vi.fn();
+    const contextClose = vi.fn().mockResolvedValue(undefined);
+    let reads = 0;
+    const monitor = new LivePitchMonitor({
+      mediaDevices: {
+        getUserMedia: vi.fn().mockResolvedValue({
+          getTracks: () => [{ stop: trackStop }]
+        } as unknown as MediaStream)
+      },
+      createAudioContext: () => ({
+        sampleRate: 48_000,
+        createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+        createAnalyser: () => ({
+          fftSize: 0,
+          getFloatTimeDomainData: (buffer) => {
+            reads += 1;
+            if (reads > 1) {
+              throw new Error('runtime analysis failed');
+            }
+            buffer.set(sineWave(440, 48_000, buffer.length));
+          },
+          connect: vi.fn(),
+          disconnect: vi.fn()
+        }),
+        close: contextClose
+      }),
+      animationFrames: {
+        request: (callback) => {
+          callbacks.push(callback);
+          return callbacks.length;
+        },
+        cancel: vi.fn()
+      },
+      now: () => reads * 80
+    });
+    const onFailure = vi.fn();
+
+    await monitor.start(vi.fn(), onFailure);
+    callbacks.shift()?.(80);
+
+    await vi.waitFor(() => expect(onFailure).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'runtime analysis failed'
+    })));
+    expect(trackStop).toHaveBeenCalledOnce();
+    expect(contextClose).toHaveBeenCalledOnce();
+  });
+
   it('keeps an already-running monitor instead of reacquiring the microphone', async () => {
     const trackStop = vi.fn();
     const microphone = { getTracks: () => [{ stop: trackStop }] } as unknown as MediaStream;

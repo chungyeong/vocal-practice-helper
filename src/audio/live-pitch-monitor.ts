@@ -66,6 +66,7 @@ export class LivePitchMonitor {
   private generation = 0;
   private startPromise: Promise<void> | null = null;
   private onPitch: ((pitch: DetectedPitch) => void) | null = null;
+  private onFailure: ((error: unknown) => void) | null = null;
   private readonly frame = new Float32Array(FRAME_SIZE);
   private readonly stabilizer = new PitchStabilizer();
   private lastAnalysisMs = Number.NEGATIVE_INFINITY;
@@ -85,8 +86,12 @@ export class LivePitchMonitor {
     this.tuningOffsetCents = normalizeTuningOffset(value);
   }
 
-  start(onPitch: (pitch: DetectedPitch) => void): Promise<void> {
+  start(
+    onPitch: (pitch: DetectedPitch) => void,
+    onFailure: (error: unknown) => void = () => undefined
+  ): Promise<void> {
     this.onPitch = onPitch;
+    this.onFailure = onFailure;
     if (this.isRunning) {
       return Promise.resolve();
     }
@@ -108,6 +113,7 @@ export class LivePitchMonitor {
     this.startPromise = null;
     this.isRunning = false;
     this.onPitch = null;
+    this.onFailure = null;
     this.lastAnalysisMs = Number.NEGATIVE_INFINITY;
     this.stabilizer.reset();
     if (this.frameHandle !== null) {
@@ -166,7 +172,7 @@ export class LivePitchMonitor {
       this.isRunning = true;
       this.lastAnalysisMs = Number.NEGATIVE_INFINITY;
       this.stabilizer.reset();
-      this.sample();
+      this.processSample(true);
     } catch (error) {
       try {
         await disposeResources(stream, context, source, analyser);
@@ -181,6 +187,7 @@ export class LivePitchMonitor {
         this.frameHandle = null;
         this.isRunning = false;
         this.onPitch = null;
+        this.onFailure = null;
         this.lastAnalysisMs = Number.NEGATIVE_INFINITY;
         this.stabilizer.reset();
       }
@@ -189,6 +196,21 @@ export class LivePitchMonitor {
   }
 
   private sample = (): void => {
+    this.processSample(false);
+  };
+
+  private processSample(throwOnError: boolean): void {
+    try {
+      this.sampleFrame();
+    } catch (error) {
+      if (throwOnError) {
+        throw error;
+      }
+      void this.handleRuntimeFailure(error);
+    }
+  }
+
+  private sampleFrame(): void {
     if (!this.isRunning || !this.analyser || !this.context) {
       return;
     }
@@ -221,7 +243,17 @@ export class LivePitchMonitor {
       );
     }
     this.frameHandle = this.animationFrames.request(this.sample);
-  };
+  }
+
+  private async handleRuntimeFailure(error: unknown): Promise<void> {
+    const onFailure = this.onFailure;
+    try {
+      await this.stop();
+    } catch (cleanupError) {
+      attachSecondaryError(error, cleanupError);
+    }
+    onFailure?.(error);
+  }
 }
 
 async function disposeResources(

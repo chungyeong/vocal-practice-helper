@@ -19,6 +19,7 @@ import { markLaunchGateSeen } from './privacy';
 import { LocalPracticeStore, type LocalRecording, type PracticeTemplate } from './storage/local-store';
 import { renderApp, type LocalPracticeApp } from './ui/app';
 import { renderBootstrapFailure } from './ui/bootstrap-error';
+import { drawPitchSegments } from './ui/pitch-canvas';
 import { advancePitchViewport, createPitchViewport, pitchAxisLabels, projectPitchWindow } from './ui/pitch-chart';
 import { registerPwa } from './pwa';
 import { practiceRuntimeMessage, recordingOverlayCopy, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, type AppLocale } from './i18n/catalog';
@@ -341,8 +342,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       requestedSemitone = 0;
       session.changeSemitone(requestedSemitone);
     },
-    onStartPitchMonitor: () => {
-      return pitchMonitor.start(reportLivePitch);
+    onStartPitchMonitor: (onFailure) => {
+      return pitchMonitor.start(reportLivePitch, onFailure);
     },
     onToggleRecording: async (mode) => {
       if (currentRecordingToken) {
@@ -518,20 +519,8 @@ function drawPitchOverlay(
   });
 
   context.strokeStyle = '#91b8ff';
+  context.fillStyle = '#91b8ff';
   context.lineWidth = 3;
-  projection.segments.forEach((segment) => {
-    if (segment.points.length === 0) {
-      return;
-    }
-    context.beginPath();
-    segment.points.forEach((point, index) => {
-      if (index === 0) {
-        context.moveTo(point.x, point.y);
-      } else {
-        context.lineTo(point.x, point.y);
-      }
-    });
-    context.stroke();
-  });
+  drawPitchSegments(context, projection.segments);
   // ds-allow-hardcode:end
 }

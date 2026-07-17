@@ -3,7 +3,7 @@ import * as catalogModule from '../../src/i18n/catalog';
 
 type RecordingOverlayCopy = (
   locale: AppLocale,
-  pitch: { note: string; cents: number; voiced: boolean } | null
+  pitch: { note: string; cents: number; voiced: boolean; inputLevel?: number } | null
 ) => { note: string; status: string };
 
 const recordingOverlayCopy = (catalogModule as unknown as {
@@ -197,6 +197,8 @@ describe('local interface translations', () => {
     for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
       const [notDetected, waiting, inTune, sharp, flat] = expected[locale];
       expect(recordingOverlayCopy(locale, null)).toEqual({ note: notDetected, status: waiting });
+      expect(recordingOverlayCopy(locale, { note: '—', cents: 0, voiced: false, inputLevel: 0.1 }))
+        .toEqual({ note: notDetected, status: localizeAppCopy(locale, '음높이 분석 중') });
       expect(recordingOverlayCopy(locale, { note: 'A4', cents: 5, voiced: true })).toEqual({ note: 'A4', status: inTune });
       expect(recordingOverlayCopy(locale, { note: 'F#4', cents: 18, voiced: true })).toEqual({ note: 'F#4', status: sharp });
       expect(recordingOverlayCopy(locale, { note: 'Bb3', cents: -18, voiced: true })).toEqual({ note: 'Bb3', status: flat });

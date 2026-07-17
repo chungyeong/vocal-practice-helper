@@ -128,7 +128,7 @@ export interface RenderAppOptions {
   onStartWarmup?: (input: WarmupTemplateInput) => Promise<PracticeTemplate | void> | PracticeTemplate | void;
   onSemitoneChange?: (delta: -1 | 1) => void;
   onResetSemitone?: () => void;
-  onStartPitchMonitor?: () => Promise<void> | void;
+  onStartPitchMonitor?: (onFailure: (error: unknown) => void) => Promise<void> | void;
   onToggleRecording?: (mode: RecordingMode) => Promise<boolean> | boolean;
   onExportRecording?: (recording: LocalRecording) => Promise<'shared' | 'downloaded'> | 'shared' | 'downloaded';
   onDeleteRecording?: (recordingId: string) => Promise<void> | void;
@@ -283,7 +283,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     let started: Promise<void> | void;
     try {
-      started = options.onStartPitchMonitor();
+      started = options.onStartPitchMonitor((error) => {
+        settlePracticeMicrophone(attempt, isMicrophonePermissionError(error) ? 'denied' : 'failed');
+      });
     } catch (error) {
       settlePracticeMicrophone(attempt, isMicrophonePermissionError(error) ? 'denied' : 'failed');
       return;

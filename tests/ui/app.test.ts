@@ -1073,6 +1073,23 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-action="toggle-playback"]')).toBeNull();
   });
 
+  it('returns to the retry-only gate after a runtime microphone failure', async () => {
+    let reportRuntimeFailure: ((error: unknown) => void) | undefined;
+    const app = renderApp(root, {
+      onStartPitchMonitor: (onFailure) => {
+        reportRuntimeFailure = onFailure;
+      }
+    });
+
+    app.navigate('practice');
+    await vi.waitFor(() => expect(root.querySelector('[data-live-curve]')).not.toBeNull());
+    reportRuntimeFailure?.(new Error('runtime analysis failed'));
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="retry-microphone"]')).not.toBeNull());
+    expect(root.querySelector('[data-action="toggle-playback"]')).toBeNull();
+    expect(root.querySelector('[data-action="toggle-recording"]')).toBeNull();
+  });
+
   it('ignores a late microphone success after Practice has been left', async () => {
     let resolveStart: (() => void) | undefined;
     const app = renderApp(root, {
