@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vocal-practice-shell-v4';
+const CACHE_NAME = 'vocal-practice-shell-v5';
 const PIANO_SAMPLE_BANK = [
   '/audio/piano/kawai-c2.mp3',
   '/audio/piano/kawai-fs2.mp3',

@@ -30,13 +30,23 @@ Scope: local song templates only
    yields after at most eight pitch frames, and reports monotonic progress only
    at a batch boundary and completion so the editor remains responsive on
    mobile and desktop browsers. Analysis remains entirely local while yielding.
-7. Completing analysis replaces only existing `analysis` events. Existing
+7. When both editor range boundaries form a valid segment, analysis samples
+   only windows fully contained within that segment and progress is based only
+   on those segment frames. When both boundaries are empty, analysis uses the
+   full source. An incomplete or invalid range fails before entering the busy
+   state. Generated event `timeSec` values remain absolute source times so the
+   reference stays aligned with source playback; no segment-relative rebasing
+   is performed. Analysis snapshots the raw editor boundaries when the action
+   is activated: only two actually empty boundary values select the full source,
+   malformed values never count as empty, and later edits do not change the
+   in-flight scope.
+8. Completing analysis replaces only existing `analysis` events. Existing
    `manual` events remain. The user must use the existing save action to
    persist the changed template.
-8. Any estimated reference is shifted by the same active semitone shift as
+9. Any estimated reference is shifted by the same active semitone shift as
    source playback. A queued key change therefore affects the reference on the
    same next pass as the processed source.
-9. The source lane and practice chart identify the orange dashed line as
+10. The source lane and practice chart identify the orange dashed line as
    `자동 분석 기준선`; the blue line is always the student's detected pitch.
 
 ## Non-goals

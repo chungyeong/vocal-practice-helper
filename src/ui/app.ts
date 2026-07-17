@@ -94,7 +94,11 @@ export interface RenderAppOptions {
   onAdConsentChange?: (consent: AdConsent) => Promise<void> | void;
   onStartPractice?: (input: PracticeStartInput) => Promise<PracticeTemplate | void> | PracticeTemplate | void;
   onInspectSource?: (source: File) => Promise<SourcePreview> | SourcePreview;
-  onAnalyzeReferencePitches?: (onProgress: (ratio: number) => void, signal: AbortSignal) => Promise<readonly ReferencePitchEvent[]> | readonly ReferencePitchEvent[];
+  onAnalyzeReferencePitches?: (
+    onProgress: (ratio: number) => void,
+    signal: AbortSignal,
+    range: ReferenceAnalysisRange
+  ) => Promise<readonly ReferencePitchEvent[]> | readonly ReferencePitchEvent[];
   onEditTemplate?: (templateId: string) => Promise<PracticeTemplate | null> | PracticeTemplate | null;
   onLoadTemplateSource?: (templateId: string) => Promise<File | null> | File | null;
   onSaveTemplateEdit?: (templateId: string, input: PracticeTemplateUpdateInput) => Promise<PracticeTemplate> | PracticeTemplate;
@@ -119,6 +123,10 @@ export interface SourcePreview {
   durationSec: number;
   waveformPeaks: readonly number[];
 }
+
+export type ReferenceAnalysisRange =
+  | { kind: 'full' }
+  | { kind: 'segment'; startSec: number; endSec: number };
 
 interface RecordingViewState {
   id: string;
@@ -303,6 +311,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       return;
     }
+    const analysisRange = resolveReferenceAnalysisRange(root, sourcePreview.durationSec);
+    if (!analysisRange) {
+      setMessage(root, uiFeedbackMessage(locale, 'invalid-range'));
+      return;
+    }
     const generation = referenceAnalysisGeneration;
     const analysisController = new AbortController();
     referenceAnalysisAbortController = analysisController;
@@ -329,7 +342,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
               return;
             }
             updateReferenceAnalysisProgress(root, ratio, locale);
-          }, analysisController.signal);
+          }, analysisController.signal, analysisRange);
         } catch (error) {
           callbackThrewSynchronously = true;
           throw error;
@@ -1735,6 +1748,31 @@ function readWarmupStartInput(root: HTMLElement): WarmupTemplateInput {
 
 function practiceTimeOrNull(value: string): number | null {
   return value.trim() === '' ? null : parsePracticeTime(value);
+}
+
+function resolveReferenceAnalysisRange(root: HTMLElement, sourceDurationSec: number): ReferenceAnalysisRange | null {
+  const rawStart = root.querySelector<HTMLInputElement>('[name="segment-start"]')?.value ?? '';
+  const rawEnd = root.querySelector<HTMLInputElement>('[name="segment-end"]')?.value ?? '';
+  if (rawStart === '' && rawEnd === '') {
+    return { kind: 'full' };
+  }
+  if (rawStart === '' || rawEnd === '') {
+    return null;
+  }
+  const startSec = parsePracticeTime(rawStart);
+  const endSec = parsePracticeTime(rawEnd);
+  if (
+    startSec === null
+    || endSec === null
+    || !Number.isFinite(startSec)
+    || !Number.isFinite(endSec)
+    || startSec < 0
+    || endSec > sourceDurationSec
+    || endSec - startSec < 0.5
+  ) {
+    return null;
+  }
+  return { kind: 'segment', startSec, endSec };
 }
 
 function editorKeyStepper(selected = 0): string {

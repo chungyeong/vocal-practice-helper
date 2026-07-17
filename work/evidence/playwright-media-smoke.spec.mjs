@@ -182,6 +182,30 @@ test('shows the automatic reference legend while keeping manual reference correc
   await expect(page.locator('[data-pitch-legend]')).toHaveText('주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.', { timeout: 15_000 });
 });
 
+test('analyzes only the trimmed source range and keeps its absolute timeline position', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '새 연습 만들기' }).click();
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'six-second-tone.wav',
+    mimeType: 'audio/wav',
+    buffer: createToneWav(6)
+  });
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+  await page.locator('input[name="segment-start"]').fill('00:02.0');
+  await page.locator('input[name="segment-end"]').fill('00:04.0');
+
+  await page.locator('[data-action="analyze-reference-pitches"]').click();
+
+  await expect(page.getByRole('button', { name: '분석 다시 하기', exact: true })).toBeEnabled({ timeout: 20_000 });
+  const xCoordinates = await page.locator('[data-source-reference-curve] path').evaluate((path) => {
+    const commands = path.getAttribute('d')?.matchAll(/[ML]\s+([\d.]+)/g) ?? [];
+    return Array.from(commands, (match) => Number(match[1]));
+  });
+  expect(xCoordinates.length).toBeGreaterThan(0);
+  expect(Math.min(...xCoordinates)).toBeGreaterThanOrEqual(54 + (2 / 6) * 340);
+  expect(Math.max(...xCoordinates)).toBeLessThanOrEqual(54 + (4 / 6) * 340);
+});
+
 test('paints analysis progress and keeps the page heartbeat responsive for a long local source', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '새 연습 만들기' }).click();

@@ -14,6 +14,8 @@ export interface ReferenceAnalysisProgress {
 }
 
 export interface ReferenceAnalysisOptions {
+  startSec?: number;
+  endSec?: number;
   cadenceSec?: number;
   yieldEveryFrames?: number;
   onProgress?: (progress: ReferenceAnalysisProgress) => void;
@@ -47,28 +49,32 @@ export async function analyzeLocalReferencePitches(
   const yieldEveryFrames = Math.min(8, Math.max(1, Math.floor(options.yieldEveryFrames ?? 8)));
   const durationSec = source.length / source.sampleRate;
   const halfFrameSec = FRAME_SIZE / ANALYSIS_SAMPLE_RATE / 2;
-  const totalFrames = Math.max(1, Math.floor(Math.max(0, durationSec - halfFrameSec) / cadenceSec) + 1);
+  const scope = resolveAnalysisScope(durationSec, halfFrameSec, cadenceSec, options);
   const channelViews = Array.from(
     { length: source.numberOfChannels },
     (_, channel) => source.getChannelData(channel)
   );
   const events: ReferencePitchEvent[] = [];
 
-  for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
+  for (let frameIndex = 0; frameIndex < scope.totalFrames; frameIndex += 1) {
     throwIfAborted(options.signal);
-    const timeSec = Math.min(durationSec, halfFrameSec + frameIndex * cadenceSec);
+    const timeSec = scope.firstCenterSec + frameIndex * scope.frameCadenceSec;
     const estimate = estimateFrameMidi(source, channelViews, timeSec);
     events.push({
-      timeSec: Number(timeSec.toFixed(3)),
+      timeSec: Number(timeSec.toFixed(6)),
       midi: estimate?.midi ?? null,
       origin: 'analysis',
       ...(estimate ? { confidence: Number(estimate.confidence.toFixed(3)) } : {})
     });
     const completedFrames = frameIndex + 1;
     const completedBatch = completedFrames % yieldEveryFrames === 0;
-    const completedAnalysis = completedFrames === totalFrames;
+    const completedAnalysis = completedFrames === scope.totalFrames;
     if (completedBatch || completedAnalysis) {
-      options.onProgress?.({ completedFrames, totalFrames, ratio: completedFrames / totalFrames });
+      options.onProgress?.({
+        completedFrames,
+        totalFrames: scope.totalFrames,
+        ratio: completedFrames / scope.totalFrames
+      });
     }
     if (!completedAnalysis && completedBatch) {
       await (options.yieldToEventLoop?.() ?? yieldToEventLoop());
@@ -160,6 +166,54 @@ function mixedResampledSample(
 
 function isUsableSource(source: AnalysisAudioBuffer): boolean {
   return Number.isFinite(source.sampleRate) && source.sampleRate > 0 && Number.isInteger(source.length) && source.length > 0 && source.numberOfChannels > 0;
+}
+
+function resolveAnalysisScope(
+  durationSec: number,
+  halfFrameSec: number,
+  cadenceSec: number,
+  options: Pick<ReferenceAnalysisOptions, 'startSec' | 'endSec'>
+): { firstCenterSec: number; frameCadenceSec: number; totalFrames: number } {
+  const hasStart = options.startSec !== undefined;
+  const hasEnd = options.endSec !== undefined;
+  if (hasStart !== hasEnd) {
+    throw invalidAnalysisRange();
+  }
+
+  if (!hasStart && !hasEnd) {
+    return {
+      firstCenterSec: Math.min(durationSec, halfFrameSec),
+      frameCadenceSec: cadenceSec,
+      totalFrames: Math.max(1, Math.floor(Math.max(0, durationSec - halfFrameSec) / cadenceSec) + 1)
+    };
+  }
+
+  const startSec = options.startSec as number;
+  const endSec = options.endSec as number;
+  if (
+    !Number.isFinite(startSec)
+    || !Number.isFinite(endSec)
+    || startSec < 0
+    || endSec > durationSec
+    || endSec <= startSec
+    || endSec - startSec < 0.5
+  ) {
+    throw invalidAnalysisRange();
+  }
+
+  const halfFrameSamples = FRAME_SIZE / 2;
+  const firstFrameSample = Math.ceil(startSec * ANALYSIS_SAMPLE_RATE);
+  const lastFrameSample = Math.ceil(endSec * ANALYSIS_SAMPLE_RATE) - FRAME_SIZE;
+  const cadenceSamples = Math.max(1, Math.round(cadenceSec * ANALYSIS_SAMPLE_RATE));
+  return {
+    firstCenterSec: (firstFrameSample + halfFrameSamples) / ANALYSIS_SAMPLE_RATE,
+    frameCadenceSec: cadenceSamples / ANALYSIS_SAMPLE_RATE,
+    totalFrames: Math.max(1, Math.floor((lastFrameSample - firstFrameSample) / cadenceSamples) + 1)
+  };
+}
+
+function invalidAnalysisRange(): Error {
+  return new Error('분석 구간은 원곡 안에서 0.5초 이상으로 지정해야 합니다.');
 }
 
 function clamp(value: number, min: number, max: number): number {

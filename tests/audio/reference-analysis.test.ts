@@ -31,6 +31,88 @@ describe('local automatic reference analysis', () => {
     expect(progress.at(-1)).toBe(1);
   });
 
+  it('analyzes only the selected segment while keeping absolute source timestamps', async () => {
+    const sampleRate = 4_000;
+    const durationSec = 4;
+    const samples = new Float32Array(sampleRate * durationSec);
+    for (let index = 0; index < samples.length; index += 1) {
+      const frequencyHz = index < sampleRate * 2 ? 220 : 440;
+      samples[index] = 0.45 * Math.sin((2 * Math.PI * frequencyHz * index) / sampleRate);
+    }
+    const progress: Array<{ completedFrames: number; totalFrames: number; ratio: number }> = [];
+    const rangeOptions = {
+      startSec: 2,
+      endSec: 3.2,
+      cadenceSec: 0.15,
+      onProgress: (update: { completedFrames: number; totalFrames: number; ratio: number }) => progress.push(update)
+    };
+
+    const result = await analyzeLocalReferencePitches({
+      sampleRate,
+      length: samples.length,
+      numberOfChannels: 1,
+      getChannelData: () => samples
+    }, rangeOptions);
+
+    expect(result).toHaveLength(8);
+    expect(result[0]?.timeSec).toBe(2.048);
+    expect(result.at(-1)?.timeSec).toBe(3.098);
+    expect(result.every((event) => event.timeSec - 0.048 >= 2 && event.timeSec + 0.048 <= 3.2)).toBe(true);
+    expect(result.filter((event) => event.midi !== null).every((event) => event.midi === 69)).toBe(true);
+    expect(progress).toEqual([{ completedFrames: 8, totalFrames: 8, ratio: 1 }]);
+  });
+
+  it('rejects an incomplete or invalid explicit analysis segment', async () => {
+    const source = sineBuffer(220, 3, 4_000);
+    const invalidRanges = [
+      { startSec: 1 },
+      { endSec: 2 },
+      { startSec: Number.NaN, endSec: 2 },
+      { startSec: 1, endSec: Number.POSITIVE_INFINITY },
+      { startSec: -1, endSec: 1 },
+      { startSec: 2, endSec: 1 },
+      { startSec: 1, endSec: 3.1 },
+      { startSec: 1, endSec: 1.49 }
+    ];
+
+    for (const range of invalidRanges) {
+      await expect(analyzeLocalReferencePitches(source, range)).rejects.toThrow('분석 구간');
+    }
+  });
+
+  it('preserves full-source analysis for a source shorter than the explicit segment minimum', async () => {
+    const result = await analyzeLocalReferencePitches(sineBuffer(220, 0.3, 4_000));
+
+    expect(result.length).toBeGreaterThan(0);
+    expect(result[0]?.timeSec).toBe(0.048);
+  });
+
+  it('keeps the first full-source timestamp inside audio shorter than half a frame', async () => {
+    const result = await analyzeLocalReferencePitches(sineBuffer(220, 0.03, 4_000));
+
+    expect(result).toHaveLength(1);
+    expect(result[0]?.timeSec).toBeGreaterThanOrEqual(0);
+    expect(result[0]?.timeSec).toBeLessThanOrEqual(0.03);
+  });
+
+  it('snaps fractional segment boundaries inward to fully contained analysis samples', async () => {
+    const sampleRate = 4_000;
+    const startSec = 0.0001;
+    const endSec = 0.5001;
+    const result = await analyzeLocalReferencePitches(sineBuffer(220, 1, sampleRate), {
+      startSec,
+      endSec,
+      cadenceSec: 0.15
+    });
+
+    expect(result.length).toBeGreaterThan(0);
+    for (const event of result) {
+      const centerSample = Math.round(event.timeSec * sampleRate);
+      expect(centerSample - 384 / 2).toBeGreaterThanOrEqual(Math.ceil(startSec * sampleRate));
+      expect(centerSample - 384 / 2 + 383).toBeLessThan(Math.ceil(endSec * sampleRate));
+    }
+  });
+
   it('records silent windows as gaps rather than inventing a reference note', async () => {
     const sampleRate = 44_100;
     const samples = new Float32Array(sampleRate);

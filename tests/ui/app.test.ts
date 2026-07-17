@@ -368,7 +368,11 @@ describe('local practice app views', () => {
 
   it('starts local reference analysis only after one explicit user action', async () => {
     const onInspectSource = vi.fn(async () => ({ durationSec: 112, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
-    const onAnalyzeReferencePitches = vi.fn(async (onProgress: (ratio: number) => void) => {
+    const onAnalyzeReferencePitches = vi.fn(async (
+      onProgress: (ratio: number) => void,
+      _signal: AbortSignal,
+      _range: { startSec: number; endSec: number }
+    ) => {
       onProgress(1);
       return [{ timeSec: 0, midi: 60, origin: 'analysis' as const }];
     });
@@ -385,7 +389,127 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
 
     await vi.waitFor(() => expect(onAnalyzeReferencePitches).toHaveBeenCalledOnce());
+    expect(onAnalyzeReferencePitches).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.any(AbortSignal),
+      { kind: 'full' }
+    );
     expect(root.textContent).toContain('자동 분석 기준선');
+  });
+
+  it('keeps an empty range in full-source mode for audio shorter than the segment minimum', async () => {
+    const onInspectSource = vi.fn(async () => ({ durationSec: 0.3, waveformPeaks: [0.1, 0.8] }));
+    const onAnalyzeReferencePitches = vi.fn(async () => []);
+    renderApp(root, { onInspectSource, onAnalyzeReferencePitches } as Parameters<typeof renderApp>[1]);
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    Object.defineProperty(input, 'files', { value: [new File(['short audio'], 'short.mp3', { type: 'audio/mpeg' })] });
+    input?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="analyze-reference-pitches"]')).not.toBeNull());
+    root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
+
+    await vi.waitFor(() => expect(onAnalyzeReferencePitches).toHaveBeenCalledOnce());
+    expect(onAnalyzeReferencePitches).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.any(AbortSignal),
+      { kind: 'full' }
+    );
+  });
+
+  it('forwards the current trimmed range to local reference analysis', async () => {
+    const onInspectSource = vi.fn(async () => ({ durationSec: 112, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
+    const onAnalyzeReferencePitches = vi.fn(async (
+      onProgress: (ratio: number) => void,
+      _signal: AbortSignal,
+      _range: { startSec: number; endSec: number }
+    ) => {
+      onProgress(1);
+      return [{ timeSec: 95, midi: 60, origin: 'analysis' as const }];
+    });
+    renderApp(root, { onInspectSource, onAnalyzeReferencePitches } as Parameters<typeof renderApp>[1]);
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    Object.defineProperty(input, 'files', { value: [new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' })] });
+    input?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="analyze-reference-pitches"]')).not.toBeNull());
+    const start = root.querySelector<HTMLInputElement>('[name="segment-start"]');
+    const end = root.querySelector<HTMLInputElement>('[name="segment-end"]');
+    if (!start || !end) {
+      throw new Error('segment controls are unavailable');
+    }
+    start.value = '01:35.0';
+    end.value = '01:52.0';
+    root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
+
+    await vi.waitFor(() => expect(onAnalyzeReferencePitches).toHaveBeenCalledOnce());
+    expect(onAnalyzeReferencePitches).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.any(AbortSignal),
+      { kind: 'segment', startSec: 95, endSec: 112 }
+    );
+  });
+
+  it('keeps the trimmed range snapshot from the moment analysis is activated', async () => {
+    const onInspectSource = vi.fn(async () => ({ durationSec: 112, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
+    const onAnalyzeReferencePitches = vi.fn(async () => []);
+    renderApp(root, { onInspectSource, onAnalyzeReferencePitches } as Parameters<typeof renderApp>[1]);
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    Object.defineProperty(input, 'files', { value: [new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' })] });
+    input?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="analyze-reference-pitches"]')).not.toBeNull());
+    const start = root.querySelector<HTMLInputElement>('[name="segment-start"]');
+    const end = root.querySelector<HTMLInputElement>('[name="segment-end"]');
+    if (!start || !end) {
+      throw new Error('segment controls are unavailable');
+    }
+    start.value = '00:10.0';
+    end.value = '00:20.0';
+    root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
+    start.value = '00:30.0';
+    end.value = '00:40.0';
+
+    await vi.waitFor(() => expect(onAnalyzeReferencePitches).toHaveBeenCalledOnce());
+    expect(onAnalyzeReferencePitches).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.any(AbortSignal),
+      { kind: 'segment', startSec: 10, endSec: 20 }
+    );
+  });
+
+  it.each([
+    ['00:10.0', ''],
+    ['not-a-time', 'also-not-a-time'],
+    ['   ', ''],
+    [' ', '   '],
+    ['00:20.0', '00:10.0'],
+    ['00:10.0', '00:10.2'],
+    ['00:10.0', '02:00.0']
+  ])('rejects invalid analysis range %s–%s before entering the busy state', async (startValue, endValue) => {
+    const onInspectSource = vi.fn(async () => ({ durationSec: 112, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
+    const onAnalyzeReferencePitches = vi.fn(async () => []);
+    renderApp(root, { onInspectSource, onAnalyzeReferencePitches } as Parameters<typeof renderApp>[1]);
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    Object.defineProperty(input, 'files', { value: [new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' })] });
+    input?.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="analyze-reference-pitches"]')).not.toBeNull());
+    const start = root.querySelector<HTMLInputElement>('[name="segment-start"]');
+    const end = root.querySelector<HTMLInputElement>('[name="segment-end"]');
+    if (!start || !end) {
+      throw new Error('segment controls are unavailable');
+    }
+    start.value = startValue;
+    end.value = endValue;
+    root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
+
+    expect(onAnalyzeReferencePitches).not.toHaveBeenCalled();
+    expect(root.querySelector('[data-analysis-busy="true"]')).toBeNull();
+    expect(root.textContent).toContain('0.5초 이상인 시작과 끝 시간을 먼저 정하세요.');
   });
 
   it('moves a source waveform playhead with local preview time and can set the segment start', async () => {
