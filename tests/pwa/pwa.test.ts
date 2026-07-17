@@ -293,6 +293,28 @@ describe('PWA registration', () => {
       .toBeLessThan(currentCache.match.mock.invocationCallOrder[0]);
   });
 
+  it('rejects an offline asset-looking navigation without using the app-shell fallback', async () => {
+    const {
+      currentCache,
+      fetchMock,
+      handlers
+    } = await loadServiceWorkerHarness();
+    const request = {
+      method: 'GET',
+      mode: 'navigate',
+      url: 'https://vocal.test/assets/missing.js'
+    };
+    const networkError = new TypeError('offline');
+    fetchMock.mockRejectedValueOnce(networkError);
+    currentCache.match.mockResolvedValueOnce(undefined);
+
+    await expect(dispatchFetch(handlers, request)).rejects.toBe(networkError);
+    expect(fetchMock).toHaveBeenCalledWith(request);
+    expect(currentCache.match).toHaveBeenCalledOnce();
+    expect(currentCache.match).toHaveBeenCalledWith(request);
+    expect(currentCache.match).not.toHaveBeenCalledWith('/index.html');
+  });
+
   it('declares a local install icon for the standalone PWA', async () => {
     const manifest = JSON.parse(await readFile(new URL('../../public/manifest.webmanifest', import.meta.url), 'utf8')) as {
       name?: string;

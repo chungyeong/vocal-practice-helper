@@ -50,6 +50,9 @@ self.addEventListener('fetch', (event) => {
   const isContentHashedAsset =
     /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$/
     .test(requestUrl.pathname);
+  const isAssetLookingPath =
+    /^\/(?:assets|audio|fonts)\//.test(requestUrl.pathname)
+    || /\.[A-Za-z0-9]+$/.test(requestUrl.pathname);
   const isStableAppResource = requestUrl.pathname === '/'
     || requestUrl.pathname === '/index.html'
     || requestUrl.pathname === '/manifest.webmanifest'
@@ -67,7 +70,11 @@ self.addEventListener('fetch', (event) => {
       if (isContentHashedAsset) {
         return cacheFirst(cache, request);
       }
-      return networkFirst(cache, request, isNavigation ? '/index.html' : undefined);
+      return networkFirst(
+        cache,
+        request,
+        isNavigation && !isAssetLookingPath ? '/index.html' : undefined
+      );
     })
   );
 });
