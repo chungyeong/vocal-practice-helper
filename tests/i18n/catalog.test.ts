@@ -1,4 +1,4 @@
-import { bootstrapFailureCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, type AppLocale } from '../../src/i18n/catalog';
+import { bootstrapFailureCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
 
 type RecordingOverlayCopy = (
@@ -119,6 +119,21 @@ describe('local interface translations', () => {
     expect(copy.retry).not.toBe('');
   });
 
+  it.each<AppLocale>(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'])('provides complete microphone gate states for %s', (locale) => {
+    for (const status of ['requesting', 'denied', 'failed'] as const) {
+      const copy = microphoneGateCopy(locale, status);
+      expect(copy.stage).not.toBe('');
+      expect(copy.kicker).not.toBe('');
+      expect(copy.title).not.toBe('');
+      expect(copy.description).not.toBe('');
+      expect(copy.busy).not.toBe('');
+      expect(copy.retry).not.toBe('');
+      if (locale !== 'ko') {
+        expect(Object.values(copy).join(' ')).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+      }
+    }
+  });
+
   it.each<AppLocale>(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'])('provides a localized retained-recording recovery message for %s', (locale) => {
     expect(recordingRecoveryMessage(locale)).not.toBe('');
   });
@@ -214,7 +229,7 @@ describe('local interface translations', () => {
     for (const key of [
       'microphone-recording', 'recording-generic', 'reference-preview-unavailable', 'source-preview-unavailable',
       'invalid-range', 'source-preview-play-failed', 'source-required', 'source-preparing', 'source-open-failed', 'template-open-failed',
-      'warmup-create-failed', 'playback-start-failed', 'microphone-pitch', 'pitch-start-failed',
+      'warmup-create-failed', 'playback-start-failed',
       'source-selected', 'source-analyze-failed', 'source-preview-resume-failed', 'leave-recording-failed', 'queued-key',
       'template-save-failed', 'template-delete-failed', 'recording-recover-failed', 'recording-discard-failed',
       'repeat-settings-save-failed'

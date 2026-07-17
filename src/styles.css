@@ -467,7 +467,11 @@ input, select {
 .target-note { margin: var(--space-5) 0 calc(var(--space-5) * -1); color: var(--color-focus-muted); font-size: var(--text-xs); }
 .target-note strong { color: var(--color-focus-record); font-size: var(--text-sm); }
 .capability-message { margin: calc(var(--space-4) * -1) 0 0; color: var(--color-focus-record); font-size: var(--text-xs); line-height: var(--leading-body); }
-.microphone-unavailable { margin: 0; padding-block: var(--space-6); border-block: var(--border-hairline) solid var(--color-focus-line); color: var(--color-focus-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
+.microphone-gate { display: grid; min-block-size: min(68vh, 38rem); align-content: center; gap: var(--space-5); padding: var(--space-8); color: var(--color-focus-text); text-align: center; }
+.microphone-gate h1, .microphone-gate p { margin: 0; }
+.microphone-gate h1 { font-family: var(--font-display); font-size: clamp(2rem, 8vw, 4rem); line-height: var(--leading-tight); }
+.microphone-gate > p:not(.kicker) { color: var(--color-focus-muted); line-height: var(--leading-body); }
+.microphone-gate .status-pill { justify-self: center; }
 .transport { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: var(--space-3); }
 .practice-page .button-secondary { border-color: var(--color-focus-line); background: transparent; color: var(--color-focus-text); }
 .practice-page .button-secondary:hover { background: var(--color-focus-status); }

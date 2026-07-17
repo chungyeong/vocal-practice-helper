@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { renderApp } from '../../src/ui/app';
+import { renderApp as renderProductionApp } from '../../src/ui/app';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
 
 function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
@@ -17,6 +17,16 @@ function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemp
     updatedAt: 1,
     ...overrides
   };
+}
+
+function renderApp(
+  root: HTMLElement,
+  options: Parameters<typeof renderProductionApp>[1] = {}
+) {
+  return renderProductionApp(root, {
+    onStartPitchMonitor: () => undefined,
+    ...options
+  });
 }
 
 describe('local practice app views', () => {
@@ -1008,11 +1018,86 @@ describe('local practice app views', () => {
     app.navigate('practice');
     root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.click();
     root.querySelector<HTMLButtonElement>('[data-action="shift-down"]')?.click();
-    root.querySelector<HTMLButtonElement>('[data-action="start-pitch-monitor"]')?.click();
 
     expect(onTogglePlayback).toHaveBeenCalledOnce();
     expect(onSemitoneChange).toHaveBeenCalledWith(-1);
     expect(onStartPitchMonitor).toHaveBeenCalledOnce();
+  });
+
+  it('shows only the microphone gate until automatic startup succeeds', async () => {
+    let resolveStart: (() => void) | undefined;
+    const onStartPitchMonitor = vi.fn(() => new Promise<void>((resolve) => {
+      resolveStart = resolve;
+    }));
+    const app = renderApp(root, { onStartPitchMonitor });
+
+    app.navigate('practice');
+
+    expect(onStartPitchMonitor).toHaveBeenCalledOnce();
+    expect(root.querySelector('[data-microphone-gate]')).not.toBeNull();
+    expect(root.querySelector('[data-action="toggle-playback"]')).toBeNull();
+    expect(root.querySelector('[data-action="toggle-recording"]')).toBeNull();
+
+    resolveStart?.();
+    await vi.waitFor(() => expect(root.querySelector('[data-live-curve]')).not.toBeNull());
+    expect(root.querySelector('[data-action="start-pitch-monitor"]')).toBeNull();
+  });
+
+  it('keeps practice blocked after microphone denial and opens it after retry succeeds', async () => {
+    const onStartPitchMonitor = vi.fn()
+      .mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'))
+      .mockResolvedValueOnce(undefined);
+    const app = renderApp(root, { onStartPitchMonitor });
+
+    app.navigate('practice');
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="retry-microphone"]')).not.toBeNull());
+    expect(root.querySelector('[data-action="toggle-playback"]')).toBeNull();
+    expect(root.querySelector('[data-action="toggle-recording"]')).toBeNull();
+
+    root.querySelector<HTMLButtonElement>('[data-action="retry-microphone"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector('[data-live-curve]')).not.toBeNull());
+    expect(onStartPitchMonitor).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a generic microphone startup failure behind the retry gate', async () => {
+    const app = renderApp(root, {
+      onStartPitchMonitor: async () => Promise.reject(new Error('device unavailable'))
+    });
+
+    app.navigate('practice');
+
+    await vi.waitFor(() => expect(root.textContent).toContain('마이크를 시작하지 못했습니다'));
+    expect(root.querySelector('[data-action="retry-microphone"]')).not.toBeNull();
+    expect(root.querySelector('[data-action="toggle-playback"]')).toBeNull();
+  });
+
+  it('ignores a late microphone success after Practice has been left', async () => {
+    let resolveStart: (() => void) | undefined;
+    const app = renderApp(root, {
+      onStartPitchMonitor: () => new Promise<void>((resolve) => {
+        resolveStart = resolve;
+      })
+    });
+    app.navigate('practice');
+
+    app.navigate('home');
+    resolveStart?.();
+    await Promise.resolve();
+
+    expect(root.querySelector<HTMLElement>('[data-view]')?.dataset.view).toBe('home');
+    expect(root.querySelector('[data-live-curve]')).toBeNull();
+  });
+
+  it('treats missing microphone integration as a blocked Practice state', () => {
+    const app = renderProductionApp(root);
+
+    app.navigate('practice');
+
+    expect(root.textContent).toContain('마이크를 시작하지 못했습니다');
+    expect(root.querySelector('[data-action="retry-microphone"]')).not.toBeNull();
+    expect(root.querySelector('[data-action="toggle-playback"]')).toBeNull();
   });
 
   it('changes and persists repeat settings from an opened song template', async () => {
@@ -1348,11 +1433,12 @@ describe('local practice app views', () => {
 
     const endPractice = root.querySelector('[data-action="open-library"]')?.textContent ?? '';
     const currentPractice = root.querySelector('.practice-meta .kicker')?.textContent ?? '';
-    const startPitchMonitor = root.querySelector('[data-action="start-pitch-monitor"]')?.textContent ?? '';
+    const startRecording = root.querySelector('[data-action="toggle-recording"]')?.textContent ?? '';
     expect(endPractice).toBe('End practice');
     expect(currentPractice).toBe('Current practice');
-    expect(startPitchMonitor).toBe('Start pitch monitor');
-    expect(`${endPractice} ${currentPractice} ${startPitchMonitor}`).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+    expect(startRecording).toBe('Start recording');
+    expect(root.querySelector('[data-action="start-pitch-monitor"]')).toBeNull();
+    expect(`${endPractice} ${currentPractice} ${startRecording}`).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
   });
 
   it('localizes English Practice key controls, live chart accessibility, and recent-pitch explanation', () => {
@@ -1795,6 +1881,15 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('입력 대기');
   });
 
+  it('states that audible input is being analysed when no stable pitch is available yet', () => {
+    const app = renderApp(root);
+    app.navigate('practice');
+
+    app.setLivePitch({ note: '—', cents: 0, confidence: 0, voiced: false, inputLevel: 0.2 });
+
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('음높이 분석 중');
+  });
+
   it('renders a single voiced pitch as a visible point', () => {
     const app = renderApp(root);
     app.navigate('practice');
@@ -1984,19 +2079,19 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-pitch-octave-label="C3"]')).toBeNull();
   });
 
-  it('keeps practice usable and explains when microphone permission is denied', async () => {
+  it('blocks practice and explains when microphone permission is denied', async () => {
     const app = renderApp(root, { onStartPitchMonitor: async () => Promise.reject(new DOMException('Denied', 'NotAllowedError')) });
 
     app.navigate('practice');
-    root.querySelector<HTMLButtonElement>('[data-action="start-pitch-monitor"]')?.click();
 
-    await vi.waitFor(() => expect(root.textContent).toContain('마이크 권한을 허용하면 실시간 피치를 볼 수 있습니다.'));
-    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')).not.toBeNull();
+    await vi.waitFor(() => expect(root.textContent).toContain('마이크 권한이 필요합니다'));
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')).toBeNull();
     expect(root.querySelector('[data-action="start-pitch-monitor"]')).toBeNull();
     expect(root.querySelector('[data-action="toggle-recording"]')).toBeNull();
+    expect(root.querySelector('[data-action="retry-microphone"]')).not.toBeNull();
   });
 
-  it('shows an understandable English replacement when microphone permission is denied', async () => {
+  it('shows an understandable English gate when microphone permission is denied', async () => {
     const app = renderApp(root, {
       locale: 'en',
       languagePreference: 'en',
@@ -2004,15 +2099,12 @@ describe('local practice app views', () => {
     });
     app.navigate('practice');
 
-    root.querySelector<HTMLButtonElement>('[data-action="start-pitch-monitor"]')?.click();
-
-    await vi.waitFor(() => expect(root.querySelector('.microphone-unavailable')).not.toBeNull());
-    const explanation = root.querySelector('.microphone-unavailable')?.textContent ?? '';
-    const feedback = root.querySelector('.practice-message')?.textContent ?? '';
-    expect(explanation).toContain('Pitch monitoring and recording are hidden because microphone access is unavailable.');
-    expect(explanation).toContain('Allow access in your browser settings, then reload the page.');
-    expect(feedback).toBe('Allow microphone access to view live pitch.');
-    expect(`${explanation} ${feedback}`).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+    await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')?.textContent).toContain('Microphone access is required'));
+    const gate = root.querySelector('[data-microphone-gate]')?.textContent ?? '';
+    expect(gate).toContain('Microphone access is required');
+    expect(gate).toContain('Allow microphone access to start pitch analysis and practice.');
+    expect(gate).toContain('Reconnect microphone');
+    expect(gate).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
   });
 
   it('shows a headphone notice and waits for confirmation before requesting local recording permissions', async () => {

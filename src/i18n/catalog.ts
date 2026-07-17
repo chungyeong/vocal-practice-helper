@@ -24,6 +24,17 @@ export interface RecordingOverlayCopy {
   status: string;
 }
 
+export type MicrophoneGateStatus = 'requesting' | 'denied' | 'failed';
+
+export interface MicrophoneGateCopy {
+  stage: string;
+  kicker: string;
+  title: string;
+  description: string;
+  busy: string;
+  retry: string;
+}
+
 export type UiFeedbackMessageKey =
   | 'microphone-recording'
   | 'recording-generic'
@@ -47,8 +58,6 @@ export type UiFeedbackMessageKey =
   | 'recording-discard-failed'
   | 'warmup-create-failed'
   | 'playback-start-failed'
-  | 'microphone-pitch'
-  | 'pitch-start-failed'
   | 'source-selected'
   | 'source-analyze-failed'
   | 'source-preview-resume-failed'
@@ -100,6 +109,165 @@ const recordingRecoveryMessages: Record<AppLocale, string> = {
   'zh-CN': '无法保存录音，但可用部分已作为中断录音保留。你可以在练习笔记中恢复它。',
   'zh-TW': '無法儲存錄音，但可用部分已保留為中斷的錄音。你可以在練習筆記中復原它。',
   es: 'No se pudo guardar la grabación, pero la parte disponible se conservó como una grabación interrumpida. Puedes recuperarla desde Notas de práctica.'
+};
+
+const microphoneGateMessages: Record<AppLocale, Record<MicrophoneGateStatus, MicrophoneGateCopy>> = {
+  ko: {
+    requesting: {
+      stage: '마이크 준비',
+      kicker: '마이크 필수',
+      title: '마이크를 연결하고 있습니다',
+      description: '피치 분석을 준비한 뒤 연습 화면을 엽니다.',
+      busy: '연결 중…',
+      retry: '마이크 다시 연결'
+    },
+    denied: {
+      stage: '마이크 준비',
+      kicker: '마이크 필수',
+      title: '마이크 권한이 필요합니다',
+      description: '마이크를 허용해야 피치 분석과 연습을 시작할 수 있습니다.',
+      busy: '연결 중…',
+      retry: '마이크 다시 연결'
+    },
+    failed: {
+      stage: '마이크 준비',
+      kicker: '마이크 필수',
+      title: '마이크를 시작하지 못했습니다',
+      description: '마이크 연결을 확인한 뒤 다시 시도하세요.',
+      busy: '연결 중…',
+      retry: '마이크 다시 연결'
+    }
+  },
+  en: {
+    requesting: {
+      stage: 'Microphone setup',
+      kicker: 'Microphone required',
+      title: 'Connecting the microphone',
+      description: 'Practice opens after pitch analysis is ready.',
+      busy: 'Connecting…',
+      retry: 'Reconnect microphone'
+    },
+    denied: {
+      stage: 'Microphone setup',
+      kicker: 'Microphone required',
+      title: 'Microphone access is required',
+      description: 'Allow microphone access to start pitch analysis and practice.',
+      busy: 'Connecting…',
+      retry: 'Reconnect microphone'
+    },
+    failed: {
+      stage: 'Microphone setup',
+      kicker: 'Microphone required',
+      title: 'Could not start the microphone',
+      description: 'Check your microphone connection and try again.',
+      busy: 'Connecting…',
+      retry: 'Reconnect microphone'
+    }
+  },
+  ja: {
+    requesting: {
+      stage: 'マイクの準備',
+      kicker: 'マイクが必要です',
+      title: 'マイクに接続しています',
+      description: 'ピッチ分析の準備ができると練習画面が開きます。',
+      busy: '接続中…',
+      retry: 'マイクに再接続'
+    },
+    denied: {
+      stage: 'マイクの準備',
+      kicker: 'マイクが必要です',
+      title: 'マイクの許可が必要です',
+      description: 'ピッチ分析と練習を始めるにはマイクを許可してください。',
+      busy: '接続中…',
+      retry: 'マイクに再接続'
+    },
+    failed: {
+      stage: 'マイクの準備',
+      kicker: 'マイクが必要です',
+      title: 'マイクを開始できませんでした',
+      description: 'マイクの接続を確認して、もう一度お試しください。',
+      busy: '接続中…',
+      retry: 'マイクに再接続'
+    }
+  },
+  'zh-CN': {
+    requesting: {
+      stage: '麦克风设置',
+      kicker: '需要麦克风',
+      title: '正在连接麦克风',
+      description: '音高分析准备完成后将打开练习页面。',
+      busy: '正在连接…',
+      retry: '重新连接麦克风'
+    },
+    denied: {
+      stage: '麦克风设置',
+      kicker: '需要麦克风',
+      title: '需要麦克风权限',
+      description: '请允许使用麦克风以开始音高分析和练习。',
+      busy: '正在连接…',
+      retry: '重新连接麦克风'
+    },
+    failed: {
+      stage: '麦克风设置',
+      kicker: '需要麦克风',
+      title: '无法启动麦克风',
+      description: '请检查麦克风连接后重试。',
+      busy: '正在连接…',
+      retry: '重新连接麦克风'
+    }
+  },
+  'zh-TW': {
+    requesting: {
+      stage: '麥克風設定',
+      kicker: '需要麥克風',
+      title: '正在連接麥克風',
+      description: '音高分析準備完成後將開啟練習頁面。',
+      busy: '正在連接…',
+      retry: '重新連接麥克風'
+    },
+    denied: {
+      stage: '麥克風設定',
+      kicker: '需要麥克風',
+      title: '需要麥克風權限',
+      description: '請允許使用麥克風以開始音高分析與練習。',
+      busy: '正在連接…',
+      retry: '重新連接麥克風'
+    },
+    failed: {
+      stage: '麥克風設定',
+      kicker: '需要麥克風',
+      title: '無法啟動麥克風',
+      description: '請檢查麥克風連接後再試一次。',
+      busy: '正在連接…',
+      retry: '重新連接麥克風'
+    }
+  },
+  es: {
+    requesting: {
+      stage: 'Configuración del micrófono',
+      kicker: 'Micrófono obligatorio',
+      title: 'Conectando el micrófono',
+      description: 'La práctica se abrirá cuando el análisis de tono esté listo.',
+      busy: 'Conectando…',
+      retry: 'Reconectar micrófono'
+    },
+    denied: {
+      stage: 'Configuración del micrófono',
+      kicker: 'Micrófono obligatorio',
+      title: 'Se necesita acceso al micrófono',
+      description: 'Permite el micrófono para iniciar el análisis de tono y la práctica.',
+      busy: 'Conectando…',
+      retry: 'Reconectar micrófono'
+    },
+    failed: {
+      stage: 'Configuración del micrófono',
+      kicker: 'Micrófono obligatorio',
+      title: 'No se pudo iniciar el micrófono',
+      description: 'Comprueba la conexión del micrófono e inténtalo de nuevo.',
+      busy: 'Conectando…',
+      retry: 'Reconectar micrófono'
+    }
+  }
 };
 
 const pitchShiftCapabilityMessages: Record<AppLocale, Record<PitchShiftFailureReason, string>> = {
@@ -250,7 +418,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '최근 10초 내 목소리 피치 변화': 'Voice pitch over the last 10 seconds',
     '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': 'This is your voice over the last 10 seconds, not the original melody. Silent sections are not connected.',
     '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': 'Pitch monitoring and recording are hidden because microphone access is unavailable. Allow access in your browser settings, then reload the page.',
-    '피치 보기 시작': 'Start pitch monitor',
     '로컬 녹음 안내': 'Local recording notice',
     '이어폰을 사용하고 있나요?': 'Are you using headphones?',
     '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': 'If source audio from your speakers enters the microphone, it may be mixed into the recording. Only your voice and the pitch display are saved; the source audio is not included.',
@@ -337,7 +504,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '최근 10초 내 목소리 피치 변화': '直近10秒間の声のピッチ変化',
     '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': '原曲のメロディーではなく、直近10秒間の声を表示します。無音区間は線でつなぎません。',
     '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': 'マイクを利用できないため、ピッチ表示と録音を非表示にしています。ブラウザ設定でアクセスを許可してから、ページを再読み込みしてください。',
-    '피치 보기 시작': 'ピッチ表示を開始',
     '로컬 녹음 안내': 'ローカル録音の案内',
     '이어폰을 사용하고 있나요?': 'イヤホンを使用していますか？',
     '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': 'スピーカーから流れた原曲がマイクに入ると、録音に混ざることがあります。保存されるのは声とピッチ表示だけで、原曲は含まれません。',
@@ -424,7 +590,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '최근 10초 내 목소리 피치 변화': '最近 10 秒的人声音高变化',
     '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': '这里显示的是你最近 10 秒的声音，而不是原曲旋律。静音片段不会用线连接。',
     '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': '麦克风不可用，因此已隐藏音高监测和录音。请在浏览器设置中允许访问，然后重新加载页面。',
-    '피치 보기 시작': '开始查看音高',
     '로컬 녹음 안내': '本地录音提示',
     '이어폰을 사용하고 있나요?': '你正在使用耳机吗？',
     '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': '如果扬声器播放的原曲进入麦克风，声音可能会混入录音。只会保存你的声音和音高画面，不会包含原曲。',
@@ -511,7 +676,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '최근 10초 내 목소리 피치 변화': '最近 10 秒的人聲音高變化',
     '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': '這裡顯示的是你最近 10 秒的聲音，而不是原曲旋律。靜音片段不會用線連接。',
     '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': '麥克風無法使用，因此已隱藏音高監測與錄音。請在瀏覽器設定中允許存取，然後重新載入頁面。',
-    '피치 보기 시작': '開始查看音高',
     '로컬 녹음 안내': '本機錄音提示',
     '이어폰을 사용하고 있나요?': '你正在使用耳機嗎？',
     '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': '如果揚聲器播放的原曲進入麥克風，聲音可能會混入錄音。只會儲存你的聲音和音高畫面，不會包含原曲。',
@@ -598,7 +762,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '최근 10초 내 목소리 피치 변화': 'Cambios de tono de la voz durante los últimos 10 segundos',
     '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': 'Se muestra tu voz de los últimos 10 segundos, no la melodía original. Las secciones en silencio no se conectan.',
     '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': 'El control de tono y la grabación están ocultos porque el micrófono no está disponible. Permite el acceso en la configuración del navegador y vuelve a cargar la página.',
-    '피치 보기 시작': 'Iniciar monitor de tono',
     '로컬 녹음 안내': 'Aviso de grabación local',
     '이어폰을 사용하고 있나요?': '¿Estás usando auriculares?',
     '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': 'Si el audio original de los altavoces entra en el micrófono, puede mezclarse con la grabación. Solo se guardan tu voz y la pantalla de tono; el audio original no se incluye.',
@@ -730,7 +893,7 @@ export function createTranslator(locale: AppLocale) {
 const runtimeCopy: Record<AppLocale, Record<string, string>> = {
   ko: {},
   en: {
-    '일시정지': 'Pause', '이어 재생': 'Resume', '재생': 'Play', '감지 전': 'Not detected', '입력 대기': 'Waiting for input',
+    '일시정지': 'Pause', '이어 재생': 'Resume', '재생': 'Play', '감지 전': 'Not detected', '입력 대기': 'Waiting for input', '음높이 분석 중': 'Analysing pitch',
     '거의 맞음': 'Nearly in tune', '조금 높음': 'Slightly sharp', '조금 낮음': 'Slightly flat', '대기': 'Waiting',
     '녹음 저장': 'Save recording', '녹음 시작': 'Start recording', '키': 'Key', '원키': 'Original key', '반음': 'semitones', '휴식': 'rest',
     '이 기기에서 재생할 수 있는 결과입니다.': 'This result can be played on this device.',
@@ -740,7 +903,7 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
     '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': 'This browser cannot preview the result. Try exporting it and keep the result instead of deleting it.'
   },
   ja: {
-    '일시정지': '一時停止', '이어 재생': '再開', '재생': '再生', '감지 전': '未検出', '입력 대기': '入力待ち',
+    '일시정지': '一時停止', '이어 재생': '再開', '재생': '再生', '감지 전': '未検出', '입력 대기': '入力待ち', '음높이 분석 중': 'ピッチを分析中',
     '거의 맞음': 'ほぼ合っています', '조금 높음': '少し高め', '조금 낮음': '少し低め', '대기': '待機中',
     '녹음 저장': '録音を保存', '녹음 시작': '録音開始', '키': 'キー', '원키': '原キー', '반음': '半音', '휴식': '休憩',
     '이 기기에서 재생할 수 있는 결과입니다.': 'このデバイスで再生できる結果です。',
@@ -749,7 +912,7 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
     '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': 'このブラウザでは結果をプレビューできません。書き出しを試し、削除せず保管してください。'
   },
   'zh-CN': {
-    '일시정지': '暂停', '이어 재생': '继续播放', '재생': '播放', '감지 전': '尚未检测', '입력 대기': '等待输入',
+    '일시정지': '暂停', '이어 재생': '继续播放', '재생': '播放', '감지 전': '尚未检测', '입력 대기': '等待输入', '음높이 분석 중': '正在分析音高',
     '거의 맞음': '音准接近', '조금 높음': '稍高', '조금 낮음': '稍低', '대기': '等待',
     '녹음 저장': '保存录音', '녹음 시작': '开始录音', '키': '调', '원키': '原调', '반음': '半音', '휴식': '休息',
     '이 기기에서 재생할 수 있는 결과입니다.': '此结果可在本设备上播放。',
@@ -758,7 +921,7 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
     '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': '此浏览器无法预览该结果。请尝试导出文件并保留结果，不要删除。'
   },
   'zh-TW': {
-    '일시정지': '暫停', '이어 재생': '繼續播放', '재생': '播放', '감지 전': '尚未偵測', '입력 대기': '等待輸入',
+    '일시정지': '暫停', '이어 재생': '繼續播放', '재생': '播放', '감지 전': '尚未偵測', '입력 대기': '等待輸入', '음높이 분석 중': '正在分析音高',
     '거의 맞음': '音準接近', '조금 높음': '稍高', '조금 낮음': '稍低', '대기': '等待',
     '녹음 저장': '儲存錄音', '녹음 시작': '開始錄音', '키': '調', '원키': '原調', '반음': '半音', '휴식': '休息',
     '이 기기에서 재생할 수 있는 결과입니다.': '此結果可在本裝置上播放。',
@@ -767,7 +930,7 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
     '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': '此瀏覽器無法預覽該結果。請嘗試匯出檔案並保留結果，不要刪除。'
   },
   es: {
-    '일시정지': 'Pausar', '이어 재생': 'Reanudar', '재생': 'Reproducir', '감지 전': 'Sin detectar', '입력 대기': 'Esperando entrada',
+    '일시정지': 'Pausar', '이어 재생': 'Reanudar', '재생': 'Reproducir', '감지 전': 'Sin detectar', '입력 대기': 'Esperando entrada', '음높이 분석 중': 'Analizando el tono',
     '거의 맞음': 'Casi afinado', '조금 높음': 'Un poco alto', '조금 낮음': 'Un poco bajo', '대기': 'En espera',
     '녹음 저장': 'Guardar grabación', '녹음 시작': 'Iniciar grabación', '키': 'Tono', '원키': 'Tono original', '반음': 'semitonos', '휴식': 'descanso',
     '이 기기에서 재생할 수 있는 결과입니다.': 'Este resultado se puede reproducir en este dispositivo.',
@@ -827,6 +990,13 @@ export function bootstrapFailureCopy(locale: AppLocale): { title: string; body: 
 
 export function recordingRecoveryMessage(locale: AppLocale): string {
   return recordingRecoveryMessages[locale];
+}
+
+export function microphoneGateCopy(
+  locale: AppLocale,
+  status: MicrophoneGateStatus
+): MicrophoneGateCopy {
+  return microphoneGateMessages[locale][status];
 }
 
 export function pitchShiftCapabilityMessage(locale: AppLocale, reason: PitchShiftFailureReason): string {
@@ -948,8 +1118,6 @@ export function uiFeedbackMessage(
       'recording-discard-failed': '중단된 녹음을 삭제할 수 없습니다.',
       'warmup-create-failed': '워밍업을 만들 수 없습니다.',
       'playback-start-failed': '원곡 재생을 시작할 수 없습니다.',
-      'microphone-pitch': '마이크 권한을 허용하면 실시간 피치를 볼 수 있습니다.',
-      'pitch-start-failed': '피치 보기를 시작할 수 없습니다. 잠시 후 다시 시도하세요.',
       'source-selected': `${sourceName} 파일을 선택했습니다. 파형에서 연습 구간을 고를 수 있습니다.`,
       'source-analyze-failed': '원곡 파일을 이 기기에서 분석할 수 없습니다.',
       'source-preview-resume-failed': '이 브라우저에서 원곡 미리듣기를 이어갈 수 없습니다.',
@@ -979,8 +1147,6 @@ export function uiFeedbackMessage(
       'recording-discard-failed': 'Could not delete the interrupted recording.',
       'warmup-create-failed': 'Could not create the warm-up.',
       'playback-start-failed': 'Could not start source playback.',
-      'microphone-pitch': 'Allow microphone access to view live pitch.',
-      'pitch-start-failed': 'Could not start pitch monitoring. Try again shortly.',
       'source-selected': `${sourceName} is ready. Choose a practice range on the waveform.`,
       'source-analyze-failed': 'This device could not analyze the source audio file.',
       'source-preview-resume-failed': 'This browser could not continue the source preview.',
@@ -1010,8 +1176,6 @@ export function uiFeedbackMessage(
       'recording-discard-failed': '中断された録音を削除できません。',
       'warmup-create-failed': 'ウォームアップを作成できません。',
       'playback-start-failed': '原曲の再生を開始できません。',
-      'microphone-pitch': 'リアルタイムピッチを見るにはマイクの権限を許可してください。',
-      'pitch-start-failed': 'ピッチ表示を開始できません。しばらくしてから再試行してください。',
       'source-selected': `${sourceName} を選択しました。波形で練習区間を選べます。`,
       'source-analyze-failed': 'このデバイスで原曲ファイルを解析できません。',
       'source-preview-resume-failed': 'このブラウザでは原曲プレビューを続けられません。',
@@ -1041,8 +1205,6 @@ export function uiFeedbackMessage(
       'recording-discard-failed': '无法删除中断的录音。',
       'warmup-create-failed': '无法创建热身。',
       'playback-start-failed': '无法开始原曲播放。',
-      'microphone-pitch': '允许麦克风权限后即可查看实时音高。',
-      'pitch-start-failed': '无法开始音高监测，请稍后重试。',
       'source-selected': `已选择 ${sourceName}。可在波形中选择练习区间。`,
       'source-analyze-failed': '此设备无法分析原曲文件。',
       'source-preview-resume-failed': '此浏览器无法继续原曲预览。',
@@ -1072,8 +1234,6 @@ export function uiFeedbackMessage(
       'recording-discard-failed': '無法刪除中斷的錄音。',
       'warmup-create-failed': '無法建立暖身。',
       'playback-start-failed': '無法開始原曲播放。',
-      'microphone-pitch': '允許麥克風權限後即可查看即時音高。',
-      'pitch-start-failed': '無法開始音高監測，請稍後再試。',
       'source-selected': `已選擇 ${sourceName}。可在波形中選擇練習區間。`,
       'source-analyze-failed': '此裝置無法分析原曲檔案。',
       'source-preview-resume-failed': '此瀏覽器無法繼續原曲預覽。',
@@ -1103,8 +1263,6 @@ export function uiFeedbackMessage(
       'recording-discard-failed': 'No se pudo eliminar la grabación interrumpida.',
       'warmup-create-failed': 'No se pudo crear el calentamiento.',
       'playback-start-failed': 'No se pudo iniciar la reproducción.',
-      'microphone-pitch': 'Permite el acceso al micrófono para ver el tono en tiempo real.',
-      'pitch-start-failed': 'No se pudo iniciar el monitor de tono. Inténtalo de nuevo en breve.',
       'source-selected': `Se seleccionó ${sourceName}. Elige un tramo de práctica en la forma de onda.`,
       'source-analyze-failed': 'Este dispositivo no pudo analizar el archivo de audio.',
       'source-preview-resume-failed': 'Este navegador no pudo continuar la vista previa de la canción.',

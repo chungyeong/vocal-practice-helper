@@ -20,6 +20,7 @@ import { formatPracticeTime, parsePracticeTime } from './time';
 import {
   localizedDocumentTitle,
   localizeAppCopy,
+  microphoneGateCopy,
   pitchShiftCapabilityMessage,
   playbackFailureMessage,
   practiceRuntimeMessage,
@@ -44,6 +45,7 @@ type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'type' | 'semitoneSh
 type TemplateFilter = 'all' | 'song' | 'warmup' | 'recent';
 type PlaybackState = 'idle' | 'playing' | 'paused';
 type RecordingMode = 'audio' | 'camera';
+type PracticeMicrophoneState = 'idle' | 'requesting' | 'ready' | 'denied' | 'failed';
 
 const PRACTICE_VIEWPORT_HIGHEST_MIDIS = [48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84] as const;
 const KOREAN_NATURAL_NOTE_NAMES: Partial<Record<number, string>> = {
@@ -87,6 +89,7 @@ export interface LivePitchView {
   cents: number;
   confidence: number;
   voiced: boolean;
+  inputLevel?: number;
 }
 
 type TimestampedLivePitchView = LivePitchView & Required<Pick<LivePitchView, 'timestampMs'>>;
@@ -199,7 +202,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let recoverableRecordings: LocalRecording[] = [];
   let pendingRecordingDeletion: RecordingViewState | null = null;
   let warmupTargetNote: string | null = null;
-  let microphoneUnavailable = false;
+  let practiceMicrophoneState: PracticeMicrophoneState = 'idle';
+  let microphoneAttempt = 0;
   let playbackState: PlaybackState = 'idle';
   let currentPracticePass = 1;
   let activePracticeTotalPasses: number | null = null;
@@ -210,7 +214,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const render = () => {
     document.documentElement.lang = locale;
     document.title = localizedDocumentTitle(locale);
-    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, microphoneUnavailable, playbackState, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null));
+    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null));
     localizeRenderedCopy(root, locale);
     if (view === 'practice') {
       const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;
@@ -255,6 +259,46 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     referenceAnalysisInProgress = false;
   };
 
+  const settlePracticeMicrophone = (
+    attempt: number,
+    state: Exclude<PracticeMicrophoneState, 'idle' | 'requesting'>
+  ) => {
+    if (attempt !== microphoneAttempt || view !== 'practice') {
+      return;
+    }
+    practiceMicrophoneState = state;
+    render();
+  };
+
+  const runPracticeMicrophoneAttempt = () => {
+    if (view !== 'practice' || practiceMicrophoneState === 'requesting') {
+      return;
+    }
+    practiceMicrophoneState = 'requesting';
+    const attempt = ++microphoneAttempt;
+    render();
+    if (!options.onStartPitchMonitor) {
+      settlePracticeMicrophone(attempt, 'failed');
+      return;
+    }
+    let started: Promise<void> | void;
+    try {
+      started = options.onStartPitchMonitor();
+    } catch (error) {
+      settlePracticeMicrophone(attempt, isMicrophonePermissionError(error) ? 'denied' : 'failed');
+      return;
+    }
+    if (!started || typeof (started as Promise<void>).then !== 'function') {
+      settlePracticeMicrophone(attempt, 'ready');
+      return;
+    }
+    void started
+      .then(() => settlePracticeMicrophone(attempt, 'ready'))
+      .catch((error: unknown) => {
+        settlePracticeMicrophone(attempt, isMicrophonePermissionError(error) ? 'denied' : 'failed');
+      });
+  };
+
   const navigate = (nextView: View) => {
     stopSourcePreview();
     if (view === 'editor' && nextView !== 'editor') {
@@ -265,13 +309,19 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       currentPracticePass = 1;
       activePracticeTotalPasses = null;
       hasStartedPracticeRun = false;
+      practiceMicrophoneState = 'idle';
     }
     if (nextView !== 'practice') {
+      microphoneAttempt += 1;
+      practiceMicrophoneState = 'idle';
       playbackState = 'idle';
       restCountdown = null;
     }
     view = nextView;
     render();
+    if (nextView === 'practice' && practiceMicrophoneState === 'idle') {
+      runPracticeMicrophoneAttempt();
+    }
   };
 
   const showRecording = (localRecording: LocalRecording) => {
@@ -304,8 +354,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         recordingActive = false;
         updateRecordingButton(root, recordingActive, locale);
         if (isMicrophonePermissionError(error)) {
-          microphoneUnavailable = true;
-          render();
           setPracticeMessage(root, uiFeedbackMessage(locale, 'microphone-recording'));
           return;
         }
@@ -783,16 +831,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       options.onResetSemitone?.();
       return;
     }
-    if (action === 'start-pitch-monitor') {
-      void Promise.resolve(options.onStartPitchMonitor?.()).catch((error: unknown) => {
-        if (isMicrophonePermissionError(error)) {
-          microphoneUnavailable = true;
-          render();
-          setPracticeMessage(root, uiFeedbackMessage(locale, 'microphone-pitch'));
-          return;
-        }
-        setPracticeMessage(root, uiFeedbackMessage(locale, 'pitch-start-failed'));
-      });
+    if (action === 'retry-microphone') {
+      runPracticeMicrophoneAttempt();
       return;
     }
     if (action === 'confirm-start-recording') {
@@ -1213,7 +1253,7 @@ function renderView(
   adConsent: AdConsent,
   pitchShiftEnabled: boolean,
   pitchShiftReason: PitchShiftFailureReason | null,
-  microphoneUnavailable: boolean,
+  practiceMicrophoneState: PracticeMicrophoneState,
   playbackState: PlaybackState,
   restCountdown: RestCountdownView | null,
   practiceTemplate: PracticeViewTemplate,
@@ -1288,6 +1328,18 @@ function renderView(
   }
 
   if (view === 'practice') {
+    if (practiceMicrophoneState !== 'ready') {
+      const requesting = practiceMicrophoneState === 'requesting' || practiceMicrophoneState === 'idle';
+      const copy = microphoneGateCopy(
+        locale,
+        requesting ? 'requesting' : practiceMicrophoneState === 'denied' ? 'denied' : 'failed'
+      );
+      container.innerHTML = `
+        <header class="practice-header"><button class="button button-quiet" type="button" data-action="open-library">연습 끝내기</button><span class="practice-stage">${copy.stage}</span></header>
+        <section class="microphone-gate" data-microphone-gate aria-live="polite"><p class="kicker">${copy.kicker}</p><h1>${copy.title}</h1><p>${copy.description}</p>${requesting ? `<span class="status-pill">${copy.busy}</span>` : `<button class="button button-primary button-wide" type="button" data-action="retry-microphone">${copy.retry}</button>`}</section>
+      `;
+      return container;
+    }
     const songTransportLabel = playbackState === 'playing' ? '일시정지' : playbackState === 'paused' ? '이어 재생' : '재생';
     const keyControls = practiceTemplate.type === 'song'
       ? `<div class="practice-key-stepper" role="group" aria-label="현재 키 조절"><span>키</span><button class="button button-secondary key-stepper-button" type="button" data-action="shift-down" aria-label="키 한 반음 낮춤"${pitchShiftEnabled ? '' : ' disabled'}>−</button><output data-practice-key>${formatSemitone(practiceTemplate.semitoneShift)}</output><button class="button button-secondary key-stepper-button" type="button" data-action="shift-up" aria-label="키 한 반음 높임"${pitchShiftEnabled ? '' : ' disabled'}>+</button><button class="button button-quiet key-reset" type="button" data-action="reset-key">원키</button></div><button class="button button-primary transport-play" type="button" data-action="toggle-playback" data-playback-state="${playbackState}">${songTransportLabel}</button>`
@@ -1296,12 +1348,8 @@ function renderView(
     const targetNoteInfo = practiceTemplate.type === 'warmup' ? `<p class="target-note">피아노 기준음 <strong data-target-note>${escapeHtml(warmupTargetNote ?? '대기')}</strong></p>` : '';
     const hasReference = (practiceTemplate.referencePitches?.length ?? 0) > 0;
     const hasAutomaticReference = practiceTemplate.referencePitches?.some((event) => event.origin === 'analysis') ?? false;
-    const pitchPanel = microphoneUnavailable
-      ? '<p class="microphone-unavailable">마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.</p>'
-      : `<div class="pitch-canvas"><div class="pitch-heading"><div><p class="kicker">현재 음정</p><strong data-live-note>감지 전</strong></div><span class="status-pill" data-live-status>입력 대기</span></div>${targetNoteInfo}${livePitchChartMarkup(pitchViewport, targetLane, hasReference)}${pitchViewportControlsMarkup(fixedPitchHighestMidi, pitchViewport, locale)}<div class="pitch-range-summary" aria-label="이번 연습 전체 음역"><span>이번 연습 전체 음역</span><strong data-pitch-low>—</strong><span>부터</span><strong data-pitch-high>—</strong></div>${hasReference ? `<p data-pitch-legend>${escapeHtml(referenceLegendMessage(locale, hasAutomaticReference ? 'automatic' : 'manual'))}</p>` : ''}<p data-pitch-window>원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.</p></div>`;
-    const practiceActions = microphoneUnavailable
-      ? ''
-      : `<fieldset class="recording-mode"><legend>녹음 방식</legend><div class="theme-options" role="group" aria-label="녹음 방식"><button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="audio" aria-pressed="${recordingMode === 'audio'}"${recordingActive ? ' disabled' : ''}>음성 + 피치</button><button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="camera" aria-pressed="${recordingMode === 'camera'}"${recordingActive ? ' disabled' : ''}>카메라 포함</button></div><p>${recordingMode === 'audio' ? '기본: 내 목소리와 큰 피치 그래프를 저장합니다.' : '카메라 영상과 목소리, 피치 오버레이를 함께 저장합니다.'}</p></fieldset><div class="practice-actions"><button class="button button-secondary button-wide" type="button" data-action="start-pitch-monitor">피치 보기 시작</button><button class="button button-record button-wide" type="button" data-action="toggle-recording">${recordingActive ? '녹음 저장' : '녹음 시작'}</button></div>`;
+    const pitchPanel = `<div class="pitch-canvas"><div class="pitch-heading"><div><p class="kicker">현재 음정</p><strong data-live-note>감지 전</strong></div><span class="status-pill" data-live-status>입력 대기</span></div>${targetNoteInfo}${livePitchChartMarkup(pitchViewport, targetLane, hasReference)}${pitchViewportControlsMarkup(fixedPitchHighestMidi, pitchViewport, locale)}<div class="pitch-range-summary" aria-label="이번 연습 전체 음역"><span>이번 연습 전체 음역</span><strong data-pitch-low>—</strong><span>부터</span><strong data-pitch-high>—</strong></div>${hasReference ? `<p data-pitch-legend>${escapeHtml(referenceLegendMessage(locale, hasAutomaticReference ? 'automatic' : 'manual'))}</p>` : ''}<p data-pitch-window>원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.</p></div>`;
+    const practiceActions = `<fieldset class="recording-mode"><legend>녹음 방식</legend><div class="theme-options" role="group" aria-label="녹음 방식"><button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="audio" aria-pressed="${recordingMode === 'audio'}"${recordingActive ? ' disabled' : ''}>음성 + 피치</button><button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="camera" aria-pressed="${recordingMode === 'camera'}"${recordingActive ? ' disabled' : ''}>카메라 포함</button></div><p>${recordingMode === 'audio' ? '기본: 내 목소리와 큰 피치 그래프를 저장합니다.' : '카메라 영상과 목소리, 피치 오버레이를 함께 저장합니다.'}</p></fieldset><div class="practice-actions"><button class="button button-record button-wide" type="button" data-action="toggle-recording">${recordingActive ? '녹음 저장' : '녹음 시작'}</button></div>`;
     const restPanel = restCountdown
       ? `<section class="rest-countdown" data-rest-countdown aria-live="polite"><p>다음 <strong data-rest-next-pass>${restCountdown.nextPass}</strong>회차까지</p><output data-rest-remaining>${formatRestCountdown(restCountdown.remainingMs)}</output><progress data-rest-progress max="${restCountdown.totalMs}" value="${Math.max(0, restCountdown.totalMs - restCountdown.remainingMs)}"></progress></section>`
       : '<section class="rest-countdown" data-rest-countdown hidden aria-live="polite"><p>다음 <strong data-rest-next-pass></strong>회차까지</p><output data-rest-remaining></output><progress data-rest-progress max="1" value="0"></progress></section>';
@@ -1696,7 +1744,7 @@ function updateLivePitch(root: HTMLElement, pitch: LivePitchView, locale: AppLoc
   }
   if (!pitch.voiced) {
     note.textContent = localizeAppCopy(locale, '감지 전');
-    status.textContent = localizeAppCopy(locale, '입력 대기');
+    status.textContent = localizeAppCopy(locale, (pitch.inputLevel ?? 0) >= 0.01 ? '음높이 분석 중' : '입력 대기');
     return;
   }
   note.textContent = pitch.note;
