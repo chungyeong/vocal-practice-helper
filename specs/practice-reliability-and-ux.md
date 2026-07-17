@@ -166,8 +166,9 @@ paths as production-ready.
    including movement for a reference line. In Korean, the control and fixed
    status pair the scientific note with familiar vocal-range notation, for
    example `C5 (3옥 도)`; other locales retain the scientific note only. Notes
-   outside the fixed window remain visibly clamped at its edge; returning to
-   automatic mode restores the existing adaptive viewport. This display
+   outside the fixed window appear only as isolated directional edge markers;
+   they never connect to an in-range curve or to another edge marker. Returning
+   to automatic mode restores the existing adaptive viewport. This display
    preference is not saved into a template.
 4. Each live frame reports its local RMS input level. Status is `입력 대기` for
    silence, `음높이 분석 중` for audible input without a confident periodic
@@ -175,16 +176,25 @@ paths as production-ready.
    alongside the note and cents. Audible but unvoiced input never creates a
    fabricated curve point. Status is not conveyed by colour alone.
 5. A suspended Web Audio context is resumed before Practice becomes ready.
-   Pitch analysis runs at most once per 80 ms, reuses its frame buffer, and
-   releases every acquired media resource if startup fails. The production
-   detector and its voiced-confidence floor are selected only through the
-   detector evaluation gate below; changing either requires committed benchmark
-   evidence rather than tuning against a single test tone.
-6. A detected change of five semitones or more requires two consecutive
-   estimates within one semitone before it becomes the displayed pitch. An
-   isolated large-jump estimate becomes an unvoiced analysis gap. This prevents
-   one-frame octave errors while allowing a sustained real leap within about
-   160 ms at the normal analysis cadence.
+   An AudioWorklet captures ordered microphone blocks independently of main-
+   thread painting and accumulates overlapping analysis frames. The frame is
+   2,048 samples through 48 kHz and 4,096 samples above 48 kHz; its hop is at
+   most one quarter of the frame so both represent roughly 43 ms of signal and
+   produce a new candidate about every 11 ms. Allocation-heavy pitch detection
+   runs outside the audio rendering callback. At most one frame may wait behind
+   the frame currently being detected; newer input replaces stale queued input
+   so UI load cannot create an ever-growing latency backlog. The visible status
+   is decimated to at most 25 updates per second. Every acquired media,
+   worklet, worker, port, and audio-context resource is released after startup
+   or runtime failure.
+6. The detector first applies the benchmarked RMS/noise-floor, vocal-range, and
+   clarity gates. From silence, a pitch becomes voiced only after two successive
+   candidates agree within 50 cents. A change of five semitones or more requires
+   three agreeing candidates and begins a new graph segment; inconsistent
+   candidates are gaps. Four hundred milliseconds without a voiced candidate
+   expires the previous pitch so a new vocal onset is not compared with stale
+   history. This keeps confirmation delay below 80 ms at the normal hop while
+   rejecting isolated harmonic and noise estimates.
 7. A single voiced frame is rendered as a visible point. Unvoiced gaps remain
    disconnected, and adjacent voiced samples that differ by five semitones or
    more start separate graph segments instead of a vertical connecting line.
@@ -230,6 +240,19 @@ paths as production-ready.
 7. Failure of any adoption threshold leaves the existing detector in production
    and records the benchmark result; it is not worked around by lowering a
    confidence threshold until the fixture passes.
+8. A temporal candidate is evaluated as an end-to-end sequence, not only as
+   independent frames. Deterministic sequences cover sustained voice, silence
+   to voice, voice to silence, stationary and changing noise, one-frame and
+   repeated octave aliases, vibrato, glides, and intentional octave leaps. The
+   post-filter output must retain the detector accuracy and recall limits above,
+   reduce false-voiced noise output to at most 1%, reject every isolated octave
+   alias, and accept an intentional leap within 80 ms.
+9. Before the real-device and vocal evidence in clause 5 is complete, a passing
+   temporal candidate may be included only as an explicit non-persistent preview
+   selected by the `pitchPipeline=next` URL parameter. The default path remains
+   the last approved production detector. The preview performs no telemetry,
+   stores no audio, and displays the same UI; removing the parameter restores
+   the production path.
 
 ## Local reference-pitch templates
 

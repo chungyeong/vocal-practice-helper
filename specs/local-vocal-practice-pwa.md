@@ -159,10 +159,13 @@ file again. The app must never silently delete a user's recording.
 - A client-side tempo-preserving pitch-shift engine for imported audio. This is
   an implementation gate: the chosen library or algorithm must be verified with
   a tone and a musical sample before it is exposed as a key-control feature.
-- A local YIN-style detector or an audited browser pitch-detection dependency
-  runs at most once per 80 ms and persists decimated samples at 10 Hz. It
-  uses A4=440 Hz by default, supports a user calibration offset, and treats a
-  sample as voiced only at confidence 0.80 or higher.
+- An AudioWorklet captures overlapping microphone frames without depending on
+  main-thread paint timing. A local YIN-style detector or an audited browser
+  pitch-detection dependency processes those frames outside the audio rendering
+  callback, publishes visible status at most 25 times per second, and persists
+  decimated samples at 10 Hz. It uses A4=440 Hz by default, supports a user
+  calibration offset, and applies the benchmarked confidence, noise, range, and
+  temporal-continuity gates before treating a sample as voiced.
 - The canvas renders camera frames plus the live pitch overlay. The app captures
   that canvas as the video track, combines it with the microphone audio track,
   and records the resulting local `MediaStream`. This makes the overlay part of
