@@ -1,5 +1,4 @@
-import { readFile } from 'node:fs/promises';
-import { access } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
 describe('native Capacitor delivery', () => {
@@ -36,6 +35,25 @@ describe('native Capacitor delivery', () => {
   it('uses the CocoaPods iOS project form so the simulator build has a resolved workspace', async () => {
     await expect(access(new URL('../../ios/App/Podfile', import.meta.url))).resolves.toBeUndefined();
     await expect(access(new URL('../../ios/App/App.xcworkspace', import.meta.url))).resolves.toBeUndefined();
+  });
+
+  it('keeps the Android instrumentation smoke source aligned with the configured application ID', async () => {
+    const canonicalTest = new URL(
+      '../../android/app/src/androidTest/java/com/vocalpractice/helper/ExampleInstrumentedTest.java',
+      import.meta.url
+    );
+    const stalePlaceholder = new URL(
+      '../../android/app/src/androidTest/java/com/getcapacitor/myapp/ExampleInstrumentedTest.java',
+      import.meta.url
+    );
+
+    await expect(access(canonicalTest)).resolves.toBeUndefined();
+    const source = await readFile(canonicalTest, 'utf8');
+
+    expect(source).toMatch(/^package com\.vocalpractice\.helper;/m);
+    expect(source).toMatch(/assertEquals\(\s*"com\.vocalpractice\.helper"\s*,\s*appContext\.getPackageName\(\)\s*\)/);
+    await expect(access(stalePlaceholder)).rejects.toMatchObject({ code: 'ENOENT' });
+    // Source alignment is not evidence that instrumentation ran on a physical device or emulator.
   });
 
   it('ships localized iOS microphone and camera purpose text for every supported app language', async () => {
