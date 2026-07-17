@@ -1,4 +1,10 @@
-import { estimatePitchYin, frequencyToDetectedPitch, type DetectedPitch } from './pitch';
+import {
+  calculateRms,
+  estimatePitchYin,
+  frequencyToDetectedPitch,
+  type DetectedPitch
+} from './pitch';
+import { PitchStabilizer } from './pitch-stabilizer';
 import type { MediaDevicesLike } from '../media/recording';
 
 export interface AudioNodeLike {
@@ -13,8 +19,10 @@ export interface AnalyserLike extends AudioNodeLike {
 
 export interface AudioContextLike {
   sampleRate: number;
+  state?: string;
   createMediaStreamSource(stream: MediaStream): AudioNodeLike;
   createAnalyser(): AnalyserLike;
+  resume?(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -32,6 +40,16 @@ export interface LivePitchMonitorOptions {
 }
 
 const FRAME_SIZE = 2_048;
+const ANALYSIS_INTERVAL_MS = 80;
+const RAW_MICROPHONE_CONSTRAINTS: MediaStreamConstraints = {
+  audio: {
+    autoGainControl: false,
+    channelCount: 1,
+    echoCancellation: false,
+    noiseSuppression: false
+  },
+  video: false
+};
 
 export class LivePitchMonitor {
   private readonly mediaDevices: MediaDevicesLike;
@@ -45,6 +63,12 @@ export class LivePitchMonitor {
   private analyser: AnalyserLike | null = null;
   private frameHandle: number | null = null;
   private isRunning = false;
+  private generation = 0;
+  private startPromise: Promise<void> | null = null;
+  private onPitch: ((pitch: DetectedPitch) => void) | null = null;
+  private readonly frame = new Float32Array(FRAME_SIZE);
+  private readonly stabilizer = new PitchStabilizer();
+  private lastAnalysisMs = Number.NEGATIVE_INFINITY;
 
   constructor(options: LivePitchMonitorOptions = {}) {
     this.mediaDevices = options.mediaDevices ?? navigator.mediaDevices;
@@ -61,51 +85,178 @@ export class LivePitchMonitor {
     this.tuningOffsetCents = normalizeTuningOffset(value);
   }
 
-  async start(onPitch: (pitch: DetectedPitch) => void): Promise<void> {
-    await this.stop();
-    this.stream = await this.mediaDevices.getUserMedia({ audio: true, video: false });
-    this.context = this.createAudioContext();
-    this.source = this.context.createMediaStreamSource(this.stream);
-    this.analyser = this.context.createAnalyser();
-    this.analyser.fftSize = FRAME_SIZE;
-    this.source.connect(this.analyser);
-    this.isRunning = true;
-
-    const sample = () => {
-      if (!this.isRunning || !this.analyser || !this.context) {
-        return;
+  start(onPitch: (pitch: DetectedPitch) => void): Promise<void> {
+    this.onPitch = onPitch;
+    if (this.isRunning) {
+      return Promise.resolve();
+    }
+    if (this.startPromise) {
+      return this.startPromise;
+    }
+    const generation = ++this.generation;
+    const starting = this.startInternal(generation).finally(() => {
+      if (this.startPromise === starting) {
+        this.startPromise = null;
       }
-      const frame = new Float32Array(this.analyser.fftSize);
-      this.analyser.getFloatTimeDomainData(frame);
-      const estimate = estimatePitchYin(frame, this.context.sampleRate);
-      onPitch(
-        estimate
-          ? frequencyToDetectedPitch(estimate.frequencyHz, this.now(), estimate.confidence, this.tuningOffsetCents)
-          : { timestampMs: this.now(), frequencyHz: 0, note: '—', cents: 0, confidence: 0, voiced: false }
-      );
-      this.frameHandle = this.animationFrames.request(sample);
-    };
-
-    sample();
+    });
+    this.startPromise = starting;
+    return starting;
   }
 
   async stop(): Promise<void> {
+    this.generation += 1;
+    this.startPromise = null;
     this.isRunning = false;
+    this.onPitch = null;
+    this.lastAnalysisMs = Number.NEGATIVE_INFINITY;
+    this.stabilizer.reset();
     if (this.frameHandle !== null) {
       this.animationFrames.cancel(this.frameHandle);
       this.frameHandle = null;
     }
-    this.source?.disconnect();
-    this.analyser?.disconnect();
-    this.stream?.getTracks().forEach((track) => track.stop());
+    const stream = this.stream;
     const context = this.context;
+    const source = this.source;
+    const analyser = this.analyser;
     this.stream = null;
     this.context = null;
     this.source = null;
     this.analyser = null;
-    if (context) {
-      await context.close();
+    await disposeResources(stream, context, source, analyser);
+  }
+
+  private async startInternal(generation: number): Promise<void> {
+    let stream: MediaStream | null = null;
+    let context: AudioContextLike | null = null;
+    let source: AudioNodeLike | null = null;
+    let analyser: AnalyserLike | null = null;
+    try {
+      stream = await this.mediaDevices.getUserMedia(RAW_MICROPHONE_CONSTRAINTS);
+      if (generation !== this.generation) {
+        await disposeResources(stream, null, null, null);
+        return;
+      }
+      context = this.createAudioContext();
+      if (context.state === 'suspended') {
+        if (!context.resume) {
+          throw new Error('AudioContext cannot resume.');
+        }
+        await context.resume();
+      }
+      if (context.state && context.state !== 'running') {
+        throw new Error(`AudioContext is not running: ${context.state}`);
+      }
+      if (generation !== this.generation) {
+        await disposeResources(stream, context, null, null);
+        return;
+      }
+      source = context.createMediaStreamSource(stream);
+      analyser = context.createAnalyser();
+      analyser.fftSize = FRAME_SIZE;
+      source.connect(analyser);
+      if (generation !== this.generation) {
+        await disposeResources(stream, context, source, analyser);
+        return;
+      }
+
+      this.stream = stream;
+      this.context = context;
+      this.source = source;
+      this.analyser = analyser;
+      this.isRunning = true;
+      this.lastAnalysisMs = Number.NEGATIVE_INFINITY;
+      this.stabilizer.reset();
+      this.sample();
+    } catch (error) {
+      try {
+        await disposeResources(stream, context, source, analyser);
+      } catch (cleanupError) {
+        attachSecondaryError(error, cleanupError);
+      }
+      throw error;
     }
+  }
+
+  private sample = (): void => {
+    if (!this.isRunning || !this.analyser || !this.context) {
+      return;
+    }
+    const nowMs = this.now();
+    if (nowMs - this.lastAnalysisMs >= ANALYSIS_INTERVAL_MS) {
+      this.lastAnalysisMs = nowMs;
+      this.analyser.getFloatTimeDomainData(this.frame);
+      const inputLevel = calculateRms(this.frame);
+      const estimate = this.stabilizer.accept(estimatePitchYin(this.frame, this.context.sampleRate));
+      this.onPitch?.(
+        estimate
+          ? {
+              ...frequencyToDetectedPitch(
+                estimate.frequencyHz,
+                nowMs,
+                estimate.confidence,
+                this.tuningOffsetCents
+              ),
+              inputLevel
+            }
+          : {
+              timestampMs: nowMs,
+              frequencyHz: 0,
+              note: '—',
+              cents: 0,
+              confidence: 0,
+              voiced: false,
+              inputLevel
+            }
+      );
+    }
+    this.frameHandle = this.animationFrames.request(this.sample);
+  };
+}
+
+async function disposeResources(
+  stream: MediaStream | null,
+  context: AudioContextLike | null,
+  source: AudioNodeLike | null,
+  analyser: AnalyserLike | null
+): Promise<void> {
+  const errors: unknown[] = [];
+  for (const disconnect of [() => source?.disconnect(), () => analyser?.disconnect()]) {
+    try {
+      disconnect();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  for (const track of stream?.getTracks() ?? []) {
+    try {
+      track.stop();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (context) {
+    try {
+      await context.close();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length > 0) {
+    throw errors[0];
+  }
+}
+
+function attachSecondaryError(primary: unknown, secondary: unknown): void {
+  if (!(primary instanceof Error)) {
+    return;
+  }
+  try {
+    Object.defineProperty(primary, 'cause', {
+      configurable: true,
+      value: secondary
+    });
+  } catch {
+    // Cleanup diagnostics must not replace the startup failure.
   }
 }
 

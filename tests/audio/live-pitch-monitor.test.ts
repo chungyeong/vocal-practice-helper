@@ -38,7 +38,15 @@ describe('LivePitchMonitor', () => {
 
     await monitor.start((pitch) => received.push(pitch.note));
 
-    expect(mediaDevices.getUserMedia).toHaveBeenCalledWith({ audio: true, video: false });
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledWith({
+      audio: {
+        autoGainControl: false,
+        channelCount: 1,
+        echoCancellation: false,
+        noiseSuppression: false
+      },
+      video: false
+    });
     expect(received).toEqual(['A4']);
     expect(callbacks).toHaveLength(1);
 
@@ -91,5 +99,184 @@ describe('LivePitchMonitor', () => {
 
     expect(voiced).toBe(false);
     await monitor.stop();
+  });
+
+  it('resumes a suspended audio context before emitting pitch', async () => {
+    const microphone = { getTracks: () => [] } as unknown as MediaStream;
+    const audioContext = {
+      sampleRate: 48_000,
+      state: 'suspended',
+      resume: vi.fn(async () => {
+        audioContext.state = 'running';
+      }),
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+      createAnalyser: () => ({
+        fftSize: 0,
+        getFloatTimeDomainData: (buffer: Float32Array) => buffer.set(sineWave(440, 48_000, buffer.length)),
+        connect: vi.fn(),
+        disconnect: vi.fn()
+      }),
+      close: vi.fn().mockResolvedValue(undefined)
+    };
+    const monitor = new LivePitchMonitor({
+      mediaDevices: { getUserMedia: vi.fn().mockResolvedValue(microphone) },
+      createAudioContext: () => audioContext,
+      animationFrames: { request: () => 1, cancel: vi.fn() }
+    });
+
+    await monitor.start(vi.fn());
+
+    expect(audioContext.resume).toHaveBeenCalledOnce();
+    await monitor.stop();
+  });
+
+  it('stops the acquired track and closes the context when startup fails', async () => {
+    const trackStop = vi.fn();
+    const microphone = { getTracks: () => [{ stop: trackStop }] } as unknown as MediaStream;
+    const audioContext: AudioContextLike = {
+      sampleRate: 48_000,
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+      createAnalyser: () => {
+        throw new Error('analyser failed');
+      },
+      close: vi.fn().mockResolvedValue(undefined)
+    };
+    const monitor = new LivePitchMonitor({
+      mediaDevices: { getUserMedia: vi.fn().mockResolvedValue(microphone) },
+      createAudioContext: () => audioContext,
+      animationFrames: { request: () => 1, cancel: vi.fn() }
+    });
+
+    await expect(monitor.start(vi.fn())).rejects.toThrow('analyser failed');
+
+    expect(trackStop).toHaveBeenCalledOnce();
+    expect(audioContext.close).toHaveBeenCalledOnce();
+  });
+
+  it('requests a raw-oriented mono microphone stream', async () => {
+    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [] } as unknown as MediaStream);
+    const audioContext: AudioContextLike = {
+      sampleRate: 48_000,
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+      createAnalyser: () => ({
+        fftSize: 0,
+        getFloatTimeDomainData: () => undefined,
+        connect: vi.fn(),
+        disconnect: vi.fn()
+      }),
+      close: vi.fn().mockResolvedValue(undefined)
+    };
+    const monitor = new LivePitchMonitor({
+      mediaDevices: { getUserMedia },
+      createAudioContext: () => audioContext,
+      animationFrames: { request: () => 1, cancel: vi.fn() }
+    });
+
+    await monitor.start(vi.fn());
+
+    expect(getUserMedia).toHaveBeenCalledWith({
+      audio: {
+        autoGainControl: false,
+        channelCount: 1,
+        echoCancellation: false,
+        noiseSuppression: false
+      },
+      video: false
+    });
+    await monitor.stop();
+  });
+
+  it('reports input level and limits full analysis to once per 80 ms', async () => {
+    const callbacks: FrameRequestCallback[] = [];
+    let nowMs = 0;
+    const received: Array<{ inputLevel?: number }> = [];
+    const microphone = { getTracks: () => [] } as unknown as MediaStream;
+    const audioContext: AudioContextLike = {
+      sampleRate: 48_000,
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+      createAnalyser: () => ({
+        fftSize: 0,
+        getFloatTimeDomainData: (buffer) => buffer.set(sineWave(440, 48_000, buffer.length)),
+        connect: vi.fn(),
+        disconnect: vi.fn()
+      }),
+      close: vi.fn().mockResolvedValue(undefined)
+    };
+    const monitor = new LivePitchMonitor({
+      mediaDevices: { getUserMedia: vi.fn().mockResolvedValue(microphone) },
+      createAudioContext: () => audioContext,
+      animationFrames: {
+        request: (callback) => {
+          callbacks.push(callback);
+          return callbacks.length;
+        },
+        cancel: vi.fn()
+      },
+      now: () => nowMs
+    });
+
+    await monitor.start((pitch) => received.push(pitch));
+    expect(received[0]?.inputLevel).toBeGreaterThan(0.01);
+    nowMs = 40;
+    callbacks.shift()?.(40);
+    expect(received).toHaveLength(1);
+    nowMs = 80;
+    callbacks.shift()?.(80);
+    expect(received).toHaveLength(2);
+
+    await monitor.stop();
+  });
+
+  it('keeps an already-running monitor instead of reacquiring the microphone', async () => {
+    const trackStop = vi.fn();
+    const microphone = { getTracks: () => [{ stop: trackStop }] } as unknown as MediaStream;
+    const getUserMedia = vi.fn().mockResolvedValue(microphone);
+    const audioContext: AudioContextLike = {
+      sampleRate: 48_000,
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+      createAnalyser: () => ({
+        fftSize: 0,
+        getFloatTimeDomainData: () => undefined,
+        connect: vi.fn(),
+        disconnect: vi.fn()
+      }),
+      close: vi.fn().mockResolvedValue(undefined)
+    };
+    const monitor = new LivePitchMonitor({
+      mediaDevices: { getUserMedia },
+      createAudioContext: () => audioContext,
+      animationFrames: { request: () => 1, cancel: vi.fn() }
+    });
+    const onPitch = vi.fn();
+
+    await monitor.start(onPitch);
+    await monitor.start(onPitch);
+
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    expect(trackStop).not.toHaveBeenCalled();
+    await monitor.stop();
+  });
+
+  it('cleans up a late microphone stream after stop wins during acquisition', async () => {
+    let finishAcquisition: ((stream: MediaStream) => void) | undefined;
+    const trackStop = vi.fn();
+    const microphone = { getTracks: () => [{ stop: trackStop }] } as unknown as MediaStream;
+    const acquisition = new Promise<MediaStream>((resolve) => {
+      finishAcquisition = resolve;
+    });
+    const createAudioContext = vi.fn();
+    const monitor = new LivePitchMonitor({
+      mediaDevices: { getUserMedia: vi.fn(() => acquisition) },
+      createAudioContext,
+      animationFrames: { request: () => 1, cancel: vi.fn() }
+    });
+
+    const starting = monitor.start(vi.fn());
+    await monitor.stop();
+    finishAcquisition?.(microphone);
+    await starting;
+
+    expect(trackStop).toHaveBeenCalledOnce();
+    expect(createAudioContext).not.toHaveBeenCalled();
   });
 });
