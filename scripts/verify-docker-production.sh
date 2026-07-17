@@ -6,6 +6,8 @@ script_directory=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repository_root=$(cd "$script_directory/.." && pwd)
 cd "$repository_root"
 
+"$repository_root/scripts/verify-rollback-lock-release.sh"
+
 commit_sha=$(git rev-parse HEAD)
 if [[ ! "$commit_sha" =~ ^[0-9a-f]{40}$ ]]; then
   echo 'current commit must be a full lowercase Git SHA' >&2
