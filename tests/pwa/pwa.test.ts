@@ -9,8 +9,14 @@ async function loadServiceWorkerHarness(origin = 'https://vocal.test') {
   const handlers = new Map<string, WorkerEventHandler>();
   const currentResponse = { source: 'current-cache' };
   const supersededResponse = { source: 'superseded-cache' };
+  const networkClone = { source: 'network-clone' };
+  const networkResponse = {
+    source: 'network',
+    ok: true,
+    clone: vi.fn(() => networkClone)
+  };
   const currentCache = {
-    addAll: vi.fn(async () => undefined),
+    addAll: vi.fn(async (_urls: readonly string[]) => undefined),
     match: vi.fn(async (_request: unknown): Promise<typeof currentResponse | undefined> => currentResponse),
     put: vi.fn(async () => undefined)
   };
@@ -30,11 +36,12 @@ async function loadServiceWorkerHarness(origin = 'https://vocal.test') {
     open: vi.fn(async () => currentCache)
   };
   const claim = vi.fn(async () => undefined);
+  const fetchMock = vi.fn(async (_request: unknown) => networkResponse);
 
   runInNewContext(worker, {
     URL,
     caches,
-    fetch: vi.fn(),
+    fetch: fetchMock,
     self: {
       addEventListener: (type: string, handler: WorkerEventHandler) => handlers.set(type, handler),
       clients: { claim },
@@ -43,8 +50,45 @@ async function loadServiceWorkerHarness(origin = 'https://vocal.test') {
     }
   });
 
-  return { caches, claim, currentCache, currentResponse, handlers };
+  return {
+    caches,
+    claim,
+    currentCache,
+    currentResponse,
+    fetchMock,
+    handlers,
+    networkClone,
+    networkResponse
+  };
 }
+
+function dispatchFetch(
+  handlers: Map<string, WorkerEventHandler>,
+  request: { method: string; mode?: string; url: string }
+): Promise<unknown> {
+  let responseWork: Promise<unknown> | undefined;
+  handlers.get('fetch')?.({
+    request,
+    respondWith: (work: Promise<unknown>) => {
+      responseWork = work;
+    }
+  });
+  expect(responseWork).toBeDefined();
+  return responseWork!;
+}
+
+const STABLE_APP_REQUESTS = [
+  ['shell root', '/'],
+  ['shell document', '/index.html'],
+  ['service worker', '/sw.js'],
+  ['detector Worker', '/assets/pitch-detector.worker.js'],
+  ['unhashed asset', '/assets/app.js'],
+  ['capture Worklet', '/pitch-frame-capture.worklet.js'],
+  ['manifest', '/manifest.webmanifest'],
+  ['icon', '/icon.svg'],
+  ['piano audio', '/audio/piano/kawai-c3.mp3'],
+  ['font', '/fonts/NanumSquareNeo-Variable.woff2']
+] as const;
 
 describe('PWA registration', () => {
   it('leaves the app usable when service workers are unavailable', async () => {
@@ -75,6 +119,30 @@ describe('PWA registration', () => {
     const config = await readFile(new URL('../../vite.config.ts', import.meta.url), 'utf8');
 
     expect(config).toContain("entryFileNames: 'assets/[name].js'");
+  });
+
+  it('precaches index.html and every stable offline dependency during install', async () => {
+    const { currentCache, handlers } = await loadServiceWorkerHarness();
+    let installWork: Promise<unknown> | undefined;
+
+    handlers.get('install')?.({
+      waitUntil: (work: Promise<unknown>) => {
+        installWork = work;
+      }
+    });
+
+    expect(installWork).toBeDefined();
+    await installWork;
+    expect(currentCache.addAll).toHaveBeenCalledWith(expect.arrayContaining([
+      '/',
+      '/index.html',
+      '/manifest.webmanifest',
+      '/fonts/NanumSquareNeo-Variable.woff2',
+      '/icon.svg',
+      '/pitch-frame-capture.worklet.js',
+      '/assets/pitch-detector.worker.js',
+      '/audio/piano/kawai-c3.mp3'
+    ]));
   });
 
   it('deletes superseded app-shell caches on activation while preserving current and unrelated caches', async () => {
@@ -114,49 +182,115 @@ describe('PWA registration', () => {
     expect(claim).toHaveBeenCalledOnce();
   });
 
-  it('serves fetches only from the current app-shell cache', async () => {
-    const { caches, currentCache, currentResponse, handlers } = await loadServiceWorkerHarness();
-    const request = { method: 'GET', url: 'https://vocal.test/assets/app.js' };
-    let responseWork: Promise<unknown> | undefined;
+  it('serves content-hashed assets cache-first only from the current app-shell cache', async () => {
+    const {
+      caches,
+      currentCache,
+      currentResponse,
+      fetchMock,
+      handlers
+    } = await loadServiceWorkerHarness();
+    const request = {
+      method: 'GET',
+      url: 'https://vocal.test/assets/app-AbCd1234.js'
+    };
 
-    handlers.get('fetch')?.({
-      request,
-      respondWith: (work: Promise<unknown>) => {
-        responseWork = work;
-      }
-    });
-
-    expect(responseWork).toBeDefined();
-    await expect(responseWork).resolves.toBe(currentResponse);
+    await expect(dispatchFetch(handlers, request)).resolves.toBe(currentResponse);
     expect(caches.open).toHaveBeenCalledWith('vocal-practice-shell-v8');
     expect(currentCache.match).toHaveBeenCalledWith(request);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(caches.match).not.toHaveBeenCalled();
   });
 
-  it('serves a query-string navigation from the cached app shell on local HTTP', async () => {
+  it('fetches and caches a content-hashed asset after a cache miss', async () => {
+    const {
+      currentCache,
+      fetchMock,
+      handlers,
+      networkResponse
+    } = await loadServiceWorkerHarness();
+    const request = {
+      method: 'GET',
+      url: 'https://vocal.test/assets/app-AbCd1234.css'
+    };
+    currentCache.match.mockResolvedValueOnce(undefined);
+
+    await expect(dispatchFetch(handlers, request)).resolves.toBe(networkResponse);
+    expect(currentCache.match).toHaveBeenCalledWith(request);
+    expect(fetchMock).toHaveBeenCalledWith(request);
+    expect(currentCache.match.mock.invocationCallOrder[0])
+      .toBeLessThan(fetchMock.mock.invocationCallOrder[0]);
+    expect(currentCache.put).toHaveBeenCalledWith(request, expect.anything());
+  });
+
+  it.each(STABLE_APP_REQUESTS)(
+    'revalidates the stable %s request before consulting its cache',
+    async (_label, pathname) => {
+      const {
+        currentCache,
+        fetchMock,
+        handlers,
+        networkResponse
+      } = await loadServiceWorkerHarness();
+      const request = {
+        method: 'GET',
+        url: `https://vocal.test${pathname}`
+      };
+
+      await expect(dispatchFetch(handlers, request)).resolves.toBe(networkResponse);
+      expect(fetchMock).toHaveBeenCalledWith(request);
+      expect(currentCache.match).not.toHaveBeenCalled();
+      expect(currentCache.put).toHaveBeenCalledWith(request, expect.anything());
+    }
+  );
+
+  it.each(STABLE_APP_REQUESTS)(
+    'falls back to the cached stable %s response when the network fails',
+    async (_label, pathname) => {
+      const {
+        currentCache,
+        currentResponse,
+        fetchMock,
+        handlers
+      } = await loadServiceWorkerHarness();
+      const request = {
+        method: 'GET',
+        url: `https://vocal.test${pathname}`
+      };
+      fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+
+      await expect(dispatchFetch(handlers, request)).resolves.toBe(currentResponse);
+      expect(fetchMock).toHaveBeenCalledWith(request);
+      expect(currentCache.match).toHaveBeenCalledWith(request);
+      expect(fetchMock.mock.invocationCallOrder[0])
+        .toBeLessThan(currentCache.match.mock.invocationCallOrder[0]);
+    }
+  );
+
+  it('serves an offline query-string navigation from cached index.html on local HTTP', async () => {
     const origin = 'http://127.0.0.1:4175';
-    const { currentCache, currentResponse, handlers } = await loadServiceWorkerHarness(origin);
+    const {
+      currentCache,
+      currentResponse,
+      fetchMock,
+      handlers
+    } = await loadServiceWorkerHarness(origin);
     const request = {
       method: 'GET',
       mode: 'navigate',
       url: `${origin}/?pitchPipeline=next`
     };
+    fetchMock.mockRejectedValueOnce(new TypeError('offline'));
     currentCache.match
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(currentResponse);
-    let responseWork: Promise<unknown> | undefined;
 
-    handlers.get('fetch')?.({
-      request,
-      respondWith: (work: Promise<unknown>) => {
-        responseWork = work;
-      }
-    });
-
-    expect(responseWork).toBeDefined();
-    await expect(responseWork).resolves.toBe(currentResponse);
+    await expect(dispatchFetch(handlers, request)).resolves.toBe(currentResponse);
+    expect(fetchMock).toHaveBeenCalledWith(request);
     expect(currentCache.match).toHaveBeenNthCalledWith(1, request);
-    expect(currentCache.match).toHaveBeenNthCalledWith(2, '/');
+    expect(currentCache.match).toHaveBeenNthCalledWith(2, '/index.html');
+    expect(fetchMock.mock.invocationCallOrder[0])
+      .toBeLessThan(currentCache.match.mock.invocationCallOrder[0]);
   });
 
   it('declares a local install icon for the standalone PWA', async () => {

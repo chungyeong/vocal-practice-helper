@@ -14,6 +14,7 @@ const PIANO_SAMPLE_BANK = [
 ];
 const APP_SHELL = [
   '/',
+  '/index.html',
   '/manifest.webmanifest',
   '/fonts/NanumSquareNeo-Variable.woff2',
   '/icon.svg',
@@ -45,36 +46,56 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || requestUrl.origin !== self.location.origin) {
     return;
   }
-  const isAppAsset = requestUrl.pathname === '/'
+  const isNavigation = request.mode === 'navigate';
+  const isContentHashedAsset =
+    /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$/
+    .test(requestUrl.pathname);
+  const isStableAppResource = requestUrl.pathname === '/'
+    || requestUrl.pathname === '/index.html'
     || requestUrl.pathname === '/manifest.webmanifest'
     || requestUrl.pathname === '/sw.js'
     || requestUrl.pathname === '/icon.svg'
     || requestUrl.pathname === '/pitch-frame-capture.worklet.js'
-    || requestUrl.pathname.startsWith('/assets/')
+    || (requestUrl.pathname.startsWith('/assets/') && !isContentHashedAsset)
     || requestUrl.pathname.startsWith('/fonts/')
     || requestUrl.pathname.startsWith('/audio/piano/');
-  if (!isAppAsset) {
+  if (!isNavigation && !isContentHashedAsset && !isStableAppResource) {
     return;
   }
   event.respondWith(
-    caches.open(CACHE_NAME).then((cache) => (
-      cache.match(request).then((cached) => {
-        if (cached) {
-          return cached;
-        }
-        if (request.mode === 'navigate') {
-          return cache.match('/').then((appShell) => {
-            if (appShell) {
-              return appShell;
-            }
-            return fetchAndCache(cache, request);
-          });
-        }
-        return fetchAndCache(cache, request);
-      })
-    ))
+    caches.open(CACHE_NAME).then((cache) => {
+      if (isContentHashedAsset) {
+        return cacheFirst(cache, request);
+      }
+      return networkFirst(cache, request, isNavigation ? '/index.html' : undefined);
+    })
   );
 });
+
+function cacheFirst(cache, request) {
+  return cache.match(request).then((cached) => (
+    cached || fetchAndCache(cache, request)
+  ));
+}
+
+function networkFirst(cache, request, fallbackUrl) {
+  return fetchAndCache(cache, request).catch((networkError) => (
+    cache.match(request).then((cached) => {
+      if (cached) {
+        return cached;
+      }
+      if (!fallbackUrl) {
+        throw networkError;
+      }
+      return cache.match(fallbackUrl).then((fallback) => {
+        if (fallback) {
+          return fallback;
+        }
+        throw networkError;
+      });
+    })
+  ));
+}
 
 function fetchAndCache(cache, request) {
   return fetch(request).then((response) => {
