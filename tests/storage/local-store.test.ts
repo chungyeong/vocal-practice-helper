@@ -1,4 +1,5 @@
 import {
+  isDeleteDatabaseBlockedError,
   LocalPracticeStore,
   type AppSettings,
   type LocalRecording,
@@ -247,6 +248,28 @@ describe('LocalPracticeStore', () => {
     }
   });
 
+  it('rejects a blocked whole-database deletion with tab-closing guidance instead of waiting forever', async () => {
+    const blockedDatabaseName = `vocal-practice-delete-blocked-${crypto.randomUUID()}`;
+    const blockedStore = await LocalPracticeStore.open(blockedDatabaseName);
+    // A raw connection without a versionchange auto-close handler simulates a
+    // frozen background tab that cannot release the database.
+    const blocker = await openDatabaseWithin(blockedDatabaseName, 2);
+
+    try {
+      const error: unknown = await withTimeout(
+        blockedStore.deleteDatabase(),
+        'blocked deleteDatabase remained pending'
+      ).then(() => null, (reason: unknown) => reason);
+
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toMatch(/다른 탭.*(닫|종료).*다시 시도/);
+      expect(isDeleteDatabaseBlockedError(error)).toBe(true);
+    } finally {
+      blocker.close();
+      await deleteDatabaseWithin(blockedDatabaseName).catch(() => undefined);
+    }
+  });
+
   it('serializes concurrent title and repeat updates without losing either field', async () => {
     const original = createTemplate();
     await store.saveTemplate(original);
@@ -322,6 +345,12 @@ describe('LocalPracticeStore', () => {
     await expect(store.getRecording(draft.id)).resolves.toBeNull();
   });
 
+  it('rejects deleting a recording id that does not exist instead of silently succeeding', async () => {
+    await expect(store.deleteRecording('missing-recording')).rejects.toThrow(
+      '삭제할 녹음을 찾을 수 없습니다'
+    );
+  });
+
   it('recovers a playable partial result after an interrupted local recording', async () => {
     const draft = createDraft({ id: 'interrupted-recording' });
 
@@ -332,6 +361,64 @@ describe('LocalPracticeStore', () => {
 
     expect(partial?.isFinal).toBe(false);
     await expect(partial?.blob.text()).resolves.toBe('partial');
+  });
+
+  it('returns an empty saved-recording list before any recording is finalized', async () => {
+    await expect(store.listRecordings()).resolves.toEqual([]);
+  });
+
+  it('lists finalized recording metadata newest first with template names and sizes, without blobs', async () => {
+    await store.saveTemplate(createTemplate());
+    const first = createDraft({ id: 'first-recording', createdAt: 10 });
+    const second = createDraft({ id: 'second-recording', createdAt: 20, templateId: 'missing-template', hasVideo: true });
+    await store.startRecordingDraft(first);
+    await store.appendRecordingChunk(first.id, new Blob(['12345'], { type: 'audio/webm' }));
+    await store.finalizeRecording(first.id, 1_000);
+    await store.startRecordingDraft(second);
+    await store.appendRecordingChunk(second.id, new Blob(['1234567890'], { type: 'video/webm' }));
+    await store.finalizeRecording(second.id, 2_000);
+
+    const summaries = await store.listRecordings();
+
+    expect(summaries).toEqual([
+      {
+        id: 'second-recording',
+        templateId: 'missing-template',
+        templateName: null,
+        hasVideo: true,
+        durationMs: 2_000,
+        sizeBytes: 10,
+        createdAt: 20
+      },
+      {
+        id: 'first-recording',
+        templateId: 'song-template',
+        templateName: '2절 어려운 구간',
+        hasVideo: false,
+        durationMs: 1_000,
+        sizeBytes: 5,
+        createdAt: 10
+      }
+    ]);
+    expect(summaries.every((summary) => !('blob' in summary))).toBe(true);
+  });
+
+  it('excludes interrupted drafts from the saved-recording list and updates after a deletion', async () => {
+    const finalized = createDraft({ id: 'finalized-recording', createdAt: 5 });
+    const interrupted = createDraft({ id: 'interrupted-only', createdAt: 6 });
+    await store.startRecordingDraft(finalized);
+    await store.appendRecordingChunk(finalized.id, new Blob(['done'], { type: 'audio/webm' }));
+    await store.finalizeRecording(finalized.id, 500);
+    await store.startRecordingDraft(interrupted);
+    await store.appendRecordingChunk(interrupted.id, new Blob(['partial'], { type: 'audio/webm' }));
+
+    await expect(store.listRecordings()).resolves.toEqual([
+      expect.objectContaining({ id: 'finalized-recording' })
+    ]);
+
+    await store.deleteRecording(finalized.id);
+
+    await expect(store.listRecordings()).resolves.toEqual([]);
   });
 
   it('lists recoverable local recording drafts and discards them only after an explicit choice', async () => {

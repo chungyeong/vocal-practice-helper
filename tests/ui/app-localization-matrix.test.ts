@@ -1,0 +1,249 @@
+// @vitest-environment jsdom
+
+import { renderApp as renderProductionApp } from '../../src/ui/app';
+import type { AppLocale } from '../../src/i18n/catalog';
+import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
+
+const KOREAN_PATTERN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+
+interface LocaleExpectations {
+  chooseSong: string;
+  createSongPractice: string;
+  saveChanges: string;
+  editTemplateAction: string;
+  deleteRecordingTitle: string;
+  resultTitle: string;
+  verifyingResult: string;
+  interruptedRecordings: string;
+  recoverAction: string;
+  tempo: string;
+  intervalByThirds: string;
+  deletePracticeTitle: string;
+}
+
+const NON_KOREAN_LOCALES: readonly [Exclude<AppLocale, 'ko'>, LocaleExpectations][] = [
+  ['en', {
+    chooseSong: 'Choose a song to practice',
+    createSongPractice: 'Create song practice',
+    saveChanges: 'Save changes',
+    editTemplateAction: 'Edit',
+    deleteRecordingTitle: 'Delete this recording?',
+    resultTitle: 'What you just sang',
+    verifyingResult: 'Checking result playback.',
+    interruptedRecordings: 'Interrupted recordings',
+    recoverAction: 'Recover',
+    tempo: 'Tempo',
+    intervalByThirds: 'By thirds',
+    deletePracticeTitle: 'Delete this practice?'
+  }],
+  ['ja', {
+    chooseSong: '練習する原曲を選択してください',
+    createSongPractice: '曲の練習を作成',
+    saveChanges: '変更を保存',
+    editTemplateAction: '編集',
+    deleteRecordingTitle: '録音結果を削除しますか？',
+    resultTitle: 'いま歌った流れ',
+    verifyingResult: '結果の再生を確認しています。',
+    interruptedRecordings: '中断された録音',
+    recoverAction: '復元',
+    tempo: '速度',
+    intervalByThirds: '3度ずつ',
+    deletePracticeTitle: 'この練習を削除しますか？'
+  }],
+  ['zh-CN', {
+    chooseSong: '请选择要练习的原曲',
+    createSongPractice: '创建歌曲练习',
+    saveChanges: '保存更改',
+    editTemplateAction: '编辑',
+    deleteRecordingTitle: '要删除录音结果吗？',
+    resultTitle: '你刚唱的片段',
+    verifyingResult: '正在确认结果播放。',
+    interruptedRecordings: '中断的录音',
+    recoverAction: '恢复',
+    tempo: '速度',
+    intervalByThirds: '每 3 度',
+    deletePracticeTitle: '要删除此练习吗？'
+  }],
+  ['zh-TW', {
+    chooseSong: '請選擇要練習的原曲',
+    createSongPractice: '建立歌曲練習',
+    saveChanges: '儲存變更',
+    editTemplateAction: '編輯',
+    deleteRecordingTitle: '要刪除錄音結果嗎？',
+    resultTitle: '你剛唱的片段',
+    verifyingResult: '正在確認結果播放。',
+    interruptedRecordings: '中斷的錄音',
+    recoverAction: '復原',
+    tempo: '速度',
+    intervalByThirds: '每 3 度',
+    deletePracticeTitle: '要刪除此練習嗎？'
+  }],
+  ['es', {
+    chooseSong: 'Elige la canción que quieres practicar',
+    createSongPractice: 'Crear práctica de canción',
+    saveChanges: 'Guardar cambios',
+    editTemplateAction: 'Editar',
+    deleteRecordingTitle: '¿Eliminar el resultado de la grabación?',
+    resultTitle: 'Lo que acabas de cantar',
+    verifyingResult: 'Comprobando la reproducción del resultado.',
+    interruptedRecordings: 'Grabaciones interrumpidas',
+    recoverAction: 'Recuperar',
+    tempo: 'Velocidad',
+    intervalByThirds: 'Por terceras',
+    deletePracticeTitle: '¿Eliminar esta práctica?'
+  }]
+];
+
+function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
+  return {
+    id: 'template-1',
+    name: 'Chorus repeat',
+    type: 'song',
+    source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 180, sizeBytes: 10, decodeStatus: 'ready', blobKey: 'template-1:source' },
+    segment: { startSec: 95, endSec: 112, sourceDurationSec: 180 },
+    semitoneShift: -2,
+    loopCount: 5,
+    restSeconds: 1.5,
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides
+  };
+}
+
+function createRecording(overrides: Partial<LocalRecording> = {}): LocalRecording {
+  return {
+    id: 'recording-1',
+    templateId: 'template-1',
+    mimeType: 'audio/webm;codecs=opus',
+    hasVideo: false,
+    width: null,
+    height: null,
+    frameRate: null,
+    audioBitrate: 128_000,
+    durationMs: 2_000,
+    createdAt: 1,
+    isFinal: true,
+    blob: new Blob(['local'], { type: 'audio/webm;codecs=opus' }),
+    pitchSamples: [],
+    ...overrides
+  };
+}
+
+function renderApp(
+  root: HTMLElement,
+  options: Parameters<typeof renderProductionApp>[1] = {}
+) {
+  return renderProductionApp(root, {
+    onStartPitchMonitor: () => undefined,
+    ...options
+  });
+}
+
+function expectNoKoreanInterface(root: HTMLElement): void {
+  expect(root.textContent ?? '').not.toMatch(KOREAN_PATTERN);
+  for (const element of root.querySelectorAll<HTMLElement>('[aria-label], [placeholder], [title]')) {
+    for (const attribute of ['aria-label', 'placeholder', 'title']) {
+      expect(element.getAttribute(attribute) ?? '').not.toMatch(KOREAN_PATTERN);
+    }
+  }
+}
+
+describe('non-Korean locale coverage for editor, dialogs, result, and recovery views', () => {
+  let root: HTMLDivElement;
+
+  beforeEach(() => {
+    root = document.createElement('div');
+    document.body.append(root);
+  });
+
+  afterEach(() => {
+    root.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(NON_KOREAN_LOCALES)('localizes the whole new-practice editor for %s', (locale, expected) => {
+    renderApp(root, { locale, languagePreference: locale });
+
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+
+    expect(root.textContent).toContain(expected.chooseSong);
+    expect(root.textContent).toContain(expected.createSongPractice);
+    expectNoKoreanInterface(root);
+  });
+
+  it.each(NON_KOREAN_LOCALES)('localizes the template edit flow and row actions for %s', async (locale, expected) => {
+    const app = renderApp(root, { locale, languagePreference: locale });
+    app.setTemplates([createTemplate()]);
+
+    const editButton = root.querySelector<HTMLButtonElement>('[data-action="edit-template"]');
+    expect(editButton?.textContent).toBe(expected.editTemplateAction);
+    expectNoKoreanInterface(root);
+
+    editButton?.click();
+
+    await vi.waitFor(() => expect(root.textContent).toContain(expected.saveChanges));
+    expectNoKoreanInterface(root);
+  });
+
+  it.each(NON_KOREAN_LOCALES)('localizes the template deletion dialog for %s', (locale, expected) => {
+    const app = renderApp(root, { locale, languagePreference: locale });
+    app.setTemplates([createTemplate()]);
+
+    root.querySelector<HTMLButtonElement>('[data-action="request-delete-template"]')?.click();
+
+    const dialog = root.querySelector('.confirm-dialog');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain(expected.deletePracticeTitle);
+    expectNoKoreanInterface(root);
+  });
+
+  it.each(NON_KOREAN_LOCALES)('localizes the recording result view and its deletion dialog for %s', (locale, expected) => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:matrix-result'), revokeObjectURL: vi.fn() });
+    const app = renderApp(root, { locale, languagePreference: locale });
+
+    app.showRecording(createRecording());
+
+    expect(root.textContent).toContain(expected.resultTitle);
+    expect(root.querySelector('[data-result-message]')?.textContent).toBe(expected.verifyingResult);
+    expectNoKoreanInterface(root);
+
+    root.querySelector<HTMLButtonElement>('[data-action="request-delete-recording"]')?.click();
+
+    const dialog = root.querySelector('.confirm-dialog');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain(expected.deleteRecordingTitle);
+    expectNoKoreanInterface(root);
+  });
+
+  it.each(NON_KOREAN_LOCALES)('localizes the interrupted-recording recovery section for %s', (locale, expected) => {
+    const app = renderApp(root, { locale, languagePreference: locale });
+
+    app.setRecoverableRecordings([createRecording({ id: 'partial-1', isFinal: false, durationMs: 5_000 })]);
+
+    expect(root.textContent).toContain(expected.interruptedRecordings);
+    expect(root.querySelector('[data-action="recover-recording"]')?.textContent).toBe(expected.recoverAction);
+    expectNoKoreanInterface(root);
+  });
+
+  it.each(NON_KOREAN_LOCALES)('localizes the scale (warm-up) editor for %s', (locale, expected) => {
+    renderApp(root, { locale, languagePreference: locale });
+
+    root.querySelector<HTMLButtonElement>('[data-action="new-warmup"]')?.click();
+
+    expect(root.textContent).toContain(expected.tempo);
+    const interval = root.querySelector<HTMLSelectElement>('[name="warmup-interval"]');
+    const thirdOption = Array.from(interval?.options ?? []).find((option) => option.value === '3');
+    expect(thirdOption?.textContent).toBe(expected.intervalByThirds);
+    expectNoKoreanInterface(root);
+  });
+
+  it('keeps the Korean source rendering unchanged for ko', () => {
+    const app = renderApp(root, { locale: 'ko', languagePreference: 'ko' });
+    app.setTemplates([createTemplate()]);
+
+    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+
+    expect(root.textContent).toContain('연습할 원곡을 선택하세요');
+    expect(root.textContent).toContain('노래 연습 만들기');
+  });
+});

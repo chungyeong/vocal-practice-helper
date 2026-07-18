@@ -79,6 +79,16 @@ export interface LocalRecording extends RecordingDraft {
   pitchSamples: DetectedPitch[];
 }
 
+export interface RecordingSummary {
+  id: string;
+  templateId: string;
+  templateName: string | null;
+  hasVideo: boolean;
+  durationMs: number;
+  sizeBytes: number;
+  createdAt: number;
+}
+
 interface BlobEntry {
   key: string;
   blob?: Blob;
@@ -97,6 +107,18 @@ interface ActiveRecording {
   id: string;
   draft: RecordingDraft;
   nextChunkIndex: number;
+}
+
+const DELETE_DATABASE_BLOCKED_ERROR_NAME = 'DeleteDatabaseBlockedError';
+
+export function isDeleteDatabaseBlockedError(error: unknown): boolean {
+  return error instanceof Error && error.name === DELETE_DATABASE_BLOCKED_ERROR_NAME;
+}
+
+function createDeleteDatabaseBlockedError(): Error {
+  const error = new Error('다른 탭에서 이 앱을 닫은 뒤 다시 시도해 주세요.');
+  error.name = DELETE_DATABASE_BLOCKED_ERROR_NAME;
+  return error;
 }
 
 function requestAsPromise<T>(request: IDBRequest<T>): Promise<T> {
@@ -367,9 +389,34 @@ export class LocalPracticeStore {
     return recording ? normalizeRecording(recording as LocalRecording) : null;
   }
 
+  async listRecordings(): Promise<RecordingSummary[]> {
+    const transaction = this.database.transaction([RECORDING_STORE, TEMPLATE_STORE], 'readonly');
+    const recordings = (await requestAsPromise(transaction.objectStore(RECORDING_STORE).getAll())) as LocalRecording[];
+    const templates = (await requestAsPromise(transaction.objectStore(TEMPLATE_STORE).getAll())) as PracticeTemplate[];
+    await transactionAsPromise(transaction);
+    const templateNames = new Map(templates.map((template) => [template.id, template.name]));
+    return recordings
+      .map((recording) => ({
+        id: recording.id,
+        templateId: recording.templateId,
+        templateName: templateNames.get(recording.templateId) ?? null,
+        hasVideo: recording.hasVideo,
+        durationMs: recording.durationMs,
+        sizeBytes: recording.blob instanceof Blob ? recording.blob.size : 0,
+        createdAt: recording.createdAt
+      }))
+      .sort((left, right) => right.createdAt - left.createdAt);
+  }
+
   async deleteRecording(recordingId: string): Promise<void> {
     const transaction = this.database.transaction(RECORDING_STORE, 'readwrite');
-    transaction.objectStore(RECORDING_STORE).delete(recordingId);
+    const recordingStore = transaction.objectStore(RECORDING_STORE);
+    const existing = (await requestAsPromise(recordingStore.get(recordingId))) as LocalRecording | undefined;
+    if (!existing) {
+      transaction.abort();
+      throw new Error('삭제할 녹음을 찾을 수 없습니다. 녹음 목록을 다시 확인해 주세요.');
+    }
+    recordingStore.delete(recordingId);
     await transactionAsPromise(transaction);
   }
 
@@ -416,8 +463,31 @@ export class LocalPracticeStore {
     this.database.close();
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.deleteDatabase(this.databaseName);
-      request.addEventListener('success', () => resolve(), { once: true });
-      request.addEventListener('error', () => reject(request.error ?? new Error('로컬 데이터를 지울 수 없습니다.')), {
+      let settled = false;
+      request.addEventListener('success', () => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        resolve();
+      }, { once: true });
+      // A connection that cannot process versionchange (for example a frozen
+      // background tab) blocks the deletion indefinitely. Reject with the same
+      // guidance as a blocked open instead of leaving the promise pending.
+      request.addEventListener('blocked', () => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        reject(createDeleteDatabaseBlockedError());
+      }, { once: true });
+      request.addEventListener('error', () => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        reject(request.error ?? new Error('로컬 데이터를 지울 수 없습니다.'));
+      }, {
         once: true
       });
     });

@@ -17,6 +17,7 @@ without the named device and an observed result.
 | Safari 17+ on iOS | Enter a C4 → E4 → G4 reference while previewing a local file, repeat with queued −2 key shift | Reference input remains responsive during preview; the orange stepped line and blue live line remain distinguishable; queued shift changes the orange line only at the next pass | Pending |
 | Chosen iOS/Android app container | Import, source preview, pause/rest, recording, result playback, share/save | Same Web capability-port flow works without a separate media implementation or cloud upload | Pending |
 | Production HTTPS origin | Install PWA, restart offline, inspect network during import/recording | PWA shell loads offline after first visit; no app request contains source, recording, pitch, or template data | Pending |
+| Linux CI runner (`vocal-drill-ci`) | `npm run test:e2e` for the release commit on the delivery web job | 16/16 passed on the official gate (local macOS runs require the terminal parent app's Microphone TCC permission to be allowed — see `work/evidence/e2e-microphone-gate-diagnosis.md`; local 16/16 on 2026-07-18 after grant) | Pending |
 
 ## Release evidence requirements
 

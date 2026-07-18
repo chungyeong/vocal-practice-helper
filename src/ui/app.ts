@@ -1,7 +1,7 @@
 import type { PlaybackFailureReason, PracticeStartInput, PracticeTemplateUpdateInput } from '../app-runtime';
 import type { IsolatedAdFrame } from '../privacy';
 import type { WarmupTemplateInput } from '../practice/warmup-template';
-import type { AdConsent, LocalRecording, PracticeTemplate, ThemePreference } from '../storage/local-store';
+import { isDeleteDatabaseBlockedError, type AdConsent, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
 import { heldReferenceMidiAt, normalizeReferencePitchEvents, type ReferencePitchEvent } from '../practice/reference-pitch';
 import {
@@ -18,16 +18,25 @@ import {
 } from './pitch-chart';
 import { formatPracticeTime, parsePracticeTime } from './time';
 import {
+  appSourceCopy,
   localizedDocumentTitle,
   localizeAppCopy,
+  loopCountLabel,
   microphoneGateCopy,
   pitchShiftCapabilityMessage,
   playbackFailureMessage,
-  practiceRuntimeMessage,
+  practiceHighNoteDisplayLabel,
   practiceStageMessage,
   referenceLegendMessage,
+  referencePianoKeyLabel,
+  referencePianoKeyboardLabel,
   resolveAppLocale,
+  restCountdownLabel,
+  segmentRangeLabel,
+  settingsDataCopy,
   uiFeedbackMessage,
+  warmupIntervalLabel,
+  type SettingsDataCopy,
   type AppLocale,
   type LanguagePreference
 } from '../i18n/catalog';
@@ -48,15 +57,8 @@ type RecordingMode = 'audio' | 'camera';
 type PracticeMicrophoneState = 'idle' | 'requesting' | 'ready' | 'denied' | 'failed';
 
 const PRACTICE_VIEWPORT_HIGHEST_MIDIS = [48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84] as const;
-const KOREAN_NATURAL_NOTE_NAMES: Partial<Record<number, string>> = {
-  0: '도',
-  2: '레',
-  4: '미',
-  5: '파',
-  7: '솔',
-  9: '라',
-  11: '시'
-};
+// Short alias for the Korean source copy referenced throughout the render templates.
+const S = appSourceCopy;
 
 export interface LocalPracticeApp {
   navigate(view: Exclude<View, 'launch' | 'settings'>): void;
@@ -134,6 +136,8 @@ export interface RenderAppOptions {
   onDeleteRecording?: (recordingId: string) => Promise<void> | void;
   onOpenTemplate?: (templateId: string) => Promise<PracticeTemplate> | PracticeTemplate;
   onLeavePractice?: () => Promise<boolean> | boolean;
+  onListRecordings?: () => Promise<readonly RecordingSummary[]> | readonly RecordingSummary[];
+  onDeleteAllData?: () => Promise<void> | void;
 }
 
 export interface SourcePreview {
@@ -173,7 +177,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let sourcePreviewObjectUrl: string | null = null;
   let rangePreviewActive = false;
   let practiceTemplate: PracticeViewTemplate = {
-    name: '새 노래 연습',
+    name: localizeAppCopy(locale, S.newSongPracticeName),
     type: 'song',
     semitoneShift: 0,
     loopCount: 3,
@@ -201,6 +205,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let pendingTemplateDeletion: PracticeTemplate | null = null;
   let recoverableRecordings: LocalRecording[] = [];
   let pendingRecordingDeletion: RecordingViewState | null = null;
+  let savedRecordings: RecordingSummary[] = [];
+  let pendingSavedRecordingDeletion: RecordingSummary | null = null;
+  let allDataDeletionPending = false;
   let warmupTargetNote: string | null = null;
   let practiceMicrophoneState: PracticeMicrophoneState = 'idle';
   let microphoneAttempt = 0;
@@ -214,7 +221,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const render = () => {
     document.documentElement.lang = locale;
     document.title = localizedDocumentTitle(locale);
-    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null));
+    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null));
     localizeRenderedCopy(root, locale);
     if (view === 'practice') {
       const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;
@@ -298,6 +305,24 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       .then(() => settlePracticeMicrophone(attempt, 'ready'))
       .catch((error: unknown) => {
         settlePracticeMicrophone(attempt, isMicrophonePermissionError(error) ? 'denied' : 'failed');
+      });
+  };
+
+  const refreshSavedRecordings = () => {
+    if (!options.onListRecordings) {
+      return;
+    }
+    void Promise.resolve(options.onListRecordings())
+      .then((recordings) => {
+        savedRecordings = [...recordings];
+        if (view === 'settings') {
+          render();
+        }
+      })
+      .catch((error: unknown) => {
+        if (view === 'settings') {
+          setSettingsMessage(root, messageFromError(error, settingsDataCopy(locale).recordingsLoadFailed, locale));
+        }
       });
   };
 
@@ -390,7 +415,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       button.disabled = true;
       button.setAttribute('aria-busy', 'true');
       button.dataset.analysisBusy = 'true';
-      button.textContent = localizeAppCopy(locale, '분석 중…');
+      button.textContent = localizeAppCopy(locale, S.analyzing);
     }
     root.querySelectorAll<HTMLButtonElement>('[data-action="start-practice"], [data-action="save-template-edit"]')
       .forEach((saveAction) => { saveAction.disabled = true; });
@@ -444,7 +469,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           current.disabled = false;
           current.removeAttribute('aria-busy');
           delete current.dataset.analysisBusy;
-          current.textContent = localizeAppCopy(locale, current.dataset.referenceAnalysisLabel ?? '자동 기준선 분석');
+          current.textContent = localizeAppCopy(locale, current.dataset.referenceAnalysisLabel ?? S.analyzeReferenceAction);
         }
         root.querySelectorAll<HTMLButtonElement>('[data-action="start-practice"], [data-action="save-template-edit"]')
           .forEach((saveAction) => { saveAction.disabled = false; });
@@ -464,7 +489,74 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'open-settings') {
+      pendingSavedRecordingDeletion = null;
+      allDataDeletionPending = false;
       navigate('settings');
+      refreshSavedRecordings();
+      return;
+    }
+    if (action === 'request-delete-saved-recording') {
+      const recordingId = target.closest<HTMLElement>('[data-recording-id]')?.dataset.recordingId;
+      pendingSavedRecordingDeletion = savedRecordings.find((saved) => saved.id === recordingId) ?? null;
+      if (pendingSavedRecordingDeletion) {
+        render();
+      }
+      return;
+    }
+    if (action === 'cancel-delete-saved-recording') {
+      pendingSavedRecordingDeletion = null;
+      render();
+      return;
+    }
+    if (action === 'confirm-delete-saved-recording' && pendingSavedRecordingDeletion) {
+      const deleting = pendingSavedRecordingDeletion;
+      void Promise.resolve(options.onDeleteRecording?.(deleting.id))
+        .then(() => {
+          savedRecordings = savedRecordings.filter((saved) => saved.id !== deleting.id);
+          pendingSavedRecordingDeletion = null;
+          render();
+        })
+        .catch(async (error: unknown) => {
+          // Resync from storage before rendering: the id may already be gone
+          // there (deleted from another tab), and a later refresh would wipe
+          // the failure message below. A resync failure keeps the stale list
+          // because the deletion error is the more useful one to surface.
+          const recordings = options.onListRecordings
+            ? await Promise.resolve(options.onListRecordings()).catch(() => null)
+            : null;
+          if (recordings) {
+            savedRecordings = [...recordings];
+          }
+          pendingSavedRecordingDeletion = null;
+          render();
+          setSettingsMessage(root, messageFromError(error, settingsDataCopy(locale).recordingDeleteFailed, locale));
+        });
+      return;
+    }
+    if (action === 'request-delete-all-data') {
+      allDataDeletionPending = true;
+      render();
+      return;
+    }
+    if (action === 'cancel-delete-all-data') {
+      allDataDeletionPending = false;
+      render();
+      return;
+    }
+    if (action === 'confirm-delete-all-data') {
+      void Promise.resolve(options.onDeleteAllData?.())
+        .then(() => {
+          allDataDeletionPending = false;
+          savedRecordings = [];
+          render();
+        })
+        .catch((error: unknown) => {
+          allDataDeletionPending = false;
+          render();
+          const copy = settingsDataCopy(locale);
+          const fallback = isDeleteDatabaseBlockedError(error) ? copy.deleteAllBlocked : copy.deleteAllFailed;
+          setSettingsMessage(root, messageFromError(error, fallback, locale));
+        });
       return;
     }
     if (action === 'set-theme') {
@@ -526,7 +618,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'reference-octave-down' || action === 'reference-octave-up') {
       referenceEditorOctave = Math.max(2, Math.min(6, referenceEditorOctave + (action === 'reference-octave-down' ? -1 : 1)));
-      updateReferencePitchEditor(root, sourcePreview, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave);
+      updateReferencePitchEditor(root, sourcePreview, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, locale);
       updateSourceReferenceLane(root, sourcePreview, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale);
       return;
     }
@@ -551,7 +643,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         ...editingReferencePitches,
         { timeSec: Number(preview.currentTime.toFixed(1)), midi, origin: 'manual' }
       ], sourcePreview.durationSec);
-      updateReferencePitchEditor(root, sourcePreview, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave);
+      updateReferencePitchEditor(root, sourcePreview, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, locale);
       updateSourceReferenceLane(root, sourcePreview, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale);
       return;
     }
@@ -559,14 +651,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const timeSec = Number(target.closest<HTMLElement>('[data-reference-time]')?.dataset.referenceTime);
       if (Number.isFinite(timeSec)) {
         editingReferencePitches = editingReferencePitches.filter((event) => event.timeSec !== timeSec);
-        updateReferencePitchEditor(root, sourcePreview, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave);
+        updateReferencePitchEditor(root, sourcePreview, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, locale);
         updateSourceReferenceLane(root, sourcePreview, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale);
       }
       return;
     }
     if (action === 'clear-reference-pitches') {
       editingReferencePitches = editingReferencePitches.filter((event) => event.origin === 'analysis');
-      updateReferencePitchEditor(root, sourcePreview, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave);
+      updateReferencePitchEditor(root, sourcePreview, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, locale);
       updateSourceReferenceLane(root, sourcePreview, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale);
       return;
     }
@@ -606,7 +698,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         void Promise.resolve(options.onEditTemplate?.(templateId) ?? fallback)
           .then((template) => {
             if (!template) {
-              throw new Error('저장된 템플릿을 찾을 수 없습니다.');
+              throw new Error(S.templateNotFound);
             }
             const openEditor = (retainedSource: File | null) => {
               editingTemplate = template;
@@ -887,7 +979,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'export-recording' && recording) {
       if (!options.onExportRecording) {
-        setResultMessage(root, '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.', locale);
+        setResultMessage(root, S.exportUnavailable, locale);
         return;
       }
       const button = target.closest<HTMLButtonElement>('[data-action="export-recording"]');
@@ -896,9 +988,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       void Promise.resolve(options.onExportRecording?.(recording.localRecording))
         .then((result) => {
-          setResultMessage(root, result === 'shared' ? '공유 시트를 열었습니다.' : '파일 다운로드를 시작했습니다.', locale);
+          setResultMessage(root, result === 'shared' ? S.exportShared : S.exportDownloadStarted, locale);
         })
-        .catch(() => setResultMessage(root, '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.', locale))
+        .catch(() => setResultMessage(root, S.exportUnavailable, locale))
         .finally(() => {
           const current = root.querySelector<HTMLButtonElement>('[data-action="export-recording"]');
           if (current) {
@@ -1125,12 +1217,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (event.type === 'loadedmetadata') {
       media.controls = true;
       result.dataset.resultState = 'playable';
-      setResultMessage(root, '이 기기에서 재생할 수 있는 결과입니다.', locale);
+      setResultMessage(root, S.resultPlayable, locale);
       return;
     }
     media.controls = false;
     result.dataset.resultState = 'error';
-    setResultMessage(root, '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.', locale);
+    setResultMessage(root, S.resultPreviewUnavailable, locale);
   };
 
   const onSourcePreviewTimeUpdate = (event: Event) => {
@@ -1276,6 +1368,9 @@ function renderView(
   pendingTemplateDeletion: PracticeTemplate | null,
   pendingRecordingDeletion: RecordingViewState | null,
   recoverableRecordings: readonly LocalRecording[],
+  savedRecordings: readonly RecordingSummary[],
+  pendingSavedRecordingDeletion: RecordingSummary | null,
+  allDataDeletionPending: boolean,
   selectedSource: File | null,
   sourcePreview: SourcePreview | null,
   sourcePreviewObjectUrl: string | null,
@@ -1289,11 +1384,11 @@ function renderView(
   if (view === 'launch' && launchAdFrame) {
     container.innerHTML = `
       <section class="launch-gate" aria-labelledby="launch-title">
-        <p class="kicker">로컬 보컬 연습</p>
-        <h1 id="launch-title">연습을 시작합니다.</h1>
-        <p class="page-copy">원곡, 목소리, 녹음은 이 기기 밖으로 전송하지 않습니다.</p>
-        <div class="launch-ad-frame"><p class="frame-label">광고</p><iframe data-launch-ad-frame src="${escapeAttribute(launchAdFrame.src)}" sandbox="${launchAdFrame.sandbox}" referrerpolicy="no-referrer" title="${launchAdFrame.title}"></iframe></div>
-        <button class="button button-primary button-wide" type="button" data-action="dismiss-launch-gate">연습 시작</button>
+        <p class="kicker">${S.launchKicker}</p>
+        <h1 id="launch-title">${S.launchTitle}</h1>
+        <p class="page-copy">${S.launchPrivacy}</p>
+        <div class="launch-ad-frame"><p class="frame-label">${S.adFrameLabel}</p><iframe data-launch-ad-frame src="${escapeAttribute(launchAdFrame.src)}" sandbox="${launchAdFrame.sandbox}" referrerpolicy="no-referrer" title="${launchAdFrame.title}"></iframe></div>
+        <button class="button button-primary button-wide" type="button" data-action="dismiss-launch-gate">${S.startPracticeAction}</button>
       </section>
     `;
   }
@@ -1301,10 +1396,10 @@ function renderView(
   if (view === 'home') {
     const visibleTemplates = filterTemplates(templates, templateFilter);
     container.innerHTML = `
-      <header class="notebook-header"><span class="wordmark">Vocal Drill</span><button class="button button-quiet" type="button" data-action="open-settings">설정</button></header>
-      <section class="home-intro" aria-labelledby="home-title"><p class="kicker">오늘의 연습</p><h1 id="home-title">한 구간씩<br>정확하게.</h1><p class="page-copy">내 파일을 불러와 키와 반복을 정하고, 목소리의 피치 변화를 확인하세요.</p><button class="button button-primary" type="button" data-action="new-template">새 연습 만들기</button><p class="home-message" role="status"></p></section>
-      ${recoverableRecordings.length > 0 ? recoverySection(recoverableRecordings) : ''}<section class="library-section" aria-labelledby="template-heading"><div class="section-heading"><div><p class="kicker">연습 노트</p><h2 id="template-heading">저장한 연습</h2></div><span class="section-count">${visibleTemplates.length}개</span></div><div class="library-filters" role="group" aria-label="연습 종류 필터">${templateFilterButton('all', '전체', templateFilter)}${templateFilterButton('song', '노래', templateFilter)}${templateFilterButton('warmup', '워밍업', templateFilter)}${templateFilterButton('recent', '최근', templateFilter)}</div><div class="template-index">${visibleTemplates.length > 0 ? visibleTemplates.map(templateRow).join('') : '<p class="empty-state">선택한 분류에 저장한 연습이 없습니다.</p>'}</div></section>
-      <section class="warmup-note" aria-labelledby="warmup-heading"><div><p class="kicker">피아노 기준음</p><h2 id="warmup-heading">스케일 연습</h2><p>시작음, 최고음, 간격, 방향을 정해 내 음역에 맞는 피아노 스케일을 만듭니다.</p></div><button class="button button-secondary" type="button" data-action="new-warmup">스케일 만들기</button></section>${pendingTemplateDeletion ? templateDeletionDialog(pendingTemplateDeletion) : ''}
+      <header class="notebook-header"><span class="wordmark">Vocal Drill</span><button class="button button-quiet" type="button" data-action="open-settings">${S.settings}</button></header>
+      <section class="home-intro" aria-labelledby="home-title"><p class="kicker">${S.todaysPractice}</p><h1 id="home-title">${S.homeTitleFirstLine}<br>${S.homeTitleSecondLine}</h1><p class="page-copy">${S.homeIntro}</p><button class="button button-primary" type="button" data-action="new-template">${S.newPracticeAction}</button><p class="home-message" role="status"></p></section>
+      ${recoverableRecordings.length > 0 ? recoverySection(recoverableRecordings, locale) : ''}<section class="library-section" aria-labelledby="template-heading"><div class="section-heading"><div><p class="kicker">${S.practiceNotes}</p><h2 id="template-heading">${S.savedPractices}</h2></div><span class="section-count">${visibleTemplates.length}${S.unitItems}</span></div><div class="library-filters" role="group" aria-label="${S.practiceTypeFilter}">${templateFilterButton('all', S.filterAll, templateFilter)}${templateFilterButton('song', S.filterSong, templateFilter)}${templateFilterButton('warmup', S.filterWarmup, templateFilter)}${templateFilterButton('recent', S.filterRecent, templateFilter)}</div><div class="template-index">${visibleTemplates.length > 0 ? visibleTemplates.map((template) => templateRow(template, locale)).join('') : `<p class="empty-state">${S.emptyFilteredPractices}</p>`}</div></section>
+      <section class="warmup-note" aria-labelledby="warmup-heading"><div><p class="kicker">${S.pianoReference}</p><h2 id="warmup-heading">${S.scalePractice}</h2><p>${S.scalePracticeIntro}</p></div><button class="button button-secondary" type="button" data-action="new-warmup">${S.createScaleAction}</button></section>${pendingTemplateDeletion ? templateDeletionDialog(pendingTemplateDeletion) : ''}
     `;
   }
 
@@ -1312,20 +1407,20 @@ function renderView(
     const isEditing = editingTemplate !== null;
     const segment = editingTemplate?.segment ?? null;
     const sourceControl = isEditing
-      ? `<div class="file-summary"><strong>원곡 파일</strong><span data-user-copy>${escapeHtml(editingTemplate.source.name)}</span><small>이 파일은 이 브라우저에 저장된 상태로 유지됩니다.</small></div>`
+      ? `<div class="file-summary"><strong>${S.sourceFile}</strong><span data-user-copy>${escapeHtml(editingTemplate.source.name)}</span><small>${S.sourceFileKept}</small></div>`
       : selectedSource
-        ? `<div class="file-summary"><strong>선택한 원곡</strong><span data-user-copy>${escapeHtml(selectedSource.name)}</span><small>${sourcePreview ? `${formatPracticeTime(sourcePreview.durationSec)} · ` : ''}이 기기에서만 재생합니다.</small><label class="file-replace">다른 파일 선택<input type="file" accept="audio/mpeg,audio/mp4,audio/wav"></label></div>`
-        : '<label class="file-picker"><input type="file" accept="audio/mpeg,audio/mp4,audio/wav"><span class="file-picker-action" aria-hidden="true">파일 선택</span><strong>연습할 원곡을 선택하세요</strong><span>MP3, M4A, WAV · 50MB · 10분 이하</span></label>';
+        ? `<div class="file-summary"><strong>${S.selectedSong}</strong><span data-user-copy>${escapeHtml(selectedSource.name)}</span><small>${sourcePreview ? `${formatPracticeTime(sourcePreview.durationSec)} · ` : ''}${localizeAppCopy(locale, S.playsOnlyOnThisDevice)}</small><label class="file-replace">${S.chooseDifferentFile}<input type="file" accept="audio/mpeg,audio/mp4,audio/wav"></label></div>`
+        : `<label class="file-picker"><input type="file" accept="audio/mpeg,audio/mp4,audio/wav"><span class="file-picker-action" aria-hidden="true">${S.chooseFileAction}</span><strong>${S.chooseSongToPractice}</strong><span>${S.filePickerFormats}</span></label>`;
     container.innerHTML = `
-      ${subpageHeader(isEditing ? '연습 수정' : '새 연습 템플릿')}
-      <section class="editor-page" aria-labelledby="editor-title"><p class="kicker">${isEditing ? '저장한 설정' : '내 파일로 시작'}</p><h1 id="editor-title">${isEditing ? '노래 연습 수정' : '노래 연습 만들기'}</h1><p class="page-copy">파일은 이 브라우저 안에서만 재생과 키 조절에 사용됩니다.</p><div class="form-stack"><label>템플릿 이름<input name="template-name" value="${escapeAttribute(editorDraft.name)}" maxlength="60"></label>${sourceControl}<div class="setting-grid">${editorKeyStepper(editorDraft.semitoneShift)}<label>반복<select name="loops">${loopOptions(editorDraft.loopCount)}</select></label></div><label>반복 전 휴식<select name="rest">${restOptions(editorDraft.restSeconds)}</select></label><fieldset class="segment-settings"><legend>재생 범위</legend><p>비워 두면 곡 전체를 연습합니다.</p>${sourcePreview ? waveformRangeControls(sourcePreview, segment, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, referenceGuideVisible) : ''}<div class="setting-grid"><label>시작 시간<input name="segment-start" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.startSec) : ''}"></label><label>끝 시간<input name="segment-end" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.endSec) : ''}"></label></div></fieldset>${sourcePreview && sourcePreviewObjectUrl ? referencePitchGuideMarkup(editingReferencePitches, referenceEditorOctave, referenceGuideVisible) : ''}<button class="button button-primary button-wide" type="button" data-action="${isEditing ? 'save-template-edit' : 'start-practice'}">${isEditing ? '변경사항 저장' : '저장하고 연습 시작'}</button><p class="form-message" role="status"></p></div></section>
+      ${subpageHeader(isEditing ? S.editPracticeHeader : S.newPracticeTemplateHeader)}
+      <section class="editor-page" aria-labelledby="editor-title"><p class="kicker">${isEditing ? S.savedSettingsKicker : S.startWithFileKicker}</p><h1 id="editor-title">${isEditing ? S.editSongPracticeTitle : S.createSongPracticeTitle}</h1><p class="page-copy">${S.editorPrivacy}</p><div class="form-stack"><label>${S.templateNameLabel}<input name="template-name" value="${escapeAttribute(editorDraft.name)}" maxlength="60"></label>${sourceControl}<div class="setting-grid">${editorKeyStepper(locale, editorDraft.semitoneShift)}<label>${S.repeatLabel}<select name="loops">${loopOptions(editorDraft.loopCount)}</select></label></div><label>${S.restBeforeRepeatLabel}<select name="rest">${restOptions(editorDraft.restSeconds)}</select></label><fieldset class="segment-settings"><legend>${S.playbackRangeLegend}</legend><p>${S.playbackRangeHint}</p>${sourcePreview ? waveformRangeControls(sourcePreview, segment, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, referenceGuideVisible) : ''}<div class="setting-grid"><label>${S.startTimeLabel}<input name="segment-start" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.startSec) : ''}"></label><label>${S.endTimeLabel}<input name="segment-end" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.endSec) : ''}"></label></div></fieldset>${sourcePreview && sourcePreviewObjectUrl ? referencePitchGuideMarkup(editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale) : ''}<button class="button button-primary button-wide" type="button" data-action="${isEditing ? 'save-template-edit' : 'start-practice'}">${isEditing ? S.saveChangesAction : S.saveAndStartPracticeAction}</button><p class="form-message" role="status"></p></div></section>
     `;
   }
 
   if (view === 'warmup-editor') {
     container.innerHTML = `
-      ${subpageHeader('스케일')}
-      <section class="editor-page" aria-labelledby="warmup-editor-title"><p class="kicker">피아노 기준음</p><h1 id="warmup-editor-title">스케일 만들기</h1><p class="page-copy">시작음과 최고음 사이를 선택한 간격으로 움직이는 피아노 스케일입니다. CC0 라이선스의 실제 피아노 샘플을 이 기기에서만 재생합니다.</p><div class="form-stack"><fieldset class="scale-settings"><legend>스케일 경로</legend><div class="setting-grid"><label>시작음<select name="warmup-start">${warmupNoteOptions('C3')}</select></label><label>최고음<select name="warmup-highest">${warmupNoteOptions('C4')}</select></label></div><div class="setting-grid"><label>진행 간격<select name="warmup-interval">${warmupIntervalOptions()}</select></label><label>진행 방향<select name="warmup-direction">${warmupDirectionOptions()}</select></label></div><p>3도는 도→미→솔처럼 메이저 스케일 안에서 세 음 간격으로 이동합니다.</p></fieldset><div class="setting-grid"><label>속도<select name="warmup-bpm">${warmupBpmOptions()}</select></label><label>반복<select name="warmup-passes">${warmupPassOptions()}</select></label></div><label>반복 전 휴식<select name="warmup-rest">${restOptions()}</select></label><button class="button button-primary button-wide" type="button" data-action="start-warmup">저장하고 스케일 시작</button><p class="form-message" role="status"></p></div></section>
+      ${subpageHeader(S.scaleHeader)}
+      <section class="editor-page" aria-labelledby="warmup-editor-title"><p class="kicker">${S.pianoReference}</p><h1 id="warmup-editor-title">${S.createScaleAction}</h1><p class="page-copy">${S.warmupIntro}</p><div class="form-stack"><fieldset class="scale-settings"><legend>${S.scalePathLegend}</legend><div class="setting-grid"><label>${S.startNoteLabel}<select name="warmup-start">${warmupNoteOptions('C3')}</select></label><label>${S.highestNoteLabel}<select name="warmup-highest">${warmupNoteOptions('C4')}</select></label></div><div class="setting-grid"><label>${S.intervalLabel}<select name="warmup-interval">${warmupIntervalOptions(locale)}</select></label><label>${S.directionLabel}<select name="warmup-direction">${warmupDirectionOptions()}</select></label></div><p>${S.intervalHint}</p></fieldset><div class="setting-grid"><label>${S.tempoLabel}<select name="warmup-bpm">${warmupBpmOptions()}</select></label><label>${S.repeatLabel}<select name="warmup-passes">${warmupPassOptions()}</select></label></div><label>${S.restBeforeRepeatLabel}<select name="warmup-rest">${restOptions()}</select></label><button class="button button-primary button-wide" type="button" data-action="start-warmup">${S.saveAndStartScaleAction}</button><p class="form-message" role="status"></p></div></section>
     `;
   }
 
@@ -1337,49 +1432,49 @@ function renderView(
         requesting ? 'requesting' : practiceMicrophoneState === 'denied' ? 'denied' : 'failed'
       );
       container.innerHTML = `
-        <header class="practice-header"><button class="button button-quiet" type="button" data-action="open-library">연습 끝내기</button><span class="practice-stage">${copy.stage}</span></header>
+        <header class="practice-header"><button class="button button-quiet" type="button" data-action="open-library">${S.endPracticeAction}</button><span class="practice-stage">${copy.stage}</span></header>
         <section class="microphone-gate" data-microphone-gate aria-live="polite"><p class="kicker">${copy.kicker}</p><h1>${copy.title}</h1><p>${copy.description}</p>${requesting ? `<span class="status-pill">${copy.busy}</span>` : `<button class="button button-primary button-wide" type="button" data-action="retry-microphone">${copy.retry}</button>`}</section>
       `;
       return container;
     }
-    const songTransportLabel = playbackState === 'playing' ? '일시정지' : playbackState === 'paused' ? '이어 재생' : '재생';
+    const songTransportLabel = playbackState === 'playing' ? S.pause : playbackState === 'paused' ? S.resume : S.play;
     const keyControls = practiceTemplate.type === 'song'
-      ? `<div class="practice-key-stepper" role="group" aria-label="현재 키 조절"><span>키</span><button class="button button-secondary key-stepper-button" type="button" data-action="shift-down" aria-label="키 한 반음 낮춤"${pitchShiftEnabled ? '' : ' disabled'}>−</button><output data-practice-key>${formatSemitone(practiceTemplate.semitoneShift)}</output><button class="button button-secondary key-stepper-button" type="button" data-action="shift-up" aria-label="키 한 반음 높임"${pitchShiftEnabled ? '' : ' disabled'}>+</button><button class="button button-quiet key-reset" type="button" data-action="reset-key">원키</button></div><button class="button button-primary transport-play" type="button" data-action="toggle-playback" data-playback-state="${playbackState}">${songTransportLabel}</button>`
-      : '<span></span><button class="button button-primary transport-play" type="button" data-action="toggle-playback">기준음 재생</button><span></span>';
+      ? `<div class="practice-key-stepper" role="group" aria-label="${S.currentKeyControls}"><span>${S.keyLabel}</span><button class="button button-secondary key-stepper-button" type="button" data-action="shift-down" aria-label="${S.lowerKeyAction}"${pitchShiftEnabled ? '' : ' disabled'}>−</button><output data-practice-key>${formatLocalizedSemitone(practiceTemplate.semitoneShift, locale)}</output><button class="button button-secondary key-stepper-button" type="button" data-action="shift-up" aria-label="${S.raiseKeyAction}"${pitchShiftEnabled ? '' : ' disabled'}>+</button><button class="button button-quiet key-reset" type="button" data-action="reset-key">${S.originalKey}</button></div><button class="button button-primary transport-play" type="button" data-action="toggle-playback" data-playback-state="${playbackState}">${songTransportLabel}</button>`
+      : `<span></span><button class="button button-primary transport-play" type="button" data-action="toggle-playback">${S.playReferenceAction}</button><span></span>`;
     const targetLane = practiceTemplate.type === 'warmup' ? warmupTargetLane(warmupTargetNote) : '';
-    const targetNoteInfo = practiceTemplate.type === 'warmup' ? `<p class="target-note">피아노 기준음 <strong data-target-note>${escapeHtml(warmupTargetNote ?? '대기')}</strong></p>` : '';
+    const targetNoteInfo = practiceTemplate.type === 'warmup' ? `<p class="target-note">${S.pianoReference} <strong data-target-note>${escapeHtml(warmupTargetNote ?? S.waiting)}</strong></p>` : '';
     const hasReference = (practiceTemplate.referencePitches?.length ?? 0) > 0;
     const hasAutomaticReference = practiceTemplate.referencePitches?.some((event) => event.origin === 'analysis') ?? false;
-    const pitchPanel = `<div class="pitch-canvas"><div class="pitch-heading"><div><p class="kicker">현재 음정</p><strong data-live-note>감지 전</strong></div><span class="status-pill" data-live-status>입력 대기</span></div>${targetNoteInfo}${livePitchChartMarkup(pitchViewport, targetLane, hasReference)}${pitchViewportControlsMarkup(fixedPitchHighestMidi, pitchViewport, locale)}<div class="pitch-range-summary" aria-label="이번 연습 전체 음역"><span>이번 연습 전체 음역</span><strong data-pitch-low>—</strong><span>부터</span><strong data-pitch-high>—</strong></div>${hasReference ? `<p data-pitch-legend>${escapeHtml(referenceLegendMessage(locale, hasAutomaticReference ? 'automatic' : 'manual'))}</p>` : ''}<p data-pitch-window>원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.</p></div>`;
-    const practiceActions = `<fieldset class="recording-mode"><legend>녹음 방식</legend><div class="theme-options" role="group" aria-label="녹음 방식"><button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="audio" aria-pressed="${recordingMode === 'audio'}"${recordingActive ? ' disabled' : ''}>음성 + 피치</button><button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="camera" aria-pressed="${recordingMode === 'camera'}"${recordingActive ? ' disabled' : ''}>카메라 포함</button></div><p>${recordingMode === 'audio' ? '기본: 내 목소리와 큰 피치 그래프를 저장합니다.' : '카메라 영상과 목소리, 피치 오버레이를 함께 저장합니다.'}</p></fieldset><div class="practice-actions"><button class="button button-record button-wide" type="button" data-action="toggle-recording">${recordingActive ? '녹음 저장' : '녹음 시작'}</button></div>`;
+    const pitchPanel = `<div class="pitch-canvas"><div class="pitch-heading"><div><p class="kicker">${S.currentPitch}</p><strong data-live-note>${S.notDetected}</strong></div><span class="status-pill" data-live-status>${S.waitingForInput}</span></div>${targetNoteInfo}${livePitchChartMarkup(pitchViewport, targetLane, hasReference)}${pitchViewportControlsMarkup(fixedPitchHighestMidi, pitchViewport, locale)}<div class="pitch-range-summary" aria-label="${S.fullPracticeRange}"><span>${S.fullPracticeRange}</span><strong data-pitch-low>—</strong><span>${S.rangeConnector}</span><strong data-pitch-high>—</strong></div>${hasReference ? `<p data-pitch-legend>${escapeHtml(referenceLegendMessage(locale, hasAutomaticReference ? 'automatic' : 'manual'))}</p>` : ''}<p data-pitch-window>${S.pitchWindowNote}</p></div>`;
+    const practiceActions = `<fieldset class="recording-mode"><legend>${S.recordingModeLegend}</legend><div class="theme-options" role="group" aria-label="${S.recordingModeLegend}"><button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="audio" aria-pressed="${recordingMode === 'audio'}"${recordingActive ? ' disabled' : ''}>${S.voicePlusPitchOption}</button><button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="camera" aria-pressed="${recordingMode === 'camera'}"${recordingActive ? ' disabled' : ''}>${S.includeCameraOption}</button></div><p>${recordingMode === 'audio' ? S.audioModeHint : S.cameraModeHint}</p></fieldset><div class="practice-actions"><button class="button button-record button-wide" type="button" data-action="toggle-recording">${recordingActive ? S.saveRecordingAction : S.startRecordingAction}</button></div>`;
     const restPanel = restCountdown
-      ? `<section class="rest-countdown" data-rest-countdown aria-live="polite"><p>다음 <strong data-rest-next-pass>${restCountdown.nextPass}</strong>회차까지</p><output data-rest-remaining>${formatRestCountdown(restCountdown.remainingMs)}</output><progress data-rest-progress max="${restCountdown.totalMs}" value="${Math.max(0, restCountdown.totalMs - restCountdown.remainingMs)}"></progress></section>`
-      : '<section class="rest-countdown" data-rest-countdown hidden aria-live="polite"><p>다음 <strong data-rest-next-pass></strong>회차까지</p><output data-rest-remaining></output><progress data-rest-progress max="1" value="0"></progress></section>';
+      ? `<section class="rest-countdown" data-rest-countdown aria-live="polite"><p><strong data-rest-next-pass>${restCountdown.nextPass}</strong></p><output data-rest-remaining>${formatRestCountdown(restCountdown.remainingMs)}</output><progress data-rest-progress max="${restCountdown.totalMs}" value="${Math.max(0, restCountdown.totalMs - restCountdown.remainingMs)}"></progress></section>`
+      : '<section class="rest-countdown" data-rest-countdown hidden aria-live="polite"><p><strong data-rest-next-pass></strong></p><output data-rest-remaining></output><progress data-rest-progress max="1" value="0"></progress></section>';
     container.innerHTML = `
-      <header class="practice-header"><button class="button button-quiet" type="button" data-action="open-library">연습 끝내기</button><span class="practice-stage">${practiceTemplate.loopCount}회 중 1회</span></header>
-      <section class="practice-page" aria-labelledby="practice-title"><div class="practice-meta"><p class="kicker">현재 연습</p><h1 id="practice-title"><input class="practice-title-input" name="practice-title" aria-label="연습 제목" maxlength="60" value="${escapeAttribute(practiceTemplate.name)}"></h1><p data-practice-settings>${practiceTemplate.type === 'song' ? `키 ${formatSemitone(practiceTemplate.semitoneShift)} / ` : '피아노 스케일 / '}${practiceTemplate.loopCount}회 반복 / ${practiceTemplate.restSeconds}초 휴식</p></div>${pitchPanel}${practiceTemplate.type === 'song' && !pitchShiftEnabled && pitchShiftReason ? `<p class="capability-message">${escapeHtml(pitchShiftCapabilityMessage(locale, pitchShiftReason))}</p>` : ''}${restPanel}<fieldset class="practice-repeat-controls"><legend>반복 설정</legend><div><label>반복<select name="practice-loop-count">${loopOptions(practiceTemplate.loopCount)}</select></label><label>반복 전 휴식<select name="practice-rest">${restOptions(practiceTemplate.restSeconds)}</select></label></div><p>재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.</p></fieldset><div class="transport">${keyControls}</div>${practiceActions}<p class="practice-message" role="status"></p></section>${recordingPreflightVisible ? recordingPreflightDialog() : ''}
+      <header class="practice-header"><button class="button button-quiet" type="button" data-action="open-library">${S.endPracticeAction}</button><span class="practice-stage">${practiceStageMessage(locale, 1, practiceTemplate.loopCount)}</span></header>
+      <section class="practice-page" aria-labelledby="practice-title"><div class="practice-meta"><p class="kicker">${S.currentPractice}</p><h1 id="practice-title"><input class="practice-title-input" name="practice-title" aria-label="${S.practiceTitleLabel}" maxlength="60" value="${escapeAttribute(practiceTemplate.name)}"></h1><p data-practice-settings></p></div>${pitchPanel}${practiceTemplate.type === 'song' && !pitchShiftEnabled && pitchShiftReason ? `<p class="capability-message">${escapeHtml(pitchShiftCapabilityMessage(locale, pitchShiftReason))}</p>` : ''}${restPanel}<fieldset class="practice-repeat-controls"><legend>${S.repeatSettingsLegend}</legend><div><label>${S.repeatLabel}<select name="practice-loop-count">${loopOptions(practiceTemplate.loopCount)}</select></label><label>${S.restBeforeRepeatLabel}<select name="practice-rest">${restOptions(practiceTemplate.restSeconds)}</select></label></div><p>${S.repeatSettingsHint}</p></fieldset><div class="transport">${keyControls}</div>${practiceActions}<p class="practice-message" role="status"></p></section>${recordingPreflightVisible ? recordingPreflightDialog() : ''}
     `;
   }
 
   if (view === 'result-audio' || view === 'result-video') {
     const hasVideo = recording?.hasVideo ?? view === 'result-video';
     const media = hasVideo
-      ? `<video data-local-media playsinline src="${recording?.objectUrl ?? ''}" aria-label="로컬 비디오 녹음"></video>`
-      : `<audio data-local-media src="${recording?.objectUrl ?? ''}" aria-label="로컬 오디오 녹음"></audio>`;
+      ? `<video data-local-media playsinline src="${recording?.objectUrl ?? ''}" aria-label="${S.localVideoRecordingAria}"></video>`
+      : `<audio data-local-media src="${recording?.objectUrl ?? ''}" aria-label="${S.localAudioRecordingAria}"></audio>`;
     const resultDeleteAction = recording?.isFinal === false
-      ? `<button class="button button-quiet" type="button" data-action="discard-recoverable-recording" data-recording-id="${escapeAttribute(recording.id)}">복구 원본 삭제</button>`
-      : '<button class="button button-danger" type="button" data-action="request-delete-recording">삭제</button>';
+      ? `<button class="button button-quiet" type="button" data-action="discard-recoverable-recording" data-recording-id="${escapeAttribute(recording.id)}">${S.deleteRecoveredOriginalAction}</button>`
+      : `<button class="button button-danger" type="button" data-action="request-delete-recording">${S.deleteAction}</button>`;
     const pitchReview = recordedPitchReviewMarkup(recording?.pitchSamples ?? []);
     container.innerHTML = `
-      ${subpageHeader('연습 결과')}
-      <section class="result-page" data-result-state="verifying" aria-labelledby="result-title"><p class="kicker">${hasVideo ? '카메라와 피치 결과' : '오디오 전용 결과'}</p><h1 id="result-title">방금 부른 흐름</h1><p class="page-copy">${hasVideo ? '카메라 영상, 목소리, 피치 오버레이를 이 기기에 저장하고 재생 준비를 확인합니다.' : '카메라를 허용하지 않아 목소리와 피치 정보를 이 기기에 저장하고 재생 준비를 확인합니다.'}</p>${media}${pitchReview}<div class="result-actions"><button class="button button-secondary" type="button" data-action="export-recording">파일로 내보내기</button>${resultDeleteAction}</div><p data-result-message class="result-message" role="status">결과 재생을 확인하는 중입니다.</p></section>${pendingRecordingDeletion ? recordingDeletionDialog() : ''}
+      ${subpageHeader(S.practiceResultHeader)}
+      <section class="result-page" data-result-state="verifying" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${pitchReview}<div class="result-actions"><button class="button button-secondary" type="button" data-action="export-recording">${S.exportAsFileAction}</button>${resultDeleteAction}</div><p data-result-message class="result-message" role="status">${S.verifyingResultMessage}</p></section>${pendingRecordingDeletion ? recordingDeletionDialog() : ''}
     `;
   }
 
   if (view === 'settings') {
     container.innerHTML = `
-      ${subpageHeader('설정')}
-      <section class="settings-page" aria-labelledby="settings-title"><p class="kicker">이 브라우저에만 저장</p><h1 id="settings-title">화면 모드</h1><p class="page-copy">선택한 모드는 이 기기에만 저장되며, 원곡이나 녹음 파일에는 영향을 주지 않습니다.</p><fieldset class="language-settings"><legend>언어</legend><div class="theme-options" role="group" aria-label="언어">${languageOption('system', '기기 언어', languagePreference)}${languageOption('ko', '한국어', languagePreference)}${languageOption('en', 'English', languagePreference)}${languageOption('ja', '日本語', languagePreference)}${languageOption('zh-CN', '简体中文', languagePreference)}${languageOption('zh-TW', '繁體中文', languagePreference)}${languageOption('es', 'Español', languagePreference)}</div></fieldset><fieldset class="theme-settings"><legend>테마 선택</legend><div class="theme-options" role="group" aria-label="테마 선택"><button class="theme-option" type="button" data-action="set-theme" data-theme-option="system" aria-pressed="${theme === 'system'}">시스템</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="light" aria-pressed="${theme === 'light'}">라이트</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="dark" aria-pressed="${theme === 'dark'}">다크</button></div></fieldset><fieldset class="calibration-settings"><legend>마이크 기준 보정</legend><p>기준음과 표시 음정이 다를 때만 조절하세요. 이 값은 내 피치 표시에만 적용됩니다.</p><label>보정값 <output data-calibration-value>${formatCalibration(calibrationCents)}</output><input name="microphone-calibration" type="range" min="-100" max="100" step="1" value="${calibrationCents}" aria-label="마이크 기준 보정 cents"></label></fieldset><fieldset class="ad-consent-settings"><legend>첫 실행 광고</legend><p>허용해도 광고는 앱을 열 때 한 번만 표시되며, 연습 기능에는 영향을 주지 않습니다.</p><div class="theme-options" role="group" aria-label="첫 실행 광고 선택"><button class="theme-option" type="button" data-action="set-ad-consent" data-ad-consent="accepted" aria-pressed="${adConsent === 'accepted'}">허용</button><button class="theme-option" type="button" data-action="set-ad-consent" data-ad-consent="declined" aria-pressed="${adConsent === 'declined'}">허용 안 함</button></div></fieldset><section class="privacy-note" aria-labelledby="privacy-title"><h2 id="privacy-title">로컬 처리</h2><p>업로드한 원곡, 녹음, 피치 기록은 이 브라우저의 저장 공간에만 남습니다.</p></section></section>
+      ${subpageHeader(S.settings)}
+      <section class="settings-page" aria-labelledby="settings-title"><p class="kicker">${S.browserOnlyKicker}</p><h1 id="settings-title">${S.displayModeTitle}</h1><p class="page-copy">${S.displayModeHint}</p><fieldset class="language-settings"><legend>${S.languageLegend}</legend><div class="theme-options" role="group" aria-label="${S.languageLegend}">${languageOption('system', S.deviceLanguageOption, languagePreference)}${languageOption('ko', S.koreanLanguageName, languagePreference)}${languageOption('en', 'English', languagePreference)}${languageOption('ja', '日本語', languagePreference)}${languageOption('zh-CN', '简体中文', languagePreference)}${languageOption('zh-TW', '繁體中文', languagePreference)}${languageOption('es', 'Español', languagePreference)}</div></fieldset><fieldset class="theme-settings"><legend>${S.themeLegend}</legend><div class="theme-options" role="group" aria-label="${S.themeLegend}"><button class="theme-option" type="button" data-action="set-theme" data-theme-option="system" aria-pressed="${theme === 'system'}">${S.themeSystem}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="light" aria-pressed="${theme === 'light'}">${S.themeLight}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="dark" aria-pressed="${theme === 'dark'}">${S.themeDark}</button></div></fieldset><fieldset class="calibration-settings"><legend>${S.microphoneCalibrationLegend}</legend><p>${S.microphoneCalibrationHint}</p><label>${S.calibrationValueLabel} <output data-calibration-value>${formatCalibration(calibrationCents)}</output><input name="microphone-calibration" type="range" min="-100" max="100" step="1" value="${calibrationCents}" aria-label="${S.microphoneCalibrationAria}"></label></fieldset><fieldset class="ad-consent-settings"><legend>${S.launchAdLegend}</legend><p>${S.launchAdHint}</p><div class="theme-options" role="group" aria-label="${S.launchAdChoiceAria}"><button class="theme-option" type="button" data-action="set-ad-consent" data-ad-consent="accepted" aria-pressed="${adConsent === 'accepted'}">${S.allowOption}</button><button class="theme-option" type="button" data-action="set-ad-consent" data-ad-consent="declined" aria-pressed="${adConsent === 'declined'}">${S.declineOption}</button></div></fieldset><section class="privacy-note" aria-labelledby="privacy-title"><h2 id="privacy-title">${S.localProcessingTitle}</h2><p>${S.localProcessingHint}</p></section>${settingsDataSections(savedRecordings, locale)}</section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale)) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}
     `;
   }
 
@@ -1387,14 +1482,16 @@ function renderView(
 }
 
 function subpageHeader(label: string): string {
-  return `<header class="notebook-header"><button class="button button-quiet" type="button" data-action="open-library">연습 노트</button><span class="page-label">${label}</span></header>`;
+  return `<header class="notebook-header"><button class="button button-quiet" type="button" data-action="open-library">${S.practiceNotes}</button><span class="page-label">${label}</span></header>`;
 }
 
-function templateRow(template: PracticeTemplate): string {
-  const range = template.segment ? `${formatPracticeTime(template.segment.startSec)}부터 ${formatPracticeTime(template.segment.endSec)}` : '전체 곡';
-  const source = template.type === 'warmup' ? '피아노 스케일' : range;
+function templateRow(template: PracticeTemplate, locale: AppLocale): string {
+  const range = template.segment
+    ? segmentRangeLabel(locale, formatPracticeTime(template.segment.startSec), formatPracticeTime(template.segment.endSec))
+    : localizeAppCopy(locale, S.fullSong);
+  const source = template.type === 'warmup' ? localizeAppCopy(locale, S.pianoScale) : range;
   const id = escapeAttribute(template.id);
-  return `<article class="template-row"><button class="practice-row" type="button" data-action="open-template" data-template-id="${id}"><span class="row-main"><strong data-user-copy>${escapeHtml(template.name)}</strong><small>${source}</small></span><span class="row-meta">키 ${formatSemitone(template.semitoneShift)}<br>${template.loopCount}회 반복</span></button><div class="template-row-actions"><button class="button button-quiet" type="button" data-action="edit-template" data-template-id="${id}">수정</button><button class="button button-quiet" type="button" data-action="request-delete-template" data-template-id="${id}">삭제</button></div></article>`;
+  return `<article class="template-row"><button class="practice-row" type="button" data-action="open-template" data-template-id="${id}"><span class="row-main"><strong data-user-copy>${escapeHtml(template.name)}</strong><small>${source}</small></span><span class="row-meta">${localizeAppCopy(locale, S.keyLabel)} ${formatLocalizedSemitone(template.semitoneShift, locale)}<br>${loopCountLabel(locale, template.loopCount)}</span></button><div class="template-row-actions"><button class="button button-quiet" type="button" data-action="edit-template" data-template-id="${id}">${S.editAction}</button><button class="button button-quiet" type="button" data-action="request-delete-template" data-template-id="${id}">${S.deleteAction}</button></div></article>`;
 }
 
 function templateFilterButton(filter: TemplateFilter, label: string, activeFilter: TemplateFilter): string {
@@ -1465,9 +1562,9 @@ function waveformRangeControls(
   const start = segment?.startSec ?? 0;
   const end = segment?.endSec ?? duration;
   const localPreview = sourcePreviewObjectUrl
-    ? `<audio data-source-preview controls preload="metadata" src="${escapeAttribute(sourcePreviewObjectUrl)}" aria-label="원곡 미리듣기"></audio>`
+    ? `<audio data-source-preview controls preload="metadata" src="${escapeAttribute(sourcePreviewObjectUrl)}" aria-label="${S.sourcePreviewLabel}"></audio>`
     : '';
-  return `<div class="waveform-editor">${localPreview}<div class="waveform-heading"><strong>파형으로 구간 고르기</strong><span><output data-waveform-current>00:00.0</output> / ${formatPracticeTime(duration)}</span></div><svg data-action="seek-source-preview" data-waveform viewBox="0 0 320 88" role="img" aria-label="원곡 파형과 현재 재생 위치. 탭하면 해당 위치로 이동합니다."><line x1="0" x2="320" y1="44" y2="44" stroke="currentColor" opacity=".25"/><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><line data-waveform-playhead x1="0" x2="0" y1="6" y2="82" stroke="currentColor" stroke-width="2"/></svg><div data-source-reference-lane-slot>${referenceGuideVisible || referencePitches.length > 0 ? sourceReferenceLaneMarkup(referencePitches, duration, referenceOctave) : ''}</div><div class="waveform-actions"><button class="button button-secondary" type="button" data-action="set-segment-start">현재 위치를 시작으로</button><button class="button button-secondary" type="button" data-action="set-segment-end">현재 위치를 끝으로</button><button class="button button-primary" type="button" data-action="preview-segment">선택 구간 미리듣기</button></div><div class="waveform-ranges"><label>시작점 드래그<input data-waveform-boundary="start" type="range" min="0" max="${durationText}" step="0.1" value="${start}" aria-label="연습 구간 시작 시간"></label><label>끝점 드래그<input data-waveform-boundary="end" type="range" min="0" max="${durationText}" step="0.1" value="${end}" aria-label="연습 구간 끝 시간"></label></div></div>`;
+  return `<div class="waveform-editor">${localPreview}<div class="waveform-heading"><strong>${S.pickRangeOnWaveform}</strong><span><output data-waveform-current>00:00.0</output> / ${formatPracticeTime(duration)}</span></div><svg data-action="seek-source-preview" data-waveform viewBox="0 0 320 88" role="img" aria-label="${S.waveformAria}"><line x1="0" x2="320" y1="44" y2="44" stroke="currentColor" opacity=".25"/><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><line data-waveform-playhead x1="0" x2="0" y1="6" y2="82" stroke="currentColor" stroke-width="2"/></svg><div data-source-reference-lane-slot>${referenceGuideVisible || referencePitches.length > 0 ? sourceReferenceLaneMarkup(referencePitches, duration, referenceOctave) : ''}</div><div class="waveform-actions"><button class="button button-secondary" type="button" data-action="set-segment-start">${S.setSegmentStartAction}</button><button class="button button-secondary" type="button" data-action="set-segment-end">${S.setSegmentEndAction}</button><button class="button button-primary" type="button" data-action="preview-segment">${S.previewSegmentAction}</button></div><div class="waveform-ranges"><label>${S.dragStartLabel}<input data-waveform-boundary="start" type="range" min="0" max="${durationText}" step="0.1" value="${start}" aria-label="${S.segmentStartAria}"></label><label>${S.dragEndLabel}<input data-waveform-boundary="end" type="range" min="0" max="${durationText}" step="0.1" value="${end}" aria-label="${S.segmentEndAria}"></label></div></div>`;
 }
 
 function sourceReferenceLaneMarkup(events: readonly ReferencePitchEvent[], durationSec: number, selectedOctave: number): string {
@@ -1475,11 +1572,11 @@ function sourceReferenceLaneMarkup(events: readonly ReferencePitchEvent[], durat
   const automaticMidis = events.flatMap((event) => event.origin === 'analysis' && event.midi !== null ? [event.midi] : []).sort((left, right) => left - right);
   const medianMidi = automaticMidis[Math.floor(automaticMidis.length / 2)] ?? (Math.max(2, Math.min(6, selectedOctave)) + 1) * 12;
   const viewport = createPitchViewport(medianMidi);
-  const title = automatic ? '자동 분석 기준선' : '직접 입력한 기준음';
+  const title = automatic ? S.automaticReferenceTitle : S.manualReferenceTitle;
   const description = automatic
-    ? '파형은 소리 크기, 아래 레인은 이 기기에서 추정한 원곡 기준선입니다.'
-    : '파형은 소리 크기, 아래 레인은 직접 입력한 기준음입니다.';
-  return `<section class="source-reference-lane" data-source-reference-lane aria-labelledby="source-reference-title"><div class="source-reference-heading"><strong id="source-reference-title">${title}</strong><span>${description}</span></div><svg class="source-reference-chart" data-source-reference-chart viewBox="0 0 400 132" role="img" aria-label="${automatic ? '자동 분석 기준선과 옥타브' : '직접 입력한 원곡 기준음과 옥타브'}"><g data-source-reference-axis>${sourceReferenceAxisMarkup(viewport)}</g><g data-source-reference-curve>${sourceReferencePathMarkup(events, durationSec, viewport)}</g></svg></section>`;
+    ? S.automaticReferenceLaneDescription
+    : S.manualReferenceLaneDescription;
+  return `<section class="source-reference-lane" data-source-reference-lane aria-labelledby="source-reference-title"><div class="source-reference-heading"><strong id="source-reference-title">${title}</strong><span>${description}</span></div><svg class="source-reference-chart" data-source-reference-chart viewBox="0 0 400 132" role="img" aria-label="${automatic ? S.automaticReferenceLaneAria : S.manualReferenceLaneAria}"><g data-source-reference-axis>${sourceReferenceAxisMarkup(viewport)}</g><g data-source-reference-curve>${sourceReferencePathMarkup(events, durationSec, viewport)}</g></svg></section>`;
 }
 
 function sourceReferenceAxisMarkup(viewport: PitchViewport): string {
@@ -1515,36 +1612,36 @@ function sourceReferencePathMarkup(events: readonly ReferencePitchEvent[], durat
   return `<path d="${path}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
 
-function referencePitchEditor(events: readonly ReferencePitchEvent[], selectedOctave: number): string {
+function referencePitchEditor(events: readonly ReferencePitchEvent[], selectedOctave: number, locale: AppLocale): string {
   const octave = Math.max(2, Math.min(6, selectedOctave));
   const firstMidi = (octave + 1) * 12;
   const keys = Array.from({ length: 12 }, (_, index) => firstMidi + index)
     .map((midi) => {
       const note = midiToNote(midi);
       const accidental = note.includes('#') ? ' reference-piano-key-sharp' : '';
-      return `<button class="reference-piano-key${accidental}" type="button" data-action="add-reference-pitch" data-reference-midi="${midi}" aria-label="${note} 기준음 추가">${note}</button>`;
+      return `<button class="reference-piano-key${accidental}" type="button" data-action="add-reference-pitch" data-reference-midi="${midi}" aria-label="${referencePianoKeyLabel(locale, note)}">${note}</button>`;
     })
     .join('');
   const manualEvents = events.filter((event) => event.origin !== 'analysis' && event.midi !== null);
   const eventRows = manualEvents.length === 0
-    ? '<p class="reference-empty">아직 기준음이 없습니다.</p>'
-    : `<ol class="reference-event-list">${manualEvents.map((event) => `<li data-reference-event="${event.timeSec}"><span>${formatPracticeTime(event.timeSec)} · ${midiToNote(event.midi as number)}</span><button class="button button-quiet" type="button" data-action="delete-reference-pitch" data-reference-time="${event.timeSec}">삭제</button></li>`).join('')}</ol>`;
+    ? `<p class="reference-empty">${localizeAppCopy(locale, S.noReferenceNotesYet)}</p>`
+    : `<ol class="reference-event-list">${manualEvents.map((event) => `<li data-reference-event="${event.timeSec}"><span>${formatPracticeTime(event.timeSec)} · ${midiToNote(event.midi as number)}</span><button class="button button-quiet" type="button" data-action="delete-reference-pitch" data-reference-time="${event.timeSec}">${localizeAppCopy(locale, S.deleteAction)}</button></li>`).join('')}</ol>`;
   const clearAction = manualEvents.length > 0
-    ? '<button class="button button-quiet reference-clear" type="button" data-action="clear-reference-pitches">모두 지우기</button>'
+    ? `<button class="button button-quiet reference-clear" type="button" data-action="clear-reference-pitches">${localizeAppCopy(locale, S.clearAllAction)}</button>`
     : '';
 
-  return `<fieldset class="reference-editor" data-reference-pitch-editor><legend>기준음 직접 입력</legend><p>현재 위치에서 건반을 누르면 다음 음까지 기준음으로 유지됩니다.</p><div class="reference-octave"><button class="button button-secondary" type="button" data-action="reference-octave-down"${octave <= 2 ? ' disabled' : ''}>옥타브 낮춤</button><output>${octave}옥타브</output><button class="button button-secondary" type="button" data-action="reference-octave-up"${octave >= 6 ? ' disabled' : ''}>옥타브 높임</button></div><div class="reference-piano" role="group" aria-label="${octave}옥타브 기준음 건반">${keys}</div><div class="reference-events"><div><strong>직접 입력한 기준음</strong><span>${manualEvents.length}개</span></div>${eventRows}${clearAction}</div></fieldset>`;
+  return `<fieldset class="reference-editor" data-reference-pitch-editor><legend>${localizeAppCopy(locale, S.manualReferenceLegend)}</legend><p>${localizeAppCopy(locale, S.manualReferenceHint)}</p><div class="reference-octave"><button class="button button-secondary" type="button" data-action="reference-octave-down"${octave <= 2 ? ' disabled' : ''}>${localizeAppCopy(locale, S.octaveDownAction)}</button><output>${localizeAppCopy(locale, `${octave}${S.unitOctave}`)}</output><button class="button button-secondary" type="button" data-action="reference-octave-up"${octave >= 6 ? ' disabled' : ''}>${localizeAppCopy(locale, S.octaveUpAction)}</button></div><div class="reference-piano" role="group" aria-label="${referencePianoKeyboardLabel(locale, octave)}">${keys}</div><div class="reference-events"><div><strong>${localizeAppCopy(locale, S.manualReferenceTitle)}</strong><span>${localizeAppCopy(locale, `${manualEvents.length}${S.unitItems}`)}</span></div>${eventRows}${clearAction}</div></fieldset>`;
 }
 
-function referencePitchGuideMarkup(events: readonly ReferencePitchEvent[], selectedOctave: number, visible: boolean): string {
+function referencePitchGuideMarkup(events: readonly ReferencePitchEvent[], selectedOctave: number, visible: boolean, locale: AppLocale): string {
   const analysisCount = events.filter((event) => event.origin === 'analysis' && event.midi !== null).length;
-  const analysisAction = analysisCount > 0 ? '분석 다시 하기' : '자동 기준선 분석';
-  const automaticGuide = `<section class="reference-analysis" aria-labelledby="reference-analysis-title"><div><strong id="reference-analysis-title">자동 분석 기준선</strong><p>이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.</p></div><button class="button button-secondary" type="button" data-action="analyze-reference-pitches" data-reference-analysis-label="${analysisAction}">${analysisAction}</button><p data-reference-analysis-status role="status">${analysisCount > 0 ? '저장하고 연습 시작을 누르면 이 템플릿에 저장됩니다.' : ''}</p></section>`;
+  const analysisAction = analysisCount > 0 ? S.analyzeAgainAction : S.analyzeReferenceAction;
+  const automaticGuide = `<section class="reference-analysis" aria-labelledby="reference-analysis-title"><div><strong id="reference-analysis-title">${S.automaticReferenceTitle}</strong><p>${S.automaticReferenceIntro}</p></div><button class="button button-secondary" type="button" data-action="analyze-reference-pitches" data-reference-analysis-label="${analysisAction}">${analysisAction}</button><p data-reference-analysis-status role="status">${analysisCount > 0 ? S.analysisSaveHint : ''}</p></section>`;
   if (!visible) {
-    const action = events.length > 0 ? '기준음 가이드 편집' : '기준음 가이드 추가 (선택)';
-    return `<div data-reference-pitch-guide>${automaticGuide}<section class="reference-guide reference-guide-collapsed"><div><strong>기준음 가이드 (선택)</strong><p>필요할 때만 직접 입력한 음으로 연습 기준선을 만듭니다.</p></div><button class="button button-secondary" type="button" data-action="open-reference-guide">${action}</button></section></div>`;
+    const action = events.length > 0 ? S.editReferenceGuideAction : S.addReferenceGuideAction;
+    return `<div data-reference-pitch-guide>${automaticGuide}<section class="reference-guide reference-guide-collapsed"><div><strong>${S.referenceGuideOptionalTitle}</strong><p>${S.referenceGuideOptionalHint}</p></div><button class="button button-secondary" type="button" data-action="open-reference-guide">${action}</button></section></div>`;
   }
-  return `<div data-reference-pitch-guide>${automaticGuide}<section class="reference-guide"><div class="reference-guide-heading"><div><strong>기준음 가이드</strong><p>자동 분석 결과와 별도로 필요한 음만 직접 표시하세요.</p></div><button class="button button-quiet" type="button" data-action="close-reference-guide">닫기</button></div>${referencePitchEditor(events, selectedOctave)}</section></div>`;
+  return `<div data-reference-pitch-guide>${automaticGuide}<section class="reference-guide"><div class="reference-guide-heading"><div><strong>${S.referenceGuideTitle}</strong><p>${S.referenceGuideHint}</p></div><button class="button button-quiet" type="button" data-action="close-reference-guide">${S.closeAction}</button></div>${referencePitchEditor(events, selectedOctave, locale)}</section></div>`;
 }
 
 function updateReferencePitchEditor(
@@ -1552,13 +1649,14 @@ function updateReferencePitchEditor(
   sourcePreview: SourcePreview | null,
   sourcePreviewObjectUrl: string | null,
   events: readonly ReferencePitchEvent[],
-  selectedOctave: number
+  selectedOctave: number,
+  locale: AppLocale
 ): void {
   const current = root.querySelector<HTMLElement>('[data-reference-pitch-editor]');
   if (!current || !sourcePreview || !sourcePreviewObjectUrl) {
     return;
   }
-  current.outerHTML = referencePitchEditor(events, selectedOctave);
+  current.outerHTML = referencePitchEditor(events, selectedOctave, locale);
 }
 
 function updateReferencePitchGuide(
@@ -1572,7 +1670,7 @@ function updateReferencePitchGuide(
   if (!current) {
     return;
   }
-  current.outerHTML = referencePitchGuideMarkup(events, selectedOctave, visible);
+  current.outerHTML = referencePitchGuideMarkup(events, selectedOctave, visible, locale);
   localizeRenderedCopy(root, locale);
 }
 
@@ -1595,7 +1693,7 @@ function updateSourceReferenceLane(
 function updateReferenceAnalysisProgress(root: HTMLElement, ratio: number, locale: AppLocale): void {
   const status = root.querySelector<HTMLElement>('[data-reference-analysis-status]');
   if (status) {
-    status.textContent = `${localizeAppCopy(locale, '분석 중…')} ${Math.round(Math.max(0, Math.min(1, ratio)) * 100)}%`;
+    status.textContent = `${localizeAppCopy(locale, S.analyzing)} ${Math.round(Math.max(0, Math.min(1, ratio)) * 100)}%`;
   }
 }
 
@@ -1613,19 +1711,67 @@ function waitForBrowserRender(): Promise<void> {
 }
 
 function templateDeletionDialog(template: PracticeTemplate): string {
-  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-template-title" aria-describedby="delete-template-copy"><p class="kicker">로컬 파일 삭제</p><h2 id="delete-template-title">이 연습을 삭제할까요?</h2><p id="delete-template-copy"><span data-user-copy>${escapeHtml(template.name)}</span> 템플릿과 이 브라우저에 저장된 원곡 파일이 삭제됩니다. 녹음 결과는 삭제하지 않습니다.</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-template">취소</button><button class="button button-danger" type="button" data-action="confirm-delete-template">삭제</button></div></section>`;
+  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-template-title" aria-describedby="delete-template-copy"><p class="kicker">${S.deleteLocalFileKicker}</p><h2 id="delete-template-title">${S.deleteTemplateTitle}</h2><p id="delete-template-copy"><span data-user-copy>${escapeHtml(template.name)}</span> ${S.deleteTemplateBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-template">${S.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-template">${S.deleteAction}</button></div></section>`;
 }
 
 function recordingDeletionDialog(): string {
-  return '<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-recording-title" aria-describedby="delete-recording-copy"><p class="kicker">로컬 녹음 삭제</p><h2 id="delete-recording-title">녹음 결과를 삭제할까요?</h2><p id="delete-recording-copy">이 녹음과 피치 기록은 이 브라우저에서 삭제되며 되돌릴 수 없습니다.</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-recording">취소</button><button class="button button-danger" type="button" data-action="confirm-delete-recording">삭제</button></div></section>';
+  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-recording-title" aria-describedby="delete-recording-copy"><p class="kicker">${S.deleteLocalRecordingKicker}</p><h2 id="delete-recording-title">${S.deleteRecordingTitle}</h2><p id="delete-recording-copy">${S.deleteRecordingBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-recording">${S.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-recording">${S.deleteAction}</button></div></section>`;
 }
 
-function recoverySection(recordings: readonly LocalRecording[]): string {
-  return `<section class="recovery-section" aria-labelledby="recovery-title"><div><p class="kicker">안전 복구</p><h2 id="recovery-title">중단된 녹음</h2><p>녹음이 정상 종료되지 않았습니다. 남아 있는 부분을 먼저 확인하거나 직접 삭제할 수 있습니다.</p></div>${recordings.map((recording) => `<div class="recovery-row" data-recording-id="${escapeAttribute(recording.id)}"><span>${formatDuration(recording.durationMs / 1_000 || 0)} · ${recording.hasVideo ? '영상' : '오디오'}</span><div><button class="button button-secondary" type="button" data-action="recover-recording" data-recording-id="${escapeAttribute(recording.id)}">복구</button><button class="button button-quiet" type="button" data-action="discard-recoverable-recording" data-recording-id="${escapeAttribute(recording.id)}">삭제</button></div></div>`).join('')}</section>`;
+function recoverySection(recordings: readonly LocalRecording[], locale: AppLocale): string {
+  return `<section class="recovery-section" aria-labelledby="recovery-title"><div><p class="kicker">${S.safeRecoveryKicker}</p><h2 id="recovery-title">${S.interruptedRecordings}</h2><p>${S.recoveryIntro}</p></div>${recordings.map((recording) => `<div class="recovery-row" data-recording-id="${escapeAttribute(recording.id)}"><span>${formatDuration(recording.durationMs / 1_000 || 0)} · ${localizeAppCopy(locale, recording.hasVideo ? S.videoLabel : S.audioLabel)}</span><div><button class="button button-secondary" type="button" data-action="recover-recording" data-recording-id="${escapeAttribute(recording.id)}">${S.recoverAction}</button><button class="button button-quiet" type="button" data-action="discard-recoverable-recording" data-recording-id="${escapeAttribute(recording.id)}">${S.deleteAction}</button></div></div>`).join('')}</section>`;
+}
+
+const CONTACT_MAILTO_HREF = `mailto:owner@example.com?subject=${encodeURIComponent('[Vocal Drill] Feedback')}`;
+
+function settingsDataSections(recordings: readonly RecordingSummary[], locale: AppLocale): string {
+  const copy = settingsDataCopy(locale);
+  const rows = recordings.length > 0
+    ? recordings.map((recording) => savedRecordingRow(recording, copy, locale)).join('')
+    : `<p class="empty-state" data-saved-recordings-empty>${copy.recordingsEmpty}</p>`;
+  return `<section class="privacy-note" data-saved-recordings aria-labelledby="saved-recordings-title"><h2 id="saved-recordings-title">${copy.recordingsTitle}</h2><p>${copy.recordingsDescription}</p>${rows}</section>`
+    + `<section class="privacy-note" data-local-data-controls aria-labelledby="local-data-title"><h2 id="local-data-title">${copy.deleteAllTitle}</h2><p>${copy.deleteAllDescription}</p><button class="button button-danger" type="button" data-action="request-delete-all-data">${copy.deleteAllAction}</button><p><a data-third-party-notices href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener noreferrer">${copy.noticesLinkLabel}</a></p></section>`
+    + `<section class="privacy-note" data-contact-section aria-labelledby="contact-title"><h2 id="contact-title">${copy.contactTitle}</h2><p>${copy.contactDescription}</p><a class="button button-secondary" data-contact-link href="${CONTACT_MAILTO_HREF}">${copy.contactAction}</a></section>`
+    + '<p class="settings-message" role="status"></p>';
+}
+
+function savedRecordingRow(recording: RecordingSummary, copy: SettingsDataCopy, locale: AppLocale): string {
+  const name = recording.templateName ?? copy.recordingNameFallback;
+  const kind = recording.hasVideo ? copy.recordingVideoLabel : copy.recordingAudioLabel;
+  const id = escapeAttribute(recording.id);
+  return `<div class="recovery-row" data-saved-recording-id="${id}"><span class="row-main"><strong data-user-copy>${escapeHtml(name)}</strong><small>${kind} · ${formatRecordingDate(recording.createdAt, locale)} · ${formatDuration(recording.durationMs / 1_000)} · ${formatRecordingSize(recording.sizeBytes)}</small></span><div><button class="button button-quiet" type="button" data-action="request-delete-saved-recording" data-recording-id="${id}">${copy.recordingDeleteAction}</button></div></div>`;
+}
+
+function savedRecordingDeletionDialog(recording: RecordingSummary, copy: SettingsDataCopy): string {
+  const name = recording.templateName ?? copy.recordingNameFallback;
+  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-saved-recording-title" aria-describedby="delete-saved-recording-copy"><h2 id="delete-saved-recording-title">${copy.recordingDeleteDialogTitle}</h2><p id="delete-saved-recording-copy"><span data-user-copy>${escapeHtml(name)}</span> · ${copy.recordingDeleteDialogBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-saved-recording">${copy.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-saved-recording">${copy.confirmDeleteAction}</button></div></section>`;
+}
+
+function allDataDeletionDialog(copy: SettingsDataCopy): string {
+  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-all-data-title" aria-describedby="delete-all-data-copy"><h2 id="delete-all-data-title">${copy.deleteAllDialogTitle}</h2><p id="delete-all-data-copy">${copy.deleteAllDialogBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-all-data">${copy.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-all-data">${copy.confirmDeleteAction}</button></div></section>`;
+}
+
+function setSettingsMessage(root: HTMLElement, message: string): void {
+  const target = root.querySelector<HTMLElement>('.settings-message');
+  if (target) {
+    target.textContent = message;
+  }
+}
+
+function formatRecordingSize(sizeBytes: number): string {
+  const bounded = Math.max(0, sizeBytes);
+  if (bounded >= 1_048_576) {
+    return `${(bounded / 1_048_576).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(bounded / 1_024))} KB`;
+}
+
+function formatRecordingDate(createdAt: number, locale: AppLocale): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(createdAt));
 }
 
 function recordingPreflightDialog(): string {
-  return '<section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="recording-notice-title" aria-describedby="recording-notice-copy"><p class="kicker">로컬 녹음 안내</p><h2 id="recording-notice-title">이어폰을 사용하고 있나요?</h2><p id="recording-notice-copy">원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-recording-preflight">취소</button><button class="button button-record" type="button" data-action="confirm-start-recording">녹음 시작</button></div></section>';
+  return `<section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="recording-notice-title" aria-describedby="recording-notice-copy"><p class="kicker">${S.recordingNoticeKicker}</p><h2 id="recording-notice-title">${S.headphonesQuestion}</h2><p id="recording-notice-copy">${S.headphonesBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-recording-preflight">${S.cancelAction}</button><button class="button button-record" type="button" data-action="confirm-start-recording">${S.startRecordingAction}</button></div></section>`;
 }
 
 function setMessage(root: HTMLElement, message: string): void {
@@ -1648,7 +1794,7 @@ function updateSongTransport(root: HTMLElement, playbackState: PlaybackState, lo
     return;
   }
   transport.dataset.playbackState = playbackState;
-  const label = playbackState === 'playing' ? '일시정지' : playbackState === 'paused' ? '이어 재생' : '재생';
+  const label = playbackState === 'playing' ? S.pause : playbackState === 'paused' ? S.resume : S.play;
   transport.textContent = localizeAppCopy(locale, label);
 }
 
@@ -1667,9 +1813,7 @@ function updateRestCountdown(root: HTMLElement, countdown: RestCountdownView | n
   if (nextPass) {
     const passText = String(countdown.nextPass);
     const label = nextPass.parentElement;
-    const message = locale === 'ko'
-      ? `다음 ${countdown.nextPass}회차까지`
-      : practiceRuntimeMessage(locale, 'rest', { nextPass: countdown.nextPass });
+    const message = restCountdownLabel(locale, countdown.nextPass);
     const passIndex = message.indexOf(passText);
     nextPass.textContent = passText;
     if (label && passIndex >= 0) {
@@ -1745,12 +1889,12 @@ function updateLivePitch(root: HTMLElement, pitch: LivePitchView, locale: AppLoc
     return;
   }
   if (!pitch.voiced) {
-    note.textContent = localizeAppCopy(locale, '감지 전');
-    status.textContent = localizeAppCopy(locale, (pitch.inputLevel ?? 0) >= 0.01 ? '음높이 분석 중' : '입력 대기');
+    note.textContent = localizeAppCopy(locale, S.notDetected);
+    status.textContent = localizeAppCopy(locale, (pitch.inputLevel ?? 0) >= 0.01 ? S.analysingPitch : S.waitingForInput);
     return;
   }
   note.textContent = pitch.note;
-  const pitchStatus = Math.abs(pitch.cents) <= 10 ? '거의 맞음' : pitch.cents > 0 ? '조금 높음' : '조금 낮음';
+  const pitchStatus = Math.abs(pitch.cents) <= 10 ? S.nearlyInTune : pitch.cents > 0 ? S.slightlySharp : S.slightlyFlat;
   status.textContent = localizeAppCopy(locale, pitchStatus);
 }
 
@@ -1763,7 +1907,7 @@ function updateWarmupTarget(root: HTMLElement, note: string | null, locale: AppL
   const targetNote = root.querySelector<HTMLElement>('[data-target-note]');
   const targetLane = root.querySelector<SVGPathElement>('[data-target-lane]');
   if (targetNote) {
-    targetNote.textContent = note ?? localizeAppCopy(locale, '대기');
+    targetNote.textContent = note ?? localizeAppCopy(locale, S.waiting);
   }
   if (targetLane) {
     targetLane.setAttribute('d', `M 0 ${warmupTargetY(note)} H 340`);
@@ -1861,44 +2005,39 @@ function resolveReferenceAnalysisRange(root: HTMLElement, sourceDurationSec: num
   return { kind: 'segment', startSec, endSec };
 }
 
-function editorKeyStepper(selected = 0): string {
+function editorKeyStepper(locale: AppLocale, selected = 0): string {
   const bounded = Math.max(-12, Math.min(12, selected));
-  return `<fieldset class="key-stepper"><legend>키 조절</legend><div class="key-stepper-controls" role="group" aria-label="키 조절"><button class="button button-secondary key-stepper-button" type="button" data-action="editor-shift-down" aria-label="키 한 반음 낮춤">−</button><output data-editor-key>${formatSemitone(bounded)}</output><button class="button button-secondary key-stepper-button" type="button" data-action="editor-shift-up" aria-label="키 한 반음 높임">+</button><button class="button button-quiet key-reset" type="button" data-action="editor-reset-key">원키</button></div><input name="semitone" type="hidden" value="${bounded}"></fieldset>`;
+  return `<fieldset class="key-stepper"><legend>${S.keyControlLabel}</legend><div class="key-stepper-controls" role="group" aria-label="${S.keyControlLabel}"><button class="button button-secondary key-stepper-button" type="button" data-action="editor-shift-down" aria-label="${S.lowerKeyAction}">−</button><output data-editor-key>${formatLocalizedSemitone(bounded, locale)}</output><button class="button button-secondary key-stepper-button" type="button" data-action="editor-shift-up" aria-label="${S.raiseKeyAction}">+</button><button class="button button-quiet key-reset" type="button" data-action="editor-reset-key">${S.originalKey}</button></div><input name="semitone" type="hidden" value="${bounded}"></fieldset>`;
 }
 
 function loopOptions(selected = 3): string {
   return Array.from({ length: 20 }, (_, index) => index + 1)
-    .map((value) => `<option value="${value}"${value === selected ? ' selected' : ''}>${value}회</option>`)
+    .map((value) => `<option value="${value}"${value === selected ? ' selected' : ''}>${value}${S.unitRepeats}</option>`)
     .join('');
 }
 
 function restOptions(selected = 2): string {
   return Array.from({ length: 21 }, (_, index) => index / 2)
-    .map((value) => `<option value="${value}"${value === selected ? ' selected' : ''}>${value}초</option>`)
+    .map((value) => `<option value="${value}"${value === selected ? ' selected' : ''}>${value}${S.unitSeconds}</option>`)
     .join('');
 }
 
 function pitchViewportControlsMarkup(fixedHighestMidi: number | null, viewport: PitchViewport, locale: AppLocale): string {
   const status = fixedHighestMidi === null
-    ? '<p data-pitch-viewport-status>현재 음에 맞춰 자동으로 움직입니다.</p>'
-    : `<p data-pitch-viewport-status><span>그래프 상단</span> <strong>${practiceHighNoteLabel(viewport.highMidi, locale)}</strong><span>에 고정됩니다.</span></p>`;
-  return `<fieldset class="pitch-viewport-controls"><legend>그래프 높이 고정</legend><label>연습 최고음<select name="pitch-viewport-highest">${pitchViewportHighestOptions(fixedHighestMidi, locale)}</select></label>${status}</fieldset>`;
+    ? `<p data-pitch-viewport-status>${S.viewportAutoStatus}</p>`
+    : `<p data-pitch-viewport-status><span>${S.chartTopLabel}</span> <strong>${practiceHighNoteLabel(viewport.highMidi, locale)}</strong><span>${S.chartTopLockedSuffix}</span></p>`;
+  return `<fieldset class="pitch-viewport-controls"><legend>${S.lockChartHeightLegend}</legend><label>${S.practiceHighNoteSelectLabel}<select name="pitch-viewport-highest">${pitchViewportHighestOptions(fixedHighestMidi, locale)}</select></label>${status}</fieldset>`;
 }
 
 function pitchViewportHighestOptions(selectedMidi: number | null, locale: AppLocale): string {
-  const automatic = `<option value=""${selectedMidi === null ? ' selected' : ''}>자동 조절</option>`;
+  const automatic = `<option value=""${selectedMidi === null ? ' selected' : ''}>${S.autoAdjustOption}</option>`;
   return automatic + PRACTICE_VIEWPORT_HIGHEST_MIDIS
     .map((midi) => `<option value="${midi}"${midi === selectedMidi ? ' selected' : ''}>${practiceHighNoteLabel(midi, locale)}</option>`)
     .join('');
 }
 
 function practiceHighNoteLabel(midi: number, locale: AppLocale): string {
-  const scientific = midiToNote(midi);
-  if (locale !== 'ko') {
-    return scientific;
-  }
-  const syllable = KOREAN_NATURAL_NOTE_NAMES[((midi % 12) + 12) % 12];
-  return syllable ? `${scientific} (${Math.floor(midi / 12) - 3}옥 ${syllable})` : scientific;
+  return practiceHighNoteDisplayLabel(locale, midi, midiToNote(midi));
 }
 
 function isPracticeViewportHighestMidi(midi: number): midi is typeof PRACTICE_VIEWPORT_HIGHEST_MIDIS[number] {
@@ -1915,17 +2054,17 @@ function warmupNoteOptions(selected: string): string {
     .join('');
 }
 
-function warmupIntervalOptions(selected = 2): string {
+function warmupIntervalOptions(locale: AppLocale, selected = 2): string {
   return [2, 3, 4, 5, 8]
-    .map((interval) => `<option value="${interval}"${interval === selected ? ' selected' : ''}>${interval}도씩</option>`)
+    .map((interval) => `<option value="${interval}"${interval === selected ? ' selected' : ''}>${warmupIntervalLabel(locale, interval)}</option>`)
     .join('');
 }
 
 function warmupDirectionOptions(selected: NonNullable<WarmupTemplateInput['direction']> = 'up-down'): string {
   const labels: Record<NonNullable<WarmupTemplateInput['direction']>, string> = {
-    up: '상행',
-    down: '하행',
-    'up-down': '상행 후 하행'
+    up: S.ascending,
+    down: S.descending,
+    'up-down': S.ascendThenDescend
   };
   return (Object.entries(labels) as [NonNullable<WarmupTemplateInput['direction']>, string][])
     .map(([direction, label]) => `<option value="${direction}"${direction === selected ? ' selected' : ''}>${label}</option>`)
@@ -1940,12 +2079,8 @@ function warmupBpmOptions(): string {
 
 function warmupPassOptions(): string {
   return Array.from({ length: 10 }, (_, index) => index + 1)
-    .map((passes) => `<option value="${passes}"${passes === 3 ? ' selected' : ''}>${passes}회</option>`)
+    .map((passes) => `<option value="${passes}"${passes === 3 ? ' selected' : ''}>${passes}${S.unitRepeats}</option>`)
     .join('');
-}
-
-function formatSemitone(value: number): string {
-  return value === 0 ? '원키' : `${value > 0 ? '+' : '-'}${Math.abs(value)} 반음`;
 }
 
 function formatCalibration(value: number): string {
@@ -1979,13 +2114,14 @@ function messageFromError(error: unknown, fallback: string, locale: AppLocale): 
   if (!(error instanceof Error)) {
     return fallback;
   }
-  const containsKorean = /[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(error.message);
+  // Hangul jamo (U+3131-U+3163) and syllables (U+AC00-U+D7A3): curated user-facing errors are authored in Korean.
+  const containsKorean = /[\u3131-\u3163\uAC00-\uD7A3]/.test(error.message);
   return locale === 'ko' || !containsKorean ? error.message : fallback;
 }
 
 function livePitchChartMarkup(viewport: PitchViewport, targetLane = '', hasReference = false): string {
   const referenceCurve = hasReference ? '<g data-reference-curve></g>' : '';
-  return `<svg class="live-pitch-chart" viewBox="0 0 400 180" role="img" aria-label="최근 10초 내 목소리 피치 변화"><g data-pitch-axis>${pitchAxisMarkup(viewport)}</g>${targetLane}${referenceCurve}<g data-live-curve></g></svg>`;
+  return `<svg class="live-pitch-chart" viewBox="0 0 400 180" role="img" aria-label="${S.livePitchChartAria}"><g data-pitch-axis>${pitchAxisMarkup(viewport)}</g>${targetLane}${referenceCurve}<g data-live-curve></g></svg>`;
 }
 
 function pitchAxisMarkup(viewport: PitchViewport): string {
@@ -2100,7 +2236,7 @@ function recordedPitchReviewMarkup(pitches: readonly LivePitchView[]): string {
   });
   const paths = pitchPathMarkup(projection.segments);
   const summary = summarizePitchRange(timestamped);
-  return `<section class="recorded-pitch-review" aria-labelledby="recorded-pitch-title"><div><p class="kicker">내 피치 기록</p><h2 id="recorded-pitch-title">시간에 따른 음정</h2></div><svg class="result-pitch-curve" viewBox="0 0 400 180" role="img" aria-label="녹음된 내 피치 변화"><g data-result-pitch-axis>${pitchAxisMarkup(viewport)}</g><g data-result-pitch-curve>${paths}</g></svg><p class="pitch-range-summary"><span>감지 음역</span><strong data-result-pitch-low>${summary.lowNote ?? '—'}</strong><span>부터</span><strong data-result-pitch-high>${summary.highNote ?? '—'}</strong></p></section>`;
+  return `<section class="recorded-pitch-review" aria-labelledby="recorded-pitch-title"><div><p class="kicker">${S.myPitchHistory}</p><h2 id="recorded-pitch-title">${S.pitchOverTime}</h2></div><svg class="result-pitch-curve" viewBox="0 0 400 180" role="img" aria-label="${S.recordedPitchAria}"><g data-result-pitch-axis>${pitchAxisMarkup(viewport)}</g><g data-result-pitch-curve>${paths}</g></svg><p class="pitch-range-summary"><span>${S.detectedRange}</span><strong data-result-pitch-low>${summary.lowNote ?? '—'}</strong><span>${S.rangeConnector}</span><strong data-result-pitch-high>${summary.highNote ?? '—'}</strong></p></section>`;
 }
 
 function pitchPathMarkup(
@@ -2150,13 +2286,11 @@ function updatePracticeSettings(
   const target = root.querySelector<HTMLElement>('[data-practice-settings]');
   if (target) {
     const source = practiceTemplate.type === 'song'
-      ? `${localizeAppCopy(locale, '키')} ${formatLocalizedSemitone(practiceTemplate.semitoneShift, locale)}`
-      : localizeAppCopy(locale, '피아노 스케일');
-    const repetitions = locale === 'ko'
-      ? `${practiceTemplate.loopCount}회 반복`
-      : localizeAppCopy(locale, `${practiceTemplate.loopCount}회`);
-    const rest = localizeAppCopy(locale, `${practiceTemplate.restSeconds}초`);
-    target.textContent = `${source} / ${repetitions} / ${rest} ${localizeAppCopy(locale, '휴식')}`;
+      ? `${localizeAppCopy(locale, S.keyLabel)} ${formatLocalizedSemitone(practiceTemplate.semitoneShift, locale)}`
+      : localizeAppCopy(locale, S.pianoScale);
+    const repetitions = loopCountLabel(locale, practiceTemplate.loopCount);
+    const rest = localizeAppCopy(locale, `${practiceTemplate.restSeconds}${S.unitSeconds}`);
+    target.textContent = `${source} / ${repetitions} / ${rest} ${localizeAppCopy(locale, S.restLabel)}`;
   }
 }
 
@@ -2194,15 +2328,15 @@ function updateEditorKey(root: HTMLElement, semitoneShift: number, locale: AppLo
 function updateRecordingButton(root: HTMLElement, isActive: boolean, locale: AppLocale): void {
   const button = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
   if (button) {
-    button.textContent = localizeAppCopy(locale, isActive ? '녹음 저장' : '녹음 시작');
+    button.textContent = localizeAppCopy(locale, isActive ? S.saveRecordingAction : S.startRecordingAction);
   }
 }
 
 function formatLocalizedSemitone(value: number, locale: AppLocale): string {
   if (value === 0) {
-    return localizeAppCopy(locale, '원키');
+    return localizeAppCopy(locale, S.originalKey);
   }
-  return `${value > 0 ? '+' : '-'}${Math.abs(value)} ${localizeAppCopy(locale, '반음')}`;
+  return `${value > 0 ? '+' : '-'}${Math.abs(value)} ${localizeAppCopy(locale, S.semitoneUnit)}`;
 }
 
 function noteToMidi(note: string): number | null {

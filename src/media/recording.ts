@@ -343,17 +343,19 @@ async function composeRecordingStream(
     return { stream: new MediaStream(audioTracks), hasVideo: false, stop: () => undefined };
   }
   const video = document.createElement('video');
-  let frameId: number | null = null;
   let videoTracks: MediaStreamTrack[] = [];
   let stopped = false;
+  const drawFrame = () => {
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    drawPitchOverlay?.(context, canvas.width, canvas.height);
+  };
+  const frameDriver = createVisibilityAwareFrameDriver(drawFrame);
   const stopComposition = () => {
     if (stopped) {
       return;
     }
     stopped = true;
-    if (frameId !== null) {
-      cancelAnimationFrame(frameId);
-    }
+    frameDriver.stop();
     try {
       video.pause();
     } catch {
@@ -369,12 +371,7 @@ async function composeRecordingStream(
     video.playsInline = true;
     await video.play();
 
-    const drawFrame = () => {
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      drawPitchOverlay?.(context, canvas.width, canvas.height);
-      frameId = requestAnimationFrame(drawFrame);
-    };
-    drawFrame();
+    frameDriver.start();
     videoTracks = canvas.captureStream(24).getVideoTracks();
     if (videoTracks.length === 0) {
       stopComposition();
@@ -390,6 +387,77 @@ async function composeRecordingStream(
     }
     throw error;
   }
+}
+
+const HIDDEN_COMPOSITION_FRAME_INTERVAL_MS = 1000 / 24;
+
+interface CompositionFrameDriver {
+  start(): void;
+  stop(): void;
+}
+
+// Background tabs suspend requestAnimationFrame callbacks, which would freeze the
+// composed video on its last frame while audio keeps recording. While the document
+// is hidden the loop falls back to a ~24fps timer and returns to rAF on visibility.
+// Known limitation: browsers throttle hidden-tab timers (Chrome clamps intervals to
+// >= 1s unless the tab counts as audibly playing, which a capture-only tab may not),
+// so the hidden fallback can degrade to ~1fps. The composed video still advances
+// instead of freezing, which is the goal of this driver.
+function createVisibilityAwareFrameDriver(drawFrame: () => void): CompositionFrameDriver {
+  let frameId: number | null = null;
+  let intervalId: ReturnType<typeof setInterval> | null = null;
+  let running = false;
+  const scheduleAnimationFrame = () => {
+    frameId = requestAnimationFrame(() => {
+      drawFrame();
+      scheduleAnimationFrame();
+    });
+  };
+  const syncWithVisibility = () => {
+    if (!running) {
+      return;
+    }
+    if (document.hidden) {
+      if (frameId !== null) {
+        cancelAnimationFrame(frameId);
+        frameId = null;
+      }
+      intervalId ??= setInterval(drawFrame, HIDDEN_COMPOSITION_FRAME_INTERVAL_MS);
+      return;
+    }
+    if (intervalId !== null) {
+      clearInterval(intervalId);
+      intervalId = null;
+    }
+    if (frameId === null) {
+      scheduleAnimationFrame();
+    }
+  };
+  const start = () => {
+    if (running) {
+      return;
+    }
+    running = true;
+    document.addEventListener('visibilitychange', syncWithVisibility);
+    drawFrame();
+    syncWithVisibility();
+  };
+  const stop = () => {
+    if (!running) {
+      return;
+    }
+    running = false;
+    document.removeEventListener('visibilitychange', syncWithVisibility);
+    if (frameId !== null) {
+      cancelAnimationFrame(frameId);
+      frameId = null;
+    }
+    if (intervalId !== null) {
+      clearInterval(intervalId);
+      intervalId = null;
+    }
+  };
+  return { start, stop };
 }
 
 function stopTracks(stream: MediaStream | null): void {

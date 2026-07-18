@@ -17,7 +17,7 @@ import {
   type RecordingOperationToken
 } from './practice/recording-lifecycle';
 import { markLaunchGateSeen } from './privacy';
-import { LocalPracticeStore, type LocalRecording, type PracticeTemplate } from './storage/local-store';
+import { isDeleteDatabaseBlockedError, LocalPracticeStore, type LocalRecording, type PracticeTemplate } from './storage/local-store';
 import { renderApp, type LocalPracticeApp } from './ui/app';
 import { renderBootstrapFailure } from './ui/bootstrap-error';
 import { drawPitchSegments } from './ui/pitch-canvas';
@@ -35,6 +35,7 @@ if (!root) {
 void bootstrap(root).catch(() => renderBootstrapFailure(root, () => window.location.reload(), resolveAppLocale('system', navigator.languages)));
 
 const MAX_RECORDING_DURATION_MS = 10 * 60 * 1_000;
+const DELETE_ALL_FAILURE_RELOAD_DELAY_MS = 5_000;
 
 async function bootstrap(rootElement: HTMLElement): Promise<void> {
   void registerPwa();
@@ -465,7 +466,25 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       activeSongTotalPasses = null;
       return true;
     },
-    onDeleteRecording: (recordingId) => store.deleteRecording(recordingId)
+    onDeleteRecording: (recordingId) => store.deleteRecording(recordingId),
+    onListRecordings: () => store.listRecordings(),
+    onDeleteAllData: async () => {
+      await stopPractice();
+      try {
+        await store.deleteDatabase();
+      } catch (error) {
+        // deleteDatabase() already closed the store connection. On a blocked
+        // deletion the app stays up so the user can close the other tab and
+        // retry (a retry issues a fresh delete request). On any other failure
+        // restart shortly after the failure message renders instead of keeping
+        // the app running against the closed connection.
+        if (!isDeleteDatabaseBlockedError(error)) {
+          window.setTimeout(() => window.location.reload(), DELETE_ALL_FAILURE_RELOAD_DELAY_MS);
+        }
+        throw error;
+      }
+      window.location.reload();
+    }
   });
   app.setTemplates(await store.listTemplates());
   app.setRecoverableRecordings(await store.listRecoverableRecordings());

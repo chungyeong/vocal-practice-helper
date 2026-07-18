@@ -210,19 +210,42 @@ function createRecordingHarness(config: RecordingHarnessConfig = {}) {
     playsInline: false,
     srcObject: null as MediaStream | null
   };
+  const context2d = { drawImage: vi.fn() };
   const canvas = {
     captureStream: () => createStream(config.capturedVideoTrackCount === 0 ? [] : [compositionTrack]),
-    getContext: () => config.canvasContextMissing ? null : { drawImage: vi.fn() },
+    getContext: () => config.canvasContextMissing ? null : context2d,
     height: 0,
     width: 0
   };
 
   vi.stubGlobal('MediaStream', FakeMediaStream);
   vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
-  vi.stubGlobal('document', {
-    createElement: (tagName: string) => tagName === 'canvas' ? canvas : videoElement
+  const visibilityListeners = new Set<() => void>();
+  const documentStub = {
+    createElement: (tagName: string) => tagName === 'canvas' ? canvas : videoElement,
+    hidden: false,
+    addEventListener: vi.fn((type: string, listener: () => void) => {
+      if (type === 'visibilitychange') {
+        visibilityListeners.add(listener);
+      }
+    }),
+    removeEventListener: vi.fn((type: string, listener: () => void) => {
+      if (type === 'visibilitychange') {
+        visibilityListeners.delete(listener);
+      }
+    })
+  };
+  vi.stubGlobal('document', documentStub);
+  const setDocumentHidden = (hidden: boolean) => {
+    Object.defineProperty(documentStub, 'hidden', { configurable: true, value: hidden });
+    for (const listener of [...visibilityListeners]) {
+      listener();
+    }
+  };
+  const requestAnimationFrame = vi.fn((callback: FrameRequestCallback) => {
+    void callback;
+    return 1;
   });
-  const requestAnimationFrame = vi.fn(() => 1);
   const cancelAnimationFrame = vi.fn();
   vi.stubGlobal('requestAnimationFrame', requestAnimationFrame);
   vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrame);
@@ -231,15 +254,20 @@ function createRecordingHarness(config: RecordingHarnessConfig = {}) {
     cameraTrack,
     cancelAnimationFrame,
     compositionTrack,
+    context2d,
     createRecorder,
+    documentStub,
     drafts,
     getUserMedia,
     microphoneTrack,
     onFallback,
     onFatalError,
     recorderInstances,
+    requestAnimationFrame,
+    setDocumentHidden,
     sink,
     videoElement,
+    visibilityListeners,
     start: () => startHardenedRecording({
       recordingId: 'recording-1',
       templateId: 'song-template',
@@ -257,6 +285,7 @@ function createRecordingHarness(config: RecordingHarnessConfig = {}) {
 
 describe('local recording adapters', () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -725,6 +754,72 @@ describe('local recording adapters', () => {
     expect((rejection.reason as Error & { secondaryErrors?: readonly unknown[] }).secondaryErrors).toEqual(
       expect.arrayContaining([cleanupError, discardError])
     );
+  });
+
+  it('keeps drawing composed frames on a timer while the document is hidden', async () => {
+    const harness = createRecordingHarness({ includeCamera: true });
+    const active = await withTimeout(harness.start(), 'hidden interval start');
+    expect(active.hasVideo).toBe(true);
+    const drawsWhileVisible = harness.context2d.drawImage.mock.calls.length;
+    expect(drawsWhileVisible).toBe(1);
+
+    vi.useFakeTimers();
+    harness.setDocumentHidden(true);
+
+    expect(harness.cancelAnimationFrame).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(500);
+    expect(harness.context2d.drawImage.mock.calls.length).toBeGreaterThanOrEqual(drawsWhileVisible + 10);
+
+    vi.useRealTimers();
+    await withTimeout(active.stop(), 'hidden interval stop');
+  });
+
+  it('returns to the animation-frame loop and clears the hidden timer when the tab becomes visible again', async () => {
+    const harness = createRecordingHarness({ includeCamera: true });
+    const active = await withTimeout(harness.start(), 'visible restore start');
+    vi.useFakeTimers();
+    harness.setDocumentHidden(true);
+    vi.advanceTimersByTime(100);
+    const drawsWhileHidden = harness.context2d.drawImage.mock.calls.length;
+    expect(drawsWhileHidden).toBeGreaterThan(1);
+    const animationFrameRequestsWhileHidden = harness.requestAnimationFrame.mock.calls.length;
+
+    harness.setDocumentHidden(false);
+
+    expect(harness.requestAnimationFrame).toHaveBeenCalledTimes(animationFrameRequestsWhileHidden + 1);
+    vi.advanceTimersByTime(500);
+    expect(harness.context2d.drawImage.mock.calls.length).toBe(drawsWhileHidden);
+    expect(vi.getTimerCount()).toBe(0);
+
+    const nextFrame = harness.requestAnimationFrame.mock.calls.at(-1)?.[0];
+    expect(nextFrame).toBeTypeOf('function');
+    nextFrame?.(0);
+    expect(harness.context2d.drawImage.mock.calls.length).toBe(drawsWhileHidden + 1);
+
+    vi.useRealTimers();
+    await withTimeout(active.stop(), 'visible restore stop');
+  });
+
+  it('releases the visibility listener and hidden frame timer on stop', async () => {
+    const harness = createRecordingHarness({ includeCamera: true });
+    const active = await withTimeout(harness.start(), 'visibility cleanup start');
+    const addedListener = harness.documentStub.addEventListener.mock.calls[0]?.[1];
+    expect(harness.documentStub.addEventListener).toHaveBeenCalledExactlyOnceWith('visibilitychange', expect.any(Function));
+    vi.useFakeTimers();
+    harness.setDocumentHidden(true);
+    vi.advanceTimersByTime(100);
+    const drawsBeforeStop = harness.context2d.drawImage.mock.calls.length;
+
+    await withTimeout(active.stop(), 'visibility cleanup stop');
+
+    expect(harness.documentStub.removeEventListener).toHaveBeenCalledExactlyOnceWith('visibilitychange', addedListener);
+    expect(harness.visibilityListeners.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    harness.setDocumentHidden(false);
+    harness.setDocumentHidden(true);
+    vi.advanceTimersByTime(500);
+    expect(harness.context2d.drawImage.mock.calls.length).toBe(drawsBeforeStop);
+    vi.useRealTimers();
   });
 
   it('rejects normal stop and skips finalization when resource cleanup fails', async () => {

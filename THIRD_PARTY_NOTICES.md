@@ -1,11 +1,35 @@
 # Third-party notices
 
+The canonical notice file that ships with the deployed application is
+[`public/THIRD_PARTY_NOTICES.txt`](public/THIRD_PARTY_NOTICES.txt) (Vite
+copies `public/` verbatim into `dist/`, so it is served at
+`/THIRD_PARTY_NOTICES.txt`). This document is the developer-facing summary.
+Both files must cover the same set of components; this is enforced by
+`tests/ci/third-party-notices.test.ts`.
+
+## Pitchy 4.1.0
+
+MIT. Copyright 2018-2021 Ian Johnson. Runtime pitch-detection library
+(`pitchy` in `package.json` dependencies). Full license text is in the
+deployed notice file.
+
+## fft.js 4.0.4
+
+MIT. Copyright Fedor Indutny, 2017. Transitive runtime dependency of
+`pitchy`, bundled into the deployed application. Full license text is in the
+deployed notice file.
+
 ## @soundtouchjs/audio-worklet 2.1.0
 
-This project uses `@soundtouchjs/audio-worklet` as an unmodified dependency for
-local tempo-preserving pitch shift. The package is distributed under MPL-2.0.
-Its source and license are available from the package publisher at
-https://github.com/cutterbl/SoundTouchJS.
+This project uses `@soundtouchjs/audio-worklet` as an unmodified dependency
+for local tempo-preserving pitch shift, together with its companion packages
+`@soundtouchjs/core`, `@soundtouchjs/worklet-base`, and
+`@soundtouchjs/interpolation-strategy-lanczos` (all version 2.1.0). The
+packages are distributed under MPL-2.0. As required by MPL-2.0 Section
+3.2(a), the deployed notice file states that the complete Source Code Form
+is available from the package publisher at
+https://github.com/cutterbl/SoundTouchJS and includes the full MPL-2.0
+license text.
 
 ## NanumSquare Neo Variable
 
@@ -16,3 +40,13 @@ Copyright © NAVER Corp. The font is provided under NAVER's open font license.
 Commercial use and redistribution with the license notice are permitted; selling
 the font file itself is not permitted. Official source and license information:
 https://campaign.naver.com/nanumsquare_neo/
+
+## Kawai piano sample bank (VCSL)
+
+CC0-1.0 public domain dedication. The nine bundled MP3 files under
+`public/audio/piano/` are a compact derivative bank made from the
+"Grand Piano, Kawai" sustain recordings in the Versilian Community Sample
+Library (VCSL), https://github.com/sgossner/VCSL/tree/sfz. The full
+provenance record (source revision, conversion settings, SHA-256 integrity
+table) is in `public/audio/piano/NOTICE.md`, and the complete CC0 1.0
+Universal legal code is bundled as `public/audio/piano/LICENSE-CC0-1.0.txt`.

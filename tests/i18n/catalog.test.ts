@@ -1,4 +1,4 @@
-import { bootstrapFailureCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, type AppLocale } from '../../src/i18n/catalog';
+import { bootstrapFailureCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
 
 type RecordingOverlayCopy = (
@@ -306,5 +306,24 @@ describe('local interface translations', () => {
           .not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
       }
     }
+  });
+
+  it('uses singular repetition grammar for a single loop in English and Spanish', () => {
+    expect(loopCountLabel('en', 1)).toBe('1 repetition');
+    expect(loopCountLabel('es', 1)).toBe('1 repetición');
+    expect(loopCountLabel('en', 3)).toBe('3 repetitions');
+    expect(loopCountLabel('es', 20)).toBe('20 repeticiones');
+    expect(loopCountLabel('ko', 1)).toBe('1회 반복');
+    expect(loopCountLabel('ja', 1)).toBe('1回の反復');
+  });
+
+  it('keeps the Spanish template-deletion body a continuation of the leading template name', () => {
+    const body = '템플릿과 이 브라우저에 저장된 원곡 파일이 삭제됩니다. 녹음 결과는 삭제하지 않습니다.';
+    // The dialog renders `<name> ${body}`, so every translation must read as a
+    // continuation of the template name rather than a standalone sentence.
+    expect(localizeAppCopy('es', body)).toBe(
+      'y su archivo de canción guardados en este navegador se eliminarán. Las grabaciones se conservan.'
+    );
+    expect(localizeAppCopy('en', body)).toMatch(/^template and/);
   });
 });
