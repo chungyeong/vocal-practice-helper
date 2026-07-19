@@ -63,11 +63,13 @@ export type UiFeedbackMessageKey =
   | 'source-analyze-failed'
   | 'source-preview-resume-failed'
   | 'leave-recording-failed'
-  | 'queued-key';
+  | 'queued-key'
+  | 'queued-tempo';
 
 export interface UiFeedbackMessageParameters {
   sourceName?: string;
   semitoneShift?: number;
+  tempoPercent?: number;
 }
 
 const bootstrapFailureMessages: Record<AppLocale, { title: string; body: string; retry: string }> = {
@@ -712,6 +714,11 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '변경사항 저장': 'Save changes',
     '저장하고 연습 시작': 'Save and start practice',
     '속도': 'Tempo',
+    '속도 조절': 'Speed control',
+    '재생 속도 조절': 'Playback speed control',
+    '재생 속도 낮춤': 'Lower playback speed',
+    '재생 속도 높임': 'Raise playback speed',
+    '원래 속도': 'Original speed',
     '원곡 미리듣기': 'Source preview',
     '파형으로 구간 고르기': 'Pick a range on the waveform',
     '원곡 파형과 현재 재생 위치. 탭하면 해당 위치로 이동합니다.': 'Source waveform and current playback position. Tap to move to that position.',
@@ -878,6 +885,11 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '변경사항 저장': '変更を保存',
     '저장하고 연습 시작': '保存して練習開始',
     '속도': '速度',
+    '속도 조절': '速度調節',
+    '재생 속도 조절': '再生速度の調節',
+    '재생 속도 낮춤': '再生速度を下げる',
+    '재생 속도 높임': '再生速度を上げる',
+    '원래 속도': '元の速度',
     '원곡 미리듣기': '原曲プレビュー',
     '파형으로 구간 고르기': '波形で区間を選ぶ',
     '원곡 파형과 현재 재생 위치. 탭하면 해당 위치로 이동합니다.': '原曲の波形と現在の再生位置。タップするとその位置に移動します。',
@@ -1044,6 +1056,11 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '변경사항 저장': '保存更改',
     '저장하고 연습 시작': '保存并开始练习',
     '속도': '速度',
+    '속도 조절': '速度调节',
+    '재생 속도 조절': '播放速度调节',
+    '재생 속도 낮춤': '降低播放速度',
+    '재생 속도 높임': '提高播放速度',
+    '원래 속도': '原速',
     '원곡 미리듣기': '原曲预览',
     '파형으로 구간 고르기': '在波形上选择区间',
     '원곡 파형과 현재 재생 위치. 탭하면 해당 위치로 이동합니다.': '原曲波形和当前播放位置。点按即可移动到该位置。',
@@ -1210,6 +1227,11 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '변경사항 저장': '儲存變更',
     '저장하고 연습 시작': '儲存並開始練習',
     '속도': '速度',
+    '속도 조절': '速度調節',
+    '재생 속도 조절': '播放速度調節',
+    '재생 속도 낮춤': '調慢播放速度',
+    '재생 속도 높임': '調快播放速度',
+    '원래 속도': '原速',
     '원곡 미리듣기': '原曲預覽',
     '파형으로 구간 고르기': '在波形上選擇區間',
     '원곡 파형과 현재 재생 위치. 탭하면 해당 위치로 이동합니다.': '原曲波形和目前播放位置。點按即可移動到該位置。',
@@ -1376,6 +1398,11 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '변경사항 저장': 'Guardar cambios',
     '저장하고 연습 시작': 'Guardar e iniciar práctica',
     '속도': 'Velocidad',
+    '속도 조절': 'Control de velocidad',
+    '재생 속도 조절': 'Control de velocidad de reproducción',
+    '재생 속도 낮춤': 'Reducir la velocidad de reproducción',
+    '재생 속도 높임': 'Aumentar la velocidad de reproducción',
+    '원래 속도': 'Velocidad original',
     '원곡 미리듣기': 'Vista previa de la canción',
     '파형으로 구간 고르기': 'Elige un tramo en la forma de onda',
     '원곡 파형과 현재 재생 위치. 탭하면 해당 위치로 이동합니다.': 'Forma de onda de la canción y posición de reproducción actual. Toca para moverte a esa posición.',
@@ -1685,6 +1712,7 @@ export function uiFeedbackMessage(
   const sourceName = parameters.sourceName ?? '';
   const semitoneShift = parameters.semitoneShift ?? 0;
   const shift = `${semitoneShift > 0 ? '+' : semitoneShift < 0 ? '−' : ''}${Math.abs(semitoneShift)}`;
+  const tempo = `${parameters.tempoPercent ?? 100}%`;
   const messages: Record<AppLocale, Record<UiFeedbackMessageKey, string>> = {
     ko: {
       'microphone-recording': '마이크 권한을 허용하면 녹음할 수 있습니다.',
@@ -1713,7 +1741,8 @@ export function uiFeedbackMessage(
       'source-analyze-failed': '원곡 파일을 이 기기에서 분석할 수 없습니다.',
       'source-preview-resume-failed': '이 브라우저에서 원곡 미리듣기를 이어갈 수 없습니다.',
       'leave-recording-failed': '진행 중인 로컬 녹음을 저장하지 못했습니다. 다시 시도하세요.',
-      'queued-key': `${shift}반음은 다음 반복에 적용됩니다.`
+      'queued-key': `${shift}반음은 다음 반복에 적용됩니다.`,
+      'queued-tempo': `${tempo} 속도는 다음 반복에 적용됩니다.`
     },
     en: {
       'microphone-recording': 'Allow microphone access to record.',
@@ -1742,7 +1771,8 @@ export function uiFeedbackMessage(
       'source-analyze-failed': 'This device could not analyze the source audio file.',
       'source-preview-resume-failed': 'This browser could not continue the source preview.',
       'leave-recording-failed': 'Could not save the active local recording. Try again.',
-      'queued-key': `${shift} semitones will apply on the next repeat.`
+      'queued-key': `${shift} semitones will apply on the next repeat.`,
+      'queued-tempo': `Playback at ${tempo} speed will apply on the next repeat.`
     },
     ja: {
       'microphone-recording': '録音するにはマイクの権限を許可してください。',
@@ -1771,7 +1801,8 @@ export function uiFeedbackMessage(
       'source-analyze-failed': 'このデバイスで原曲ファイルを解析できません。',
       'source-preview-resume-failed': 'このブラウザでは原曲プレビューを続けられません。',
       'leave-recording-failed': '進行中のローカル録音を保存できません。再試行してください。',
-      'queued-key': `${shift}半音は次の反復から適用されます。`
+      'queued-key': `${shift}半音は次の反復から適用されます。`,
+      'queued-tempo': `${tempo}の速度は次の反復から適用されます。`
     },
     'zh-CN': {
       'microphone-recording': '允许麦克风权限后即可录音。',
@@ -1800,7 +1831,8 @@ export function uiFeedbackMessage(
       'source-analyze-failed': '此设备无法分析原曲文件。',
       'source-preview-resume-failed': '此浏览器无法继续原曲预览。',
       'leave-recording-failed': '无法保存正在进行的本地录音，请重试。',
-      'queued-key': `${shift} 半音将在下一次重复时应用。`
+      'queued-key': `${shift} 半音将在下一次重复时应用。`,
+      'queued-tempo': `${tempo} 速度将在下一次重复时应用。`
     },
     'zh-TW': {
       'microphone-recording': '允許麥克風權限後即可錄音。',
@@ -1829,7 +1861,8 @@ export function uiFeedbackMessage(
       'source-analyze-failed': '此裝置無法分析原曲檔案。',
       'source-preview-resume-failed': '此瀏覽器無法繼續原曲預覽。',
       'leave-recording-failed': '無法儲存正在進行的本機錄音，請再試一次。',
-      'queued-key': `${shift} 半音將在下一次重複時套用。`
+      'queued-key': `${shift} 半音將在下一次重複時套用。`,
+      'queued-tempo': `${tempo} 速度將在下一次重複時套用。`
     },
     es: {
       'microphone-recording': 'Permite el acceso al micrófono para grabar.',
@@ -1858,7 +1891,8 @@ export function uiFeedbackMessage(
       'source-analyze-failed': 'Este dispositivo no pudo analizar el archivo de audio.',
       'source-preview-resume-failed': 'Este navegador no pudo continuar la vista previa de la canción.',
       'leave-recording-failed': 'No se pudo guardar la grabación local activa. Inténtalo de nuevo.',
-      'queued-key': `${shift} semitonos se aplicarán en la siguiente repetición.`
+      'queued-key': `${shift} semitonos se aplicarán en la siguiente repetición.`,
+      'queued-tempo': `La velocidad de ${tempo} se aplicará en la siguiente repetición.`
     }
   };
   return messages[locale][key];
@@ -1929,6 +1963,11 @@ export const appSourceCopy = {
   raiseKeyAction: '키 한 반음 높임',
   originalKey: '원키',
   semitoneUnit: '반음',
+  tempoControlLabel: '속도 조절',
+  playbackTempoControls: '재생 속도 조절',
+  slowerTempoAction: '재생 속도 낮춤',
+  fasterTempoAction: '재생 속도 높임',
+  originalTempo: '원래 속도',
   sourcePreviewLabel: '원곡 미리듣기',
   pickRangeOnWaveform: '파형으로 구간 고르기',
   waveformAria: '원곡 파형과 현재 재생 위치. 탭하면 해당 위치로 이동합니다.',

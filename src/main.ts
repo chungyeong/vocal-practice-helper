@@ -18,7 +18,7 @@ import {
 } from './practice/recording-lifecycle';
 import { markLaunchGateSeen } from './privacy';
 import { isDeleteDatabaseBlockedError, LocalPracticeStore, type LocalRecording, type PracticeTemplate } from './storage/local-store';
-import { renderApp, type LocalPracticeApp } from './ui/app';
+import { renderApp, type LocalPracticeApp, type RenderAppOptions } from './ui/app';
 import { renderBootstrapFailure } from './ui/bootstrap-error';
 import { drawPitchSegments } from './ui/pitch-canvas';
 import { advancePitchViewport, createPitchViewport, pitchAxisLabels, projectPitchWindow } from './ui/pitch-chart';
@@ -67,7 +67,9 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         app.setPracticePass(event.pass, activeSongTotalPasses ?? currentTemplate?.loopCount ?? event.pass);
         app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'playing', { pass: event.pass }));
       }
-      if (event.type === 'preparing-shift') {
+      if (event.type === 'preparing-shift' && event.semitoneShift !== 0) {
+        // Tempo-only renders also emit this event with a zero shift; the
+        // catalog message describes a key change, so keep the play message.
         app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'preparing-shift', { semitoneShift: event.semitoneShift }));
       }
       if (event.type === 'playback-started') {
@@ -175,7 +177,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     recordingStopPromises.set(token, stopPromise);
     return stopPromise;
   };
-  app = renderApp(rootElement, {
+  const appOptions: RenderAppOptions = {
     theme: launchState.theme,
     locale: initialLocale,
     languagePreference: appSettings.language,
@@ -349,6 +351,9 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       requestedSemitone = 0;
       session.changeSemitone(requestedSemitone);
     },
+    onTempoRateChange: (tempoRate) => {
+      session.changeTempo(Math.max(0.5, Math.min(1, tempoRate)));
+    },
     onStartPitchMonitor: (onFailure) => {
       return pitchMonitor.start(reportLivePitch, (error) => {
         const recordingToken = currentRecordingToken;
@@ -485,7 +490,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       }
       window.location.reload();
     }
-  });
+  };
+  app = renderApp(rootElement, appOptions);
   app.setTemplates(await store.listTemplates());
   app.setRecoverableRecordings(await store.listRecoverableRecordings());
 }

@@ -45,6 +45,7 @@ export interface PracticeTemplate {
   semitoneShift: number;
   loopCount: number;
   restSeconds: number;
+  tempoRate?: number;
   referencePitches?: ReferencePitchEvent[];
   warmup?: {
     kind: WarmupKind;
@@ -220,7 +221,10 @@ export class LocalPracticeStore {
         }
       : null;
     const transaction = this.database.transaction([TEMPLATE_STORE, BLOB_STORE], 'readwrite');
-    transaction.objectStore(TEMPLATE_STORE).put(template);
+    // Always persist the tempoRate key (structured clone keeps an explicit
+    // undefined) so only records saved before the slow-practice feature lack
+    // it and fall back to the original tempo on load.
+    transaction.objectStore(TEMPLATE_STORE).put({ ...template, tempoRate: template.tempoRate });
     if (sourceEntry) {
       transaction.objectStore(BLOB_STORE).put(sourceEntry);
     }
@@ -231,14 +235,17 @@ export class LocalPracticeStore {
     const transaction = this.database.transaction(TEMPLATE_STORE, 'readonly');
     const result = await requestAsPromise(transaction.objectStore(TEMPLATE_STORE).get(id));
     await transactionAsPromise(transaction);
-    return (result as PracticeTemplate | undefined) ?? null;
+    const template = result as PracticeTemplate | undefined;
+    return template ? normalizeTemplate(template) : null;
   }
 
   async listTemplates(): Promise<PracticeTemplate[]> {
     const transaction = this.database.transaction(TEMPLATE_STORE, 'readonly');
     const templates = await requestAsPromise(transaction.objectStore(TEMPLATE_STORE).getAll());
     await transactionAsPromise(transaction);
-    return (templates as PracticeTemplate[]).sort((left, right) => right.updatedAt - left.updatedAt);
+    return (templates as PracticeTemplate[])
+      .map(normalizeTemplate)
+      .sort((left, right) => right.updatedAt - left.updatedAt);
   }
 
   async updateTemplateTitle(id: string, name: string, updatedAt: number): Promise<PracticeTemplate> {
@@ -511,6 +518,15 @@ export class LocalPracticeStore {
 
 function normalizeRecording(recording: LocalRecording): LocalRecording {
   return { ...recording, pitchSamples: recording.pitchSamples ?? [] };
+}
+
+function normalizeTemplate(template: PracticeTemplate): PracticeTemplate {
+  if ('tempoRate' in template) {
+    return template;
+  }
+  // Records saved before the slow-practice feature lack the tempoRate key
+  // entirely and must keep playing at the original tempo.
+  return { ...template, tempoRate: 1 };
 }
 
 function normalizeCalibration(value: number | undefined): number {

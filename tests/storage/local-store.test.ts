@@ -177,6 +177,54 @@ describe('LocalPracticeStore', () => {
     await expect(store.getTemplate(legacy.id)).resolves.toEqual(legacy);
   });
 
+  it('round-trips the slow-practice tempo rate with a saved template', async () => {
+    const template = { ...createTemplate({ id: 'tempo-template' }), tempoRate: 0.75 };
+
+    await store.saveTemplate(template);
+
+    const loaded = await store.getTemplate(template.id);
+    expect(loaded).toEqual(template);
+    expect(loaded?.tempoRate).toBe(0.75);
+  });
+
+  it('loads a legacy template saved without tempoRate at the original tempo', async () => {
+    // A raw record persisted before the tempoRate field existed. Written
+    // directly so a future createTemplate default cannot mask the legacy shape.
+    const legacyRecord = {
+      id: 'legacy-tempo-template',
+      name: '느린 연습 이전 템플릿',
+      type: 'song',
+      source: {
+        name: 'practice.m4a',
+        mimeType: 'audio/mp4',
+        durationSec: 180,
+        sizeBytes: 4_000,
+        decodeStatus: 'ready',
+        blobKey: null
+      },
+      segment: { startSec: 40, endSec: 50, sourceDurationSec: 180 },
+      semitoneShift: -2,
+      loopCount: 3,
+      restSeconds: 2,
+      createdAt: 1,
+      updatedAt: 1
+    };
+    const database = (store as unknown as { database: IDBDatabase }).database;
+    const transaction = database.transaction('templates', 'readwrite');
+    transaction.objectStore('templates').put(legacyRecord);
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+
+    const loaded = await store.getTemplate(legacyRecord.id);
+    const listed = await store.listTemplates();
+
+    expect(loaded?.tempoRate).toBe(1);
+    expect(listed.find((template) => template.id === legacyRecord.id)?.tempoRate).toBe(1);
+  });
+
   it('keeps a settings-only template but marks playback as unavailable until the source is selected', async () => {
     const template = createTemplate({
       id: 'settings-only',

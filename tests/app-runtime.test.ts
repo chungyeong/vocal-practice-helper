@@ -430,4 +430,132 @@ describe('local practice runtime', () => {
     expect(resume).toHaveBeenCalledOnce();
     expect(play).toHaveBeenCalledOnce();
   });
+
+  it('promotes simultaneous queued tempo and key changes together on the next pass with a single play call', async () => {
+    let onEnded: (() => void) | undefined;
+    const play = vi.fn(async (request: { onEnded: () => void }) => {
+      onEnded = request.onEnded;
+    });
+    const session = new LocalPracticeSession({ play, stop: vi.fn() });
+    const tempoSession = session as LocalPracticeSession & {
+      changeTempo(requestedRate: number): void;
+      activeTempoRate: number;
+    };
+    session.setTemplate({
+      id: 'template-tempo-and-key', name: '연습', type: 'song',
+      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 1, decodeStatus: 'ready', blobKey: 'template-tempo-and-key:source' },
+      segment: { startSec: 10, endSec: 20, sourceDurationSec: 120 },
+      semitoneShift: -2, loopCount: 2, restSeconds: 0, createdAt: 1, updatedAt: 1,
+      tempoRate: 1
+    } as PracticeTemplate);
+
+    await session.start();
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+    expect(play.mock.calls[0][0]).toMatchObject({ semitoneShift: -2, tempoRate: 1 });
+
+    tempoSession.changeTempo(0.75);
+    session.changeSemitone(-4);
+
+    expect(session.activeSemitoneShift).toBe(-2);
+    expect(tempoSession.activeTempoRate).toBe(1);
+    expect(play).toHaveBeenCalledTimes(1);
+
+    onEnded?.();
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+    expect(play.mock.calls[1][0]).toMatchObject({ semitoneShift: -4, tempoRate: 0.75 });
+    expect(session.activeSemitoneShift).toBe(-4);
+    expect(tempoSession.activeTempoRate).toBe(0.75);
+  });
+
+  it('discards a queued tempo change when the practice session ends', async () => {
+    const play = vi.fn(async (_request: { onEnded: () => void }) => undefined);
+    const session = new LocalPracticeSession({ play, stop: vi.fn() });
+    const tempoSession = session as LocalPracticeSession & {
+      changeTempo(requestedRate: number): void;
+      activeTempoRate: number;
+    };
+    session.setTemplate({
+      id: 'template-tempo-discard', name: '연습', type: 'song',
+      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 1, decodeStatus: 'ready', blobKey: 'template-tempo-discard:source' },
+      segment: null, semitoneShift: 0, loopCount: 3, restSeconds: 0, createdAt: 1, updatedAt: 1,
+      tempoRate: 0.9
+    } as PracticeTemplate);
+
+    await session.start();
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+    expect(play.mock.calls[0][0]).toMatchObject({ tempoRate: 0.9 });
+
+    tempoSession.changeTempo(0.75);
+    session.stop();
+
+    expect(session.playbackState).toBe('idle');
+    expect(tempoSession.activeTempoRate).toBe(0.9);
+
+    await session.start();
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+    expect(play.mock.calls[1][0]).toMatchObject({ tempoRate: 0.9 });
+  });
+
+  it('demotes a failed slow render to the original tempo and reports the control-disabling reason', async () => {
+    const onError = vi.fn();
+    const onProgress = vi.fn();
+    const renderFailure = Object.assign(new Error('tempo render pipeline detail'), {
+      reason: 'render-failed'
+    });
+    const play = vi
+      .fn(async (_request: { onEnded: () => void }) => undefined)
+      .mockRejectedValueOnce(renderFailure);
+    const session = new LocalPracticeSession({ play, stop: vi.fn() }, onError, onProgress);
+    const tempoSession = session as LocalPracticeSession & { activeTempoRate: number };
+    session.setTemplate({
+      id: 'template-tempo-demote', name: '연습', type: 'song',
+      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 1, decodeStatus: 'ready', blobKey: 'template-tempo-demote:source' },
+      segment: null, semitoneShift: 0, loopCount: 1, restSeconds: 0, createdAt: 1, updatedAt: 1,
+      tempoRate: 0.75
+    } as PracticeTemplate);
+
+    await session.start();
+
+    await vi.waitFor(() => expect(onProgress).toHaveBeenCalledWith({
+      type: 'playback-failed',
+      reason: 'render-failed'
+    }));
+    expect(onError).toHaveBeenCalledWith('render-failed');
+    expect(session.playbackState).toBe('idle');
+    expect(play.mock.calls[0][0]).toMatchObject({ tempoRate: 0.75 });
+    expect(tempoSession.activeTempoRate).toBe(1);
+
+    await session.start();
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+    expect(play.mock.calls[1][0]).toMatchObject({ tempoRate: 1 });
+  });
+
+  it('rejects a practice tempo outside the 0.5 to 1.0 range without touching the active rate', async () => {
+    const play = vi.fn(async () => undefined);
+    const session = new LocalPracticeSession({ play, stop: vi.fn() });
+    const tempoSession = session as LocalPracticeSession & {
+      changeTempo?: (requestedRate: number) => void;
+      activeTempoRate?: number;
+    };
+    session.setTemplate({
+      id: 'template-tempo-range', name: '연습', type: 'song',
+      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 1, decodeStatus: 'ready', blobKey: 'template-tempo-range:source' },
+      segment: null, semitoneShift: 0, loopCount: 1, restSeconds: 0, createdAt: 1, updatedAt: 1,
+      tempoRate: 1
+    } as PracticeTemplate);
+
+    expect(typeof tempoSession.changeTempo).toBe('function');
+    if (!tempoSession.changeTempo) {
+      return;
+    }
+
+    expect(() => tempoSession.changeTempo?.(0.45)).toThrow();
+    expect(() => tempoSession.changeTempo?.(1.05)).toThrow();
+    expect(tempoSession.activeTempoRate).toBe(1);
+
+    tempoSession.changeTempo(0.5);
+    expect(tempoSession.activeTempoRate).toBe(0.5);
+    tempoSession.changeTempo(1);
+    expect(tempoSession.activeTempoRate).toBe(1);
+  });
 });

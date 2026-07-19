@@ -3,8 +3,8 @@ import {
   type LocalAudioEngine,
   type LocalAudioPlaybackFailureReason
 } from './audio/engine';
-import { validateLoopCount, validateRestSeconds, validateSegment, validateSemitoneShift, type Segment } from './domain/models';
-import { queueSemitoneChange } from './audio/pitch-shift';
+import { validateLoopCount, validateRestSeconds, validateSegment, validateSemitoneShift, validateTempoRate, type Segment } from './domain/models';
+import { queueSemitoneChange, queueTempoChange } from './audio/pitch-shift';
 import { PracticeScheduler, type SchedulerEvent } from './practice/scheduler';
 import { normalizeReferencePitchEvents, type ReferencePitchEvent } from './practice/reference-pitch';
 import type { PracticeTemplate } from './storage/local-store';
@@ -20,7 +20,7 @@ interface StorePort {
 }
 
 interface PlaybackPort {
-  play(request: { segment: PracticeTemplate['segment']; semitoneShift: number; onEnded: () => void }): Promise<void>;
+  play(request: { segment: PracticeTemplate['segment']; semitoneShift: number; tempoRate: number; onEnded: () => void }): Promise<void>;
   stop(): void;
   pause?(): Promise<void> | void;
   resume?(): Promise<void> | void;
@@ -44,6 +44,7 @@ export interface PracticeStartInput {
   source: File;
   name?: string;
   semitoneShift?: number;
+  tempoRate?: number;
   loopCount?: number;
   restSeconds?: number;
   segmentStartSec?: number | null;
@@ -54,6 +55,7 @@ export interface PracticeStartInput {
 export interface PracticeTemplateUpdateInput {
   name: string;
   semitoneShift: number;
+  tempoRate?: number;
   loopCount: number;
   restSeconds: number;
   segmentStartSec: number | null;
@@ -95,6 +97,7 @@ export function updatePracticeTemplate(
     ...template,
     name,
     semitoneShift: unwrap(validateSemitoneShift(input.semitoneShift)),
+    ...(input.tempoRate === undefined ? {} : { tempoRate: unwrap(validateTempoRate(input.tempoRate)) }),
     loopCount: unwrap(validateLoopCount(input.loopCount)),
     restSeconds: unwrap(validateRestSeconds(input.restSeconds)),
     segment: validateSegmentSelection(input.segmentStartSec, input.segmentEndSec, template.source.durationSec),
@@ -117,6 +120,7 @@ export function createStartPracticeHandler(dependencies: StartPracticeDependenci
       throw new Error('원곡 파일은 10분 이하만 사용할 수 있습니다.');
     }
     const semitoneShift = unwrap(validateSemitoneShift(start.semitoneShift));
+    const tempoRate = unwrap(validateTempoRate(start.tempoRate));
     const loopCount = unwrap(validateLoopCount(start.loopCount));
     const restSeconds = unwrap(validateRestSeconds(start.restSeconds));
     const segment = validateStartSegment(start, durationSec);
@@ -137,6 +141,7 @@ export function createStartPracticeHandler(dependencies: StartPracticeDependenci
       },
       segment,
       semitoneShift,
+      tempoRate,
       loopCount,
       restSeconds,
       referencePitches: normalizeReferencePitchEvents(start.referencePitches, durationSec),
@@ -154,6 +159,7 @@ function normalizeStartInput(input: StartPracticeSource): Required<Omit<Practice
       source: input as File,
       name: input instanceof File ? input.name : undefined,
       semitoneShift: 0,
+      tempoRate: 1,
       loopCount: 3,
       restSeconds: 2,
       segmentStartSec: null,
@@ -165,6 +171,7 @@ function normalizeStartInput(input: StartPracticeSource): Required<Omit<Practice
     source: input.source,
     name: input.name?.trim() || input.source.name,
     semitoneShift: input.semitoneShift ?? 0,
+    tempoRate: input.tempoRate ?? 1,
     loopCount: input.loopCount ?? 3,
     restSeconds: input.restSeconds ?? 2,
     segmentStartSec: input.segmentStartSec ?? null,
@@ -207,6 +214,8 @@ export class LocalPracticeSession {
   private scheduler: PracticeScheduler | null = null;
   private currentShift = 0;
   private queuedShift: number | null = null;
+  private currentTempo = 1;
+  private queuedTempo: number | null = null;
   private playing = false;
   private paused = false;
 
@@ -227,11 +236,17 @@ export class LocalPracticeSession {
     return this.currentShift;
   }
 
+  get activeTempoRate(): number {
+    return this.currentTempo;
+  }
+
   setTemplate(template: PracticeTemplate): void {
     this.stop();
     this.template = template;
     this.currentShift = template.semitoneShift;
     this.queuedShift = null;
+    this.currentTempo = template.tempoRate ?? 1;
+    this.queuedTempo = null;
     this.paused = false;
   }
 
@@ -246,19 +261,28 @@ export class LocalPracticeSession {
     this.scheduler = new PracticeScheduler(
       { loopCount: this.template.loopCount, restSeconds: this.template.restSeconds },
       (event) => {
-        if (event.type === 'play' && this.queuedShift !== null) {
-          this.currentShift = this.queuedShift;
-          this.queuedShift = null;
+        if (event.type === 'play') {
+          if (this.queuedShift !== null) {
+            this.currentShift = this.queuedShift;
+            this.queuedShift = null;
+          }
+          if (this.queuedTempo !== null) {
+            this.currentTempo = this.queuedTempo;
+            this.queuedTempo = null;
+          }
         }
         this.onProgress(event);
         if (event.type === 'play') {
-          if (this.currentShift !== 0) {
+          if (this.currentShift !== 0 || this.currentTempo !== 1) {
             this.onProgress({ type: 'preparing-shift', pass: event.pass, semitoneShift: this.currentShift });
           }
           void this.audio
             .play({
               segment: this.template?.segment ?? null,
               semitoneShift: this.currentShift,
+              tempoRate: this.currentTempo,
+              // The audio engine names the same pre-render rate playbackRate.
+              playbackRate: this.currentTempo,
               onEnded: () => this.scheduler?.completePass()
             })
             .then(() => this.onProgress({ type: 'playback-started', pass: event.pass }))
@@ -268,6 +292,11 @@ export class LocalPracticeSession {
               this.scheduler = null;
               this.playing = false;
               this.paused = false;
+              if (reason === 'render-failed') {
+                // B8: a failed render demotes playback to the original tempo.
+                this.currentTempo = 1;
+                this.queuedTempo = null;
+              }
               this.onProgress({ type: 'playback-failed', reason });
               this.onError(reason);
             });
@@ -289,6 +318,16 @@ export class LocalPracticeSession {
     });
     this.currentShift = next.currentShift;
     this.queuedShift = next.queuedShift;
+  }
+
+  changeTempo(requestedRate: number): void {
+    const next = queueTempoChange({
+      currentRate: this.currentTempo,
+      requestedRate,
+      isPlaying: this.playing
+    });
+    this.currentTempo = next.currentRate;
+    this.queuedTempo = next.queuedRate;
   }
 
   updateRepeatSettings(settings: Pick<PracticeTemplate, 'loopCount' | 'restSeconds'>): void {
@@ -326,6 +365,7 @@ export class LocalPracticeSession {
     this.playing = false;
     this.paused = false;
     this.queuedShift = null;
+    this.queuedTempo = null;
     this.audio.stop();
   }
 }

@@ -1,5 +1,23 @@
 import { assessPitchShiftCapability, queueSemitoneChange, verifyPitchShiftPreflight } from '../../src/audio/pitch-shift';
 
+interface QueuedTempoState {
+  currentRate: number;
+  queuedRate: number | null;
+}
+
+interface TempoQueueInput {
+  currentRate: number;
+  requestedRate: number;
+  isPlaying: boolean;
+}
+
+async function loadQueueTempoChange(): Promise<((input: TempoQueueInput) => QueuedTempoState) | undefined> {
+  const module = (await import('../../src/audio/pitch-shift')) as unknown as {
+    queueTempoChange?: (input: TempoQueueInput) => QueuedTempoState;
+  };
+  return module.queueTempoChange;
+}
+
 describe('tempo-preserving pitch-shift gate', () => {
   it('disables key shifting when AudioWorklet is unavailable while preserving normal playback', () => {
     expect(assessPitchShiftCapability({ hasAudioWorklet: false, deviceMemoryGb: 8 })).toEqual({
@@ -65,5 +83,56 @@ describe('tempo-preserving pitch-shift gate', () => {
       currentShift: 1,
       queuedShift: null
     });
+  });
+});
+
+describe('pitch-preserving tempo change queue', () => {
+  it('queues a tempo change for the next pass while playing instead of applying it mid-pass', async () => {
+    const queueTempoChange = await loadQueueTempoChange();
+
+    expect(typeof queueTempoChange).toBe('function');
+    if (!queueTempoChange) {
+      return;
+    }
+
+    expect(queueTempoChange({ currentRate: 1, requestedRate: 0.75, isPlaying: true })).toEqual({
+      currentRate: 1,
+      queuedRate: 0.75
+    });
+  });
+
+  it('applies a tempo change immediately while playback is stopped', async () => {
+    const queueTempoChange = await loadQueueTempoChange();
+
+    expect(typeof queueTempoChange).toBe('function');
+    if (!queueTempoChange) {
+      return;
+    }
+
+    expect(queueTempoChange({ currentRate: 1, requestedRate: 0.75, isPlaying: false })).toEqual({
+      currentRate: 0.75,
+      queuedRate: null
+    });
+  });
+
+  it('accepts the 0.5 and 1.0 tempo boundaries and rejects rates outside the practice range', async () => {
+    const queueTempoChange = await loadQueueTempoChange();
+
+    expect(typeof queueTempoChange).toBe('function');
+    if (!queueTempoChange) {
+      return;
+    }
+
+    expect(queueTempoChange({ currentRate: 1, requestedRate: 0.5, isPlaying: false })).toEqual({
+      currentRate: 0.5,
+      queuedRate: null
+    });
+    expect(queueTempoChange({ currentRate: 0.5, requestedRate: 1, isPlaying: false })).toEqual({
+      currentRate: 1,
+      queuedRate: null
+    });
+    expect(() => queueTempoChange({ currentRate: 1, requestedRate: 0.45, isPlaying: false })).toThrow();
+    expect(() => queueTempoChange({ currentRate: 1, requestedRate: 1.05, isPlaying: true })).toThrow();
+    expect(() => queueTempoChange({ currentRate: 1, requestedRate: Number.NaN, isPlaying: false })).toThrow();
   });
 });
