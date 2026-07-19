@@ -8,3 +8,6 @@ android/app/build/
 android/capacitor-cordova-android-plugins/build/
 ios/App/Pods/
 .DS_Store
+
+# JetBrains IDE
+.idea/

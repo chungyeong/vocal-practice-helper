@@ -10,6 +10,7 @@
 - 전체 데이터 삭제가 다른 탭에 의해 blocked될 때 무한 대기 대신 "다른 탭을 닫아 주세요" 안내로 실패 처리 (6개 로케일).
 
 ### Changed
+- 배포 경로 분리: Docker/nginx 파이프라인을 staging `https://stg.vocal-drill.example.com` 담당으로 재지정(`main` 푸시 자동 배포, dispatch `deploy_production`은 staging 재배포 전용)하고, production `https://vocal-drill.com`은 Cloudflare Pages 배포(`v*` 태그 푸시 시 `web` 게이트 통과 후 자동 업로드, `refs/heads/main`의 수동 dispatch `deploy_pages=true`는 같은 빌드를 다시 올리는 재배포 백업, 버전 고정 wrangler 업로드)로 이전. 기존 배포 스크립트 파일명과 lock 경로의 `production` 명칭은 역사적 이름으로 유지.
 - production 공개 오리진을 `https://vocal-drill.com`으로 변경, `vocal-drill.example.com`은 staging으로 전환.
 - docker-compose bind 기본값을 `127.0.0.1`로 변경하고, 배포 문서·스펙에서 `0.0.0.0` bind 금지를 명시.
 - `DOCKER-USER` 차단 규칙을 외부 수신 인터페이스(`-i <EXT_IFACE>`)로 범위 한정하도록 런북 갱신.

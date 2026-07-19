@@ -1,0 +1,32 @@
+# Cloudflare Pages security and caching contract for vocal-drill.com.
+# Mirrors docker/nginx.conf — the CSP is PRODUCTION_CSP from vite.config.ts
+# plus frame-ancestors 'none', which a <meta> CSP cannot deliver.
+# Strict-Transport-Security is sent explicitly because Cloudflare terminates
+# TLS for vocal-drill.com and .com is not on the HSTS preload TLD list.
+# Cloudflare Pages merges every matching rule instead of replacing earlier
+# ones, so the more specific rules below detach the inherited Cache-Control
+# with "! Cache-Control" before overriding it.
+# Known constraint: nginx grants immutable caching only to hash-named files
+# (regex in docker/nginx.conf), while /assets/* below enumerates paths. The
+# policies stay equivalent because the pinned worker is the only unhashed
+# file Vite emits under /assets/ (worker.rollupOptions in vite.config.ts).
+# Any new unhashed file under /assets/ needs its own revalidation override
+# here, like /assets/pitch-detector.worker.js below.
+# Contract test — tests/ci/pages-headers.test.ts.
+
+/*
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'none'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(self), microphone=(self), geolocation=()
+  Strict-Transport-Security: max-age=31536000
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/assets/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/pitch-detector.worker.js
+  ! Cache-Control
+  Cache-Control: no-cache, no-store, must-revalidate
