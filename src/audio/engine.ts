@@ -52,17 +52,22 @@ export function isLocalAudioPlaybackFailure(error: unknown): error is { reason: 
 }
 
 export class PreparedShiftCache<T> {
-  private entry: { semitoneShift: number; segment: PlaybackSegment; value: T } | null = null;
+  private entry: { semitoneShift: number; playbackRate: number; segment: PlaybackSegment; value: T } | null = null;
 
-  get(semitoneShift: number, segment: PlaybackSegment): T | null {
-    if (!this.entry || this.entry.semitoneShift !== semitoneShift || !samePlaybackSegment(this.entry.segment, segment)) {
+  get(semitoneShift: number, segment: PlaybackSegment, playbackRate = 1): T | null {
+    if (
+      !this.entry
+      || this.entry.semitoneShift !== semitoneShift
+      || this.entry.playbackRate !== playbackRate
+      || !samePlaybackSegment(this.entry.segment, segment)
+    ) {
       return null;
     }
     return this.entry.value;
   }
 
-  set(semitoneShift: number, segment: PlaybackSegment, value: T): void {
-    this.entry = { semitoneShift, segment: { ...segment }, value };
+  set(semitoneShift: number, segment: PlaybackSegment, value: T, playbackRate = 1): void {
+    this.entry = { semitoneShift, playbackRate, segment: { ...segment }, value };
   }
 
   clear(): void {
@@ -90,6 +95,7 @@ export class PlaybackIntentGate {
 export interface PlayRequest {
   segment: Segment | null;
   semitoneShift: number;
+  playbackRate?: number;
   onEnded: () => void;
 }
 
@@ -99,6 +105,7 @@ interface ActivePlayback {
   segment: PlaybackSegment;
   offsetSec: number;
   startedAtSec: number;
+  playbackRate: number;
 }
 
 interface PausedPlayback {
@@ -122,14 +129,18 @@ export function resolvePlaybackOffset(input: {
   startedAtSec: number;
   nowSec: number;
   durationSec: number;
+  playbackRate?: number;
 }): number {
-  return Math.max(0, Math.min(input.durationSec, input.offsetSec + Math.max(0, input.nowSec - input.startedAtSec)));
+  const rate = input.playbackRate ?? 1;
+  const elapsedSourceSec = Math.max(0, input.nowSec - input.startedAtSec) * rate;
+  return Math.max(0, Math.min(input.durationSec, input.offsetSec + elapsedSourceSec));
 }
 
-export function isUsableShiftRender(rendered: ShiftRenderSource, expectedDurationSec: number): boolean {
+export function isUsableShiftRender(rendered: ShiftRenderSource, expectedSourceDurationSec: number, playbackRate = 1): boolean {
   if (!Number.isFinite(rendered.duration) || rendered.duration <= 0 || rendered.numberOfChannels < 1 || rendered.length < 1) {
     return false;
   }
+  const expectedDurationSec = expectedSourceDurationSec / playbackRate;
   const toleranceSec = Math.max(0.15, expectedDurationSec * 0.02);
   if (Math.abs(rendered.duration - expectedDurationSec) > toleranceSec) {
     return false;
@@ -206,7 +217,8 @@ export class LocalAudioEngine {
       offsetSec: active.offsetSec,
       startedAtSec: active.startedAtSec,
       nowSec: this.context.currentTime,
-      durationSec: active.segment.durationSec
+      durationSec: active.segment.durationSec,
+      playbackRate: active.playbackRate
     });
   }
 
@@ -277,7 +289,8 @@ export class LocalAudioEngine {
         offsetSec: active.offsetSec,
         startedAtSec: active.startedAtSec,
         nowSec: context.currentTime,
-        durationSec: active.segment.durationSec
+        durationSec: active.segment.durationSec,
+        playbackRate: active.playbackRate
       })
     };
     this.playbackIntents.cancel();
@@ -308,17 +321,20 @@ export class LocalAudioEngine {
       return;
     }
     const source = context.createBufferSource();
+    const playbackRate = request.playbackRate ?? 1;
     let sourceOffsetSec = segment.startSec + offsetSec;
     let sourceDurationSec = remainingDurationSec;
 
-    if (request.semitoneShift !== 0) {
-      const shifted = await this.prepareShiftedSegment(segment, request.semitoneShift);
+    if (request.semitoneShift !== 0 || playbackRate !== 1) {
+      const rendered = await this.prepareShiftedSegment(segment, request.semitoneShift, playbackRate);
       if (!this.playbackIntents.isCurrent(intent)) {
         return;
       }
-      source.buffer = shifted;
-      sourceOffsetSec = offsetSec;
-      sourceDurationSec = Math.min(sourceDurationSec, Math.max(0, shifted.duration - sourceOffsetSec));
+      source.buffer = rendered;
+      // The rendered buffer runs 1/rate times longer than the source segment,
+      // so offsets and durations map into render-buffer time.
+      sourceOffsetSec = offsetSec / playbackRate;
+      sourceDurationSec = Math.min(remainingDurationSec / playbackRate, Math.max(0, rendered.duration - sourceOffsetSec));
     } else {
       source.buffer = this.decodedSource;
     }
@@ -328,7 +344,7 @@ export class LocalAudioEngine {
     source.connect(context.destination);
 
     this.activeSource = source;
-    this.activePlayback = { source, request, segment, offsetSec, startedAtSec: context.currentTime };
+    this.activePlayback = { source, request, segment, offsetSec, startedAtSec: context.currentTime, playbackRate };
     this.pendingPlayback = null;
 
     source.addEventListener(
@@ -368,8 +384,8 @@ export class LocalAudioEngine {
     this.preparedShift.clear();
   }
 
-  private async prepareShiftedSegment(segment: PlaybackSegment, semitoneShift: number): Promise<AudioBuffer> {
-    const cached = this.preparedShift.get(semitoneShift, segment);
+  private async prepareShiftedSegment(segment: PlaybackSegment, semitoneShift: number, playbackRate = 1): Promise<AudioBuffer> {
+    const cached = this.preparedShift.get(semitoneShift, segment, playbackRate);
     if (cached) {
       return cached;
     }
@@ -389,15 +405,16 @@ export class LocalAudioEngine {
           input,
           processorUrl,
           pitchSemitones: semitoneShift,
+          playbackRate,
           stretchParameters: { overlapMs: 12, quickSeek: false }
         }),
         PITCH_SHIFT_RENDER_TIMEOUT_MS,
         'key-shift-render-timeout'
       );
-      if (!isUsableShiftRender(rendered, input.duration)) {
+      if (!isUsableShiftRender(rendered, input.duration, playbackRate)) {
         throw new Error('key-shift-render-invalid');
       }
-      this.preparedShift.set(semitoneShift, segment, rendered);
+      this.preparedShift.set(semitoneShift, segment, rendered, playbackRate);
       return rendered;
     } catch (error: unknown) {
       const reason = 'render-failed';
@@ -445,8 +462,9 @@ export class LocalAudioEngine {
       import('@soundtouchjs/audio-worklet/processor?url')
     ]);
     const startedAt = performance.now();
+    // Worst-case trial: +12 semitones at rate 0.5 clears both key and tempo capability at once.
     await withTimeout(
-      processOffline({ input: source, processorUrl, pitchSemitones: 12 }),
+      processOffline({ input: source, processorUrl, pitchSemitones: 12, playbackRate: 0.5 }),
       PITCH_SHIFT_TRIAL_TIMEOUT_MS,
       'key-shift-preflight-timeout'
     );

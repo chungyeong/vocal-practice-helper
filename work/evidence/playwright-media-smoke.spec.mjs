@@ -392,6 +392,27 @@ test('starts tempo-preserving shifted playback for a real bundled MP3 source', a
   await expect(transport).toHaveText('일시정지');
 });
 
+test('starts pitch-preserving slowed playback at 75% for a real bundled MP3 source', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '새 연습 만들기' }).click();
+  await page.locator('input[type="file"]').setInputFiles('public/audio/piano/kawai-c4.mp3');
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+
+  const slower = page.locator('[data-action="editor-tempo-down"]');
+  for (let step = 0; step < 5; step += 1) {
+    await slower.click();
+  }
+  await expect(page.locator('[data-editor-tempo]')).toHaveText('75%');
+  await page.getByRole('button', { name: '저장하고 연습 시작' }).click();
+
+  await expect(page.locator('[data-practice-tempo]')).toHaveText('75%');
+  const transport = page.locator('[data-action="toggle-playback"]');
+  await expect(transport).toHaveText('재생');
+  await transport.click();
+  await expect(transport).toHaveText('일시정지');
+  await expect(page.locator('[data-practice-tempo]')).toHaveText('75%');
+});
+
 test('switches and persists every supported interface locale without changing local practice data', async ({ page }) => {
   const locales = [
     ['ko', '설정'],

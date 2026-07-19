@@ -47,7 +47,7 @@ import {
 } from './editor-draft';
 
 type View = 'launch' | 'home' | 'editor' | 'warmup-editor' | 'practice' | 'result-audio' | 'result-video' | 'settings';
-type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'type' | 'semitoneShift' | 'loopCount' | 'restSeconds' | 'referencePitches'> & {
+type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'type' | 'semitoneShift' | 'tempoRate' | 'loopCount' | 'restSeconds' | 'referencePitches'> & {
   id?: string;
   segment?: PracticeTemplate['segment'];
 };
@@ -57,6 +57,9 @@ type RecordingMode = 'audio' | 'camera';
 type PracticeMicrophoneState = 'idle' | 'requesting' | 'ready' | 'denied' | 'failed';
 
 const PRACTICE_VIEWPORT_HIGHEST_MIDIS = [48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84] as const;
+const TEMPO_PERCENT_MIN = 50;
+const TEMPO_PERCENT_MAX = 100;
+const TEMPO_PERCENT_STEP = 5;
 // Short alias for the Korean source copy referenced throughout the render templates.
 const S = appSourceCopy;
 
@@ -130,6 +133,7 @@ export interface RenderAppOptions {
   onStartWarmup?: (input: WarmupTemplateInput) => Promise<PracticeTemplate | void> | PracticeTemplate | void;
   onSemitoneChange?: (delta: -1 | 1) => void;
   onResetSemitone?: () => void;
+  onTempoRateChange?: (tempoRate: number) => void;
   onStartPitchMonitor?: (onFailure: (error: unknown) => void) => Promise<void> | void;
   onToggleRecording?: (mode: RecordingMode) => Promise<boolean> | boolean;
   onExportRecording?: (recording: LocalRecording) => Promise<'shared' | 'downloaded'> | 'shared' | 'downloaded';
@@ -184,6 +188,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     restSeconds: 2
   };
   let activeReferenceSemitoneShift = 0;
+  let practiceTempoPercent = TEMPO_PERCENT_MAX;
   const pitchHistory: TimestampedLivePitchView[] = [];
   let practicePitchRange: PracticePitchRange = { lowMidi: null, highMidi: null };
   let pitchViewport: PitchViewport = createPitchViewport();
@@ -221,7 +226,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const render = () => {
     document.documentElement.lang = locale;
     document.title = localizedDocumentTitle(locale);
-    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null));
+    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null));
     localizeRenderedCopy(root, locale);
     if (view === 'practice') {
       const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;
@@ -337,6 +342,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       activePracticeTotalPasses = null;
       hasStartedPracticeRun = false;
       practiceMicrophoneState = 'idle';
+      practiceTempoPercent = clampTempoPercent(Math.round((practiceTemplate.tempoRate ?? 1) * 100));
     }
     if (nextView !== 'practice') {
       microphoneAttempt += 1;
@@ -614,6 +620,20 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       editorDraft = updateSongEditorDraft(editorDraft, { semitoneShift: next });
       input.value = String(next);
       updateEditorKey(root, next, locale);
+      return;
+    }
+    if (action === 'editor-tempo-down' || action === 'editor-tempo-up' || action === 'editor-reset-tempo') {
+      const input = root.querySelector<HTMLInputElement>('[name="tempo-rate"]');
+      if (!input) {
+        return;
+      }
+      const currentPercent = clampTempoPercent(Math.round(Number(input.value) * 100));
+      const nextPercent = action === 'editor-reset-tempo'
+        ? TEMPO_PERCENT_MAX
+        : clampTempoPercent(currentPercent + (action === 'editor-tempo-down' ? -TEMPO_PERCENT_STEP : TEMPO_PERCENT_STEP));
+      editorDraft = updateSongEditorDraft(editorDraft, { tempoRate: nextPercent / 100 });
+      input.value = String(nextPercent / 100);
+      updateEditorTempo(root, nextPercent);
       return;
     }
     if (action === 'reference-octave-down' || action === 'reference-octave-up') {
@@ -923,6 +943,24 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       updatePracticeSettings(root, practiceTemplate, currentPracticePass, activePracticeTotalPasses ?? practiceTemplate.loopCount, locale);
       updatePracticeKey(root, practiceTemplate.semitoneShift, locale);
       options.onResetSemitone?.();
+      return;
+    }
+    if (action === 'tempo-down' || action === 'tempo-up' || action === 'reset-tempo') {
+      if (!pitchShiftEnabled) {
+        return;
+      }
+      const nextPercent = action === 'reset-tempo'
+        ? TEMPO_PERCENT_MAX
+        : clampTempoPercent(practiceTempoPercent + (action === 'tempo-down' ? -TEMPO_PERCENT_STEP : TEMPO_PERCENT_STEP));
+      if (nextPercent === practiceTempoPercent) {
+        return;
+      }
+      practiceTempoPercent = nextPercent;
+      updatePracticeTempo(root, practiceTempoPercent, pitchShiftEnabled);
+      if (playbackState === 'playing') {
+        setPracticeMessage(root, uiFeedbackMessage(locale, 'queued-tempo', { tempoPercent: practiceTempoPercent }));
+      }
+      options.onTempoRateChange?.(practiceTempoPercent / 100);
       return;
     }
     if (action === 'retry-microphone') {
@@ -1309,6 +1347,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       pitchShiftReason = capability.reason;
       if (!capability.enabled) {
         playbackState = 'idle';
+        // B8: render failures demote playback to the original tempo, so the
+        // disabled control must show 100% again.
+        practiceTempoPercent = TEMPO_PERCENT_MAX;
       }
       if (view === 'practice') {
         render();
@@ -1349,6 +1390,7 @@ function renderView(
   pitchShiftReason: PitchShiftFailureReason | null,
   practiceMicrophoneState: PracticeMicrophoneState,
   playbackState: PlaybackState,
+  practiceTempoPercent: number,
   restCountdown: RestCountdownView | null,
   practiceTemplate: PracticeViewTemplate,
   pitchViewport: PitchViewport,
@@ -1413,7 +1455,7 @@ function renderView(
         : `<label class="file-picker"><input type="file" accept="audio/mpeg,audio/mp4,audio/wav"><span class="file-picker-action" aria-hidden="true">${S.chooseFileAction}</span><strong>${S.chooseSongToPractice}</strong><span>${S.filePickerFormats}</span></label>`;
     container.innerHTML = `
       ${subpageHeader(isEditing ? S.editPracticeHeader : S.newPracticeTemplateHeader)}
-      <section class="editor-page" aria-labelledby="editor-title"><p class="kicker">${isEditing ? S.savedSettingsKicker : S.startWithFileKicker}</p><h1 id="editor-title">${isEditing ? S.editSongPracticeTitle : S.createSongPracticeTitle}</h1><p class="page-copy">${S.editorPrivacy}</p><div class="form-stack"><label>${S.templateNameLabel}<input name="template-name" value="${escapeAttribute(editorDraft.name)}" maxlength="60"></label>${sourceControl}<div class="setting-grid">${editorKeyStepper(locale, editorDraft.semitoneShift)}<label>${S.repeatLabel}<select name="loops">${loopOptions(editorDraft.loopCount)}</select></label></div><label>${S.restBeforeRepeatLabel}<select name="rest">${restOptions(editorDraft.restSeconds)}</select></label><fieldset class="segment-settings"><legend>${S.playbackRangeLegend}</legend><p>${S.playbackRangeHint}</p>${sourcePreview ? waveformRangeControls(sourcePreview, segment, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, referenceGuideVisible) : ''}<div class="setting-grid"><label>${S.startTimeLabel}<input name="segment-start" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.startSec) : ''}"></label><label>${S.endTimeLabel}<input name="segment-end" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.endSec) : ''}"></label></div></fieldset>${sourcePreview && sourcePreviewObjectUrl ? referencePitchGuideMarkup(editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale) : ''}<button class="button button-primary button-wide" type="button" data-action="${isEditing ? 'save-template-edit' : 'start-practice'}">${isEditing ? S.saveChangesAction : S.saveAndStartPracticeAction}</button><p class="form-message" role="status"></p></div></section>
+      <section class="editor-page" aria-labelledby="editor-title"><p class="kicker">${isEditing ? S.savedSettingsKicker : S.startWithFileKicker}</p><h1 id="editor-title">${isEditing ? S.editSongPracticeTitle : S.createSongPracticeTitle}</h1><p class="page-copy">${S.editorPrivacy}</p><div class="form-stack"><label>${S.templateNameLabel}<input name="template-name" value="${escapeAttribute(editorDraft.name)}" maxlength="60"></label>${sourceControl}<div class="setting-grid">${editorKeyStepper(locale, editorDraft.semitoneShift)}${editorTempoStepper(editorDraft.tempoRate ?? 1)}</div><div class="setting-grid"><label>${S.repeatLabel}<select name="loops">${loopOptions(editorDraft.loopCount)}</select></label></div><label>${S.restBeforeRepeatLabel}<select name="rest">${restOptions(editorDraft.restSeconds)}</select></label><fieldset class="segment-settings"><legend>${S.playbackRangeLegend}</legend><p>${S.playbackRangeHint}</p>${sourcePreview ? waveformRangeControls(sourcePreview, segment, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, referenceGuideVisible) : ''}<div class="setting-grid"><label>${S.startTimeLabel}<input name="segment-start" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.startSec) : ''}"></label><label>${S.endTimeLabel}<input name="segment-end" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.endSec) : ''}"></label></div></fieldset>${sourcePreview && sourcePreviewObjectUrl ? referencePitchGuideMarkup(editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale) : ''}<button class="button button-primary button-wide" type="button" data-action="${isEditing ? 'save-template-edit' : 'start-practice'}">${isEditing ? S.saveChangesAction : S.saveAndStartPracticeAction}</button><p class="form-message" role="status"></p></div></section>
     `;
   }
 
@@ -1439,7 +1481,7 @@ function renderView(
     }
     const songTransportLabel = playbackState === 'playing' ? S.pause : playbackState === 'paused' ? S.resume : S.play;
     const keyControls = practiceTemplate.type === 'song'
-      ? `<div class="practice-key-stepper" role="group" aria-label="${S.currentKeyControls}"><span>${S.keyLabel}</span><button class="button button-secondary key-stepper-button" type="button" data-action="shift-down" aria-label="${S.lowerKeyAction}"${pitchShiftEnabled ? '' : ' disabled'}>−</button><output data-practice-key>${formatLocalizedSemitone(practiceTemplate.semitoneShift, locale)}</output><button class="button button-secondary key-stepper-button" type="button" data-action="shift-up" aria-label="${S.raiseKeyAction}"${pitchShiftEnabled ? '' : ' disabled'}>+</button><button class="button button-quiet key-reset" type="button" data-action="reset-key">${S.originalKey}</button></div><button class="button button-primary transport-play" type="button" data-action="toggle-playback" data-playback-state="${playbackState}">${songTransportLabel}</button>`
+      ? `<div class="practice-key-stepper" role="group" aria-label="${S.currentKeyControls}"><span>${S.keyLabel}</span><button class="button button-secondary key-stepper-button" type="button" data-action="shift-down" aria-label="${S.lowerKeyAction}"${pitchShiftEnabled ? '' : ' disabled'}>−</button><output data-practice-key>${formatLocalizedSemitone(practiceTemplate.semitoneShift, locale)}</output><button class="button button-secondary key-stepper-button" type="button" data-action="shift-up" aria-label="${S.raiseKeyAction}"${pitchShiftEnabled ? '' : ' disabled'}>+</button><button class="button button-quiet key-reset" type="button" data-action="reset-key">${S.originalKey}</button></div><div class="practice-tempo-stepper" role="group" aria-label="${S.playbackTempoControls}"><span>${S.tempoLabel}</span><button class="button button-secondary key-stepper-button" type="button" data-action="tempo-down" aria-label="${S.slowerTempoAction}"${pitchShiftEnabled && practiceTempoPercent > TEMPO_PERCENT_MIN ? '' : ' disabled'}>−</button><output data-practice-tempo>${practiceTempoPercent}%</output><button class="button button-secondary key-stepper-button" type="button" data-action="tempo-up" aria-label="${S.fasterTempoAction}"${pitchShiftEnabled && practiceTempoPercent < TEMPO_PERCENT_MAX ? '' : ' disabled'}>+</button><button class="button button-quiet key-reset" type="button" data-action="reset-tempo"${pitchShiftEnabled ? '' : ' disabled'}>${S.originalTempo}</button></div><button class="button button-primary transport-play" type="button" data-action="toggle-playback" data-playback-state="${playbackState}">${songTransportLabel}</button>`
       : `<span></span><button class="button button-primary transport-play" type="button" data-action="toggle-playback">${S.playReferenceAction}</button><span></span>`;
     const targetLane = practiceTemplate.type === 'warmup' ? warmupTargetLane(warmupTargetNote) : '';
     const targetNoteInfo = practiceTemplate.type === 'warmup' ? `<p class="target-note">${S.pianoReference} <strong data-target-note>${escapeHtml(warmupTargetNote ?? S.waiting)}</strong></p>` : '';
@@ -1937,6 +1979,7 @@ function readPracticeStartInput(
     source,
     name: draft.name.trim(),
     semitoneShift: draft.semitoneShift,
+    ...(draft.tempoRate === undefined ? {} : { tempoRate: draft.tempoRate }),
     loopCount: draft.loopCount,
     restSeconds: draft.restSeconds,
     segmentStartSec: practiceTimeOrNull(value('segment-start')),
@@ -1954,6 +1997,7 @@ function readTemplateUpdateInput(
   return {
     name: draft.name.trim(),
     semitoneShift: draft.semitoneShift,
+    ...(draft.tempoRate === undefined ? {} : { tempoRate: draft.tempoRate }),
     loopCount: draft.loopCount,
     restSeconds: draft.restSeconds,
     segmentStartSec: practiceTimeOrNull(value('segment-start')),
@@ -2008,6 +2052,18 @@ function resolveReferenceAnalysisRange(root: HTMLElement, sourceDurationSec: num
 function editorKeyStepper(locale: AppLocale, selected = 0): string {
   const bounded = Math.max(-12, Math.min(12, selected));
   return `<fieldset class="key-stepper"><legend>${S.keyControlLabel}</legend><div class="key-stepper-controls" role="group" aria-label="${S.keyControlLabel}"><button class="button button-secondary key-stepper-button" type="button" data-action="editor-shift-down" aria-label="${S.lowerKeyAction}">−</button><output data-editor-key>${formatLocalizedSemitone(bounded, locale)}</output><button class="button button-secondary key-stepper-button" type="button" data-action="editor-shift-up" aria-label="${S.raiseKeyAction}">+</button><button class="button button-quiet key-reset" type="button" data-action="editor-reset-key">${S.originalKey}</button></div><input name="semitone" type="hidden" value="${bounded}"></fieldset>`;
+}
+
+function editorTempoStepper(selectedRate = 1): string {
+  const percent = clampTempoPercent(Math.round(selectedRate * 100));
+  return `<fieldset class="tempo-stepper"><legend>${S.tempoControlLabel}</legend><div class="key-stepper-controls" role="group" aria-label="${S.tempoControlLabel}"><button class="button button-secondary key-stepper-button" type="button" data-action="editor-tempo-down" aria-label="${S.slowerTempoAction}">−</button><output data-editor-tempo>${percent}%</output><button class="button button-secondary key-stepper-button" type="button" data-action="editor-tempo-up" aria-label="${S.fasterTempoAction}">+</button><button class="button button-quiet key-reset" type="button" data-action="editor-reset-tempo">${S.originalTempo}</button></div><input name="tempo-rate" type="hidden" value="${percent / 100}"></fieldset>`;
+}
+
+function clampTempoPercent(percent: number): number {
+  if (!Number.isFinite(percent)) {
+    return TEMPO_PERCENT_MAX;
+  }
+  return Math.max(TEMPO_PERCENT_MIN, Math.min(TEMPO_PERCENT_MAX, percent));
 }
 
 function loopOptions(selected = 3): string {
@@ -2322,6 +2378,32 @@ function updateEditorKey(root: HTMLElement, semitoneShift: number, locale: AppLo
   const key = root.querySelector<HTMLOutputElement>('[data-editor-key]');
   if (key) {
     key.textContent = formatLocalizedSemitone(semitoneShift, locale);
+  }
+}
+
+function updatePracticeTempo(root: HTMLElement, percent: number, enabled: boolean): void {
+  const output = root.querySelector<HTMLOutputElement>('[data-practice-tempo]');
+  if (output) {
+    output.textContent = `${percent}%`;
+  }
+  const down = root.querySelector<HTMLButtonElement>('[data-action="tempo-down"]');
+  if (down) {
+    down.disabled = !enabled || percent <= TEMPO_PERCENT_MIN;
+  }
+  const up = root.querySelector<HTMLButtonElement>('[data-action="tempo-up"]');
+  if (up) {
+    up.disabled = !enabled || percent >= TEMPO_PERCENT_MAX;
+  }
+  const reset = root.querySelector<HTMLButtonElement>('[data-action="reset-tempo"]');
+  if (reset) {
+    reset.disabled = !enabled;
+  }
+}
+
+function updateEditorTempo(root: HTMLElement, percent: number): void {
+  const tempo = root.querySelector<HTMLOutputElement>('[data-editor-tempo]');
+  if (tempo) {
+    tempo.textContent = `${percent}%`;
   }
 }
 

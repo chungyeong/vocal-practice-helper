@@ -25,6 +25,11 @@ export interface QueuedSemitoneState {
   queuedShift: number | null;
 }
 
+export interface QueuedTempoState {
+  currentRate: number;
+  queuedRate: number | null;
+}
+
 export function assessPitchShiftCapability(environment: PitchShiftEnvironment): PitchShiftCapability {
   if (!environment.hasAudioWorklet) {
     return {
@@ -74,6 +79,19 @@ export function queueSemitoneChange(input: {
   return input.isPlaying
     ? { currentShift: input.currentShift, queuedShift: input.requestedShift }
     : { currentShift: input.requestedShift, queuedShift: null };
+}
+
+export function queueTempoChange(input: {
+  currentRate: number;
+  requestedRate: number;
+  isPlaying: boolean;
+}): QueuedTempoState {
+  if (!Number.isFinite(input.requestedRate) || input.requestedRate < 0.5 || input.requestedRate > 1) {
+    throw new Error('연습 속도는 50%에서 100% 사이여야 합니다.');
+  }
+  return input.isPlaying
+    ? { currentRate: input.currentRate, queuedRate: input.requestedRate }
+    : { currentRate: input.requestedRate, queuedRate: null };
 }
 
 export async function createPitchShiftNode(context: AudioContext): Promise<BrowserPitchShiftNode> {

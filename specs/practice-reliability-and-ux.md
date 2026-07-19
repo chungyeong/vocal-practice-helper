@@ -102,18 +102,24 @@ paths as production-ready.
 5. An export or playback failure never deletes the source recording. Audio-only
    is an explicit result type, not a silent substitute for a failed video.
 
-## Key-shift quality gate
+## Key-shift & tempo quality gate
 
-1. Key change remains tempo-preserving and applies at the next pass boundary.
+Every rule below applies equally to the semitone key control and the explicit
+pitch-preserving tempo control (50–100%): both share the same pre-render path,
+single-buffer cache, pending semantics, and failure degradation.
+
+1. Key change remains tempo-preserving, tempo change remains pitch-preserving,
+   and both apply at the next pass boundary.
 2. The app locally renders the resolved practice segment for the requested key
-   before it is played. It retains only the current source buffer and one
-   requested shifted buffer in memory; requesting another key replaces the
-   cached shifted buffer.
-3. While the shifted render is being prepared, the next-pass key control is
+   and tempo before it is played. It retains only the current source buffer and
+   one requested rendered buffer in memory; requesting another key or tempo
+   replaces the cached rendered buffer.
+3. While the render is being prepared, the next-pass key and tempo controls are
    visibly pending and playback of the current pass remains unaffected.
 4. A failed render, timeout, non-finite output, or detected processor underrun
-   disables shifted playback for that session while normal original-key playback
-   remains usable. The UI explains this state.
+   disables shifted and slowed playback for that session while normal
+   original-key, original-tempo playback remains usable. The UI explains this
+   state.
 5. Automated checks cover state and failure handling. Release evidence still
    requires the 440 Hz, duration, and two-minute real-device checks stated in
    `local-vocal-practice-pwa.md`.

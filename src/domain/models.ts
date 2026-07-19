@@ -45,3 +45,13 @@ export function validateSemitoneShift(value: number): ValidationResult<number> {
 
   return { ok: true, value };
 }
+
+export function validateTempoRate(value: number): ValidationResult<number> {
+  // Number.isFinite rejects NaN and ±Infinity, which would slip through
+  // plain range comparisons.
+  if (!Number.isFinite(value) || value < 0.5 || value > 1) {
+    return invalid('재생 속도는 50%에서 100% 사이여야 합니다.');
+  }
+
+  return { ok: true, value };
+}

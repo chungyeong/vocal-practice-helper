@@ -51,7 +51,9 @@ video with their pitch movement for later review.
    - Recording and pitch-view settings
 3. Playback of the selected full song or segment, with loop and rest behavior.
 4. Key adjustment with tempo preservation. The app must not market playback-rate
-   changes as key adjustment.
+   changes as key adjustment. A separate, explicitly labeled tempo control
+   (50–100%, pitch-preserving) is allowed; it is never presented as key
+   adjustment.
 5. Microphone pitch detection showing the detected note and a scrolling curve.
 6. Camera plus microphone recording. The locally exported result contains the
    camera image, the user's microphone, and the pitch overlay; it does not mix
@@ -219,8 +221,10 @@ file again. The app must never silently delete a user's recording.
   fixed-duration musical sample finishes within ±2 percent of its unshifted
   duration. It must also play a two-minute stereo music reference at −12, −6,
   +6, and +12 semitones on the minimum Android target without processor
-  underruns or audible gaps. Unsupported devices disable the control instead of
-  changing speed.
+  underruns or audible gaps. The same engine may drive the explicit tempo
+  control from 50 through 100 percent; slowed playback must preserve pitch and
+  is never labeled as key adjustment. Unsupported devices disable both the key
+  control and the tempo control instead of changing speed.
 
 ### Piano scale warm-up contract
 
@@ -299,8 +303,9 @@ file again. The app must never silently delete a user's recording.
   offer export or deletion of prior recordings.
 - Headphone warning: show before recording to reduce source-song leakage into
   the microphone recording.
-- Browser cannot support tempo-preserving pitch shift: disable that control and
-  explain the capability gap rather than changing playback speed.
+- Browser cannot support the tempo-preserving render engine: disable both the
+  key control and the tempo control and explain the capability gap rather than
+  changing playback speed.
 
 ## Validation criteria
 
@@ -309,7 +314,9 @@ file again. The app must never silently delete a user's recording.
 2. A template can be created, reopened, edited, and deleted entirely offline
    after the app has loaded once.
 3. Segment looping respects the configured count and silent rest period.
-4. A semitone control changes pitch without intentionally changing tempo.
+4. A semitone control changes pitch without intentionally changing tempo. The
+   explicit tempo control changes tempo without changing pitch and is never
+   labeled as key adjustment.
 5. The note label and pitch curve respond to a test tone and microphone input.
 6. A recording can be previewed, exported, and deleted locally.
 7. Ad containers are absent from Home, Template Library, Template Editor,
