@@ -9,6 +9,7 @@
 - 전체 데이터 삭제가 다른 탭에 의해 blocked될 때 무한 대기 대신 "다른 탭을 닫아 주세요" 안내로 실패 처리 (6개 로케일).
 
 ### Changed
+- production 공개 오리진을 `https://vocal-drill.com`으로 변경, `vocal-drill.example.com`은 staging으로 전환.
 - docker-compose bind 기본값을 `127.0.0.1`로 변경하고, 배포 문서·스펙에서 `0.0.0.0` bind 금지를 명시.
 - `DOCKER-USER` 차단 규칙을 외부 수신 인터페이스(`-i <EXT_IFACE>`)로 범위 한정하도록 런북 갱신.
 - 사용자 노출 문자열을 i18n 카탈로그(6개 로케일)로 전수 이관.
