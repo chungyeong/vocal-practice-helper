@@ -23,6 +23,7 @@
 - 사용자 노출 문자열을 i18n 카탈로그(6개 로케일)로 전수 이관.
 
 ### Fixed
+- `tests/pwa/csp.test.ts`가 production 빌드 전체(`tsc --noEmit` + vite build)를 vitest 기본 5초 timeout 안에서 돌려, CPU를 나눠 쓰는 CI runner에서 간헐적으로 timeout 실패하던 문제를 빌드에 맞는 30초 timeout으로 수정. 단언은 그대로다. 재현: `--cpus=0.2` 컨테이너에서 5초 실패, 30초 통과
 - 백그라운드 탭에서 합성 녹화가 마지막 프레임에 멈추는 문제를 hidden 타이머 폴백으로 수정 (브라우저 타이머 스로틀링 시 프레임률 저하는 known limitation으로 문서화).
 - 존재하지 않는 녹음 id 삭제가 무음으로 성공 처리되던 문제를 오류 메시지 표시와 목록 재동기화로 수정.
 - 전체 데이터 삭제 실패 시 닫힌 IndexedDB 연결로 앱이 방치되던 문제를 안내 후 재시작으로 수정.
