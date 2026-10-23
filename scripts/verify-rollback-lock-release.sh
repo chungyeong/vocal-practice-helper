@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-ROLLBACK_VERIFY_IMAGE='node:22-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5ca4403205b2966bd488f6b3'
+ROLLBACK_VERIFY_IMAGE='node:26-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe'
 readonly ROLLBACK_VERIFY_IMAGE
 
 fail() {
