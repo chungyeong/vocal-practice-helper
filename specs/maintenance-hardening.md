@@ -106,7 +106,8 @@ the rendering architecture.
 2. The Android instrumentation smoke test asserts the configured application ID
    `com.vocalpractice.helper`; delivery automation must not present the generated
    Capacitor placeholder test as native coverage.
-3. The repository declares Node 22 and the lockfile-generating npm version.
+3. The repository declares Node 26 and the lockfile-generating npm version
+   (the npm bundled with the pinned Node 26 release).
    `npm test`, `npm run build`, browser E2E, and diff checks are release gates.
    The CI diff gate examines the committed event range from its base or previous
    revision through the current revision; checking only the clean CI worktree is

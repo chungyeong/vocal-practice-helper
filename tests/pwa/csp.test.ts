@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 describe('static production security boundary', () => {
+  // The 30 s timeout covers a full production build (tsc --noEmit + vite build) on a CPU-contended runner.
   it('ships a self-only CSP and disables frames until an approved ad host is configured in production headers', async () => {
     const sourceHtml = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
     await promisify(execFile)('npm', ['run', 'build'], { cwd: fileURLToPath(new URL('../../', import.meta.url)) });
@@ -27,5 +28,5 @@ describe('static production security boundary', () => {
     expect(charsetPosition).toBeGreaterThanOrEqual(0);
     expect(cspPosition).toBeGreaterThan(charsetPosition);
     expect(firstAssetPosition).toBeGreaterThan(cspPosition);
-  });
+  }, 30_000);
 });
