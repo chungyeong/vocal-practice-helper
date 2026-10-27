@@ -1,4 +1,4 @@
-import { bootstrapFailureCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, type AppLocale } from '../../src/i18n/catalog';
+import { appSourceCopy, bootstrapFailureCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
 
 type RecordingOverlayCopy = (
@@ -62,16 +62,25 @@ describe('local interface translations', () => {
     expect(localizeAppCopy('en', '0개')).toBe('0 items');
     expect(localizeAppCopy('ja', '3회')).toBe('3回');
     expect(localizeAppCopy('zh-CN', '5초')).toBe('5 秒');
-    expect(localizeAppCopy('zh-TW', '4옥타브')).toBe('第 4 八度');
     expect(localizeAppCopy('es', '2개')).toBe('2 elementos');
   });
 
-  it('keeps the optional teacher reference-guide entry explicit in every supported language', () => {
-    expect(localizeAppCopy('en', '기준음 가이드 추가 (선택)')).toBe('Add reference guide (optional)');
-    expect(localizeAppCopy('ja', '원곡 멜로디를 자동으로 분석하지 않습니다. 필요한 음만 직접 표시하세요.')).not.toContain('자동');
-    expect(localizeAppCopy('zh-CN', '기준음 가이드 (선택)')).not.toContain('기준음');
-    expect(localizeAppCopy('zh-TW', '닫기')).toBe('關閉');
-    expect(localizeAppCopy('es', '기준음 가이드 편집')).toBe('Editar guía de referencia');
+  it.each<Exclude<AppLocale, 'ko'>>(['en', 'ja', 'zh-CN', 'zh-TW', 'es'])('localizes the legacy manual reference lane copy that is still rendered for %s', (locale) => {
+    for (const source of [appSourceCopy.manualReferenceTitle, appSourceCopy.manualReferenceLaneDescription, appSourceCopy.manualReferenceLaneAria]) {
+      expect(localizeAppCopy(locale, source)).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/u);
+    }
+  });
+
+  it('drops the source copy that only the removed manual reference-note editor rendered', () => {
+    for (const key of [
+      'unitOctave', 'noReferenceNotesYet', 'clearAllAction', 'manualReferenceLegend', 'manualReferenceHint', 'octaveDownAction', 'octaveUpAction',
+      'editReferenceGuideAction', 'addReferenceGuideAction', 'referenceGuideOptionalTitle', 'referenceGuideOptionalHint', 'referenceGuideTitle',
+      'referenceGuideHint', 'closeAction'
+    ]) {
+      expect(appSourceCopy, key).not.toHaveProperty(key);
+    }
+    expect(catalogModule).not.toHaveProperty('referencePianoKeyLabel');
+    expect(catalogModule).not.toHaveProperty('referencePianoKeyboardLabel');
   });
 
   it.each<Exclude<AppLocale, 'ko'>>(['en', 'ja', 'zh-CN', 'zh-TW', 'es'])('localizes the automatic local-reference explanation for %s', (locale) => {
@@ -229,7 +238,7 @@ describe('local interface translations', () => {
     const feedback = uiFeedbackMessage as (selectedLocale: AppLocale, key: string, params?: { sourceName?: string; semitoneShift?: number }) => string;
 
     for (const key of [
-      'microphone-recording', 'recording-generic', 'reference-preview-unavailable', 'source-preview-unavailable',
+      'microphone-recording', 'recording-generic', 'source-preview-unavailable',
       'invalid-range', 'source-preview-play-failed', 'source-required', 'source-preparing', 'source-open-failed', 'template-open-failed',
       'warmup-create-failed', 'playback-start-failed',
       'source-selected', 'source-analyze-failed', 'source-preview-resume-failed', 'leave-recording-failed', 'queued-key',

@@ -255,7 +255,7 @@ test('records a generated warm-up with fake microphone and camera devices', asyn
   expect((await download).suggestedFilename()).toBe('vocal-practice-recording.webm');
 });
 
-test('shows the automatic reference legend while keeping manual reference correction available', async ({ page }) => {
+test('shows the automatic reference legend after explicit local analysis', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '새 연습 만들기' }).click();
   await page.locator('input[type="file"]').setInputFiles('public/audio/piano/kawai-c4.mp3');
@@ -278,9 +278,6 @@ test('shows the automatic reference legend while keeping manual reference correc
   await expect(page.locator('[data-source-reference-curve] path')).toHaveCount(1);
   await expect(saveButton).toBeEnabled();
 
-  await page.getByRole('button', { name: '기준음 가이드 편집' }).click();
-  await page.locator('[data-reference-midi="64"]').click();
-  await expect(page.getByText('00:00.0 · E4')).toBeVisible();
   await saveButton.click();
 
   await expect(page.locator('[data-pitch-legend]')).toHaveText('주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.', { timeout: 15_000 });
@@ -301,13 +298,44 @@ test('analyzes only the trimmed source range and keeps its absolute timeline pos
   await page.locator('[data-action="analyze-reference-pitches"]').click();
 
   await expect(page.getByRole('button', { name: '분석 다시 하기', exact: true })).toBeEnabled({ timeout: 20_000 });
+  // Every point the stepped lane path visits, from absolute M/L/H/V commands: H
+  // moves x (the held note's end), V keeps the current x. Any other command
+  // fails the test instead of being skipped.
   const xCoordinates = await page.locator('[data-source-reference-curve] path').evaluate((path) => {
-    const commands = path.getAttribute('d')?.matchAll(/[ML]\s+([\d.]+)/g) ?? [];
-    return Array.from(commands, (match) => Number(match[1]));
+    const tokens = path.getAttribute('d')?.match(/[A-Za-z]|-?\d+(?:\.\d+)?/g) ?? [];
+    const xs = [];
+    let command = '';
+    let x = Number.NaN;
+    for (let index = 0; index < tokens.length;) {
+      const token = tokens[index];
+      if (/^[A-Za-z]$/.test(token)) {
+        if (!['M', 'L', 'H', 'V'].includes(token)) {
+          throw new Error(`Unsupported reference lane path command "${token}"`);
+        }
+        command = token;
+        index += 1;
+        continue;
+      }
+      if (command === 'M' || command === 'L') {
+        x = Number(token);
+        index += 2;
+      } else if (command === 'H') {
+        x = Number(token);
+        index += 1;
+      } else {
+        index += 1;
+      }
+      xs.push(x);
+    }
+    return xs;
   });
   expect(xCoordinates.length).toBeGreaterThan(0);
+  expect(xCoordinates.every(Number.isFinite)).toBe(true);
   expect(Math.min(...xCoordinates)).toBeGreaterThanOrEqual(54 + (2 / 6) * 340);
-  expect(Math.max(...xCoordinates)).toBeLessThanOrEqual(54 + (4 / 6) * 340);
+  // The last hold ends exactly at the range end; path coordinates are written
+  // with one decimal, so allow half of that rounding step (the source end would
+  // be x = 394).
+  expect(Math.max(...xCoordinates)).toBeLessThanOrEqual(54 + (4 / 6) * 340 + 0.05);
 });
 
 test('paints analysis progress and keeps the page heartbeat responsive for a long local source', async ({ page }) => {

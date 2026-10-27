@@ -19,7 +19,8 @@ Date: 2026-07-13
   readable.
 - The focused Playwright WebKit manual-reference flow passed after the change:
   a local WAV source, manually entered `E4` reference, and saved template reach
-  the Practice chart with its reference legend.
+  the Practice chart with its reference legend. Superseded — manual entry
+  removed (PR0); this flow is kept as history.
 
 ## Android simulator verification
 

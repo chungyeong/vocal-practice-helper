@@ -281,10 +281,16 @@ single-buffer cache, pending semantics, and failure degradation.
    accompaniment can be mistaken for the vocal; it never calls the result an
    exact vocal melody. Running analysis again replaces previous `analysis`
    events while preserving manually entered events.
-4. Pressing a piano key at the current source-preview time creates or replaces
-   the note at that time. A note holds until the next event, the selected range
-   ends, or the source ends. Equal-time edits replace the existing event rather
-   than creating a zero-length note.
+4. The editor offers no manual reference-note entry. A note holds until the
+   next event, the selected range ends, or the source ends. Templates saved
+   before manual entry was removed keep their `manual` events: they are read,
+   transposed, and drawn like any other reference event. A sequence that
+   contains only `manual` events is titled manual in the editor lane, and
+   Practice shows the generic reference legend for it; as soon as the sequence
+   contains any `analysis` event, both the lane title and the Practice legend
+   use the automatic-analysis wording. Re-running analysis
+   replaces only `analysis` events; when a `manual` and an `analysis` event
+   share a time, the `manual` event wins.
 5. Practice renders these held notes as an orange dashed stepped reference line
    behind the student's blue live-pitch curve. Gaps remain gaps. When automatic
    events are present, the concise explanation is: `주황 점선은 자동 분석 기준선,
@@ -298,19 +304,32 @@ single-buffer cache, pending semantics, and failure degradation.
    priority so the transposed target is never silently clipped. Any move uses
    adjacent natural notes only; it never jumps a full octave.
 8. If a template has no reference sequence, Practice preserves the existing
-   live-pitch-only chart and offers a clear action to analyse or add a reference
-   later.
-9. The source editor may show manually entered or automatically analysed
-   reference notes in a separate,
-   one-octave reference lane beneath the amplitude waveform. Its left axis
-   shows `도, 레, 미, 파, 솔, 라, 시, 도` plus letter-and-octave labels. The
-   lane follows the octave selected in the reference-note editor. The amplitude
-   waveform itself never receives an octave axis or is presented as pitch data.
-10. The manual reference-note editor is an optional advanced workflow. It is
-   collapsed by default so the student’s primary sequence remains: choose a
-   local file, preview it, set a range, then save. Opening it explicitly says
-   that it records notes entered by a student or teacher. It is separate from
-   the explicit automatic-analysis action.
+   live-pitch-only chart. Whenever the template editor has the source file
+   loaded for preview, it offers the automatic-analysis action.
+9. When a template has at least one reference event, the source editor shows
+   the sequence in a separate, one-octave reference lane beneath the amplitude
+   waveform; with no events there is no lane. The lane's lowest line is the
+   natural note at or below (median − 6), where the median is the upper
+   median (index ⌊n/2⌋ of the ascending list) of every voiced event, manual
+   and analysis alike, or C4 when no event is voiced. The lane spans the 12
+   semitones above that line, so every note within five semitones of the
+   median keeps its true height; only notes outside the lane clamp to its
+   edge. The left axis names each natural note in the lane with its
+   localized natural-note name (solfège `도, 레, 미, 파, 솔, 라, 시` in Korean)
+   and its letter-and-octave label. Each voiced event is drawn as a held step
+   (horizontal, then vertical) until the next event; the last voiced event
+   holds until the end of the range currently entered in the editor, or the
+   source end when no valid range is entered, and never past either; a hold
+   that would cross the entered range end is cut there. An event that starts
+   at or after the entered range end lies outside the range and holds until
+   the next event or the source end, so stored events outside the current
+   range stay visible. Gaps stay gaps. The lane redraws when the entered range changes. The amplitude waveform itself never
+   receives an octave axis or is presented as pitch data.
+10. The student's primary editor sequence is: choose a local file, preview it,
+   set a range, optionally run automatic analysis, then save. Running or
+   finishing analysis never changes the entered name, range, key, tempo, loop
+   or rest values and never replaces or stops the source preview; saving after
+   analysis stores the entered range together with the analysed events.
 
 ## UX/UI and accessibility contract
 

@@ -20,13 +20,12 @@ describe('responsive style contract', () => {
     expect(css).not.toContain('Noto Serif KR');
   });
 
-  it('styles the manual reference piano with token-based controls that remain usable on narrow screens', async () => {
+  it('carries no styles for the removed manual reference-note editor', async () => {
     const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
 
-    expect(css).toContain('.reference-editor');
-    expect(css).toContain('.reference-piano');
-    expect(css).toContain('min-block-size: var(--control-height);');
-    expect(css).toContain('background: var(--color-surface-raised);');
+    for (const selector of ['.reference-guide', '.reference-editor', '.reference-octave', '.reference-piano', '.reference-events', '.reference-empty', '.reference-event-list', '.reference-clear']) {
+      expect(css, selector).not.toContain(selector);
+    }
   });
 
   it('gives local automatic reference analysis its own compact, token-based action panel', async () => {

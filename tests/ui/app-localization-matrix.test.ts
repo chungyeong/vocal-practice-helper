@@ -237,6 +237,67 @@ describe('non-Korean locale coverage for editor, dialogs, result, and recovery v
     expectNoKoreanInterface(root);
   });
 
+  it.each(NON_KOREAN_LOCALES.flatMap(([locale, expected]) => [
+    [locale, 'legacy manual', expected, [{ timeSec: 1, midi: 60, origin: 'manual' as const }, { timeSec: 2, midi: 64 }]],
+    [locale, 'automatic analysis', expected, [{ timeSec: 1, midi: 60, origin: 'analysis' as const, confidence: 0.9 }, { timeSec: 2, midi: null, origin: 'analysis' as const }]]
+  ] as const))('localizes the loaded-source editor for %s with a %s reference lane', async (locale, _variant, expected, referencePitches) => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:matrix-reference-lane'), revokeObjectURL: vi.fn() });
+    const template = createTemplate({
+      source: { ...createTemplate().source, durationSec: 10, waveformPeaks: [0.2, 0.9, 0.3] },
+      segment: { startSec: 0, endSec: 8, sourceDurationSec: 10 },
+      referencePitches: [...referencePitches]
+    });
+    const source = new File(['local source'], template.source.name, { type: template.source.mimeType });
+    const app = renderApp(root, {
+      locale,
+      languagePreference: locale,
+      onEditTemplate: async () => template,
+      onLoadTemplateSource: async () => source
+    });
+    app.setTemplates([template]);
+
+    root.querySelector<HTMLButtonElement>('[data-action="edit-template"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector('[data-source-preview]')).not.toBeNull());
+    expect(root.textContent).toContain(expected.saveChanges);
+    expect(root.querySelector('[data-source-reference-lane]')).not.toBeNull();
+    expect(root.querySelector('[data-action="analyze-reference-pitches"]')).not.toBeNull();
+    expectNoKoreanInterface(root);
+  });
+
+  it.each(NON_KOREAN_LOCALES.filter(([locale]) => locale === 'en' || locale === 'ja'))('keeps the reference lane and analysis section localized for %s after a range edit and a finished analysis', async (locale) => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:matrix-in-place-updates'), revokeObjectURL: vi.fn() });
+    const template = createTemplate({
+      source: { ...createTemplate().source, durationSec: 10, waveformPeaks: [0.2, 0.9, 0.3] },
+      segment: { startSec: 0, endSec: 8, sourceDurationSec: 10 },
+      referencePitches: [{ timeSec: 1, midi: 60, origin: 'manual' }]
+    });
+    const source = new File(['local source'], template.source.name, { type: template.source.mimeType });
+    const onAnalyzeReferencePitches = vi.fn(async () => [{ timeSec: 2, midi: 64, origin: 'analysis' as const }]);
+    const app = renderApp(root, {
+      locale,
+      languagePreference: locale,
+      onEditTemplate: async () => template,
+      onLoadTemplateSource: async () => source,
+      onAnalyzeReferencePitches
+    });
+    app.setTemplates([template]);
+    root.querySelector<HTMLButtonElement>('[data-action="edit-template"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-source-reference-lane]')).not.toBeNull());
+
+    const end = root.querySelector<HTMLInputElement>('[name="segment-end"]');
+    if (!end) throw new Error('segment end input is unavailable');
+    end.value = '00:06.0';
+    end.dispatchEvent(new Event('input', { bubbles: true }));
+    expectNoKoreanInterface(root);
+
+    root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
+    await vi.waitFor(() => expect(onAnalyzeReferencePitches).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(root.querySelector('[data-analysis-busy="true"]')).toBeNull());
+    expect(root.querySelector('[data-reference-analysis-status]')?.textContent).not.toBe('');
+    expectNoKoreanInterface(root);
+  });
+
   it('keeps the Korean source rendering unchanged for ko', () => {
     const app = renderApp(root, { locale: 'ko', languagePreference: 'ko' });
     app.setTemplates([createTemplate()]);
