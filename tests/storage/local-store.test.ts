@@ -490,4 +490,75 @@ describe('LocalPracticeStore', () => {
     await recoveryStore.discardRecordingDraft.call(store, draft.id);
     await expect(store.recoverRecording(draft.id)).resolves.toBeNull();
   });
+
+  describe('returned reference pitch order', () => {
+    // Unsorted as stored: duplicate times, a gap, and non-finite times
+    // (NaN and a negative infinity) that must stay after every finite time.
+    const storedEvents: NonNullable<PracticeTemplate['referencePitches']> = [
+      { timeSec: 5, midi: 64, origin: 'analysis', confidence: 0.8 },
+      { timeSec: Number.NaN, midi: 61 },
+      { timeSec: 1, midi: 60 },
+      { timeSec: Number.NEGATIVE_INFINITY, midi: 62 },
+      { timeSec: 3, midi: null, origin: 'analysis' },
+      { timeSec: 1, midi: 67 },
+      { timeSec: 0.25, midi: 59 }
+    ];
+    const sortedEvents: NonNullable<PracticeTemplate['referencePitches']> = [
+      { timeSec: 0.25, midi: 59 },
+      { timeSec: 1, midi: 60 },
+      { timeSec: 1, midi: 67 },
+      { timeSec: 3, midi: null, origin: 'analysis' },
+      { timeSec: 5, midi: 64, origin: 'analysis', confidence: 0.8 },
+      { timeSec: Number.NaN, midi: 61 },
+      { timeSec: Number.NEGATIVE_INFINITY, midi: 62 }
+    ];
+
+    async function readStoredRecord(id: string): Promise<PracticeTemplate | undefined> {
+      const database = (store as unknown as { database: IDBDatabase }).database;
+      const transaction = database.transaction('templates', 'readonly');
+      return new Promise((resolve, reject) => {
+        const request = transaction.objectStore('templates').get(id);
+        request.onsuccess = () => resolve(request.result as PracticeTemplate | undefined);
+        request.onerror = () => reject(request.error);
+      });
+    }
+
+    beforeEach(async () => {
+      await store.saveTemplate(createTemplate({ id: 'unsorted-reference', referencePitches: storedEvents }));
+    });
+
+    it('returns reference events sorted by time from getTemplate without changing the stored record', async () => {
+      const loaded = await store.getTemplate('unsorted-reference');
+
+      expect(loaded?.referencePitches).toEqual(sortedEvents);
+      expect((await readStoredRecord('unsorted-reference'))?.referencePitches).toEqual(storedEvents);
+    });
+
+    it('returns reference events sorted by time from listTemplates', async () => {
+      const listed = await store.listTemplates();
+
+      expect(listed.find((template) => template.id === 'unsorted-reference')?.referencePitches).toEqual(sortedEvents);
+      expect((await readStoredRecord('unsorted-reference'))?.referencePitches).toEqual(storedEvents);
+    });
+
+    it('returns reference events sorted by time from updateTemplateTitle and keeps the stored order', async () => {
+      const updated = await store.updateTemplateTitle('unsorted-reference', '새 제목', 2);
+
+      expect(updated.referencePitches).toEqual(sortedEvents);
+      expect(updated.name).toBe('새 제목');
+      const stored = await readStoredRecord('unsorted-reference');
+      expect(stored?.name).toBe('새 제목');
+      expect(stored?.referencePitches).toEqual(storedEvents);
+    });
+
+    it('returns reference events sorted by time from updateTemplateRepeatSettings and keeps the stored order', async () => {
+      const updated = await store.updateTemplateRepeatSettings('unsorted-reference', { loopCount: 6, restSeconds: 3 }, 2);
+
+      expect(updated.referencePitches).toEqual(sortedEvents);
+      expect(updated.loopCount).toBe(6);
+      const stored = await readStoredRecord('unsorted-reference');
+      expect(stored?.loopCount).toBe(6);
+      expect(stored?.referencePitches).toEqual(storedEvents);
+    });
+  });
 });

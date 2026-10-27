@@ -1,0 +1,663 @@
+// @vitest-environment jsdom
+
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { AppLocale } from '../../src/i18n/catalog';
+import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
+import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
+import { recordedPitchReview, renderApp as renderProductionApp, type LivePitchView } from '../../src/ui/app';
+import { advancePitchViewport, createPitchViewport, type PitchViewport } from '../../src/ui/pitch-chart';
+
+interface GoldenFixture {
+  samples: LivePitchView[];
+  viewports: PitchViewport[];
+  curveMarkup: string;
+}
+
+// Generated from the base implementation by fixtures/result-review-golden/generate.ts.
+const GOLDEN = JSON.parse(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures/result-review-golden/golden.json'), 'utf8')
+) as Record<string, GoldenFixture>;
+
+const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const satisfies readonly AppLocale[];
+const NATURAL_NAMES: Readonly<Record<AppLocale, readonly string[]>> = {
+  ko: ['도', '레', '미', '파', '솔', '라', '시'],
+  en: ['C', 'D', 'E', 'F', 'G', 'A', 'B'],
+  ja: ['ド', 'レ', 'ミ', 'ファ', 'ソ', 'ラ', 'シ'],
+  'zh-CN': ['C', 'D', 'E', 'F', 'G', 'A', 'B'],
+  'zh-TW': ['C', 'D', 'E', 'F', 'G', 'A', 'B'],
+  es: ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si']
+};
+const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+const C4_TO_C5 = ['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5'];
+const D4_TO_D5 = ['D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5', 'D5'];
+
+function expectedAxis(locale: AppLocale, notes: readonly string[]): string[] {
+  return notes.map((note) => `${NATURAL_NAMES[locale][LETTERS.indexOf(note[0])]} ${note}`);
+}
+
+function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
+  return {
+    id: 'template-1',
+    name: 'Chorus',
+    type: 'song',
+    source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 180, sizeBytes: 10, decodeStatus: 'ready', blobKey: 'template-1:source' },
+    segment: { startSec: 0, endSec: 60, sourceDurationSec: 180 },
+    semitoneShift: 0,
+    loopCount: 3,
+    restSeconds: 2,
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides
+  };
+}
+
+function renderApp(root: HTMLElement, options: Parameters<typeof renderProductionApp>[1] = {}) {
+  return renderProductionApp(root, { onStartPitchMonitor: () => undefined, ...options });
+}
+
+function voiced(timestampMs: number, note: string, extra: Partial<LivePitchView> = {}): LivePitchView {
+  return { timestampMs, note, cents: 0, confidence: 0.92, voiced: true, ...extra };
+}
+
+function unvoiced(timestampMs: number, extra: Partial<LivePitchView> = {}): LivePitchView {
+  return { timestampMs, note: '—', cents: 0, confidence: 0, voiced: false, ...extra };
+}
+
+function axisLabels(root: ParentNode, axisSelector: string): string[] {
+  return Array.from(root.querySelectorAll(`${axisSelector} [data-pitch-octave-label]`)).map((label) => {
+    const parts = label.querySelectorAll('tspan');
+    return `${parts[0]?.textContent ?? ''} ${parts[1]?.textContent ?? ''}`;
+  });
+}
+
+function selectFixedHighest(root: HTMLElement, value: string): void {
+  const select = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
+  if (!select) {
+    throw new Error('The fixed chart-top control is unavailable.');
+  }
+  select.value = value;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function click(root: HTMLElement, selector: string): void {
+  const button = root.querySelector<HTMLElement>(selector);
+  if (!button) {
+    throw new Error(`Missing control ${selector}`);
+  }
+  button.click();
+}
+
+function laneGeometry(root: HTMLElement): { x1: number; y: number; x2: number } {
+  const d = root.querySelector('path[data-target-lane]')?.getAttribute('d') ?? '';
+  const matched = /^M\s*([\d.]+)\s+([\d.]+)\s*H\s*([\d.]+)$/.exec(d);
+  if (!matched) {
+    throw new Error(`Target lane is not a horizontal line: "${d}"`);
+  }
+  return { x1: Number(matched[1]), y: Number(matched[2]), x2: Number(matched[3]) };
+}
+
+function latestCurvePointY(root: HTMLElement): number {
+  const circles = Array.from(root.querySelectorAll('[data-live-curve] circle'));
+  const latest = circles.reduce<Element | null>((best, circle) => (
+    !best || Number(circle.getAttribute('cx')) > Number(best.getAttribute('cx')) ? circle : best
+  ), null);
+  if (!latest) {
+    throw new Error('No single-point curve sample is drawn.');
+  }
+  return Number(latest.getAttribute('cy'));
+}
+
+function snapshot(root: HTMLElement) {
+  return {
+    note: root.querySelector('[data-live-note]')?.textContent,
+    status: root.querySelector('[data-live-status]')?.textContent,
+    curve: root.querySelector('[data-live-curve]')?.innerHTML,
+    reference: root.querySelector('[data-reference-curve]')?.innerHTML,
+    low: root.querySelector('[data-pitch-low]')?.textContent,
+    high: root.querySelector('[data-pitch-high]')?.textContent
+  };
+}
+
+function createRecording(pitchSamples: LocalRecording['pitchSamples']): LocalRecording {
+  return {
+    id: 'recording-review', templateId: 'template-1', mimeType: 'audio/webm;codecs=opus', hasVideo: false,
+    width: null, height: null, frameRate: null, audioBitrate: 128_000, durationMs: 1_000, createdAt: 1,
+    isFinal: true, blob: new Blob(['local'], { type: 'audio/webm;codecs=opus' }), pitchSamples
+  };
+}
+
+// Elements each counted Array.prototype call copies (slice, map, filter result),
+// scans (indexOf up to the match, or the whole array) or shifts (unshift).
+type ArrayWorkMeasure = (array: readonly unknown[], args: readonly unknown[], result: unknown) => number;
+const COUNTED_ARRAY_WORK: Readonly<Record<string, ArrayWorkMeasure>> = {
+  slice: (_array, _args, result) => (result as unknown[]).length,
+  map: (array) => array.length,
+  filter: (array) => array.length,
+  indexOf: (array, _args, result) => (result === -1 ? array.length : (result as number) + 1),
+  unshift: (array, args) => array.length - args.length
+};
+// The linear review measured 246 735 elements (about 41.1 per sample) at 6 000
+// samples; a per-sample prefix copy, search or iteration costs about n²/2.
+const REVIEW_ARRAY_WORK_PER_SAMPLE = 50;
+
+// Also counts every element an array iterator yields, so for...of loops,
+// spreads and Array.from copies are counted too.
+function countArrayElementWork(run: () => void): number {
+  const prototype = Array.prototype as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const originals = new Map<string, (...args: unknown[]) => unknown>();
+  const originalIterator = Array.prototype[Symbol.iterator];
+  let elements = 0;
+  try {
+    for (const [name, measure] of Object.entries(COUNTED_ARRAY_WORK)) {
+      const original = prototype[name];
+      originals.set(name, original);
+      prototype[name] = function countedArrayCall(this: unknown[], ...args: unknown[]) {
+        const result = original.apply(this, args);
+        elements += measure(this, args, result);
+        return result;
+      };
+    }
+    Array.prototype[Symbol.iterator] = function countedArrayIterator(this: unknown[]) {
+      const iterator = originalIterator.call(this);
+      const counted = {
+        next: () => {
+          const step = iterator.next();
+          elements += step.done ? 0 : 1;
+          return step;
+        },
+        [Symbol.iterator]: () => counted
+      };
+      return counted as unknown as ReturnType<typeof originalIterator>;
+    };
+    run();
+  } finally {
+    Array.prototype[Symbol.iterator] = originalIterator;
+    originals.forEach((original, name) => {
+      prototype[name] = original;
+    });
+  }
+  return elements;
+}
+
+const REFERENCE: ReferencePitchEvent[] = [
+  { timeSec: 0, midi: 64, origin: 'analysis', confidence: 0.9 },
+  { timeSec: 0.2, midi: 67, origin: 'analysis', confidence: 0.9 },
+  { timeSec: 0.4, midi: 65, origin: 'analysis', confidence: 0.9 }
+];
+
+describe('practice pitch display', () => {
+  let root: HTMLDivElement;
+
+  beforeEach(() => {
+    root = document.createElement('div');
+    document.body.append(root);
+  });
+
+  afterEach(() => {
+    root.remove();
+    vi.unstubAllGlobals();
+  });
+
+  async function openWarmupPractice() {
+    const app = renderApp(root, { onStartWarmup: async () => createTemplate({ type: 'warmup', name: 'Scale' }) });
+    click(root, '[data-action="new-warmup"]');
+    click(root, '[data-action="start-warmup"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-target-note]')).not.toBeNull());
+    return app;
+  }
+
+  async function openReferencePractice(referencePitches: readonly ReferencePitchEvent[] = REFERENCE, options: Parameters<typeof renderApp>[1] = {}) {
+    const saved = createTemplate({ referencePitches: referencePitches as ReferencePitchEvent[] });
+    const app = renderApp(root, { onOpenTemplate: async () => saved, ...options });
+    app.setTemplates([saved]);
+    click(root, '[data-template-id="template-1"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-reference-curve]')).not.toBeNull());
+    return app;
+  }
+
+  describe('warm-up target lane', () => {
+    it('draws the target lane at the live-curve height across the curve width and follows an automatic move', async () => {
+      const app = await openWarmupPractice();
+      app.setWarmupTargetNote('E4');
+      app.setLivePitch(voiced(0, 'E4'));
+
+      expect(laneGeometry(root)).toEqual({ x1: 48, y: latestCurvePointY(root), x2: 390 });
+      expect(laneGeometry(root).y).toBe(114);
+
+      [100, 200, 300, 400].forEach((timestampMs) => app.setLivePitch(voiced(timestampMs, 'C5')));
+      expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis('ko', D4_TO_D5));
+      expect(laneGeometry(root).y).toBe(139);
+      app.setLivePitch(voiced(500, 'E4'));
+
+      expect(laneGeometry(root)).toEqual({ x1: 48, y: latestCurvePointY(root), x2: 390 });
+    });
+
+    it('follows a fixed-highest switch and becomes a directional edge marker outside the window', async () => {
+      const app = await openWarmupPractice();
+      app.setWarmupTargetNote('E4');
+
+      selectFixedHighest(root, '74');
+      app.setLivePitch(voiced(0, 'E4'));
+      expect(laneGeometry(root)).toEqual({ x1: 48, y: latestCurvePointY(root), x2: 390 });
+      expect(laneGeometry(root).y).toBe(139);
+
+      selectFixedHighest(root, '79');
+      const marker = root.querySelector('[data-target-lane]');
+      expect(marker?.tagName.toLowerCase()).toBe('polygon');
+      expect(marker?.getAttribute('data-target-edge')).toBe('below');
+      expect(root.querySelector('path[data-target-lane]')).toBeNull();
+
+      selectFixedHighest(root, '60');
+      expect(root.querySelector('[data-target-lane]')?.getAttribute('data-target-edge')).toBe('above');
+    });
+
+    it('projects a target set after a fixed-highest switch with that viewport', async () => {
+      const app = await openWarmupPractice();
+      selectFixedHighest(root, '79');
+
+      app.setWarmupTargetNote('A4');
+      expect(laneGeometry(root)).toEqual({ x1: 48, y: 139, x2: 390 });
+      app.setLivePitch(voiced(0, 'A4'));
+
+      expect(laneGeometry(root)).toEqual({ x1: 48, y: latestCurvePointY(root), x2: 390 });
+    });
+
+    it('projects a target set after an automatic move with the moved viewport', async () => {
+      const app = await openWarmupPractice();
+      [0, 100, 200, 300].forEach((timestampMs) => app.setLivePitch(voiced(timestampMs, 'C5')));
+      expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis('ko', D4_TO_D5));
+
+      app.setWarmupTargetNote('A4');
+      expect(laneGeometry(root)).toEqual({ x1: 48, y: 76.5, x2: 390 });
+      app.setLivePitch(unvoiced(350));
+      app.setLivePitch(voiced(400, 'A4'));
+
+      expect(laneGeometry(root)).toEqual({ x1: 48, y: latestCurvePointY(root), x2: 390 });
+    });
+
+    it('keeps targets exactly at the lowest and highest chart notes inside the window, like the curve', async () => {
+      const app = await openWarmupPractice();
+      selectFixedHighest(root, '72');
+
+      app.setWarmupTargetNote('C4');
+      app.setLivePitch(voiced(0, 'C4'));
+      expect(laneGeometry(root)).toEqual({ x1: 48, y: latestCurvePointY(root), x2: 390 });
+      expect(laneGeometry(root).y).toBe(164);
+
+      app.setWarmupTargetNote('C5');
+      app.setLivePitch(voiced(1_000, 'C5'));
+      expect(laneGeometry(root)).toEqual({ x1: 48, y: latestCurvePointY(root), x2: 390 });
+      expect(laneGeometry(root).y).toBe(14);
+
+      app.setWarmupTargetNote('B3');
+      expect(root.querySelector('[data-target-lane]')?.getAttribute('data-target-edge')).toBe('below');
+      app.setWarmupTargetNote('D5');
+      expect(root.querySelector('[data-target-lane]')?.getAttribute('data-target-edge')).toBe('above');
+    });
+
+    it('draws neither a lane nor a marker without a target note', async () => {
+      const app = await openWarmupPractice();
+      app.setWarmupTargetNote('E4');
+      expect(root.querySelector('[data-target-lane]')).not.toBeNull();
+
+      app.setWarmupTargetNote(null);
+
+      expect(root.querySelector('[data-target-lane]')).toBeNull();
+      expect(root.querySelector('[data-target-edge]')).toBeNull();
+    });
+  });
+
+  describe('re-rendering while the microphone reports pitch', () => {
+    function feedVoicedFrames(app: ReturnType<typeof renderApp>): void {
+      app.setLivePitch(voiced(0, 'E4', { sourceTimeSec: 0, cents: 20 }));
+      app.setLivePitch(voiced(100, 'F4', { sourceTimeSec: 0.1, cents: 20 }));
+      app.setLivePitch(voiced(200, 'G4', { sourceTimeSec: 0.25, cents: 20 }));
+    }
+
+    it('keeps the latest note, status, curve and reference line when recording starts', async () => {
+      const app = await openReferencePractice(REFERENCE, { onToggleRecording: async () => true });
+      feedVoicedFrames(app);
+      const before = snapshot(root);
+      expect(before.note).toBe('G4');
+      expect(before.status).toBe('조금 높음');
+      expect(before.reference).toContain('<path');
+
+      click(root, '[data-action="toggle-recording"]');
+      expect(snapshot(root)).toEqual(before);
+      click(root, '[data-action="confirm-start-recording"]');
+
+      expect(snapshot(root)).toEqual(before);
+    });
+
+    it('keeps the latest pitch display when the recording mode changes', async () => {
+      const app = await openReferencePractice();
+      feedVoicedFrames(app);
+      const before = snapshot(root);
+
+      click(root, '[data-action="set-recording-mode"][data-recording-mode="camera"]');
+
+      expect(root.querySelector('[data-recording-mode="camera"]')?.getAttribute('aria-pressed')).toBe('true');
+      expect(snapshot(root)).toEqual(before);
+    });
+
+    it('keeps the latest pitch display when key and tempo availability changes', async () => {
+      const app = await openReferencePractice();
+      feedVoicedFrames(app);
+      const before = snapshot(root);
+
+      app.setPitchShiftCapability({ enabled: false, reason: 'render-failed', standardPlaybackEnabled: true });
+
+      expect(root.querySelector<HTMLButtonElement>('[data-action="shift-up"]')?.disabled).toBe(true);
+      expect(snapshot(root)).toEqual(before);
+    });
+
+    it('keeps the note and status and re-projects the same samples when the fixed highest note changes', async () => {
+      const app = await openReferencePractice();
+      feedVoicedFrames(app);
+      const before = snapshot(root);
+
+      selectFixedHighest(root, '77');
+      const after = snapshot(root);
+
+      expect({ note: after.note, status: after.status, low: after.low, high: after.high }).toEqual({
+        note: before.note, status: before.status, low: before.low, high: before.high
+      });
+      expect(after.curve).not.toBe(before.curve);
+      const fresh = document.createElement('div');
+      document.body.append(fresh);
+      const saved = createTemplate({ referencePitches: REFERENCE });
+      const freshApp = renderApp(fresh, { onOpenTemplate: async () => saved });
+      freshApp.setTemplates([saved]);
+      fresh.querySelector<HTMLElement>('[data-template-id="template-1"]')?.click();
+      await vi.waitFor(() => expect(fresh.querySelector('[data-reference-curve]')).not.toBeNull());
+      selectFixedHighest(fresh, '77');
+      feedVoicedFrames(freshApp);
+
+      expect(after.curve).toBe(fresh.querySelector('[data-live-curve]')?.innerHTML);
+      expect(after.reference).toBe(fresh.querySelector('[data-reference-curve]')?.innerHTML);
+      fresh.remove();
+    });
+
+    it('restores an unvoiced latest status instead of a voiced one or the empty default', async () => {
+      const app = await openReferencePractice();
+      feedVoicedFrames(app);
+      app.setLivePitch(unvoiced(300, { sourceTimeSec: 0.3, inputLevel: 0.2 }));
+      const before = snapshot(root);
+      expect(before.note).toBe('감지 전');
+      expect(before.status).toBe('음높이 분석 중');
+
+      click(root, '[data-action="set-recording-mode"][data-recording-mode="camera"]');
+
+      expect(snapshot(root)).toEqual(before);
+    });
+
+    it('shows the empty defaults on a re-render before any sample arrives', () => {
+      const app = renderApp(root);
+      app.navigate('practice');
+
+      click(root, '[data-action="set-recording-mode"][data-recording-mode="camera"]');
+
+      expect(snapshot(root)).toMatchObject({ note: '감지 전', status: '입력 대기', curve: '', low: '—', high: '—' });
+    });
+
+    it('clears to the empty state on a second practice run until the next detected frame', async () => {
+      const app = await openReferencePractice();
+      feedVoicedFrames(app);
+      app.setPlaybackState('playing');
+      expect(snapshot(root).note).toBe('G4');
+
+      app.setPlaybackState('idle');
+      app.setPlaybackState('playing');
+
+      expect(snapshot(root)).toMatchObject({ note: '감지 전', status: '입력 대기', curve: '', reference: '', low: '—', high: '—' });
+      app.setLivePitch(voiced(5_000, 'A4', { sourceTimeSec: 0.1 }));
+      expect(snapshot(root).note).toBe('A4');
+      expect(snapshot(root).status).toBe('거의 맞음');
+      expect(root.querySelector('[data-live-curve] circle')).not.toBeNull();
+    });
+
+    it('clears only the curve and latest note on a microphone retry, keeping the range summary and automatic viewport', () => {
+      let reportFailure: ((error: unknown) => void) | undefined;
+      const app = renderApp(root, { onStartPitchMonitor: (onFailure) => { reportFailure = onFailure; } });
+      app.navigate('practice');
+      [0, 100, 200, 300].forEach((timestampMs) => app.setLivePitch(voiced(timestampMs, 'C5')));
+      app.setLivePitch(voiced(400, 'G4'));
+      expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis('ko', D4_TO_D5));
+
+      reportFailure?.(new Error('runtime analysis failed'));
+      click(root, '[data-action="retry-microphone"]');
+
+      expect(root.querySelector('[data-microphone-gate]')).toBeNull();
+      expect(snapshot(root)).toMatchObject({ note: '감지 전', status: '입력 대기', curve: '', low: 'G4', high: 'C5' });
+      expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis('ko', D4_TO_D5));
+      app.setLivePitch(voiced(500, 'A4'));
+      expect(snapshot(root).note).toBe('A4');
+      expect(root.querySelectorAll('[data-live-curve] circle')).toHaveLength(1);
+    });
+
+    it('keeps the fixed highest note across a microphone retry', () => {
+      let reportFailure: ((error: unknown) => void) | undefined;
+      const app = renderApp(root, { onStartPitchMonitor: (onFailure) => { reportFailure = onFailure; } });
+      app.navigate('practice');
+      selectFixedHighest(root, '72');
+      app.setLivePitch(voiced(0, 'E4'));
+
+      reportFailure?.(new Error('runtime analysis failed'));
+      click(root, '[data-action="retry-microphone"]');
+
+      expect(root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]')?.value).toBe('72');
+      expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis('ko', C4_TO_C5));
+      expect(snapshot(root)).toMatchObject({ note: '감지 전', curve: '' });
+    });
+  });
+
+  describe('bounded live chart work', () => {
+    function observeAxis(): { axis: Element; firstLabel: Element | null; observer: MutationObserver } {
+      const axis = root.querySelector('[data-pitch-axis]');
+      if (!axis) {
+        throw new Error('The live chart axis is missing.');
+      }
+      const observer = new MutationObserver(() => undefined);
+      observer.observe(axis, { childList: true, attributes: true, characterData: true, subtree: true });
+      return { axis, firstLabel: axis.querySelector('[data-pitch-octave-label]'), observer };
+    }
+
+    it('leaves the axis untouched for samples that keep the viewport and rebuilds it when the viewport moves', () => {
+      const app = renderApp(root);
+      app.navigate('practice');
+      app.setLivePitch(voiced(0, 'C4'));
+      const { axis, firstLabel, observer } = observeAxis();
+
+      app.setLivePitch(voiced(100, 'E4'));
+      app.setLivePitch(unvoiced(200));
+      app.setLivePitch(voiced(300, 'G4'));
+
+      expect(observer.takeRecords()).toHaveLength(0);
+      expect(root.querySelector('[data-pitch-axis]')).toBe(axis);
+      expect(axis.querySelector('[data-pitch-octave-label]')).toBe(firstLabel);
+
+      [400, 500, 600, 700].forEach((timestampMs) => app.setLivePitch(voiced(timestampMs, 'C5')));
+
+      expect(observer.takeRecords().length).toBeGreaterThan(0);
+      expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis('ko', D4_TO_D5));
+      observer.disconnect();
+    });
+
+    it('compares the active-reference viewport by value so an equal fitted viewport does not rebuild the axis', async () => {
+      const app = await openReferencePractice();
+      app.setLivePitch(voiced(0, 'E4', { sourceTimeSec: 0 }));
+      const { observer } = observeAxis();
+
+      app.setLivePitch(voiced(100, 'F4', { sourceTimeSec: 0.1 }));
+      app.setLivePitch(voiced(200, 'G4', { sourceTimeSec: 0.25 }));
+      app.setLivePitch(voiced(300, 'F4', { sourceTimeSec: 0.45 }));
+
+      expect(root.querySelector('[data-reference-curve] path')).not.toBeNull();
+      expect(observer.takeRecords()).toHaveLength(0);
+      observer.disconnect();
+    });
+
+    it('reads the reference events per live sample in sorted-lookup time, not by scanning them', async () => {
+      const events = Array.from({ length: 4_096 }, (_, index): ReferencePitchEvent => ({
+        timeSec: index * 0.05, midi: 60 + (index % 5), origin: 'analysis', confidence: 0.9
+      }));
+      let reads = 0;
+      const countedEvents = new Proxy(events, {
+        get(target, property, receiver) {
+          if (typeof property === 'string' && /^\d+$/.test(property)) {
+            reads += 1;
+          }
+          return Reflect.get(target, property, receiver);
+        }
+      });
+      const app = await openReferencePractice(countedEvents);
+      const frames = 24;
+      for (let index = 0; index < frames; index += 1) {
+        reads = 0;
+        app.setLivePitch(voiced(index * 20, 'E4', { sourceTimeSec: 180 + index * 0.02 }));
+      }
+
+      expect(root.querySelector('[data-reference-curve] path')).not.toBeNull();
+      expect(reads).toBeLessThanOrEqual((frames + 1) * (Math.ceil(Math.log2(events.length)) + 4));
+    });
+
+    // 20 ms hop; every 25th frame is unvoiced and the note changes each second,
+    // so frame counts that are multiples of 50 leave the same 10 s window.
+    function liveFrame(index: number): LivePitchView {
+      if (index % 25 === 24) {
+        return unvoiced(index * 20, { sourceTimeSec: (index % 30) * 0.02 });
+      }
+      return voiced(index * 20, ['E4', 'F4', 'G4'][Math.floor(index / 50) % 3], { sourceTimeSec: (index % 30) * 0.02 });
+    }
+
+    async function oneLiveUpdateWorkAfter(target: HTMLElement, sessionSeconds: number): Promise<number> {
+      const saved = createTemplate({ referencePitches: REFERENCE });
+      const app = renderApp(target, { onOpenTemplate: async () => saved });
+      app.setTemplates([saved]);
+      click(target, '[data-template-id="template-1"]');
+      await vi.waitFor(() => expect(target.querySelector('[data-reference-curve]')).not.toBeNull());
+      const frames = sessionSeconds * 50;
+      for (let index = 0; index < frames; index += 1) {
+        app.setLivePitch(liveFrame(index));
+      }
+      return countArrayElementWork(() => app.setLivePitch(liveFrame(frames)));
+    }
+
+    it('does no more array work for one live update after 90 s of samples than after 30 s', async () => {
+      const longRoot = document.createElement('div');
+      document.body.append(longRoot);
+
+      const afterShortSession = await oneLiveUpdateWorkAfter(root, 30);
+      const afterLongSession = await oneLiveUpdateWorkAfter(longRoot, 90);
+
+      longRoot.remove();
+      expect(root.querySelector('[data-reference-curve] path')).not.toBeNull();
+      expect(afterShortSession).toBeGreaterThan(0);
+      expect(afterLongSession, `${afterLongSession} elements after 90 s vs ${afterShortSession} after 30 s`)
+        .toBeLessThanOrEqual(afterShortSession);
+    }, 60_000);
+
+    it('moves the viewport over a long voiced run with array work bounded by the edge-frame count', () => {
+      const edgeFrames = 4;
+      const run = Array.from({ length: 10_000 }, (_, index) => ({ timestampMs: index * 20, note: 'C5', cents: 0, voiced: true }));
+      let moved = createPitchViewport();
+
+      const elements = countArrayElementWork(() => {
+        moved = advancePitchViewport(createPitchViewport(), run, edgeFrames);
+      });
+
+      expect(moved).toEqual({ lowMidi: 62, highMidi: 74 });
+      expect(elements, `${elements} array elements copied, scanned or iterated for a ${run.length}-sample voiced run`)
+        .toBeLessThanOrEqual(4 * edgeFrames);
+    });
+  });
+
+  describe('localized chart axis labels', () => {
+    it.each(LOCALES)('names the Practice axis in %s after an automatic move and on later samples', (locale) => {
+      const app = renderApp(root, { locale });
+      app.navigate('practice');
+      app.setLivePitch(voiced(0, 'E4'));
+      expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis(locale, C4_TO_C5));
+
+      [100, 200, 300, 400].forEach((timestampMs) => app.setLivePitch(voiced(timestampMs, 'C5')));
+      expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis(locale, D4_TO_D5));
+      app.setLivePitch(voiced(500, 'G4'));
+
+      expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis(locale, D4_TO_D5));
+      if (locale !== 'ko') {
+        expect(root.querySelector('[data-pitch-axis]')?.textContent).not.toMatch(HANGUL);
+      }
+    });
+
+    it.each(LOCALES)('names the Practice axis in %s after a fixed-highest change re-renders the chart', (locale) => {
+      const app = renderApp(root, { locale });
+      app.navigate('practice');
+      app.setLivePitch(voiced(0, 'E4'));
+
+      selectFixedHighest(root, '74');
+      expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis(locale, D4_TO_D5));
+      app.setLivePitch(voiced(100, 'G4'));
+
+      expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis(locale, D4_TO_D5));
+      if (locale !== 'ko') {
+        expect(root.querySelector('[data-pitch-axis]')?.textContent).not.toMatch(HANGUL);
+      }
+    });
+
+    it.each(LOCALES)('names the result-review axis in %s after the replayed viewport moved', (locale) => {
+      vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:review'), revokeObjectURL: vi.fn() });
+      const app = renderApp(root, { locale });
+
+      app.showRecording(createRecording([0, 100, 200, 300, 400].map((timestampMs) => ({
+        timestampMs, frequencyHz: 523.25, note: 'C5', cents: 0, confidence: 0.9, voiced: true
+      }))));
+
+      expect(axisLabels(root, '[data-result-pitch-axis]')).toEqual(expectedAxis(locale, D4_TO_D5));
+      if (locale !== 'ko') {
+        expect(root.querySelector('[data-result-pitch-axis]')?.textContent).not.toMatch(HANGUL);
+      }
+    });
+  });
+
+  describe('result-page pitch review', () => {
+    it.each(Object.keys(GOLDEN))('reproduces the base viewport replay and curve for the %s fixture', (name) => {
+      const fixture = GOLDEN[name];
+
+      const review = recordedPitchReview(fixture.samples);
+
+      expect(review.viewports).toEqual(fixture.viewports);
+      expect(review.curveMarkup).toBe(fixture.curveMarkup);
+    });
+
+    it('keeps the golden fixtures covering upward and downward moves and a run broken in the last four samples', () => {
+      const lows = GOLDEN['automatic-up-then-down'].viewports.map((viewport) => viewport.lowMidi);
+      const broken = GOLDEN['run-broken-within-last-four'].samples.slice(-4);
+
+      expect(lows.some((low, index) => index > 0 && low > lows[index - 1])).toBe(true);
+      expect(lows.some((low, index) => index > 0 && low < lows[index - 1])).toBe(true);
+      expect(broken.some((sample) => !sample.voiced)).toBe(true);
+    });
+
+    it('renders the review with array work linear in the recorded samples', () => {
+      vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:review'), revokeObjectURL: vi.fn() });
+      const app = renderApp(root);
+      const sampleCount = 6_000;
+      // Eight long voiced runs, each ended by one unvoiced frame, sweeping C3-C6
+      // so the replayed viewport keeps moving.
+      const recording = createRecording(Array.from({ length: sampleCount }, (_, index) => {
+        const runEnd = index % (sampleCount / 8) === sampleCount / 8 - 1;
+        const note = ['C3', 'E3', 'G3', 'C4', 'E4', 'G4', 'C5', 'E5', 'G5', 'C6'][Math.floor(index / 200) % 10];
+        return { timestampMs: index * 11, frequencyHz: 0, note: runEnd ? '—' : note, cents: (index % 7) - 3, confidence: 0.9, voiced: !runEnd };
+      }));
+
+      const elements = countArrayElementWork(() => app.showRecording(recording));
+
+      expect(root.querySelector('[data-result-pitch-curve]')?.childElementCount).toBeGreaterThan(0);
+      expect(elements, `${elements} array elements copied, scanned or iterated for ${sampleCount} samples`)
+        .toBeLessThanOrEqual(REVIEW_ARRAY_WORK_PER_SAMPLE * sampleCount);
+    });
+  });
+});
