@@ -55,8 +55,8 @@ server, account, music catalogue, lyric import, or source-melody extraction.
 2. Calibration stores an integer cent offset from -100 through +100 in local
    settings and is applied only to displayed/detected pitch labels and cents.
 3. A key-shift preflight is a local 15-second processing trial after AudioWorklet
-   and memory checks. Any error or timeout disables the key buttons for the
-   session while leaving normal playback available.
+   and memory checks. Any error or timeout disables the key buttons for that
+   source while leaving normal playback available.
 4. Automated tests validate the decision logic. Manual release evidence is
    required for the tone, duration, and two-minute target-device checks from
    `local-vocal-practice-pwa.md`; it cannot be fabricated in CI.

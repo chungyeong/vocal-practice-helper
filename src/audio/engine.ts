@@ -11,6 +11,7 @@ import type { ReferencePitchEvent } from '../practice/reference-pitch';
 const PITCH_SHIFT_TRIAL_SECONDS = 15;
 const PITCH_SHIFT_TRIAL_TIMEOUT_MS = 15_000;
 const PITCH_SHIFT_RENDER_TIMEOUT_MS = 45_000;
+const CONTEXT_RESUME_TIMEOUT_MS = 3_000;
 
 export interface PlaybackSegment {
   startSec: number;
@@ -27,7 +28,13 @@ export interface ShiftRenderSource extends WaveformSource {
   duration: number;
 }
 
-export type LocalAudioPlaybackFailureReason = PitchShiftFailureReason | 'source-not-loaded';
+export type LocalAudioPlaybackFailureReason = PitchShiftFailureReason | 'source-not-loaded' | 'audio-unavailable';
+
+/**
+ * Outcome of a start or resume request. `cancelled` means no audio was started
+ * for that request: a later command superseded it, or nothing remained to play.
+ */
+export type PlaybackStartResult = 'started' | 'cancelled';
 
 export class LocalAudioPlaybackError extends Error {
   constructor(
@@ -36,6 +43,15 @@ export class LocalAudioPlaybackError extends Error {
   ) {
     super(reason, cause === undefined ? undefined : { cause });
     this.name = 'LocalAudioPlaybackError';
+  }
+}
+
+export class SupersededSourceLoadError extends Error {
+  readonly reason = 'superseded';
+
+  constructor() {
+    super('superseded');
+    this.name = 'SupersededSourceLoadError';
   }
 }
 
@@ -48,7 +64,8 @@ export function isLocalAudioPlaybackFailure(error: unknown): error is { reason: 
     || reason === 'insufficient-memory'
     || reason === 'preflight-failed'
     || reason === 'render-failed'
-    || reason === 'source-not-loaded';
+    || reason === 'source-not-loaded'
+    || reason === 'audio-unavailable';
 }
 
 export class PreparedShiftCache<T> {
@@ -112,6 +129,13 @@ interface PausedPlayback {
   request: PlayRequest;
   segment: PlaybackSegment;
   offsetSec: number;
+}
+
+interface ShiftRenderRequest {
+  sourceGeneration: number;
+  segment: PlaybackSegment;
+  semitoneShift: number;
+  playbackRate: number;
 }
 
 export function resolvePlaybackSegment(segment: Segment | null, decodedDurationSec: number): PlaybackSegment {
@@ -193,15 +217,41 @@ export class LocalAudioEngine {
   private preflightCapability: PitchShiftCapability | null = null;
   private readonly preparedShift = new PreparedShiftCache<AudioBuffer>();
   private readonly playbackIntents = new PlaybackIntentGate();
+  // Identity of the source the decoded buffer, preflight and render cache belong to.
+  private sourceGeneration = 0;
+  // The latest render request for the current source and, while it runs, its shared result.
+  private currentRenderRequest: ShiftRenderRequest | null = null;
+  private renderInFlight: Promise<AudioBuffer> | null = null;
+  private readonly observedContextStates = new WeakMap<AudioContext, string>();
+  private readonly interruptionListeners = new Set<() => void>();
 
+  /**
+   * Decodes a new source. A load superseded by a later load() rejects with
+   * SupersededSourceLoadError and never replaces the decoded source.
+   */
   async load(sourceBlob: Blob): Promise<number> {
     this.stop();
+    this.resetSource();
+    const generation = this.sourceGeneration;
     const context = this.getContext();
     const encoded = await sourceBlob.arrayBuffer();
-    this.decodedSource = await context.decodeAudioData(encoded);
-    this.preflightCapability = null;
-    this.preparedShift.clear();
-    return this.decodedSource.duration;
+    const decoded = await context.decodeAudioData(encoded);
+    if (generation !== this.sourceGeneration) {
+      throw new SupersededSourceLoadError();
+    }
+    this.decodedSource = decoded;
+    return decoded.duration;
+  }
+
+  /** Stops playback and drops the decoded source; a load() still decoding is superseded. */
+  unload(): void {
+    this.stop();
+    this.resetSource();
+  }
+
+  /** Registers a listener for a system suspension or interruption of the playback context. */
+  onInterrupted(listener: () => void): void {
+    this.interruptionListeners.add(listener);
   }
 
   get durationSec(): number | null {
@@ -249,29 +299,37 @@ export class LocalAudioEngine {
   }
 
   async preflightPitchShift(): Promise<PitchShiftCapability> {
+    const generation = this.sourceGeneration;
+    const source = this.decodedSource;
     const capability = await verifyPitchShiftPreflight(
       this.pitchShiftEnvironment(),
-      () => this.runPitchShiftTrial()
+      () => this.runPitchShiftTrial(source)
     );
-    this.preflightCapability = capability;
+    if (generation === this.sourceGeneration) {
+      this.preflightCapability = capability;
+    }
     return capability;
   }
 
-  async play(request: PlayRequest): Promise<void> {
+  async play(request: PlayRequest): Promise<PlaybackStartResult> {
     if (!this.decodedSource) {
       throw new LocalAudioPlaybackError('source-not-loaded');
     }
     this.stop();
-    const intent = this.playbackIntents.begin();
-    const context = this.getContext();
-    await context.resume();
-
     const segment = resolvePlaybackSegment(request.segment, this.decodedSource.duration);
-    this.pendingPlayback = { request, segment, offsetSec: 0 };
-    await this.startPlayback(request, segment, 0, intent);
+    // The intent and pending playback exist before the first await so a Pause
+    // or Stop issued while the context resumes always cancels this start.
+    const intent = this.playbackIntents.begin();
+    const pending = { request, segment, offsetSec: 0 };
+    this.pendingPlayback = pending;
+    return this.startWhenAudible(pending, intent);
   }
 
   async pause(): Promise<void> {
+    this.pauseNow();
+  }
+
+  private pauseNow(): void {
     const active = this.activePlayback;
     if (!active) {
       if (this.pendingPlayback) {
@@ -300,47 +358,81 @@ export class LocalAudioEngine {
     active.source.disconnect();
   }
 
-  async resume(): Promise<void> {
+  async resume(): Promise<PlaybackStartResult> {
     const paused = this.pausedPlayback;
     if (!paused) {
-      return;
+      return 'cancelled';
     }
-    const context = this.getContext();
-    await context.resume();
     this.pausedPlayback = null;
     const intent = this.playbackIntents.begin();
     this.pendingPlayback = paused;
-    await this.startPlayback(paused.request, paused.segment, paused.offsetSec, intent);
+    return this.startWhenAudible(paused, intent);
   }
 
-  private async startPlayback(request: PlayRequest, segment: PlaybackSegment, offsetSec: number, intent: number): Promise<void> {
+  private async startWhenAudible(pending: PausedPlayback, intent: number): Promise<PlaybackStartResult> {
+    try {
+      await this.resumeContext(this.getContext());
+    } catch (error: unknown) {
+      return this.failCurrentIntent(intent, error);
+    }
+    if (!this.playbackIntents.isCurrent(intent)) {
+      return 'cancelled';
+    }
+    return this.startPlayback(pending.request, pending.segment, pending.offsetSec, intent);
+  }
+
+  private async resumeContext(context: AudioContext): Promise<void> {
+    try {
+      await withTimeout(context.resume(), CONTEXT_RESUME_TIMEOUT_MS, 'audio-context-resume-timeout');
+    } catch (error: unknown) {
+      throw new LocalAudioPlaybackError('audio-unavailable', error);
+    }
+    const state: string = context.state;
+    if (state !== 'running') {
+      throw new LocalAudioPlaybackError('audio-unavailable');
+    }
+  }
+
+  /** A failure of a superseded intent is ignored; the current intent rethrows it. */
+  private failCurrentIntent(intent: number, error: unknown): PlaybackStartResult {
+    if (!this.playbackIntents.isCurrent(intent)) {
+      return 'cancelled';
+    }
+    this.pendingPlayback = null;
+    throw error;
+  }
+
+  private async startPlayback(request: PlayRequest, segment: PlaybackSegment, offsetSec: number, intent: number): Promise<PlaybackStartResult> {
     const context = this.getContext();
     const remainingDurationSec = segment.durationSec - offsetSec;
     if (remainingDurationSec <= 0) {
+      this.pendingPlayback = null;
       request.onEnded();
-      return;
+      return 'cancelled';
     }
-    const source = context.createBufferSource();
     const playbackRate = request.playbackRate ?? 1;
+    let buffer = this.decodedSource;
     let sourceOffsetSec = segment.startSec + offsetSec;
     let sourceDurationSec = remainingDurationSec;
 
     if (request.semitoneShift !== 0 || playbackRate !== 1) {
-      const rendered = await this.prepareShiftedSegment(segment, request.semitoneShift, playbackRate);
-      if (!this.playbackIntents.isCurrent(intent)) {
-        return;
+      let rendered: AudioBuffer;
+      try {
+        rendered = await this.prepareShiftedSegment(segment, request.semitoneShift, playbackRate);
+      } catch (error: unknown) {
+        return this.failCurrentIntent(intent, error);
       }
-      source.buffer = rendered;
+      buffer = rendered;
       // The rendered buffer runs 1/rate times longer than the source segment,
       // so offsets and durations map into render-buffer time.
       sourceOffsetSec = offsetSec / playbackRate;
       sourceDurationSec = Math.min(remainingDurationSec / playbackRate, Math.max(0, rendered.duration - sourceOffsetSec));
-    } else {
-      source.buffer = this.decodedSource;
     }
     if (!this.playbackIntents.isCurrent(intent)) {
-      return;
+      return 'cancelled';
     }
+    const source = context.createBufferSource();
+    source.buffer = buffer;
     source.connect(context.destination);
 
     this.activeSource = source;
@@ -359,6 +451,7 @@ export class LocalAudioEngine {
       { once: true }
     );
     source.start(0, sourceOffsetSec, sourceDurationSec);
+    return 'started';
   }
 
   stop(): void {
@@ -377,61 +470,115 @@ export class LocalAudioEngine {
 
   dispose(): void {
     this.stop();
-    void this.context?.close();
+    const context = this.context;
+    // Its 'closed' statechange is never handled as an interruption: handleContextStateChange
+    // only reacts to a running → suspended or interrupted transition.
     this.context = null;
+    void context?.close();
+    this.resetSource();
+  }
+
+  private resetSource(): void {
+    this.sourceGeneration += 1;
     this.decodedSource = null;
     this.preflightCapability = null;
     this.preparedShift.clear();
+    this.currentRenderRequest = null;
+    this.renderInFlight = null;
   }
 
-  private async prepareShiftedSegment(segment: PlaybackSegment, semitoneShift: number, playbackRate = 1): Promise<AudioBuffer> {
+  /**
+   * Returns the cached render, the in-flight render of the same request, or a
+   * new render. Concurrent callers of the same request share one promise. The
+   * in-flight request always belongs to the current source: resetSource()
+   * clears it whenever the source generation changes.
+   */
+  private prepareShiftedSegment(segment: PlaybackSegment, semitoneShift: number, playbackRate = 1): Promise<AudioBuffer> {
     const cached = this.preparedShift.get(semitoneShift, segment, playbackRate);
     if (cached) {
-      return cached;
+      return Promise.resolve(cached);
     }
+    const current = this.currentRenderRequest;
+    if (
+      this.renderInFlight
+      && current
+      && current.semitoneShift === semitoneShift
+      && current.playbackRate === playbackRate
+      && samePlaybackSegment(current.segment, segment)
+    ) {
+      return this.renderInFlight;
+    }
+    const request: ShiftRenderRequest = { sourceGeneration: this.sourceGeneration, segment: { ...segment }, semitoneShift, playbackRate };
+    this.currentRenderRequest = request;
+    const promise = this.renderShiftedSegment(request);
+    this.renderInFlight = promise;
+    const settle = () => {
+      if (this.renderInFlight === promise) {
+        this.renderInFlight = null;
+      }
+    };
+    promise.then(settle, settle);
+    return promise;
+  }
+
+  /** Only the latest render request for the current source may fill the cache or disable shifting. */
+  private isCurrentRender(request: ShiftRenderRequest): boolean {
+    return this.currentRenderRequest === request && request.sourceGeneration === this.sourceGeneration;
+  }
+
+  private async renderShiftedSegment(request: ShiftRenderRequest): Promise<AudioBuffer> {
+    const source = this.decodedSource;
     const capability = this.preflightCapability ?? await this.preflightPitchShift();
     if (!capability.enabled) {
       throw new LocalAudioPlaybackError(capability.reason ?? 'render-failed');
     }
+    if (!source) {
+      throw new LocalAudioPlaybackError('source-not-loaded');
+    }
+    if (!this.isCurrentRender(request)) {
+      throw new Error('key-shift-render-superseded');
+    }
     const context = this.getContext();
-    const input = this.createSegmentBuffer(context, segment);
+    const input = this.createSegmentBuffer(context, source, request.segment);
+    let rendered: AudioBuffer;
     try {
       const [{ processOffline }, { default: processorUrl }] = await Promise.all([
         import('@soundtouchjs/audio-worklet'),
         import('@soundtouchjs/audio-worklet/processor?url')
       ]);
-      const rendered = await withTimeout(
+      rendered = await withTimeout(
         processOffline({
           input,
           processorUrl,
-          pitchSemitones: semitoneShift,
-          playbackRate,
+          pitchSemitones: request.semitoneShift,
+          playbackRate: request.playbackRate,
           stretchParameters: { overlapMs: 12, quickSeek: false }
         }),
         PITCH_SHIFT_RENDER_TIMEOUT_MS,
         'key-shift-render-timeout'
       );
-      if (!isUsableShiftRender(rendered, input.duration, playbackRate)) {
+      if (!isUsableShiftRender(rendered, input.duration, request.playbackRate)) {
         throw new Error('key-shift-render-invalid');
       }
-      this.preparedShift.set(semitoneShift, segment, rendered, playbackRate);
-      return rendered;
     } catch (error: unknown) {
       const reason = 'render-failed';
-      this.preflightCapability = {
-        enabled: false,
-        reason,
-        standardPlaybackEnabled: true
-      };
+      if (this.isCurrentRender(request)) {
+        this.preflightCapability = {
+          enabled: false,
+          reason,
+          standardPlaybackEnabled: true
+        };
+      }
       throw new LocalAudioPlaybackError(reason, error);
     }
+    if (!this.isCurrentRender(request)) {
+      throw new Error('key-shift-render-superseded');
+    }
+    this.preparedShift.set(request.semitoneShift, request.segment, rendered, request.playbackRate);
+    return rendered;
   }
 
-  private createSegmentBuffer(context: AudioContext, segment: PlaybackSegment): AudioBuffer {
-    if (!this.decodedSource) {
-      throw new Error('먼저 원곡 파일을 불러와야 합니다.');
-    }
-    const source = this.decodedSource;
+  private createSegmentBuffer(context: AudioContext, source: AudioBuffer, segment: PlaybackSegment): AudioBuffer {
     const startFrame = Math.max(0, Math.floor(segment.startSec * source.sampleRate));
     const endFrame = Math.min(source.length, Math.ceil((segment.startSec + segment.durationSec) * source.sampleRate));
     const length = Math.max(1, endFrame - startFrame);
@@ -451,12 +598,12 @@ export class LocalAudioEngine {
     };
   }
 
-  private async runPitchShiftTrial(): Promise<void> {
-    if (!this.decodedSource) {
+  private async runPitchShiftTrial(decodedSource: AudioBuffer | null): Promise<void> {
+    if (!decodedSource) {
       throw new Error('원곡을 불러온 뒤 키 조절을 검증할 수 있습니다.');
     }
     const context = this.getContext();
-    const source = this.createPitchShiftTrialBuffer(context, this.decodedSource);
+    const source = this.createPitchShiftTrialBuffer(context, decodedSource);
     const [{ processOffline }, { default: processorUrl }] = await Promise.all([
       import('@soundtouchjs/audio-worklet'),
       import('@soundtouchjs/audio-worklet/processor?url')
@@ -487,7 +634,34 @@ export class LocalAudioEngine {
     if (!this.context) {
       this.context = new AudioContext();
     }
+    this.observeContextState(this.context);
     return this.context;
+  }
+
+  private observeContextState(context: AudioContext): void {
+    if (this.observedContextStates.has(context)) {
+      return;
+    }
+    this.observedContextStates.set(context, context.state);
+    context.addEventListener('statechange', () => this.handleContextStateChange(context));
+  }
+
+  /**
+   * The engine never suspends its own context, so a running → suspended or
+   * interrupted transition is a system interruption: silence active and pending
+   * playback (keeping its offset) and notify listeners.
+   */
+  private handleContextStateChange(context: AudioContext): void {
+    const previous = this.observedContextStates.get(context);
+    const next: string = context.state;
+    this.observedContextStates.set(context, next);
+    if (context !== this.context || previous !== 'running' || (next !== 'suspended' && next !== 'interrupted')) {
+      return;
+    }
+    this.pauseNow();
+    for (const listener of this.interruptionListeners) {
+      listener();
+    }
   }
 }
 

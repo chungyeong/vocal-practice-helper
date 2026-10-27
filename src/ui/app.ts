@@ -112,15 +112,21 @@ export interface RenderAppOptions {
   onLanguageChange?: (language: LanguagePreference) => Promise<void> | void;
   onCalibrationChange?: (cents: number) => Promise<void> | void;
   onAdConsentChange?: (consent: AdConsent) => Promise<void> | void;
-  onStartPractice?: (input: PracticeStartInput) => Promise<PracticeTemplate | void> | PracticeTemplate | void;
-  onInspectSource?: (source: File) => Promise<SourcePreview> | SourcePreview;
+  // A null result means the start was superseded by a later template; the view stays put.
+  onStartPractice?: (input: PracticeStartInput) => Promise<PracticeTemplate | null | void> | PracticeTemplate | null | void;
+  onInspectSource?: (source: File) => Promise<SourcePreview | null> | SourcePreview | null;
   onAnalyzeReferencePitches?: (
     onProgress: (ratio: number) => void,
     signal: AbortSignal,
     range: ReferenceAnalysisRange
   ) => Promise<readonly ReferencePitchEvent[]> | readonly ReferencePitchEvent[];
-  onEditTemplate?: (templateId: string) => Promise<PracticeTemplate | null> | PracticeTemplate | null;
-  onLoadTemplateSource?: (templateId: string) => Promise<File | null> | File | null;
+  // 'superseded' means a later template action replaced this edit; the view stays put.
+  // null means the template (onEditTemplate) or its saved source (onLoadTemplateSource) is missing.
+  onEditTemplate?: (templateId: string) => Promise<PracticeTemplate | null | 'superseded'> | PracticeTemplate | null | 'superseded';
+  onLoadTemplateSource?: (templateId: string) => Promise<File | null | 'superseded'> | File | null | 'superseded';
+  // A pending template open, edit or start no longer applies: the student began another view change.
+  // With a template id (that template is being deleted), only an open or edit of that template is dropped.
+  onCancelPendingTemplateLoad?: (templateId?: string) => void;
   onSaveTemplateEdit?: (templateId: string, input: PracticeTemplateUpdateInput) => Promise<PracticeTemplate> | PracticeTemplate;
   onDeleteTemplate?: (templateId: string) => Promise<void> | void;
   onRecoverRecording?: (recordingId: string) => Promise<LocalRecording | null> | LocalRecording | null;
@@ -128,7 +134,7 @@ export interface RenderAppOptions {
   onTogglePlayback?: () => Promise<PlaybackState | void> | PlaybackState | void;
   onPracticeTitleChange?: (templateId: string, name: string) => Promise<PracticeTemplate> | PracticeTemplate;
   onPracticeRepeatSettingsChange?: (settings: Pick<PracticeTemplate, 'loopCount' | 'restSeconds'>) => Promise<PracticeTemplate> | PracticeTemplate;
-  onStartWarmup?: (input: WarmupTemplateInput) => Promise<PracticeTemplate | void> | PracticeTemplate | void;
+  onStartWarmup?: (input: WarmupTemplateInput) => Promise<PracticeTemplate | null | void> | PracticeTemplate | null | void;
   onSemitoneChange?: (delta: -1 | 1) => void;
   onResetSemitone?: () => void;
   onTempoRateChange?: (tempoRate: number) => void;
@@ -136,7 +142,7 @@ export interface RenderAppOptions {
   onToggleRecording?: (mode: RecordingMode) => Promise<boolean> | boolean;
   onExportRecording?: (recording: LocalRecording) => Promise<'shared' | 'downloaded'> | 'shared' | 'downloaded';
   onDeleteRecording?: (recordingId: string) => Promise<void> | void;
-  onOpenTemplate?: (templateId: string) => Promise<PracticeTemplate> | PracticeTemplate;
+  onOpenTemplate?: (templateId: string) => Promise<PracticeTemplate | null> | PracticeTemplate | null;
   onLeavePractice?: () => Promise<boolean> | boolean;
   onListRecordings?: () => Promise<readonly RecordingSummary[]> | readonly RecordingSummary[];
   onDeleteAllData?: () => Promise<void> | void;
@@ -208,11 +214,25 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let pendingRecordingDeletion: RecordingViewState | null = null;
   let savedRecordings: RecordingSummary[] = [];
   let pendingSavedRecordingDeletion: RecordingSummary | null = null;
+  // Ids whose deletion has not finished yet; the store rejects deleting an id twice.
+  const recordingDeletionsInFlight = new Set<string>();
   let allDataDeletionPending = false;
   let warmupTargetNote: string | null = null;
   let practiceMicrophoneState: PracticeMicrophoneState = 'idle';
   let microphoneAttempt = 0;
   let playbackState: PlaybackState = 'idle';
+  // A toggle result applies only while it answers the latest transport command
+  // and no playback-state event (failure, interruption, completion) arrived since.
+  let transportCommand = 0;
+  let playbackStateEvents = 0;
+  // The student's latest view intent. Every action that changes the view, at
+  // once or when its async work settles, begins an intent when it starts; its
+  // completion navigates or reports a failure only while that intent is still
+  // the latest, so an older action never overrides a newer one.
+  let viewIntent = 0;
+  // End practice was tapped and its teardown is still running: nothing on the
+  // Practice page may start playback, a recording or the microphone again.
+  let practiceLeavePending = false;
   let currentPracticePass = 1;
   let activePracticeTotalPasses: number | null = null;
   let hasStartedPracticeRun = false;
@@ -327,8 +347,30 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       });
   };
 
+  /**
+   * Begins a view intent for a template open, edit or start; the loader
+   * operation it calls in the same tick supersedes any pending one itself.
+   * Returns whether the intent is still the latest.
+   */
+  const beginTemplateLoadIntent = (): (() => boolean) => {
+    viewIntent += 1;
+    const intent = viewIntent;
+    return () => intent === viewIntent;
+  };
+
+  /** Begins any other view intent; the student leaves a pending template open, edit or start behind. */
+  const beginViewIntent = (): (() => boolean) => {
+    options.onCancelPendingTemplateLoad?.();
+    return beginTemplateLoadIntent();
+  };
+
   const navigate = (nextView: View) => {
     stopSourcePreview();
+    practiceLeavePending = false;
+    // A deletion dialog belongs to the result page it was opened on.
+    pendingRecordingDeletion = null;
+    // The headphones check belongs to the Practice page it was opened on.
+    recordingPreflightVisible = false;
     if (view === 'editor' && nextView !== 'editor') {
       cancelReferenceAnalysis();
     }
@@ -343,6 +385,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (nextView !== 'practice') {
       microphoneAttempt += 1;
       practiceMicrophoneState = 'idle';
+      transportCommand += 1;
       playbackState = 'idle';
       restCountdown = null;
     }
@@ -488,15 +531,20 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (!action) {
       return;
     }
+    if (practiceLeavePending && (action === 'toggle-playback' || action === 'retry-microphone' || action === 'toggle-recording' || action === 'confirm-start-recording')) {
+      return;
+    }
 
     if (action === 'dismiss-launch-gate') {
       void Promise.resolve(options.onDismissLaunchGate?.());
+      beginViewIntent();
       navigate('home');
       return;
     }
     if (action === 'open-settings') {
       pendingSavedRecordingDeletion = null;
       allDataDeletionPending = false;
+      beginViewIntent();
       navigate('settings');
       refreshSavedRecordings();
       return;
@@ -516,11 +564,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'confirm-delete-saved-recording' && pendingSavedRecordingDeletion) {
       const deleting = pendingSavedRecordingDeletion;
+      // A repeated tap while this recording is still being deleted is ignored.
+      if (recordingDeletionsInFlight.has(deleting.id)) {
+        return;
+      }
+      recordingDeletionsInFlight.add(deleting.id);
       void Promise.resolve(options.onDeleteRecording?.(deleting.id))
         .then(() => {
           savedRecordings = savedRecordings.filter((saved) => saved.id !== deleting.id);
           pendingSavedRecordingDeletion = null;
-          render();
+          if (view === 'settings') {
+            render();
+          }
         })
         .catch(async (error: unknown) => {
           // Resync from storage before rendering: the id may already be gone
@@ -534,8 +589,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             savedRecordings = [...recordings];
           }
           pendingSavedRecordingDeletion = null;
-          render();
-          setSettingsMessage(root, messageFromError(error, settingsDataCopy(locale).recordingDeleteFailed, locale));
+          if (view === 'settings') {
+            render();
+            setSettingsMessage(root, messageFromError(error, settingsDataCopy(locale).recordingDeleteFailed, locale));
+          }
+        })
+        .finally(() => {
+          recordingDeletionsInFlight.delete(deleting.id);
         });
       return;
     }
@@ -603,6 +663,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       rangePreviewActive = false;
       revokeSourcePreviewObjectUrl(sourcePreviewObjectUrl);
       sourcePreviewObjectUrl = null;
+      beginViewIntent();
       navigate('editor');
       return;
     }
@@ -647,15 +708,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'new-warmup') {
+      beginViewIntent();
       navigate('warmup-editor');
       return;
     }
     if (action === 'open-template') {
       const templateId = target.closest<HTMLElement>('[data-template-id]')?.dataset.templateId;
       if (templateId) {
+        const isLatestIntent = beginTemplateLoadIntent();
         void Promise.resolve(options.onOpenTemplate?.(templateId))
           .then((template) => {
-            if (!template) {
+            if (!template || !isLatestIntent()) {
               return;
             }
             practiceTemplate = template;
@@ -663,7 +726,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             warmupTargetNote = null;
             navigate('practice');
           })
-          .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale)));
+          .catch((error: unknown) => {
+            if (isLatestIntent()) {
+              setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
+            }
+          });
       }
       return;
     }
@@ -671,8 +738,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const templateId = target.closest<HTMLElement>('[data-template-id]')?.dataset.templateId;
       const fallback = templates.find((template) => template.id === templateId) ?? null;
       if (templateId) {
+        const isLatestIntent = beginTemplateLoadIntent();
         void Promise.resolve(options.onEditTemplate?.(templateId) ?? fallback)
           .then((template) => {
+            if (template === 'superseded' || !isLatestIntent()) {
+              return;
+            }
             if (!template) {
               throw new Error(S.templateNotFound);
             }
@@ -691,25 +762,41 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
               openEditor(null);
               return;
             }
-            return Promise.resolve(options.onLoadTemplateSource(template.id)).then((source) => openEditor(source ?? null));
+            return Promise.resolve(options.onLoadTemplateSource(template.id)).then((source) => {
+              if (source !== 'superseded' && isLatestIntent()) {
+                openEditor(source);
+              }
+            });
           })
-          .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale)));
+          .catch((error: unknown) => {
+            if (isLatestIntent()) {
+              setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
+            }
+          });
       }
       return;
     }
     if (action === 'save-template-edit' && editingTemplate) {
       const input = readTemplateUpdateInput(root, editorDraft, editingReferencePitches);
+      const isLatestIntent = beginViewIntent();
       void Promise.resolve(options.onSaveTemplateEdit?.(editingTemplate.id, input))
         .then((template) => {
           if (!template) {
             return;
           }
           templates = templates.map((saved) => (saved.id === template.id ? template : saved));
+          if (!isLatestIntent()) {
+            return;
+          }
           editingTemplate = template;
           practiceTemplate = template;
           navigate('home');
         })
-        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-save-failed'), locale)));
+        .catch((error: unknown) => {
+          if (isLatestIntent()) {
+            setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-save-failed'), locale));
+          }
+        });
       return;
     }
     if (action === 'request-delete-template') {
@@ -727,6 +814,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'confirm-delete-template' && pendingTemplateDeletion) {
       const deleting = pendingTemplateDeletion;
+      // Deleting does not change the view, so it is no view intent: only a
+      // pending open or edit of the deleted template is dropped, and it stays
+      // dropped even if the deletion fails.
+      options.onCancelPendingTemplateLoad?.(deleting.id);
       void Promise.resolve(options.onDeleteTemplate?.(deleting.id))
         .then(() => {
           templates = templates.filter((template) => template.id !== deleting.id);
@@ -734,49 +825,83 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             editingTemplate = null;
           }
           pendingTemplateDeletion = null;
-          render();
+          if (view === 'home') {
+            render();
+          }
         })
-        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-delete-failed'), locale)));
+        .catch((error: unknown) => {
+          if (view === 'home') {
+            setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-delete-failed'), locale));
+          }
+        });
       return;
     }
     if (action === 'recover-recording') {
       const recordingId = target.closest<HTMLElement>('[data-recording-id]')?.dataset.recordingId;
       if (recordingId) {
+        // The result page replaces Home once the recording is read. A template
+        // opened before that is superseded and stays so even when no recording
+        // is found; one opened after it is the newer intent and keeps Practice.
+        const isLatestIntent = beginViewIntent();
         void Promise.resolve(options.onRecoverRecording?.(recordingId))
           .then((partial) => {
-            if (partial) {
+            if (partial && isLatestIntent()) {
               showRecording(partial);
             }
           })
-          .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'recording-recover-failed'), locale)));
+          .catch((error: unknown) => {
+            if (isLatestIntent()) {
+              setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'recording-recover-failed'), locale));
+            }
+          });
       }
       return;
     }
     if (action === 'discard-recoverable-recording') {
       const recordingId = target.closest<HTMLElement>('[data-recording-id]')?.dataset.recordingId;
       if (recordingId) {
+        // Discarding from a result page leaves it for Home; from Home it only updates the list.
+        const isLatestIntent = view === 'result-audio' || view === 'result-video' ? beginViewIntent() : null;
         void Promise.resolve(options.onDiscardRecoverableRecording?.(recordingId))
           .then(() => {
             recoverableRecordings = recoverableRecordings.filter((partial) => partial.id !== recordingId);
-            if (view === 'result-audio' || view === 'result-video') {
+            if (!isLatestIntent) {
+              if (view === 'home') {
+                render();
+              }
+            } else if (isLatestIntent()) {
               navigate('home');
-            } else {
-              render();
             }
           })
-          .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'recording-discard-failed'), locale)));
+          .catch((error: unknown) => {
+            if (isLatestIntent ? isLatestIntent() : view === 'home') {
+              setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'recording-discard-failed'), locale));
+            }
+          });
       }
       return;
     }
     if (action === 'open-library') {
+      const isLatestIntent = beginViewIntent();
       if (view === 'practice') {
+        practiceLeavePending = true;
         void Promise.resolve(options.onLeavePractice?.())
           .then((shouldNavigate) => {
+            if (!isLatestIntent()) {
+              return;
+            }
             if (shouldNavigate ?? true) {
               navigate('home');
+            } else {
+              practiceLeavePending = false;
             }
           })
-          .catch((error: unknown) => setPracticeMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'leave-recording-failed'), locale)));
+          .catch((error: unknown) => {
+            if (isLatestIntent()) {
+              practiceLeavePending = false;
+              setPracticeMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'leave-recording-failed'), locale));
+            }
+          });
       } else {
         navigate('home');
       }
@@ -832,8 +957,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         saveButton.disabled = true;
       }
       setMessage(root, uiFeedbackMessage(locale, 'source-preparing'));
+      const isLatestIntent = beginTemplateLoadIntent();
       void Promise.resolve(options.onStartPractice?.(input))
         .then((template) => {
+          if (template === null || !isLatestIntent()) {
+            return;
+          }
           if (template) {
             practiceTemplate = template;
             activeReferenceSemitoneShift = template.semitoneShift;
@@ -841,35 +970,53 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           }
           navigate('practice');
         })
-        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'source-open-failed'), locale)))
+        .catch((error: unknown) => {
+          if (isLatestIntent()) {
+            setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'source-open-failed'), locale));
+          }
+        })
         .finally(() => {
+          // A newer start may be pending behind the button of a newer editor.
           const current = root.querySelector<HTMLButtonElement>('[data-action="start-practice"]');
-          if (current) {
+          if (current && isLatestIntent()) {
             current.disabled = false;
           }
         });
       return;
     }
     if (action === 'start-warmup') {
+      const isLatestIntent = beginTemplateLoadIntent();
       void Promise.resolve(options.onStartWarmup?.(readWarmupStartInput(root)))
         .then((template) => {
+          if (template === null || !isLatestIntent()) {
+            return;
+          }
           if (template) {
             practiceTemplate = template;
           }
           navigate('practice');
         })
-        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'warmup-create-failed'), locale)));
+        .catch((error: unknown) => {
+          if (isLatestIntent()) {
+            setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'warmup-create-failed'), locale));
+          }
+        });
       return;
     }
     if (action === 'toggle-playback') {
+      const command = ++transportCommand;
+      const eventsAtCommand = playbackStateEvents;
+      const isLatestCommand = () => command === transportCommand && eventsAtCommand === playbackStateEvents;
       void Promise.resolve(options.onTogglePlayback?.())
         .then((nextState) => {
-          if (isPlaybackState(nextState)) {
+          if (isLatestCommand() && isPlaybackState(nextState)) {
             applyPlaybackState(nextState);
           }
         })
         .catch(() => {
-          setPracticeMessage(root, playbackFailureMessage(locale, 'unknown'));
+          if (isLatestCommand()) {
+            setPracticeMessage(root, playbackFailureMessage(locale, 'unknown'));
+          }
         });
       return;
     }
@@ -962,12 +1109,35 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'confirm-delete-recording' && pendingRecordingDeletion) {
       const deleting = pendingRecordingDeletion;
-      void Promise.resolve(options.onDeleteRecording?.(deleting.id)).then(() => {
-        URL.revokeObjectURL(deleting.objectUrl);
-        recording = null;
-        pendingRecordingDeletion = null;
-        navigate('home');
-      });
+      // A repeated tap while this recording is still being deleted is ignored;
+      // it must not supersede the deletion that will open Home.
+      if (recordingDeletionsInFlight.has(deleting.id)) {
+        return;
+      }
+      recordingDeletionsInFlight.add(deleting.id);
+      const isLatestIntent = beginViewIntent();
+      void Promise.resolve(options.onDeleteRecording?.(deleting.id))
+        .then(() => {
+          URL.revokeObjectURL(deleting.objectUrl);
+          // The student may have recovered another recording meanwhile; only the deleted one is released.
+          if (recording === deleting) {
+            recording = null;
+          }
+          if (isLatestIntent()) {
+            navigate('home');
+          }
+        })
+        .catch((error: unknown) => {
+          if (!isLatestIntent()) {
+            return;
+          }
+          pendingRecordingDeletion = null;
+          render();
+          setResultMessage(root, messageFromError(error, settingsDataCopy(locale).recordingDeleteFailed, locale), locale);
+        })
+        .finally(() => {
+          recordingDeletionsInFlight.delete(deleting.id);
+        });
       return;
     }
     if (action === 'export-recording' && recording) {
@@ -1249,7 +1419,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   root.addEventListener('timeupdate', onSourcePreviewTimeUpdate, true);
   render();
   return {
-    navigate,
+    // Runtime navigations (e.g. a stopped recording's result) are the latest intent too.
+    navigate: (nextView) => {
+      beginViewIntent();
+      navigate(nextView);
+    },
     setLivePitch: (pitch) => {
       const timestampedPitch: TimestampedLivePitchView = { ...pitch, timestampMs: pitch.timestampMs ?? performance.now() };
       pitchHistory.push(timestampedPitch);
@@ -1273,7 +1447,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       updatePitchCurve(root, pitchHistory, pitchViewport, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
     },
-    setPlaybackState: applyPlaybackState,
+    setPlaybackState: (state) => {
+      playbackStateEvents += 1;
+      applyPlaybackState(state);
+    },
     setPracticePass: (pass, totalPasses) => {
       activePracticeTotalPasses = totalPasses === undefined ? null : normalizePracticeTotalPasses(totalPasses);
       const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;
@@ -1319,7 +1496,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       recordingActive = isActive;
       updateRecordingButton(root, recordingActive, locale);
     },
-    showRecording,
+    showRecording: (localRecording) => {
+      beginViewIntent();
+      showRecording(localRecording);
+    },
     destroy: () => {
       root.removeEventListener('click', onClick);
       root.removeEventListener('change', onChange);

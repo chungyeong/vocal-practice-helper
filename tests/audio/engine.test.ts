@@ -205,6 +205,8 @@ interface StubBufferSourceNode {
 
 interface StubAudioContext {
   readonly currentTime: number;
+  readonly state: string;
+  addEventListener(type: string, listener: () => void): void;
   destination: object;
   audioWorklet: object;
   resume(): Promise<void>;
@@ -226,9 +228,9 @@ interface EngineInternals {
   activePlayback: { playbackRate: number } | null;
   pausedPlayback: { offsetSec: number } | null;
   playbackPositionSec: number | null;
-  play(request: SlowPlayRequest): Promise<void>;
+  play(request: SlowPlayRequest): Promise<'started' | 'cancelled'>;
   pause(): Promise<void>;
-  resume(): Promise<void>;
+  resume(): Promise<'started' | 'cancelled'>;
   preflightPitchShift(): Promise<{ enabled: boolean; reason: string | null }>;
 }
 
@@ -248,6 +250,8 @@ function createSlowPlaybackHarness(sourceDurationSec: number) {
     get currentTime() {
       return currentTime;
     },
+    state: 'running',
+    addEventListener: vi.fn(),
     destination: {},
     audioWorklet: {},
     resume: vi.fn(async () => undefined),
@@ -473,5 +477,731 @@ describe('slow practice playback (tempo-preserving rate)', () => {
     expect(vi.mocked(processOffline)).toHaveBeenCalledWith(
       expect.objectContaining({ pitchSemitones: 12, playbackRate: 0.5 })
     );
+  });
+});
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve(value: T): void;
+  reject(error: unknown): void;
+}
+
+function createDeferred<T>(): Deferred<T> {
+  const handlers: { resolve: (value: T) => void; reject: (error: unknown) => void } = {
+    resolve: () => undefined,
+    reject: () => undefined
+  };
+  const promise = new Promise<T>((resolve, reject) => {
+    handlers.resolve = resolve;
+    handlers.reject = reject;
+  });
+  return { promise, resolve: (value) => handlers.resolve(value), reject: (error) => handlers.reject(error) };
+}
+
+interface LifecycleSourceNode {
+  buffer: FakeAudioBuffer | null;
+  started: boolean;
+  stopped: boolean;
+  startArgs: { when: number; offsetSec: number | undefined; durationSec: number | undefined } | null;
+  connect(destination: object): void;
+  disconnect(): void;
+  start(when: number, offsetSec?: number, durationSec?: number): void;
+  stop(): void;
+  addEventListener(type: string, listener: () => void): void;
+  end(): void;
+}
+
+interface LifecycleEngine {
+  context: unknown;
+  decodedSource: FakeAudioBuffer | null;
+  preflightCapability: { enabled: boolean; reason: string | null; standardPlaybackEnabled: true } | null;
+  pausedPlayback: { offsetSec: number } | null;
+  preparedShift: PreparedShiftCache<FakeAudioBuffer>;
+  durationSec: number | null;
+  play(request: SlowPlayRequest): Promise<'started' | 'cancelled'>;
+  pause(): Promise<void>;
+  resume(): Promise<'started' | 'cancelled'>;
+  stop(): void;
+  dispose(): void;
+  load(source: Blob): Promise<number>;
+  preflightPitchShift(): Promise<{ enabled: boolean; reason: string | null }>;
+  getPitchShiftCapability(): { enabled: boolean; reason: string | null };
+  prepareShiftedSegment(segment: { startSec: number; durationSec: number }, semitoneShift: number, playbackRate?: number): Promise<FakeAudioBuffer>;
+  onInterrupted(listener: () => void): void;
+}
+
+const LIFECYCLE_SAMPLE_RATE = 1_000;
+const TEN_SECOND_SEGMENT = { startSec: 0, durationSec: 10 };
+
+function createMarkedBuffer(durationSec: number, marker: number): FakeAudioBuffer {
+  const buffer = createFakeBuffer(1, durationSec * LIFECYCLE_SAMPLE_RATE, LIFECYCLE_SAMPLE_RATE);
+  buffer.getChannelData(0).fill(marker);
+  return buffer;
+}
+
+function createLifecycleHarness(options: { initialState?: string } = {}) {
+  const sources: LifecycleSourceNode[] = [];
+  const stateListeners: Array<() => void> = [];
+  let currentTime = 0;
+  let state = options.initialState ?? 'running';
+  const setState = (next: string) => {
+    if (state === next) {
+      return;
+    }
+    state = next;
+    for (const listener of [...stateListeners]) {
+      listener();
+    }
+  };
+  const context = {
+    get currentTime() {
+      return currentTime;
+    },
+    get state() {
+      return state;
+    },
+    destination: {},
+    audioWorklet: {},
+    resume: vi.fn(async () => {
+      setState('running');
+    }),
+    // Like a real context, suspend() fires statechange, so an engine that
+    // suspended its own context would see the same transition as an interruption.
+    suspend: vi.fn(async () => {
+      setState('suspended');
+    }),
+    close: vi.fn(async () => {
+      setState('closed');
+    }),
+    addEventListener: (type: string, listener: () => void) => {
+      if (type === 'statechange') {
+        stateListeners.push(listener);
+      }
+    },
+    decodeAudioData: vi.fn(async (_encoded: ArrayBuffer): Promise<FakeAudioBuffer> => createMarkedBuffer(30, 0)),
+    createBufferSource: () => {
+      const endedListeners: Array<() => void> = [];
+      const node: LifecycleSourceNode = {
+        buffer: null,
+        started: false,
+        stopped: false,
+        startArgs: null,
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        start: (when, offsetSec, durationSec) => {
+          node.started = true;
+          node.startArgs = { when, offsetSec, durationSec };
+        },
+        stop: () => {
+          node.stopped = true;
+        },
+        addEventListener: (type, listener) => {
+          if (type === 'ended') {
+            endedListeners.push(listener);
+          }
+        },
+        end: () => {
+          node.stopped = true;
+          for (const listener of endedListeners) {
+            listener();
+          }
+        }
+      };
+      sources.push(node);
+      return node;
+    },
+    createBuffer: (numberOfChannels: number, length: number, rate: number) => createFakeBuffer(numberOfChannels, length, rate)
+  };
+  const engine = new LocalAudioEngine() as unknown as LifecycleEngine;
+  engine.context = context;
+  engine.decodedSource = createMarkedBuffer(30, 0.5);
+  engine.preflightCapability = { enabled: true, reason: null, standardPlaybackEnabled: true };
+  return {
+    engine,
+    context,
+    setState,
+    advanceSec: (seconds: number) => {
+      currentTime += seconds;
+    },
+    startedSources: () => sources.filter((node) => node.started),
+    audibleSources: () => sources.filter((node) => node.started && !node.stopped),
+    deferNextResume: () => {
+      const pending = createDeferred<void>();
+      context.resume.mockImplementationOnce(() => pending.promise.then(() => setState('running')));
+      return pending;
+    }
+  };
+}
+
+function songRequest(overrides: Partial<SlowPlayRequest> = {}): SlowPlayRequest {
+  return {
+    segment: { startSec: 0, endSec: 10, sourceDurationSec: 30 },
+    semitoneShift: 0,
+    playbackRate: 1,
+    onEnded: vi.fn(),
+    ...overrides
+  };
+}
+
+function deferNextRender(): Deferred<FakeAudioBuffer> {
+  const pending = createDeferred<FakeAudioBuffer>();
+  vi.mocked(processOffline).mockImplementationOnce(() => pending.promise as unknown as ReturnType<typeof processOffline>);
+  return pending;
+}
+
+async function waitForRenderCalls(count: number): Promise<void> {
+  await vi.waitFor(() => expect(vi.mocked(processOffline)).toHaveBeenCalledTimes(count));
+}
+
+describe('playback lifecycle commands in any order (Playback lifecycle 10)', () => {
+  beforeEach(() => {
+    vi.mocked(processOffline).mockClear();
+    vi.stubGlobal('navigator', { deviceMemory: 8 });
+    vi.stubGlobal('window', globalThis);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('cancels a start whose context.resume() is still pending when Pause arrives, then resumes from the retained offset', async () => {
+    const harness = createLifecycleHarness({ initialState: 'suspended' });
+    const pendingResume = harness.deferNextResume();
+
+    const playing = harness.engine.play(songRequest());
+    await harness.engine.pause();
+    pendingResume.resolve();
+
+    await expect(playing).resolves.toBe('cancelled');
+    expect(harness.startedSources()).toHaveLength(0);
+    expect(harness.engine.pausedPlayback?.offsetSec).toBe(0);
+
+    await expect(harness.engine.resume()).resolves.toBe('started');
+    expect(harness.startedSources()).toHaveLength(1);
+    expect(harness.startedSources()[0]?.startArgs?.offsetSec).toBe(0);
+  });
+
+  it('cancels a resume whose context.resume() is pending when Pause arrives and keeps the paused offset', async () => {
+    const harness = createLifecycleHarness();
+    await expect(harness.engine.play(songRequest())).resolves.toBe('started');
+    harness.advanceSec(3);
+    await harness.engine.pause();
+
+    const pendingResume = harness.deferNextResume();
+    const resuming = harness.engine.resume();
+    await harness.engine.pause();
+    pendingResume.resolve();
+
+    await expect(resuming).resolves.toBe('cancelled');
+    expect(harness.audibleSources()).toHaveLength(0);
+    expect(harness.engine.pausedPlayback?.offsetSec).toBeCloseTo(3);
+
+    await expect(harness.engine.resume()).resolves.toBe('started');
+    expect(harness.audibleSources()).toHaveLength(1);
+    expect(harness.audibleSources()[0]?.startArgs?.offsetSec).toBeCloseTo(3);
+  });
+
+  it('starts exactly one source for a rapid Resume, Pause, Resume sequence', async () => {
+    const harness = createLifecycleHarness();
+    await harness.engine.play(songRequest());
+    harness.advanceSec(2);
+    await harness.engine.pause();
+
+    const firstResumeContext = harness.deferNextResume();
+    const firstResume = harness.engine.resume();
+    await harness.engine.pause();
+    const secondResume = harness.engine.resume();
+
+    await expect(secondResume).resolves.toBe('started');
+    firstResumeContext.resolve();
+    await expect(firstResume).resolves.toBe('cancelled');
+    expect(harness.startedSources()).toHaveLength(2);
+    expect(harness.audibleSources()).toHaveLength(1);
+    expect(harness.audibleSources()[0]?.startArgs?.offsetSec).toBeCloseTo(2);
+  });
+
+  it('starts nothing when Stop lands while play() waits for context.resume()', async () => {
+    const harness = createLifecycleHarness({ initialState: 'suspended' });
+    const pendingResume = harness.deferNextResume();
+
+    const playing = harness.engine.play(songRequest());
+    harness.engine.stop();
+    pendingResume.resolve();
+
+    await expect(playing).resolves.toBe('cancelled');
+    expect(harness.startedSources()).toHaveLength(0);
+    expect(harness.engine.pausedPlayback).toBeNull();
+  });
+
+  it('never starts a shifted render for a start paused while the context resumes', async () => {
+    const harness = createLifecycleHarness({ initialState: 'suspended' });
+    const pendingResume = harness.deferNextResume();
+
+    const playing = harness.engine.play(songRequest({ semitoneShift: -2 }));
+    await harness.engine.pause();
+    pendingResume.resolve();
+
+    await expect(playing).resolves.toBe('cancelled');
+    expect(vi.mocked(processOffline)).not.toHaveBeenCalled();
+    expect(harness.startedSources()).toHaveLength(0);
+  });
+});
+
+describe('failed resume is a playback failure (Playback lifecycle 10 and 7)', () => {
+  beforeEach(() => {
+    vi.mocked(processOffline).mockClear();
+    vi.stubGlobal('navigator', { deviceMemory: 8 });
+    vi.stubGlobal('window', globalThis);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('rejects a resume whose context.resume() rejects with the audio-unavailable reason', async () => {
+    const harness = createLifecycleHarness();
+    await harness.engine.play(songRequest());
+    await harness.engine.pause();
+    harness.context.resume.mockRejectedValueOnce(new Error('NotAllowedError'));
+
+    await expect(harness.engine.resume()).rejects.toMatchObject({ reason: 'audio-unavailable' });
+    expect(harness.audibleSources()).toHaveLength(0);
+  });
+
+  it('treats a context.resume() that does not settle within 3 s as audio-unavailable', async () => {
+    vi.useFakeTimers();
+    const harness = createLifecycleHarness();
+    const started = harness.engine.play(songRequest());
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(started).resolves.toBe('started');
+    await harness.engine.pause();
+    harness.context.resume.mockImplementationOnce(() => new Promise<void>(() => undefined));
+
+    const resuming = harness.engine.resume();
+    let settled = false;
+    const outcome = resuming.then(
+      () => 'resolved',
+      (error: unknown) => {
+        settled = true;
+        return error;
+      }
+    );
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    await expect(outcome).resolves.toMatchObject({ reason: 'audio-unavailable' });
+    expect(harness.audibleSources()).toHaveLength(0);
+  });
+
+  it('treats a context that stays suspended after resume() resolves as audio-unavailable', async () => {
+    const harness = createLifecycleHarness({ initialState: 'suspended' });
+    harness.context.resume.mockImplementationOnce(async () => undefined);
+
+    await expect(harness.engine.play(songRequest())).rejects.toMatchObject({ reason: 'audio-unavailable' });
+    expect(harness.startedSources()).toHaveLength(0);
+  });
+
+  it('ignores a context.resume() rejection that belongs to a resume superseded by Pause', async () => {
+    const harness = createLifecycleHarness();
+    await harness.engine.play(songRequest());
+    harness.advanceSec(1);
+    await harness.engine.pause();
+    const pendingResume = harness.deferNextResume();
+
+    const resuming = harness.engine.resume();
+    await harness.engine.pause();
+    pendingResume.reject(new Error('late NotAllowedError'));
+
+    await expect(resuming).resolves.toBe('cancelled');
+    expect(harness.engine.pausedPlayback?.offsetSec).toBeCloseTo(1);
+  });
+
+  it('rejects a resume whose shared render fails, after a single render, and disables shifted playback for that source', async () => {
+    const harness = createLifecycleHarness();
+    const render = deferNextRender();
+    const prepare = vi.spyOn(harness.engine, 'prepareShiftedSegment');
+
+    const playing = harness.engine.play(songRequest({ semitoneShift: -2 }));
+    await waitForRenderCalls(1);
+    await harness.engine.pause();
+    const resuming = harness.engine.resume();
+    // Keep the render pending until the resume asks for it, so only a shared in-flight render passes.
+    await vi.waitFor(() => expect(prepare).toHaveBeenCalledTimes(2));
+    render.reject(new Error('worklet crashed'));
+
+    await expect(playing).resolves.toBe('cancelled');
+    await expect(resuming).rejects.toMatchObject({ reason: 'render-failed' });
+    expect(vi.mocked(processOffline)).toHaveBeenCalledTimes(1);
+    expect(harness.engine.getPitchShiftCapability()).toMatchObject({ enabled: false, reason: 'render-failed' });
+    expect(harness.startedSources()).toHaveLength(0);
+  });
+});
+
+describe('source identity for renders, preflight and decoding (Playback lifecycle 11, key-shift 2 and 4)', () => {
+  beforeEach(() => {
+    vi.mocked(processOffline).mockClear();
+    vi.stubGlobal('navigator', { deviceMemory: 8 });
+    vi.stubGlobal('window', globalThis);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps a render requested for the previous source out of the new source cache and playback', async () => {
+    const harness = createLifecycleHarness();
+    const renderA = deferNextRender();
+    const playingA = harness.engine.play(songRequest({ semitoneShift: -2 }));
+    await waitForRenderCalls(1);
+
+    harness.context.decodeAudioData.mockResolvedValueOnce(createMarkedBuffer(20, 0.25));
+    await expect(harness.engine.load(new Blob(['source-b']))).resolves.toBe(20);
+    harness.engine.preflightCapability = { enabled: true, reason: null, standardPlaybackEnabled: true };
+    renderA.resolve(createMarkedBuffer(10, 0.5));
+
+    await expect(playingA).resolves.toBe('cancelled');
+    expect(harness.startedSources()).toHaveLength(0);
+    expect(harness.engine.preparedShift.get(-2, TEN_SECOND_SEGMENT, 1)).toBeNull();
+
+    await expect(harness.engine.play(songRequest({
+      semitoneShift: -2,
+      segment: { startSec: 0, endSec: 10, sourceDurationSec: 20 }
+    }))).resolves.toBe('started');
+    expect(vi.mocked(processOffline)).toHaveBeenCalledTimes(2);
+    const renderInput = vi.mocked(processOffline).mock.calls[1]?.[0].input as unknown as FakeAudioBuffer;
+    expect(renderInput.getChannelData(0)[0]).toBe(0.25);
+  });
+
+  it('starts a new render for the new source when the same key, segment and tempo is still rendering for the previous source', async () => {
+    const harness = createLifecycleHarness();
+    const renderA = deferNextRender();
+    const playingA = harness.engine.play(songRequest({ semitoneShift: -2 }));
+    await waitForRenderCalls(1);
+
+    harness.context.decodeAudioData.mockResolvedValueOnce(createMarkedBuffer(30, 0.25));
+    await expect(harness.engine.load(new Blob(['source-b']))).resolves.toBe(30);
+    harness.engine.preflightCapability = { enabled: true, reason: null, standardPlaybackEnabled: true };
+    const renderB = deferNextRender();
+    const playingB = harness.engine.play(songRequest({ semitoneShift: -2 }));
+    await waitForRenderCalls(2);
+    const renderInputB = vi.mocked(processOffline).mock.calls[1]?.[0].input as unknown as FakeAudioBuffer;
+    expect(renderInputB.getChannelData(0)[0]).toBe(0.25);
+
+    const renderedA = createMarkedBuffer(10, 0.5);
+    renderA.resolve(renderedA);
+    await expect(playingA).resolves.toBe('cancelled');
+    expect(harness.startedSources()).toHaveLength(0);
+    expect(harness.engine.preparedShift.get(-2, TEN_SECOND_SEGMENT, 1)).toBeNull();
+
+    const renderedB = createMarkedBuffer(10, 0.75);
+    renderB.resolve(renderedB);
+    await expect(playingB).resolves.toBe('started');
+    expect(harness.startedSources()).toHaveLength(1);
+    expect(harness.startedSources()[0]?.buffer).toBe(renderedB);
+    expect(harness.engine.preparedShift.get(-2, TEN_SECOND_SEGMENT, 1)).toBe(renderedB);
+    expect(vi.mocked(processOffline)).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps shifted playback enabled for the new source when the previous source render fails', async () => {
+    const harness = createLifecycleHarness();
+    const renderA = deferNextRender();
+    const playingA = harness.engine.play(songRequest({ semitoneShift: -2 }));
+    await waitForRenderCalls(1);
+
+    harness.context.decodeAudioData.mockResolvedValueOnce(createMarkedBuffer(20, 0.25));
+    await harness.engine.load(new Blob(['source-b']));
+    renderA.reject(new Error('source A render failed'));
+
+    await expect(playingA).resolves.toBe('cancelled');
+    expect(harness.engine.preflightCapability).toBeNull();
+    expect(harness.engine.getPitchShiftCapability().enabled).toBe(true);
+  });
+
+  it('never records a preflight that finishes after a newer source loaded', async () => {
+    const harness = createLifecycleHarness();
+    harness.engine.preflightCapability = null;
+    const trialA = deferNextRender();
+    const preflightA = harness.engine.preflightPitchShift();
+    await waitForRenderCalls(1);
+
+    await harness.engine.load(new Blob(['source-b']));
+    trialA.reject(new Error('source A trial failed'));
+
+    await expect(preflightA).resolves.toMatchObject({ enabled: false, reason: 'preflight-failed' });
+    expect(harness.engine.preflightCapability).toBeNull();
+    expect(harness.engine.getPitchShiftCapability().enabled).toBe(true);
+  });
+
+  it('records a preflight failure for the source that is still current', async () => {
+    const harness = createLifecycleHarness();
+    harness.engine.preflightCapability = null;
+    const trial = deferNextRender();
+    const preflight = harness.engine.preflightPitchShift();
+    await waitForRenderCalls(1);
+    trial.reject(new Error('trial failed'));
+
+    await expect(preflight).resolves.toMatchObject({ enabled: false, reason: 'preflight-failed' });
+    expect(harness.engine.getPitchShiftCapability()).toMatchObject({ enabled: false, reason: 'preflight-failed' });
+  });
+
+  it('keeps the latest load as the decoded source when an earlier decode finishes last', async () => {
+    const harness = createLifecycleHarness();
+    const decodeA = createDeferred<FakeAudioBuffer>();
+    const sourceB = createMarkedBuffer(20, 0.25);
+    harness.context.decodeAudioData.mockImplementation(async (encoded: ArrayBuffer) => (
+      new TextDecoder().decode(encoded) === 'source-a' ? decodeA.promise : sourceB
+    ));
+
+    const loadA = harness.engine.load(new Blob(['source-a']));
+    const loadB = harness.engine.load(new Blob(['source-b']));
+    await expect(loadB).resolves.toBe(20);
+    decodeA.resolve(createMarkedBuffer(30, 0.75));
+
+    await expect(loadA).rejects.toMatchObject({ reason: 'superseded' });
+    expect(harness.engine.decodedSource).toBe(sourceB);
+    expect(harness.engine.durationSec).toBe(20);
+  });
+
+  it('keeps the latest load as the decoded source when the earlier decode finishes first', async () => {
+    const harness = createLifecycleHarness();
+    const decodeB = createDeferred<FakeAudioBuffer>();
+    const sourceB = createMarkedBuffer(20, 0.25);
+    harness.context.decodeAudioData.mockImplementation(async (encoded: ArrayBuffer) => (
+      new TextDecoder().decode(encoded) === 'source-b' ? decodeB.promise : createMarkedBuffer(30, 0.75)
+    ));
+
+    const loadA = harness.engine.load(new Blob(['source-a']));
+    const loadB = harness.engine.load(new Blob(['source-b']));
+    await expect(loadA).rejects.toMatchObject({ reason: 'superseded' });
+    decodeB.resolve(sourceB);
+
+    await expect(loadB).resolves.toBe(20);
+    expect(harness.engine.decodedSource).toBe(sourceB);
+  });
+
+  it('does not let a superseded render (key changed again) disable shifted playback', async () => {
+    const harness = createLifecycleHarness();
+    const renderMinus2 = deferNextRender();
+    const firstRun = harness.engine.play(songRequest({ semitoneShift: -2 }));
+    await waitForRenderCalls(1);
+    harness.engine.stop();
+    const renderMinus4 = deferNextRender();
+    const secondRun = harness.engine.play(songRequest({ semitoneShift: -4 }));
+    await waitForRenderCalls(2);
+
+    renderMinus2.reject(new Error('superseded render failed'));
+    await expect(firstRun).resolves.toBe('cancelled');
+    expect(harness.engine.getPitchShiftCapability().enabled).toBe(true);
+
+    const renderedMinus4 = createMarkedBuffer(10, 0.5);
+    renderMinus4.resolve(renderedMinus4);
+    await expect(secondRun).resolves.toBe('started');
+    expect(harness.engine.preparedShift.get(-4, TEN_SECOND_SEGMENT, 1)).toBe(renderedMinus4);
+  });
+
+  it('never lets an older render that settles later overwrite the cached current render', async () => {
+    const harness = createLifecycleHarness();
+    const renderMinus2 = deferNextRender();
+    const firstRun = harness.engine.play(songRequest({ semitoneShift: -2 }));
+    await waitForRenderCalls(1);
+    harness.engine.stop();
+    const renderMinus4 = deferNextRender();
+    const secondRun = harness.engine.play(songRequest({ semitoneShift: -4 }));
+    await waitForRenderCalls(2);
+
+    const renderedMinus4 = createMarkedBuffer(10, 0.5);
+    renderMinus4.resolve(renderedMinus4);
+    await expect(secondRun).resolves.toBe('started');
+    renderMinus2.resolve(createMarkedBuffer(10, 0.5));
+    await expect(firstRun).resolves.toBe('cancelled');
+
+    expect(harness.engine.preparedShift.get(-4, TEN_SECOND_SEGMENT, 1)).toBe(renderedMinus4);
+    expect(harness.engine.preparedShift.get(-2, TEN_SECOND_SEGMENT, 1)).toBeNull();
+    expect(harness.startedSources()).toHaveLength(1);
+  });
+});
+
+describe('in-flight shifted render sharing (key-shift 2)', () => {
+  beforeEach(() => {
+    vi.mocked(processOffline).mockClear();
+    vi.stubGlobal('navigator', { deviceMemory: 8 });
+    vi.stubGlobal('window', globalThis);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('renders once when Pause lands during the first render and Resume follows', async () => {
+    const harness = createLifecycleHarness();
+    const render = deferNextRender();
+    const prepare = vi.spyOn(harness.engine, 'prepareShiftedSegment');
+
+    const playing = harness.engine.play(songRequest({ semitoneShift: -2 }));
+    await waitForRenderCalls(1);
+    await harness.engine.pause();
+    const resuming = harness.engine.resume();
+    // Keep the render pending until the resume asks for it, so only a shared in-flight render passes.
+    await vi.waitFor(() => expect(prepare).toHaveBeenCalledTimes(2));
+    render.resolve(createMarkedBuffer(10, 0.5));
+
+    await expect(playing).resolves.toBe('cancelled');
+    await expect(resuming).resolves.toBe('started');
+    expect(vi.mocked(processOffline)).toHaveBeenCalledTimes(1);
+    expect(harness.startedSources()).toHaveLength(1);
+  });
+
+  it('shares one in-flight promise between concurrent prepares of the same request', async () => {
+    const harness = createLifecycleHarness();
+    const render = deferNextRender();
+
+    const first = harness.engine.prepareShiftedSegment(TEN_SECOND_SEGMENT, -2, 1);
+    const second = harness.engine.prepareShiftedSegment(TEN_SECOND_SEGMENT, -2, 1);
+    expect(second).toBe(first);
+    await waitForRenderCalls(1);
+    const rendered = createMarkedBuffer(10, 0.5);
+    render.resolve(rendered);
+
+    await expect(first).resolves.toBe(rendered);
+    expect(vi.mocked(processOffline)).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a separate render for a different key', async () => {
+    const harness = createLifecycleHarness();
+
+    const minus2 = harness.engine.prepareShiftedSegment(TEN_SECOND_SEGMENT, -2, 1);
+    await waitForRenderCalls(1);
+    const minus4 = harness.engine.prepareShiftedSegment(TEN_SECOND_SEGMENT, -4, 1);
+
+    expect(minus4).not.toBe(minus2);
+    await Promise.allSettled([minus2, minus4]);
+    expect(vi.mocked(processOffline)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(processOffline).mock.calls.map((call) => call[0].pitchSemitones)).toEqual([-2, -4]);
+  });
+});
+
+describe('system interruption of the playback context (Playback lifecycle 12)', () => {
+  beforeEach(() => {
+    vi.mocked(processOffline).mockClear();
+    vi.stubGlobal('navigator', { deviceMemory: 8 });
+    vi.stubGlobal('window', globalThis);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('silences the active pass, keeps its offset and notifies once when the system suspends the context', async () => {
+    const harness = createLifecycleHarness();
+    const interrupted = vi.fn();
+    harness.engine.onInterrupted(interrupted);
+    await harness.engine.play(songRequest());
+    harness.advanceSec(4);
+
+    harness.setState('suspended');
+
+    expect(harness.audibleSources()).toHaveLength(0);
+    expect(harness.engine.pausedPlayback?.offsetSec).toBeCloseTo(4);
+    expect(interrupted).toHaveBeenCalledOnce();
+
+    harness.setState('running');
+    expect(harness.audibleSources()).toHaveLength(0);
+    expect(interrupted).toHaveBeenCalledOnce();
+
+    await expect(harness.engine.resume()).resolves.toBe('started');
+    expect(harness.audibleSources()).toHaveLength(1);
+    expect(harness.audibleSources()[0]?.startArgs?.offsetSec).toBeCloseTo(4);
+  });
+
+  it('treats the iOS interrupted state like a suspension', async () => {
+    const harness = createLifecycleHarness();
+    const interrupted = vi.fn();
+    harness.engine.onInterrupted(interrupted);
+    await harness.engine.play(songRequest());
+
+    harness.setState('interrupted');
+
+    expect(harness.audibleSources()).toHaveLength(0);
+    expect(interrupted).toHaveBeenCalledOnce();
+  });
+
+  it('notifies once when an interrupted context moves on to suspended', async () => {
+    const harness = createLifecycleHarness();
+    const interrupted = vi.fn();
+    harness.engine.onInterrupted(interrupted);
+    await harness.engine.play(songRequest());
+
+    harness.setState('interrupted');
+    harness.setState('suspended');
+
+    expect(interrupted).toHaveBeenCalledOnce();
+    expect(harness.audibleSources()).toHaveLength(0);
+  });
+
+  it('cancels a start whose context.resume() is pending when the system interrupts the context', async () => {
+    const harness = createLifecycleHarness();
+    const interrupted = vi.fn();
+    harness.engine.onInterrupted(interrupted);
+    const pendingResume = harness.deferNextResume();
+
+    const playing = harness.engine.play(songRequest());
+    harness.setState('suspended');
+    pendingResume.resolve();
+
+    await expect(playing).resolves.toBe('cancelled');
+    expect(harness.startedSources()).toHaveLength(0);
+    expect(harness.engine.pausedPlayback?.offsetSec).toBe(0);
+    expect(interrupted).toHaveBeenCalledOnce();
+  });
+
+  it('cancels a pass start whose render is pending when the system interrupts the context', async () => {
+    const harness = createLifecycleHarness();
+    const interrupted = vi.fn();
+    harness.engine.onInterrupted(interrupted);
+    const render = deferNextRender();
+
+    const playing = harness.engine.play(songRequest({ semitoneShift: -2 }));
+    await waitForRenderCalls(1);
+    harness.setState('suspended');
+    harness.setState('running');
+    render.resolve(createMarkedBuffer(10, 0.5));
+
+    await expect(playing).resolves.toBe('cancelled');
+    expect(harness.startedSources()).toHaveLength(0);
+    expect(harness.engine.pausedPlayback?.offsetSec).toBe(0);
+    expect(interrupted).toHaveBeenCalledOnce();
+  });
+
+  it('still notifies a system suspension between passes so a resting session can pause', async () => {
+    const harness = createLifecycleHarness();
+    const interrupted = vi.fn();
+    harness.engine.onInterrupted(interrupted);
+    await harness.engine.play(songRequest());
+    harness.startedSources()[0]?.end();
+
+    harness.setState('suspended');
+
+    expect(interrupted).toHaveBeenCalledOnce();
+    expect(harness.audibleSources()).toHaveLength(0);
+  });
+
+  it('never reports its own pause, stop or dispose as an interruption', async () => {
+    const harness = createLifecycleHarness();
+    const interrupted = vi.fn();
+    harness.engine.onInterrupted(interrupted);
+    await harness.engine.play(songRequest());
+
+    await harness.engine.pause();
+    await harness.engine.resume();
+    harness.engine.stop();
+    harness.engine.dispose();
+    await Promise.resolve();
+
+    expect(harness.context.close).toHaveBeenCalledOnce();
+    expect(harness.context.suspend).not.toHaveBeenCalled();
+    expect(interrupted).not.toHaveBeenCalled();
   });
 });

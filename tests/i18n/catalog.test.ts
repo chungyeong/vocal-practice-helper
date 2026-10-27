@@ -15,7 +15,7 @@ type PitchShiftFailureReason =
   | 'insufficient-memory'
   | 'preflight-failed'
   | 'render-failed';
-type PlaybackFailureReason = PitchShiftFailureReason | 'source-not-loaded' | 'unknown';
+type PlaybackFailureReason = PitchShiftFailureReason | 'source-not-loaded' | 'audio-unavailable' | 'unknown';
 type PitchShiftCapabilityMessage = (locale: AppLocale, reason: PitchShiftFailureReason) => string;
 type PlaybackFailureMessage = (locale: AppLocale, reason: PlaybackFailureReason) => string;
 type ReferenceLegendMessage = (locale: AppLocale, variant: 'manual' | 'automatic') => string;
@@ -154,8 +154,10 @@ describe('local interface translations', () => {
   });
 
   it.each<AppLocale>(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'])('provides every typed practice runtime status for %s', (locale) => {
-    for (const key of ['playing', 'preparing-shift', 'rest', 'paused', 'complete', 'recording-limit'] as const) {
-      expect(practiceRuntimeMessage(locale, key, { pass: 1, semitoneShift: 0, nextPass: 2 })).not.toBe('');
+    for (const key of ['playing', 'preparing-shift', 'rest', 'paused', 'interrupted', 'complete', 'recording-limit'] as const) {
+      const message: unknown = practiceRuntimeMessage(locale, key, { pass: 1, semitoneShift: 0, nextPass: 2 });
+      expect(typeof message, `${locale} ${key}`).toBe('string');
+      expect(String(message).trim().length, `${locale} ${key}`).toBeGreaterThan(0);
     }
   });
 
@@ -334,5 +336,46 @@ describe('local interface translations', () => {
       'y su archivo de canción guardados en este navegador se eliminarán. Las grabaciones se conservan.'
     );
     expect(localizeAppCopy('en', body)).toMatch(/^template and/);
+  });
+
+  it('provides a real system-interruption runtime message in every locale', () => {
+    const locales: readonly AppLocale[] = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'];
+    const messages = locales.map((locale) => practiceRuntimeMessage(locale, 'interrupted'));
+
+    expect(messages.every((message) => message.trim() !== '')).toBe(true);
+    expect(messages[0]).toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+    for (const [index, locale] of locales.entries()) {
+      if (locale !== 'ko') {
+        expect(messages[index]).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+      }
+      expect(messages[index]).not.toBe(practiceRuntimeMessage(locale, 'paused'));
+    }
+    const english = practiceRuntimeMessage('en', 'interrupted');
+    for (const locale of ['ko', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+      expect(practiceRuntimeMessage(locale, 'interrupted')).not.toBe(english);
+    }
+    expect(practiceRuntimeMessage('zh-CN', 'interrupted')).not.toBe(practiceRuntimeMessage('zh-TW', 'interrupted'));
+  });
+
+  it('explains an audio output that cannot start as its own typed playback failure in every locale', () => {
+    expect(typeof playbackFailureMessage).toBe('function');
+    if (!playbackFailureMessage) {
+      return;
+    }
+    const locales: readonly AppLocale[] = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'];
+    const english = playbackFailureMessage('en', 'audio-unavailable');
+
+    for (const locale of locales) {
+      const message = playbackFailureMessage(locale, 'audio-unavailable');
+      expect(message).not.toBe('');
+      expect(message).not.toBe(playbackFailureMessage(locale, 'unknown'));
+      expect(message).not.toBe(playbackFailureMessage(locale, 'render-failed'));
+      if (locale !== 'ko') {
+        expect(message).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+      }
+      if (locale !== 'en') {
+        expect(message).not.toBe(english);
+      }
+    }
   });
 });

@@ -1,7 +1,7 @@
 # Slow Practice Playback — 느린 연습 재생 SDD
 
 상태: 승인·구현 완료 (2026-07-19)
-관련 스펙 개정: `local-vocal-practice-pwa.md` §키 조절(53-54, 217-223, 302-303, 312행 인근), `practice-reliability-and-ux.md` §Key-shift quality gate(105-119행) — 아래 "스펙 개정" 절 참조.
+관련 스펙 개정: `local-vocal-practice-pwa.md` §키 조절(53-54, 217-223, 302-303, 312행 인근), `practice-reliability-and-ux.md` §Key-shift & tempo quality gate(133-157행) — 아래 "스펙 개정" 절 참조.
 
 ## 목표
 
@@ -20,7 +20,7 @@
 | B2 | 피치 불변 | 어떤 템포에서도 피치 변화 없음. 템포 컨트롤을 키 조절로 표기·광고하지 않는다 |
 | B3 | 적용 시점 | 재생 중 변경은 **다음 회차부터** 적용 (키 조절과 동일한 pending 큐 의미론, mid-pass 그래프 교체 금지). 정지 중 변경은 즉시 반영. 큐 상태 메시지 표시 |
 | B4 | 렌더 조건 | `shift ≠ 0 OR rate ≠ 1.0`이면 사전 렌더 경로, 둘 다 기본값이면 기존 무변조 경로 그대로 (rate=1 회귀 0) |
-| B5 | 캐시 | 렌더 캐시 키를 (semitoneShift, **rate**, segment)로 확장. 1-엔트리 정책 유지 (practice-reliability-and-ux.md:108-111 준수) |
+| B5 | 캐시 | 렌더 캐시 키를 (semitoneShift, **rate**, segment)로 확장. 1-엔트리 정책 유지 (practice-reliability-and-ux.md:141-144 준수) |
 | B6 | 렌더 검증 | `isUsableShiftRender` 기대 길이 = `round(입력 길이 / rate)` ±2%로 일반화 (현행 ±2% 게이트가 정상 템포 렌더를 무효 판정하는 것 방지) |
 | B7 | 위치 매핑 | `playbackPositionSec`/`resolvePlaybackOffset`/pause·resume 오프셋에 rate 반영: `소스시간 = 시작점 + 실경과 × rate`, 렌더 버퍼 내 시작 오프셋 = `소스 오프셋 / rate`. **기준선 차트·뷰포트 정렬의 핵심** — 순수 키시프트(rate=1)와 무변조 경로는 수치 동일성 유지 |
 | B8 | 실패 강등 | 렌더 실패/타임아웃/검증 불합격 시 기존 capability 기계 재사용: 컨트롤 비활성화 + **100%(원템포)로 안전 강등**. 피치를 바꾸거나 임의 속도로 재생하는 폴백 금지 |

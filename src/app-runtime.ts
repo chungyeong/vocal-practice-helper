@@ -1,7 +1,8 @@
 import {
   isLocalAudioPlaybackFailure,
   type LocalAudioEngine,
-  type LocalAudioPlaybackFailureReason
+  type LocalAudioPlaybackFailureReason,
+  type PlaybackStartResult
 } from './audio/engine';
 import { validateLoopCount, validateRestSeconds, validateSegment, validateSemitoneShift, validateTempoRate, type Segment } from './domain/models';
 import { queueSemitoneChange, queueTempoChange } from './audio/pitch-shift';
@@ -19,11 +20,13 @@ interface StorePort {
   saveTemplate(template: PracticeTemplate, sourceBlob?: Blob): Promise<void>;
 }
 
+// A start or resume that resolves without a result is treated as 'started'.
 interface PlaybackPort {
-  play(request: { segment: PracticeTemplate['segment']; semitoneShift: number; tempoRate: number; onEnded: () => void }): Promise<void>;
+  play(request: { segment: PracticeTemplate['segment']; semitoneShift: number; tempoRate: number; onEnded: () => void }): Promise<PlaybackStartResult | void>;
   stop(): void;
   pause?(): Promise<void> | void;
-  resume?(): Promise<void> | void;
+  resume?(): Promise<PlaybackStartResult | void> | void;
+  onInterrupted?(listener: () => void): void;
 }
 
 export type PlaybackFailureReason = LocalAudioPlaybackFailureReason | 'unknown';
@@ -31,7 +34,9 @@ export type PlaybackFailureReason = LocalAudioPlaybackFailureReason | 'unknown';
 export type PracticeProgressEvent = SchedulerEvent
   | { type: 'preparing-shift'; pass: number; semitoneShift: number }
   | { type: 'playback-started'; pass: number }
-  | { type: 'playback-failed'; reason: PlaybackFailureReason };
+  | { type: 'playback-failed'; reason: PlaybackFailureReason }
+  | { type: 'playback-interrupted' }
+  | { type: 'rest-resumed'; nextPass: number };
 
 export interface StartPracticeDependencies {
   audio: AudioPort | LocalAudioEngine;
@@ -218,12 +223,19 @@ export class LocalPracticeSession {
   private queuedTempo: number | null = null;
   private playing = false;
   private paused = false;
+  // Identity of the current practice run; results of earlier runs are ignored.
+  private runId = 0;
+  private currentPass = 0;
+  private restNextPass: number | null = null;
+  private pauseCause: 'student' | 'interruption' = 'student';
 
   constructor(
     private readonly audio: PlaybackPort | LocalAudioEngine,
     private readonly onError: (reason: PlaybackFailureReason) => void = () => undefined,
     private readonly onProgress: (event: PracticeProgressEvent) => void = () => undefined
-  ) {}
+  ) {
+    this.audio.onInterrupted?.(() => this.interrupt());
+  }
 
   get playbackState(): 'idle' | 'playing' | 'paused' {
     if (!this.playing) {
@@ -257,57 +269,99 @@ export class LocalPracticeSession {
     if (this.playing) {
       return;
     }
+    this.runId += 1;
+    const run = this.runId;
     this.playing = true;
-    this.scheduler = new PracticeScheduler(
+    this.paused = false;
+    const scheduler = new PracticeScheduler(
       { loopCount: this.template.loopCount, restSeconds: this.template.restSeconds },
-      (event) => {
-        if (event.type === 'play') {
-          if (this.queuedShift !== null) {
-            this.currentShift = this.queuedShift;
-            this.queuedShift = null;
-          }
-          if (this.queuedTempo !== null) {
-            this.currentTempo = this.queuedTempo;
-            this.queuedTempo = null;
-          }
-        }
-        this.onProgress(event);
-        if (event.type === 'play') {
-          if (this.currentShift !== 0 || this.currentTempo !== 1) {
-            this.onProgress({ type: 'preparing-shift', pass: event.pass, semitoneShift: this.currentShift });
-          }
-          void this.audio
-            .play({
-              segment: this.template?.segment ?? null,
-              semitoneShift: this.currentShift,
-              tempoRate: this.currentTempo,
-              // The audio engine names the same pre-render rate playbackRate.
-              playbackRate: this.currentTempo,
-              onEnded: () => this.scheduler?.completePass()
-            })
-            .then(() => this.onProgress({ type: 'playback-started', pass: event.pass }))
-            .catch((error: unknown) => {
-              const reason: PlaybackFailureReason = isLocalAudioPlaybackFailure(error) ? error.reason : 'unknown';
-              this.scheduler?.stop();
-              this.scheduler = null;
-              this.playing = false;
-              this.paused = false;
-              if (reason === 'render-failed') {
-                // B8: a failed render demotes playback to the original tempo.
-                this.currentTempo = 1;
-                this.queuedTempo = null;
-              }
-              this.onProgress({ type: 'playback-failed', reason });
-              this.onError(reason);
-            });
-        }
-        if (event.type === 'complete') {
-          this.playing = false;
-          this.scheduler = null;
-        }
-      }
+      (event) => this.handleSchedulerEvent(run, scheduler, event)
     );
-    this.scheduler.start();
+    this.scheduler = scheduler;
+    scheduler.start();
+  }
+
+  private handleSchedulerEvent(run: number, scheduler: PracticeScheduler, event: SchedulerEvent): void {
+    if (run !== this.runId) {
+      return;
+    }
+    if (event.type === 'play') {
+      if (this.queuedShift !== null) {
+        this.currentShift = this.queuedShift;
+        this.queuedShift = null;
+      }
+      if (this.queuedTempo !== null) {
+        this.currentTempo = this.queuedTempo;
+        this.queuedTempo = null;
+      }
+      this.currentPass = event.pass;
+      this.restNextPass = null;
+    }
+    if (event.type === 'rest') {
+      this.restNextPass = event.nextPass;
+    }
+    this.onProgress(event.type === 'paused' && this.pauseCause === 'interruption' ? { type: 'playback-interrupted' } : event);
+    if (event.type === 'play') {
+      if (this.currentShift !== 0 || this.currentTempo !== 1) {
+        this.onProgress({ type: 'preparing-shift', pass: event.pass, semitoneShift: this.currentShift });
+      }
+      this.playPass(run, scheduler, event.pass);
+    }
+    if (event.type === 'complete') {
+      this.endRun();
+    }
+  }
+
+  private playPass(run: number, scheduler: PracticeScheduler, pass: number): void {
+    void this.audio
+      .play({
+        segment: this.template?.segment ?? null,
+        semitoneShift: this.currentShift,
+        tempoRate: this.currentTempo,
+        // The audio engine names the same pre-render rate playbackRate.
+        playbackRate: this.currentTempo,
+        onEnded: () => {
+          if (run === this.runId) {
+            scheduler.completePass();
+          }
+        }
+      })
+      .then(
+        (result) => this.reportStarted(run, pass, result),
+        (error: unknown) => this.reportFailure(run, error)
+      );
+  }
+
+  private reportStarted(run: number, pass: number, result: PlaybackStartResult | void): void {
+    if (run !== this.runId || result === 'cancelled' || this.paused) {
+      return;
+    }
+    this.onProgress({ type: 'playback-started', pass });
+  }
+
+  /** Handles a start or resume failure of the current run exactly once; ending the run invalidates later results. */
+  private reportFailure(run: number, error: unknown): void {
+    if (run !== this.runId) {
+      return;
+    }
+    const reason: PlaybackFailureReason = isLocalAudioPlaybackFailure(error) ? error.reason : 'unknown';
+    this.endRun();
+    this.audio.stop();
+    if (reason === 'render-failed') {
+      // B8: a failed render demotes playback to the original tempo.
+      this.currentTempo = 1;
+      this.queuedTempo = null;
+    }
+    this.onProgress({ type: 'playback-failed', reason });
+    this.onError(reason);
+  }
+
+  private endRun(): void {
+    this.runId += 1;
+    this.scheduler?.stop();
+    this.scheduler = null;
+    this.playing = false;
+    this.paused = false;
   }
 
   changeSemitone(requestedShift: number): void {
@@ -342,28 +396,54 @@ export class LocalPracticeSession {
     if (!this.playing || this.paused) {
       return;
     }
+    this.paused = true;
     this.scheduler?.pause();
     await this.audio.pause?.();
+  }
+
+  /**
+   * A system interruption pauses a playing, starting, or resting run (the
+   * engine has already silenced itself) and reports playback-interrupted
+   * instead of paused. Idle and paused sessions ignore it.
+   */
+  private interrupt(): void {
+    if (!this.playing || this.paused) {
+      return;
+    }
     this.paused = true;
+    this.pauseCause = 'interruption';
+    try {
+      this.scheduler?.pause();
+    } finally {
+      this.pauseCause = 'student';
+    }
   }
 
   async resume(): Promise<void> {
     if (!this.playing || !this.paused) {
       return;
     }
+    const run = this.runId;
     const resting = this.scheduler?.isResting ?? false;
     this.paused = false;
+    if (resting) {
+      if (this.restNextPass !== null) {
+        this.onProgress({ type: 'rest-resumed', nextPass: this.restNextPass });
+      }
+      this.scheduler?.resume();
+      return;
+    }
     this.scheduler?.resume();
-    if (!resting) {
-      await this.audio.resume?.();
+    try {
+      const result = await this.audio.resume?.();
+      this.reportStarted(run, this.currentPass, result);
+    } catch (error: unknown) {
+      this.reportFailure(run, error);
     }
   }
 
   stop(): void {
-    this.scheduler?.stop();
-    this.scheduler = null;
-    this.playing = false;
-    this.paused = false;
+    this.endRun();
     this.queuedShift = null;
     this.queuedTempo = null;
     this.audio.stop();
