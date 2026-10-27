@@ -1,0 +1,2552 @@
+{
+  "empty": {
+    "samples": [],
+    "viewports": [],
+    "curveMarkup": ""
+  },
+  "automatic-up-then-down": {
+    "samples": [
+      {
+        "timestampMs": 0,
+        "note": "C4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 40,
+        "note": "E4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 80,
+        "note": "G4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 120,
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 160,
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 200,
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 240,
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 280,
+        "note": "D5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 320,
+        "note": "D5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 360,
+        "note": "D5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 400,
+        "note": "D5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 440,
+        "note": "E5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 480,
+        "note": "—",
+        "cents": 0,
+        "confidence": 0,
+        "voiced": false
+      },
+      {
+        "timestampMs": 520,
+        "note": "G4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 560,
+        "note": "E4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 600,
+        "note": "C4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 640,
+        "note": "A3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 680,
+        "note": "A3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 720,
+        "note": "A3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 760,
+        "note": "A3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 800,
+        "note": "G3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 840,
+        "note": "G3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 880,
+        "note": "G3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 920,
+        "note": "G3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 960,
+        "note": "G3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1000,
+        "note": "F3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1040,
+        "note": "F3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      }
+    ],
+    "viewports": [
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 59,
+        "highMidi": 71
+      },
+      {
+        "lowMidi": 57,
+        "highMidi": 69
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 53,
+        "highMidi": 65
+      },
+      {
+        "lowMidi": 53,
+        "highMidi": 65
+      },
+      {
+        "lowMidi": 53,
+        "highMidi": 65
+      },
+      {
+        "lowMidi": 53,
+        "highMidi": 65
+      }
+    ],
+    "curveMarkup": "<path d=\"M 48.0 76.5 L 61.2 26.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polygon data-pitch-edge=\"above\" points=\"74.3,14.0 70.3,20.0 78.3,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"87.5,14.0 83.5,20.0 91.5,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"100.6,14.0 96.6,20.0 104.6,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"113.8,14.0 109.8,20.0 117.8,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"126.9,14.0 122.9,20.0 130.9,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"140.1,14.0 136.1,20.0 144.1,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"153.2,14.0 149.2,20.0 157.2,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"166.4,14.0 162.4,20.0 170.4,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"179.5,14.0 175.5,20.0 183.5,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"192.7,14.0 188.7,20.0 196.7,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"219.0,14.0 215.0,20.0 223.0,20.0\" fill=\"currentColor\"/><path d=\"M 232.2 26.5 L 245.3 76.5 L 258.5 114.0 L 271.6 114.0 L 284.8 114.0 L 297.9 114.0 L 311.1 139.0 L 324.2 139.0 L 337.4 139.0 L 350.5 139.0 L 363.7 139.0 L 376.8 164.0 L 390.0 164.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+  },
+  "run-broken-within-last-four": {
+    "samples": [
+      {
+        "timestampMs": 500,
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 540,
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 580,
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 620,
+        "note": "—",
+        "cents": 0,
+        "confidence": 0,
+        "voiced": false
+      },
+      {
+        "timestampMs": 660,
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 700,
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 740,
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 780,
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 820,
+        "note": "D5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 860,
+        "note": "D5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 900,
+        "note": "D5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 940,
+        "note": "—",
+        "cents": 0,
+        "confidence": 0,
+        "voiced": false
+      },
+      {
+        "timestampMs": 980,
+        "note": "D5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1020,
+        "note": "D5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1060,
+        "note": "B2",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1100,
+        "note": "B2",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1140,
+        "note": "B2",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1180,
+        "note": "—",
+        "cents": 0,
+        "confidence": 0,
+        "voiced": false
+      },
+      {
+        "timestampMs": 1220,
+        "note": "B2",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      }
+    ],
+    "viewports": [
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      }
+    ],
+    "curveMarkup": "<path d=\"M 143.8 39.0 L 157.4 39.0 L 171.1 39.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M 198.5 39.0 L 212.2 39.0 L 225.8 39.0 L 239.5 39.0 L 253.2 14.0 L 266.9 14.0 L 280.6 14.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M 307.9 14.0 L 321.6 14.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polygon data-pitch-edge=\"below\" points=\"335.3,164.0 331.3,158.0 339.3,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"349.0,164.0 345.0,158.0 353.0,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"362.6,164.0 358.6,158.0 366.6,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"390.0,164.0 386.0,158.0 394.0,158.0\" fill=\"currentColor\"/>"
+  },
+  "edges-and-jumps": {
+    "samples": [
+      {
+        "timestampMs": 1000,
+        "note": "C4",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1040,
+        "note": "C6",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1080,
+        "note": "D6",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1120,
+        "note": "C4",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1160,
+        "note": "G4",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1200,
+        "note": "C2",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1240,
+        "note": "A#3",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1280,
+        "note": "F#4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1320,
+        "note": "Bb4",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1360,
+        "note": "C4",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1400,
+        "note": "C#5",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1440,
+        "note": "D#5",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1480,
+        "note": "not-a-note",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1520,
+        "note": "E4",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      }
+    ],
+    "viewports": [
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      }
+    ],
+    "curveMarkup": "<polygon data-pitch-edge=\"below\" points=\"212.2,164.0 208.2,158.0 216.2,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"225.8,14.0 221.8,20.0 229.8,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"239.5,14.0 235.5,20.0 243.5,20.0\" fill=\"currentColor\"/><circle cx=\"253.2\" cy=\"163.5\" r=\"3.5\" fill=\"currentColor\"/><circle cx=\"266.9\" cy=\"75.5\" r=\"3.5\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"280.6,164.0 276.6,158.0 284.6,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"294.2,164.0 290.2,158.0 298.2,158.0\" fill=\"currentColor\"/><path d=\"M 307.9 89.0 L 321.6 38.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"335.3\" cy=\"163.0\" r=\"3.5\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"349.0,14.0 345.0,20.0 353.0,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"362.6,14.0 358.6,20.0 366.6,20.0\" fill=\"currentColor\"/><circle cx=\"390.0\" cy=\"113.5\" r=\"3.5\" fill=\"currentColor\"/>"
+  },
+  "missing-timestamps": {
+    "samples": [
+      {
+        "note": "C4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "note": "E4",
+        "cents": 30,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "note": "—",
+        "cents": 0,
+        "confidence": 0,
+        "voiced": false
+      },
+      {
+        "note": "B4",
+        "cents": -20,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "note": "E5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      }
+    ],
+    "viewports": [
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      }
+    ],
+    "curveMarkup": "<polygon data-pitch-edge=\"below\" points=\"116.4,164.0 112.4,158.0 120.4,158.0\" fill=\"currentColor\"/><circle cx=\"150.6\" cy=\"135.3\" r=\"3.5\" fill=\"currentColor\"/><path d=\"M 219.0 54.0 L 253.2 39.0 L 287.4 39.0 L 321.6 39.0 L 355.8 39.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polygon data-pitch-edge=\"above\" points=\"390.0,14.0 386.0,20.0 394.0,20.0\" fill=\"currentColor\"/>"
+  },
+  "long-session": {
+    "samples": [
+      {
+        "timestampMs": 0,
+        "note": "C3",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 40,
+        "note": "C3",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 80,
+        "note": "C3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 120,
+        "note": "C3",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 160,
+        "note": "C3",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 200,
+        "note": "C3",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 240,
+        "note": "C3",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 280,
+        "note": "C3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 320,
+        "note": "C3",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 360,
+        "note": "C3",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 400,
+        "note": "C3",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 440,
+        "note": "C3",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 480,
+        "note": "C3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 520,
+        "note": "C3",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 560,
+        "note": "C3",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 600,
+        "note": "C3",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 640,
+        "note": "E3",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 680,
+        "note": "E3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 720,
+        "note": "E3",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 760,
+        "note": "E3",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 800,
+        "note": "E3",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 840,
+        "note": "E3",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 880,
+        "note": "E3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 920,
+        "note": "E3",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 960,
+        "note": "E3",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1000,
+        "note": "E3",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1040,
+        "note": "E3",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1080,
+        "note": "E3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1120,
+        "note": "E3",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1160,
+        "note": "E3",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1200,
+        "note": "E3",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1240,
+        "note": "E3",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1280,
+        "note": "G3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1320,
+        "note": "G3",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1360,
+        "note": "G3",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1400,
+        "note": "G3",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1440,
+        "note": "—",
+        "cents": 0,
+        "confidence": 0,
+        "voiced": false
+      },
+      {
+        "timestampMs": 1480,
+        "note": "G3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1520,
+        "note": "G3",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1560,
+        "note": "G3",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1600,
+        "note": "G3",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1640,
+        "note": "G3",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1680,
+        "note": "G3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1720,
+        "note": "G3",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1760,
+        "note": "G3",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1800,
+        "note": "G3",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1840,
+        "note": "G3",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1880,
+        "note": "G3",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1920,
+        "note": "C4",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 1960,
+        "note": "C4",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2000,
+        "note": "C4",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2040,
+        "note": "C4",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2080,
+        "note": "C4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2120,
+        "note": "C4",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2160,
+        "note": "C4",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2200,
+        "note": "C4",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2240,
+        "note": "C4",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2280,
+        "note": "C4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2320,
+        "note": "C4",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2360,
+        "note": "C4",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2400,
+        "note": "C4",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2440,
+        "note": "C4",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2480,
+        "note": "C4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2520,
+        "note": "C4",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2560,
+        "note": "E4",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2600,
+        "note": "E4",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2640,
+        "note": "E4",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2680,
+        "note": "E4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2720,
+        "note": "E4",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2760,
+        "note": "E4",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2800,
+        "note": "E4",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2840,
+        "note": "E4",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2880,
+        "note": "E4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 2920,
+        "note": "—",
+        "cents": 0,
+        "confidence": 0,
+        "voiced": false
+      },
+      {
+        "timestampMs": 2960,
+        "note": "E4",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3000,
+        "note": "E4",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3040,
+        "note": "E4",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3080,
+        "note": "E4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3120,
+        "note": "E4",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3160,
+        "note": "E4",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3200,
+        "note": "G4",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3240,
+        "note": "G4",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3280,
+        "note": "G4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3320,
+        "note": "G4",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3360,
+        "note": "G4",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3400,
+        "note": "G4",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3440,
+        "note": "G4",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3480,
+        "note": "G4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3520,
+        "note": "G4",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3560,
+        "note": "G4",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3600,
+        "note": "G4",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3640,
+        "note": "G4",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3680,
+        "note": "G4",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3720,
+        "note": "G4",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3760,
+        "note": "G4",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3800,
+        "note": "G4",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3840,
+        "note": "C5",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3880,
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3920,
+        "note": "C5",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 3960,
+        "note": "C5",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4000,
+        "note": "C5",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4040,
+        "note": "C5",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4080,
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4120,
+        "note": "C5",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4160,
+        "note": "C5",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4200,
+        "note": "C5",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4240,
+        "note": "C5",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4280,
+        "note": "C5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4320,
+        "note": "C5",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4360,
+        "note": "C5",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4400,
+        "note": "—",
+        "cents": 0,
+        "confidence": 0,
+        "voiced": false
+      },
+      {
+        "timestampMs": 4440,
+        "note": "C5",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4480,
+        "note": "E5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4520,
+        "note": "E5",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4560,
+        "note": "E5",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4600,
+        "note": "E5",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4640,
+        "note": "E5",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4680,
+        "note": "E5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4720,
+        "note": "E5",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4760,
+        "note": "E5",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4800,
+        "note": "E5",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4840,
+        "note": "E5",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4880,
+        "note": "E5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4920,
+        "note": "E5",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 4960,
+        "note": "E5",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5000,
+        "note": "E5",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5040,
+        "note": "E5",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5080,
+        "note": "E5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5120,
+        "note": "G5",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5160,
+        "note": "G5",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5200,
+        "note": "G5",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5240,
+        "note": "G5",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5280,
+        "note": "G5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5320,
+        "note": "G5",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5360,
+        "note": "G5",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5400,
+        "note": "G5",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5440,
+        "note": "G5",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5480,
+        "note": "G5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5520,
+        "note": "G5",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5560,
+        "note": "G5",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5600,
+        "note": "G5",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5640,
+        "note": "G5",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5680,
+        "note": "G5",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5720,
+        "note": "G5",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5760,
+        "note": "C6",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5800,
+        "note": "C6",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5840,
+        "note": "C6",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5880,
+        "note": "—",
+        "cents": 0,
+        "confidence": 0,
+        "voiced": false
+      },
+      {
+        "timestampMs": 5920,
+        "note": "C6",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 5960,
+        "note": "C6",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 6000,
+        "note": "C6",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 6040,
+        "note": "C6",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 6080,
+        "note": "C6",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 6120,
+        "note": "C6",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 6160,
+        "note": "C6",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 6200,
+        "note": "C6",
+        "cents": -8,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 6240,
+        "note": "C6",
+        "cents": -4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 6280,
+        "note": "C6",
+        "cents": 0,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 6320,
+        "note": "C6",
+        "cents": 4,
+        "confidence": 0.9,
+        "voiced": true
+      },
+      {
+        "timestampMs": 6360,
+        "note": "C6",
+        "cents": 8,
+        "confidence": 0.9,
+        "voiced": true
+      }
+    ],
+    "viewports": [
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 59,
+        "highMidi": 71
+      },
+      {
+        "lowMidi": 57,
+        "highMidi": 69
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 53,
+        "highMidi": 65
+      },
+      {
+        "lowMidi": 52,
+        "highMidi": 64
+      },
+      {
+        "lowMidi": 50,
+        "highMidi": 62
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 48,
+        "highMidi": 60
+      },
+      {
+        "lowMidi": 50,
+        "highMidi": 62
+      },
+      {
+        "lowMidi": 50,
+        "highMidi": 62
+      },
+      {
+        "lowMidi": 52,
+        "highMidi": 64
+      },
+      {
+        "lowMidi": 52,
+        "highMidi": 64
+      },
+      {
+        "lowMidi": 52,
+        "highMidi": 64
+      },
+      {
+        "lowMidi": 52,
+        "highMidi": 64
+      },
+      {
+        "lowMidi": 52,
+        "highMidi": 64
+      },
+      {
+        "lowMidi": 52,
+        "highMidi": 64
+      },
+      {
+        "lowMidi": 52,
+        "highMidi": 64
+      },
+      {
+        "lowMidi": 52,
+        "highMidi": 64
+      },
+      {
+        "lowMidi": 52,
+        "highMidi": 64
+      },
+      {
+        "lowMidi": 52,
+        "highMidi": 64
+      },
+      {
+        "lowMidi": 52,
+        "highMidi": 64
+      },
+      {
+        "lowMidi": 52,
+        "highMidi": 64
+      },
+      {
+        "lowMidi": 52,
+        "highMidi": 64
+      },
+      {
+        "lowMidi": 53,
+        "highMidi": 65
+      },
+      {
+        "lowMidi": 53,
+        "highMidi": 65
+      },
+      {
+        "lowMidi": 53,
+        "highMidi": 65
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 55,
+        "highMidi": 67
+      },
+      {
+        "lowMidi": 57,
+        "highMidi": 69
+      },
+      {
+        "lowMidi": 59,
+        "highMidi": 71
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 60,
+        "highMidi": 72
+      },
+      {
+        "lowMidi": 62,
+        "highMidi": 74
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 64,
+        "highMidi": 76
+      },
+      {
+        "lowMidi": 65,
+        "highMidi": 77
+      },
+      {
+        "lowMidi": 67,
+        "highMidi": 79
+      },
+      {
+        "lowMidi": 67,
+        "highMidi": 79
+      },
+      {
+        "lowMidi": 67,
+        "highMidi": 79
+      },
+      {
+        "lowMidi": 67,
+        "highMidi": 79
+      },
+      {
+        "lowMidi": 67,
+        "highMidi": 79
+      },
+      {
+        "lowMidi": 67,
+        "highMidi": 79
+      },
+      {
+        "lowMidi": 67,
+        "highMidi": 79
+      },
+      {
+        "lowMidi": 67,
+        "highMidi": 79
+      },
+      {
+        "lowMidi": 67,
+        "highMidi": 79
+      },
+      {
+        "lowMidi": 67,
+        "highMidi": 79
+      },
+      {
+        "lowMidi": 67,
+        "highMidi": 79
+      },
+      {
+        "lowMidi": 67,
+        "highMidi": 79
+      },
+      {
+        "lowMidi": 67,
+        "highMidi": 79
+      },
+      {
+        "lowMidi": 67,
+        "highMidi": 79
+      },
+      {
+        "lowMidi": 69,
+        "highMidi": 81
+      },
+      {
+        "lowMidi": 69,
+        "highMidi": 81
+      },
+      {
+        "lowMidi": 69,
+        "highMidi": 81
+      },
+      {
+        "lowMidi": 69,
+        "highMidi": 81
+      },
+      {
+        "lowMidi": 69,
+        "highMidi": 81
+      },
+      {
+        "lowMidi": 69,
+        "highMidi": 81
+      },
+      {
+        "lowMidi": 71,
+        "highMidi": 83
+      },
+      {
+        "lowMidi": 72,
+        "highMidi": 84
+      },
+      {
+        "lowMidi": 72,
+        "highMidi": 84
+      },
+      {
+        "lowMidi": 72,
+        "highMidi": 84
+      },
+      {
+        "lowMidi": 72,
+        "highMidi": 84
+      },
+      {
+        "lowMidi": 72,
+        "highMidi": 84
+      },
+      {
+        "lowMidi": 72,
+        "highMidi": 84
+      },
+      {
+        "lowMidi": 72,
+        "highMidi": 84
+      },
+      {
+        "lowMidi": 72,
+        "highMidi": 84
+      }
+    ],
+    "curveMarkup": "<polygon data-pitch-edge=\"below\" points=\"48.0,164.0 44.0,158.0 52.0,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"50.2,164.0 46.2,158.0 54.2,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"52.3,164.0 48.3,158.0 56.3,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"54.5,164.0 50.5,158.0 58.5,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"56.6,164.0 52.6,158.0 60.6,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"58.8,164.0 54.8,158.0 62.8,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"60.9,164.0 56.9,158.0 64.9,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"63.1,164.0 59.1,158.0 67.1,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"65.2,164.0 61.2,158.0 69.2,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"67.4,164.0 63.4,158.0 71.4,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"69.5,164.0 65.5,158.0 73.5,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"71.7,164.0 67.7,158.0 75.7,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"73.8,164.0 69.8,158.0 77.8,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"76.0,164.0 72.0,158.0 80.0,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"78.1,164.0 74.1,158.0 82.1,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"80.3,164.0 76.3,158.0 84.3,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"82.4,164.0 78.4,158.0 86.4,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"84.6,164.0 80.6,158.0 88.6,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"86.7,164.0 82.7,158.0 90.7,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"88.9,164.0 84.9,158.0 92.9,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"91.0,164.0 87.0,158.0 95.0,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"93.2,164.0 89.2,158.0 97.2,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"95.3,164.0 91.3,158.0 99.3,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"97.5,164.0 93.5,158.0 101.5,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"99.6,164.0 95.6,158.0 103.6,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"101.8,164.0 97.8,158.0 105.8,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"103.9,164.0 99.9,158.0 107.9,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"106.1,164.0 102.1,158.0 110.1,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"108.2,164.0 104.2,158.0 112.2,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"110.4,164.0 106.4,158.0 114.4,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"112.5,164.0 108.5,158.0 116.5,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"114.7,164.0 110.7,158.0 118.7,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"116.8,164.0 112.8,158.0 120.8,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"119.0,164.0 115.0,158.0 123.0,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"121.1,164.0 117.1,158.0 125.1,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"123.3,164.0 119.3,158.0 127.3,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"127.6,164.0 123.6,158.0 131.6,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"129.7,164.0 125.7,158.0 133.7,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"131.9,164.0 127.9,158.0 135.9,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"134.0,164.0 130.0,158.0 138.0,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"136.2,164.0 132.2,158.0 140.2,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"138.3,164.0 134.3,158.0 142.3,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"140.5,164.0 136.5,158.0 144.5,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"142.6,164.0 138.6,158.0 146.6,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"144.8,164.0 140.8,158.0 148.8,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"146.9,164.0 142.9,158.0 150.9,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"149.1,164.0 145.1,158.0 153.1,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"151.2,164.0 147.2,158.0 155.2,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"153.4,164.0 149.4,158.0 157.4,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"155.5,164.0 151.5,158.0 159.5,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"157.7,164.0 153.7,158.0 161.7,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"159.8,164.0 155.8,158.0 163.8,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"162.0,164.0 158.0,158.0 166.0,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"164.2,164.0 160.2,158.0 168.2,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"166.3,164.0 162.3,158.0 170.3,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"168.5,164.0 164.5,158.0 172.5,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"170.6,164.0 166.6,158.0 174.6,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"172.8,164.0 168.8,158.0 176.8,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"174.9,164.0 170.9,158.0 178.9,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"177.1,164.0 173.1,158.0 181.1,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"179.2,164.0 175.2,158.0 183.2,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"181.4,164.0 177.4,158.0 185.4,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"183.5,164.0 179.5,158.0 187.5,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"185.7,164.0 181.7,158.0 189.7,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"187.8,164.0 183.8,158.0 191.8,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"190.0,164.0 186.0,158.0 194.0,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"192.1,164.0 188.1,158.0 196.1,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"194.3,164.0 190.3,158.0 198.3,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"196.4,164.0 192.4,158.0 200.4,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"198.6,164.0 194.6,158.0 202.6,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"200.7,164.0 196.7,158.0 204.7,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"202.9,164.0 198.9,158.0 206.9,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"207.2,164.0 203.2,158.0 211.2,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"209.3,164.0 205.3,158.0 213.3,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"211.5,164.0 207.5,158.0 215.5,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"213.6,164.0 209.6,158.0 217.6,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"215.8,164.0 211.8,158.0 219.8,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"217.9,164.0 213.9,158.0 221.9,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"220.1,164.0 216.1,158.0 224.1,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"222.2,164.0 218.2,158.0 226.2,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"224.4,164.0 220.4,158.0 228.4,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"226.5,164.0 222.5,158.0 230.5,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"228.7,164.0 224.7,158.0 232.7,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"230.8,164.0 226.8,158.0 234.8,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"233.0,164.0 229.0,158.0 237.0,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"235.1,164.0 231.1,158.0 239.1,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"237.3,164.0 233.3,158.0 241.3,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"239.4,164.0 235.4,158.0 243.4,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"241.6,164.0 237.6,158.0 245.6,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"243.7,164.0 239.7,158.0 247.7,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"245.9,164.0 241.9,158.0 249.9,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"248.0,164.0 244.0,158.0 252.0,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"250.2,164.0 246.2,158.0 254.2,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"252.3,164.0 248.3,158.0 256.3,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"254.5,164.0 250.5,158.0 258.5,158.0\" fill=\"currentColor\"/><path d=\"M 256.6 164.0 L 258.8 163.5 L 260.9 163.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polygon data-pitch-edge=\"below\" points=\"263.1,164.0 259.1,158.0 267.1,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"265.2,164.0 261.2,158.0 269.2,158.0\" fill=\"currentColor\"/><path d=\"M 267.4 164.0 L 269.5 163.5 L 271.7 163.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polygon data-pitch-edge=\"below\" points=\"273.8,164.0 269.8,158.0 277.8,158.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"below\" points=\"276.0,164.0 272.0,158.0 280.0,158.0\" fill=\"currentColor\"/><path d=\"M 278.2 164.0 L 280.3 163.5 L 282.5 163.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polygon data-pitch-edge=\"below\" points=\"286.8,164.0 282.8,158.0 290.8,158.0\" fill=\"currentColor\"/><path d=\"M 288.9 114.0 L 291.1 113.5 L 293.2 113.0 L 295.4 115.0 L 297.5 114.5 L 299.7 114.0 L 301.8 113.5 L 304.0 113.0 L 306.1 115.0 L 308.3 114.5 L 310.4 114.0 L 312.6 113.5 L 314.7 113.0 L 316.9 115.0 L 319.0 114.5 L 321.2 114.0 L 323.3 76.0 L 325.5 75.5 L 327.6 77.5 L 329.8 77.0 L 331.9 76.5 L 334.1 76.0 L 336.2 75.5 L 338.4 77.5 L 340.5 77.0 L 342.7 76.5 L 344.8 76.0 L 347.0 75.5 L 349.1 77.5 L 351.3 77.0 L 353.4 76.5 L 355.6 76.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polygon data-pitch-edge=\"above\" points=\"357.7,14.0 353.7,20.0 361.7,20.0\" fill=\"currentColor\"/><path d=\"M 359.9 15.0 L 362.0 14.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polygon data-pitch-edge=\"above\" points=\"366.3,14.0 362.3,20.0 370.3,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"368.5,14.0 364.5,20.0 372.5,20.0\" fill=\"currentColor\"/><path d=\"M 370.6 15.0 L 372.8 14.5 L 374.9 14.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polygon data-pitch-edge=\"above\" points=\"377.1,14.0 373.1,20.0 381.1,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"379.2,14.0 375.2,20.0 383.2,20.0\" fill=\"currentColor\"/><path d=\"M 381.4 15.0 L 383.5 14.5 L 385.7 14.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polygon data-pitch-edge=\"above\" points=\"387.8,14.0 383.8,20.0 391.8,20.0\" fill=\"currentColor\"/><polygon data-pitch-edge=\"above\" points=\"390.0,14.0 386.0,20.0 394.0,20.0\" fill=\"currentColor\"/>"
+  }
+}

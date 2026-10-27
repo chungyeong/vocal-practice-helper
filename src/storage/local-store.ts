@@ -259,7 +259,7 @@ export class LocalPracticeStore {
     const updatedTemplate = { ...template, name, updatedAt };
     templateStore.put(updatedTemplate);
     await transactionAsPromise(transaction);
-    return updatedTemplate;
+    return withReferencePitchesInTimeOrder(updatedTemplate);
   }
 
   async updateTemplateRepeatSettings(
@@ -277,7 +277,7 @@ export class LocalPracticeStore {
     const updatedTemplate = { ...template, ...settings, updatedAt };
     templateStore.put(updatedTemplate);
     await transactionAsPromise(transaction);
-    return updatedTemplate;
+    return withReferencePitchesInTimeOrder(updatedTemplate);
   }
 
   async deleteTemplate(templateId: string): Promise<void> {
@@ -521,12 +521,31 @@ function normalizeRecording(recording: LocalRecording): LocalRecording {
 }
 
 function normalizeTemplate(template: PracticeTemplate): PracticeTemplate {
-  if ('tempoRate' in template) {
-    return template;
+  const sorted = withReferencePitchesInTimeOrder(template);
+  if ('tempoRate' in sorted) {
+    return sorted;
   }
   // Records saved before the slow-practice feature lack the tempoRate key
   // entirely and must keep playing at the original tempo.
-  return { ...template, tempoRate: 1 };
+  return { ...sorted, tempoRate: 1 };
+}
+
+// Reference lookups rely on time order, so every returned template lists its
+// reference events by time (stable; non-finite times last). Only the returned
+// object changes: the stored record keeps its events as saved, unfiltered.
+function withReferencePitchesInTimeOrder(template: PracticeTemplate): PracticeTemplate {
+  if (!template.referencePitches) {
+    return template;
+  }
+  const referencePitches = [...template.referencePitches].sort((left, right) => {
+    const leftFinite = Number.isFinite(left.timeSec);
+    const rightFinite = Number.isFinite(right.timeSec);
+    if (leftFinite && rightFinite) {
+      return left.timeSec - right.timeSec;
+    }
+    return leftFinite === rightFinite ? 0 : leftFinite ? -1 : 1;
+  });
+  return { ...template, referencePitches };
 }
 
 function normalizeCalibration(value: number | undefined): number {

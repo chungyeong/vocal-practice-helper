@@ -9,11 +9,14 @@ import {
   createFixedPitchViewport,
   createPitchViewport,
   fitPitchViewportToMidi,
+  localizedPitchAxisLabels,
   midiToNote,
   pitchAxisLabels,
   projectReferencePitchLine,
   projectPitchWindow,
+  replayPitchViewports,
   summarizePitchRange,
+  type PitchRangeSummary,
   type PitchViewport
 } from './pitch-chart';
 import { formatPracticeTime, parsePracticeTime } from './time';
@@ -55,6 +58,8 @@ type RecordingMode = 'audio' | 'camera';
 type PracticeMicrophoneState = 'idle' | 'requesting' | 'ready' | 'denied' | 'failed';
 
 const PRACTICE_VIEWPORT_HIGHEST_MIDIS = [48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84] as const;
+// The live chart's plotting area inside its 400 x 180 view box.
+const LIVE_PITCH_CHART_FRAME = { width: 342, height: 150, left: 48, top: 14 } as const;
 const TEMPO_PERCENT_MIN = 50;
 const TEMPO_PERCENT_MAX = 100;
 const TEMPO_PERCENT_STEP = 5;
@@ -194,6 +199,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let activeReferenceSemitoneShift = 0;
   let practiceTempoPercent = TEMPO_PERCENT_MAX;
   const pitchHistory: TimestampedLivePitchView[] = [];
+  // The latest microphone frame, restored after a re-render of Practice.
+  let latestPitch: LivePitchView | null = null;
   let practicePitchRange: PracticePitchRange = { lowMidi: null, highMidi: null };
   let pitchViewport: PitchViewport = createPitchViewport();
   let fixedPitchHighestMidi: number | null = null;
@@ -250,12 +257,25 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       updatePracticeSettings(root, practiceTemplate, currentPracticePass, visibleTotalPasses, locale);
       updateRestCountdown(root, restCountdown, locale);
     }
-    updatePitchCurve(root, pitchHistory, pitchViewport, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
+    updateLivePitchChart();
+    if (latestPitch) {
+      updateLivePitch(root, latestPitch, locale);
+    }
     updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange));
   };
 
-  const resetPracticePitchState = () => {
+  const updateLivePitchChart = () => {
+    updatePitchCurve(root, pitchHistory, pitchViewport, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift, locale, warmupTargetNote);
+  };
+
+  // Clears the live curve and latest note so the empty state shows until the next frame.
+  const clearLivePitch = () => {
     pitchHistory.splice(0);
+    latestPitch = null;
+  };
+
+  const resetPracticePitchState = () => {
+    clearLivePitch();
     practicePitchRange = { lowMidi: null, highMidi: null };
     pitchViewport = createPitchViewport();
     fixedPitchHighestMidi = null;
@@ -1066,6 +1086,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'retry-microphone') {
+      clearLivePitch();
       runPracticeMicrophoneAttempt();
       return;
     }
@@ -1426,6 +1447,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     },
     setLivePitch: (pitch) => {
       const timestampedPitch: TimestampedLivePitchView = { ...pitch, timestampMs: pitch.timestampMs ?? performance.now() };
+      latestPitch = pitch;
       pitchHistory.push(timestampedPitch);
       practicePitchRange = extendPracticePitchRange(practicePitchRange, timestampedPitch);
       const windowStart = timestampedPitch.timestampMs - 10_000;
@@ -1437,7 +1459,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
       }
       updateLivePitch(root, pitch, locale);
-      updatePitchCurve(root, pitchHistory, pitchViewport, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
+      updateLivePitchChart();
       updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange));
     },
     setReferenceSemitoneShift: (semitoneShift) => {
@@ -1445,7 +1467,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       if (fixedPitchHighestMidi === null) {
         pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
       }
-      updatePitchCurve(root, pitchHistory, pitchViewport, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
+      updateLivePitchChart();
     },
     setPlaybackState: (state) => {
       playbackStateEvents += 1;
@@ -1477,7 +1499,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     },
     setWarmupTargetNote: (note) => {
       warmupTargetNote = note;
-      updateWarmupTarget(root, note, locale);
+      updateWarmupTarget(root, note, locale, pitchViewport);
     },
     setPitchShiftCapability: (capability) => {
       pitchShiftEnabled = capability.enabled;
@@ -1621,11 +1643,11 @@ function renderView(
     const keyControls = practiceTemplate.type === 'song'
       ? `<div class="practice-key-stepper" role="group" aria-label="${S.currentKeyControls}"><span>${S.keyLabel}</span><button class="button button-secondary key-stepper-button" type="button" data-action="shift-down" aria-label="${S.lowerKeyAction}"${pitchShiftEnabled ? '' : ' disabled'}>−</button><output data-practice-key>${formatLocalizedSemitone(practiceTemplate.semitoneShift, locale)}</output><button class="button button-secondary key-stepper-button" type="button" data-action="shift-up" aria-label="${S.raiseKeyAction}"${pitchShiftEnabled ? '' : ' disabled'}>+</button><button class="button button-quiet key-reset" type="button" data-action="reset-key">${S.originalKey}</button></div><div class="practice-tempo-stepper" role="group" aria-label="${S.playbackTempoControls}"><span>${S.tempoLabel}</span><button class="button button-secondary key-stepper-button" type="button" data-action="tempo-down" aria-label="${S.slowerTempoAction}"${pitchShiftEnabled && practiceTempoPercent > TEMPO_PERCENT_MIN ? '' : ' disabled'}>−</button><output data-practice-tempo>${practiceTempoPercent}%</output><button class="button button-secondary key-stepper-button" type="button" data-action="tempo-up" aria-label="${S.fasterTempoAction}"${pitchShiftEnabled && practiceTempoPercent < TEMPO_PERCENT_MAX ? '' : ' disabled'}>+</button><button class="button button-quiet key-reset" type="button" data-action="reset-tempo"${pitchShiftEnabled ? '' : ' disabled'}>${S.originalTempo}</button></div><button class="button button-primary transport-play" type="button" data-action="toggle-playback" data-playback-state="${playbackState}">${songTransportLabel}</button>`
       : `<span></span><button class="button button-primary transport-play" type="button" data-action="toggle-playback">${S.playReferenceAction}</button><span></span>`;
-    const targetLane = practiceTemplate.type === 'warmup' ? warmupTargetLane(warmupTargetNote) : '';
+    const targetLane = practiceTemplate.type === 'warmup' ? `<g data-target-lane-slot>${warmupTargetLaneMarkup(warmupTargetNote, pitchViewport)}</g>` : '';
     const targetNoteInfo = practiceTemplate.type === 'warmup' ? `<p class="target-note">${S.pianoReference} <strong data-target-note>${escapeHtml(warmupTargetNote ?? S.waiting)}</strong></p>` : '';
     const hasReference = (practiceTemplate.referencePitches?.length ?? 0) > 0;
     const hasAutomaticReference = practiceTemplate.referencePitches?.some((event) => event.origin === 'analysis') ?? false;
-    const pitchPanel = `<div class="pitch-canvas"><div class="pitch-heading"><div><p class="kicker">${S.currentPitch}</p><strong data-live-note>${S.notDetected}</strong></div><span class="status-pill" data-live-status>${S.waitingForInput}</span></div>${targetNoteInfo}${livePitchChartMarkup(pitchViewport, targetLane, hasReference)}${pitchViewportControlsMarkup(fixedPitchHighestMidi, pitchViewport, locale)}<div class="pitch-range-summary" aria-label="${S.fullPracticeRange}"><span>${S.fullPracticeRange}</span><strong data-pitch-low>—</strong><span>${S.rangeConnector}</span><strong data-pitch-high>—</strong></div>${hasReference ? `<p data-pitch-legend>${escapeHtml(referenceLegendMessage(locale, hasAutomaticReference ? 'automatic' : 'manual'))}</p>` : ''}<p data-pitch-window>${S.pitchWindowNote}</p></div>`;
+    const pitchPanel = `<div class="pitch-canvas"><div class="pitch-heading"><div><p class="kicker">${S.currentPitch}</p><strong data-live-note>${S.notDetected}</strong></div><span class="status-pill" data-live-status>${S.waitingForInput}</span></div>${targetNoteInfo}${livePitchChartMarkup(pitchViewport, locale, targetLane, hasReference)}${pitchViewportControlsMarkup(fixedPitchHighestMidi, pitchViewport, locale)}<div class="pitch-range-summary" aria-label="${S.fullPracticeRange}"><span>${S.fullPracticeRange}</span><strong data-pitch-low>—</strong><span>${S.rangeConnector}</span><strong data-pitch-high>—</strong></div>${hasReference ? `<p data-pitch-legend>${escapeHtml(referenceLegendMessage(locale, hasAutomaticReference ? 'automatic' : 'manual'))}</p>` : ''}<p data-pitch-window>${S.pitchWindowNote}</p></div>`;
     const practiceActions = `<fieldset class="recording-mode"><legend>${S.recordingModeLegend}</legend><div class="theme-options" role="group" aria-label="${S.recordingModeLegend}"><button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="audio" aria-pressed="${recordingMode === 'audio'}"${recordingActive ? ' disabled' : ''}>${S.voicePlusPitchOption}</button><button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="camera" aria-pressed="${recordingMode === 'camera'}"${recordingActive ? ' disabled' : ''}>${S.includeCameraOption}</button></div><p>${recordingMode === 'audio' ? S.audioModeHint : S.cameraModeHint}</p></fieldset><div class="practice-actions"><button class="button button-record button-wide" type="button" data-action="toggle-recording">${recordingActive ? S.saveRecordingAction : S.startRecordingAction}</button></div>`;
     const restPanel = restCountdown
       ? `<section class="rest-countdown" data-rest-countdown aria-live="polite"><p><strong data-rest-next-pass>${restCountdown.nextPass}</strong></p><output data-rest-remaining>${formatRestCountdown(restCountdown.remainingMs)}</output><progress data-rest-progress max="${restCountdown.totalMs}" value="${Math.max(0, restCountdown.totalMs - restCountdown.remainingMs)}"></progress></section>`
@@ -1644,7 +1666,7 @@ function renderView(
     const resultDeleteAction = recording?.isFinal === false
       ? `<button class="button button-quiet" type="button" data-action="discard-recoverable-recording" data-recording-id="${escapeAttribute(recording.id)}">${S.deleteRecoveredOriginalAction}</button>`
       : `<button class="button button-danger" type="button" data-action="request-delete-recording">${S.deleteAction}</button>`;
-    const pitchReview = recordedPitchReviewMarkup(recording?.pitchSamples ?? []);
+    const pitchReview = recordedPitchReviewMarkup(recording?.pitchSamples ?? [], locale);
     container.innerHTML = `
       ${subpageHeader(S.practiceResultHeader)}
       <section class="result-page" data-result-state="verifying" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${pitchReview}<div class="result-actions"><button class="button button-secondary" type="button" data-action="export-recording">${S.exportAsFileAction}</button>${resultDeleteAction}</div><p data-result-message class="result-message" role="status">${S.verifyingResultMessage}</p></section>${pendingRecordingDeletion ? recordingDeletionDialog() : ''}
@@ -2068,19 +2090,41 @@ function updateLivePitch(root: HTMLElement, pitch: LivePitchView, locale: AppLoc
   status.textContent = localizeAppCopy(locale, pitchStatus);
 }
 
-function warmupTargetLane(note: string | null): string {
-  const y = warmupTargetY(note);
-  return `<path data-target-lane d="M 0 ${y} H 340" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="6 6" opacity=".8"/>`;
+// The target note is projected like a live sample at the chart's current
+// time, so the lane shares the curve's height and window rule: a target
+// outside the viewport becomes a directional edge marker.
+function warmupTargetLaneMarkup(note: string | null, viewport: PitchViewport): string {
+  if (note === null) {
+    return '';
+  }
+  const projection = projectPitchWindow(
+    [{ timestampMs: 0, note: normalizeNoteLabel(note), cents: 0, voiced: true }],
+    { viewport, nowMs: 0, windowMs: 1, ...LIVE_PITCH_CHART_FRAME }
+  );
+  const point = projection.segments[0]?.points[0];
+  if (!point) {
+    return '';
+  }
+  if (point.edge) {
+    return `<polygon data-target-lane data-target-edge="${point.edge}" points="${edgeMarkerPoints(point.x, point.y, point.edge)}" fill="currentColor" opacity=".8"/>`;
+  }
+  const left = LIVE_PITCH_CHART_FRAME.left;
+  const right = left + LIVE_PITCH_CHART_FRAME.width;
+  return `<path data-target-lane d="M ${left.toFixed(1)} ${point.y.toFixed(1)} H ${right.toFixed(1)}" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="6 6" opacity=".8"/>`;
 }
 
-function updateWarmupTarget(root: HTMLElement, note: string | null, locale: AppLocale): void {
+function updateWarmupTarget(root: HTMLElement, note: string | null, locale: AppLocale, viewport: PitchViewport): void {
   const targetNote = root.querySelector<HTMLElement>('[data-target-note]');
-  const targetLane = root.querySelector<SVGPathElement>('[data-target-lane]');
   if (targetNote) {
     targetNote.textContent = note ?? localizeAppCopy(locale, S.waiting);
   }
-  if (targetLane) {
-    targetLane.setAttribute('d', `M 0 ${warmupTargetY(note)} H 340`);
+  updateWarmupTargetLane(root, note, viewport);
+}
+
+function updateWarmupTargetLane(root: HTMLElement, note: string | null, viewport: PitchViewport): void {
+  const slot = root.querySelector<SVGGElement>('[data-target-lane-slot]');
+  if (slot) {
+    slot.innerHTML = warmupTargetLaneMarkup(note, viewport);
   }
 }
 
@@ -2089,11 +2133,6 @@ function updateCalibrationValue(root: HTMLElement, cents: number): void {
   if (value) {
     value.textContent = formatCalibration(cents);
   }
-}
-
-function warmupTargetY(note: string | null): number {
-  const midi = note ? noteToMidi(normalizeNoteLabel(note)) : null;
-  return midi === null ? 164 : Math.max(16, Math.min(164, 152 - (midi - 48) * 4));
 }
 
 function readPracticeStartInput(
@@ -2303,18 +2342,23 @@ function messageFromError(error: unknown, fallback: string, locale: AppLocale): 
   return locale === 'ko' || !containsKorean ? error.message : fallback;
 }
 
-function livePitchChartMarkup(viewport: PitchViewport, targetLane = '', hasReference = false): string {
+function livePitchChartMarkup(viewport: PitchViewport, locale: AppLocale, targetLane = '', hasReference = false): string {
   const referenceCurve = hasReference ? '<g data-reference-curve></g>' : '';
-  return `<svg class="live-pitch-chart" viewBox="0 0 400 180" role="img" aria-label="${S.livePitchChartAria}"><g data-pitch-axis>${pitchAxisMarkup(viewport)}</g>${targetLane}${referenceCurve}<g data-live-curve></g></svg>`;
+  return `<svg class="live-pitch-chart" viewBox="0 0 400 180" role="img" aria-label="${S.livePitchChartAria}"><g data-pitch-axis data-axis-viewport="${axisViewportKey(viewport)}">${pitchAxisMarkup(viewport, locale)}</g>${targetLane}${referenceCurve}<g data-live-curve></g></svg>`;
 }
 
-function pitchAxisMarkup(viewport: PitchViewport): string {
+// Identifies the viewport an axis was built for, so it is rebuilt only when the viewport value changes.
+function axisViewportKey(viewport: PitchViewport): string {
+  return `${viewport.lowMidi} ${viewport.highMidi}`;
+}
+
+function pitchAxisMarkup(viewport: PitchViewport, locale: AppLocale): string {
   const horizontalTicks = Array.from({ length: 13 }, (_, index) => {
     const y = 164 - (150 * index) / 12;
     const midi = viewport.lowMidi + index;
     return `<line data-pitch-semitone-tick="${midi}" x1="48" x2="390" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="currentColor" opacity="${index % 12 === 0 ? '.34' : '.12'}"/>`;
   }).join('');
-  const labels = pitchAxisLabels(viewport).map((label) => {
+  const labels = localizedPitchAxisLabels(viewport, locale).map((label) => {
     const y = 164 - (150 * (label.midi - viewport.lowMidi)) / 12;
     return `<text data-pitch-octave-label="${label.note}" x="0" y="${(y + 4).toFixed(1)}" fill="currentColor"><tspan font-weight="700">${label.text}</tspan><tspan dx="4" opacity=".72">${label.note}</tspan></text>`;
   }).join('');
@@ -2326,7 +2370,9 @@ function updatePitchCurve(
   pitches: readonly TimestampedLivePitchView[],
   viewport: PitchViewport,
   referencePitches: readonly ReferencePitchEvent[],
-  referenceSemitoneShift: number
+  referenceSemitoneShift: number,
+  locale: AppLocale,
+  warmupTargetNote: string | null
 ): void {
   const curve = root.querySelector<SVGGElement>('[data-live-curve]');
   const referenceCurve = root.querySelector<SVGGElement>('[data-reference-curve]');
@@ -2334,14 +2380,19 @@ function updatePitchCurve(
   if (!curve || !axis) {
     return;
   }
-  axis.innerHTML = pitchAxisMarkup(viewport);
+  const viewportKey = axisViewportKey(viewport);
+  if (axis.getAttribute('data-axis-viewport') !== viewportKey) {
+    axis.innerHTML = pitchAxisMarkup(viewport, locale);
+    axis.setAttribute('data-axis-viewport', viewportKey);
+    updateWarmupTargetLane(root, warmupTargetNote, viewport);
+  }
   if (pitches.length === 0) {
     curve.replaceChildren();
     referenceCurve?.replaceChildren();
     return;
   }
   const nowMs = pitches.at(-1)?.timestampMs ?? 0;
-  const projection = projectPitchWindow(pitches, { viewport, nowMs, windowMs: 10_000, width: 342, height: 150, left: 48, top: 14 });
+  const projection = projectPitchWindow(pitches, { viewport, nowMs, windowMs: 10_000, ...LIVE_PITCH_CHART_FRAME });
   curve.innerHTML = pitchPathMarkup(projection.segments);
   if (referenceCurve) {
     const sourceTimedPitches = pitches.map((pitch) => ({ ...pitch, sourceTimeSec: pitch.sourceTimeSec ?? null }));
@@ -2349,10 +2400,7 @@ function updatePitchCurve(
       viewport,
       nowMs,
       windowMs: 10_000,
-      width: 342,
-      height: 150,
-      left: 48,
-      top: 14
+      ...LIVE_PITCH_CHART_FRAME
     });
     referenceCurve.innerHTML = steppedPitchPathMarkup(referenceProjection.segments);
   }
@@ -2401,12 +2449,18 @@ function practicePitchRangeSummary(range: PracticePitchRange): { lowNote: string
   };
 }
 
-function recordedPitchReviewMarkup(pitches: readonly LivePitchView[]): string {
+export interface RecordedPitchReview {
+  /** The automatic viewport after each recorded sample; the last one frames the review. */
+  viewports: readonly PitchViewport[];
+  curveMarkup: string;
+  summary: PitchRangeSummary;
+}
+
+/** Builds the result-page review chart in time linear in the number of recorded samples. */
+export function recordedPitchReview(pitches: readonly LivePitchView[]): RecordedPitchReview {
   const timestamped = pitches.map((pitch, index) => ({ ...pitch, timestampMs: pitch.timestampMs ?? index * 100 }));
-  let viewport = createPitchViewport();
-  for (const pitch of timestamped) {
-    viewport = advancePitchViewport(viewport, timestamped.slice(0, timestamped.indexOf(pitch) + 1));
-  }
+  const viewports = replayPitchViewports(timestamped);
+  const viewport = viewports.at(-1) ?? createPitchViewport();
   const firstTimestamp = timestamped[0]?.timestampMs ?? 0;
   const lastTimestamp = timestamped.at(-1)?.timestampMs ?? firstTimestamp;
   const projection = projectPitchWindow(timestamped, {
@@ -2418,9 +2472,13 @@ function recordedPitchReviewMarkup(pitches: readonly LivePitchView[]): string {
     left: 48,
     top: 14
   });
-  const paths = pitchPathMarkup(projection.segments);
-  const summary = summarizePitchRange(timestamped);
-  return `<section class="recorded-pitch-review" aria-labelledby="recorded-pitch-title"><div><p class="kicker">${S.myPitchHistory}</p><h2 id="recorded-pitch-title">${S.pitchOverTime}</h2></div><svg class="result-pitch-curve" viewBox="0 0 400 180" role="img" aria-label="${S.recordedPitchAria}"><g data-result-pitch-axis>${pitchAxisMarkup(viewport)}</g><g data-result-pitch-curve>${paths}</g></svg><p class="pitch-range-summary"><span>${S.detectedRange}</span><strong data-result-pitch-low>${summary.lowNote ?? '—'}</strong><span>${S.rangeConnector}</span><strong data-result-pitch-high>${summary.highNote ?? '—'}</strong></p></section>`;
+  return { viewports, curveMarkup: pitchPathMarkup(projection.segments), summary: summarizePitchRange(timestamped) };
+}
+
+function recordedPitchReviewMarkup(pitches: readonly LivePitchView[], locale: AppLocale): string {
+  const { viewports, curveMarkup, summary } = recordedPitchReview(pitches);
+  const viewport = viewports.at(-1) ?? createPitchViewport();
+  return `<section class="recorded-pitch-review" aria-labelledby="recorded-pitch-title"><div><p class="kicker">${S.myPitchHistory}</p><h2 id="recorded-pitch-title">${S.pitchOverTime}</h2></div><svg class="result-pitch-curve" viewBox="0 0 400 180" role="img" aria-label="${S.recordedPitchAria}"><g data-result-pitch-axis>${pitchAxisMarkup(viewport, locale)}</g><g data-result-pitch-curve>${curveMarkup}</g></svg><p class="pitch-range-summary"><span>${S.detectedRange}</span><strong data-result-pitch-low>${summary.lowNote ?? '—'}</strong><span>${S.rangeConnector}</span><strong data-result-pitch-high>${summary.highNote ?? '—'}</strong></p></section>`;
 }
 
 function pitchPathMarkup(
@@ -2432,11 +2490,7 @@ function pitchPathMarkup(
     if (segment.points.length === 1) {
       const point = segment.points[0];
       if (point.edge) {
-        const direction = point.edge === 'above' ? 1 : -1;
-        const tip = `${point.x.toFixed(1)},${point.y.toFixed(1)}`;
-        const left = `${(point.x - 4).toFixed(1)},${(point.y + 6 * direction).toFixed(1)}`;
-        const right = `${(point.x + 4).toFixed(1)},${(point.y + 6 * direction).toFixed(1)}`;
-        return `<polygon data-pitch-edge="${point.edge}" points="${tip} ${left} ${right}" fill="currentColor"/>`;
+        return `<polygon data-pitch-edge="${point.edge}" points="${edgeMarkerPoints(point.x, point.y, point.edge)}" fill="currentColor"/>`;
       }
       return `<circle cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="3.5" fill="currentColor"/>`;
     }
@@ -2445,6 +2499,15 @@ function pitchPathMarkup(
       .join(' ');
     return `<path d="${path}" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`;
   }).join('');
+}
+
+// A small triangle pointing out of the chart at an out-of-window note.
+function edgeMarkerPoints(x: number, y: number, edge: 'above' | 'below'): string {
+  const direction = edge === 'above' ? 1 : -1;
+  const tip = `${x.toFixed(1)},${y.toFixed(1)}`;
+  const left = `${(x - 4).toFixed(1)},${(y + 6 * direction).toFixed(1)}`;
+  const right = `${(x + 4).toFixed(1)},${(y + 6 * direction).toFixed(1)}`;
+  return `${tip} ${left} ${right}`;
 }
 
 function steppedPitchPathMarkup(segments: readonly { points: readonly { x: number; y: number }[] }[]): string {

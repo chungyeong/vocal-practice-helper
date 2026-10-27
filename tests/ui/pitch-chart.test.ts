@@ -3,12 +3,17 @@ import {
   createFixedPitchViewport,
   createPitchViewport,
   fitPitchViewportToMidi,
+  localizedPitchAxisLabels,
   pitchAxisLabels,
   projectReferencePitchLine,
   projectPitchWindow,
+  replayPitchViewports,
   summarizePitchRange,
-  type PitchChartSample
+  type PitchChartSample,
+  type PitchViewport
 } from '../../src/ui/pitch-chart';
+import type { AppLocale } from '../../src/i18n/catalog';
+import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 
 function sample(overrides: Partial<PitchChartSample> = {}): PitchChartSample {
   return {
@@ -18,6 +23,92 @@ function sample(overrides: Partial<PitchChartSample> = {}): PitchChartSample {
     voiced: true,
     ...overrides
   };
+}
+
+// Frozen copy of advancePitchViewport and its helpers at commit d189cd5 (the
+// same base code as fixtures/result-review-golden/generate.ts): the oracle the
+// replay must reproduce.
+const FROZEN_NATURAL_PITCH_CLASSES = [0, 2, 4, 5, 7, 9, 11] as const;
+
+function frozenNoteToMidi(note: string): number | null {
+  const matched = /^([A-G])([#b]?)(-?\d+)$/.exec(note.replaceAll('♯', '#').replaceAll('♭', 'b'));
+  if (!matched) {
+    return null;
+  }
+  const base: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  const accidental = matched[2] === '#' ? 1 : matched[2] === 'b' ? -1 : 0;
+  return (Number(matched[3]) + 1) * 12 + base[matched[1]] + accidental;
+}
+
+function frozenSampleMidi(entry: PitchChartSample): number | null {
+  const midi = frozenNoteToMidi(entry.note);
+  return midi === null ? null : midi + entry.cents / 100;
+}
+
+function frozenNaturalPitchClassIndex(midi: number): number {
+  return FROZEN_NATURAL_PITCH_CLASSES.indexOf(((midi % 12) + 12) % 12 as typeof FROZEN_NATURAL_PITCH_CLASSES[number]);
+}
+
+function frozenNaturalMidiAtOrBelow(midi: number): number {
+  let naturalMidi = Math.floor(midi);
+  while (frozenNaturalPitchClassIndex(naturalMidi) === -1) {
+    naturalMidi -= 1;
+  }
+  return naturalMidi;
+}
+
+function frozenNextNaturalMidi(midi: number): number {
+  const naturalMidi = frozenNaturalMidiAtOrBelow(midi);
+  const index = frozenNaturalPitchClassIndex(naturalMidi);
+  const nextPitchClass = FROZEN_NATURAL_PITCH_CLASSES[(index + 1) % FROZEN_NATURAL_PITCH_CLASSES.length];
+  const octave = Math.floor(naturalMidi / 12);
+  return (index === FROZEN_NATURAL_PITCH_CLASSES.length - 1 ? octave + 1 : octave) * 12 + nextPitchClass;
+}
+
+function frozenPreviousNaturalMidi(midi: number): number {
+  const naturalMidi = frozenNaturalMidiAtOrBelow(midi);
+  const index = frozenNaturalPitchClassIndex(naturalMidi);
+  const previousPitchClass = FROZEN_NATURAL_PITCH_CLASSES[(index + FROZEN_NATURAL_PITCH_CLASSES.length - 1) % FROZEN_NATURAL_PITCH_CLASSES.length];
+  const octave = Math.floor(naturalMidi / 12);
+  return (index === 0 ? octave - 1 : octave) * 12 + previousPitchClass;
+}
+
+function frozenCreatePitchViewport(centerMidi = 60): PitchViewport {
+  const lowMidi = frozenNaturalMidiAtOrBelow(centerMidi);
+  return { lowMidi, highMidi: lowMidi + 12 };
+}
+
+function frozenTrailingVoicedRun(samples: readonly PitchChartSample[]): readonly PitchChartSample[] {
+  const run: PitchChartSample[] = [];
+  for (let index = samples.length - 1; index >= 0; index -= 1) {
+    const entry = samples[index];
+    if (!entry.voiced || frozenSampleMidi(entry) === null) {
+      break;
+    }
+    run.unshift(entry);
+  }
+  return run;
+}
+
+function frozenAdvancePitchViewport(viewport: PitchViewport, samples: readonly PitchChartSample[], requiredEdgeFrames = 4): PitchViewport {
+  const run = frozenTrailingVoicedRun(samples);
+  if (run.length < requiredEdgeFrames) {
+    return viewport;
+  }
+  const recent = run.slice(-requiredEdgeFrames).map(frozenSampleMidi);
+  if (recent.some((midi) => midi === null)) {
+    return viewport;
+  }
+  const midi = recent as number[];
+  if (midi.every((value) => value >= viewport.highMidi)) {
+    const lowMidi = frozenNextNaturalMidi(viewport.lowMidi);
+    return { lowMidi, highMidi: lowMidi + 12 };
+  }
+  if (midi.every((value) => value <= viewport.lowMidi)) {
+    const lowMidi = frozenPreviousNaturalMidi(viewport.lowMidi);
+    return { lowMidi, highMidi: lowMidi + 12 };
+  }
+  return viewport;
 }
 
 describe('pitch chart projection', () => {
@@ -140,5 +231,65 @@ describe('pitch chart projection', () => {
       sample({ timestampMs: 100, note: '—', voiced: false }),
       sample({ timestampMs: 200, note: 'D5' })
     ])).toEqual({ lowNote: 'G3', highNote: 'D5' });
+  });
+
+  // C4 to C5 as each locale's catalog names the natural notes, always with the
+  // letter-octave note beside it.
+  const EXPECTED_C4_C5_AXIS: Readonly<Record<AppLocale, readonly string[]>> = {
+    ko: ['도', '레', '미', '파', '솔', '라', '시', '도'],
+    en: ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'],
+    ja: ['ド', 'レ', 'ミ', 'ファ', 'ソ', 'ラ', 'シ', 'ド'],
+    'zh-CN': ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'],
+    'zh-TW': ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'],
+    es: ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si', 'Do']
+  };
+
+  it.each(Object.entries(EXPECTED_C4_C5_AXIS) as [AppLocale, readonly string[]][])(
+    'names the C4-C5 axis in %s with the letter-octave note',
+    (locale, expectedNames) => {
+      const labels = localizedPitchAxisLabels(createPitchViewport(60), locale);
+
+      expect(labels.map((label) => label.text)).toEqual(expectedNames);
+      expect(labels.map((label) => label.note)).toEqual(['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5']);
+      expect(labels.map((label) => label.midi)).toEqual([60, 62, 64, 65, 67, 69, 71, 72]);
+    }
+  );
+
+  it('replays the viewport after every sample exactly like the base code advancing over each growing prefix', () => {
+    const notes = ['C4', 'C5', 'C5', 'C5', 'C5', 'D5', 'D5', 'D5', 'D5', '—', 'E5', 'E5', 'E5', 'C3', 'C3', 'C3', 'C3', 'C3', 'A2', 'A2', 'A2', 'A2'];
+    const samples = notes.map((note, index) => sample({ timestampMs: index * 50, note, voiced: note !== '—' }));
+    const expected: PitchViewport[] = [];
+    let viewport = frozenCreatePitchViewport();
+    samples.forEach((_, index) => {
+      viewport = frozenAdvancePitchViewport(viewport, samples.slice(0, index + 1));
+      expected.push(viewport);
+    });
+
+    const replayed = replayPitchViewports(samples);
+
+    expect(replayed).toEqual(expected);
+    expect(new Set(replayed.map((entry) => entry.lowMidi)).size).toBeGreaterThan(3);
+  });
+
+  it('looks up each windowed reference sample in the sorted events instead of scanning them', () => {
+    const events = Array.from({ length: 4_096 }, (_, index): ReferencePitchEvent => ({ timeSec: index * 0.05, midi: 55 + (index % 12) }));
+    let reads = 0;
+    const countedEvents = new Proxy(events, {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          reads += 1;
+        }
+        return Reflect.get(target, property, receiver);
+      }
+    });
+    const samples = Array.from({ length: 64 }, (_, index) => ({
+      ...sample({ timestampMs: index * 10 }),
+      sourceTimeSec: 150 + index * 0.4
+    }));
+
+    const projection = projectReferencePitchLine(samples, countedEvents, 0, { viewport: createPitchViewport(55), nowMs: 630, windowMs: 1_000 });
+
+    expect(projection.segments.flatMap((segment) => segment.points)).toHaveLength(samples.length);
+    expect(reads).toBeLessThanOrEqual(samples.length * (Math.ceil(Math.log2(events.length)) + 4));
   });
 });

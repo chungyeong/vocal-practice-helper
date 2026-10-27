@@ -1,3 +1,4 @@
+import { localizeAppCopy, type AppLocale } from '../i18n/catalog';
 import { heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 
 export interface PitchChartSample {
@@ -56,6 +57,9 @@ const NATURAL_LABELS = ['도', '레', '미', '파', '솔', '라', '시'] as cons
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 
+// A pitch must stay at a viewport edge for this many voiced frames to move it.
+const VIEWPORT_EDGE_FRAMES = 4;
+
 export function createPitchViewport(centerMidi = 60): PitchViewport {
   const lowMidi = naturalMidiAtOrBelow(centerMidi);
   return { lowMidi, highMidi: lowMidi + 12 };
@@ -69,13 +73,13 @@ export function createFixedPitchViewport(highestMidi: number): PitchViewport {
 export function advancePitchViewport(
   viewport: PitchViewport,
   samples: readonly PitchChartSample[],
-  requiredEdgeFrames = 4
+  requiredEdgeFrames = VIEWPORT_EDGE_FRAMES
 ): PitchViewport {
-  const run = trailingVoicedRun(samples);
+  const run = trailingVoicedRun(samples, requiredEdgeFrames);
   if (run.length < requiredEdgeFrames) {
     return viewport;
   }
-  const recent = run.slice(-requiredEdgeFrames).map(sampleMidi);
+  const recent = run.map(sampleMidi);
   if (recent.some((midi) => midi === null)) {
     return viewport;
   }
@@ -89,6 +93,24 @@ export function advancePitchViewport(
     return { lowMidi, highMidi: lowMidi + 12 };
   }
   return viewport;
+}
+
+/**
+ * Replays the automatic viewport over a recording and returns the viewport
+ * after each sample. Each step sees only the last frames that can move the
+ * viewport, so the replay is linear in the number of samples.
+ */
+export function replayPitchViewports(
+  samples: readonly PitchChartSample[],
+  initial: PitchViewport = createPitchViewport()
+): PitchViewport[] {
+  const viewports: PitchViewport[] = [];
+  let viewport = initial;
+  for (let index = 0; index < samples.length; index += 1) {
+    viewport = advancePitchViewport(viewport, samples.slice(Math.max(0, index + 1 - VIEWPORT_EDGE_FRAMES), index + 1));
+    viewports.push(viewport);
+  }
+  return viewports;
 }
 
 export function fitPitchViewportToMidi(viewport: PitchViewport, midi: number): PitchViewport {
@@ -110,6 +132,11 @@ export function pitchAxisLabels(viewport: PitchViewport): readonly PitchAxisLabe
     midi = nextNaturalMidi(midi);
   }
   return labels;
+}
+
+/** Axis labels named in the locale's note names, each with its letter-octave note. */
+export function localizedPitchAxisLabels(viewport: PitchViewport, locale: AppLocale): readonly PitchAxisLabel[] {
+  return pitchAxisLabels(viewport).map((label) => ({ ...label, text: localizeAppCopy(locale, label.text) }));
 }
 
 export function projectPitchWindow(
@@ -248,9 +275,10 @@ export function noteToMidi(note: string): number | null {
   return (Number(matched[3]) + 1) * 12 + base[matched[1]] + accidental;
 }
 
-function trailingVoicedRun(samples: readonly PitchChartSample[]): readonly PitchChartSample[] {
+// The trailing voiced run, up to its last `limit` samples.
+function trailingVoicedRun(samples: readonly PitchChartSample[], limit: number): readonly PitchChartSample[] {
   const run: PitchChartSample[] = [];
-  for (let index = samples.length - 1; index >= 0; index -= 1) {
+  for (let index = samples.length - 1; index >= 0 && run.length < limit; index -= 1) {
     const sample = samples[index];
     if (!sample.voiced || sampleMidi(sample) === null) {
       break;

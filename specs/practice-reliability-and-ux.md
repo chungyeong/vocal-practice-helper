@@ -250,7 +250,34 @@ single-buffer cache, pending semantics, and failure degradation.
    pitch frames and renders the equivalent review chart on the result page.
 9. When a local estimated reference is available, the chart distinguishes it
    from the student's detected pitch in text and by a dashed orange line. The
-   estimate never creates a score or a correctness claim.
+   estimate never creates a score or a correctness claim. When the playback
+   position is unknown or not finite, no reference pitch is shown.
+10. A warm-up target-note lane is drawn with the same vertical projection and
+   horizontal extent as the live-pitch curve in the same chart, so a correctly
+   sung target note overlaps the lane, and the lane follows every viewport
+   move (automatic or fixed-highest). A target outside the current viewport is
+   shown as a directional edge marker, like other out-of-window notes.
+11. Re-rendering the Practice screen while the microphone keeps reporting
+   pitch (for example when recording starts or stops, a recording mode
+   changes, key and tempo availability changes, or the fixed highest note
+   changes) keeps the latest note, status, live curve, and reference line
+   visible; it never resets them to the empty "not detected" state. Starting
+   another run after a run has already played (replay), or retrying the
+   microphone after a failure, clears the curve and shows the empty state until
+   the next detected frame; the first run after entering Practice keeps what
+   the student sang before pressing Play.
+12. Pitch display work stays bounded so it cannot stall audio or input:
+   - a live sample update rebuilds the chart axis only when the viewport
+     changes, and its cost grows with the samples visible in the chart window,
+     not with the session length, and at most logarithmically with the number
+     of reference events (reference lookups use the sorted event order, not a
+     scan per sample; stored reference events are returned sorted by time);
+   - the result-page pitch review is linear in the number of recorded samples.
+   Deterministic tests pin these properties with call, read, or copied-element
+   counts, never with wall-clock timings.
+13. Chart axis labels, rebuilt or not, use the current locale's note names
+   with the letter-octave suffix in every locale, in Practice, in the result
+   review, and in the video recording overlay.
 
 ### Live pitch detector evaluation gate
 

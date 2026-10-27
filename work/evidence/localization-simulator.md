@@ -54,3 +54,23 @@ runtime is available to CoreSimulator. A new iPhone 17 Simulator loaded
   wordmark, hero, category labels, and localized item count.
 
 Device microphone, camera, speaker routing, and local-file permissions remain physical-device release gates and cannot be proven by either simulator.
+
+## Pitch chart axis labels (2026-10-28)
+
+The Practice live chart, the result-page pitch review, and the video recording
+overlay now name their axis notes in the current locale (`도 C4`, `C C4`,
+`ド C4`, `Do C4`, ...), with the letter-octave note in every locale, including
+after the chart viewport moves. This changed copy is covered by unit tests,
+not by new simulator screenshots:
+
+- `tests/ui/pitch-chart.test.ts`: the C4-C5 label table for all six locales.
+- `tests/ui/pitch-display.test.ts`: the Practice axis after an automatic move
+  and after a fixed-highest change, and the result-review axis, in all six
+  locales, with no Hangul outside Korean.
+- `tests/media/pitch-overlay.test.ts`: the overlay's drawn axis text in all six
+  locales, at rest and after an automatic move.
+
+Waiver: Practice is behind the microphone gate, which the simulators cannot
+pass with a real microphone, so the Practice and overlay axis localisation is
+not captured as simulator evidence. Whether longer localized labels fit the
+axis gutter is a visual check on a physical device.

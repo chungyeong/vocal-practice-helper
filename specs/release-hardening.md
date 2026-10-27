@@ -49,9 +49,12 @@ server, account, music catalogue, lyric import, or source-melody extraction.
 
 ## Vocal feedback and key shifting
 
-1. Warm-up practice shows a target-note label and horizontal target line for
-   the generated note currently being played. Song practice never claims to
-   know the source melody.
+1. Warm-up practice shows a target-note label for the generated note currently
+   being played, and in the live-pitch chart a horizontal target line when that
+   note is within the chart window or a directional edge marker when it is
+   outside the window (see `practice-reliability-and-ux.md`, Practice feedback
+   and recorded review, criterion 10). Song practice never claims to know the
+   source melody.
 2. Calibration stores an integer cent offset from -100 through +100 in local
    settings and is applied only to displayed/detected pitch labels and cents.
 3. A key-shift preflight is a local 15-second processing trial after AudioWorklet

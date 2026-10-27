@@ -35,23 +35,34 @@ export function normalizeReferencePitchEvents(
   return [...byTime.values()].sort((left, right) => left.timeSec - right.timeSec);
 }
 
+/**
+ * Returns the reference note held at the source time: the last event at or
+ * before it. Events must be in time order with any non-finite times after the
+ * finite ones (the order the store returns); non-finite times are ignored. An
+ * unknown or non-finite source time shows no reference.
+ */
 export function heldReferenceMidiAt(
   events: readonly ReferencePitchEvent[],
   sourceTimeSec: number | null,
   semitoneShift: number
 ): number | null {
-  if (sourceTimeSec === null) {
+  if (sourceTimeSec === null || !Number.isFinite(sourceTimeSec)) {
     return null;
   }
 
-  let held: ReferencePitchEvent | null = null;
-  for (const event of events) {
-    if (event.timeSec > sourceTimeSec) {
-      break;
+  let low = 0;
+  let high = events.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const timeSec = events[middle].timeSec;
+    if (Number.isFinite(timeSec) && timeSec <= sourceTimeSec) {
+      low = middle + 1;
+    } else {
+      high = middle;
     }
-    held = event;
   }
 
+  const held = low > 0 ? events[low - 1] : null;
   return !held || held.midi === null ? null : held.midi + semitoneShift;
 }
 

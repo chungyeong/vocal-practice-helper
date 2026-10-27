@@ -1,8 +1,54 @@
 # Validation evidence — 2026-07-12
 
-## Current reliability and UX run
+## Practice pitch chart run — 2026-10-28
 
-Latest execution after the practice transport, verified-result/export flow,
+Executed on the practice pitch chart change (warm-up lane projection, kept
+pitch display on re-render, axis rebuilt only on viewport change, localized
+axis labels, sorted reference lookups, linear result review). The hard-code
+and emoji checks are not part of this repository: they come from the local
+`ux-ui-agent-skills` skill at
+`~/.codex/skills/ux-ui-agent-skills/scripts/`.
+
+```text
+npx tsc --noEmit
+exit 0
+
+npx vitest run
+Test Files  54 passed (54)
+Tests  1022 passed (1022)
+
+npm run build
+exit 0
+
+npm run benchmark:pitch
+Test Files  2 passed (2)
+Tests  4 passed (4)
+
+python3 ~/.codex/skills/ux-ui-agent-skills/scripts/lint_hardcodes.py src/styles.css src/ui/app.ts src/main.ts src/media/pitch-overlay.ts
+src/styles.css:391: hardcoded px '2px' — use a token
+src/styles.css:391: hardcoded time '0.7s' — use a token
+Scanned 4 file(s).
+FAIL: 2 hardcoded value(s). (exit 1)
+
+python3 ~/.codex/skills/ux-ui-agent-skills/scripts/lint_hardcodes.py src/ui/app.ts
+python3 ~/.codex/skills/ux-ui-agent-skills/scripts/lint_hardcodes.py src/main.ts
+python3 ~/.codex/skills/ux-ui-agent-skills/scripts/lint_hardcodes.py src/media/pitch-overlay.ts
+OK: no hardcoded values found. (each, exit 0)
+
+python3 ~/.codex/skills/ux-ui-agent-skills/scripts/check_no_emoji.py src/ui/app.ts src/styles.css src/main.ts src/media/pitch-overlay.ts specs/practice-reliability-and-ux.md
+Scanned 5 file(s).
+OK: no emoji in UI output or taste files.
+```
+
+The hard-code failure is pre-existing and outside this change:
+`src/styles.css:391` (the reference-analysis busy spinner, from commit 25d313e)
+is not touched here. Each TypeScript file in the list, including the new
+`src/media/pitch-overlay.ts`, passes on its own. `npm run test:e2e` was not run
+locally for this change; it runs in PR CI.
+
+## Reliability and UX run — 2026-07-12 (historical)
+
+Latest execution at that time, after the practice transport, verified-result/export flow,
 source preview editor, timestamped pitch charts, manual local reference-pitch
 templates, and local offline key-render boundary:
 
