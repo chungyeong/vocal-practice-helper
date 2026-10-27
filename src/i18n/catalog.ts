@@ -5,7 +5,7 @@ export const APP_LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
 
 export type AppLocale = (typeof APP_LOCALES)[number];
 export type LanguagePreference = 'system' | AppLocale;
-export type PracticeRuntimeMessageKey = 'playing' | 'preparing-shift' | 'rest' | 'paused' | 'complete' | 'recording-limit';
+export type PracticeRuntimeMessageKey = 'playing' | 'preparing-shift' | 'rest' | 'paused' | 'interrupted' | 'complete' | 'recording-limit';
 
 export interface PracticeRuntimeMessageParameters {
   pass?: number;
@@ -318,6 +318,7 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
     'preflight-failed': '키 조절 사전 검증에 실패해 원곡 재생을 시작할 수 없습니다.',
     'render-failed': '안정적인 키 조절 음원을 만들지 못해 원곡 재생을 시작할 수 없습니다.',
     'source-not-loaded': '먼저 원곡 파일을 불러오세요.',
+    'audio-unavailable': '오디오 출력을 시작할 수 없어 원곡을 재생하지 못했습니다. 다른 앱의 소리를 멈춘 뒤 다시 시도하세요.',
     'unknown': '원곡 재생을 시작할 수 없습니다.'
   },
   en: {
@@ -326,6 +327,7 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
     'preflight-failed': 'Could not start playback because key-change preflight failed.',
     'render-failed': 'Could not start playback because a stable key-shifted version was unavailable.',
     'source-not-loaded': 'Load the source audio before starting playback.',
+    'audio-unavailable': 'Could not start playback because audio output is unavailable. Stop audio in other apps and try again.',
     'unknown': 'Could not start source playback.'
   },
   ja: {
@@ -334,6 +336,7 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
     'preflight-failed': 'キー変更の事前確認に失敗したため、原曲の再生を開始できません。',
     'render-failed': '安定したキー変更音源を準備できなかったため、原曲の再生を開始できません。',
     'source-not-loaded': '再生を始める前に原曲を読み込んでください。',
+    'audio-unavailable': 'オーディオ出力を開始できないため、原曲を再生できません。他のアプリの音声を止めてから、もう一度お試しください。',
     'unknown': '原曲の再生を開始できません。'
   },
   'zh-CN': {
@@ -342,6 +345,7 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
     'preflight-failed': '移调预检失败，无法开始播放原曲。',
     'render-failed': '无法准备稳定的移调音频，因此无法开始播放原曲。',
     'source-not-loaded': '请先加载原曲，再开始播放。',
+    'audio-unavailable': '无法启动音频输出，因此无法播放原曲。请停止其他应用的声音后重试。',
     'unknown': '无法开始播放原曲。'
   },
   'zh-TW': {
@@ -350,6 +354,7 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
     'preflight-failed': '移調預先檢查失敗，無法開始播放原曲。',
     'render-failed': '無法準備穩定的移調音訊，因此無法開始播放原曲。',
     'source-not-loaded': '請先載入原曲，再開始播放。',
+    'audio-unavailable': '無法啟動音訊輸出，因此無法播放原曲。請停止其他應用程式的聲音後再試一次。',
     'unknown': '無法開始播放原曲。'
   },
   es: {
@@ -358,6 +363,7 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
     'preflight-failed': 'No se pudo iniciar la reproducción porque falló la comprobación del cambio de tono.',
     'render-failed': 'No se pudo iniciar la reproducción porque no había una versión estable con el tono cambiado.',
     'source-not-loaded': 'Carga el audio original antes de iniciar la reproducción.',
+    'audio-unavailable': 'No se pudo iniciar la reproducción porque la salida de audio no está disponible. Detén el audio de otras aplicaciones e inténtalo de nuevo.',
     'unknown': 'No se pudo iniciar la reproducción.'
   }
 };
@@ -1571,6 +1577,7 @@ export function practiceRuntimeMessage(
       'preparing-shift': `키 ${shift}반음 준비 중`,
       rest: `다음 ${nextPass}회차 전 휴식`,
       paused: '연습을 일시정지했습니다.',
+      interrupted: '다른 앱이나 시스템이 오디오를 가져가 재생이 중단되었습니다.',
       complete: '설정한 반복 연습이 끝났습니다.',
       'recording-limit': '최대 10분에 도달해 녹음을 저장합니다.'
     },
@@ -1579,6 +1586,7 @@ export function practiceRuntimeMessage(
       'preparing-shift': `Preparing ${shift}-semitone key shift.`,
       rest: `Rest before pass ${nextPass}.`,
       paused: 'Practice is paused.',
+      interrupted: 'Playback was interrupted by the system or another app.',
       complete: 'The scheduled practice repeats are complete.',
       'recording-limit': 'The 10-minute limit was reached. Saving the recording.'
     },
@@ -1587,6 +1595,7 @@ export function practiceRuntimeMessage(
       'preparing-shift': `キーを${shift}半音に準備中です。`,
       rest: `次の${nextPass}回目まで休憩`,
       paused: '練習を一時停止しました。',
+      interrupted: 'システムまたは他のアプリによって再生が中断されました。',
       complete: '設定した反復練習が終了しました。',
       'recording-limit': '10分の上限に達したため、録音を保存します。'
     },
@@ -1595,6 +1604,7 @@ export function practiceRuntimeMessage(
       'preparing-shift': `正在准备 ${shift} 半音移调。`,
       rest: `第 ${nextPass} 次前休息`,
       paused: '练习已暂停。',
+      interrupted: '播放被系统或其他应用中断。',
       complete: '设定的重复练习已完成。',
       'recording-limit': '已达到 10 分钟上限，正在保存录音。'
     },
@@ -1603,6 +1613,7 @@ export function practiceRuntimeMessage(
       'preparing-shift': `正在準備 ${shift} 半音移調。`,
       rest: `第 ${nextPass} 次前休息`,
       paused: '練習已暫停。',
+      interrupted: '播放被系統或其他應用程式中斷。',
       complete: '設定的重複練習已完成。',
       'recording-limit': '已達 10 分鐘上限，正在儲存錄音。'
     },
@@ -1611,6 +1622,7 @@ export function practiceRuntimeMessage(
       'preparing-shift': `Preparando cambio de tono de ${shift} semitonos.`,
       rest: `Descanso antes de la repetición ${nextPass}.`,
       paused: 'La práctica está en pausa.',
+      interrupted: 'El sistema u otra aplicación interrumpió la reproducción.',
       complete: 'Las repeticiones programadas terminaron.',
       'recording-limit': 'Se alcanzó el límite de 10 minutos. Guardando la grabación.'
     }

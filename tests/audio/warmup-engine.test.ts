@@ -2,7 +2,8 @@ import { createWarmupSchedule, WarmupAudioEngine } from '../../src/audio/warmup-
 
 type WarmupProgressEvent =
   | { type: 'pass-start'; pass: number; totalPasses: number }
-  | { type: 'complete'; pass: number; totalPasses: number };
+  | { type: 'complete'; pass: number; totalPasses: number }
+  | { type: 'interrupted' };
 type ProgressAwareWarmupPlay = (
   options: Parameters<typeof createWarmupSchedule>[0],
   onTargetNote?: (note: string) => void,
@@ -21,29 +22,83 @@ const twoPassWarmup = {
 } as const;
 const scheduledStartLeadMs = 50;
 
+interface ScheduledNode {
+  connected: boolean;
+  started: boolean;
+  stopped: boolean;
+}
+
 function createProgressHarness(options: Parameters<typeof createWarmupSchedule>[0]): {
   engine: WarmupAudioEngine;
   play: ProgressAwareWarmupPlay;
+  setState(next: string): void;
+  sources: ScheduledNode[];
+  gains: ScheduledNode[];
+  createBufferSource: ReturnType<typeof vi.fn>;
 } {
-  const source = {
-    playbackRate: { setValueAtTime: vi.fn() },
-    connect: vi.fn(),
-    disconnect: vi.fn(),
-    start: vi.fn(),
-    stop: vi.fn(),
-    addEventListener: vi.fn()
+  const sources: ScheduledNode[] = [];
+  const gains: ScheduledNode[] = [];
+  const stateListeners: Array<() => void> = [];
+  let state = 'running';
+  const setState = (next: string) => {
+    if (state === next) {
+      return;
+    }
+    state = next;
+    for (const listener of [...stateListeners]) {
+      listener();
+    }
   };
-  const gain = {
-    gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
-    connect: vi.fn(),
-    disconnect: vi.fn()
-  };
+  const createBufferSource = vi.fn(() => {
+    const node: ScheduledNode = { connected: false, started: false, stopped: false };
+    sources.push(node);
+    return {
+      playbackRate: { setValueAtTime: vi.fn() },
+      connect: vi.fn(() => {
+        node.connected = true;
+      }),
+      disconnect: vi.fn(() => {
+        node.connected = false;
+      }),
+      start: vi.fn(() => {
+        node.started = true;
+      }),
+      stop: vi.fn((when?: number) => {
+        if (when === undefined) {
+          node.stopped = true;
+        }
+      }),
+      addEventListener: vi.fn()
+    };
+  });
   const context = {
     currentTime: 0,
+    get state() {
+      return state;
+    },
+    addEventListener: (type: string, listener: () => void) => {
+      if (type === 'statechange') {
+        stateListeners.push(listener);
+      }
+    },
     destination: {},
-    resume: vi.fn(async () => undefined),
-    createBufferSource: vi.fn(() => ({ ...source })),
-    createGain: vi.fn(() => ({ ...gain }))
+    resume: vi.fn(async () => {
+      setState('running');
+    }),
+    createBufferSource,
+    createGain: vi.fn(() => {
+      const node: ScheduledNode = { connected: false, started: false, stopped: false };
+      gains.push(node);
+      return {
+        gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+        connect: vi.fn(() => {
+          node.connected = true;
+        }),
+        disconnect: vi.fn(() => {
+          node.connected = false;
+        })
+      };
+    })
   };
   const schedule = createWarmupSchedule(options);
   const engine = new WarmupAudioEngine() as unknown as {
@@ -55,7 +110,7 @@ function createProgressHarness(options: Parameters<typeof createWarmupSchedule>[
   for (const item of schedule) {
     engine.sampleBuffers.set(item.sample.path, {} as AudioBuffer);
   }
-  return { engine: engine as unknown as WarmupAudioEngine, play: engine.play.bind(engine) };
+  return { engine: engine as unknown as WarmupAudioEngine, play: engine.play.bind(engine), setState, sources, gains, createBufferSource };
 }
 
 describe('generated warm-up schedule', () => {
@@ -194,5 +249,92 @@ describe('warm-up structured progress', () => {
       { type: 'pass-start', pass: 1, totalPasses: 1 },
       { type: 'complete', pass: 1, totalPasses: 1 }
     ]);
+  });
+});
+
+describe('warm-up system interruption (Playback lifecycle 12)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('window', globalThis);
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('stops every scheduled note and target callback and reports one interruption when the system suspends the context', async () => {
+    const progress: WarmupProgressEvent[] = [];
+    const targets: string[] = [];
+    const harness = createProgressHarness(twoPassWarmup);
+
+    await harness.play(twoPassWarmup, (note) => targets.push(note), (event) => progress.push(event));
+    await vi.advanceTimersByTimeAsync(scheduledStartLeadMs + 1_000);
+    const targetsBeforeInterruption = targets.length;
+    expect(targetsBeforeInterruption).toBeGreaterThan(0);
+
+    harness.setState('suspended');
+
+    expect(progress.at(-1)).toEqual({ type: 'interrupted' });
+    expect(harness.sources.length).toBeGreaterThan(0);
+    expect(harness.sources.every((node) => node.stopped && !node.connected)).toBe(true);
+    expect(harness.gains.every((node) => !node.connected)).toBe(true);
+
+    harness.setState('running');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(targets).toHaveLength(targetsBeforeInterruption);
+    expect(progress.filter((event) => event.type === 'interrupted')).toHaveLength(1);
+    expect(progress).not.toContainEqual(expect.objectContaining({ type: 'complete' }));
+  });
+
+  it('treats the iOS interrupted state like a suspension', async () => {
+    const progress: WarmupProgressEvent[] = [];
+    const harness = createProgressHarness(twoPassWarmup);
+
+    await harness.play(twoPassWarmup, undefined, (event) => progress.push(event));
+    harness.setState('interrupted');
+
+    expect(progress).toEqual([{ type: 'interrupted' }]);
+    expect(harness.sources.every((node) => node.stopped)).toBe(true);
+  });
+
+  it('ignores a system interruption when no warm-up run is active', async () => {
+    const progress: WarmupProgressEvent[] = [];
+    const harness = createProgressHarness({ ...twoPassWarmup, passes: 1 });
+
+    await harness.play({ ...twoPassWarmup, passes: 1 }, undefined, (event) => progress.push(event));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(progress.at(-1)).toMatchObject({ type: 'complete' });
+    const eventsAfterComplete = progress.length;
+    harness.setState('suspended');
+    harness.setState('running');
+
+    harness.engine.stop();
+    harness.setState('suspended');
+
+    expect(progress).toHaveLength(eventsAfterComplete);
+  });
+
+  it('does not report a student stop as an interruption', async () => {
+    const progress: WarmupProgressEvent[] = [];
+    const harness = createProgressHarness(twoPassWarmup);
+
+    await harness.play(twoPassWarmup, undefined, (event) => progress.push(event));
+    harness.engine.stop();
+
+    expect(progress).toEqual([]);
+    expect(harness.sources.every((node) => node.stopped && !node.connected)).toBe(true);
+  });
+
+  it('ignores a system suspension that follows a student stop', async () => {
+    const progress: WarmupProgressEvent[] = [];
+    const harness = createProgressHarness(twoPassWarmup);
+
+    await harness.play(twoPassWarmup, undefined, (event) => progress.push(event));
+    harness.engine.stop();
+    harness.setState('suspended');
+    harness.setState('interrupted');
+
+    expect(progress).toEqual([]);
   });
 });

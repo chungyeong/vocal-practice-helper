@@ -19,6 +19,10 @@ export type WarmupProgressEvent =
       type: 'complete';
       pass: number;
       totalPasses: number;
+    }
+  | {
+      // The system suspended or interrupted the warm-up audio context mid-run.
+      type: 'interrupted';
     };
 
 export interface WarmupSample {
@@ -81,13 +85,20 @@ export function createWarmupSchedule(options: WarmupOptions & { restSeconds: num
   return notes;
 }
 
+interface ScheduledNote {
+  source: AudioScheduledSourceNode;
+  nodes: AudioNode[];
+}
+
 export class WarmupAudioEngine {
   private context: AudioContext | null = null;
-  private activeSources: AudioScheduledSourceNode[] = [];
+  private activeNotes: ScheduledNote[] = [];
   private targetTimers: number[] = [];
   private progressTimers: number[] = [];
   private runGeneration = 0;
+  private activeRun: { generation: number; onProgress?: (event: WarmupProgressEvent) => void } | null = null;
   private readonly sampleBuffers = new Map<string, AudioBuffer>();
+  private readonly observedContextStates = new WeakMap<AudioContext, string>();
 
   async play(
     options: WarmupOptions & { restSeconds: number },
@@ -96,13 +107,21 @@ export class WarmupAudioEngine {
   ): Promise<void> {
     this.stop();
     const generation = this.runGeneration;
+    this.activeRun = { generation, onProgress };
     const context = this.getContext();
     const schedule = createWarmupSchedule(options);
-    await this.loadSampleBuffers(context, schedule);
-    if (generation !== this.runGeneration) {
-      return;
+    try {
+      await this.loadSampleBuffers(context, schedule);
+      if (generation !== this.runGeneration) {
+        return;
+      }
+      await context.resume();
+    } catch (error: unknown) {
+      if (this.activeRun?.generation === generation) {
+        this.activeRun = null;
+      }
+      throw error;
     }
-    await context.resume();
     if (generation !== this.runGeneration) {
       return;
     }
@@ -128,6 +147,7 @@ export class WarmupAudioEngine {
     const completionTimers = lastItem
       ? [window.setTimeout(() => {
           if (generation === this.runGeneration) {
+            this.activeRun = null;
             onProgress?.({ type: 'complete', pass: lastItem.pass, totalPasses: options.passes });
           }
         }, scheduledStartDelayMs + (lastItem.startSec + lastItem.durationSec) * 1_000)]
@@ -137,6 +157,7 @@ export class WarmupAudioEngine {
 
   stop(): void {
     this.runGeneration += 1;
+    this.activeRun = null;
     for (const timer of this.targetTimers) {
       window.clearTimeout(timer);
     }
@@ -145,15 +166,18 @@ export class WarmupAudioEngine {
       window.clearTimeout(timer);
     }
     this.progressTimers = [];
-    for (const source of this.activeSources) {
+    for (const { source, nodes } of this.activeNotes) {
       try {
         source.stop();
       } catch {
         // A source that has already ended has no remaining audio to stop.
       }
       source.disconnect();
+      for (const node of nodes) {
+        node.disconnect();
+      }
     }
-    this.activeSources = [];
+    this.activeNotes = [];
   }
 
   private async loadSampleBuffers(context: AudioContext, schedule: readonly WarmupScheduleNote[]): Promise<void> {
@@ -192,13 +216,13 @@ export class WarmupAudioEngine {
   }
 
   private trackSource(source: AudioScheduledSourceNode, nodes: AudioNode[]): void {
-    this.activeSources.push(source);
+    this.activeNotes.push({ source, nodes });
     source.addEventListener('ended', () => {
       source.disconnect();
       for (const node of nodes) {
         node.disconnect();
       }
-      this.activeSources = this.activeSources.filter((active) => active !== source);
+      this.activeNotes = this.activeNotes.filter((active) => active.source !== source);
     }, { once: true });
   }
 
@@ -206,6 +230,31 @@ export class WarmupAudioEngine {
     if (!this.context) {
       this.context = new AudioContext();
     }
+    this.observeContextState(this.context);
     return this.context;
+  }
+
+  private observeContextState(context: AudioContext): void {
+    if (this.observedContextStates.has(context)) {
+      return;
+    }
+    this.observedContextStates.set(context, context.state);
+    context.addEventListener('statechange', () => this.handleContextStateChange(context));
+  }
+
+  /**
+   * A warm-up has no pause: a system suspension or interruption of an active
+   * run stops every scheduled note and timer and reports the interruption.
+   */
+  private handleContextStateChange(context: AudioContext): void {
+    const previous = this.observedContextStates.get(context);
+    const next: string = context.state;
+    this.observedContextStates.set(context, next);
+    const run = this.activeRun;
+    if (!run || context !== this.context || previous !== 'running' || (next !== 'suspended' && next !== 'interrupted')) {
+      return;
+    }
+    this.stop();
+    run.onProgress?.({ type: 'interrupted' });
   }
 }

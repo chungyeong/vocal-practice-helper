@@ -82,6 +82,34 @@ paths as production-ready.
 9. When the configured final repeat completes, the transport visibly returns to
    `Play`. Starting it again creates a new first pass; the screen must never
    remain stranded on `Pause` after a completed practice.
+10. Transport commands (start, pause, resume, stop) may arrive in any order and
+   at any time, including while the audio context is still resuming or a
+   shifted render is pending. The resulting session state, the visible
+   transport, and the audible output always follow the last command: after
+   `Pause`, no audio requested by an earlier start or resume becomes audible,
+   no "playing" message is shown, and a later `Resume` continues from the
+   retained offset; after stop, nothing requested by the stopped run becomes
+   audible. A `Resume` whose audio cannot start (render failure, timeout, or a
+   context that cannot resume) is a playback failure handled exactly like a
+   failed start (clause 7).
+11. Every practice run, every opened template, and every loaded source has its
+   own identity. When the student opens or starts another template before the
+   previous one finished loading, decoding, or preflighting, only the latest
+   one becomes the current template, decoded source, and key/tempo
+   capability. A start, completion, preflight, render, or failure that belongs
+   to an earlier run, template, or source never changes the current run's
+   state, transport, key and tempo availability, rendered-buffer cache, or
+   messages, and never reports `playing` for a cancelled run.
+12. If the system suspends or interrupts the playback audio context (not
+   because the student paused) while a song session is playing, starting a
+   pass, or resting, Practice stops all audible output, enters `paused` (pass
+   and offset retained) or `paused-rest` (remaining rest retained), and tells
+   the student that playback was interrupted. The audio stays silent even if
+   the system later resumes the context on its own; only the student's
+   `Resume` continues. A warm-up, which has no pause, stops every scheduled
+   note immediately, returns the transport to `Play`, and shows the same
+   message; it never keeps sounding or advancing target notes. An interruption
+   while idle or already paused changes nothing and shows no message.
 
 ## Recording, playback, and export truthfulness
 
@@ -113,11 +141,15 @@ single-buffer cache, pending semantics, and failure degradation.
 2. The app locally renders the resolved practice segment for the requested key
    and tempo before it is played. It retains only the current source buffer and
    one requested rendered buffer in memory; requesting another key or tempo
-   replaces the cached rendered buffer.
+   replaces the cached rendered buffer. Concurrent requests for the same
+   source, segment, key, and tempo share one in-flight render. A render that
+   was requested for a previously loaded source never enters the cache, never
+   plays, and never disables shifted playback for the current source.
 3. While the render is being prepared, the next-pass key and tempo controls are
    visibly pending and playback of the current pass remains unaffected.
 4. A failed render, timeout, non-finite output, or detected processor underrun
-   disables shifted and slowed playback for that session while normal
+   of a render that is still the current request for the current source
+   disables shifted and slowed playback for that source while normal
    original-key, original-tempo playback remains usable. The UI explains this
    state.
 5. Automated checks cover state and failure handling. Release evidence still

@@ -1,9 +1,11 @@
 import {
   createStartPracticeHandler,
   LocalPracticeSession,
+  type PracticeProgressEvent,
   type PracticeStartInput,
   updatePracticeTemplate
 } from '../src/app-runtime';
+import { LocalAudioEngine } from '../src/audio/engine';
 import type { PracticeTemplate } from '../src/storage/local-store';
 
 describe('local practice runtime', () => {
@@ -557,5 +559,515 @@ describe('local practice runtime', () => {
     expect(tempoSession.activeTempoRate).toBe(0.5);
     tempoSession.changeTempo(1);
     expect(tempoSession.activeTempoRate).toBe(1);
+  });
+});
+
+type StartResult = 'started' | 'cancelled';
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve(value: T): void;
+  reject(error: unknown): void;
+}
+
+function createDeferred<T>(): Deferred<T> {
+  const handlers: { resolve: (value: T) => void; reject: (error: unknown) => void } = {
+    resolve: () => undefined,
+    reject: () => undefined
+  };
+  const promise = new Promise<T>((resolve, reject) => {
+    handlers.resolve = resolve;
+    handlers.reject = reject;
+  });
+  return { promise, resolve: (value) => handlers.resolve(value), reject: (error) => handlers.reject(error) };
+}
+
+function songTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
+  return {
+    id: 'template-lifecycle', name: '연습', type: 'song',
+    source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 30, sizeBytes: 1, decodeStatus: 'ready', blobKey: 'template-lifecycle:source' },
+    segment: { startSec: 0, endSec: 10, sourceDurationSec: 30 },
+    semitoneShift: 0, loopCount: 3, restSeconds: 2, createdAt: 1, updatedAt: 1,
+    ...overrides
+  };
+}
+
+function eventTypes(events: readonly PracticeProgressEvent[]): string[] {
+  return events.map((event) => event.type);
+}
+
+function flushPromises(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+function createDeferredPort() {
+  const plays: Array<{ request: { onEnded: () => void }; result: Deferred<StartResult> }> = [];
+  const resumes: Array<Deferred<StartResult>> = [];
+  const port = {
+    play: vi.fn((request: { onEnded: () => void }) => {
+      const result = createDeferred<StartResult>();
+      plays.push({ request, result });
+      return result.promise;
+    }),
+    stop: vi.fn(),
+    pause: vi.fn(async () => undefined),
+    resume: vi.fn(() => {
+      const result = createDeferred<StartResult>();
+      resumes.push(result);
+      return result.promise;
+    })
+  };
+  return { port, plays, resumes };
+}
+
+function renderFailure(): Error {
+  return Object.assign(new Error('render pipeline detail'), { reason: 'render-failed' });
+}
+
+interface EngineSourceNode {
+  started: boolean;
+  stopped: boolean;
+  offsetSec: number | undefined;
+  end(): void;
+}
+
+function createEngineSession(options: { template?: Partial<PracticeTemplate>; initialState?: string } = {}) {
+  const sampleRate = 1_000;
+  const sources: EngineSourceNode[] = [];
+  const stateListeners: Array<() => void> = [];
+  let currentTime = 0;
+  let state = options.initialState ?? 'running';
+  const setState = (next: string) => {
+    if (state === next) {
+      return;
+    }
+    state = next;
+    for (const listener of [...stateListeners]) {
+      listener();
+    }
+  };
+  const createBuffer = (numberOfChannels: number, length: number, rate: number) => {
+    const channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
+    return { numberOfChannels, length, sampleRate: rate, duration: length / rate, getChannelData: (channel: number) => channels[channel] ?? new Float32Array(0) };
+  };
+  const context = {
+    get currentTime() {
+      return currentTime;
+    },
+    get state() {
+      return state;
+    },
+    destination: {},
+    audioWorklet: {},
+    resume: vi.fn(async () => {
+      setState('running');
+    }),
+    close: vi.fn(async () => {
+      setState('closed');
+    }),
+    addEventListener: (type: string, listener: () => void) => {
+      if (type === 'statechange') {
+        stateListeners.push(listener);
+      }
+    },
+    createBuffer,
+    createBufferSource: () => {
+      const endedListeners: Array<() => void> = [];
+      const node = {
+        buffer: null as unknown,
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        start: (_when: number, offsetSec?: number) => {
+          record.started = true;
+          record.offsetSec = offsetSec;
+        },
+        stop: () => {
+          record.stopped = true;
+        },
+        addEventListener: (type: string, listener: () => void) => {
+          if (type === 'ended') {
+            endedListeners.push(listener);
+          }
+        }
+      };
+      const record: EngineSourceNode = {
+        started: false,
+        stopped: false,
+        offsetSec: undefined,
+        end: () => {
+          record.stopped = true;
+          for (const listener of endedListeners) {
+            listener();
+          }
+        }
+      };
+      sources.push(record);
+      return node;
+    }
+  };
+  const engine = new LocalAudioEngine();
+  Object.assign(engine as unknown as Record<string, unknown>, {
+    context,
+    decodedSource: createBuffer(1, 30 * sampleRate, sampleRate)
+  });
+  const events: PracticeProgressEvent[] = [];
+  const onError = vi.fn();
+  const session = new LocalPracticeSession(engine, onError, (event) => events.push(event));
+  session.setTemplate(songTemplate(options.template));
+  return {
+    session,
+    context,
+    events,
+    onError,
+    setState,
+    advanceSec: (seconds: number) => {
+      currentTime += seconds;
+    },
+    startedSources: () => sources.filter((node) => node.started),
+    audibleSources: () => sources.filter((node) => node.started && !node.stopped),
+    deferNextResume: () => {
+      const pending = createDeferred<void>();
+      context.resume.mockImplementationOnce(() => pending.promise.then(() => setState('running')));
+      return pending;
+    }
+  };
+}
+
+describe('practice session transport commands in any order (Playback lifecycle 10)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('window', globalThis);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('stays paused without playback-started when Pause lands while the audio context is still resuming', async () => {
+    const harness = createEngineSession({ initialState: 'suspended' });
+    const pendingResume = harness.deferNextResume();
+
+    await harness.session.start();
+    await harness.session.pause();
+    pendingResume.resolve();
+    await flushPromises();
+
+    expect(harness.session.playbackState).toBe('paused');
+    expect(eventTypes(harness.events)).not.toContain('playback-started');
+    expect(harness.startedSources()).toHaveLength(0);
+
+    await harness.session.resume();
+    expect(harness.startedSources()).toHaveLength(1);
+    expect(harness.startedSources()[0]?.offsetSec).toBe(0);
+    expect(harness.events.at(-1)).toEqual({ type: 'playback-started', pass: 1 });
+  });
+
+  it('fails a Resume whose render rejects exactly like a failed start and resolves the resume', async () => {
+    const { port, plays, resumes } = createDeferredPort();
+    const events: PracticeProgressEvent[] = [];
+    const onError = vi.fn();
+    const session = new LocalPracticeSession(port, onError, (event) => events.push(event));
+    session.setTemplate(songTemplate({ tempoRate: 0.75 }));
+    await session.start();
+    plays[0]?.result.resolve('started');
+    await flushPromises();
+    await session.pause();
+    port.stop.mockClear();
+
+    const resuming = session.resume();
+    resumes[0]?.reject(renderFailure());
+
+    await expect(resuming).resolves.toBeUndefined();
+    expect(events.filter((event) => event.type === 'playback-failed')).toEqual([{ type: 'playback-failed', reason: 'render-failed' }]);
+    expect(onError).toHaveBeenCalledOnce();
+    expect(onError).toHaveBeenCalledWith('render-failed');
+    expect(session.playbackState).toBe('idle');
+    expect(port.stop).toHaveBeenCalled();
+    expect(session.activeTempoRate).toBe(1);
+
+    plays[0]?.request.onEnded();
+    expect(events.at(-1)?.type).toBe('playback-failed');
+    expect(port.play).toHaveBeenCalledOnce();
+  });
+
+  it('reports audio-unavailable when the audio context cannot resume on Resume', async () => {
+    const harness = createEngineSession();
+    await harness.session.start();
+    await flushPromises();
+    await harness.session.pause();
+    harness.context.resume.mockRejectedValueOnce(new Error('NotAllowedError'));
+
+    await expect(harness.session.resume()).resolves.toBeUndefined();
+
+    expect(harness.events.filter((event) => event.type === 'playback-failed')).toEqual([{ type: 'playback-failed', reason: 'audio-unavailable' }]);
+    expect(harness.onError).toHaveBeenCalledWith('audio-unavailable');
+    expect(harness.session.playbackState).toBe('idle');
+    expect(harness.audibleSources()).toHaveLength(0);
+  });
+
+  it('reports a single playback failure when both the paused start and the resume need the failed render', async () => {
+    const { port, plays, resumes } = createDeferredPort();
+    const events: PracticeProgressEvent[] = [];
+    const onError = vi.fn();
+    const session = new LocalPracticeSession(port, onError, (event) => events.push(event));
+    session.setTemplate(songTemplate({ semitoneShift: -2 }));
+    await session.start();
+    await session.pause();
+
+    const resuming = session.resume();
+    resumes[0]?.reject(renderFailure());
+    plays[0]?.result.reject(renderFailure());
+    await resuming;
+    await flushPromises();
+
+    expect(events.filter((event) => event.type === 'playback-failed')).toHaveLength(1);
+    expect(onError).toHaveBeenCalledOnce();
+  });
+
+  it.each<[string, StartResult | undefined]>([
+    ['started', 'started'],
+    ['without a result', undefined]
+  ])('never reports playback-started for a start that resolves %s after Pause', async (_label, result) => {
+    const plays: Array<Deferred<StartResult | undefined>> = [];
+    const port = {
+      play: vi.fn(() => {
+        const started = createDeferred<StartResult | undefined>();
+        plays.push(started);
+        return started.promise;
+      }),
+      stop: vi.fn(),
+      pause: vi.fn(async () => undefined),
+      resume: vi.fn(async () => 'started' as const)
+    };
+    const events: PracticeProgressEvent[] = [];
+    const session = new LocalPracticeSession(port, undefined, (event) => events.push(event));
+    session.setTemplate(songTemplate());
+
+    await session.start();
+    await session.pause();
+    plays[0]?.resolve(result);
+    await flushPromises();
+
+    expect(session.playbackState).toBe('paused');
+    expect(eventTypes(events)).not.toContain('playback-started');
+  });
+});
+
+describe('practice run identity (Playback lifecycle 11)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('ignores a start rejection from a stopped run after a new run started', async () => {
+    const { port, plays } = createDeferredPort();
+    const events: PracticeProgressEvent[] = [];
+    const onError = vi.fn();
+    const session = new LocalPracticeSession(port, onError, (event) => events.push(event));
+    session.setTemplate(songTemplate({ tempoRate: 0.75 }));
+
+    await session.start();
+    session.stop();
+    await session.start();
+    plays[1]?.result.resolve('started');
+    plays[0]?.result.reject(renderFailure());
+    await flushPromises();
+
+    expect(eventTypes(events)).not.toContain('playback-failed');
+    expect(onError).not.toHaveBeenCalled();
+    expect(session.playbackState).toBe('playing');
+    expect(session.activeTempoRate).toBe(0.75);
+    expect(events.filter((event) => event.type === 'playback-started')).toEqual([{ type: 'playback-started', pass: 1 }]);
+  });
+
+  it('never reports playback-started for a stopped run whose start resolves late', async () => {
+    const { port, plays } = createDeferredPort();
+    const events: PracticeProgressEvent[] = [];
+    const session = new LocalPracticeSession(port, undefined, (event) => events.push(event));
+    session.setTemplate(songTemplate());
+
+    await session.start();
+    session.stop();
+    plays[0]?.result.resolve('started');
+    await flushPromises();
+
+    expect(eventTypes(events)).not.toContain('playback-started');
+    expect(session.playbackState).toBe('idle');
+  });
+
+  it('never reports playback-started for an engine start that resolved as cancelled', async () => {
+    const { port, plays } = createDeferredPort();
+    const events: PracticeProgressEvent[] = [];
+    const session = new LocalPracticeSession(port, undefined, (event) => events.push(event));
+    session.setTemplate(songTemplate());
+
+    await session.start();
+    plays[0]?.result.resolve('cancelled');
+    await flushPromises();
+
+    expect(eventTypes(events)).not.toContain('playback-started');
+  });
+
+  it('keeps a failed second run idle when the first run start succeeds afterwards', async () => {
+    const { port, plays } = createDeferredPort();
+    const events: PracticeProgressEvent[] = [];
+    const session = new LocalPracticeSession(port, undefined, (event) => events.push(event));
+    session.setTemplate(songTemplate());
+
+    await session.start();
+    session.stop();
+    await session.start();
+    plays[1]?.result.reject(renderFailure());
+    await flushPromises();
+    plays[0]?.result.resolve('started');
+    await flushPromises();
+
+    expect(session.playbackState).toBe('idle');
+    expect(eventTypes(events)).not.toContain('playback-started');
+    expect(events.filter((event) => event.type === 'playback-failed')).toHaveLength(1);
+  });
+
+  it('ignores a pass end that belongs to a stopped run', async () => {
+    const { port, plays } = createDeferredPort();
+    const events: PracticeProgressEvent[] = [];
+    const session = new LocalPracticeSession(port, undefined, (event) => events.push(event));
+    session.setTemplate(songTemplate({ loopCount: 1, restSeconds: 0 }));
+
+    await session.start();
+    const staleOnEnded = plays[0]?.request.onEnded;
+    session.stop();
+    await session.start();
+    const eventsBeforeStaleEnd = events.length;
+    staleOnEnded?.();
+
+    expect(events.slice(eventsBeforeStaleEnd)).toEqual([]);
+    expect(session.playbackState).toBe('playing');
+    expect(port.play).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a resume rejection that belongs to a stopped run', async () => {
+    const { port, plays, resumes } = createDeferredPort();
+    const events: PracticeProgressEvent[] = [];
+    const onError = vi.fn();
+    const session = new LocalPracticeSession(port, onError, (event) => events.push(event));
+    session.setTemplate(songTemplate());
+
+    await session.start();
+    plays[0]?.result.resolve('started');
+    await flushPromises();
+    await session.pause();
+    const staleResume = session.resume();
+    session.stop();
+    await session.start();
+    plays[1]?.result.resolve('started');
+    resumes[0]?.reject(renderFailure());
+
+    await expect(staleResume).resolves.toBeUndefined();
+    expect(eventTypes(events)).not.toContain('playback-failed');
+    expect(onError).not.toHaveBeenCalled();
+    expect(session.playbackState).toBe('playing');
+  });
+});
+
+describe('practice session system interruption (Playback lifecycle 12)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('window', globalThis);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('pauses a playing session on a system interruption and reports playback-interrupted instead of paused', async () => {
+    const harness = createEngineSession();
+    await harness.session.start();
+    await flushPromises();
+    harness.advanceSec(4);
+
+    harness.setState('suspended');
+
+    expect(harness.session.playbackState).toBe('paused');
+    expect(harness.events.at(-1)).toEqual({ type: 'playback-interrupted' });
+    expect(eventTypes(harness.events)).not.toContain('paused');
+    expect(harness.audibleSources()).toHaveLength(0);
+
+    harness.setState('running');
+    await flushPromises();
+    expect(harness.audibleSources()).toHaveLength(0);
+    expect(harness.session.playbackState).toBe('paused');
+
+    await harness.session.resume();
+    expect(harness.audibleSources()).toHaveLength(1);
+    expect(harness.audibleSources()[0]?.offsetSec).toBeCloseTo(4);
+    expect(harness.events.at(-1)).toEqual({ type: 'playback-started', pass: 1 });
+  });
+
+  it('freezes the remaining rest on a system interruption during rest and continues it on Resume', async () => {
+    vi.useFakeTimers();
+    const harness = createEngineSession({ template: { loopCount: 2, restSeconds: 2 } });
+    await harness.session.start();
+    await vi.advanceTimersByTimeAsync(0);
+    harness.audibleSources()[0]?.end();
+    expect(eventTypes(harness.events)).toContain('rest');
+    await vi.advanceTimersByTimeAsync(500);
+
+    harness.setState('suspended');
+
+    expect(harness.session.playbackState).toBe('paused');
+    expect(harness.events.at(-1)).toEqual({ type: 'playback-interrupted' });
+    harness.setState('running');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(harness.events.filter((event) => event.type === 'play')).toHaveLength(1);
+
+    await harness.session.resume();
+    expect(harness.events.at(-1)).toEqual({ type: 'rest-resumed', nextPass: 2 });
+    await vi.advanceTimersByTimeAsync(1_400);
+    expect(harness.events.filter((event) => event.type === 'play')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(harness.events.filter((event) => event.type === 'play')).toEqual([{ type: 'play', pass: 1 }, { type: 'play', pass: 2 }]);
+  });
+
+  it('pauses a session whose resume is still starting when the system interrupts the context', async () => {
+    const harness = createEngineSession();
+    await harness.session.start();
+    await flushPromises();
+    await harness.session.pause();
+    const pendingResume = harness.deferNextResume();
+
+    const resuming = harness.session.resume();
+    harness.setState('suspended');
+    pendingResume.resolve();
+    await resuming;
+    await flushPromises();
+
+    expect(harness.session.playbackState).toBe('paused');
+    expect(harness.audibleSources()).toHaveLength(0);
+    expect(harness.events.at(-1)).toEqual({ type: 'playback-interrupted' });
+  });
+
+  it('ignores a system interruption while idle or already paused by the student', async () => {
+    const harness = createEngineSession();
+    await harness.session.start();
+    await flushPromises();
+    harness.session.stop();
+    const eventsWhileIdle = harness.events.length;
+
+    harness.setState('suspended');
+    harness.setState('running');
+    expect(harness.events.slice(eventsWhileIdle)).toEqual([]);
+    expect(harness.session.playbackState).toBe('idle');
+
+    await harness.session.start();
+    await flushPromises();
+    await harness.session.pause();
+    const eventsWhilePaused = harness.events.length;
+    harness.setState('suspended');
+
+    expect(harness.events.slice(eventsWhilePaused)).toEqual([]);
+    expect(harness.session.playbackState).toBe('paused');
+    expect(eventTypes(harness.events)).toContain('paused');
+    expect(eventTypes(harness.events)).not.toContain('playback-interrupted');
   });
 });
