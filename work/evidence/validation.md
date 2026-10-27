@@ -36,7 +36,14 @@ unvoiced time gaps, manually entered held reference notes, next-pass key
 transposition, target-line gaps, reference-priority viewport fitting, recorded
 pitch review, and light/dark narrow reflow.
 
+Superseded — manual entry removed (PR0): the manual reference-entry coverage
+in this run is historical. Templates saved with `manual` events remain
+readable and are drawn like other reference events.
+
 ## Manual reference-pitch review and audit
+
+Superseded — manual entry removed (PR0). The review below is kept as history;
+reference events now come from local automatic analysis.
 
 - The user enters reference notes from a piano at the local preview playhead;
   the source file is never analysed for melody.
@@ -59,7 +66,7 @@ pitch review, and light/dark narrow reflow.
 | SDD clause | Code / test evidence |
 | --- | --- |
 | Local held events and legacy records | `reference-pitch.test.ts`, `local-store.test.ts`, `app-runtime.test.ts` |
-| Preview-playhead piano entry and edit safety | `app.test.ts` and the local editor state; only the reference fieldset rerenders, so the preview media element remains outside the update boundary |
+| Preview-playhead piano entry and edit safety (superseded — manual entry removed (PR0)) | `app.test.ts` and the local editor state; only the reference fieldset rerenders, so the preview media element remains outside the update boundary |
 | Dashed reference versus blue live line | `pitch-chart.test.ts`, `app.test.ts`, `styles.test.ts`, and local-WAV Playwright flow |
 | Actual pass key and source position | `engine.test.ts`, `app-runtime.test.ts`, `main.ts` source-time handoff |
 | Empty template fallback and viewport edge | warm-up Playwright flow, `pitch-chart.test.ts`, `app.test.ts` |
@@ -153,7 +160,9 @@ file; they were not represented as passed by this local smoke check:
 - Manual reference template on Android/iOS: source-preview playback must remain
   active while adding notes; C4 → E4 → G4 must become B-flat3 → D4 → F4 only on
   the next loop after queuing −2; verify the dashed target gap before its first
-  event and its distinction from the blue live curve.
+  event and its distinction from the blue live curve. Superseded — manual entry
+  removed (PR0); see the automatic-analysis rows in
+  `work/evidence/manual-device-e2e-checklist.md`.
 
 ## Native-container verification — 2026-07-14
 

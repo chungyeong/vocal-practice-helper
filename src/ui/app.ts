@@ -28,8 +28,6 @@ import {
   practiceHighNoteDisplayLabel,
   practiceStageMessage,
   referenceLegendMessage,
-  referencePianoKeyLabel,
-  referencePianoKeyboardLabel,
   resolveAppLocale,
   restCountdownLabel,
   segmentRangeLabel,
@@ -202,8 +200,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let editingTemplate: PracticeTemplate | null = null;
   let editorDraft = createSongEditorDraft();
   let editingReferencePitches: ReferencePitchEvent[] = [];
-  let referenceEditorOctave = 4;
-  let referenceGuideVisible = false;
   let referenceAnalysisGeneration = 0;
   let referenceAnalysisInProgress = false;
   let referenceAnalysisAbortController: AbortController | null = null;
@@ -226,7 +222,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const render = () => {
     document.documentElement.lang = locale;
     document.title = localizedDocumentTitle(locale);
-    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null));
+    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null));
     localizeRenderedCopy(root, locale);
     if (view === 'practice') {
       const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;
@@ -453,7 +449,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           ...events
         ], sourcePreview.durationSec);
         referenceAnalysisInProgress = false;
-        render();
+        // Update only the lane and the analysis section so the entered name,
+        // range and settings and the playing source preview stay untouched.
+        updateSourceReferenceLane(root, editingReferencePitches, sourcePreview.durationSec, locale);
+        updateReferenceAnalysisSection(root, editingReferencePitches, locale);
+        setMessage(root, '');
       })
       .catch((error: unknown) => {
         if (generation !== referenceAnalysisGeneration) {
@@ -598,8 +598,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       editorDraft = createSongEditorDraft();
       editingReferencePitches = [];
       cancelReferenceAnalysis();
-      referenceEditorOctave = 4;
-      referenceGuideVisible = false;
       selectedSource = null;
       sourcePreview = null;
       rangePreviewActive = false;
@@ -636,50 +634,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       updateEditorTempo(root, nextPercent);
       return;
     }
-    if (action === 'reference-octave-down' || action === 'reference-octave-up') {
-      referenceEditorOctave = Math.max(2, Math.min(6, referenceEditorOctave + (action === 'reference-octave-down' ? -1 : 1)));
-      updateReferencePitchEditor(root, sourcePreview, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, locale);
-      updateSourceReferenceLane(root, sourcePreview, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale);
-      return;
-    }
-    if (action === 'open-reference-guide' || action === 'close-reference-guide') {
-      referenceGuideVisible = action === 'open-reference-guide';
-      updateReferencePitchGuide(root, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale);
-      updateSourceReferenceLane(root, sourcePreview, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale);
-      return;
-    }
     if (action === 'analyze-reference-pitches' && sourcePreview) {
       runReferenceAnalysis();
-      return;
-    }
-    if (action === 'add-reference-pitch' && sourcePreview) {
-      const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
-      const midi = Number(target.closest<HTMLElement>('[data-reference-midi]')?.dataset.referenceMidi);
-      if (!preview || !Number.isInteger(midi)) {
-        setMessage(root, uiFeedbackMessage(locale, 'reference-preview-unavailable'));
-        return;
-      }
-      editingReferencePitches = normalizeReferencePitchEvents([
-        ...editingReferencePitches,
-        { timeSec: Number(preview.currentTime.toFixed(1)), midi, origin: 'manual' }
-      ], sourcePreview.durationSec);
-      updateReferencePitchEditor(root, sourcePreview, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, locale);
-      updateSourceReferenceLane(root, sourcePreview, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale);
-      return;
-    }
-    if (action === 'delete-reference-pitch' && sourcePreview) {
-      const timeSec = Number(target.closest<HTMLElement>('[data-reference-time]')?.dataset.referenceTime);
-      if (Number.isFinite(timeSec)) {
-        editingReferencePitches = editingReferencePitches.filter((event) => event.timeSec !== timeSec);
-        updateReferencePitchEditor(root, sourcePreview, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, locale);
-        updateSourceReferenceLane(root, sourcePreview, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale);
-      }
-      return;
-    }
-    if (action === 'clear-reference-pitches') {
-      editingReferencePitches = editingReferencePitches.filter((event) => event.origin === 'analysis');
-      updateReferencePitchEditor(root, sourcePreview, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, locale);
-      updateSourceReferenceLane(root, sourcePreview, editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale);
       return;
     }
     if (action === 'set-template-filter') {
@@ -725,8 +681,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
               editorDraft = createSongEditorDraft(template);
               editingReferencePitches = normalizeReferencePitchEvents(template.referencePitches ?? [], template.source.durationSec);
               cancelReferenceAnalysis();
-              referenceEditorOctave = 4;
-              referenceGuideVisible = false;
               selectedSource = retainedSource;
               revokeSourcePreviewObjectUrl(sourcePreviewObjectUrl);
               sourcePreviewObjectUrl = selectedSource ? createSourcePreviewObjectUrl(selectedSource) : null;
@@ -850,6 +804,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         return;
       }
       setSegmentBoundary(root, action === 'set-segment-start' ? 'start' : 'end', preview.currentTime, sourcePreview.durationSec);
+      updateSourceReferenceLane(root, editingReferencePitches, sourcePreview.durationSec, locale);
       return;
     }
     if (action === 'preview-segment' && sourcePreview) {
@@ -1207,6 +1162,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       editorDraft = updateSongEditorDraft(editorDraft, { name: input.value });
       return;
     }
+    if ((input.name === 'segment-start' || input.name === 'segment-end') && sourcePreview) {
+      updateSourceReferenceLane(root, editingReferencePitches, sourcePreview.durationSec, locale);
+      return;
+    }
     const boundary = input.dataset.waveformBoundary;
     if (!boundary || !sourcePreview) {
       return;
@@ -1224,6 +1183,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (numberInput) {
       numberInput.value = formatPracticeTime(next);
     }
+    updateSourceReferenceLane(root, editingReferencePitches, duration, locale);
   };
 
   const onKeydown = (event: KeyboardEvent) => {
@@ -1405,8 +1365,6 @@ function renderView(
   editingTemplate: PracticeTemplate | null,
   editorDraft: SongEditorDraft,
   editingReferencePitches: readonly ReferencePitchEvent[],
-  referenceEditorOctave: number,
-  referenceGuideVisible: boolean,
   pendingTemplateDeletion: PracticeTemplate | null,
   pendingRecordingDeletion: RecordingViewState | null,
   recoverableRecordings: readonly LocalRecording[],
@@ -1455,7 +1413,7 @@ function renderView(
         : `<label class="file-picker"><input type="file" accept="audio/mpeg,audio/mp4,audio/wav"><span class="file-picker-action" aria-hidden="true">${S.chooseFileAction}</span><strong>${S.chooseSongToPractice}</strong><span>${S.filePickerFormats}</span></label>`;
     container.innerHTML = `
       ${subpageHeader(isEditing ? S.editPracticeHeader : S.newPracticeTemplateHeader)}
-      <section class="editor-page" aria-labelledby="editor-title"><p class="kicker">${isEditing ? S.savedSettingsKicker : S.startWithFileKicker}</p><h1 id="editor-title">${isEditing ? S.editSongPracticeTitle : S.createSongPracticeTitle}</h1><p class="page-copy">${S.editorPrivacy}</p><div class="form-stack"><label>${S.templateNameLabel}<input name="template-name" value="${escapeAttribute(editorDraft.name)}" maxlength="60"></label>${sourceControl}<div class="setting-grid">${editorKeyStepper(locale, editorDraft.semitoneShift)}${editorTempoStepper(editorDraft.tempoRate ?? 1)}</div><div class="setting-grid"><label>${S.repeatLabel}<select name="loops">${loopOptions(editorDraft.loopCount)}</select></label></div><label>${S.restBeforeRepeatLabel}<select name="rest">${restOptions(editorDraft.restSeconds)}</select></label><fieldset class="segment-settings"><legend>${S.playbackRangeLegend}</legend><p>${S.playbackRangeHint}</p>${sourcePreview ? waveformRangeControls(sourcePreview, segment, sourcePreviewObjectUrl, editingReferencePitches, referenceEditorOctave, referenceGuideVisible) : ''}<div class="setting-grid"><label>${S.startTimeLabel}<input name="segment-start" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.startSec) : ''}"></label><label>${S.endTimeLabel}<input name="segment-end" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.endSec) : ''}"></label></div></fieldset>${sourcePreview && sourcePreviewObjectUrl ? referencePitchGuideMarkup(editingReferencePitches, referenceEditorOctave, referenceGuideVisible, locale) : ''}<button class="button button-primary button-wide" type="button" data-action="${isEditing ? 'save-template-edit' : 'start-practice'}">${isEditing ? S.saveChangesAction : S.saveAndStartPracticeAction}</button><p class="form-message" role="status"></p></div></section>
+      <section class="editor-page" aria-labelledby="editor-title"><p class="kicker">${isEditing ? S.savedSettingsKicker : S.startWithFileKicker}</p><h1 id="editor-title">${isEditing ? S.editSongPracticeTitle : S.createSongPracticeTitle}</h1><p class="page-copy">${S.editorPrivacy}</p><div class="form-stack"><label>${S.templateNameLabel}<input name="template-name" value="${escapeAttribute(editorDraft.name)}" maxlength="60"></label>${sourceControl}<div class="setting-grid">${editorKeyStepper(locale, editorDraft.semitoneShift)}${editorTempoStepper(editorDraft.tempoRate ?? 1)}</div><div class="setting-grid"><label>${S.repeatLabel}<select name="loops">${loopOptions(editorDraft.loopCount)}</select></label></div><label>${S.restBeforeRepeatLabel}<select name="rest">${restOptions(editorDraft.restSeconds)}</select></label><fieldset class="segment-settings"><legend>${S.playbackRangeLegend}</legend><p>${S.playbackRangeHint}</p>${sourcePreview ? waveformRangeControls(sourcePreview, segment, sourcePreviewObjectUrl, editingReferencePitches) : ''}<div class="setting-grid"><label>${S.startTimeLabel}<input name="segment-start" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.startSec) : ''}"></label><label>${S.endTimeLabel}<input name="segment-end" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.endSec) : ''}"></label></div></fieldset>${sourcePreview && sourcePreviewObjectUrl ? referencePitchGuideMarkup(editingReferencePitches) : ''}<button class="button button-primary button-wide" type="button" data-action="${isEditing ? 'save-template-edit' : 'start-practice'}">${isEditing ? S.saveChangesAction : S.saveAndStartPracticeAction}</button><p class="form-message" role="status"></p></div></section>
     `;
   }
 
@@ -1587,9 +1545,7 @@ function waveformRangeControls(
   preview: SourcePreview,
   segment: PracticeTemplate['segment'] = null,
   sourcePreviewObjectUrl: string | null = null,
-  referencePitches: readonly ReferencePitchEvent[] = [],
-  referenceOctave = 4,
-  referenceGuideVisible = false
+  referencePitches: readonly ReferencePitchEvent[] = []
 ): string {
   const duration = Math.max(0.5, preview.durationSec);
   const peaks = preview.waveformPeaks.length > 0 ? preview.waveformPeaks : [0];
@@ -1606,19 +1562,49 @@ function waveformRangeControls(
   const localPreview = sourcePreviewObjectUrl
     ? `<audio data-source-preview controls preload="metadata" src="${escapeAttribute(sourcePreviewObjectUrl)}" aria-label="${S.sourcePreviewLabel}"></audio>`
     : '';
-  return `<div class="waveform-editor">${localPreview}<div class="waveform-heading"><strong>${S.pickRangeOnWaveform}</strong><span><output data-waveform-current>00:00.0</output> / ${formatPracticeTime(duration)}</span></div><svg data-action="seek-source-preview" data-waveform viewBox="0 0 320 88" role="img" aria-label="${S.waveformAria}"><line x1="0" x2="320" y1="44" y2="44" stroke="currentColor" opacity=".25"/><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><line data-waveform-playhead x1="0" x2="0" y1="6" y2="82" stroke="currentColor" stroke-width="2"/></svg><div data-source-reference-lane-slot>${referenceGuideVisible || referencePitches.length > 0 ? sourceReferenceLaneMarkup(referencePitches, duration, referenceOctave) : ''}</div><div class="waveform-actions"><button class="button button-secondary" type="button" data-action="set-segment-start">${S.setSegmentStartAction}</button><button class="button button-secondary" type="button" data-action="set-segment-end">${S.setSegmentEndAction}</button><button class="button button-primary" type="button" data-action="preview-segment">${S.previewSegmentAction}</button></div><div class="waveform-ranges"><label>${S.dragStartLabel}<input data-waveform-boundary="start" type="range" min="0" max="${durationText}" step="0.1" value="${start}" aria-label="${S.segmentStartAria}"></label><label>${S.dragEndLabel}<input data-waveform-boundary="end" type="range" min="0" max="${durationText}" step="0.1" value="${end}" aria-label="${S.segmentEndAria}"></label></div></div>`;
+  return `<div class="waveform-editor">${localPreview}<div class="waveform-heading"><strong>${S.pickRangeOnWaveform}</strong><span><output data-waveform-current>00:00.0</output> / ${formatPracticeTime(duration)}</span></div><svg data-action="seek-source-preview" data-waveform viewBox="0 0 320 88" role="img" aria-label="${S.waveformAria}"><line x1="0" x2="320" y1="44" y2="44" stroke="currentColor" opacity=".25"/><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><line data-waveform-playhead x1="0" x2="0" y1="6" y2="82" stroke="currentColor" stroke-width="2"/></svg><div data-source-reference-lane-slot>${referencePitches.length > 0 ? sourceReferenceLaneMarkup(referencePitches, duration, end) : ''}</div><div class="waveform-actions"><button class="button button-secondary" type="button" data-action="set-segment-start">${S.setSegmentStartAction}</button><button class="button button-secondary" type="button" data-action="set-segment-end">${S.setSegmentEndAction}</button><button class="button button-primary" type="button" data-action="preview-segment">${S.previewSegmentAction}</button></div><div class="waveform-ranges"><label>${S.dragStartLabel}<input data-waveform-boundary="start" type="range" min="0" max="${durationText}" step="0.1" value="${start}" aria-label="${S.segmentStartAria}"></label><label>${S.dragEndLabel}<input data-waveform-boundary="end" type="range" min="0" max="${durationText}" step="0.1" value="${end}" aria-label="${S.segmentEndAria}"></label></div></div>`;
 }
 
-function sourceReferenceLaneMarkup(events: readonly ReferencePitchEvent[], durationSec: number, selectedOctave: number): string {
+function sourceReferenceLaneMarkup(events: readonly ReferencePitchEvent[], durationSec: number, rangeEndSec: number): string {
+  // Manual reference entry is removed, but legacy templates can still hold
+  // origin:'manual' events. Label the lane by what the data actually is so the
+  // editor stays consistent with the practice screen (which branches the same
+  // way on hasAutomaticReference).
   const automatic = events.some((event) => event.origin === 'analysis');
-  const automaticMidis = events.flatMap((event) => event.origin === 'analysis' && event.midi !== null ? [event.midi] : []).sort((left, right) => left - right);
-  const medianMidi = automaticMidis[Math.floor(automaticMidis.length / 2)] ?? (Math.max(2, Math.min(6, selectedOctave)) + 1) * 12;
-  const viewport = createPitchViewport(medianMidi);
+  const viewport = sourceReferenceLaneViewport(events);
   const title = automatic ? S.automaticReferenceTitle : S.manualReferenceTitle;
-  const description = automatic
-    ? S.automaticReferenceLaneDescription
-    : S.manualReferenceLaneDescription;
-  return `<section class="source-reference-lane" data-source-reference-lane aria-labelledby="source-reference-title"><div class="source-reference-heading"><strong id="source-reference-title">${title}</strong><span>${description}</span></div><svg class="source-reference-chart" data-source-reference-chart viewBox="0 0 400 132" role="img" aria-label="${automatic ? S.automaticReferenceLaneAria : S.manualReferenceLaneAria}"><g data-source-reference-axis>${sourceReferenceAxisMarkup(viewport)}</g><g data-source-reference-curve>${sourceReferencePathMarkup(events, durationSec, viewport)}</g></svg></section>`;
+  const description = automatic ? S.automaticReferenceLaneDescription : S.manualReferenceLaneDescription;
+  const aria = automatic ? S.automaticReferenceLaneAria : S.manualReferenceLaneAria;
+  return `<section class="source-reference-lane" data-source-reference-lane aria-labelledby="source-reference-title"><div class="source-reference-heading"><strong id="source-reference-title">${title}</strong><span>${description}</span></div><svg class="source-reference-chart" data-source-reference-chart viewBox="0 0 400 132" role="img" aria-label="${aria}"><g data-source-reference-axis>${sourceReferenceAxisMarkup(viewport)}</g><g data-source-reference-curve>${sourceReferencePathMarkup(events, durationSec, rangeEndSec, viewport)}</g></svg></section>`;
+}
+
+// Redraws the reference lane for the range currently entered in the editor: the
+// last hold ends at the entered range end, or at the source end when no valid
+// range is entered.
+function updateSourceReferenceLane(
+  root: HTMLElement,
+  events: readonly ReferencePitchEvent[],
+  sourceDurationSec: number,
+  locale: AppLocale
+): void {
+  const slot = root.querySelector<HTMLElement>('[data-source-reference-lane-slot]');
+  if (!slot) {
+    return;
+  }
+  const laneDurationSec = Math.max(0.5, sourceDurationSec);
+  const range = resolveReferenceAnalysisRange(root, sourceDurationSec);
+  const rangeEndSec = range?.kind === 'segment' ? range.endSec : laneDurationSec;
+  slot.innerHTML = events.length > 0 ? sourceReferenceLaneMarkup(events, laneDurationSec, rangeEndSec) : '';
+  localizeRenderedCopy(slot, locale);
+}
+
+// The lane floor is the natural note at or below (median - 6), so every note
+// within five semitones of the upper median of all voiced events keeps its true
+// height inside the one-octave lane. C4 is the median when nothing is voiced.
+function sourceReferenceLaneViewport(events: readonly ReferencePitchEvent[]): PitchViewport {
+  const voicedMidis = events.flatMap((event) => event.midi === null ? [] : [event.midi]).sort((left, right) => left - right);
+  const medianMidi = voicedMidis[Math.floor(voicedMidis.length / 2)] ?? 60;
+  return createPitchViewport(medianMidi - 6);
 }
 
 function sourceReferenceAxisMarkup(viewport: PitchViewport): string {
@@ -1630,7 +1616,12 @@ function sourceReferenceAxisMarkup(viewport: PitchViewport): string {
   }).join('');
 }
 
-function sourceReferencePathMarkup(events: readonly ReferencePitchEvent[], durationSec: number, viewport: PitchViewport): string {
+function sourceReferencePathMarkup(
+  events: readonly ReferencePitchEvent[],
+  durationSec: number,
+  rangeEndSec: number,
+  viewport: PitchViewport
+): string {
   if (events.length === 0 || durationSec <= 0) {
     return '';
   }
@@ -1640,96 +1631,53 @@ function sourceReferencePathMarkup(events: readonly ReferencePitchEvent[], durat
   const height = 112;
   const xAt = (timeSec: number) => left + (Math.max(0, Math.min(durationSec, timeSec)) / durationSec) * width;
   const yAt = (midi: number) => Math.max(top, Math.min(top + height, top + height - (height * (midi - viewport.lowMidi)) / 12));
+  // Each voiced event holds until the next event (or the source end): a
+  // horizontal run at its height, then a vertical move to the next note. A hold
+  // that would cross the entered range end is cut there. A gap or a cut ends the
+  // run, and the next voiced event starts a new sub-path.
   let drawing = false;
-  const path = events.map((event) => {
+  const commands = events.flatMap((event, index) => {
     if (event.midi === null) {
       drawing = false;
-      return '';
+      return [];
     }
-    const point = `${xAt(event.timeSec).toFixed(1)} ${yAt(event.midi).toFixed(1)}`;
-    const command = drawing ? `L ${point}` : `M ${point}`;
-    drawing = true;
-    return command;
-  }).join(' ');
-  return `<path d="${path}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+    const nextSec = events[index + 1]?.timeSec ?? durationSec;
+    const holdEndSec = event.timeSec < rangeEndSec ? Math.min(nextSec, rangeEndSec) : nextSec;
+    const startX = xAt(event.timeSec).toFixed(1);
+    const y = yAt(event.midi).toFixed(1);
+    const endX = xAt(holdEndSec).toFixed(1);
+    const step = drawing ? [`V ${y}`, `H ${endX}`] : [`M ${startX} ${y}`, `H ${endX}`];
+    drawing = holdEndSec === nextSec;
+    return step;
+  });
+  if (commands.length === 0) {
+    return '';
+  }
+  return `<path d="${commands.join(' ')}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
 
-function referencePitchEditor(events: readonly ReferencePitchEvent[], selectedOctave: number, locale: AppLocale): string {
-  const octave = Math.max(2, Math.min(6, selectedOctave));
-  const firstMidi = (octave + 1) * 12;
-  const keys = Array.from({ length: 12 }, (_, index) => firstMidi + index)
-    .map((midi) => {
-      const note = midiToNote(midi);
-      const accidental = note.includes('#') ? ' reference-piano-key-sharp' : '';
-      return `<button class="reference-piano-key${accidental}" type="button" data-action="add-reference-pitch" data-reference-midi="${midi}" aria-label="${referencePianoKeyLabel(locale, note)}">${note}</button>`;
-    })
-    .join('');
-  const manualEvents = events.filter((event) => event.origin !== 'analysis' && event.midi !== null);
-  const eventRows = manualEvents.length === 0
-    ? `<p class="reference-empty">${localizeAppCopy(locale, S.noReferenceNotesYet)}</p>`
-    : `<ol class="reference-event-list">${manualEvents.map((event) => `<li data-reference-event="${event.timeSec}"><span>${formatPracticeTime(event.timeSec)} · ${midiToNote(event.midi as number)}</span><button class="button button-quiet" type="button" data-action="delete-reference-pitch" data-reference-time="${event.timeSec}">${localizeAppCopy(locale, S.deleteAction)}</button></li>`).join('')}</ol>`;
-  const clearAction = manualEvents.length > 0
-    ? `<button class="button button-quiet reference-clear" type="button" data-action="clear-reference-pitches">${localizeAppCopy(locale, S.clearAllAction)}</button>`
-    : '';
-
-  return `<fieldset class="reference-editor" data-reference-pitch-editor><legend>${localizeAppCopy(locale, S.manualReferenceLegend)}</legend><p>${localizeAppCopy(locale, S.manualReferenceHint)}</p><div class="reference-octave"><button class="button button-secondary" type="button" data-action="reference-octave-down"${octave <= 2 ? ' disabled' : ''}>${localizeAppCopy(locale, S.octaveDownAction)}</button><output>${localizeAppCopy(locale, `${octave}${S.unitOctave}`)}</output><button class="button button-secondary" type="button" data-action="reference-octave-up"${octave >= 6 ? ' disabled' : ''}>${localizeAppCopy(locale, S.octaveUpAction)}</button></div><div class="reference-piano" role="group" aria-label="${referencePianoKeyboardLabel(locale, octave)}">${keys}</div><div class="reference-events"><div><strong>${localizeAppCopy(locale, S.manualReferenceTitle)}</strong><span>${localizeAppCopy(locale, `${manualEvents.length}${S.unitItems}`)}</span></div>${eventRows}${clearAction}</div></fieldset>`;
+function analysedReferenceNoteCount(events: readonly ReferencePitchEvent[]): number {
+  return events.filter((event) => event.origin === 'analysis' && event.midi !== null).length;
 }
 
-function referencePitchGuideMarkup(events: readonly ReferencePitchEvent[], selectedOctave: number, visible: boolean, locale: AppLocale): string {
-  const analysisCount = events.filter((event) => event.origin === 'analysis' && event.midi !== null).length;
+function referencePitchGuideMarkup(events: readonly ReferencePitchEvent[]): string {
+  const analysisCount = analysedReferenceNoteCount(events);
   const analysisAction = analysisCount > 0 ? S.analyzeAgainAction : S.analyzeReferenceAction;
-  const automaticGuide = `<section class="reference-analysis" aria-labelledby="reference-analysis-title"><div><strong id="reference-analysis-title">${S.automaticReferenceTitle}</strong><p>${S.automaticReferenceIntro}</p></div><button class="button button-secondary" type="button" data-action="analyze-reference-pitches" data-reference-analysis-label="${analysisAction}">${analysisAction}</button><p data-reference-analysis-status role="status">${analysisCount > 0 ? S.analysisSaveHint : ''}</p></section>`;
-  if (!visible) {
-    const action = events.length > 0 ? S.editReferenceGuideAction : S.addReferenceGuideAction;
-    return `<div data-reference-pitch-guide>${automaticGuide}<section class="reference-guide reference-guide-collapsed"><div><strong>${S.referenceGuideOptionalTitle}</strong><p>${S.referenceGuideOptionalHint}</p></div><button class="button button-secondary" type="button" data-action="open-reference-guide">${action}</button></section></div>`;
-  }
-  return `<div data-reference-pitch-guide>${automaticGuide}<section class="reference-guide"><div class="reference-guide-heading"><div><strong>${S.referenceGuideTitle}</strong><p>${S.referenceGuideHint}</p></div><button class="button button-quiet" type="button" data-action="close-reference-guide">${S.closeAction}</button></div>${referencePitchEditor(events, selectedOctave, locale)}</section></div>`;
+  return `<section class="reference-analysis" aria-labelledby="reference-analysis-title"><div><strong id="reference-analysis-title">${S.automaticReferenceTitle}</strong><p>${S.automaticReferenceIntro}</p></div><button class="button button-secondary" type="button" data-action="analyze-reference-pitches" data-reference-analysis-label="${analysisAction}">${analysisAction}</button><p data-reference-analysis-status role="status">${analysisCount > 0 ? S.analysisSaveHint : ''}</p></section>`;
 }
 
-function updateReferencePitchEditor(
-  root: HTMLElement,
-  sourcePreview: SourcePreview | null,
-  sourcePreviewObjectUrl: string | null,
-  events: readonly ReferencePitchEvent[],
-  selectedOctave: number,
-  locale: AppLocale
-): void {
-  const current = root.querySelector<HTMLElement>('[data-reference-pitch-editor]');
-  if (!current || !sourcePreview || !sourcePreviewObjectUrl) {
-    return;
+// Brings the analysis action label and save hint up to date after analysis
+// finishes, without re-rendering the editor.
+function updateReferenceAnalysisSection(root: HTMLElement, events: readonly ReferencePitchEvent[], locale: AppLocale): void {
+  const analysisCount = analysedReferenceNoteCount(events);
+  const button = root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]');
+  if (button) {
+    button.dataset.referenceAnalysisLabel = analysisCount > 0 ? S.analyzeAgainAction : S.analyzeReferenceAction;
   }
-  current.outerHTML = referencePitchEditor(events, selectedOctave, locale);
-}
-
-function updateReferencePitchGuide(
-  root: HTMLElement,
-  events: readonly ReferencePitchEvent[],
-  selectedOctave: number,
-  visible: boolean,
-  locale: AppLocale
-): void {
-  const current = root.querySelector<HTMLElement>('[data-reference-pitch-guide]');
-  if (!current) {
-    return;
+  const status = root.querySelector<HTMLElement>('[data-reference-analysis-status]');
+  if (status) {
+    status.textContent = analysisCount > 0 ? localizeAppCopy(locale, S.analysisSaveHint) : '';
   }
-  current.outerHTML = referencePitchGuideMarkup(events, selectedOctave, visible, locale);
-  localizeRenderedCopy(root, locale);
-}
-
-function updateSourceReferenceLane(
-  root: HTMLElement,
-  sourcePreview: SourcePreview | null,
-  events: readonly ReferencePitchEvent[],
-  selectedOctave: number,
-  visible: boolean,
-  locale: AppLocale
-): void {
-  const slot = root.querySelector<HTMLElement>('[data-source-reference-lane-slot]');
-  if (!slot || !sourcePreview) {
-    return;
-  }
-  slot.innerHTML = visible || events.length > 0 ? sourceReferenceLaneMarkup(events, sourcePreview.durationSec, selectedOctave) : '';
-  localizeRenderedCopy(root, locale);
 }
 
 function updateReferenceAnalysisProgress(root: HTMLElement, ratio: number, locale: AppLocale): void {

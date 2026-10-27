@@ -43,7 +43,6 @@ export type UiFeedbackMessageKey =
   | 'recording-camera-denied'
   | 'recording-camera-unavailable'
   | 'recording-write-failed'
-  | 'reference-preview-unavailable'
   | 'source-preview-unavailable'
   | 'invalid-range'
   | 'source-preview-play-failed'
@@ -657,13 +656,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '직접 입력한 기준음': 'Manually entered reference notes',
     '파형은 소리 크기, 아래 레인은 직접 입력한 기준음입니다.': 'The waveform shows volume; the lane below shows manually entered reference notes.',
     '직접 입력한 원곡 기준음과 옥타브': 'Manually entered source reference notes and octave',
-    '기준음 가이드 (선택)': 'Reference guide (optional)',
-    '필요할 때만 직접 입력한 음으로 연습 기준선을 만듭니다.': 'Create a practice reference line with manually entered notes only when needed.',
-    '기준음 가이드 추가 (선택)': 'Add reference guide (optional)',
-    '기준음 가이드 편집': 'Edit reference guide',
-    '기준음 가이드': 'Reference guide',
-    '원곡 멜로디를 자동으로 분석하지 않습니다. 필요한 음만 직접 표시하세요.': 'The source melody is not analysed automatically. Add only the notes you need.',
-    '닫기': 'Close',
     '반복 설정': 'Repeat settings',
     '반복': 'Repeat',
     '반복 전 휴식': 'Rest before repeat',
@@ -683,7 +675,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '분석 중…': 'Analyzing…',
     '파형은 소리 크기, 아래 레인은 이 기기에서 추정한 원곡 기준선입니다.': 'The waveform shows volume; the lane below is this device’s estimated source reference.',
     '자동 분석 기준선과 옥타브': 'Automatic reference estimate and octave',
-    '자동 분석 결과와 별도로 필요한 음만 직접 표시하세요.': 'Add only the notes you need manually, separately from the automatic estimate.',
     '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.': 'The orange dashed line is the automatic reference estimate; the blue line is your voice.',
     '로컬 보컬 연습': 'Local vocal practice',
     '연습을 시작합니다.': 'Let’s start practicing.',
@@ -729,12 +720,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '끝점 드래그': 'Drag end point',
     '연습 구간 시작 시간': 'Practice range start time',
     '연습 구간 끝 시간': 'Practice range end time',
-    '아직 기준음이 없습니다.': 'No reference notes yet.',
-    '모두 지우기': 'Clear all',
-    '기준음 직접 입력': 'Enter reference notes manually',
-    '현재 위치에서 건반을 누르면 다음 음까지 기준음으로 유지됩니다.': 'Press a key at the current position to hold that reference note until the next one.',
-    '옥타브 낮춤': 'Octave down',
-    '옥타브 높임': 'Octave up',
     '수정': 'Edit',
     '삭제': 'Delete',
     '로컬 파일 삭제': 'Delete local file',
@@ -828,13 +813,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '직접 입력한 기준음': '手入力した基準音',
     '파형은 소리 크기, 아래 레인은 직접 입력한 기준음입니다.': '波形は音量を示し、下のレーンは手入力した基準音を示します。',
     '직접 입력한 원곡 기준음과 옥타브': '手入力した原曲の基準音とオクターブ',
-    '기준음 가이드 (선택)': '基準音ガイド（任意）',
-    '필요할 때만 직접 입력한 음으로 연습 기준선을 만듭니다.': '必要なときだけ手入力した音で練習の基準線を作成します。',
-    '기준음 가이드 추가 (선택)': '基準音ガイドを追加（任意）',
-    '기준음 가이드 편집': '基準音ガイドを編集',
-    '기준음 가이드': '基準音ガイド',
-    '원곡 멜로디를 자동으로 분석하지 않습니다. 필요한 음만 직접 표시하세요.': '原曲メロディーは自動解析しません。必要な音だけを手入力してください。',
-    '닫기': '閉じる',
     '반복 설정': '反復設定',
     '반복': '反復',
     '반복 전 휴식': '反復前の休憩',
@@ -854,7 +832,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '분석 중…': '解析中…',
     '파형은 소리 크기, 아래 레인은 이 기기에서 추정한 원곡 기준선입니다.': '波形は音量を示し、下のレーンはこのデバイスが推定した原曲の基準線です。',
     '자동 분석 기준선과 옥타브': '自動解析の基準線とオクターブ',
-    '자동 분석 결과와 별도로 필요한 음만 직접 표시하세요.': '自動解析結果とは別に、必要な音だけを手入力してください。',
     '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.': 'オレンジの破線は自動解析の基準線、青い線はあなたの声です。',
     '로컬 보컬 연습': 'ローカルボーカル練習',
     '연습을 시작합니다.': '練習を始めます。',
@@ -900,12 +877,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '끝점 드래그': '終了点をドラッグ',
     '연습 구간 시작 시간': '練習区間の開始時間',
     '연습 구간 끝 시간': '練習区間の終了時間',
-    '아직 기준음이 없습니다.': 'まだ基準音がありません。',
-    '모두 지우기': 'すべて消去',
-    '기준음 직접 입력': '基準音を手入力',
-    '현재 위치에서 건반을 누르면 다음 음까지 기준음으로 유지됩니다.': '現在位置で鍵盤を押すと、次の音までその基準音が維持されます。',
-    '옥타브 낮춤': 'オクターブを下げる',
-    '옥타브 높임': 'オクターブを上げる',
     '수정': '編集',
     '삭제': '削除',
     '로컬 파일 삭제': 'ローカルファイルの削除',
@@ -999,13 +970,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '직접 입력한 기준음': '手动输入的参考音',
     '파형은 소리 크기, 아래 레인은 직접 입력한 기준음입니다.': '波形显示音量，下方音轨显示手动输入的参考音。',
     '직접 입력한 원곡 기준음과 옥타브': '手动输入的原曲参考音和八度',
-    '기준음 가이드 (선택)': '参考音指南（可选）',
-    '필요할 때만 직접 입력한 음으로 연습 기준선을 만듭니다.': '仅在需要时用手动输入的音符创建练习参考线。',
-    '기준음 가이드 추가 (선택)': '添加参考音指南（可选）',
-    '기준음 가이드 편집': '编辑参考音指南',
-    '기준음 가이드': '参考音指南',
-    '원곡 멜로디를 자동으로 분석하지 않습니다. 필요한 음만 직접 표시하세요.': '不会自动分析原曲旋律，请只手动添加需要的音符。',
-    '닫기': '关闭',
     '반복 설정': '重复设置',
     '반복': '重复',
     '반복 전 휴식': '重复前休息',
@@ -1025,7 +989,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '분석 중…': '分析中…',
     '파형은 소리 크기, 아래 레인은 이 기기에서 추정한 원곡 기준선입니다.': '波形显示音量，下方音轨是此设备估计的原曲参考线。',
     '자동 분석 기준선과 옥타브': '自动分析参考线和八度',
-    '자동 분석 결과와 별도로 필요한 음만 직접 표시하세요.': '请将所需音符与自动分析结果分开手动标记。',
     '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.': '橙色虚线是自动分析参考线，蓝线是你的声音。',
     '로컬 보컬 연습': '本地声乐练习',
     '연습을 시작합니다.': '开始练习吧。',
@@ -1071,12 +1034,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '끝점 드래그': '拖动终点',
     '연습 구간 시작 시간': '练习区间开始时间',
     '연습 구간 끝 시간': '练习区间结束时间',
-    '아직 기준음이 없습니다.': '还没有参考音。',
-    '모두 지우기': '全部清除',
-    '기준음 직접 입력': '手动输入参考音',
-    '현재 위치에서 건반을 누르면 다음 음까지 기준음으로 유지됩니다.': '在当前位置按下琴键后，该参考音将保持到下一个音。',
-    '옥타브 낮춤': '降低八度',
-    '옥타브 높임': '升高八度',
     '수정': '编辑',
     '삭제': '删除',
     '로컬 파일 삭제': '删除本地文件',
@@ -1170,13 +1127,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '직접 입력한 기준음': '手動輸入的參考音',
     '파형은 소리 크기, 아래 레인은 직접 입력한 기준음입니다.': '波形顯示音量，下方音軌顯示手動輸入的參考音。',
     '직접 입력한 원곡 기준음과 옥타브': '手動輸入的原曲參考音和八度',
-    '기준음 가이드 (선택)': '參考音指南（選用）',
-    '필요할 때만 직접 입력한 음으로 연습 기준선을 만듭니다.': '僅在需要時用手動輸入的音符建立練習參考線。',
-    '기준음 가이드 추가 (선택)': '新增參考音指南（選用）',
-    '기준음 가이드 편집': '編輯參考音指南',
-    '기준음 가이드': '參考音指南',
-    '원곡 멜로디를 자동으로 분석하지 않습니다. 필요한 음만 직접 표시하세요.': '不會自動分析原曲旋律，請只手動加入需要的音符。',
-    '닫기': '關閉',
     '반복 설정': '重複設定',
     '반복': '重複',
     '반복 전 휴식': '重複前休息',
@@ -1196,7 +1146,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '분석 중…': '分析中…',
     '파형은 소리 크기, 아래 레인은 이 기기에서 추정한 원곡 기준선입니다.': '波形顯示音量，下方音軌是此裝置估計的原曲參考線。',
     '자동 분석 기준선과 옥타브': '自動分析參考線和八度',
-    '자동 분석 결과와 별도로 필요한 음만 직접 표시하세요.': '請將所需音符與自動分析結果分開手動標記。',
     '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.': '橙色虛線是自動分析參考線，藍線是你的聲音。',
     '로컬 보컬 연습': '本機聲樂練習',
     '연습을 시작합니다.': '開始練習吧。',
@@ -1242,12 +1191,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '끝점 드래그': '拖曳終點',
     '연습 구간 시작 시간': '練習區間開始時間',
     '연습 구간 끝 시간': '練習區間結束時間',
-    '아직 기준음이 없습니다.': '還沒有參考音。',
-    '모두 지우기': '全部清除',
-    '기준음 직접 입력': '手動輸入參考音',
-    '현재 위치에서 건반을 누르면 다음 음까지 기준음으로 유지됩니다.': '在目前位置按下琴鍵後，該參考音將保持到下一個音。',
-    '옥타브 낮춤': '降低八度',
-    '옥타브 높임': '升高八度',
     '수정': '編輯',
     '삭제': '刪除',
     '로컬 파일 삭제': '刪除本機檔案',
@@ -1341,13 +1284,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '직접 입력한 기준음': 'Notas de referencia introducidas manualmente',
     '파형은 소리 크기, 아래 레인은 직접 입력한 기준음입니다.': 'La forma de onda muestra el volumen; la pista inferior muestra notas de referencia introducidas manualmente.',
     '직접 입력한 원곡 기준음과 옥타브': 'Notas de referencia y octava introducidas manualmente',
-    '기준음 가이드 (선택)': 'Guía de referencia (opcional)',
-    '필요할 때만 직접 입력한 음으로 연습 기준선을 만듭니다.': 'Crea una línea de referencia para practicar con notas introducidas manualmente solo cuando la necesites.',
-    '기준음 가이드 추가 (선택)': 'Añadir guía de referencia (opcional)',
-    '기준음 가이드 편집': 'Editar guía de referencia',
-    '기준음 가이드': 'Guía de referencia',
-    '원곡 멜로디를 자동으로 분석하지 않습니다. 필요한 음만 직접 표시하세요.': 'La melodía de origen no se analiza automáticamente. Añade solo las notas que necesites.',
-    '닫기': 'Cerrar',
     '반복 설정': 'Ajustes de repetición',
     '반복': 'Repeticiones',
     '반복 전 휴식': 'Descanso antes de repetir',
@@ -1367,7 +1303,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '분석 중…': 'Analizando…',
     '파형은 소리 크기, 아래 레인은 이 기기에서 추정한 원곡 기준선입니다.': 'La forma de onda muestra el volumen; la pista inferior es la referencia de la canción estimada por este dispositivo.',
     '자동 분석 기준선과 옥타브': 'Línea de referencia automática y octava',
-    '자동 분석 결과와 별도로 필요한 음만 직접 표시하세요.': 'Marca manualmente solo las notas necesarias, por separado de la estimación automática.',
     '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.': 'La línea naranja discontinua es la referencia automática; la línea azul es tu voz.',
     '로컬 보컬 연습': 'Práctica vocal local',
     '연습을 시작합니다.': 'Empecemos a practicar.',
@@ -1413,12 +1348,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '끝점 드래그': 'Arrastrar el punto final',
     '연습 구간 시작 시간': 'Tiempo de inicio del tramo de práctica',
     '연습 구간 끝 시간': 'Tiempo final del tramo de práctica',
-    '아직 기준음이 없습니다.': 'Aún no hay notas de referencia.',
-    '모두 지우기': 'Borrar todo',
-    '기준음 직접 입력': 'Introducir notas de referencia manualmente',
-    '현재 위치에서 건반을 누르면 다음 음까지 기준음으로 유지됩니다.': 'Pulsa una tecla en la posición actual para mantener esa nota de referencia hasta la siguiente.',
-    '옥타브 낮춤': 'Bajar una octava',
-    '옥타브 높임': 'Subir una octava',
     '수정': 'Editar',
     '삭제': 'Eliminar',
     '로컬 파일 삭제': 'Eliminar archivo local',
@@ -1563,21 +1492,18 @@ export function localizeAppCopy(locale: AppLocale, source: string): string {
   if (exact) {
     return exact;
   }
-  const counted = /^(\d+(?:\.\d+)?)(개|회|초|옥타브)$/.exec(source);
+  const counted = /^(\d+(?:\.\d+)?)(개|회|초)$/.exec(source);
   if (!counted || locale === 'ko') {
     return source;
   }
   const [, amount, unit] = counted;
   const unitLabels: Record<Exclude<AppLocale, 'ko'>, Record<string, string>> = {
-    en: { '개': 'items', '회': 'repetitions', '초': 'seconds', '옥타브': 'octave' },
-    ja: { '개': '件', '회': '回', '초': '秒', '옥타브': 'オクターブ' },
-    'zh-CN': { '개': '项', '회': '次', '초': '秒', '옥타브': '八度' },
-    'zh-TW': { '개': '項', '회': '次', '초': '秒', '옥타브': '八度' },
-    es: { '개': 'elementos', '회': 'repeticiones', '초': 'segundos', '옥타브': 'octava' }
+    en: { '개': 'items', '회': 'repetitions', '초': 'seconds' },
+    ja: { '개': '件', '회': '回', '초': '秒' },
+    'zh-CN': { '개': '项', '회': '次', '초': '秒' },
+    'zh-TW': { '개': '項', '회': '次', '초': '秒' },
+    es: { '개': 'elementos', '회': 'repeticiones', '초': 'segundos' }
   };
-  if (locale === 'zh-TW' && unit === '옥타브') {
-    return `第 ${amount} ${unitLabels[locale][unit]}`;
-  }
   return `${amount}${locale === 'ja' ? '' : ' '}${unitLabels[locale][unit]}`;
 }
 
@@ -1721,7 +1647,6 @@ export function uiFeedbackMessage(
       'recording-camera-denied': '카메라 권한이 없어 오디오 전용으로 계속합니다.',
       'recording-camera-unavailable': '카메라를 사용할 수 없어 오디오 전용으로 계속합니다.',
       'recording-write-failed': '로컬 저장 실패로 녹음을 중단했습니다. 저장된 부분은 이 기기에 남아 있습니다.',
-      'reference-preview-unavailable': '원곡 미리듣기를 준비한 뒤 기준음을 추가하세요.',
       'source-preview-unavailable': '원곡 미리듣기를 준비하지 못했습니다.',
       'invalid-range': '0.5초 이상인 시작과 끝 시간을 먼저 정하세요.',
       'source-preview-play-failed': '이 브라우저에서 원곡 미리듣기를 시작할 수 없습니다.',
@@ -1751,7 +1676,6 @@ export function uiFeedbackMessage(
       'recording-camera-denied': 'Camera access was unavailable. Continuing with audio only.',
       'recording-camera-unavailable': 'The camera is unavailable. Continuing with audio only.',
       'recording-write-failed': 'Recording stopped because local saving failed. Any saved portion remains on this device.',
-      'reference-preview-unavailable': 'Prepare the source preview before adding a reference note.',
       'source-preview-unavailable': 'The source preview is not ready.',
       'invalid-range': 'Set a start and end at least 0.5 seconds apart.',
       'source-preview-play-failed': 'This browser could not start the source preview.',
@@ -1781,7 +1705,6 @@ export function uiFeedbackMessage(
       'recording-camera-denied': 'カメラの権限がないため、音声のみで続行します。',
       'recording-camera-unavailable': 'カメラを利用できないため、音声のみで続行します。',
       'recording-write-failed': 'ローカル保存に失敗したため録音を停止しました。保存済みの部分はこのデバイスに残ります。',
-      'reference-preview-unavailable': '基準音を追加する前に原曲プレビューを準備してください。',
       'source-preview-unavailable': '原曲プレビューを準備できませんでした。',
       'invalid-range': '開始と終了を0.5秒以上離して設定してください。',
       'source-preview-play-failed': 'このブラウザでは原曲プレビューを開始できません。',
@@ -1811,7 +1734,6 @@ export function uiFeedbackMessage(
       'recording-camera-denied': '没有摄像头权限，将继续仅录制音频。',
       'recording-camera-unavailable': '摄像头不可用，将继续仅录制音频。',
       'recording-write-failed': '本地保存失败，录制已停止。已保存的部分仍保留在此设备上。',
-      'reference-preview-unavailable': '添加参考音前请先准备原曲预览。',
       'source-preview-unavailable': '无法准备原曲预览。',
       'invalid-range': '请先设置相隔至少 0.5 秒的开始和结束时间。',
       'source-preview-play-failed': '此浏览器无法开始原曲预览。',
@@ -1841,7 +1763,6 @@ export function uiFeedbackMessage(
       'recording-camera-denied': '沒有相機權限，將繼續僅錄製音訊。',
       'recording-camera-unavailable': '相機無法使用，將繼續僅錄製音訊。',
       'recording-write-failed': '本機儲存失敗，錄音已停止。已儲存的部分仍保留在此裝置上。',
-      'reference-preview-unavailable': '新增參考音前請先準備原曲預覽。',
       'source-preview-unavailable': '無法準備原曲預覽。',
       'invalid-range': '請先設定相隔至少 0.5 秒的開始和結束時間。',
       'source-preview-play-failed': '此瀏覽器無法開始原曲預覽。',
@@ -1871,7 +1792,6 @@ export function uiFeedbackMessage(
       'recording-camera-denied': 'No se pudo acceder a la cámara. Se continuará solo con audio.',
       'recording-camera-unavailable': 'La cámara no está disponible. Se continuará solo con audio.',
       'recording-write-failed': 'La grabación se detuvo porque falló el guardado local. La parte guardada permanece en este dispositivo.',
-      'reference-preview-unavailable': 'Prepara la vista previa de la canción antes de añadir una nota de referencia.',
       'source-preview-unavailable': 'La vista previa de la canción no está lista.',
       'invalid-range': 'Define un inicio y un final separados por al menos 0,5 segundos.',
       'source-preview-play-failed': 'Este navegador no pudo iniciar la vista previa de la canción.',
@@ -1905,7 +1825,6 @@ export const appSourceCopy = {
   unitItems: '개',
   unitRepeats: '회',
   unitSeconds: '초',
-  unitOctave: '옥타브',
   launchKicker: '로컬 보컬 연습',
   launchTitle: '연습을 시작합니다.',
   launchPrivacy: '원곡, 목소리, 녹음은 이 기기 밖으로 전송하지 않습니다.',
@@ -1984,24 +1903,11 @@ export const appSourceCopy = {
   manualReferenceLaneDescription: '파형은 소리 크기, 아래 레인은 직접 입력한 기준음입니다.',
   automaticReferenceLaneAria: '자동 분석 기준선과 옥타브',
   manualReferenceLaneAria: '직접 입력한 원곡 기준음과 옥타브',
-  noReferenceNotesYet: '아직 기준음이 없습니다.',
-  clearAllAction: '모두 지우기',
-  manualReferenceLegend: '기준음 직접 입력',
-  manualReferenceHint: '현재 위치에서 건반을 누르면 다음 음까지 기준음으로 유지됩니다.',
-  octaveDownAction: '옥타브 낮춤',
-  octaveUpAction: '옥타브 높임',
   analyzeAgainAction: '분석 다시 하기',
   analyzeReferenceAction: '자동 기준선 분석',
   analyzing: '분석 중…',
   automaticReferenceIntro: '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.',
   analysisSaveHint: '저장하고 연습 시작을 누르면 이 템플릿에 저장됩니다.',
-  editReferenceGuideAction: '기준음 가이드 편집',
-  addReferenceGuideAction: '기준음 가이드 추가 (선택)',
-  referenceGuideOptionalTitle: '기준음 가이드 (선택)',
-  referenceGuideOptionalHint: '필요할 때만 직접 입력한 음으로 연습 기준선을 만듭니다.',
-  referenceGuideTitle: '기준음 가이드',
-  referenceGuideHint: '자동 분석 결과와 별도로 필요한 음만 직접 표시하세요.',
-  closeAction: '닫기',
   scaleHeader: '스케일',
   warmupIntro: '시작음과 최고음 사이를 선택한 간격으로 움직이는 피아노 스케일입니다. CC0 라이선스의 실제 피아노 샘플을 이 기기에서만 재생합니다.',
   scalePathLegend: '스케일 경로',
@@ -2161,30 +2067,6 @@ export function warmupIntervalLabel(locale: AppLocale, interval: number): string
     ja: `${interval}度ずつ`,
     'zh-CN': `每 ${interval} 度`,
     'zh-TW': `每 ${interval} 度`
-  };
-  return templates[locale];
-}
-
-export function referencePianoKeyLabel(locale: AppLocale, note: string): string {
-  const templates: Record<AppLocale, string> = {
-    ko: `${note} 기준음 추가`,
-    en: `Add ${note} reference note`,
-    ja: `${note}を基準音として追加`,
-    'zh-CN': `添加参考音 ${note}`,
-    'zh-TW': `新增參考音 ${note}`,
-    es: `Añadir nota de referencia ${note}`
-  };
-  return templates[locale];
-}
-
-export function referencePianoKeyboardLabel(locale: AppLocale, octave: number): string {
-  const templates: Record<AppLocale, string> = {
-    ko: `${octave}옥타브 기준음 건반`,
-    en: `Octave ${octave} reference keyboard`,
-    ja: `${octave}オクターブの基準音鍵盤`,
-    'zh-CN': `第 ${octave} 八度参考音键盘`,
-    'zh-TW': `第 ${octave} 八度參考音鍵盤`,
-    es: `Teclado de referencia de la octava ${octave}`
   };
   return templates[locale];
 }

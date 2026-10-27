@@ -86,8 +86,7 @@ video with their pitch movement for later review.
    loop count, and rest time.
 3. After selecting a song, the editor exposes an explicit action for lightweight
    local baseline analysis. Analysis starts only after the user selects that
-   action and shows progress while it runs. The user may correct the result
-   manually when necessary. The editor stores the resulting estimated reference
+   action and shows progress while it runs. The editor stores the resulting estimated reference
    sequence with the template only when the user saves the template. The user then starts
    practice, hears the processed source in headphones, and sees their live
    pitch and, when available, the estimated reference line. A warm-up template
