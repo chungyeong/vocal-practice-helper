@@ -1,5 +1,6 @@
 import type { PlaybackFailureReason, PracticeStartInput, PracticeTemplateUpdateInput } from '../app-runtime';
 import type { IsolatedAdFrame } from '../privacy';
+import { isRangeLongEnough, moveSegmentEdge, practiceRange, segmentForStorage, type Segment, type SegmentEdge } from '../domain/models';
 import { MAX_WARMUP_PASSES } from '../domain/music';
 import { warmupEditorValues, type WarmupTemplateInput } from '../practice/warmup-template';
 import type { SettingsField } from '../settings/settings-persistence';
@@ -60,7 +61,11 @@ type View = 'launch' | 'home' | 'editor' | 'warmup-editor' | 'practice' | 'resul
 type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'type' | 'semitoneShift' | 'tempoRate' | 'loopCount' | 'restSeconds' | 'referencePitches'> & {
   id?: string;
   segment?: PracticeTemplate['segment'];
+  /** The decoded source length a song's range moves within (Practice range fine-tune 2). */
+  sourceDurationSec?: number;
 };
+/** The outcome of a practice range save; 'superseded' means a newer move saves the latest range instead. */
+type PracticeRangeSaveResult = PracticeTemplate | SavedWithStaleList | 'superseded';
 type TemplateFilter = 'all' | 'song' | 'warmup' | 'recent';
 type PlaybackState = 'idle' | 'playing' | 'paused';
 type RecordingMode = 'audio' | 'camera';
@@ -76,6 +81,12 @@ const LIVE_PITCH_CHART_FRAME = { width: 342, height: 150, left: 48, top: 14 } as
 const TEMPO_PERCENT_MIN = 50;
 const TEMPO_PERCENT_MAX = 100;
 const TEMPO_PERCENT_STEP = 5;
+const PRACTICE_RANGE_MOVES = new Map<string, { edge: SegmentEdge; direction: -1 | 1 }>([
+  ['range-start-earlier', { edge: 'start', direction: -1 }],
+  ['range-start-later', { edge: 'start', direction: 1 }],
+  ['range-end-earlier', { edge: 'end', direction: -1 }],
+  ['range-end-later', { edge: 'end', direction: 1 }]
+]);
 // Short alias for the Korean source copy referenced throughout the render templates.
 const S = appSourceCopy;
 // The status line each view renders; a view without one shows no status message.
@@ -211,6 +222,8 @@ export interface RenderAppOptions {
   onTogglePlayback?: () => Promise<PlaybackState | void> | PlaybackState | void;
   onPracticeTitleChange?: (templateId: string, name: string) => Promise<PracticeTemplate> | PracticeTemplate;
   onPracticeRepeatSettingsChange?: (settings: Pick<PracticeTemplate, 'loopCount' | 'restSeconds'>) => Promise<PracticeTemplate> | PracticeTemplate;
+  // A moved practice range of the song in Practice; a rejection means it was not saved and the range went back to the stored one.
+  onPracticeRangeChange?: (templateId: string, segment: Segment | null) => Promise<PracticeRangeSaveResult> | PracticeRangeSaveResult;
   onStartWarmup?: (input: WarmupTemplateInput) => Promise<PracticeTemplate | null | void> | PracticeTemplate | null | void;
   onSemitoneChange?: (delta: -1 | 1) => void;
   onResetSemitone?: () => void;
@@ -282,6 +295,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     loopCount: 3,
     restSeconds: 2
   };
+  // The range last stored for the song in Practice; a failed range save shows it again.
+  let practiceRangeStored: Segment | null = null;
+  // The range save failure of this Practice visit, on the line of the range controls.
+  let practiceRangeMessage = '';
   let activeReferenceSemitoneShift = 0;
   let practiceTempoPercent = TEMPO_PERCENT_MAX;
   const pitchHistory: TimestampedLivePitchView[] = [];
@@ -370,6 +387,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       currentPracticePass = normalizePracticePass(currentPracticePass, visibleTotalPasses);
       updatePracticeSettings(root, practiceTemplate, currentPracticePass, visibleTotalPasses, locale);
       updateRestCountdown(root, restCountdown, locale);
+      updatePracticeRange(root, practiceTemplate, practiceRangeMessage);
     }
     updateLivePitchChart();
     if (latestPitch) {
@@ -545,6 +563,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     stopSourcePreview();
     practiceLeavePending = false;
     statusMessage = null;
+    practiceRangeMessage = '';
     viewGeneration += 1;
     // A template deletion dialog belongs to the Home it was opened on.
     pendingTemplateDeletion = null;
@@ -1071,7 +1090,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             if (!template || !isLatestIntent()) {
               return;
             }
-            practiceTemplate = template;
+            setPracticeTemplate(template);
             activeReferenceSemitoneShift = template.semitoneShift;
             warmupTargetNote = null;
             navigate('practice');
@@ -1153,7 +1172,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             return;
           }
           editingTemplate = template;
-          practiceTemplate = template;
+          setPracticeTemplate(template);
           navigate('home');
         })
         .catch((error: unknown) => {
@@ -1331,7 +1350,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
       const start = practiceTimeOrNull(root.querySelector<HTMLInputElement>('[name="segment-start"]')?.value ?? '');
       const end = practiceTimeOrNull(root.querySelector<HTMLInputElement>('[name="segment-end"]')?.value ?? '');
-      if (!preview || start === null || end === null || end - start < 0.5) {
+      if (!preview || start === null || end === null || !isRangeLongEnough(start, end)) {
         setMessage(uiFeedbackMessage(locale, 'invalid-range'));
         return;
       }
@@ -1359,7 +1378,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             return;
           }
           if (template) {
-            practiceTemplate = template;
+            setPracticeTemplate(template);
             activeReferenceSemitoneShift = template.semitoneShift;
             warmupTargetNote = null;
           }
@@ -1397,7 +1416,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             return;
           }
           if (template) {
-            practiceTemplate = template;
+            setPracticeTemplate(template);
           }
           navigate('practice');
         })
@@ -1423,6 +1442,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             setPracticeMessage(playbackFailureMessage(locale, 'unknown'));
           }
         });
+      return;
+    }
+    const rangeMove = action ? PRACTICE_RANGE_MOVES.get(action) : undefined;
+    if (rangeMove) {
+      movePracticeRange(rangeMove.edge, rangeMove.direction);
       return;
     }
     if (action === 'shift-down') {
@@ -1581,6 +1605,76 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
   };
 
+  // Every template Practice may show; the stored range is the one a failed range save goes back to.
+  const setPracticeTemplate = (template: PracticeTemplate) => {
+    practiceTemplate = toPracticeViewTemplate(template);
+    practiceRangeStored = template.segment;
+  };
+
+  const showPracticeRangeMessage = (message: string) => {
+    practiceRangeMessage = message;
+    updatePracticeRange(root, practiceTemplate, practiceRangeMessage);
+  };
+
+  /**
+   * Saves a moved range for this Practice visit. A result that settles after
+   * the student left the visit only lists the saved range (Failure visibility
+   * 5); a failure shows the stored range again and says it was not saved.
+   */
+  const savePracticeRange = (templateId: string, segment: Segment | null) => {
+    const page = viewGeneration;
+    void new Promise<PracticeRangeSaveResult | undefined>((resolve) => {
+      resolve(options.onPracticeRangeChange?.(templateId, segment));
+    })
+      .then((saved) => {
+        if (!saved || saved === 'superseded') {
+          return;
+        }
+        const staleList = 'listRefresh' in saved;
+        const template = staleList ? saved.template : saved;
+        templates = templates.map((listed) => (listed.id === template.id ? template : listed));
+        if (page !== viewGeneration) {
+          if (view === 'home') {
+            render();
+          }
+          return;
+        }
+        // A newer move may be pending: the shown range stays the latest move.
+        practiceRangeStored = template.segment;
+        if (staleList) {
+          showPracticeRangeMessage(uiFeedbackMessage(locale, 'practice-range-list-stale'));
+        }
+      })
+      .catch((error: unknown) => {
+        if (page !== viewGeneration) {
+          return;
+        }
+        practiceTemplate = { ...practiceTemplate, segment: practiceRangeStored };
+        // The reverted move no longer applies from the next pass; a newer playback status stays.
+        if (statusMessage?.view === 'practice' && statusMessage.text === uiFeedbackMessage(locale, 'queued-range')) {
+          setPracticeMessage('');
+        }
+        showPracticeRangeMessage(messageFromError(error, uiFeedbackMessage(locale, 'practice-range-save-failed'), locale));
+      });
+  };
+
+  /** Moves a range edge 0.1 s; the session plays it from the next pass (Practice range fine-tune 2, 3). */
+  const movePracticeRange = (edge: SegmentEdge, direction: -1 | 1) => {
+    const templateId = practiceTemplate.id;
+    const range = practiceRangeOf(practiceTemplate);
+    const moved = range ? moveSegmentEdge(range, edge, direction) : null;
+    if (!templateId || !moved) {
+      return;
+    }
+    const segment = segmentForStorage(moved);
+    practiceTemplate = { ...practiceTemplate, segment };
+    showPracticeRangeMessage('');
+    if (playbackState !== 'idle') {
+      setPracticeMessage(uiFeedbackMessage(locale, 'queued-range'));
+    }
+    savePracticeRange(templateId, segment);
+  };
+
   const commitPracticeTitle = (input: HTMLInputElement) => {
     if (titleCommitPromise) {
       return;
@@ -1625,8 +1719,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     });
     const commit = persist
       .then((updatedTemplate) => {
-        practiceTemplate = updatedTemplate;
-        templates = templates.map((saved) => (saved.id === updatedTemplate.id ? updatedTemplate : saved));
+        // The range moves are saved on their own; a title save never changes the range shown or used.
+        const segment = practiceTemplate.id === updatedTemplate.id ? practiceTemplate.segment : updatedTemplate.segment;
+        practiceTemplate = { ...toPracticeViewTemplate(updatedTemplate), segment };
+        // The listed range only changes through a range save or a fresh list, so it never goes back to an older one.
+        templates = templates.map((saved) => (saved.id === updatedTemplate.id ? { ...updatedTemplate, segment: saved.segment } : saved));
         const current = root.querySelector<HTMLInputElement>('[name="practice-title"]');
         if (current) {
           current.value = updatedTemplate.name;
@@ -2126,7 +2223,7 @@ function renderView(
       : '<section class="rest-countdown" data-rest-countdown hidden aria-live="polite"><p><strong data-rest-next-pass></strong></p><output data-rest-remaining></output><progress data-rest-progress max="1" value="0"></progress></section>';
     container.innerHTML = `
       <header class="practice-header"><button class="button button-quiet" type="button" data-action="open-library">${S.endPracticeAction}</button><span class="practice-stage">${practiceStageMessage(locale, 1, practiceTemplate.loopCount)}</span></header>
-      <section class="practice-page" aria-labelledby="practice-title"><div class="practice-meta"><p class="kicker">${S.currentPractice}</p><h1 id="practice-title"><input class="practice-title-input" name="practice-title" aria-label="${S.practiceTitleLabel}" maxlength="60" value="${escapeAttribute(practiceTemplate.name)}"></h1><p data-practice-settings></p></div>${pitchPanel}${practiceTemplate.type === 'song' && !pitchShiftEnabled && pitchShiftReason ? `<p class="capability-message">${escapeHtml(pitchShiftCapabilityMessage(locale, pitchShiftReason))}</p>` : ''}${restPanel}<fieldset class="practice-repeat-controls"><legend>${S.repeatSettingsLegend}</legend><div><label>${S.repeatLabel}<select name="practice-loop-count">${loopOptions(practiceTemplate.loopCount)}</select></label><label>${S.restBeforeRepeatLabel}<select name="practice-rest">${restOptions(practiceTemplate.restSeconds)}</select></label></div><p>${S.repeatSettingsHint}</p></fieldset><div class="transport">${keyControls}</div>${practiceActions}<p class="practice-message" role="status"></p></section>${recordingPreflightVisible ? recordingPreflightDialog() : ''}
+      <section class="practice-page" aria-labelledby="practice-title"><div class="practice-meta"><p class="kicker">${S.currentPractice}</p><h1 id="practice-title"><input class="practice-title-input" name="practice-title" aria-label="${S.practiceTitleLabel}" maxlength="60" value="${escapeAttribute(practiceTemplate.name)}"></h1><p data-practice-settings></p></div>${pitchPanel}${practiceTemplate.type === 'song' && !pitchShiftEnabled && pitchShiftReason ? `<p class="capability-message">${escapeHtml(pitchShiftCapabilityMessage(locale, pitchShiftReason))}</p>` : ''}${restPanel}${practiceRangeControlsMarkup(practiceTemplate)}<fieldset class="practice-repeat-controls"><legend>${S.repeatSettingsLegend}</legend><div><label>${S.repeatLabel}<select name="practice-loop-count">${loopOptions(practiceTemplate.loopCount)}</select></label><label>${S.restBeforeRepeatLabel}<select name="practice-rest">${restOptions(practiceTemplate.restSeconds)}</select></label></div><p>${S.repeatSettingsHint}</p></fieldset><div class="transport">${keyControls}</div>${practiceActions}<p class="practice-message" role="status"></p></section>${recordingPreflightVisible ? recordingPreflightDialog() : ''}
     `;
   }
 
@@ -2751,7 +2848,7 @@ function resolveReferenceAnalysisRange(root: HTMLElement, sourceDurationSec: num
     || !Number.isFinite(endSec)
     || startSec < 0
     || endSec > sourceDurationSec
-    || endSec - startSec < 0.5
+    || !isRangeLongEnough(startSec, endSec)
   ) {
     return null;
   }
@@ -3138,6 +3235,73 @@ function updateEditorKey(root: HTMLElement, semitoneShift: number, locale: AppLo
   const key = root.querySelector<HTMLOutputElement>('[data-editor-key]');
   if (key) {
     key.textContent = formatLocalizedSemitone(semitoneShift, locale);
+  }
+}
+
+function toPracticeViewTemplate(template: PracticeTemplate): PracticeViewTemplate {
+  return { ...template, sourceDurationSec: template.source.durationSec };
+}
+
+/** The range a saved song moves in Practice; null for a warm-up or a template Practice cannot move. */
+function practiceRangeOf(template: PracticeViewTemplate): Segment | null {
+  if (template.type !== 'song' || !template.id || template.sourceDurationSec === undefined) {
+    return null;
+  }
+  return practiceRange(template.segment ?? null, template.sourceDurationSec);
+}
+
+const PRACTICE_RANGE_EDGE_COPY: Record<SegmentEdge, { label: string; earlier: string; later: string }> = {
+  start: { label: S.practiceRangeStartLabel, earlier: S.rangeStartEarlierAction, later: S.rangeStartLaterAction },
+  end: { label: S.practiceRangeEndLabel, earlier: S.rangeEndEarlierAction, later: S.rangeEndLaterAction }
+};
+
+function practiceRangeControlsMarkup(template: PracticeViewTemplate): string {
+  const range = practiceRangeOf(template);
+  if (!range) {
+    return '';
+  }
+  return `<fieldset class="practice-range-controls" data-practice-range><legend>${S.practiceRangeLegend}</legend><div>${practiceRangeEdgeMarkup(range, 'start')}${practiceRangeEdgeMarkup(range, 'end')}</div><p class="practice-range-message" data-practice-range-message role="status"></p></fieldset>`;
+}
+
+function practiceRangeEdgeMarkup(range: Segment, edge: SegmentEdge): string {
+  const copy = PRACTICE_RANGE_EDGE_COPY[edge];
+  const disabled = (direction: -1 | 1) => (moveSegmentEdge(range, edge, direction) ? '' : ' disabled');
+  const value = formatPracticeTime(edge === 'start' ? range.startSec : range.endSec);
+  return `<div class="practice-range-edge" role="group" aria-label="${copy.label}"><span>${copy.label}</span><button class="button button-secondary practice-range-button" type="button" data-action="range-${edge}-earlier" aria-label="${copy.earlier}"${disabled(-1)}>${S.rangeEarlierStep}</button><output data-practice-range-${edge} aria-live="polite">${value}</output><button class="button button-secondary practice-range-button" type="button" data-action="range-${edge}-later" aria-label="${copy.later}"${disabled(1)}>${S.rangeLaterStep}</button></div>`;
+}
+
+/**
+ * Shows the range, the moves it allows and the range save message. A focused
+ * button that becomes disabled at a limit hands focus to the other button of
+ * its pair (Practice range fine-tune 1).
+ */
+function updatePracticeRange(root: HTMLElement, template: PracticeViewTemplate, message: string): void {
+  const range = practiceRangeOf(template);
+  if (!range || !root.querySelector('[data-practice-range]')) {
+    return;
+  }
+  for (const edge of ['start', 'end'] as const) {
+    const output = root.querySelector<HTMLOutputElement>(`[data-practice-range-${edge}]`);
+    if (output) {
+      output.textContent = formatPracticeTime(edge === 'start' ? range.startSec : range.endSec);
+    }
+    const earlier = root.querySelector<HTMLButtonElement>(`[data-action="range-${edge}-earlier"]`);
+    const later = root.querySelector<HTMLButtonElement>(`[data-action="range-${edge}-later"]`);
+    if (!earlier || !later) {
+      continue;
+    }
+    // Read before disabling: a browser may move focus off a button once it is disabled.
+    const focused = [earlier, later].find((button) => button === root.ownerDocument.activeElement);
+    earlier.disabled = moveSegmentEdge(range, edge, -1) === null;
+    later.disabled = moveSegmentEdge(range, edge, 1) === null;
+    const other = focused === earlier ? later : earlier;
+    if (focused?.disabled && !other.disabled) {
+      other.focus();
+    }
+  }
+  const line = root.querySelector<HTMLElement>('[data-practice-range-message]');
+  if (line) {
+    line.textContent = message;
   }
 }
 

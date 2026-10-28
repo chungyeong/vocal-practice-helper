@@ -648,3 +648,50 @@ describe('local interface translations', () => {
     });
   });
 });
+
+describe('practice range fine-tune copy (Practice range fine-tune 1, 3, 4)', () => {
+  const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+  const feedback = uiFeedbackMessage as (locale: AppLocale, key: string) => string;
+  const SOURCE_KEYS = [
+    'practiceRangeLegend',
+    'practiceRangeStartLabel',
+    'practiceRangeEndLabel',
+    'rangeStartEarlierAction',
+    'rangeStartLaterAction',
+    'rangeEndEarlierAction',
+    'rangeEndLaterAction',
+    'rangeEarlierStep',
+    'rangeLaterStep'
+  ] as const;
+
+  it.each(['queued-range', 'practice-range-save-failed', 'practice-range-list-stale'])('words the %s feedback in every locale', (key) => {
+    const english = feedback('en', key);
+    expect(feedback('ko', key)).toMatch(KOREAN);
+    expect(english.length).toBeGreaterThan(0);
+    expect(english).not.toMatch(KOREAN);
+    for (const locale of ['ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+      expect(feedback(locale, key).length).toBeGreaterThan(0);
+      expect(feedback(locale, key)).not.toMatch(KOREAN);
+      expect(feedback(locale, key)).not.toBe(english);
+    }
+  });
+
+  it('keeps the range save failure apart from the next-pass note and the stale-list notice', () => {
+    for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+      const copies = ['queued-range', 'practice-range-save-failed', 'practice-range-list-stale'].map((key) => feedback(locale, key));
+      expect(new Set(copies).size).toBe(3);
+    }
+  });
+
+  it.each(SOURCE_KEYS)('translates the %s control copy in every non-Korean locale without pasting English', (key) => {
+    const source = (appSourceCopy as Record<string, string>)[key] ?? '';
+    expect(source).toMatch(KOREAN);
+    const english = localizeAppCopy('en', source);
+    expect(english).not.toMatch(KOREAN);
+    for (const locale of ['ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+      const translated = localizeAppCopy(locale, source);
+      expect(translated).not.toMatch(KOREAN);
+      expect(translated).not.toBe(english);
+    }
+  });
+});

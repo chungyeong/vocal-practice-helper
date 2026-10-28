@@ -303,6 +303,25 @@ export class LocalPracticeStore {
   }
 
   /**
+   * Replaces the practice range of a stored song in one transaction, keeping
+   * its id and creation time; a song deleted meanwhile is rejected
+   * (TemplateNotFoundError) instead of recreated.
+   */
+  async updateTemplateSegment(id: string, segment: Segment | null, updatedAt: number): Promise<PracticeTemplate> {
+    const transaction = this.database.transaction(TEMPLATE_STORE, 'readwrite');
+    const templateStore = transaction.objectStore(TEMPLATE_STORE);
+    const template = (await requestAsPromise(templateStore.get(id))) as PracticeTemplate | undefined;
+    if (template?.type !== 'song') {
+      transaction.abort();
+      throw createTemplateNotFoundError();
+    }
+    const updatedTemplate = { ...template, segment, updatedAt };
+    templateStore.put(updatedTemplate);
+    await transactionAsPromise(transaction);
+    return withReferencePitchesInTimeOrder(updatedTemplate);
+  }
+
+  /**
    * Replaces a stored warm-up with its revision in one transaction: the
    * revision is built from the record read there, and a warm-up deleted
    * meanwhile is rejected (TemplateNotFoundError) instead of recreated.

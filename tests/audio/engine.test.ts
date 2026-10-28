@@ -2,6 +2,8 @@ import { processOffline } from '@soundtouchjs/audio-worklet';
 import * as audioEngine from '../../src/audio/engine';
 import { LocalAudioEngine, PlaybackIntentGate, PreparedShiftCache, isUsableShiftRender, resolvePlaybackOffset, resolvePlaybackSegment } from '../../src/audio/engine';
 import type { Segment } from '../../src/domain/models';
+import { LocalPracticeSession } from '../../src/app-runtime';
+import type { PracticeTemplate } from '../../src/storage/local-store';
 
 vi.mock('@soundtouchjs/audio-worklet', () => ({
   processOffline: vi.fn(
@@ -1080,6 +1082,86 @@ describe('in-flight shifted render sharing (key-shift 2)', () => {
     await Promise.allSettled([minus2, minus4]);
     expect(vi.mocked(processOffline)).toHaveBeenCalledTimes(2);
     expect(vi.mocked(processOffline).mock.calls.map((call) => call[0].pitchSemitones)).toEqual([-2, -4]);
+  });
+});
+
+describe('a moved practice range gets its own render (Practice range fine-tune 3, key-shift 2)', () => {
+  const ORIGINAL: Segment = { startSec: 0, endSec: 10, sourceDurationSec: 30 };
+  const MOVED: Segment = { startSec: 0, endSec: 9.9, sourceDurationSec: 30 };
+  const renderedInputLengths = () => vi.mocked(processOffline).mock.calls.map(([options]) => options.input.length);
+
+  beforeEach(() => {
+    vi.mocked(processOffline).mockClear();
+    vi.stubGlobal('navigator', { deviceMemory: 8 });
+    vi.stubGlobal('window', globalThis);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // Regression guard: green before the range controls existed, since the cache was already keyed by segment.
+  it('renders a shifted pass of another range instead of reusing the cached render of the previous range', async () => {
+    const harness = createLifecycleHarness();
+
+    await expect(harness.engine.play(songRequest({ semitoneShift: -2, segment: ORIGINAL }))).resolves.toBe('started');
+    harness.engine.stop();
+    await expect(harness.engine.play(songRequest({ semitoneShift: -2, segment: MOVED }))).resolves.toBe('started');
+
+    expect(vi.mocked(processOffline)).toHaveBeenCalledTimes(2);
+    const [originalLength, movedLength] = renderedInputLengths();
+    expect(originalLength - movedLength).toBeGreaterThanOrEqual(99);
+    expect(originalLength - movedLength).toBeLessThanOrEqual(101);
+    const [first, second] = harness.startedSources();
+    expect(second?.buffer).not.toBe(first?.buffer);
+  });
+
+  it('starts its own render for another range while a render of the previous range is in flight', async () => {
+    const harness = createLifecycleHarness();
+    const pending = deferNextRender();
+
+    const original = harness.engine.prepareShiftedSegment({ startSec: 0, durationSec: 10 }, -2, 1);
+    await waitForRenderCalls(1);
+    const moved = harness.engine.prepareShiftedSegment({ startSec: 0, durationSec: 9.9 }, -2, 1);
+
+    expect(moved).not.toBe(original);
+    await waitForRenderCalls(2);
+    pending.resolve(createMarkedBuffer(10, 0.5));
+    await Promise.allSettled([original, moved]);
+    const [originalLength, movedLength] = renderedInputLengths();
+    expect(originalLength - movedLength).toBeGreaterThanOrEqual(99);
+    expect(originalLength - movedLength).toBeLessThanOrEqual(101);
+  });
+
+  it('keeps the shifted pass playing on its render and renders the moved range once for the next pass', async () => {
+    const harness = createLifecycleHarness();
+    const session = new LocalPracticeSession(harness.engine as unknown as LocalAudioEngine);
+    const template: PracticeTemplate = {
+      id: 'moved-range', name: 'Chorus', type: 'song',
+      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 30, sizeBytes: 1, decodeStatus: 'ready', blobKey: 'moved-range:source' },
+      segment: ORIGINAL, semitoneShift: -2, loopCount: 3, restSeconds: 0, createdAt: 1, updatedAt: 1
+    };
+    session.setTemplate(template);
+    await session.start();
+    await vi.waitFor(() => expect(harness.startedSources()).toHaveLength(1));
+
+    session.updateSegment(MOVED);
+
+    expect(vi.mocked(processOffline)).toHaveBeenCalledTimes(1);
+    expect(harness.audibleSources()).toHaveLength(1);
+    harness.startedSources()[0]?.end();
+    await vi.waitFor(() => expect(harness.startedSources()).toHaveLength(2));
+    expect(vi.mocked(processOffline)).toHaveBeenCalledTimes(2);
+    const [originalLength, movedLength] = renderedInputLengths();
+    expect(originalLength - movedLength).toBeGreaterThanOrEqual(99);
+    expect(originalLength - movedLength).toBeLessThanOrEqual(101);
+    expect(harness.startedSources()[1]?.buffer).not.toBe(harness.startedSources()[0]?.buffer);
+
+    // The third pass plays the same moved range from the one cached render.
+    harness.startedSources()[1]?.end();
+    await vi.waitFor(() => expect(harness.startedSources()).toHaveLength(3));
+    expect(vi.mocked(processOffline)).toHaveBeenCalledTimes(2);
+    session.stop();
   });
 });
 

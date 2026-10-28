@@ -306,7 +306,8 @@ describe('one runtime locale shared by the settings and practice wiring', () => 
         pause: async () => undefined,
         resume: async () => undefined,
         stop: () => undefined,
-        changeSemitone: () => undefined
+        changeSemitone: () => undefined,
+        updateSegment: () => undefined
       },
       warmup: { play: async () => undefined, stop: () => undefined },
       pitchMonitor: { stop: async () => undefined },

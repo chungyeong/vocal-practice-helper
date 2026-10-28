@@ -201,6 +201,47 @@ single-buffer cache, pending semantics, and failure degradation.
    requires the 440 Hz, duration, and two-minute real-device checks stated in
    `local-vocal-practice-pwa.md`.
 
+## Practice range fine-tune
+
+1. Practice of a saved song shows its practice range start and end in the
+   Editor's time format with controls that move either one by 0.1 s. A song
+   without a saved range starts from the whole source. Warm-ups have no range
+   controls. The controls are native buttons of at least the 44 px control
+   height; when a control becomes disabled at a limit while focused, focus moves
+   to the other control of the same pair.
+2. A move keeps the range valid: the start stays at or after 0, the end at or
+   before the source duration, and the range at least 0.5 s long (compared at
+   millisecond precision); a control that would break this is disabled. A move
+   goes 0.1 s from the shown value (the stored value rounded to the nearest
+   tenth), so every move changes the shown value, except a last move that clamps
+   to the source start or to an exact source duration that is not a whole tenth
+   (the end may equal such a duration). The same 0.5 s rule, at the same
+   precision, applies to the Editor's range preview and to reference analysis. A
+   range equal to the whole source is stored as no range.
+3. A move follows the next-pass rule of key and tempo: a pass already playing or
+   paused keeps its range, and the moved range governs the next pass boundary
+   and every later pass, even if its save has not finished yet. While playback
+   is playing or paused, Practice says (on its status line, as for key and
+   tempo) that the new range applies from the next pass. A stopped session uses
+   the moved range on its next start. The moved range has its own rendered
+   buffer; a render for the previous range is never reused for it (Key-shift &
+   tempo quality gate 2).
+4. A move is saved to the template in place (same id and creation time). Saves
+   of one template are serialized and rapid moves save the latest range. If a
+   save fails and no newer move is pending, the range shown in Practice and the
+   range the session will use revert to the last stored range, and Practice says
+   the range was not saved on a line of its own that playback status updates do
+   not overwrite (Failure visibility 1). Other saves from Practice (title,
+   repeat settings) never change the range shown or used. Opening the Editor or
+   Practice for that template waits for its pending range saves (a newer open or
+   start still wins), a successful save updates the Home list even after the
+   student left Practice, and a save result never replaces a newer range that is
+   still pending. A save that settles after the student left that Practice visit
+   shows no message and changes no Practice state on the newer view (Failure
+   visibility 5); only the Home list data is refreshed.
+5. Reference notes keep their absolute source times; moving the range only
+   changes which of them fall inside it.
+
 ## Editor: source and range selection
 
 1. File selection is a centred, keyboard-accessible drop/pick control. After a

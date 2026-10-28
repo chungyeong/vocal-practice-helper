@@ -393,6 +393,18 @@ export class LocalPracticeSession {
     this.scheduler?.updateSettings(settings);
   }
 
+  /**
+   * A moved practice range governs the next pass boundary and every later
+   * pass; a pass already playing or paused keeps its range (Practice range
+   * fine-tune 3).
+   */
+  updateSegment(segment: Segment | null): void {
+    if (!this.template) {
+      return;
+    }
+    this.template = { ...this.template, segment };
+  }
+
   async pause(): Promise<void> {
     if (!this.playing || this.paused) {
       return;

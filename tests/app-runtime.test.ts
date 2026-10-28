@@ -1128,3 +1128,125 @@ describe('student guidance from the runtime is keyed catalog copy (Failure visib
     expect((failure as CatalogCopyError).key).toBe(key);
   });
 });
+
+describe('a moved practice range follows the next-pass rule (Practice range fine-tune 3)', () => {
+  const ORIGINAL = { startSec: 10, endSec: 20, sourceDurationSec: 120 };
+  const MOVED = { startSec: 10, endSec: 19.9, sourceDurationSec: 120 };
+
+  function rangeSession(overrides: Partial<PracticeTemplate> = {}) {
+    let onEnded: (() => void) | undefined;
+    const play = vi.fn(async (request: { segment: PracticeTemplate['segment']; onEnded: () => void }) => {
+      onEnded = request.onEnded;
+    });
+    const stop = vi.fn();
+    const pause = vi.fn(async () => undefined);
+    const resume = vi.fn(async () => undefined);
+    const events: PracticeProgressEvent[] = [];
+    const session = new LocalPracticeSession({ play, stop, pause, resume }, undefined, (event) => events.push(event));
+    session.setTemplate({
+      id: 'template-range', name: 'Chorus', type: 'song',
+      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 1, decodeStatus: 'ready', blobKey: 'template-range:source' },
+      segment: ORIGINAL, semitoneShift: 0, loopCount: 3, restSeconds: 0, createdAt: 1, updatedAt: 1,
+      ...overrides
+    });
+    return {
+      session,
+      play,
+      stop,
+      resume,
+      events,
+      endPass: () => onEnded?.(),
+      segments: () => play.mock.calls.map(([request]) => request.segment)
+    };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('keeps the playing pass on its range and plays the moved range from the next pass, without a stop or an extra play', async () => {
+    const harness = rangeSession();
+    await harness.session.start();
+    await vi.waitFor(() => expect(harness.play).toHaveBeenCalledTimes(1));
+    harness.stop.mockClear();
+
+    harness.session.updateSegment(MOVED);
+
+    expect(harness.play).toHaveBeenCalledTimes(1);
+    expect(harness.stop).not.toHaveBeenCalled();
+    expect(harness.session.playbackState).toBe('playing');
+    harness.endPass();
+    await vi.waitFor(() => expect(harness.play).toHaveBeenCalledTimes(2));
+    harness.endPass();
+    await vi.waitFor(() => expect(harness.play).toHaveBeenCalledTimes(3));
+    expect(harness.segments()).toEqual([ORIGINAL, MOVED, MOVED]);
+  });
+
+  it('keeps a paused pass on its range through Resume and plays the moved range from the next pass', async () => {
+    const harness = rangeSession();
+    await harness.session.start();
+    await vi.waitFor(() => expect(harness.play).toHaveBeenCalledTimes(1));
+    await harness.session.pause();
+
+    harness.session.updateSegment(MOVED);
+    await harness.session.resume();
+
+    expect(harness.resume).toHaveBeenCalledOnce();
+    expect(harness.play).toHaveBeenCalledTimes(1);
+    harness.endPass();
+    await vi.waitFor(() => expect(harness.play).toHaveBeenCalledTimes(2));
+    expect(harness.segments()).toEqual([ORIGINAL, MOVED]);
+  });
+
+  it('plays the moved range after a rest that was paused when the range moved', async () => {
+    vi.useFakeTimers();
+    const harness = rangeSession({ restSeconds: 2 });
+    await harness.session.start();
+    await vi.advanceTimersByTimeAsync(0);
+    harness.endPass();
+    expect(harness.events.map((event) => event.type)).toContain('rest');
+    await harness.session.pause();
+
+    harness.session.updateSegment(MOVED);
+    await harness.session.resume();
+    await vi.advanceTimersByTimeAsync(2_100);
+
+    expect(harness.segments()).toEqual([ORIGINAL, MOVED]);
+  });
+
+  it('starts a stopped session on the moved range', async () => {
+    const harness = rangeSession();
+    await harness.session.start();
+    await vi.waitFor(() => expect(harness.play).toHaveBeenCalledTimes(1));
+    harness.session.stop();
+
+    harness.session.updateSegment(MOVED);
+    await harness.session.start();
+
+    await vi.waitFor(() => expect(harness.play).toHaveBeenCalledTimes(2));
+    expect(harness.segments()).toEqual([ORIGINAL, MOVED]);
+  });
+
+  it('plays the whole source after a move back to it, and the saved range without a move', async () => {
+    const moved = rangeSession();
+    moved.session.updateSegment(null);
+    await moved.session.start();
+    await vi.waitFor(() => expect(moved.play).toHaveBeenCalledTimes(1));
+    expect(moved.segments()).toEqual([null]);
+
+    const unmoved = rangeSession();
+    await unmoved.session.start();
+    await vi.waitFor(() => expect(unmoved.play).toHaveBeenCalledTimes(1));
+    expect(unmoved.segments()).toEqual([ORIGINAL]);
+  });
+
+  it('keeps the moved range when the repeat settings change afterwards', async () => {
+    const harness = rangeSession();
+    harness.session.updateSegment(MOVED);
+    harness.session.updateRepeatSettings({ loopCount: 2, restSeconds: 0 });
+    await harness.session.start();
+
+    await vi.waitFor(() => expect(harness.play).toHaveBeenCalledTimes(1));
+    expect(harness.segments()).toEqual([MOVED]);
+  });
+});

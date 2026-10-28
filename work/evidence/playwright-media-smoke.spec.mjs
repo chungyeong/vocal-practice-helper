@@ -495,3 +495,134 @@ test('switches and persists every supported interface locale without changing lo
   await page.locator('[data-action="open-settings"]').click();
   await expect(page.locator('.page-label')).toHaveText('Configuración');
 });
+
+async function expectPracticeRangeControlsFit(page, { pageFits }) {
+  const buttons = page.locator('.practice-range-button');
+  await expect(buttons).toHaveCount(4);
+  for (let index = 0; index < 4; index += 1) {
+    const box = await buttons.nth(index).boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+  await expect(page.locator('[data-practice-range]').evaluate((group) => group.scrollWidth <= group.clientWidth)).resolves.toBe(true);
+  if (pageFits) {
+    await expect(page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).resolves.toBe(true);
+  }
+}
+
+test('fine-tunes the practice range by 0.1 s with 44 px controls at 320 px in Korean and Spanish and keeps it after reopening', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  await page.getByRole('button', { name: '새 연습 만들기' }).click();
+  await page.locator('input[type="file"]').setInputFiles('public/audio/piano/kawai-c4.mp3');
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+  await page.getByRole('button', { name: '저장하고 연습 시작' }).click();
+
+  const start = page.locator('[data-practice-range-start]');
+  const end = page.locator('[data-practice-range-end]');
+  await expect(start).toHaveText('00:00.0');
+  await expect(page.locator('[data-action="range-start-earlier"]')).toBeDisabled();
+  await expect(page.locator('[data-action="range-end-later"]')).toBeDisabled();
+  await expectPracticeRangeControlsFit(page, { pageFits: true });
+  const wholeEnd = (await end.textContent()) ?? '';
+  const endEarlier = page.getByRole('button', { name: '구간 끝을 0.1초 앞으로' });
+  await endEarlier.focus();
+  await page.keyboard.press('Enter');
+  await expect(end).not.toHaveText(wholeEnd);
+  const movedEnd = (await end.textContent()) ?? '';
+
+  await page.locator('[data-action="open-library"]').click();
+  await expect(page.locator('.template-row').first()).toContainText(`00:00.0부터 ${movedEnd}`);
+  await page.locator('[data-action="open-template"]').first().click();
+  await expect(end).toHaveText(movedEnd);
+
+  await page.locator('[data-action="open-library"]').click();
+  await page.locator('[data-action="open-settings"]').click();
+  await page.locator('[data-language-option="es"]').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+  await page.locator('[data-action="open-library"]').click();
+  await page.locator('[data-action="open-template"]').first().click();
+  await expect(end).toHaveText(movedEnd);
+  await expect(page.locator('[data-practice-range] legend')).toHaveText('Tramo de práctica');
+  // Spanish Practice already overflows 320 px in its pitch heading ("Sin detectar"), outside the range controls.
+  await expectPracticeRangeControlsFit(page, { pageFits: false });
+});
+
+async function createBundledSongPractice(page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: '새 연습 만들기' }).click();
+  await page.locator('input[type="file"]').setInputFiles('public/audio/piano/kawai-c4.mp3');
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+  await page.getByRole('button', { name: '저장하고 연습 시작' }).click();
+  await expect(page.locator('[data-practice-range-start]')).toHaveText('00:00.0');
+}
+
+// Every range button and time output stays inside the range group and clear of every other one.
+async function practiceRangeGeometryProblems(page) {
+  return page.evaluate(() => {
+    const group = document.querySelector('[data-practice-range]').getBoundingClientRect();
+    const controls = [...document.querySelectorAll('[data-practice-range] .practice-range-button, [data-practice-range] output')];
+    const boxes = controls.map((control) => ({ name: control.dataset.action ?? control.getAttributeNames().find((name) => name.startsWith('data-')), box: control.getBoundingClientRect() }));
+    const problems = [];
+    for (const { name, box } of boxes) {
+      if (name.startsWith('range-') && box.height < 44) {
+        problems.push(`${name} is ${box.height.toFixed(1)} px high`);
+      }
+      if (box.left < group.left - 0.5 || box.right > group.right + 0.5) {
+        problems.push(`${name} [${box.left.toFixed(1)}, ${box.right.toFixed(1)}] spills from the group [${group.left.toFixed(1)}, ${group.right.toFixed(1)}]`);
+      }
+    }
+    boxes.forEach((first, index) => {
+      for (const second of boxes.slice(index + 1)) {
+        const overlapX = Math.min(first.box.right, second.box.right) - Math.max(first.box.left, second.box.left);
+        const overlapY = Math.min(first.box.bottom, second.box.bottom) - Math.max(first.box.top, second.box.top);
+        if (overlapX > 0.5 && overlapY > 0.5) {
+          problems.push(`${first.name} overlaps ${second.name} by ${overlapX.toFixed(1)} px`);
+        }
+      }
+    });
+    return problems;
+  });
+}
+
+test('keeps the practice range controls 44 px high and clear of each other from 320 px to desktop in Korean, Japanese and Spanish', async ({ page }) => {
+  await page.setViewportSize({ width: 414, height: 900 });
+  await createBundledSongPractice(page);
+  // Both buttons of each pair are shown enabled, at their widest copy.
+  await page.locator('[data-action="range-start-later"]').click();
+  const problems = [];
+  for (const locale of ['ko', 'ja', 'es']) {
+    if (locale !== 'ko') {
+      await page.locator('[data-action="open-library"]').click();
+      await page.locator('[data-action="open-settings"]').click();
+      await page.locator(`[data-language-option="${locale}"]`).click();
+      await expect(page.locator('html')).toHaveAttribute('lang', locale);
+      await page.locator('[data-action="open-library"]').click();
+      await page.locator('[data-action="open-template"]').first().click();
+      await expect(page.locator('[data-practice-range-start]')).toHaveText('00:00.1');
+    }
+    for (const width of [320, 375, 414, 430, 456, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const problem of await practiceRangeGeometryProblems(page)) {
+        problems.push(`${locale} ${width} px: ${problem}`);
+      }
+    }
+  }
+  expect(problems).toEqual([]);
+});
+
+test('moves keyboard focus to the other range button when the focused one reaches its limit', async ({ page }) => {
+  await createBundledSongPractice(page);
+  const earlier = page.locator('[data-action="range-start-earlier"]');
+  const later = page.locator('[data-action="range-start-later"]');
+  await later.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-practice-range-start]')).toHaveText('00:00.1');
+  await expect(later).toBeFocused();
+
+  await earlier.focus();
+  await page.keyboard.press('Enter');
+
+  await expect(page.locator('[data-practice-range-start]')).toHaveText('00:00.0');
+  await expect(earlier).toBeDisabled();
+  await expect(later).toBeFocused();
+});

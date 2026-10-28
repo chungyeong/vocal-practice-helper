@@ -175,6 +175,9 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
     deleteTemplate: async () => undefined,
     updateWarmupTemplate: async (): Promise<PracticeTemplate> => {
       throw new Error('the practice flow edits no warm-up');
+    },
+    updateTemplateSegment: async (): Promise<PracticeTemplate> => {
+      throw new Error('the practice flow moves no range');
     }
   };
   const audio = new LocalAudioEngine();
