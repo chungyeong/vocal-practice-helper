@@ -1,5 +1,6 @@
 import type { PlaybackFailureReason } from '../app-runtime';
 import type { PitchShiftFailureReason } from '../audio/pitch-shift';
+import type { TakeSection, TargetPitchStatus } from '../practice/target-pitch';
 
 export const APP_LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
 
@@ -415,6 +416,91 @@ const referenceLegendMessages: Record<AppLocale, Record<'manual' | 'automatic', 
   es: {
     manual: 'La línea naranja discontinua es el tono de referencia; la línea azul es tu voz.',
     automatic: 'La línea naranja discontinua es la referencia automática; la línea azul es tu voz.'
+  }
+};
+
+// The target label and verdict words of a targeted pitch status (Target-note
+// feedback 2): only an automatic-analysis estimate is labelled as one.
+const targetPitchStatusWords: Record<AppLocale, { target: string; estimate: string } & Record<TargetPitchStatus['verdict'], string>> = {
+  ko: { target: '목표', estimate: '추정 기준', 'on-target': '맞음', high: '높음', low: '낮음' },
+  en: { target: 'Target', estimate: 'Estimated reference', 'on-target': 'on pitch', high: 'high', low: 'low' },
+  ja: { target: '目標', estimate: '推定基準', 'on-target': '合っています', high: '高め', low: '低め' },
+  'zh-CN': { target: '目标', estimate: '估计参考', 'on-target': '准确', high: '偏高', low: '偏低' },
+  'zh-TW': { target: '目標', estimate: '估計參考', 'on-target': '準確', high: '偏高', low: '偏低' },
+  es: { target: 'Objetivo', estimate: 'Referencia estimada', 'on-target': 'afinado', high: 'alto', low: 'bajo' }
+};
+
+export interface TakeSummaryCopy {
+  title: string;
+  notEnough: string;
+  onTarget(percent: number): string;
+  meanDeviation(cents: number): string;
+  sectionsTitle: string;
+  section(side: TakeSection['side'], start: string, end: string): string;
+  noSections: string;
+  estimateNote: string;
+}
+
+const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
+  ko: {
+    title: '테이크 요약',
+    notEnough: '목표음에 맞춰 부른 구간이 충분하지 않아 요약할 수 없습니다.',
+    onTarget: (percent) => `목표음 ±25센트 이내: ${percent}%`,
+    meanDeviation: (cents) => `평균 차이: ${cents}센트`,
+    sectionsTitle: '계속 높거나 낮았던 구간',
+    section: (side, start, end) => `${start}–${end} ${side === 'high' ? '높음' : '낮음'}`,
+    noSections: '0.5초 이상 계속 높거나 낮았던 구간은 없습니다.',
+    estimateNote: '원곡 자동 분석 추정치를 기준으로 측정한 결과이며 정확한 채점이 아닙니다.'
+  },
+  en: {
+    title: 'Take summary',
+    notEnough: 'Not enough singing against a target note to summarize this take.',
+    onTarget: (percent) => `Within ±25 cents of the target: ${percent}%`,
+    meanDeviation: (cents) => `Average deviation: ${cents} cents`,
+    sectionsTitle: 'Sections that stayed high or low',
+    section: (side, start, end) => `${start}–${end} ${side}`,
+    noSections: 'No section stayed high or low for 0.5 s or longer.',
+    estimateNote: 'Measured against an automatic estimate of the song, not an exact grade.'
+  },
+  ja: {
+    title: 'テイクの要約',
+    notEnough: '目標音に合わせて歌った部分が少ないため、このテイクは要約できません。',
+    onTarget: (percent) => `目標音から±25セント以内: ${percent}%`,
+    meanDeviation: (cents) => `平均のずれ: ${cents}セント`,
+    sectionsTitle: '高め・低めが続いた区間',
+    section: (side, start, end) => `${start}–${end} ${side === 'high' ? '高め' : '低め'}`,
+    noSections: '0.5秒以上高め・低めが続いた区間はありません。',
+    estimateNote: '曲の自動解析による推定に対して測ったもので、正確な採点ではありません。'
+  },
+  'zh-CN': {
+    title: '本次录音小结',
+    notEnough: '对照目标音演唱的时间不足，无法为本次录音生成小结。',
+    onTarget: (percent) => `与目标音相差 ±25 音分以内：${percent}%`,
+    meanDeviation: (cents) => `平均偏差：${cents} 音分`,
+    sectionsTitle: '持续偏高或偏低的段落',
+    section: (side, start, end) => `${start}–${end} ${side === 'high' ? '偏高' : '偏低'}`,
+    noSections: '没有持续偏高或偏低 0.5 秒以上的段落。',
+    estimateNote: '这是对照歌曲自动分析估计值的测量，并非精确评分。'
+  },
+  'zh-TW': {
+    title: '本次錄音摘要',
+    notEnough: '對照目標音演唱的時間不足，無法為本次錄音產生摘要。',
+    onTarget: (percent) => `與目標音相差 ±25 音分以內：${percent}%`,
+    meanDeviation: (cents) => `平均偏差：${cents} 音分`,
+    sectionsTitle: '持續偏高或偏低的段落',
+    section: (side, start, end) => `${start}–${end} ${side === 'high' ? '偏高' : '偏低'}`,
+    noSections: '沒有持續偏高或偏低 0.5 秒以上的段落。',
+    estimateNote: '這是對照歌曲自動分析估計值的測量，並非精確評分。'
+  },
+  es: {
+    title: 'Resumen de la toma',
+    notEnough: 'No hay suficiente canto con una nota objetivo para resumir esta toma.',
+    onTarget: (percent) => `Dentro de ±25 cents del objetivo: ${percent} %`,
+    meanDeviation: (cents) => `Desviación media: ${cents} cents`,
+    sectionsTitle: 'Secciones que se mantuvieron altas o bajas',
+    section: (side, start, end) => `${start}–${end} ${side === 'high' ? 'alto' : 'bajo'}`,
+    noSections: 'Ninguna sección se mantuvo alta o baja durante 0,5 s o más.',
+    estimateNote: 'Medido frente a una estimación automática de la canción; no es una calificación exacta.'
   }
 };
 
@@ -1555,9 +1641,14 @@ export function localizeAppCopy(locale: AppLocale, source: string): string {
   return `${amount}${locale === 'ja' ? '' : ' '}${unitLabels[locale][unit]}`;
 }
 
+/**
+ * The overlay's note and status. A voiced frame with a target status shows
+ * that status, as Practice does (Target-note feedback 2).
+ */
 export function recordingOverlayCopy(
   locale: AppLocale,
-  pitch: RecordingOverlayPitch | null
+  pitch: RecordingOverlayPitch | null,
+  targetStatus: TargetPitchStatus | null = null
 ): RecordingOverlayCopy {
   const voiced = Boolean(pitch?.voiced);
   const status = !voiced
@@ -1567,8 +1658,18 @@ export function recordingOverlayCopy(
       : (pitch?.cents ?? 0) > 0 ? '조금 높음' : '조금 낮음';
   return {
     note: voiced ? pitch!.note : localizeAppCopy(locale, '감지 전'),
-    status: localizeAppCopy(locale, status)
+    status: voiced && targetStatus ? targetPitchStatusMessage(locale, targetStatus) : localizeAppCopy(locale, status)
   };
+}
+
+/** Names the target and says whether the frame is on it, high or low; an estimate is labelled as one. */
+export function targetPitchStatusMessage(locale: AppLocale, status: TargetPitchStatus): string {
+  const words = targetPitchStatusWords[locale];
+  return `${status.kind === 'estimate' ? words.estimate : words.target} ${status.targetNote} · ${words[status.verdict]}`;
+}
+
+export function takeSummaryCopy(locale: AppLocale): TakeSummaryCopy {
+  return takeSummaryMessages[locale];
 }
 
 export function localizedDocumentTitle(locale: AppLocale): string {

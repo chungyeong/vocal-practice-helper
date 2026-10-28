@@ -1,10 +1,12 @@
 import type { LocalPracticeSession } from '../app-runtime';
+import type { PitchTarget } from '../audio/pitch';
 import type { WarmupAudioEngine } from '../audio/warmup-engine';
 import type { RuntimeLocale } from '../i18n/runtime-locale';
 import type { LocalPracticeStore, PracticeTemplate } from '../storage/local-store';
 import type { LocalPracticeApp, RenderAppOptions } from '../ui/app';
 import { stopPracticeLifecycle } from './lifecycle';
 import type { PracticeProgressPresenter } from './practice-progress-presenter';
+import { resolveFrameTarget } from './target-pitch';
 import { createTemplateLoader, type TemplateLoaderDependencies } from './template-loader';
 import { reviseWarmupTemplate } from './warmup-template';
 
@@ -28,6 +30,11 @@ export interface PracticeWiringDependencies {
   // receive, so they are resolved when a handler runs.
   view(): PracticeWiringView;
   progress(): Pick<PracticeProgressPresenter, 'beginSongRun' | 'endSongRun' | 'handleWarmupEvent'>;
+  /**
+   * The key shift the song session plays at now (not a queued one), for song
+   * reference targets. Without it no song frame gets a reference target.
+   */
+  activeSemitoneShift?: () => number;
 }
 
 export type PracticeWiringHandlers = Required<Pick<
@@ -54,17 +61,25 @@ export interface PracticeWiring {
   updateCurrentTemplate(template: PracticeTemplate): boolean;
   /** Stops the song, the warm-up and pitch monitoring. */
   stopPractice(): Promise<void>;
+  /**
+   * The target of a pitch frame reported now, at the song's current source
+   * position (Target-note feedback 1).
+   */
+  frameTarget(sourceTimeSec: number | null): PitchTarget | null;
 }
 
 /**
  * Connects the Practice handlers of the app to the template loader, the song
- * session and the warm-up engine, and owns the current template and the
- * requested key.
+ * session and the warm-up engine, and owns the current template, the
+ * requested key and the warm-up note scheduled now.
  */
 export function createPracticeWiring(dependencies: PracticeWiringDependencies): PracticeWiring {
   const { store, session, warmup, view, progress } = dependencies;
   let currentTemplate: PracticeTemplate | null = null;
   let requestedSemitone = 0;
+  // The warm-up note from its start until the next note, the pass rest, the
+  // end or a stop of the warm-up, a replay or another template.
+  let warmupTargetNote: string | null = null;
   const loader = createTemplateLoader({
     store,
     audio: dependencies.audio,
@@ -74,23 +89,41 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       view().setPitchShiftCapability(capability);
       requestedSemitone = template.semitoneShift;
       currentTemplate = template;
+      warmupTargetNote = null;
       session.setTemplate(template);
     },
     activateWarmup: (template) => {
       currentTemplate = template;
+      warmupTargetNote = null;
     }
   });
-  const stopPractice = () => stopPracticeLifecycle({ session, warmup, pitchMonitor: dependencies.pitchMonitor });
+  const stopPractice = () => {
+    warmupTargetNote = null;
+    return stopPracticeLifecycle({ session, warmup, pitchMonitor: dependencies.pitchMonitor });
+  };
   const playWarmup = async (template: PracticeTemplate): Promise<void> => {
     if (!template.warmup) {
       return;
     }
     const totalPasses = template.loopCount;
+    warmupTargetNote = null;
     view().setPracticePass(1, totalPasses);
     await warmup.play(
       { ...template.warmup, passes: totalPasses, restSeconds: template.restSeconds },
-      (note) => view().setWarmupTargetNote(note),
-      (event) => progress().handleWarmupEvent(event)
+      (note) => {
+        warmupTargetNote = note;
+        view().setWarmupTargetNote(note);
+      },
+      (event) => {
+        if (event.type !== 'pass-start') {
+          warmupTargetNote = null;
+        }
+        progress().handleWarmupEvent(event);
+      },
+      () => {
+        warmupTargetNote = null;
+        view().setWarmupTargetNote(null);
+      }
     );
   };
 
@@ -189,6 +222,16 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       currentTemplate = template;
       return true;
     },
-    stopPractice
+    stopPractice,
+    frameTarget: (sourceTimeSec) => {
+      const activeShift = dependencies.activeSemitoneShift;
+      const songWithKnownKey = currentTemplate?.type === 'song' && activeShift !== undefined;
+      return resolveFrameTarget({
+        warmupTargetNote,
+        referencePitches: songWithKnownKey ? currentTemplate?.referencePitches ?? [] : [],
+        sourceTimeSec,
+        semitoneShift: songWithKnownKey ? activeShift() : 0
+      });
+    }
   };
 }

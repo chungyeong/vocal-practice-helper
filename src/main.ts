@@ -87,7 +87,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     },
     runtimeLocale,
     view: () => app,
-    progress: () => progressPresenter
+    progress: () => progressPresenter,
+    activeSemitoneShift: () => session.activeSemitoneShift
   });
   let recordingLimitTimer: { token: RecordingOperationToken; timerId: number } | null = null;
   let latestPitch: DetectedPitch | null = null;
@@ -107,12 +108,16 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   };
   const settings = createSettingsWiring({ store, stored: appSettings, view: () => app, runtimeLocale, pitchMonitor });
   const recovery = createRecoveryWiring({ store, runtimeLocale, view: () => app });
+  // Each frame's target is decided once and shown in Practice, on the
+  // recording overlay and in the stored recording alike (Target-note feedback 1).
   const reportLivePitch = (pitch: DetectedPitch) => {
-    latestPitch = pitch;
+    const sourceTimeSec = audio.playbackPositionSec;
+    const targeted: DetectedPitch = { ...pitch, target: practice.frameTarget(sourceTimeSec) };
+    latestPitch = targeted;
     if (currentRecordingToken && recordingCoordinator.isActive(currentRecordingToken)) {
-      recordingPitchSamples.push(pitch);
+      recordingPitchSamples.push(targeted);
     }
-    app.setLivePitch({ ...pitch, sourceTimeSec: audio.playbackPositionSec });
+    app.setLivePitch({ ...targeted, sourceTimeSec });
   };
   const stopActiveRecording = (token: RecordingOperationToken): Promise<void> => {
     const cached = recordingStopPromises.get(token);

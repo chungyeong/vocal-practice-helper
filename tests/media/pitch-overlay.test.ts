@@ -1,5 +1,5 @@
 import type { DetectedPitch } from '../../src/audio/pitch';
-import type { AppLocale } from '../../src/i18n/catalog';
+import { localizeAppCopy, targetPitchStatusMessage, type AppLocale } from '../../src/i18n/catalog';
 import { drawPitchOverlay } from '../../src/media/pitch-overlay';
 
 const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
@@ -75,5 +75,35 @@ describe('recording pitch overlay axis labels', () => {
     if (locale !== 'ko') {
       expect(texts.join(' ')).not.toMatch(HANGUL);
     }
+  });
+});
+
+describe('recording pitch overlay status (Target-note feedback 2)', () => {
+  it.each(LOCALES)('shows the same targeted status as Practice for a frame with a target in %s', (locale) => {
+    const { context, texts } = createRecordingContext();
+    const latest: DetectedPitch = { ...pitch(0, 'A4', 30), target: { midi: 69, kind: 'estimate' } };
+
+    drawPitchOverlay(context, 640, 360, latest, [latest], locale);
+
+    expect(texts).toContain(targetPitchStatusMessage(locale, { verdict: 'high', targetNote: 'A4', kind: 'estimate' }));
+    expect(texts).not.toContain(localizeAppCopy(locale, '조금 높음'));
+  });
+
+  it('judges an octave error against the target on the overlay, like Practice', () => {
+    const { context, texts } = createRecordingContext();
+    const latest: DetectedPitch = { ...pitch(0, 'A3', -20), target: { midi: 69, kind: 'warmup' } };
+
+    drawPitchOverlay(context, 640, 360, latest, [latest], 'en');
+
+    expect(texts).toContain('Target A4 · on pitch');
+  });
+
+  it('keeps the nearest-note status for a frame without a target', () => {
+    const { context, texts } = createRecordingContext();
+    const latest: DetectedPitch = { ...pitch(0, 'A4', 30), target: null };
+
+    drawPitchOverlay(context, 640, 360, latest, [latest], 'en');
+
+    expect(texts).toContain('Slightly sharp');
   });
 });

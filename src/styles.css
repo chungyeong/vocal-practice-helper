@@ -489,6 +489,12 @@ input, select {
 .result-pitch-curve [data-result-pitch-curve] path { stroke: var(--color-primary); }
 .result-page .pitch-range-summary { color: var(--color-ink-muted); }
 .result-page .pitch-range-summary strong { color: var(--color-ink); }
+.take-summary { display: grid; gap: var(--space-2); margin-block-end: var(--space-8); }
+.take-summary h2 { font-size: var(--text-base); }
+.take-summary h3 { margin: var(--space-2) 0 0; font-size: var(--text-sm); }
+.take-summary p, .take-summary ol { margin: 0; }
+.take-summary ol { padding-inline-start: var(--space-5); }
+.take-summary [data-take-summary-not-enough], .take-summary [data-take-summary-estimate] { color: var(--color-ink-muted); }
 .result-actions { flex-wrap: wrap; }
 
 .settings-page { display: grid; gap: var(--space-8); }

@@ -1,4 +1,4 @@
-import { heldReferenceMidiAt, normalizeReferencePitchEvents, type ReferencePitchEvent } from '../../src/practice/reference-pitch';
+import { heldReferenceAt, heldReferenceMidiAt, normalizeReferencePitchEvents, type ReferencePitchEvent } from '../../src/practice/reference-pitch';
 
 describe('manual reference pitches', () => {
   it('sorts valid events and replaces an earlier event at the same timestamp', () => {
@@ -207,6 +207,34 @@ describe('sorted reference pitch lookup', () => {
 
       expect(midi).toBe(linearHeldReferenceMidiAt(events, query, 0));
       expect(counted.reads(), `reads at ${query}`).toBeLessThanOrEqual(bound);
+    }
+  });
+});
+
+describe('held reference note with its origin (Target-note feedback 1)', () => {
+  const events: ReferencePitchEvent[] = [
+    { timeSec: 0, midi: 60, origin: 'analysis', confidence: 0.9 },
+    { timeSec: 1, midi: 62 },
+    { timeSec: 2, midi: 64, origin: 'manual' },
+    { timeSec: 3, midi: null, origin: 'analysis' }
+  ];
+
+  it('returns the shifted note and the origin of the held event, a legacy event as manual', () => {
+    expect(heldReferenceAt(events, 0.5, 2)).toEqual({ midi: 62, origin: 'analysis' });
+    expect(heldReferenceAt(events, 1.5, -1)).toEqual({ midi: 61, origin: 'manual' });
+    expect(heldReferenceAt(events, 2, 0)).toEqual({ midi: 64, origin: 'manual' });
+  });
+
+  it('returns no reference in a gap, before the first event or at an unknown time', () => {
+    for (const sourceTimeSec of [3.5, -1, null, Number.NaN]) {
+      expect(heldReferenceAt(events, sourceTimeSec, 0), String(sourceTimeSec)).toBeNull();
+    }
+  });
+
+  it('agrees with the MIDI-only lookup on seeded sorted lists', () => {
+    const seeded = randomSortedEvents(seededRandom(7), 400);
+    for (const query of [-1, 0, 3.3, 17.2, 41.0, 1_000]) {
+      expect(heldReferenceAt(seeded, query, 3)?.midi ?? null).toBe(heldReferenceMidiAt(seeded, query, 3));
     }
   });
 });

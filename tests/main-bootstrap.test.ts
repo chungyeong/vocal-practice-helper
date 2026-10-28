@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { Blob as NodeBlob } from 'node:buffer';
+import { decimatePitchSamples, type DetectedPitch } from '../src/audio/pitch';
 import { recordingRecoveryMessage, uiFeedbackMessage } from '../src/i18n/catalog';
 import type { ActiveLocalRecording, StartRecordingOptions } from '../src/media/recording';
 import type { AppSettings, LocalPracticeStore, LocalRecording, PracticeTemplate } from '../src/storage/local-store';
@@ -16,6 +17,8 @@ interface FakePitchMonitor {
   /** Every tuning offset this monitor was given, starting with the one it was created with. */
   offsets: number[];
   starts: number;
+  /** The frame callback main.ts started this monitor with. */
+  onPitch: ((pitch: DetectedPitch) => void) | null;
 }
 
 const harness = vi.hoisted(() => ({
@@ -30,14 +33,31 @@ const harness = vi.hoisted(() => ({
   failSettingsSaves: false,
   monitors: [] as FakePitchMonitor[],
   recordingStarts: [] as StartRecordingOptions[],
-  stopRecording: null as (() => Promise<LocalRecording>) | null
+  stopRecording: null as (() => Promise<LocalRecording>) | null,
+  /** How often a frame target was resolved. */
+  frameTargetCalls: 0,
+  /** Song audio engines main.ts created; a test moves their playback position. */
+  audioEngines: [] as Array<{ playbackPositionSec: number | null }>
 }));
 
 vi.mock('../src/styles.css', () => ({}));
+vi.mock('../src/practice/target-pitch', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../src/practice/target-pitch')>();
+  return {
+    ...original,
+    resolveFrameTarget: (...args: Parameters<typeof original.resolveFrameTarget>) => {
+      harness.frameTargetCalls += 1;
+      return original.resolveFrameTarget(...args);
+    }
+  };
+});
 vi.mock('../src/pwa', () => ({ registerPwa: async () => undefined }));
 vi.mock('../src/audio/engine', () => ({
   LocalAudioEngine: class {
-    playbackPositionSec = 0;
+    playbackPositionSec: number | null = 0;
+    constructor() {
+      harness.audioEngines.push(this);
+    }
     getPitchShiftCapability() {
       return { enabled: true, reason: null };
     }
@@ -48,6 +68,10 @@ vi.mock('../src/audio/engine', () => ({
       return undefined;
     }
     unload() {
+      return undefined;
+    }
+    // A started pass keeps playing until the test ends; it never reports its end.
+    async play() {
       return undefined;
     }
     stop() {
@@ -69,6 +93,7 @@ vi.mock('../src/audio/live-pitch-monitor', () => ({
   LivePitchMonitor: class implements FakePitchMonitor {
     offsets: number[];
     starts = 0;
+    onPitch: ((pitch: DetectedPitch) => void) | null = null;
     constructor(options: { tuningOffsetCents: number }) {
       this.offsets = [options.tuningOffsetCents];
       harness.monitors.push(this);
@@ -76,8 +101,9 @@ vi.mock('../src/audio/live-pitch-monitor', () => ({
     setTuningOffsetCents(cents: number) {
       this.offsets.push(cents);
     }
-    async start() {
+    async start(onPitch: (pitch: DetectedPitch) => void) {
       this.starts += 1;
+      this.onPitch = onPitch;
     }
     async stop() {
       return undefined;
@@ -114,7 +140,7 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
           await real.saveAppSettings(harness.stored);
         }
         for (const template of harness.templates) {
-          await real.saveTemplate(template);
+          await real.saveTemplate(template, template.type === 'song' ? new Blob(['song'], { type: 'audio/mpeg' }) : undefined);
         }
         for (const id of harness.drafts) {
           await real.startRecordingDraft({ id, templateId: 'w1', mimeType: 'audio/webm', hasVideo: false, width: null, height: null, frameRate: null, audioBitrate: 128_000, durationMs: 1_000, createdAt: 1 });
@@ -163,6 +189,24 @@ function warmupTemplate(): PracticeTemplate {
     warmup: { kind: 'scale', root: 'C3', startNote: 'C3', highestNote: 'G4', stepDegrees: 2, direction: 'up', bpm: 90, passes: 2 },
     createdAt: 10,
     updatedAt: 10
+  };
+}
+
+function songTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
+  return {
+    id: 's1',
+    name: 'Chorus',
+    type: 'song',
+    source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 30, sizeBytes: 4, decodeStatus: 'ready', blobKey: 's1:source' },
+    segment: null,
+    semitoneShift: 0,
+    loopCount: 1,
+    restSeconds: 0,
+    tempoRate: 1,
+    referencePitches: [{ timeSec: 0, midi: 69, origin: 'analysis', confidence: 0.9 }],
+    createdAt: 11,
+    updatedAt: 11,
+    ...overrides
   };
 }
 
@@ -262,6 +306,8 @@ beforeEach(() => {
   harness.monitors = [];
   harness.recordingStarts = [];
   harness.stopRecording = null;
+  harness.frameTargetCalls = 0;
+  harness.audioEngines = [];
   document.documentElement.removeAttribute('lang');
 });
 
@@ -471,5 +517,123 @@ describe('main.ts: a saved recording opened from Settings (truthfulness 6)', () 
     await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
     expect(root.querySelector('[data-local-media]')?.getAttribute('src')).toBe('blob:bootstrap-saved');
     await expect((createObjectURL.mock.calls[0][0] as Blob).text()).resolves.toBe('saved saved-1');
+  });
+});
+
+describe('main.ts: one target per frame for Practice, the overlay and the stored take (Target-note feedback 1, 2)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('judges a song frame against its estimated reference note in Practice, on the overlay and in the stored recording', async () => {
+    // jsdom's Blob does not survive fake-indexeddb's structured clone; Node's does.
+    vi.stubGlobal('Blob', NodeBlob);
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:bootstrap-take');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    harness.templates = [warmupTemplate(), songTemplate()];
+    const root = await boot();
+    click(root, '[data-action="open-template"][data-template-id="s1"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
+    await vi.waitFor(() => expect(startedMonitor().onPitch).not.toBeNull());
+    click(root, '[data-action="toggle-recording"]');
+    click(root, '[data-action="confirm-start-recording"]');
+    await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(1));
+    await settle();
+    const recordingOptions = harness.recordingStarts[0];
+    const report = startedMonitor().onPitch;
+    const resolvedBefore = harness.frameTargetCalls;
+
+    report?.({ timestampMs: 1_000, frequencyHz: 452.4, note: 'A4', cents: 48, confidence: 0.9, voiced: true });
+
+    expect(harness.frameTargetCalls - resolvedBefore).toBe(1);
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4 · high');
+    const overlayTexts: string[] = [];
+    const context = {
+      fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: 'left',
+      fillRect: () => undefined, beginPath: () => undefined, moveTo: () => undefined, lineTo: () => undefined,
+      stroke: () => undefined, arc: () => undefined, fill: () => undefined,
+      fillText: (text: string) => {
+        overlayTexts.push(text);
+      }
+    };
+    recordingOptions.drawPitchOverlay?.(context as unknown as CanvasRenderingContext2D, 640, 360);
+    expect(overlayTexts).toContain('Estimated reference A4 · high');
+
+    harness.stopRecording = async () => {
+      const sink = recordingOptions.sink;
+      await sink.startRecordingDraft({
+        id: recordingOptions.recordingId, templateId: recordingOptions.templateId, mimeType: 'audio/webm', hasVideo: false,
+        width: null, height: null, frameRate: null, audioBitrate: 128_000, durationMs: 0, createdAt: 1
+      });
+      await sink.appendRecordingChunk(recordingOptions.recordingId, new Blob(['take'], { type: 'audio/webm' }));
+      return sink.finalizeRecording(recordingOptions.recordingId, 1_000, decimatePitchSamples(recordingOptions.getPitchSamples?.() ?? []));
+    };
+    click(root, '[data-action="toggle-recording"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+
+    const stored = await (recordingOptions.sink as LocalPracticeStore).getRecording(recordingOptions.recordingId);
+    expect(stored?.pitchSamples).toEqual([expect.objectContaining({ note: 'A4', cents: 48, target: { midi: 69, kind: 'estimate' } })]);
+    expect(root.querySelector('[data-take-summary]')?.getAttribute('data-take-summary')).toBe('not-enough');
+  });
+
+  function songAudio() {
+    if (harness.audioEngines.length !== 1) {
+      throw new Error(`expected one song audio engine, found ${harness.audioEngines.length}`);
+    }
+    return harness.audioEngines[0];
+  }
+
+  function voicedFrame(timestampMs: number, note: string): DetectedPitch {
+    return { timestampMs, frequencyHz: 440, note, cents: 0, confidence: 0.9, voiced: true };
+  }
+
+  async function openSong(root: HTMLElement): Promise<(pitch: DetectedPitch) => void> {
+    click(root, '[data-action="open-template"][data-template-id="s1"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
+    await vi.waitFor(() => expect(startedMonitor().onPitch).not.toBeNull());
+    const report = startedMonitor().onPitch;
+    if (!report) {
+      throw new Error('the pitch monitor was started without a frame callback');
+    }
+    return report;
+  }
+
+  it('follows the song source position from one reference note to the next', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({
+      referencePitches: [{ timeSec: 0, midi: 69, origin: 'analysis', confidence: 0.9 }, { timeSec: 1, midi: 71, origin: 'analysis', confidence: 0.9 }]
+    })];
+    const root = await boot();
+    const report = await openSong(root);
+
+    songAudio().playbackPositionSec = 0.2;
+    report(voicedFrame(5_000, 'A4'));
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4 · on pitch');
+
+    songAudio().playbackPositionSec = 1.5;
+    report(voicedFrame(5_100, 'A4'));
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4 · low');
+
+    songAudio().playbackPositionSec = null;
+    report(voicedFrame(5_200, 'A4'));
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Nearly in tune');
+  });
+
+  it('judges against the key the song plays now while a different key is queued for the next pass', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ semitoneShift: 2 })];
+    const root = await boot();
+    const report = await openSong(root);
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-action="toggle-playback"]')?.getAttribute('data-playback-state')).toBe('playing'));
+    click(root, '[data-action="shift-up"]');
+    await settle();
+
+    songAudio().playbackPositionSec = 0.2;
+    report(voicedFrame(6_000, 'B4'));
+
+    // Active +2 on A4 is B4; the queued +3 (C5) applies only from the next pass.
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4 · on pitch');
   });
 });

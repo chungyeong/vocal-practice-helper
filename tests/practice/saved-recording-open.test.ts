@@ -236,6 +236,58 @@ describe('opening a saved recording from Settings shows the result view of that 
     expect(root.querySelector('[data-result-pitch-high]')?.textContent).toBe('E4');
   });
 
+  it('shows the take summary of the stored targeted frames exactly as right after recording (Target-note feedback 3, 5)', async () => {
+    const targeted = Array.from({ length: 20 }, (_, index): DetectedPitch => ({
+      ...pitch(812_400 + index * 100, 'A4', 440),
+      cents: index < 12 ? 10 : 40,
+      target: { midi: 69, kind: 'estimate' }
+    }));
+    const { store } = await openStore();
+    const finalized = await finalizeRecording(store, 'targeted-take', { pitchSamples: targeted });
+    const { root } = mount(store);
+    await openSettingsWithRow(root, 'targeted-take');
+    clickOpen(root, 'targeted-take');
+    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+
+    const justRecorded = document.createElement('div');
+    document.body.append(justRecorded);
+    renderApp(justRecorded, { locale: 'en', languagePreference: 'en', onStartPitchMonitor: () => undefined }).showRecording(finalized);
+
+    expect(root.querySelector('[data-take-summary]')?.getAttribute('data-take-summary')).toBe('summary');
+    expect(root.querySelector('[data-take-summary-on-target]')?.textContent).toBe('Within ±25 cents of the target: 58%');
+    expect(root.querySelector('[data-take-summary-estimate]')).not.toBeNull();
+    expect(root.querySelector('[data-take-summary]')?.innerHTML).toBe(justRecorded.querySelector('[data-take-summary]')?.innerHTML);
+  });
+
+  it('says a recording stored without targets has not enough targeted singing (Target-note feedback 4)', async () => {
+    const { store } = await openStore();
+    await finalizeRecording(store, 'older-take', { pitchSamples: Array.from({ length: 30 }, (_, index) => pitch(index * 100, 'A4', 440)) });
+    const { root } = mount(store);
+    await openSettingsWithRow(root, 'older-take');
+    clickOpen(root, 'older-take');
+    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+
+    expect(root.querySelector('[data-take-summary]')?.getAttribute('data-take-summary')).toBe('not-enough');
+    expect(root.querySelector('[data-take-summary-on-target]')).toBeNull();
+  });
+
+  it('says a recovered partial recording, which keeps no pitch frames, has not enough targeted singing (Target-note feedback 4)', async () => {
+    const { store } = await openStore();
+    await store.startRecordingDraft({
+      id: 'partial-take', templateId: 'template-a', mimeType: 'audio/webm;codecs=opus', hasVideo: false,
+      width: null, height: null, frameRate: null, audioBitrate: 128_000, durationMs: 0, createdAt: Date.UTC(2026, 9, 1)
+    });
+    await store.appendRecordingChunk('partial-take', new Blob(['partial-bytes'], { type: 'audio/webm;codecs=opus' }));
+    const { root, app } = mount(store);
+    app.setRecoverableRecordings(await store.listRecoverableRecordings());
+
+    click(root, '[data-action="recover-recording"][data-recording-id="partial-take"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+
+    expect(root.querySelector('[data-take-summary]')?.getAttribute('data-take-summary')).toBe('not-enough');
+    expect(root.querySelector('[data-take-summary-not-enough]')?.textContent).toBe('Not enough singing against a target note to summarize this take.');
+  });
+
   it('shows an empty pitch review for a recording stored without samples', async () => {
     const { store } = await openStore();
     await finalizeRecording(store, 'silent-take');

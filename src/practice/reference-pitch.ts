@@ -35,17 +35,25 @@ export function normalizeReferencePitchEvents(
   return [...byTime.values()].sort((left, right) => left.timeSec - right.timeSec);
 }
 
+export interface HeldReference {
+  /** The held note transposed by the semitone shift. */
+  midi: number;
+  /** A legacy event without an origin is manual. */
+  origin: 'manual' | 'analysis';
+}
+
 /**
- * Returns the reference note held at the source time: the last event at or
- * before it. Events must be in time order with any non-finite times after the
- * finite ones (the order the store returns); non-finite times are ignored. An
- * unknown or non-finite source time shows no reference.
+ * Returns the reference note held at the source time with its origin: the
+ * last event at or before it. Events must be in time order with any
+ * non-finite times after the finite ones (the order the store returns);
+ * non-finite times are ignored. An unknown or non-finite source time, a gap
+ * or a time before the first event holds no reference.
  */
-export function heldReferenceMidiAt(
+export function heldReferenceAt(
   events: readonly ReferencePitchEvent[],
   sourceTimeSec: number | null,
   semitoneShift: number
-): number | null {
+): HeldReference | null {
   if (sourceTimeSec === null || !Number.isFinite(sourceTimeSec)) {
     return null;
   }
@@ -63,7 +71,19 @@ export function heldReferenceMidiAt(
   }
 
   const held = low > 0 ? events[low - 1] : null;
-  return !held || held.midi === null ? null : held.midi + semitoneShift;
+  if (!held || held.midi === null) {
+    return null;
+  }
+  return { midi: held.midi + semitoneShift, origin: held.origin ?? 'manual' };
+}
+
+/** The MIDI note of heldReferenceAt, or null when no reference is held. */
+export function heldReferenceMidiAt(
+  events: readonly ReferencePitchEvent[],
+  sourceTimeSec: number | null,
+  semitoneShift: number
+): number | null {
+  return heldReferenceAt(events, sourceTimeSec, semitoneShift)?.midi ?? null;
 }
 
 function isValidReferencePitchEvent(event: ReferencePitchEvent, sourceDurationSec: number): boolean {

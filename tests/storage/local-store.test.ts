@@ -492,6 +492,35 @@ describe('LocalPracticeStore', () => {
     expect(reopened?.blob.size).toBe('reviewed'.length);
   });
 
+  it('reopens a finalized recording with each frame target unchanged, malformed ones included (Target-note feedback 1, 5)', async () => {
+    const draft = createDraft({ id: 'targeted-recording' });
+    const samples = [
+      { timestampMs: 0, frequencyHz: 440, note: 'A4', cents: 3, confidence: 0.9, voiced: true, target: { midi: 69, kind: 'warmup' as const } },
+      { timestampMs: 100, frequencyHz: 440, note: 'A4', cents: 3, confidence: 0.9, voiced: true, target: { midi: 71, kind: 'estimate' as const } },
+      { timestampMs: 200, frequencyHz: 440, note: 'A4', cents: 3, confidence: 0.9, voiced: true, target: null },
+      { timestampMs: 300, frequencyHz: 440, note: 'A4', cents: 3, confidence: 0.9, voiced: true, target: { midi: Number.NaN, kind: 'warmup' as const } }
+    ];
+    await store.startRecordingDraft(draft);
+    await store.appendRecordingChunk(draft.id, new Blob(['targeted'], { type: 'audio/webm' }));
+    await store.finalizeRecording(draft.id, 1_000, samples);
+
+    const reopened = await store.getRecording(draft.id);
+
+    expect(reopened?.pitchSamples).toEqual(samples);
+    expect(reopened?.pitchSamples[3].target?.midi).toBeNaN();
+  });
+
+  it('recovers a partial recording without pitch frames, so it has no targets to summarize (Target-note feedback 4)', async () => {
+    const draft = createDraft({ id: 'partial-targeted' });
+    await store.startRecordingDraft(draft);
+    await store.appendRecordingChunk(draft.id, new Blob(['partial'], { type: 'audio/webm' }));
+
+    const recovered = await store.recoverRecording(draft.id);
+
+    expect(recovered?.isFinal).toBe(false);
+    expect(recovered?.pitchSamples).toEqual([]);
+  });
+
   it('reads no recording for an id it never held', async () => {
     await expect(store.getRecording('never-recorded')).resolves.toBeNull();
   });

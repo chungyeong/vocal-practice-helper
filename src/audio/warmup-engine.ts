@@ -100,10 +100,15 @@ export class WarmupAudioEngine {
   private readonly sampleBuffers = new Map<string, AudioBuffer>();
   private readonly observedContextStates = new WeakMap<AudioContext, string>();
 
+  /**
+   * Plays the warm-up. `onRest` reports each pass rest as it begins; a
+   * warm-up without rest has none.
+   */
   async play(
     options: WarmupOptions & { restSeconds: number },
     onTargetNote?: (note: string) => void,
-    onProgress?: (event: WarmupProgressEvent) => void
+    onProgress?: (event: WarmupProgressEvent) => void,
+    onRest?: () => void
   ): Promise<void> {
     this.stop();
     const generation = this.runGeneration;
@@ -143,6 +148,15 @@ export class WarmupAudioEngine {
           onProgress?.({ type: 'pass-start', pass: item.pass, totalPasses: options.passes });
         }
       }, scheduledStartDelayMs + item.startSec * 1_000));
+    const restTimers = options.restSeconds > 0
+      ? schedule
+          .filter((item, index) => index + 1 < schedule.length && schedule[index + 1].pass !== item.pass)
+          .map((item) => window.setTimeout(() => {
+            if (generation === this.runGeneration) {
+              onRest?.();
+            }
+          }, scheduledStartDelayMs + (item.startSec + item.durationSec) * 1_000))
+      : [];
     const lastItem = schedule.at(-1);
     const completionTimers = lastItem
       ? [window.setTimeout(() => {
@@ -152,7 +166,7 @@ export class WarmupAudioEngine {
           }
         }, scheduledStartDelayMs + (lastItem.startSec + lastItem.durationSec) * 1_000)]
       : [];
-    this.progressTimers = [...passStartTimers, ...completionTimers];
+    this.progressTimers = [...passStartTimers, ...restTimers, ...completionTimers];
   }
 
   stop(): void {

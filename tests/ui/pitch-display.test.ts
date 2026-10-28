@@ -454,6 +454,73 @@ describe('practice pitch display', () => {
     });
   });
 
+  describe('live status against the target note (Target-note feedback 2, Practice feedback 4 and 11)', () => {
+    const A4_WARMUP = { midi: 69, kind: 'warmup' } as const;
+
+    it.each([
+      ['A4', 20, '목표 A4 · 맞음'],
+      ['A4', 25, '목표 A4 · 맞음'],
+      ['A4', -25, '목표 A4 · 맞음'],
+      ['A4', 26, '목표 A4 · 높음'],
+      ['A4', 30, '목표 A4 · 높음'],
+      ['A4', -26, '목표 A4 · 낮음'],
+      ['A4', -30, '목표 A4 · 낮음'],
+      ['A3', 0, '목표 A4 · 맞음'],
+      ['A#4', -10, '목표 A4 · 높음']
+    ] as const)('says %s %i cents against target A4 is "%s"', (note, cents, expected) => {
+      const app = renderApp(root);
+      app.navigate('practice');
+
+      app.setLivePitch(voiced(0, note, { cents, target: A4_WARMUP }));
+
+      expect(root.querySelector('[data-live-note]')?.textContent).toBe(note);
+      expect(root.querySelector('[data-live-status]')?.textContent).toBe(expected);
+    });
+
+    it('labels a song estimate target as the estimated reference', async () => {
+      const app = await openReferencePractice();
+
+      app.setLivePitch(voiced(0, 'E4', { sourceTimeSec: 0, cents: 30, target: { midi: 64, kind: 'estimate' } }));
+
+      expect(root.querySelector('[data-live-status]')?.textContent).toBe('추정 기준 E4 · 높음');
+    });
+
+    it('keeps the nearest-semitone ±10 cents status for a frame without a target', () => {
+      const app = renderApp(root);
+      app.navigate('practice');
+
+      app.setLivePitch(voiced(0, 'A4', { cents: 20, target: null }));
+      expect(root.querySelector('[data-live-status]')?.textContent).toBe('조금 높음');
+      app.setLivePitch(voiced(100, 'A4', { cents: 20 }));
+      expect(root.querySelector('[data-live-status]')?.textContent).toBe('조금 높음');
+      app.setLivePitch(voiced(200, 'A4', { cents: 20, target: A4_WARMUP }));
+      expect(root.querySelector('[data-live-status]')?.textContent).toBe('목표 A4 · 맞음');
+    });
+
+    it('keeps the waiting and analysing statuses for an unvoiced frame that has a target', () => {
+      const app = renderApp(root);
+      app.navigate('practice');
+
+      app.setLivePitch(unvoiced(0, { target: A4_WARMUP }));
+      expect(root.querySelector('[data-live-status]')?.textContent).toBe('입력 대기');
+      app.setLivePitch(unvoiced(100, { target: A4_WARMUP, inputLevel: 0.2 }));
+      expect(root.querySelector('[data-live-status]')?.textContent).toBe('음높이 분석 중');
+    });
+
+    it('keeps the targeted status through a re-render and words it in a language chosen meanwhile', async () => {
+      const app = await openWarmupPractice();
+      app.setLivePitch(voiced(0, 'A4', { cents: -30, target: A4_WARMUP }));
+      const before = snapshot(root);
+      expect(before.status).toBe('목표 A4 · 낮음');
+
+      click(root, '[data-action="set-recording-mode"][data-recording-mode="camera"]');
+      expect(snapshot(root)).toEqual(before);
+
+      app.setLanguagePreference('en');
+      expect(root.querySelector('[data-live-status]')?.textContent).toBe('Target A4 · low');
+    });
+  });
+
   describe('bounded live chart work', () => {
     function observeAxis(): { axis: Element; firstLabel: Element | null; observer: MutationObserver } {
       const axis = root.querySelector('[data-pitch-axis]');

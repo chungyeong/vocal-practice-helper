@@ -1,11 +1,13 @@
 import type { DetectedPitch } from '../audio/pitch';
 import { recordingOverlayCopy, type AppLocale } from '../i18n/catalog';
+import { targetPitchStatus } from '../practice/target-pitch';
 import { drawPitchSegments } from '../ui/pitch-canvas';
 import { advancePitchViewport, createPitchViewport, localizedPitchAxisLabels, projectPitchWindow } from '../ui/pitch-chart';
 
 /**
- * Draws the recording overlay: current note, status, cents and the recent
- * pitch chart with axis labels in the current locale's note names.
+ * Draws the recording overlay: current note, status (against the latest
+ * frame's target when it has one), cents and the recent pitch chart with axis
+ * labels in the current locale's note names.
  */
 export function drawPitchOverlay(
   context: CanvasRenderingContext2D,
@@ -38,7 +40,7 @@ export function drawPitchOverlay(
     left: chartLeft,
     top: chartTop
   });
-  const overlayCopy = recordingOverlayCopy(locale, latestPitch);
+  const overlayCopy = recordingOverlayCopy(locale, latestPitch, latestPitch ? targetPitchStatus(latestPitch) : null);
 
   // ds-allow-hardcode:start Canvas frames are recorded pixels and cannot resolve the CSS theme token values.
   context.fillStyle = 'rgba(12, 20, 32, 0.78)';

@@ -146,6 +146,8 @@ Practice has four microphone states:
 
 - Persisting unsaved editor drafts across reloads.
 - Adding a microphone level meter, pitch score, cloud analysis, or a new
-  dependency.
+  dependency. (The pitch score is superseded on 2026-10-28 by
+  `specs/practice-reliability-and-ux.md` "Target-note feedback and take
+  summary".)
 - Claiming exact pitch for breath, consonants, accompaniment, or arbitrary
   noise.
