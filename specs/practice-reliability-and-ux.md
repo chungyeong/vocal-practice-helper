@@ -266,6 +266,14 @@ single-buffer cache, pending semantics, and failure degradation.
    tied to the prior source duration. Opening a saved template seeds the draft;
    opening another new template restores the defaults. Unsaved drafts do not
    persist across a page reload.
+7. The editor's key and tempo steppers fit their column at every viewport width
+   from 320 px up, in all six locales: when a stepper is too narrow for its
+   reset action ("original key" / "original tempo") beside the decrement,
+   value, and increment controls, the reset action moves to its own row inside
+   the stepper instead of widening the page. A long localized value label may
+   wrap onto two lines inside its value box first, keeping the reset on the
+   same row. (Amended 2026-10-28: the two-column editor grid previously
+   overflowed from 401 px up to 515–620 px, depending on the locale.)
 
 ## Practice feedback and recorded review
 

@@ -114,6 +114,24 @@ Observed but not changed:
   - The English song editor and the Korean song editor, from the key and tempo steppers. In Korean the "원래 속도" reset button is pushed past the right edge.
 - Warm-up and song playback keep running while the app is in the background.
 
+The editor stepper overflow listed above was then fixed by letting each stepper wrap its reset onto its own row. The same emulator, with an APK built from that change, shows no page overflow and no stepper control outside its box in any of the six languages, at the default values and at key +12 with the minimum tempo:
+
+```text
+$ node <scratch>/android-e2e/evidence-pr8.cjs
+en song editor with source, default: scrollWidth=412 clientWidth=412 values=[Original key | 100%] children outside stepper=none
+en song editor with source, key +12 / tempo minimum: scrollWidth=412 clientWidth=412 values=[+12 semitones | 50%] children outside stepper=none
+es song editor with source, default: scrollWidth=412 clientWidth=412 values=[Tono original | 100%] children outside stepper=none
+es song editor with source, key +12 / tempo minimum: scrollWidth=412 clientWidth=412 values=[+12 semitonos | 50%] children outside stepper=none
+ko song editor with source, default: scrollWidth=412 clientWidth=412 values=[원키 | 100%] children outside stepper=none
+ko song editor with source, key +12 / tempo minimum: scrollWidth=412 clientWidth=412 values=[+12 반음 | 50%] children outside stepper=none
+ja song editor with source, default: scrollWidth=412 clientWidth=412 values=[原キー | 100%] children outside stepper=none
+ja song editor with source, key +12 / tempo minimum: scrollWidth=412 clientWidth=412 values=[+12 半音 | 50%] children outside stepper=none
+zh-CN song editor with source, default: scrollWidth=412 clientWidth=412 values=[原调 | 100%] children outside stepper=none
+zh-CN song editor with source, key +12 / tempo minimum: scrollWidth=412 clientWidth=412 values=[+12 半音 | 50%] children outside stepper=none
+zh-TW song editor with source, default: scrollWidth=412 clientWidth=412 values=[原調 | 100%] children outside stepper=none
+zh-TW song editor with source, key +12 / tempo minimum: scrollWidth=412 clientWidth=412 values=[+12 半音 | 50%] children outside stepper=none
+```
+
 This is emulator evidence only. The emulator gives no sung input: every take reports not enough targeted singing, and the camera is the emulator's virtual scene. The physical-device rows below still apply.
 
 ## Practice pitch chart run — 2026-10-28
