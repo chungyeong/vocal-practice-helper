@@ -1,5 +1,121 @@
 # Validation evidence — 2026-07-12
 
+## Android emulator Practice run — 2026-10-28
+
+This was the first emulator run that went past the home and settings screens.
+
+Setup:
+- Debug APK built with `npm run verify:android` on Homebrew OpenJDK 21. It uses `@capacitor/android` 8.4.3; `@capacitor/core` and `@capacitor/cli` are 8.4.1.
+- The emulator, the APK install and the app data were prepared with `adb`. The app's WebView was then driven with Playwright's Android WebView connection.
+- Each capture below starts with its own `adb` setup lines: fresh app data, granted permissions, Android and WebView versions.
+
+```text
+openjdk version "21.0.13.0.3" 2026-10-24
+abi.type=arm64-v8a
+hw.device.name=pixel_7
+image.sysdir.1=system-images/android-36/google_apis/arm64-v8a/
+tag.id=google_apis
+tag.ids=google_apis
+```
+
+Two defects were found on main `fde2fc3`. Both are fixed by the "Native app media and bundle packaging" amendment in `specs/maintenance-hardening.md`:
+
+- **Microphone denied.** In the app, `getUserMedia({ audio: true })` failed with `NotAllowedError` although `RECORD_AUDIO` was granted, so Practice never left the microphone gate.
+  - Cause: Capacitor's `BridgeWebChromeClient` also requests `MODIFY_AUDIO_SETTINGS` for audio capture, and the manifest did not declare it.
+  - This supersedes the 2026-07-14 entry below. The manifest now declares `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `CAMERA` and `INTERNET`, and `aapt2 dump permissions` on the fixed APK lists all four.
+- **Key and tempo disabled.** The key and tempo processing chunk was missing from the APK.
+  - Cause: the build emitted `assets/.dist-D3-5tpTn.js`, and Android asset packaging (`ignoreAssetsPattern` `.*`) left it out of the APK, so a request for it returned 404.
+  - The chunk is now emitted as `assets/dist-D3-5tpTn.js`.
+  - A build of `fde2fc3` with only the manifest fix (microphone granted, dot-named chunk still missing) shows the key-adjust preflight failure and disables the key and tempo controls on song Practice:
+
+    ```text
+    getUserMedia({audio:true}): track live
+    song Practice: key/tempo capability message shown = true; shift-up disabled = true
+    ```
+
+Main `fde2fc3` APK:
+
+```text
+$ adb install -r <scratch>/apk/android/app/build/outputs/apk/debug/app-debug.apk
+Success
+$ adb shell pm clear com.vocalpractice.helper
+Success
+$ adb shell pm grant com.vocalpractice.helper android.permission.RECORD_AUDIO (and CAMERA)
+$ adb shell dumpsys package com.vocalpractice.helper | grep granted
+android.permission.CAMERA: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+android.permission.RECORD_AUDIO: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+$ adb shell dumpsys package com.google.android.webview | grep versionName
+versionName=133.0.6943.137
+$ adb shell getprop ro.build.version.release / ro.build.version.sdk
+16 / 36
+$ node <scratch>/android-e2e/evidence-main.cjs
+getUserMedia({audio:true}): NotAllowedError: Permission denied
+Practice after start: microphone gate shown = true; gate text: Microphone required | Microphone access is required | Allow microphone access to start pitch analysis and practice. | Reconnect microphone
+entry https://localhost/assets/index-DqDgVw8M.js; dynamic chunk .dist-D3-5tpTn.js; GET status 404
+HTTP 404 https://localhost/assets/.dist-D3-5tpTn.js
+```
+
+Fixed APK. The first part runs in the device language (English); the song part runs in Korean:
+
+```text
+$ adb install -r <scratch>/pr7-apk/android/app/build/outputs/apk/debug/app-debug.apk
+Success
+$ adb shell pm clear com.vocalpractice.helper
+Success
+$ adb shell pm grant com.vocalpractice.helper android.permission.RECORD_AUDIO (and CAMERA)
+$ adb shell dumpsys package com.vocalpractice.helper | grep granted
+android.permission.CAMERA: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+android.permission.RECORD_AUDIO: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+$ adb shell dumpsys package com.google.android.webview | grep versionName
+versionName=133.0.6943.137
+$ adb shell getprop ro.build.version.release / ro.build.version.sdk
+16 / 36
+$ node <scratch>/android-e2e/evidence-pr7.cjs
+getUserMedia({audio:true}): track live
+English warm-up Practice: lang=en scrollWidth=539 clientWidth=412 heading="Not detected"
+  widest element: input[class,name,aria-label,maxlength,value] scrollWidth=524 text=""; heading strong scrollWidth=345 white-space=normal font-size=78.3162px
+English song editor (empty): scrollWidth=502 clientWidth=412 widest=[fieldset.tempo-stepper, div.key-stepper-controls, button.button]
+Korean song editor with source: scrollWidth=464 clientWidth=412
+song Practice: key/tempo capability message shown = false; shift-up disabled = false
+after range-end-earlier while playing: end=00:11.9 status="바꾼 구간은 다음 반복부터 적용됩니다."
+camera take: state=playable video=960x540 summary=not-enough
+```
+
+Why English Practice overflows: hiding one element at a time from the Practice page down shows that the pitch heading alone forces the extra width. The 78 px "Not detected" (345 px wide) sits next to the "Waiting for input" status in a row that does not wrap.
+
+```text
+base scrollWidth=539 client=412
+div.pitch-canvas → hiding gives 412; box w=491 text="Current pitchNot detectedWaiting for inp"
+  div.pitch-heading → hiding gives 412; box w=491 text="Current pitchNot detectedWaiting for inp"
+    div. → hiding gives 412; box w=345 text="Current pitchNot detected"
+      strong. → hiding gives 412; box w=345 text="Not detected"
+```
+
+With the fix, a Korean scripted run passed 13 of 13 checks with no page errors:
+- Home fits the 412 px CSS viewport.
+- Warm-up:
+  - plays its first target once the microphone gate passes;
+  - survives 10 rapid "기준음 재생" taps;
+  - plays again after the app returns from the background.
+- Recording:
+  - an audio-only take saves and shows a playable result with the "not enough" take summary;
+  - that recording reopens as playable from Settings.
+- Song Practice, using a generated 12 s WAV chosen through the file input:
+  - is created and starts;
+  - rapid key changes settle on +3 and playback continues into the next pass;
+  - survives 10 rapid pause/resume taps;
+  - is still playing after returning from the background;
+  - the A-B range moves to 00:00.3–00:11.5 while the key is shifted, keeps playing, and persists on the Home row and after reopening.
+- Korean song Practice fits the viewport.
+
+Observed but not changed:
+- Horizontal overflow at the 412 px viewport:
+  - English Practice, from the pitch heading row above.
+  - The English song editor and the Korean song editor, from the key and tempo steppers. In Korean the "원래 속도" reset button is pushed past the right edge.
+- Warm-up and song playback keep running while the app is in the background.
+
+This is emulator evidence only. The emulator gives no sung input: every take reports not enough targeted singing, and the camera is the emulator's virtual scene. The physical-device rows below still apply.
+
 ## Practice pitch chart run — 2026-10-28
 
 Executed on the practice pitch chart change (warm-up lane projection, kept
