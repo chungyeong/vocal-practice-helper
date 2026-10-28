@@ -1,8 +1,9 @@
 import type { PracticeStartInput } from '../../src/app-runtime';
 import type { PitchShiftCapability } from '../../src/audio/pitch-shift';
 import type { WarmupAudioEngine } from '../../src/audio/warmup-engine';
-import { createPracticeWiring } from '../../src/practice/practice-wiring';
-import type { PracticeTemplate } from '../../src/storage/local-store';
+import { createPracticeWiring, type PracticeWiringDependencies } from '../../src/practice/practice-wiring';
+import type { WarmupTemplateInput } from '../../src/practice/warmup-template';
+import { LocalPracticeStore, type PracticeTemplate } from '../../src/storage/local-store';
 
 const ENABLED: PitchShiftCapability = { enabled: true, reason: null, standardPlaybackEnabled: true };
 
@@ -86,7 +87,11 @@ function createWiringHarness(templates: readonly PracticeTemplate[]) {
       getTemplate: async (templateId) => byId.get(templateId) ?? null,
       getSourceBlob: async (templateId) => new Blob([templateId], { type: 'audio/mpeg' }),
       saveTemplate: async () => undefined,
-      listTemplates: async () => [...templates]
+      listTemplates: async () => [...templates],
+      deleteTemplate: async () => undefined,
+      updateWarmupTemplate: async () => {
+        throw new Error('this harness edits no warm-up');
+      }
     },
     audio,
     session,
@@ -94,6 +99,7 @@ function createWiringHarness(templates: readonly PracticeTemplate[]) {
     pitchMonitor,
     startPractice,
     stopRecordingIfActive,
+    runtimeLocale: { current: () => 'en' },
     view: () => view,
     progress: () => progress
   });
@@ -304,5 +310,175 @@ describe('practice wiring shared by main.ts and the Practice flow tests', () => 
     const renamed = songTemplate('a', { name: 'Renamed' });
     expect(harness.wiring.updateCurrentTemplate(renamed)).toBe(true);
     expect(harness.wiring.currentTemplate()).toBe(renamed);
+  });
+});
+
+describe('practice wiring for warm-up edits and template deletion on the real store', () => {
+  async function createStoreHarness(templates: readonly PracticeTemplate[], overrides: Partial<Pick<PracticeWiringDependencies, 'store'>> = {}) {
+    const store = await LocalPracticeStore.open(`practice-wiring-${crypto.randomUUID()}`);
+    for (const template of templates) {
+      await store.saveTemplate(template);
+    }
+    const warmup = { play: vi.fn<WarmupAudioEngine['play']>(async () => undefined), stop: vi.fn() };
+    const view = {
+      setPitchShiftCapability: vi.fn(),
+      setPlaybackFailure: vi.fn(),
+      setPracticePass: vi.fn(),
+      setTemplates: vi.fn(),
+      setWarmupTargetNote: vi.fn()
+    };
+    const wiring = createPracticeWiring({
+      store: overrides.store ?? store,
+      audio: { load: vi.fn(async () => 120), unload: vi.fn(), getWaveformPeaks: vi.fn(() => []), preflightPitchShift: vi.fn(async () => ENABLED) },
+      session: {
+        playbackState: 'idle',
+        setTemplate: vi.fn(),
+        start: vi.fn(async () => undefined),
+        pause: vi.fn(async () => undefined),
+        resume: vi.fn(async () => undefined),
+        stop: vi.fn(),
+        changeSemitone: vi.fn()
+      },
+      warmup,
+      pitchMonitor: { stop: vi.fn(async () => undefined) },
+      startPractice: vi.fn(async () => songTemplate('started')),
+      stopRecordingIfActive: vi.fn(async () => false),
+      runtimeLocale: { current: () => 'ja' },
+      view: () => view,
+      progress: () => ({ beginSongRun: vi.fn(), endSongRun: vi.fn(), handleWarmupEvent: vi.fn() })
+    });
+    // A saved edit whose list loaded; a stale list fails the test that expects a refreshed one.
+    const saveWarmupEdit = async (templateId: string, input: WarmupTemplateInput): Promise<PracticeTemplate> => {
+      const saved = await wiring.handlers.onSaveWarmupEdit(templateId, input);
+      if ('listRefresh' in saved) {
+        throw new Error('the list was not refreshed after the edit');
+      }
+      return saved;
+    };
+    return { store, wiring, handlers: wiring.handlers, warmup, view, saveWarmupEdit };
+  }
+
+  const EDIT = {
+    kind: 'scale', startNote: 'D3', highestNote: 'A#4', stepDegrees: 3, direction: 'up-down', bpm: 100, passes: 12, restSeconds: 1, name: 'Edited scale'
+  } as const;
+
+  it('updates a warm-up in place with the same id and creation time and refreshes the list', async () => {
+    const harness = await createStoreHarness([{ ...warmupTemplate('w'), createdAt: 5, updatedAt: 5 }]);
+
+    const updated = await harness.saveWarmupEdit('w', EDIT);
+
+    expect(updated).toMatchObject({
+      id: 'w',
+      type: 'warmup',
+      name: 'Edited scale',
+      createdAt: 5,
+      loopCount: 12,
+      restSeconds: 1,
+      warmup: { kind: 'scale', startNote: 'D3', highestNote: 'A♯4', stepDegrees: 3, direction: 'up-down', bpm: 100, passes: 12 }
+    });
+    expect(updated.updatedAt).toBeGreaterThan(5);
+    expect(await harness.store.getTemplate('w')).toEqual(updated);
+    expect(await harness.store.listTemplates()).toHaveLength(1);
+    expect(harness.view.setTemplates).toHaveBeenCalledWith([expect.objectContaining({ id: 'w', name: 'Edited scale' })]);
+  });
+
+  it('recomputes the source duration for the edited scale', async () => {
+    const harness = await createStoreHarness([warmupTemplate('w')]);
+
+    const updated = await harness.saveWarmupEdit('w', { ...EDIT, startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 60, passes: 2, restSeconds: 3 });
+
+    // Eight one-second notes per pass, two passes and one three-second rest.
+    expect(updated.source.durationSec).toBe(19);
+  });
+
+  it('plays the edited notes the next time the warm-up is opened', async () => {
+    const harness = await createStoreHarness([warmupTemplate('w')]);
+    await harness.saveWarmupEdit('w', EDIT);
+
+    await harness.handlers.onOpenTemplate('w');
+    await harness.handlers.onTogglePlayback();
+
+    expect(harness.warmup.play.mock.calls[0]?.[0]).toMatchObject({ startNote: 'D3', highestNote: 'A♯4', stepDegrees: 3, bpm: 100, passes: 12, restSeconds: 1 });
+  });
+
+  it('makes the edited revision current when the edited warm-up is the current template', async () => {
+    const harness = await createStoreHarness([warmupTemplate('w')]);
+    await harness.handlers.onOpenTemplate('w');
+
+    const updated = await harness.saveWarmupEdit('w', EDIT);
+
+    expect(harness.wiring.currentTemplate()).toEqual(updated);
+  });
+
+  it('rejects an edit of a warm-up deleted meanwhile and does not recreate it', async () => {
+    const harness = await createStoreHarness([warmupTemplate('w')]);
+    await harness.store.deleteTemplate('w');
+
+    await expect(harness.handlers.onSaveWarmupEdit('w', EDIT)).rejects.toMatchObject({ name: 'TemplateNotFoundError' });
+
+    expect(await harness.store.getTemplate('w')).toBeNull();
+    expect(await harness.store.listTemplates()).toEqual([]);
+  });
+
+  it('composes the name of an edit saved without one in the current locale', async () => {
+    const harness = await createStoreHarness([warmupTemplate('w')]);
+    const { name: _name, ...unnamed } = EDIT;
+
+    const updated = await harness.saveWarmupEdit('w', unnamed);
+
+    expect(updated.name).toBe('ピアノスケール · D3–A♯4 · 3度 · 往復');
+  });
+
+  it('reports a warm-up edit whose list refresh failed as saved with a stale list', async () => {
+    const real = await LocalPracticeStore.open(`practice-wiring-${crypto.randomUUID()}`);
+    await real.saveTemplate({ ...warmupTemplate('w'), createdAt: 5, updatedAt: 5 });
+    const failingList = Object.assign(Object.create(real) as LocalPracticeStore, {
+      listTemplates: async () => {
+        throw new Error('IndexedDB internal detail');
+      }
+    });
+    const harness = await createStoreHarness([], { store: failingList });
+
+    const saved = await harness.handlers.onSaveWarmupEdit('w', EDIT);
+
+    expect(saved).toEqual({
+      template: expect.objectContaining({ id: 'w', name: 'Edited scale', createdAt: 5 }),
+      listRefresh: 'list-refresh-failed'
+    });
+    expect(await real.getTemplate('w')).toMatchObject({ id: 'w', name: 'Edited scale', loopCount: 12 });
+    expect(harness.view.setTemplates).not.toHaveBeenCalled();
+  });
+
+  it('composes a default name for a warm-up started without one in the current locale', async () => {
+    const harness = await createStoreHarness([]);
+
+    const started = await harness.handlers.onStartWarmup({ kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 2, restSeconds: 2 });
+
+    expect(started?.name).toBe('ピアノスケール · C3–C4 · 2度 · 上行');
+  });
+
+  it('deletes a template and refreshes the list', async () => {
+    const harness = await createStoreHarness([warmupTemplate('w'), songTemplate('s')]);
+
+    await expect(harness.handlers.onDeleteTemplate('w')).resolves.toBeUndefined();
+
+    expect(await harness.store.getTemplate('w')).toBeNull();
+    expect(harness.view.setTemplates).toHaveBeenCalledWith([expect.objectContaining({ id: 's' })]);
+  });
+
+  it('reports a deletion whose list refresh failed as deleted with a stale list', async () => {
+    const real = await LocalPracticeStore.open(`practice-wiring-${crypto.randomUUID()}`);
+    await real.saveTemplate(warmupTemplate('w'));
+    const failingList = Object.assign(Object.create(real) as LocalPracticeStore, {
+      listTemplates: async () => {
+        throw new Error('IndexedDB internal detail');
+      }
+    });
+    const harness = await createStoreHarness([], { store: failingList });
+
+    await expect(harness.handlers.onDeleteTemplate('w')).resolves.toBe('list-refresh-failed');
+
+    expect(await real.getTemplate('w')).toBeNull();
+    expect(harness.view.setTemplates).not.toHaveBeenCalled();
   });
 });

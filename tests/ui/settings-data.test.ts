@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { renderApp as renderProductionApp } from '../../src/ui/app';
-import type { RecordingSummary } from '../../src/storage/local-store';
+import { LocalPracticeStore, type RecordingSummary } from '../../src/storage/local-store';
 
 function createSummary(overrides: Partial<RecordingSummary> = {}): RecordingSummary {
   return {
@@ -126,7 +126,9 @@ describe('settings saved recordings and local data controls', () => {
     root.querySelector<HTMLButtonElement>('[data-action="request-delete-saved-recording"]')?.click();
     root.querySelector<HTMLButtonElement>('[data-action="confirm-delete-saved-recording"]')?.click();
 
-    await vi.waitFor(() => expect(root.querySelector('.settings-message')?.textContent).toBe('저장 공간 접근이 거부되었습니다.'));
+    // Failure visibility 1: a raw storage error shows the action's catalog copy, never its text.
+    await vi.waitFor(() => expect(root.querySelector('.settings-message')?.textContent).toBe('녹음을 삭제하지 못했습니다. 다시 시도하세요.'));
+    expect(root.textContent).not.toContain('저장 공간 접근이 거부되었습니다.');
     expect(root.querySelector('[data-saved-recording-id="recording-1"]')).not.toBeNull();
   });
 
@@ -134,9 +136,9 @@ describe('settings saved recordings and local data controls', () => {
     const onListRecordings = vi.fn(async (): Promise<RecordingSummary[]> => [])
       .mockResolvedValueOnce([createSummary()])
       .mockResolvedValue([]);
-    const onDeleteRecording = vi.fn(async () => {
-      throw new Error('삭제할 녹음을 찾을 수 없습니다. 녹음 목록을 다시 확인해 주세요.');
-    });
+    // The production store rejects deleting a recording it no longer holds.
+    const store = await LocalPracticeStore.open(`settings-data-${crypto.randomUUID()}`);
+    const onDeleteRecording = vi.fn((recordingId: string) => store.deleteRecording(recordingId));
     renderApp(root, { onListRecordings, onDeleteRecording });
 
     openSettings(root);
@@ -150,6 +152,23 @@ describe('settings saved recordings and local data controls', () => {
     expect(root.querySelector('[data-saved-recordings-empty]')).not.toBeNull();
   });
 
+  it('shows the English guidance when deleting a recording the store no longer holds', async () => {
+    const onListRecordings = vi.fn(async (): Promise<RecordingSummary[]> => [])
+      .mockResolvedValueOnce([createSummary()])
+      .mockResolvedValue([]);
+    const store = await LocalPracticeStore.open(`settings-data-${crypto.randomUUID()}`);
+    renderApp(root, { locale: 'en', languagePreference: 'en', onListRecordings, onDeleteRecording: (recordingId) => store.deleteRecording(recordingId) });
+
+    openSettings(root);
+    await vi.waitFor(() => expect(root.querySelector('[data-saved-recording-id="recording-1"]')).not.toBeNull());
+    root.querySelector<HTMLButtonElement>('[data-action="request-delete-saved-recording"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-action="confirm-delete-saved-recording"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector('.settings-message')?.textContent)
+      .toBe('The recording to delete could not be found. Check the recording list again.'));
+    expect(root.querySelector('[data-saved-recordings-empty]')).not.toBeNull();
+  });
+
   it('shows a visible message when the saved-recording list cannot be loaded', async () => {
     const onListRecordings = vi.fn(async (): Promise<RecordingSummary[]> => {
       throw new Error('IndexedDB를 열 수 없습니다.');
@@ -158,7 +177,8 @@ describe('settings saved recordings and local data controls', () => {
 
     openSettings(root);
 
-    await vi.waitFor(() => expect(root.querySelector('.settings-message')?.textContent).toBe('IndexedDB를 열 수 없습니다.'));
+    await vi.waitFor(() => expect(root.querySelector('.settings-message')?.textContent).toBe('저장된 녹음 목록을 불러오지 못했습니다.'));
+    expect(root.textContent).not.toContain('IndexedDB를 열 수 없습니다.');
   });
 
   it('deletes all local data only after an explicit destructive confirmation', async () => {
@@ -200,7 +220,8 @@ describe('settings saved recordings and local data controls', () => {
     root.querySelector<HTMLButtonElement>('[data-action="request-delete-all-data"]')?.click();
     root.querySelector<HTMLButtonElement>('[data-action="confirm-delete-all-data"]')?.click();
 
-    await vi.waitFor(() => expect(root.querySelector('.settings-message')?.textContent).toBe('로컬 데이터 삭제에 실패했습니다.'));
+    await vi.waitFor(() => expect(root.querySelector('.settings-message')?.textContent).toBe('로컬 데이터를 삭제하지 못했습니다. 다시 시도하세요.'));
+    expect(root.textContent).not.toContain('로컬 데이터 삭제에 실패했습니다.');
   });
 
   it('shows localized tab-closing guidance when the all-data deletion is blocked by another tab', async () => {

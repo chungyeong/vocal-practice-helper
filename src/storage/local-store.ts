@@ -111,6 +111,28 @@ interface ActiveRecording {
 }
 
 const DELETE_DATABASE_BLOCKED_ERROR_NAME = 'DeleteDatabaseBlockedError';
+const TEMPLATE_NOT_FOUND_ERROR_NAME = 'TemplateNotFoundError';
+const RECORDING_NOT_FOUND_ERROR_NAME = 'RecordingNotFoundError';
+
+export function isRecordingNotFoundError(error: unknown): boolean {
+  return error instanceof Error && error.name === RECORDING_NOT_FOUND_ERROR_NAME;
+}
+
+function createRecordingNotFoundError(): Error {
+  const error = new Error('삭제할 녹음을 찾을 수 없습니다. 녹음 목록을 다시 확인해 주세요.');
+  error.name = RECORDING_NOT_FOUND_ERROR_NAME;
+  return error;
+}
+
+export function isTemplateNotFoundError(error: unknown): boolean {
+  return error instanceof Error && error.name === TEMPLATE_NOT_FOUND_ERROR_NAME;
+}
+
+function createTemplateNotFoundError(): Error {
+  const error = new Error('연습 설정을 찾을 수 없습니다.');
+  error.name = TEMPLATE_NOT_FOUND_ERROR_NAME;
+  return error;
+}
 
 export function isDeleteDatabaseBlockedError(error: unknown): boolean {
   return error instanceof Error && error.name === DELETE_DATABASE_BLOCKED_ERROR_NAME;
@@ -280,6 +302,33 @@ export class LocalPracticeStore {
     return withReferencePitchesInTimeOrder(updatedTemplate);
   }
 
+  /**
+   * Replaces a stored warm-up with its revision in one transaction: the
+   * revision is built from the record read there, and a warm-up deleted
+   * meanwhile is rejected (TemplateNotFoundError) instead of recreated.
+   */
+  async updateWarmupTemplate(id: string, revise: (existing: PracticeTemplate) => PracticeTemplate): Promise<PracticeTemplate> {
+    const transaction = this.database.transaction(TEMPLATE_STORE, 'readwrite');
+    const templateStore = transaction.objectStore(TEMPLATE_STORE);
+    const template = (await requestAsPromise(templateStore.get(id))) as PracticeTemplate | undefined;
+    if (template?.type !== 'warmup') {
+      transaction.abort();
+      throw createTemplateNotFoundError();
+    }
+    let revised: PracticeTemplate;
+    try {
+      // Keep the tempoRate key like saveTemplate, so the record does not read back as a legacy one.
+      const revision = revise(template);
+      revised = { ...revision, id, tempoRate: revision.tempoRate };
+    } catch (error) {
+      transaction.abort();
+      throw error;
+    }
+    templateStore.put(revised);
+    await transactionAsPromise(transaction);
+    return withReferencePitchesInTimeOrder(revised);
+  }
+
   async deleteTemplate(templateId: string): Promise<void> {
     const transaction = this.database.transaction([TEMPLATE_STORE, BLOB_STORE], 'readwrite');
     const templateStore = transaction.objectStore(TEMPLATE_STORE);
@@ -421,7 +470,7 @@ export class LocalPracticeStore {
     const existing = (await requestAsPromise(recordingStore.get(recordingId))) as LocalRecording | undefined;
     if (!existing) {
       transaction.abort();
-      throw new Error('삭제할 녹음을 찾을 수 없습니다. 녹음 목록을 다시 확인해 주세요.');
+      throw createRecordingNotFoundError();
     }
     recordingStore.delete(recordingId);
     await transactionAsPromise(transaction);

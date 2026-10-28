@@ -130,6 +130,33 @@ paths as production-ready.
 5. An export or playback failure never deletes the source recording. Audio-only
    is an explicit result type, not a silent substitute for a failed video.
 
+## Failure visibility
+
+1. Every student action that fails shows an actionable message, in catalog
+   copy (never raw error text), on the view the student is on when it fails
+   (Home, Editor, Warm-up editor, Practice, Result, Settings). A failure is
+   never only logged, swallowed, or written to an element the current view
+   does not render, and a message survives unrelated re-renders of the same
+   view until the student navigates or starts another action. Exception: the
+   launch gate's "seen" flag is a convenience; failing to store it lets the
+   student proceed and is not reported.
+2. A settings change (theme, language, ad consent, microphone calibration)
+   whose save fails reverts that setting's control and applied state to the
+   last stored value and says the setting was not saved; other settings are
+   untouched. Saves are applied in order, rapid changes of one setting save
+   its latest value, and a settings failure is reported and reverted even
+   after the student left Settings (on the current view's message area).
+3. A failed template deletion never leaves an open dialog without a message;
+   a deletion that succeeded but whose list refresh failed says the item was
+   deleted and the list could not be refreshed.
+4. When the recovery list cannot be loaded, Home shows that failure instead
+   of the stale list; entering Home retries once, and a successful load shows
+   the fresh list and clears the message. Exception: if the first load at
+   app start fails, the app shows the startup failure screen (local storage
+   is unusable) instead of Home.
+5. A failure that arrives after the student started another action is not
+   shown on the newer view (settings saves excepted, see 2).
+
 ## Key-shift & tempo quality gate
 
 Every rule below applies equally to the semitone key control and the explicit

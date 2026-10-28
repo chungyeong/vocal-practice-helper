@@ -34,6 +34,8 @@ const MAJOR_SCALE_INTERVALS = [0, 2, 4, 5, 7, 9, 11] as const;
 const ALLOWED_STEP_DEGREES = [2, 3, 4, 5, 8] as const;
 const MIN_WARMUP_MIDI = 36; // C2
 const MAX_WARMUP_MIDI = 84; // C6
+// The same repeat range Practice offers for every template; passes only repeats the scale.
+export const MAX_WARMUP_PASSES = 20;
 
 function midiToLabel(midi: number): string {
   const octave = Math.floor(midi / 12) - 1;
@@ -77,8 +79,8 @@ export function buildWarmup(options: WarmupOptions): Warmup {
   if (options.bpm < 60 || options.bpm > 120 || options.bpm % 5 !== 0) {
     throw new Error('워밍업 BPM은 60에서 120 사이의 5 BPM 단위여야 합니다.');
   }
-  if (!Number.isInteger(options.passes) || options.passes < 1 || options.passes > 10) {
-    throw new Error('워밍업 횟수는 1회에서 10회 사이여야 합니다.');
+  if (!Number.isInteger(options.passes) || options.passes < 1 || options.passes > MAX_WARMUP_PASSES) {
+    throw new Error('워밍업 횟수는 1회에서 20회 사이여야 합니다.');
   }
 
   const scale = resolveScaleOptions(options);

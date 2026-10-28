@@ -1,5 +1,6 @@
 import { validateRestSeconds } from '../domain/models';
 import { buildWarmup, type WarmupDirection, type WarmupKind } from '../domain/music';
+import { warmupDefaultName, type AppLocale } from '../i18n/catalog';
 import type { PracticeTemplate } from '../storage/local-store';
 
 export interface WarmupTemplateInput {
@@ -16,13 +17,20 @@ export interface WarmupTemplateInput {
 }
 
 export interface WarmupTemplateDependencies {
+  /** The locale a missing name is composed in (Piano scale warm-up contract 9). */
+  locale: AppLocale;
   createId?: () => string;
   now?: () => number;
 }
 
+/** The values the warm-up editor shows for a saved warm-up. */
+export type WarmupEditorValues = Required<Pick<WarmupTemplateInput, 'startNote' | 'highestNote' | 'stepDegrees' | 'direction' | 'name'>>
+  & Pick<WarmupTemplateInput, 'bpm' | 'passes' | 'restSeconds'>
+  & { kind: 'scale' };
+
 export function createWarmupTemplate(
   input: WarmupTemplateInput,
-  dependencies: WarmupTemplateDependencies = {}
+  dependencies: WarmupTemplateDependencies
 ): PracticeTemplate {
   const warmup = buildWarmup(input);
   const rest = validateRestSeconds(input.restSeconds);
@@ -32,8 +40,7 @@ export function createWarmupTemplate(
   const createId = dependencies.createId ?? crypto.randomUUID.bind(crypto);
   const now = dependencies.now ?? Date.now;
   const timestamp = now();
-  const directionName: Record<WarmupDirection, string> = { up: '상행', down: '하행', 'up-down': '왕복' };
-  const name = input.name?.trim() || `피아노 스케일 · ${warmup.startNote}–${warmup.highestNote} · ${warmup.stepDegrees}도 · ${directionName[warmup.direction]}`;
+  const name = input.name?.trim() || warmupDefaultName(dependencies.locale, warmup);
   return {
     id: createId(),
     name,
@@ -62,5 +69,38 @@ export function createWarmupTemplate(
     },
     createdAt: timestamp,
     updatedAt: timestamp
+  };
+}
+
+/** Rebuilds a saved warm-up from edited input; it keeps its id and creation time. */
+export function reviseWarmupTemplate(
+  existing: PracticeTemplate,
+  input: WarmupTemplateInput,
+  dependencies: Omit<WarmupTemplateDependencies, 'createId'>
+): PracticeTemplate {
+  const revised = createWarmupTemplate(input, { ...dependencies, createId: () => existing.id });
+  return { ...revised, createdAt: existing.createdAt };
+}
+
+/**
+ * Reads the editor values of a saved warm-up: its scale as generated (a legacy
+ * lip-trill or major-scale template as its one-octave up-and-down scale), its
+ * actual pass count and rest, and its stored name.
+ */
+export function warmupEditorValues(template: PracticeTemplate): WarmupEditorValues {
+  if (!template.warmup) {
+    throw new Error('워밍업 설정을 찾을 수 없습니다.');
+  }
+  const scale = buildWarmup({ ...template.warmup, passes: 1 });
+  return {
+    kind: 'scale',
+    startNote: scale.startNote,
+    highestNote: scale.highestNote,
+    stepDegrees: scale.stepDegrees,
+    direction: scale.direction,
+    bpm: template.warmup.bpm,
+    passes: template.loopCount,
+    restSeconds: template.restSeconds,
+    name: template.name
   };
 }

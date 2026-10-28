@@ -399,6 +399,7 @@ input, select {
 .confirm-dialog { position: fixed; inset-inline: 50%; inset-block-end: var(--space-6); z-index: 2; inline-size: min(calc(100% - var(--space-10)), 34rem); transform: translateX(-50%); padding: var(--space-6); border: var(--border-hairline) solid var(--color-line-strong); border-radius: var(--radius-xl); background: var(--color-surface-raised); box-shadow: var(--shadow-raised); }
 .confirm-dialog h2 { margin-block: var(--space-2); }
 .confirm-dialog p:not(.kicker) { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
+.confirm-dialog p.dialog-message { margin-block-start: var(--space-3); color: var(--color-danger); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-3); margin-block-start: var(--space-6); }
 
 .practice-header { color: var(--color-focus-text); }

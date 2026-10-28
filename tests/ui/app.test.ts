@@ -2,6 +2,7 @@
 
 import { renderApp as renderProductionApp } from '../../src/ui/app';
 import type { PracticeTemplateUpdateInput } from '../../src/app-runtime';
+import { CatalogCopyError, recordingRecoveryMessage, uiFeedbackMessage } from '../../src/i18n/catalog';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
 
 function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
@@ -415,12 +416,26 @@ describe('local practice app views', () => {
   });
 
   it('explains how to recover when a saved template no longer has its local source file', async () => {
-    const app = renderApp(root, { onOpenTemplate: async () => Promise.reject(new Error('저장된 원곡 파일을 찾을 수 없습니다. 새 파일로 템플릿을 다시 만드세요.')) });
+    // The template loader throws this guidance as catalog copy of the current locale.
+    const app = renderApp(root, { onOpenTemplate: async () => Promise.reject(new CatalogCopyError(uiFeedbackMessage('ko', 'template-source-missing'))) });
     app.setTemplates([createTemplate()]);
 
     root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
 
     await vi.waitFor(() => expect(root.textContent).toContain('저장된 원곡 파일을 찾을 수 없습니다. 새 파일로 템플릿을 다시 만드세요.'));
+  });
+
+  it('explains in English how to recover when a saved template no longer has its local source file', async () => {
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onOpenTemplate: async () => Promise.reject(new CatalogCopyError(uiFeedbackMessage('en', 'template-source-missing')))
+    } as Parameters<typeof renderApp>[1]);
+    app.setTemplates([createTemplate()]);
+
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector('.home-message')?.textContent).toBe('The saved song file could not be found. Create the template again with a new file.'));
   });
 
   it('creates a generated piano-scale warm-up with range, interval, and direction controls', async () => {
@@ -1643,7 +1658,9 @@ describe('local practice app views', () => {
     Object.defineProperty(replacementInput, 'files', { value: [new File(['second'], 'broken.mp3', { type: 'audio/mpeg' })] });
     replacementInput?.dispatchEvent(new Event('change', { bubbles: true }));
 
-    await vi.waitFor(() => expect(root.textContent).toContain('replacement decode failed'));
+    // Failure visibility 1: the raw error text is never shown; the action's catalog copy is.
+    await vi.waitFor(() => expect(root.textContent).toContain(uiFeedbackMessage('ko', 'source-analyze-failed')));
+    expect(root.textContent).not.toContain('replacement decode failed');
     expect(root.querySelector('[data-analysis-busy="true"]')).toBeNull();
     expect(root.querySelector('[data-action="analyze-reference-pitches"]')).toBeNull();
     expect(root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.disabled).toBe(false);
@@ -1724,7 +1741,8 @@ describe('local practice app views', () => {
     await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.disabled).toBe(false));
     expect(root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.textContent).toBe('Analyze reference locally');
     expect(root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.disabled).toBe(false);
-    expect(root.textContent).toContain('analysis failed');
+    expect(root.textContent).toContain(uiFeedbackMessage('en', 'source-analyze-failed'));
+    expect(root.textContent).not.toContain('analysis failed');
   });
 
   it('repeats only the selected local source preview range', async () => {
@@ -2160,6 +2178,22 @@ describe('local practice app views', () => {
     expect(root.querySelector('.practice-message')?.textContent).toContain('템플릿 이름을 입력하세요.');
   });
 
+  it('asks for a template name instead of saving an editor change with an empty name', async () => {
+    const template = createTemplate();
+    const onSaveTemplateEdit = vi.fn(async () => template);
+    await openEditorWithLoadedSource(root, template, { locale: 'en', languagePreference: 'en', onSaveTemplateEdit } as Parameters<typeof renderApp>[1]);
+    const name = root.querySelector<HTMLInputElement>('[name="template-name"]');
+    if (!name) {
+      throw new Error('the editor shows no name field');
+    }
+    name.value = '   ';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    root.querySelector<HTMLButtonElement>('[data-action="save-template-edit"]')?.click();
+
+    expect(onSaveTemplateEdit).not.toHaveBeenCalled();
+    expect(root.querySelector('.form-message')?.textContent).toBe('Enter a practice template name.');
+  });
+
   it('restores the prior practice title and reports a rejected in-place save', async () => {
     const saved = createTemplate();
     const app = renderApp(root, {
@@ -2177,7 +2211,9 @@ describe('local practice app views', () => {
     title.value = '저장 실패 제목';
     title.dispatchEvent(new Event('change', { bubbles: true }));
 
-    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toContain('로컬 저장 공간을 확인하세요.'));
+    // Failure visibility 1: a raw storage error shows the action's catalog copy, never its text.
+    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toBe('템플릿을 저장할 수 없습니다.'));
+    expect(root.textContent).not.toContain('로컬 저장 공간을 확인하세요.');
     expect(title.value).toBe('후렴 고음 반복');
     expect(title.disabled).toBe(false);
   });
@@ -2990,8 +3026,9 @@ describe('local practice app views', () => {
   });
 
   it('keeps a recording finalization recovery message instead of replacing it with a generic permission error', async () => {
+    // The recovery wiring rejects with the recovery guidance as catalog copy (failRecordingStop).
     const onToggleRecording = vi.fn(async () => {
-      throw new Error('녹음을 저장하지 못했지만 가능한 부분은 중단된 녹음으로 보관했습니다. 연습 노트에서 복구할 수 있습니다.');
+      throw new CatalogCopyError(recordingRecoveryMessage('ko'));
     });
     const app = renderApp(root, { onToggleRecording });
     app.navigate('practice');
@@ -3000,6 +3037,19 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
 
     await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toContain('중단된 녹음으로 보관했습니다.'));
+  });
+
+  it('keeps the English recording finalization recovery message instead of a generic permission error', async () => {
+    const onToggleRecording = vi.fn(async () => {
+      throw new CatalogCopyError(recordingRecoveryMessage('en'));
+    });
+    const app = renderApp(root, { locale: 'en', languagePreference: 'en', onToggleRecording } as Parameters<typeof renderApp>[1]);
+    app.navigate('practice');
+
+    root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toContain('kept as an interrupted recording'));
   });
 
   it('uses typed English recording fallback instead of a Korean low-storage Error message', async () => {
@@ -3033,7 +3083,7 @@ describe('local practice app views', () => {
 
   it('preserves a recording recovery message when leaving Practice cannot finalize a retained recording', async () => {
     const onLeavePractice = vi.fn(async () => {
-      throw new Error('녹음을 저장하지 못했지만 가능한 부분은 중단된 녹음으로 보관했습니다. 연습 노트에서 복구할 수 있습니다.');
+      throw new CatalogCopyError(recordingRecoveryMessage('ko'));
     });
     const app = renderApp(root, { onLeavePractice });
     app.navigate('practice');
@@ -3041,6 +3091,18 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-action="open-library"]')?.click();
 
     await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toContain('중단된 녹음으로 보관했습니다.'));
+  });
+
+  it('preserves the English recording recovery message when leaving Practice cannot finalize a retained recording', async () => {
+    const onLeavePractice = vi.fn(async () => {
+      throw new CatalogCopyError(recordingRecoveryMessage('en'));
+    });
+    const app = renderApp(root, { locale: 'en', languagePreference: 'en', onLeavePractice } as Parameters<typeof renderApp>[1]);
+    app.navigate('practice');
+
+    root.querySelector<HTMLButtonElement>('[data-action="open-library"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toContain('kept as an interrupted recording'));
   });
 
   it('renders an audio-only result without a video element', () => {

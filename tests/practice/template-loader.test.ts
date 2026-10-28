@@ -2,6 +2,7 @@ import { createTemplateLoader, type TemplateLoaderDependencies } from '../../src
 import type { PitchShiftCapability } from '../../src/audio/pitch-shift';
 import type { PracticeStartInput } from '../../src/app-runtime';
 import type { PracticeTemplate } from '../../src/storage/local-store';
+import { CatalogCopyError } from '../../src/i18n/catalog';
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -80,7 +81,8 @@ function createLoaderHarness() {
     },
     startPractice,
     activateSong: vi.fn(),
-    activateWarmup: vi.fn()
+    activateWarmup: vi.fn(),
+    locale: () => 'en' as const
   };
   return { loader: createTemplateLoader(dependencies), dependencies, loadDeferred, preflights, startPractice };
 }
@@ -300,6 +302,17 @@ describe('template edits in the loader generation (Playback lifecycle 11)', () =
     await flush();
     harness.preflights[0]?.resolve(ENABLED);
     await expect(openA).resolves.toMatchObject({ id: 'a' });
+  });
+
+  it('rejects opening a template whose saved source is missing with the guidance as catalog copy of the current locale', async () => {
+    const harness = createLoaderHarness();
+    vi.mocked(harness.dependencies.store.getSourceBlob).mockResolvedValueOnce(null);
+
+    const opening = harness.loader.openTemplate('a');
+
+    await expect(opening).rejects.toBeInstanceOf(CatalogCopyError);
+    await expect(opening).rejects.toThrow('The saved song file could not be found. Create the template again with a new file.');
+    expect(harness.dependencies.audio.load).not.toHaveBeenCalled();
   });
 
   it('resolves a current edit whose saved source is missing to null without loading anything', async () => {

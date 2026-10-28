@@ -171,7 +171,11 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
       byId.has(templateId) && !missingSources.has(templateId) ? new Blob([templateId], { type: 'audio/mpeg' }) : null
     ),
     saveTemplate: async () => undefined,
-    listTemplates: options.listTemplates ?? (async () => [...templates])
+    listTemplates: options.listTemplates ?? (async () => [...templates]),
+    deleteTemplate: async () => undefined,
+    updateWarmupTemplate: async (): Promise<PracticeTemplate> => {
+      throw new Error('the practice flow edits no warm-up');
+    }
   };
   const audio = new LocalAudioEngine();
   let createdTemplates = 0;
@@ -200,6 +204,7 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
       }
     }),
     stopRecordingIfActive: async () => false,
+    runtimeLocale: { current: () => 'en' },
     view: () => {
       if (!app) {
         throw new Error('the app is not rendered yet');

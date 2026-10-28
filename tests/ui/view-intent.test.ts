@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { settingsDataCopy, uiFeedbackMessage } from '../../src/i18n/catalog';
 import { renderApp as renderProductionApp, type RenderAppOptions } from '../../src/ui/app';
 import { LocalPracticeStore, type LocalRecording, type PracticeTemplate, type RecordingSummary } from '../../src/storage/local-store';
 
@@ -559,7 +560,8 @@ describe('leaving a recording result hands the view to the later intent (Playbac
     await settle();
 
     expect(currentView(root)).toBe('result-audio');
-    expect(viewMessage(root)).toBe('the recording could not be deleted');
+    // Failure visibility 1: the action's catalog copy, never the raw error text.
+    expect(viewMessage(root)).toBe(settingsDataCopy('en').recordingDeleteFailed);
     expect(root.querySelector('#delete-recording-title')).toBeNull();
   });
 
@@ -693,7 +695,7 @@ describe('a list update on Home or Settings stays on the page it belongs to (Pla
     await settle();
 
     expect(currentView(root)).toBe('home');
-    expect(viewMessage(root)).toBe('the recording could not be discarded');
+    expect(viewMessage(root)).toBe(uiFeedbackMessage('en', 'recording-discard-failed'));
   });
 });
 
@@ -802,7 +804,7 @@ describe('End practice lets nothing start on the Practice page it is leaving (Pl
 
     leave.reject(new Error('the recording could not be stopped'));
     await settle();
-    expect(viewMessage(root)).toBe('the recording could not be stopped');
+    expect(viewMessage(root)).toBe(uiFeedbackMessage('en', 'leave-recording-failed'));
     clickAction(root, 'toggle-playback');
     await settle();
 

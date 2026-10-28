@@ -1,10 +1,12 @@
 import type { LocalPracticeSession } from '../app-runtime';
 import type { WarmupAudioEngine } from '../audio/warmup-engine';
-import type { PracticeTemplate } from '../storage/local-store';
+import type { RuntimeLocale } from '../i18n/runtime-locale';
+import type { LocalPracticeStore, PracticeTemplate } from '../storage/local-store';
 import type { LocalPracticeApp, RenderAppOptions } from '../ui/app';
 import { stopPracticeLifecycle } from './lifecycle';
 import type { PracticeProgressPresenter } from './practice-progress-presenter';
 import { createTemplateLoader, type TemplateLoaderDependencies } from './template-loader';
+import { reviseWarmupTemplate } from './warmup-template';
 
 export type PracticeWiringView = Pick<
   LocalPracticeApp,
@@ -12,7 +14,7 @@ export type PracticeWiringView = Pick<
 >;
 
 export interface PracticeWiringDependencies {
-  store: TemplateLoaderDependencies['store'] & { listTemplates(): Promise<PracticeTemplate[]> };
+  store: TemplateLoaderDependencies['store'] & Pick<LocalPracticeStore, 'listTemplates' | 'deleteTemplate' | 'updateWarmupTemplate'>;
   audio: TemplateLoaderDependencies['audio'];
   session: Pick<LocalPracticeSession, 'playbackState' | 'setTemplate' | 'start' | 'pause' | 'resume' | 'stop' | 'changeSemitone'>;
   warmup: Pick<WarmupAudioEngine, 'play' | 'stop'>;
@@ -20,6 +22,8 @@ export interface PracticeWiringDependencies {
   startPractice: TemplateLoaderDependencies['startPractice'];
   /** Stops the active recording, if any; resolves whether one was active. */
   stopRecordingIfActive(): Promise<boolean>;
+  /** The current interface locale (warm-up default names). */
+  runtimeLocale: Pick<RuntimeLocale, 'current'>;
   // The app view and the progress presenter are created after the handlers they
   // receive, so they are resolved when a handler runs.
   view(): PracticeWiringView;
@@ -39,6 +43,8 @@ export type PracticeWiringHandlers = Required<Pick<
   | 'onSemitoneChange'
   | 'onResetSemitone'
   | 'onLeavePractice'
+  | 'onSaveWarmupEdit'
+  | 'onDeleteTemplate'
 >>;
 
 export interface PracticeWiring {
@@ -63,6 +69,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     store,
     audio: dependencies.audio,
     startPractice: dependencies.startPractice,
+    locale: () => dependencies.runtimeLocale.current(),
     activateSong: (template, capability) => {
       view().setPitchShiftCapability(capability);
       requestedSemitone = template.semitoneShift;
@@ -123,6 +130,36 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       const template = await loader.startWarmup(input);
       view().setTemplates(await store.listTemplates());
       return template;
+    },
+    onSaveWarmupEdit: async (templateId, input) => {
+      const updated = await store.updateWarmupTemplate(
+        templateId,
+        (existing) => reviseWarmupTemplate(existing, input, { locale: dependencies.runtimeLocale.current() })
+      );
+      if (currentTemplate?.id === updated.id) {
+        currentTemplate = updated;
+      }
+      let templates: PracticeTemplate[];
+      try {
+        templates = await store.listTemplates();
+      } catch {
+        // The edit is saved; the app lists it and says the list could not be refreshed.
+        return { template: updated, listRefresh: 'list-refresh-failed' };
+      }
+      view().setTemplates(templates);
+      return updated;
+    },
+    onDeleteTemplate: async (templateId) => {
+      await store.deleteTemplate(templateId);
+      let templates: PracticeTemplate[];
+      try {
+        templates = await store.listTemplates();
+      } catch {
+        // The deletion is done; the app says the list could not be refreshed (Failure visibility 3).
+        return 'list-refresh-failed';
+      }
+      view().setTemplates(templates);
+      return undefined;
     },
     onSemitoneChange: (delta) => {
       requestedSemitone = Math.max(-12, Math.min(12, requestedSemitone + delta));
