@@ -362,10 +362,14 @@ input, select {
 .file-replace { display: inline-flex; grid-template-columns: none; align-items: center; min-block-size: 2.25rem; margin-block-start: var(--space-2); padding-inline: var(--space-3); border: var(--border-hairline) solid var(--color-line-strong); border-radius: var(--radius-sm); color: var(--color-ink-muted); font-size: var(--text-xs); }
 .file-replace input[type="file"] { inline-size: 0.0625rem; block-size: 0.0625rem; overflow: hidden; opacity: 0; }
 .setting-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
-.key-stepper { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
-.key-stepper legend { margin-block-end: var(--space-2); color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
-.key-stepper-controls { display: grid; grid-template-columns: var(--control-height) minmax(4.5rem, 1fr) var(--control-height) auto; align-items: center; gap: var(--space-2); min-block-size: var(--control-height); padding: var(--space-1); border: var(--border-hairline) solid var(--color-line-strong); border-radius: var(--radius-sm); background: var(--color-surface-raised); }
+.setting-grid:has(.key-stepper-controls) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.key-stepper, .tempo-stepper { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.key-stepper legend, .tempo-stepper legend { margin-block-end: var(--space-2); color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
+.key-stepper-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-block-size: var(--control-height); padding: var(--space-1); border: var(--border-hairline) solid var(--color-line-strong); border-radius: var(--radius-sm); background: var(--color-surface-raised); }
+.key-stepper-controls .key-stepper-button { flex: 0 0 var(--control-height); }
+.key-stepper-controls .key-reset { flex: 1 0 auto; }
 .key-stepper-controls output, .practice-key-stepper output { display: grid; place-items: center; min-block-size: 2.25rem; color: var(--color-ink); font-size: var(--text-sm); font-weight: 800; white-space: nowrap; }
+.key-stepper-controls output { flex: 100 1 0; text-align: center; white-space: normal; }
 .key-stepper-button { min-inline-size: 2.25rem; min-block-size: 2.25rem; padding-inline: 0; font-size: var(--text-lg); }
 .key-reset { min-block-size: 2.25rem; padding-inline: var(--space-2); color: var(--color-ink-muted); font-size: var(--text-xs); }
 .segment-settings { display: grid; gap: var(--space-4); margin: 0; padding: var(--space-5); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); }
@@ -550,8 +554,6 @@ input, select {
   .waveform-actions { grid-template-columns: 1fr; }
   .reference-analysis { grid-template-columns: 1fr; }
   .reference-analysis > .button { inline-size: 100%; }
-  .key-stepper-controls { grid-template-columns: var(--control-height) minmax(4.25rem, 1fr) var(--control-height); }
-  .key-stepper-controls .key-reset { grid-column: 1 / -1; }
   .practice-key-stepper { grid-template-columns: auto var(--control-height) minmax(4.5rem, 1fr) var(--control-height); }
   .practice-key-stepper .key-reset { grid-column: 1 / -1; }
   .practice-repeat-controls > div { grid-template-columns: 1fr; }

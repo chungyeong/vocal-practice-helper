@@ -635,3 +635,117 @@ test('moves keyboard focus to the other range button when the focused one reache
   await expect(earlier).toBeDisabled();
   await expect(later).toBeFocused();
 });
+
+// Hover transitions skew getBoundingClientRect, so measure only after the pointer left and the steppers stopped animating.
+async function editorStepperGeometryProblems(page) {
+  await page.mouse.move(0, 0);
+  await page.waitForFunction(() => [...document.querySelectorAll('.key-stepper-controls')].every((stepper) => stepper.getAnimations({ subtree: true }).length === 0));
+  return page.evaluate(() => {
+    const problems = [];
+    if (document.documentElement.scrollWidth > document.documentElement.clientWidth) {
+      problems.push(`document is ${document.documentElement.scrollWidth} px wide in a ${document.documentElement.clientWidth} px viewport`);
+    }
+    const steppers = [...document.querySelectorAll('.key-stepper-controls')];
+    if (steppers.length !== 2) {
+      problems.push(`found ${steppers.length} steppers instead of 2`);
+    }
+    for (const stepper of steppers) {
+      const frame = stepper.getBoundingClientRect();
+      const label = stepper.getAttribute('aria-label');
+      const controls = [...stepper.querySelectorAll('button, output')];
+      for (const control of controls) {
+        const box = control.getBoundingClientRect();
+        const name = control.dataset.action ?? 'output';
+        if (box.left < -0.5 || box.right > window.innerWidth + 0.5) {
+          problems.push(`${label} ${name} [${box.left.toFixed(1)}, ${box.right.toFixed(1)}] leaves the ${window.innerWidth} px viewport`);
+        }
+        if (control.tagName === 'OUTPUT') {
+          const range = document.createRange();
+          range.selectNodeContents(control);
+          const text = range.getBoundingClientRect();
+          if (text.left < box.left - 0.5 || text.right > box.right + 0.5) {
+            problems.push(`${label} value text [${text.left.toFixed(1)}, ${text.right.toFixed(1)}] overflows its output [${box.left.toFixed(1)}, ${box.right.toFixed(1)}]`);
+          }
+        }
+        if (box.left < frame.left - 0.5 || box.right > frame.right + 0.5) {
+          problems.push(`${label} ${name} [${box.left.toFixed(1)}, ${box.right.toFixed(1)}] spills from its stepper [${frame.left.toFixed(1)}, ${frame.right.toFixed(1)}]`);
+        }
+      }
+      controls.forEach((first, index) => {
+        for (const second of controls.slice(index + 1)) {
+          const a = first.getBoundingClientRect();
+          const b = second.getBoundingClientRect();
+          const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (overlapX > 0.5 && overlapY > 0.5) {
+            problems.push(`${label} ${first.dataset.action ?? 'output'} overlaps ${second.dataset.action ?? 'output'} by ${overlapX.toFixed(1)} px`);
+          }
+        }
+      });
+      const row = controls.filter((control) => !control.classList.contains('key-reset'));
+      const tops = row.map((control) => control.getBoundingClientRect().top);
+      if (Math.max(...tops) - Math.min(...tops) > 1) {
+        problems.push(`${label} decrement, value and increment are not on one row (tops ${tops.map((top) => top.toFixed(1)).join(', ')})`);
+      }
+    }
+    return problems;
+  });
+}
+
+test('keeps the editor key and tempo steppers inside their box from 320 px to desktop in all six locales and the saved-song edit view', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: '새 연습 만들기' }).click();
+  await page.locator('input[type="file"]').setInputFiles('public/audio/piano/kawai-c4.mp3');
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+  await page.getByRole('button', { name: '저장하고 연습 시작' }).click();
+  await expect(page.locator('[data-practice-range-start]')).toHaveText('00:00.0');
+
+  const problems = [];
+  const clickTimes = async (action, times) => {
+    for (let clicks = 0; clicks < times; clicks += 1) {
+      await page.locator(`[data-action="${action}"]`).click();
+    }
+  };
+  const measureAllWidths = async (locale, view) => {
+    await page.setViewportSize({ width: 414, height: 900 });
+    const states = [
+      ['default', async () => {}],
+      ['key +12', () => clickTimes('editor-shift-up', 12)],
+      ['key -12', () => clickTimes('editor-shift-down', 24)],
+      ['tempo minimum', () => clickTimes('editor-tempo-down', 10)]
+    ];
+    for (const [state, apply] of states) {
+      await apply();
+      await measureWidthsInState(locale, `${view} ${state}`);
+    }
+  };
+  const measureWidthsInState = async (locale, view) => {
+    for (const width of [320, 360, 390, 400, 401, 412, 430, 480, 520, 600, 768, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const problem of await editorStepperGeometryProblems(page)) {
+        problems.push(`${locale} ${view} ${width} px: ${problem}`);
+      }
+    }
+  };
+  for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es']) {
+    await page.setViewportSize({ width: 414, height: 900 });
+    await page.goto('/');
+    await page.locator('[data-action="open-settings"]').click();
+    await page.locator(`[data-language-option="${locale}"]`).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await page.locator('[data-action="open-library"]').click();
+
+    await page.locator('[data-action="new-template"]').click();
+    await page.locator('input[type="file"]').setInputFiles('public/audio/piano/kawai-c4.mp3');
+    await expect(page.locator('[data-source-preview]')).toBeVisible();
+    await measureAllWidths(locale, 'new');
+
+    await page.setViewportSize({ width: 414, height: 900 });
+    await page.goto('/');
+    await page.locator('[data-action="edit-template"]').first().click();
+    await expect(page.locator('.key-stepper-controls')).toHaveCount(2);
+    await measureAllWidths(locale, 'edit');
+  }
+  expect(problems).toEqual([]);
+});
