@@ -496,7 +496,15 @@ test('switches and persists every supported interface locale without changing lo
   await expect(page.locator('.page-label')).toHaveText('Configuración');
 });
 
+// A clicked button stays hovered and its hover translateY transition skews getBoundingClientRect, so measure
+// the layout only after the pointer has left the range controls and their transitions have finished.
+async function settlePracticeRangeControls(page) {
+  await page.mouse.move(0, 0);
+  await page.waitForFunction(() => document.querySelector('[data-practice-range]').getAnimations({ subtree: true }).length === 0);
+}
+
 async function expectPracticeRangeControlsFit(page, { pageFits }) {
+  await settlePracticeRangeControls(page);
   const buttons = page.locator('.practice-range-button');
   await expect(buttons).toHaveCount(4);
   for (let index = 0; index < 4; index += 1) {
@@ -558,6 +566,7 @@ async function createBundledSongPractice(page) {
 
 // Every range button and time output stays inside the range group and clear of every other one.
 async function practiceRangeGeometryProblems(page) {
+  await settlePracticeRangeControls(page);
   return page.evaluate(() => {
     const group = document.querySelector('[data-practice-range]').getBoundingClientRect();
     const controls = [...document.querySelectorAll('[data-practice-range] .practice-range-button, [data-practice-range] output')];
