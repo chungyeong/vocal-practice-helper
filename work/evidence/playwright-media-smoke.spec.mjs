@@ -249,6 +249,12 @@ test('records a generated warm-up with fake microphone and camera devices', asyn
   await page.getByRole('button', { name: '녹음 저장' }).click();
 
   await expect(page.locator('video[data-local-media]')).toBeVisible({ timeout: 10_000 });
+  // A 750 ms take has under 1 s of targeted singing: the take summary says so instead of numbers.
+  const takeSummary = page.locator('[data-take-summary]');
+  await expect(takeSummary).toHaveAttribute('data-take-summary', 'not-enough');
+  await expect(takeSummary.locator('h2')).toHaveText('테이크 요약');
+  await expect(takeSummary.locator('[data-take-summary-not-enough]')).toHaveText('목표음에 맞춰 부른 구간이 충분하지 않아 요약할 수 없습니다.');
+  await expect(takeSummary.locator('[data-take-summary-on-target]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '파일로 내보내기' })).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: '파일로 내보내기' }).click();
@@ -273,6 +279,7 @@ test('records a generated warm-up with fake microphone and camera devices', asyn
   await expect(page.locator('[data-result-state]')).toHaveAttribute('data-result-state', 'playable', { timeout: 10_000 });
   await expect(reopened).toHaveJSProperty('controls', true);
   expect(await reopened.evaluate((media) => media.readyState)).toBeGreaterThanOrEqual(1);
+  await expect(page.locator('[data-take-summary]')).toHaveAttribute('data-take-summary', 'not-enough');
 
   await page.locator('.notebook-header').getByRole('button', { name: '설정', exact: true }).click();
   await expect(page.locator('.page-label')).toHaveText('설정');

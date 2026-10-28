@@ -23,4 +23,15 @@ describe('local pitch analysis', () => {
 
     expect(decimatePitchSamples(samples)).toEqual([samples[0], samples[4]]);
   });
+
+  it('keeps the target of every persisted frame, including none (Target-note feedback 1)', () => {
+    const targets = [{ midi: 57, kind: 'warmup' }, null, { midi: 59, kind: 'estimate' }, { midi: 60, kind: 'manual' }] as const;
+    const samples = [0, 50, 100, 200].map((timestampMs, index) => ({
+      ...frequencyToDetectedPitch(220, timestampMs, 0.9),
+      target: targets[index] === null ? null : { ...targets[index] }
+    }));
+
+    expect(decimatePitchSamples(samples)).toEqual([samples[0], samples[2], samples[3]]);
+    expect(decimatePitchSamples(samples).map((sample) => sample.target)).toEqual([targets[0], targets[2], targets[3]]);
+  });
 });

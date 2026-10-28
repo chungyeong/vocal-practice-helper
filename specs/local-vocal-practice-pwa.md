@@ -140,8 +140,10 @@ video with their pitch movement for later review.
   list. Width, height, and frame rate are `null` for audio-only recordings. An
   audio-only recording is a supported end-to-end result when camera permission
   is unavailable or declined.
-- `PitchSample`: recording-clock timestamp in milliseconds, frequency in Hz,
-  cents from the nearest note, detected note label, confidence, and voiced flag.
+- `PitchSample`: timestamp in milliseconds, frequency in Hz, cents from the
+  nearest note, detected note label, confidence, voiced flag, and an optional
+  target (MIDI note and kind) as defined in practice-reliability-and-ux.md
+  "Target-note feedback and take summary".
 - `AppSettings`: ad-consent status, selected theme (`system`, `light`, or
   `dark`), microphone calibration, and local launch-gate session state. The
   one-per-session state is session-scoped and is not reused after the browser

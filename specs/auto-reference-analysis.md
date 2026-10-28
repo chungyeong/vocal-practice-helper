@@ -53,5 +53,6 @@ Scope: local song templates only
 
 - Isolating a commercial-song lead vocal with a cloud service or bundled ML
   model.
-- Claiming an estimated line is exact, grading the student automatically, or
-  changing recording behaviour.
+- Claiming an estimated line is exact, presenting feedback against the
+  estimate as an exact grade (feedback against it is labelled as an estimate),
+  or changing recording behaviour.

@@ -255,8 +255,9 @@ single-buffer cache, pending semantics, and failure degradation.
    preference is not saved into a template.
 4. Each live frame reports its local RMS input level. Status is `입력 대기` for
    silence, `음높이 분석 중` for audible input without a confident periodic
-   estimate, or `거의 맞음`, `조금 높음`, or `조금 낮음` for a voiced estimate,
-   alongside the note and cents. Audible but unvoiced input never creates a
+   estimate, or `거의 맞음`, `조금 높음`, or `조금 낮음` for a voiced estimate
+   without a target (with a target, see Target-note feedback and take summary
+   2), alongside the note and cents. Audible but unvoiced input never creates a
    fabricated curve point. Status is not conveyed by colour alone.
 5. A suspended Web Audio context is resumed before Practice becomes ready.
    An AudioWorklet captures ordered microphone blocks independently of main-
@@ -295,8 +296,10 @@ single-buffer cache, pending semantics, and failure degradation.
    pitch frames and renders the equivalent review chart on the result page.
 9. When a local estimated reference is available, the chart distinguishes it
    from the student's detected pitch in text and by a dashed orange line. The
-   estimate never creates a score or a correctness claim. When the playback
-   position is unknown or not finite, no reference pitch is shown.
+   estimate is used as a practice target only where it is labelled as an
+   estimate (see Target-note feedback and take summary); it is never presented
+   as exact. When the playback position is unknown or not finite, no reference
+   pitch is shown.
 10. A warm-up target-note lane is drawn with the same vertical projection and
    horizontal extent as the live-pitch curve in the same chart, so a correctly
    sung target note overlaps the lane, and the lane follows every viewport
@@ -369,6 +372,52 @@ single-buffer cache, pending semantics, and failure degradation.
    stores no audio, and displays the same UI; removing the parameter restores
    the production path.
 
+## Target-note feedback and take summary
+
+1. One Practice component decides each pitch frame's target when the frame is
+   reported: the warm-up note currently scheduled (from its start until the
+   next note starts, the pass rest begins, or the warm-up stops), else the
+   song's held reference note at the current source position transposed by
+   the active (not the queued) key shift, else none. The target carries its
+   MIDI note and kind: `warmup`, `estimate` (automatic analysis), or `manual`
+   (a legacy manual reference). The same target is attached to the live frame
+   shown in Practice, the recording overlay, and the stored recording frame.
+2. With a target, the status compares the frame's calibrated pitch (its note
+   and cents, not the raw frequency) with the target, or with the target's
+   octave nearest to the sung pitch: a deviation of at most 25 cents is on
+   target, above is high, below is low, and the target note is named. An
+   `estimate` target is labelled as the estimated reference. Without a
+   target, the nearest-semitone status (±10 cents) is unchanged. Practice and
+   the recording overlay show the same status.
+3. A finished recording's result view shows a take summary computed from its
+   stored frames, with each frame's deviation measured as in clause 2
+   (octave-folded, in (−600, 600] cents). A frame counts for the time until the
+   next frame, at most 250 ms. A target change (a different kind or MIDI note
+   than the previous stored frame's target, including none to a target) starts a
+   150 ms window, from that frame's timestamp, in which frames are not counted;
+   the 1 s threshold of clause 4 uses counted time. The summary shows the share
+   of counted voiced targeted time within ±25 cents (rounded down to a whole
+   percent), the time-weighted mean absolute deviation (rounded to whole cents),
+   and up to five sections sung consistently high or low: a section is a run of
+   counted frames on the same side, ended by an unvoiced or untargeted frame, a
+   frame on target or on the other side, or a gap over 250 ms; a target change
+   or an uncounted frame does not end it. A section is listed if its counted
+   time is at least 0.5 s; if there are more than five, the five longest are
+   kept and listed in time order, each with its start (rounded down) and end
+   (rounded up) as m:ss from the take's first pitch frame. A summary to which an
+   `estimate` target contributed says it is measured against an automatic
+   estimate and is not an exact grade.
+4. With less than 1 s of voiced targeted time, or for a recording stored
+   without targets (older recordings, and recovered partial recordings, which
+   keep no pitch frames), the result view says there is not enough targeted
+   singing to summarize instead of showing numbers.
+5. The summary is computed once per opened recording, in time linear in its
+   frames, on the device from the stored frames only, and is shown the same
+   way for just-finished and Settings-opened recordings. Target fields that
+   are malformed are treated as no target by the summary itself, whatever the
+   recording's source. During a warm-up pass rest there is no target and the
+   target lane is not drawn; a warm-up with no rest has no rest window.
+
 ## Local reference-pitch templates
 
 1. A song template may contain an optional local reference-pitch sequence. Each
@@ -400,8 +449,10 @@ single-buffer cache, pending semantics, and failure degradation.
    events are present, the concise explanation is: `주황 점선은 자동 분석 기준선,
    파란 선은 내 목소리입니다.`
 6. The reference sequence is transposed by the same semitone shift as the
-   practice source, including a queued next-pass key change. Reference notes do
-   not create a false score or an automatic correctness claim.
+   practice source, including a queued next-pass key change. Feedback against
+   automatically estimated reference notes is labelled as feedback against an
+   estimate, and no feedback against reference notes is presented as an exact
+   grade.
 7. While a reference note is active, the eight-note pitch viewport keeps the
    reference visible, and keeps both curves visible whenever they fit within
    the window. If the curves are more than one octave apart, the reference has

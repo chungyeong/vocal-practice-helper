@@ -30,6 +30,29 @@ const referenceLegendMessage = (catalogModule as unknown as {
   referenceLegendMessage?: ReferenceLegendMessage;
 }).referenceLegendMessage;
 
+type TargetStatus = { verdict: 'on-target' | 'high' | 'low'; targetNote: string; kind: 'warmup' | 'estimate' | 'manual' };
+interface TakeSummaryCopyShape {
+  title: string;
+  notEnough: string;
+  onTarget(percent: number): string;
+  meanDeviation(cents: number): string;
+  sectionsTitle: string;
+  section(side: 'high' | 'low', start: string, end: string): string;
+  noSections: string;
+  estimateNote: string;
+}
+const targetPitchStatusMessage = (catalogModule as unknown as {
+  targetPitchStatusMessage?: (locale: AppLocale, status: TargetStatus) => string;
+}).targetPitchStatusMessage;
+const takeSummaryCopy = (catalogModule as unknown as {
+  takeSummaryCopy?: (locale: AppLocale) => TakeSummaryCopyShape;
+}).takeSummaryCopy;
+const targetedOverlayCopy = recordingOverlayCopy as unknown as ((
+  locale: AppLocale,
+  pitch: { note: string; cents: number; voiced: boolean; inputLevel?: number } | null,
+  targetStatus?: TargetStatus | null
+) => { note: string; status: string }) | undefined;
+
 describe('local interface translations', () => {
   it('resolves an explicit supported preference before browser languages', () => {
     expect(resolveAppLocale('ja', ['en-US', 'ko-KR'])).toBe('ja');
@@ -507,5 +530,121 @@ describe('local interface translations', () => {
         expect(message).not.toBe(english);
       }
     }
+  });
+
+  describe('target-note feedback and take summary copy (Target-note feedback 2-4, Localized interface contract 3)', () => {
+    const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const satisfies readonly AppLocale[];
+    const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+    const VERDICTS = ['on-target', 'high', 'low'] as const;
+
+    function status(verdict: TargetStatus['verdict'], kind: TargetStatus['kind'] = 'warmup', targetNote = 'A4'): TargetStatus {
+      return { verdict, targetNote, kind };
+    }
+
+    it('words the targeted status in English, naming the target and labelling an estimate', () => {
+      expect(typeof targetPitchStatusMessage).toBe('function');
+      expect(VERDICTS.map((verdict) => targetPitchStatusMessage?.('en', status(verdict)))).toEqual([
+        'Target A4 · on pitch',
+        'Target A4 · high',
+        'Target A4 · low'
+      ]);
+      expect(targetPitchStatusMessage?.('en', status('high', 'estimate', 'C♯4'))).toBe('Estimated reference C♯4 · high');
+      expect(targetPitchStatusMessage?.('ko', status('on-target'))).toBe('목표 A4 · 맞음');
+      expect(targetPitchStatusMessage?.('ko', status('low', 'estimate'))).toBe('추정 기준 A4 · 낮음');
+    });
+
+    it.each(LOCALES)('names the target note and tells on target, high and low apart in %s, labelling only an estimate as one', (locale) => {
+      const message = (verdict: TargetStatus['verdict'], kind: TargetStatus['kind'] = 'warmup') => targetPitchStatusMessage?.(locale, status(verdict, kind)) ?? '';
+      const english = (verdict: TargetStatus['verdict'], kind: TargetStatus['kind'] = 'warmup') => targetPitchStatusMessage?.('en', status(verdict, kind)) ?? '';
+
+      for (const verdict of VERDICTS) {
+        for (const kind of ['warmup', 'estimate', 'manual'] as const) {
+          expect(message(verdict, kind)).toContain('A4');
+          if (locale === 'ko') {
+            expect(message(verdict, kind)).toMatch(HANGUL);
+          } else {
+            expect(message(verdict, kind)).not.toMatch(HANGUL);
+          }
+          if (locale !== 'en') {
+            expect(message(verdict, kind)).not.toBe(english(verdict, kind));
+          }
+        }
+        expect(message(verdict, 'estimate')).not.toBe(message(verdict, 'warmup'));
+        expect(message(verdict, 'manual')).toBe(message(verdict, 'warmup'));
+      }
+      expect(new Set(VERDICTS.map((verdict) => message(verdict))).size).toBe(3);
+      for (const nearest of ['거의 맞음', '조금 높음', '조금 낮음']) {
+        expect(VERDICTS.map((verdict) => message(verdict))).not.toContain(localizeAppCopy(locale, nearest));
+      }
+    });
+
+    it.each(LOCALES)('shows the targeted status on the recording overlay in %s, and the nearest-note status without one', (locale) => {
+      const pitch = { note: 'A4', cents: 30, voiced: true };
+
+      expect(targetedOverlayCopy?.(locale, pitch, status('high'))).toEqual({ note: 'A4', status: targetPitchStatusMessage?.(locale, status('high')) });
+      expect(targetedOverlayCopy?.(locale, pitch, null)).toEqual({ note: 'A4', status: localizeAppCopy(locale, '조금 높음') });
+      expect(targetedOverlayCopy?.(locale, pitch)).toEqual({ note: 'A4', status: localizeAppCopy(locale, '조금 높음') });
+      expect(targetedOverlayCopy?.(locale, { note: '—', cents: 0, voiced: false }, status('high')))
+        .toEqual({ note: localizeAppCopy(locale, '감지 전'), status: localizeAppCopy(locale, '입력 대기') });
+    });
+
+    it('words the English take summary with its numbers and the estimate caveat', () => {
+      expect(typeof takeSummaryCopy).toBe('function');
+      const copy = takeSummaryCopy?.('en');
+      expect(copy?.title).toBe('Take summary');
+      expect(copy?.notEnough).toBe('Not enough singing against a target note to summarize this take.');
+      expect(copy?.onTarget(87)).toBe('Within ±25 cents of the target: 87%');
+      expect(copy?.meanDeviation(12)).toBe('Average deviation: 12 cents');
+      expect(copy?.section('high', '0:12', '0:13')).toBe('0:12–0:13 high');
+      expect(copy?.section('low', '1:02', '1:05')).toBe('1:02–1:05 low');
+      expect(copy?.estimateNote).toBe('Measured against an automatic estimate of the song, not an exact grade.');
+    });
+
+    it.each(LOCALES)('writes every take summary line in %s with its numbers kept and without pasted English', (locale) => {
+      const copy = takeSummaryCopy?.(locale);
+      const english = takeSummaryCopy?.('en');
+      if (!copy || !english) {
+        throw new Error('takeSummaryCopy is missing');
+      }
+      const lines = {
+        title: copy.title,
+        notEnough: copy.notEnough,
+        onTarget: copy.onTarget(87),
+        meanDeviation: copy.meanDeviation(12),
+        sectionsTitle: copy.sectionsTitle,
+        high: copy.section('high', '0:12', '0:13'),
+        low: copy.section('low', '0:12', '0:13'),
+        noSections: copy.noSections,
+        estimateNote: copy.estimateNote
+      };
+      const englishLines = {
+        title: english.title,
+        notEnough: english.notEnough,
+        onTarget: english.onTarget(87),
+        meanDeviation: english.meanDeviation(12),
+        sectionsTitle: english.sectionsTitle,
+        high: english.section('high', '0:12', '0:13'),
+        low: english.section('low', '0:12', '0:13'),
+        noSections: english.noSections,
+        estimateNote: english.estimateNote
+      };
+
+      expect(lines.onTarget).toContain('87');
+      expect(lines.meanDeviation).toContain('12');
+      expect(lines.high).toContain('0:12');
+      expect(lines.high).toContain('0:13');
+      expect(lines.high).not.toBe(lines.low);
+      for (const [field, line] of Object.entries(lines)) {
+        expect(line.length, field).toBeGreaterThan(0);
+        if (locale === 'ko') {
+          expect(line, field).toMatch(HANGUL);
+        } else {
+          expect(line, field).not.toMatch(HANGUL);
+        }
+        if (locale !== 'en') {
+          expect(line, field).not.toBe(englishLines[field as keyof typeof englishLines]);
+        }
+      }
+    });
   });
 });

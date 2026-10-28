@@ -37,9 +37,11 @@ function practiceStartInput(): PracticeStartInput {
   return { source: new File(['started'], 'started.mp3', { type: 'audio/mpeg' }), name: 'Started', semitoneShift: -2 };
 }
 
-function createWiringHarness(templates: readonly PracticeTemplate[]) {
+function createWiringHarness(templates: readonly PracticeTemplate[], options: { withActiveShift?: boolean } = {}) {
   const byId = new Map(templates.map((template) => [template.id, template]));
   let playbackState: 'idle' | 'playing' | 'paused' = 'idle';
+  // The key the song session is playing now; a requested change waits for the next pass.
+  let activeShift = 0;
   let recordingActive = false;
   // Start and pause change the state only after an await, like the real session,
   // so a handler that does not await them or reads the state too early fails.
@@ -101,7 +103,8 @@ function createWiringHarness(templates: readonly PracticeTemplate[]) {
     stopRecordingIfActive,
     runtimeLocale: { current: () => 'en' },
     view: () => view,
-    progress: () => progress
+    progress: () => progress,
+    ...(options.withActiveShift === false ? {} : { activeSemitoneShift: () => activeShift })
   });
   return {
     wiring,
@@ -119,8 +122,25 @@ function createWiringHarness(templates: readonly PracticeTemplate[]) {
     },
     setRecordingActive: (active: boolean) => {
       recordingActive = active;
+    },
+    setActiveShift: (shift: number) => {
+      activeShift = shift;
     }
   };
+}
+
+/** Plays the opened warm-up and returns the callbacks the wiring gave the warm-up engine. */
+async function playOpenedWarmup(harness: ReturnType<typeof createWiringHarness>) {
+  await harness.handlers.onTogglePlayback();
+  const call = harness.warmup.play.mock.calls.at(-1);
+  if (!call) {
+    throw new Error('the warm-up was not played');
+  }
+  const [, onTargetNote, onProgress, onRest] = call;
+  if (!onTargetNote || !onProgress || !onRest) {
+    throw new Error('the warm-up was played without target, progress and rest callbacks');
+  }
+  return { onTargetNote, onProgress, onRest };
 }
 
 describe('practice wiring shared by main.ts and the Practice flow tests', () => {
@@ -310,6 +330,120 @@ describe('practice wiring shared by main.ts and the Practice flow tests', () => 
     const renamed = songTemplate('a', { name: 'Renamed' });
     expect(harness.wiring.updateCurrentTemplate(renamed)).toBe(true);
     expect(harness.wiring.currentTemplate()).toBe(renamed);
+  });
+});
+
+describe('the target of each reported frame (Target-note feedback 1, 5)', () => {
+  const REFERENCE = [
+    { timeSec: 0, midi: 60, origin: 'analysis' as const, confidence: 0.9 },
+    { timeSec: 1, midi: null, origin: 'analysis' as const },
+    { timeSec: 2, midi: 64, origin: 'manual' as const }
+  ];
+
+  it('is the warm-up note from its start until the pass rest, which clears the lane and leaves the pass alone', async () => {
+    const harness = createWiringHarness([warmupTemplate('w')]);
+    await harness.handlers.onOpenTemplate('w');
+    expect(harness.wiring.frameTarget(null)).toBeNull();
+    const { onTargetNote, onRest } = await playOpenedWarmup(harness);
+
+    onTargetNote('C♯3');
+    expect(harness.wiring.frameTarget(null)).toEqual({ midi: 49, kind: 'warmup' });
+    onTargetNote('D3');
+    expect(harness.wiring.frameTarget(12.5)).toEqual({ midi: 50, kind: 'warmup' });
+    expect(harness.view.setWarmupTargetNote).toHaveBeenLastCalledWith('D3');
+    const passCalls = harness.view.setPracticePass.mock.calls.length;
+
+    onRest();
+
+    expect(harness.wiring.frameTarget(null)).toBeNull();
+    expect(harness.view.setWarmupTargetNote).toHaveBeenLastCalledWith(null);
+    expect(harness.view.setPracticePass).toHaveBeenCalledTimes(passCalls);
+    expect(harness.progress.handleWarmupEvent).not.toHaveBeenCalled();
+    onTargetNote('C3');
+    expect(harness.wiring.frameTarget(null)).toEqual({ midi: 48, kind: 'warmup' });
+  });
+
+  it('keeps the target through a pass start and clears it when the warm-up completes or is interrupted', async () => {
+    const harness = createWiringHarness([warmupTemplate('w')]);
+    await harness.handlers.onOpenTemplate('w');
+    const { onTargetNote, onProgress } = await playOpenedWarmup(harness);
+
+    onTargetNote('E3');
+    onProgress({ type: 'pass-start', pass: 2, totalPasses: 4 });
+    expect(harness.wiring.frameTarget(null)).toEqual({ midi: 52, kind: 'warmup' });
+    onProgress({ type: 'complete', pass: 4, totalPasses: 4 });
+    expect(harness.wiring.frameTarget(null)).toBeNull();
+
+    onTargetNote('E3');
+    onProgress({ type: 'interrupted' });
+    expect(harness.wiring.frameTarget(null)).toBeNull();
+    expect(harness.progress.handleWarmupEvent).toHaveBeenCalledTimes(3);
+  });
+
+  it('clears the warm-up target when Practice stops, when the warm-up is replayed and when another template opens', async () => {
+    const harness = createWiringHarness([warmupTemplate('w'), songTemplate('a', { referencePitches: REFERENCE })]);
+    await harness.handlers.onOpenTemplate('w');
+    const first = await playOpenedWarmup(harness);
+    first.onTargetNote('G3');
+
+    await harness.wiring.stopPractice();
+    expect(harness.wiring.frameTarget(null)).toBeNull();
+
+    first.onTargetNote('G3');
+    expect(harness.wiring.frameTarget(null)).toEqual({ midi: 55, kind: 'warmup' });
+    await playOpenedWarmup(harness);
+    expect(harness.wiring.frameTarget(null)).toBeNull();
+
+    first.onTargetNote('G3');
+    await harness.handlers.onOpenTemplate('a');
+    expect(harness.wiring.frameTarget(0.5)).toEqual({ midi: 60, kind: 'estimate' });
+    expect(harness.wiring.frameTarget(null)).toBeNull();
+  });
+
+  it('clears a stale warm-up target when a different warm-up is opened', async () => {
+    const harness = createWiringHarness([warmupTemplate('w'), warmupTemplate('w2')]);
+    await harness.handlers.onOpenTemplate('w');
+    const { onTargetNote } = await playOpenedWarmup(harness);
+    onTargetNote('A3');
+    expect(harness.wiring.frameTarget(null)).toEqual({ midi: 57, kind: 'warmup' });
+
+    await harness.handlers.onOpenTemplate('w2');
+
+    expect(harness.wiring.currentTemplate()).toMatchObject({ id: 'w2' });
+    expect(harness.wiring.frameTarget(null)).toBeNull();
+  });
+
+  it('gives a song frame the held reference note at the active key, not the requested one', async () => {
+    const harness = createWiringHarness([songTemplate('a', { referencePitches: REFERENCE })]);
+    await harness.handlers.onOpenTemplate('a');
+
+    harness.handlers.onSemitoneChange(1);
+    expect(harness.session.changeSemitone).toHaveBeenLastCalledWith(1);
+    expect(harness.wiring.frameTarget(0.5)).toEqual({ midi: 60, kind: 'estimate' });
+
+    harness.setActiveShift(1);
+    expect(harness.wiring.frameTarget(0.5)).toEqual({ midi: 61, kind: 'estimate' });
+    expect(harness.wiring.frameTarget(2.5)).toEqual({ midi: 65, kind: 'manual' });
+    expect(harness.wiring.frameTarget(1.5)).toBeNull();
+    expect(harness.wiring.frameTarget(null)).toBeNull();
+  });
+
+  it('follows a saved revision of the current song and has no target for a song without references', async () => {
+    const harness = createWiringHarness([songTemplate('a', { referencePitches: REFERENCE }), songTemplate('b')]);
+    await harness.handlers.onOpenTemplate('a');
+
+    harness.wiring.updateCurrentTemplate(songTemplate('a', { referencePitches: [{ timeSec: 0, midi: 67, origin: 'analysis' }] }));
+    expect(harness.wiring.frameTarget(0.5)).toEqual({ midi: 67, kind: 'estimate' });
+
+    await harness.handlers.onOpenTemplate('b');
+    expect(harness.wiring.frameTarget(0.5)).toBeNull();
+  });
+
+  it('resolves no song target when it is not told the active key', async () => {
+    const harness = createWiringHarness([songTemplate('a', { referencePitches: REFERENCE })], { withActiveShift: false });
+    await harness.handlers.onOpenTemplate('a');
+
+    expect(harness.wiring.frameTarget(0.5)).toBeNull();
   });
 });
 

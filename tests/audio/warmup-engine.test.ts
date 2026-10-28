@@ -7,7 +7,8 @@ type WarmupProgressEvent =
 type ProgressAwareWarmupPlay = (
   options: Parameters<typeof createWarmupSchedule>[0],
   onTargetNote?: (note: string) => void,
-  onProgress?: (event: WarmupProgressEvent) => void
+  onProgress?: (event: WarmupProgressEvent) => void,
+  onRest?: () => void
 ) => Promise<void>;
 
 const twoPassWarmup = {
@@ -249,6 +250,77 @@ describe('warm-up structured progress', () => {
       { type: 'pass-start', pass: 1, totalPasses: 1 },
       { type: 'complete', pass: 1, totalPasses: 1 }
     ]);
+  });
+});
+
+describe('warm-up pass rest signal (Target-note feedback 5)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('window', globalThis);
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function passEndMs(options: Parameters<typeof createWarmupSchedule>[0], pass: number): number {
+    return scheduledStartLeadMs + Math.max(
+      ...createWarmupSchedule(options).filter((note) => note.pass === pass).map((note) => (note.startSec + note.durationSec) * 1_000)
+    );
+  }
+
+  it('signals the rest once when each pass followed by a rest ends, and not after the last pass', async () => {
+    const options = { ...twoPassWarmup, passes: 3 };
+    const rests: number[] = [];
+    const progress: WarmupProgressEvent[] = [];
+    const { play } = createProgressHarness(options);
+
+    await play(options, undefined, (event) => progress.push(event), () => rests.push(Date.now()));
+    const startedAt = Date.now();
+
+    await vi.advanceTimersByTimeAsync(passEndMs(options, 1) - 1);
+    expect(rests).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(rests.map((at) => at - startedAt)).toEqual([passEndMs(options, 1)]);
+
+    await vi.advanceTimersByTimeAsync(passEndMs(options, 2) - passEndMs(options, 1));
+    expect(rests.map((at) => at - startedAt)).toEqual([passEndMs(options, 1), passEndMs(options, 2)]);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(rests).toHaveLength(2);
+    expect(progress.filter((event) => event.type === 'complete')).toHaveLength(1);
+  });
+
+  it('sends no rest signal without a rest, and the next pass still reports its first target note', async () => {
+    const options = { ...twoPassWarmup, restSeconds: 0 };
+    const schedule = createWarmupSchedule(options);
+    const secondPassFirst = schedule.find((note) => note.pass === 2);
+    const targets: Array<{ note: string; atMs: number }> = [];
+    const rests: number[] = [];
+    const { play } = createProgressHarness(options);
+
+    await play(options, (note) => targets.push({ note, atMs: Date.now() }), undefined, () => rests.push(Date.now()));
+    const startedAt = Date.now();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(rests).toEqual([]);
+    expect(targets).toHaveLength(schedule.length);
+    expect(targets.find((target) => target.atMs - startedAt === scheduledStartLeadMs + (secondPassFirst?.startSec ?? Number.NaN) * 1_000)?.note)
+      .toBe(secondPassFirst?.targetNote);
+  });
+
+  it('cancels a pending rest signal when the run is stopped or replaced', async () => {
+    const rests: string[] = [];
+    const { engine, play } = createProgressHarness(twoPassWarmup);
+
+    await play(twoPassWarmup, undefined, undefined, () => rests.push('stopped'));
+    engine.stop();
+    await play(twoPassWarmup, undefined, undefined, () => rests.push('replaced'));
+    await play({ ...twoPassWarmup, passes: 1 }, undefined, undefined, () => rests.push('replacement'));
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(rests).toEqual([]);
   });
 });
 

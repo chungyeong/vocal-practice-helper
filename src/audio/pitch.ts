@@ -1,5 +1,14 @@
 import { frequencyToPitch } from '../domain/music';
 
+/** `estimate` is an automatic-analysis reference note, `manual` a legacy manual one. */
+export type PitchTargetKind = 'warmup' | 'estimate' | 'manual';
+
+/** The note a frame is judged against (practice-reliability-and-ux.md, Target-note feedback 1). */
+export interface PitchTarget {
+  midi: number;
+  kind: PitchTargetKind;
+}
+
 export interface DetectedPitch {
   timestampMs: number;
   frequencyHz: number;
@@ -8,6 +17,8 @@ export interface DetectedPitch {
   confidence: number;
   voiced: boolean;
   inputLevel?: number;
+  /** The frame's target; null when it has none. Frames stored before targets existed lack it. */
+  target?: PitchTarget | null;
 }
 
 export interface PitchEstimate {

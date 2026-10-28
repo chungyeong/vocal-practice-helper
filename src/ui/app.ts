@@ -4,8 +4,10 @@ import { MAX_WARMUP_PASSES } from '../domain/music';
 import { warmupEditorValues, type WarmupTemplateInput } from '../practice/warmup-template';
 import type { SettingsField } from '../settings/settings-persistence';
 import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isTemplateNotFoundError, type AdConsent, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
+import type { PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
 import { heldReferenceMidiAt, normalizeReferencePitchEvents, type ReferencePitchEvent } from '../practice/reference-pitch';
+import { summarizeTake, targetPitchStatus, type TakeSection, type TakeSummary } from '../practice/target-pitch';
 import {
   advancePitchViewport,
   createFixedPitchViewport,
@@ -38,6 +40,8 @@ import {
   restCountdownLabel,
   segmentRangeLabel,
   settingsDataCopy,
+  takeSummaryCopy,
+  targetPitchStatusMessage,
   uiFeedbackMessage,
   warmupDefaultName,
   warmupIntervalLabel,
@@ -158,6 +162,8 @@ export interface LivePitchView {
   confidence: number;
   voiced: boolean;
   inputLevel?: number;
+  /** The frame's target note (Target-note feedback 1); none when null or absent. */
+  target?: PitchTarget | null;
 }
 
 type TimestampedLivePitchView = LivePitchView & Required<Pick<LivePitchView, 'timestampMs'>>;
@@ -237,6 +243,8 @@ interface RecordingViewState {
   isFinal: boolean;
   objectUrl: string;
   pitchSamples: LivePitchView[];
+  /** Computed once when the recording is shown (Target-note feedback 5). */
+  takeSummary: TakeSummary;
   mediaState: ResultMediaState;
 }
 
@@ -598,6 +606,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       isFinal: localRecording.isFinal,
       objectUrl,
       pitchSamples: localRecording.pitchSamples,
+      takeSummary: summarizeTake(localRecording.pitchSamples),
       mediaState: 'verifying'
     };
     resultOrigin = origin;
@@ -2132,9 +2141,10 @@ function renderView(
       ? `<button class="button button-quiet" type="button" data-action="discard-recoverable-recording" data-recording-id="${escapeAttribute(recording.id)}">${S.deleteRecoveredOriginalAction}</button>`
       : `<button class="button button-danger" type="button" data-action="request-delete-recording">${S.deleteAction}</button>`;
     const pitchReview = recordedPitchReviewMarkup(recording?.pitchSamples ?? [], locale);
+    const takeSummary = recording ? takeSummaryMarkup(recording.takeSummary, locale) : '';
     container.innerHTML = `
       ${resultBackToSettings ? subpageHeader(S.practiceResultHeader, 'open-settings', S.settings) : subpageHeader(S.practiceResultHeader)}
-      <section class="result-page" data-result-state="${mediaState}" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${pitchReview}<div class="result-actions"><button class="button button-secondary" type="button" data-action="export-recording">${S.exportAsFileAction}</button>${resultDeleteAction}</div><p data-result-media-status class="result-message" role="status">${RESULT_MEDIA_STATUS[mediaState]}</p><p data-result-message class="result-message" role="status"></p></section>${pendingRecordingDeletion ? recordingDeletionDialog() : ''}
+      <section class="result-page" data-result-state="${mediaState}" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${pitchReview}${takeSummary}<div class="result-actions"><button class="button button-secondary" type="button" data-action="export-recording">${S.exportAsFileAction}</button>${resultDeleteAction}</div><p data-result-media-status class="result-message" role="status">${RESULT_MEDIA_STATUS[mediaState]}</p><p data-result-message class="result-message" role="status"></p></section>${pendingRecordingDeletion ? recordingDeletionDialog() : ''}
     `;
   }
 
@@ -2557,6 +2567,11 @@ function updateLivePitch(root: HTMLElement, pitch: LivePitchView, locale: AppLoc
     return;
   }
   note.textContent = pitch.note;
+  const targetStatus = targetPitchStatus(pitch);
+  if (targetStatus) {
+    status.textContent = targetPitchStatusMessage(locale, targetStatus);
+    return;
+  }
   const pitchStatus = Math.abs(pitch.cents) <= 10 ? S.nearlyInTune : pitch.cents > 0 ? S.slightlySharp : S.slightlyFlat;
   status.textContent = localizeAppCopy(locale, pitchStatus);
 }
@@ -3007,6 +3022,32 @@ function recordedPitchReviewMarkup(pitches: readonly LivePitchView[], locale: Ap
   const { viewports, curveMarkup, summary } = recordedPitchReview(pitches);
   const viewport = viewports.at(-1) ?? createPitchViewport();
   return `<section class="recorded-pitch-review" aria-labelledby="recorded-pitch-title"><div><p class="kicker">${S.myPitchHistory}</p><h2 id="recorded-pitch-title">${S.pitchOverTime}</h2></div><svg class="result-pitch-curve" viewBox="0 0 400 180" role="img" aria-label="${S.recordedPitchAria}"><g data-result-pitch-axis>${pitchAxisMarkup(viewport, locale)}</g><g data-result-pitch-curve>${curveMarkup}</g></svg><p class="pitch-range-summary"><span>${S.detectedRange}</span><strong data-result-pitch-low>${summary.lowNote ?? '—'}</strong><span>${S.rangeConnector}</span><strong data-result-pitch-high>${summary.highNote ?? '—'}</strong></p></section>`;
+}
+
+// The take summary of a result (Target-note feedback 3-4), in the current locale.
+function takeSummaryMarkup(summary: TakeSummary, locale: AppLocale): string {
+  const copy = takeSummaryCopy(locale);
+  const heading = `<h2 id="take-summary-title">${escapeHtml(copy.title)}</h2>`;
+  if (summary.kind === 'not-enough') {
+    return `<section class="take-summary" data-take-summary="not-enough" aria-labelledby="take-summary-title">${heading}<p data-take-summary-not-enough>${escapeHtml(copy.notEnough)}</p></section>`;
+  }
+  const sections = summary.sections.length > 0
+    ? `<h3>${escapeHtml(copy.sectionsTitle)}</h3><ol data-take-summary-sections>${summary.sections.map((section) => (
+      `<li data-take-section="${section.side}">${escapeHtml(copy.section(section.side, ...takeSectionTimes(section)))}</li>`
+    )).join('')}</ol>`
+    : `<p data-take-summary-no-sections>${escapeHtml(copy.noSections)}</p>`;
+  const estimate = summary.againstEstimate ? `<p data-take-summary-estimate>${escapeHtml(copy.estimateNote)}</p>` : '';
+  return `<section class="take-summary" data-take-summary="summary" aria-labelledby="take-summary-title">${heading}<p data-take-summary-on-target>${escapeHtml(copy.onTarget(summary.onTargetPercent))}</p><p data-take-summary-mean>${escapeHtml(copy.meanDeviation(summary.meanDeviationCents))}</p>${sections}${estimate}</section>`;
+}
+
+// A section's start rounded down and end rounded up to whole seconds, as m:ss
+// from the take's first pitch frame.
+function takeSectionTimes(section: TakeSection): [string, string] {
+  const minutesAndSeconds = (totalSeconds: number) => `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
+  return [
+    minutesAndSeconds(Math.floor(section.startMs / 1_000)),
+    minutesAndSeconds(Math.ceil(section.endMs / 1_000))
+  ];
 }
 
 function pitchPathMarkup(
