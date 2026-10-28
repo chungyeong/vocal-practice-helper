@@ -97,6 +97,31 @@ This amendment does not redesign warm-up transport or pause behavior, change
 the musical schedule, alter the song scheduler, add dependencies, or replace
 the rendering architecture.
 
+## Native app media and bundle packaging
+
+Amended 2026-10-28 after the first Android-emulator run of Practice.
+
+The Android app is the same `dist/` bundle inside Capacitor's WebView, so a
+web feature only works there if the native layer lets it through.
+
+1. Microphone and camera: the Android manifest declares every Android
+   permission that the bundled Capacitor WebView bridge requests before it
+   grants a page's audio or video capture (for audio capture this includes
+   `MODIFY_AUDIO_SETTINGS` as well as `RECORD_AUDIO`; for video, `CAMERA`).
+   Android cannot grant a permission the manifest does not declare, and the
+   bridge denies the page's whole capture request when any permission it
+   requested is not granted. A declaration inside an XML comment, or one
+   limited by `android:maxSdkVersion` or removed with `tools:node="remove"`,
+   does not count. The manifest still requests no
+   media-library or storage permission.
+2. Bundle files: every file the production build emits is packaged into the
+   Android app. Android asset packaging drops files and directories whose
+   names start with a dot, so the build emits none. A chunk whose generated
+   name would start with a dot (for example one named after a dependency's
+   `.dist` directory) is written without the leading dots. This includes the
+   key and tempo processing modules, so their capability check does not fail
+   only in the app.
+
 ## Verification and maintenance contract
 
 1. Regression tests prove every clause above failed before its implementation
@@ -134,3 +159,7 @@ the rendering architecture.
 8. All six locales render typed manual-reference, capability, and playback
    failure states without translating or modifying user-authored or musical
    data.
+9. The Android manifest covers every permission the bundled Capacitor bridge
+   requests for audio and video capture, and a production build emits no
+   dot-named file or directory while still emitting the key and tempo
+   processing chunk.
