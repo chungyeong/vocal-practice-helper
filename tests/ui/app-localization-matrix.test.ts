@@ -298,6 +298,41 @@ describe('non-Korean locale coverage for editor, dialogs, result, and recovery v
     expectNoKoreanInterface(root);
   });
 
+  it.each(NON_KOREAN_LOCALES)('localizes the warm-up editor in create and edit mode for %s', async (locale) => {
+    const warmup = createTemplate({
+      id: 'warmup-1',
+      name: 'Morning scale',
+      type: 'warmup',
+      source: { name: 'app-generated-reference', mimeType: 'application/x-vocal-warmup', durationSec: 30, sizeBytes: 0, decodeStatus: 'ready', blobKey: null },
+      segment: null,
+      semitoneShift: 0,
+      warmup: { kind: 'scale', root: 'C3', startNote: 'C3', highestNote: 'C4', stepDegrees: 3, direction: 'up', bpm: 80, passes: 3 }
+    });
+    const app = renderApp(root, { locale, languagePreference: locale, onEditTemplate: async () => warmup });
+    app.setTemplates([warmup]);
+
+    root.querySelector<HTMLButtonElement>('[data-action="new-warmup"]')?.click();
+    expect(root.querySelector<HTMLInputElement>('input[name="warmup-name"]')?.value).not.toMatch(KOREAN_PATTERN);
+    expectNoKoreanInterface(root);
+
+    root.querySelector<HTMLButtonElement>('[data-action="open-library"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-action="edit-template"][data-template-id="warmup-1"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-action="save-warmup-edit"]')).not.toBeNull());
+    expectNoKoreanInterface(root);
+  });
+
+  it.each(NON_KOREAN_LOCALES)('localizes the failure states of Home for %s', async (locale) => {
+    const app = renderApp(root, { locale, languagePreference: locale, onDeleteTemplate: () => Promise.reject(new Error('IndexedDB internal detail')) });
+    app.setTemplates([createTemplate()]);
+    app.setRecoverableRecordingsUnavailable();
+    root.querySelector<HTMLButtonElement>('[data-action="request-delete-template"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-action="confirm-delete-template"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector('.dialog-message')).not.toBeNull());
+    expect(root.querySelector('[data-recovery-unavailable]')).not.toBeNull();
+    expectNoKoreanInterface(root);
+  });
+
   it('keeps the Korean source rendering unchanged for ko', () => {
     const app = renderApp(root, { locale: 'ko', languagePreference: 'ko' });
     app.setTemplates([createTemplate()]);

@@ -12,6 +12,7 @@ import { drawPitchOverlay } from './media/pitch-overlay';
 import { handlePracticeRuntimeFailure } from './practice/lifecycle';
 import { createPracticeProgressPresenter, type PracticeProgressPresenter } from './practice/practice-progress-presenter';
 import { createPracticeWiring } from './practice/practice-wiring';
+import { createRecoveryWiring } from './practice/recovery-wiring';
 import {
   attachRecordingOrCleanup,
   createRecordingOperationCoordinator,
@@ -19,11 +20,12 @@ import {
   type RecordingOperationToken
 } from './practice/recording-lifecycle';
 import { markLaunchGateSeen } from './privacy';
+import { createSettingsWiring } from './settings/settings-wiring';
 import { isDeleteDatabaseBlockedError, LocalPracticeStore, type LocalRecording } from './storage/local-store';
 import { renderApp, type LocalPracticeApp, type RenderAppOptions } from './ui/app';
 import { renderBootstrapFailure } from './ui/bootstrap-error';
 import { registerPwa } from './pwa';
-import { practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage } from './i18n/catalog';
+import { CatalogCopyError, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage } from './i18n/catalog';
 import { createRuntimeLocale } from './i18n/runtime-locale';
 import { selectPitchPipeline } from './pitch-pipeline-preview';
 
@@ -40,7 +42,7 @@ const DELETE_ALL_FAILURE_RELOAD_DELAY_MS = 5_000;
 async function bootstrap(rootElement: HTMLElement): Promise<void> {
   void registerPwa();
   const store = await LocalPracticeStore.open();
-  let appSettings = await store.getAppSettings();
+  const appSettings = await store.getAppSettings();
   const initialLocale = resolveAppLocale(appSettings.language, navigator.languages);
   const runtimeLocale = createRuntimeLocale(appSettings.language, navigator.languages);
   const launchState = deriveAppLaunchState(
@@ -83,6 +85,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       await stopActiveRecording(currentRecordingToken);
       return true;
     },
+    runtimeLocale,
     view: () => app,
     progress: () => progressPresenter
   });
@@ -102,13 +105,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     window.clearTimeout(recordingLimitTimer.timerId);
     recordingLimitTimer = null;
   };
-  const refreshRecoverableRecordings = async (): Promise<void> => {
-    try {
-      app.setRecoverableRecordings(await store.listRecoverableRecordings());
-    } catch {
-      // The recording failure remains the actionable error if the recovery list cannot refresh.
-    }
-  };
+  const settings = createSettingsWiring({ store, stored: appSettings, view: () => app, runtimeLocale, pitchMonitor });
+  const recovery = createRecoveryWiring({ store, runtimeLocale, view: () => app });
   const reportLivePitch = (pitch: DetectedPitch) => {
     latestPitch = pitch;
     if (currentRecordingToken && recordingCoordinator.isActive(currentRecordingToken)) {
@@ -132,17 +130,10 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
           app.showRecording(finished);
         }
       })
-      .catch(async (error: unknown) => {
-        await refreshRecoverableRecordings();
-        if (fatalRecordingTokens.has(token)) {
-          return;
-        }
-        const message = recordingRecoveryMessage(runtimeLocale.current());
-        if (currentRecordingToken === token) {
-          app.setPracticeMessage(message);
-        }
-        throw new Error(message, { cause: error });
-      })
+      .catch((error: unknown) => recovery.failRecordingStop(error, {
+        fatal: () => fatalRecordingTokens.has(token),
+        current: () => currentRecordingToken === token
+      }))
       .finally(() => {
         if (currentRecordingToken === token) {
           currentRecordingToken = null;
@@ -164,25 +155,9 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     showLaunchGate: launchState.showLaunchGate,
     launchAdFrame: launchState.launchAdFrame,
     onDismissLaunchGate: () => markLaunchGateSeen(window.sessionStorage),
-    onThemeChange: async (theme) => {
-      appSettings = { ...appSettings, theme };
-      await store.saveAppSettings(appSettings);
-    },
-    onLanguageChange: async (language) => {
-      appSettings = { ...appSettings, language };
-      runtimeLocale.update(language);
-      await store.saveAppSettings(appSettings);
-    },
-    onCalibrationChange: async (microphoneCalibrationCents) => {
-      appSettings = { ...appSettings, microphoneCalibrationCents };
-      pitchMonitor.setTuningOffsetCents(microphoneCalibrationCents);
-      await store.saveAppSettings(appSettings);
-    },
-    onAdConsentChange: async (adConsent) => {
-      appSettings = { ...appSettings, adConsent };
-      await store.saveAppSettings(appSettings);
-    },
+    ...settings.handlers,
     ...practice.handlers,
+    ...recovery.handlers,
     onAnalyzeReferencePitches: (onProgress, signal, range) => audio.analyzeReferencePitches({
       onProgress: ({ ratio }) => onProgress(ratio),
       signal,
@@ -207,15 +182,6 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       practice.updateCurrentTemplate(updated);
       app.setTemplates(await store.listTemplates());
       return updated;
-    },
-    onDeleteTemplate: async (templateId) => {
-      await store.deleteTemplate(templateId);
-      app.setTemplates(await store.listTemplates());
-    },
-    onRecoverRecording: (recordingId) => store.recoverRecording(recordingId),
-    onDiscardRecoverableRecording: async (recordingId) => {
-      await store.discardRecordingDraft(recordingId);
-      app.setRecoverableRecordings(await store.listRecoverableRecordings());
     },
     onPracticeRepeatSettingsChange: async ({ loopCount, restSeconds }) => {
       const currentTemplate = practice.currentTemplate();
@@ -265,10 +231,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         const storage = 'storage' in navigator ? navigator.storage : undefined;
         const storageAssessment = await assessRecordingStorage(storage);
         if (!storageAssessment.allowed) {
-          const storageMessage = runtimeLocale.current() === 'ko'
-            ? storageAssessment.reason ?? '이 브라우저의 저장 공간을 확인하세요.'
-            : uiFeedbackMessage(runtimeLocale.current(), 'recording-generic');
-          throw new Error(storageMessage);
+          throw new CatalogCopyError(uiFeedbackMessage(runtimeLocale.current(), 'recording-storage-low'));
         }
         recordingPitchSamples = [];
         const startedRecording = await startLocalRecording({
@@ -301,7 +264,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
               .catch(() => {
                 // The localized write failure remains actionable after cleanup failure.
               })
-              .finally(refreshRecoverableRecordings);
+              .finally(recovery.refresh);
           }
         });
         const attached = await attachRecordingOrCleanup(
@@ -309,7 +272,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
           token,
           startedRecording,
           () => {
-            void refreshRecoverableRecordings();
+            void recovery.refresh();
             if (currentRecordingToken === token && !fatalRecordingTokens.has(token)) {
               app.setPracticeMessage(recordingRecoveryMessage(runtimeLocale.current()));
             }
@@ -373,5 +336,6 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     templateLoopCount: () => practice.currentTemplate()?.loopCount ?? null
   });
   app.setTemplates(await store.listTemplates());
-  app.setRecoverableRecordings(await store.listRecoverableRecordings());
+  // A failed first load rejects, so the startup failure screen replaces Home (Failure visibility 4).
+  await recovery.loadInitial();
 }

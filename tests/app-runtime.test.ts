@@ -1,11 +1,13 @@
 import {
   createStartPracticeHandler,
+  inspectLocalSource,
   LocalPracticeSession,
   type PracticeProgressEvent,
   type PracticeStartInput,
   updatePracticeTemplate
 } from '../src/app-runtime';
 import { LocalAudioEngine } from '../src/audio/engine';
+import { CatalogCopyError, type UiFeedbackMessageKey } from '../src/i18n/catalog';
 import type { PracticeTemplate } from '../src/storage/local-store';
 
 describe('local practice runtime', () => {
@@ -1069,5 +1071,60 @@ describe('practice session system interruption (Playback lifecycle 12)', () => {
     expect(harness.session.playbackState).toBe('paused');
     expect(eventTypes(harness.events)).toContain('paused');
     expect(eventTypes(harness.events)).not.toContain('playback-interrupted');
+  });
+});
+
+describe('student guidance from the runtime is keyed catalog copy (Failure visibility 1)', () => {
+  // A module without a locale throws the feedback key; the app shows it in the current locale.
+  const SONG: PracticeTemplate = {
+    id: 'template-1', name: 'Chorus', type: 'song',
+    source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 20, decodeStatus: 'ready', blobKey: 'template-1:source' },
+    segment: null, semitoneShift: 0, loopCount: 3, restSeconds: 2, createdAt: 1, updatedAt: 1
+  };
+  const EDIT = { name: 'Chorus', semitoneShift: 0, loopCount: 3, restSeconds: 2 };
+
+  function oversized(): File {
+    const source = new File(['local source'], 'oversized.mp3', { type: 'audio/mpeg' });
+    Object.defineProperty(source, 'size', { value: 50 * 1024 * 1024 + 1 });
+    return source;
+  }
+
+  function startHandler(durationSec = 120) {
+    return createStartPracticeHandler({ audio: { load: vi.fn(async () => durationSec) }, store: { saveTemplate: vi.fn(async () => undefined) } });
+  }
+
+  const song = () => new File(['local source'], 'song.mp3', { type: 'audio/mpeg' });
+
+  const RUNTIME_GUIDANCE: ReadonlyArray<readonly [string, UiFeedbackMessageKey, () => Promise<unknown>]> = [
+    ['inspecting a source over 50 MB', 'source-too-large', () => inspectLocalSource(oversized(), { load: vi.fn(async () => 120), getWaveformPeaks: vi.fn(() => []) })],
+    ['inspecting a source over ten minutes', 'source-too-long', () => inspectLocalSource(song(), { load: vi.fn(async () => 601), getWaveformPeaks: vi.fn(() => []) })],
+    ['starting with a source over 50 MB', 'source-too-large', () => startHandler()(oversized())],
+    ['starting with a source over ten minutes', 'source-too-long', () => startHandler(601)(song())],
+    ['starting with only a segment start', 'segment-times-required', () => startHandler()({ source: song(), segmentStartSec: 10, segmentEndSec: null })],
+    ['starting with a segment past the source end', 'segment-outside-source', () => startHandler()({ source: song(), segmentStartSec: 10, segmentEndSec: 130 })],
+    ['starting with a segment under 0.5 s', 'segment-too-short', () => startHandler()({ source: song(), segmentStartSec: 10, segmentEndSec: 10.2 })]
+  ];
+
+  it.each(RUNTIME_GUIDANCE)('rejects %s with the %s key', async (_name, key, run) => {
+    const failure = await run().catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(CatalogCopyError);
+    expect((failure as CatalogCopyError).key).toBe(key);
+  });
+
+  it.each([
+    ['only a segment end', 'segment-times-required', { segmentStartSec: null, segmentEndSec: 20 }],
+    ['a segment past the source end', 'segment-outside-source', { segmentStartSec: 10, segmentEndSec: 130 }],
+    ['a segment under 0.5 s', 'segment-too-short', { segmentStartSec: 10, segmentEndSec: 10.2 }]
+  ] as const)('rejects a song edit with %s with the %s key', (_name, key, segment) => {
+    let failure: unknown = null;
+    try {
+      updatePracticeTemplate(SONG, { ...EDIT, ...segment }, 2);
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBeInstanceOf(CatalogCopyError);
+    expect((failure as CatalogCopyError).key).toBe(key);
   });
 });

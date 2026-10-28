@@ -1,5 +1,6 @@
 import type { LocalRecording, RecordingDraft } from '../storage/local-store';
 import { decimatePitchSamples, type DetectedPitch } from '../audio/pitch';
+import { CatalogCopyError } from '../i18n/catalog';
 
 export interface MediaDevicesLike {
   getUserMedia(constraints: MediaStreamConstraints): Promise<MediaStream>;
@@ -148,7 +149,7 @@ export async function startLocalRecording(options: StartRecordingOptions): Promi
       mediaSupport.canRecord(candidate.mimeType) && mediaSupport.canPlay(candidate.mimeType)) ?? null
     : null;
   if (!audioContainer) {
-    throw new Error('이 브라우저는 재생 가능한 오디오 전용 로컬 녹화를 지원하지 않습니다.');
+    throw CatalogCopyError.keyed('recording-format-unsupported');
   }
   const requestCamera = Boolean(options.includeCamera && requestedVideoContainer);
   if (options.includeCamera && !requestedVideoContainer) {
@@ -239,7 +240,7 @@ export async function startLocalRecording(options: StartRecordingOptions): Promi
       selectedContainer = audioContainer;
     }
     if (!selectedContainer) {
-      throw new Error('이 브라우저는 재생 가능한 오디오 전용 로컬 녹화를 지원하지 않습니다.');
+      throw CatalogCopyError.keyed('recording-format-unsupported');
     }
     const supportsVideo = selectedContainer.hasVideo && composition.hasVideo;
 

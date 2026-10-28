@@ -1,6 +1,10 @@
+import type { UiFeedbackMessageKey } from '../i18n/catalog';
+
+// A failure the student can cause through a free-form control also names its
+// feedback key, so the app shows it in the current locale (Failure visibility 1).
 export type ValidationResult<T> =
   | { ok: true; value: T }
-  | { ok: false; message: string };
+  | { ok: false; message: string; key?: UiFeedbackMessageKey };
 
 export interface Segment {
   startSec: number;
@@ -8,7 +12,7 @@ export interface Segment {
   sourceDurationSec: number;
 }
 
-const invalid = <T>(message: string): ValidationResult<T> => ({ ok: false, message });
+const invalid = <T>(message: string, key?: UiFeedbackMessageKey): ValidationResult<T> => (key ? { ok: false, message, key } : { ok: false, message });
 
 export function validateLoopCount(value: number): ValidationResult<number> {
   if (!Number.isInteger(value) || value < 1 || value > 20) {
@@ -28,11 +32,11 @@ export function validateRestSeconds(value: number): ValidationResult<number> {
 
 export function validateSegment(value: Segment): ValidationResult<Segment> {
   if (value.startSec < 0 || value.endSec > value.sourceDurationSec) {
-    return invalid('구간은 원곡 길이 안에서 선택해야 합니다.');
+    return invalid('구간은 원곡 길이 안에서 선택해야 합니다.', 'segment-outside-source');
   }
 
   if (value.endSec - value.startSec < 0.5) {
-    return invalid('연습 구간은 0.5초 이상이어야 합니다.');
+    return invalid('연습 구간은 0.5초 이상이어야 합니다.', 'segment-too-short');
   }
 
   return { ok: true, value };

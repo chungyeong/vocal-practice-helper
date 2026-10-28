@@ -63,7 +63,27 @@ export type UiFeedbackMessageKey =
   | 'source-preview-resume-failed'
   | 'leave-recording-failed'
   | 'queued-key'
-  | 'queued-tempo';
+  | 'queued-tempo'
+  | 'template-delete-list-stale'
+  | 'recording-discard-list-stale'
+  | 'recovery-list-failed'
+  | 'warmup-save-failed'
+  | 'warmup-missing'
+  | 'warmup-range-invalid'
+  | 'settings-theme-save-failed'
+  | 'settings-language-save-failed'
+  | 'settings-ad-consent-save-failed'
+  | 'settings-calibration-save-failed'
+  | 'warmup-save-list-stale'
+  | 'recording-storage-low'
+  | 'template-source-missing'
+  | 'recording-delete-missing'
+  | 'source-too-large'
+  | 'source-too-long'
+  | 'segment-times-required'
+  | 'segment-outside-source'
+  | 'segment-too-short'
+  | 'recording-format-unsupported';
 
 export interface UiFeedbackMessageParameters {
   sourceName?: string;
@@ -636,6 +656,7 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '스케일 연습': 'Scale practice',
     '시작음, 최고음, 간격, 방향을 정해 내 음역에 맞는 피아노 스케일을 만듭니다.': 'Choose a start note, highest note, interval, and direction to build a piano scale for your range.',
     '스케일 만들기': 'Create scale',
+    '스케일 수정': 'Edit scale',
     '스케일': 'Scale',
     '시작음과 최고음 사이를 선택한 간격으로 움직이는 피아노 스케일입니다. CC0 라이선스의 실제 피아노 샘플을 이 기기에서만 재생합니다.': 'A piano scale moving between your start and highest notes at the selected interval. Real CC0-licensed piano samples play only on this device.',
     '스케일 경로': 'Scale path',
@@ -793,6 +814,7 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '스케일 연습': 'スケール練習',
     '시작음, 최고음, 간격, 방향을 정해 내 음역에 맞는 피아노 스케일을 만듭니다.': '開始音・最高音・間隔・方向を選び、音域に合ったピアノスケールを作成します。',
     '스케일 만들기': 'スケールを作成',
+    '스케일 수정': 'スケールを編集',
     '스케일': 'スケール',
     '시작음과 최고음 사이를 선택한 간격으로 움직이는 피아노 스케일입니다. CC0 라이선스의 실제 피아노 샘플을 이 기기에서만 재생합니다.': '開始音と最高音の間を選択した間隔で動くピアノスケールです。CC0ライセンスの実際のピアノサンプルを、このデバイスだけで再生します。',
     '스케일 경로': 'スケールの経路',
@@ -950,6 +972,7 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '스케일 연습': '音阶练习',
     '시작음, 최고음, 간격, 방향을 정해 내 음역에 맞는 피아노 스케일을 만듭니다.': '选择起始音、最高音、音程和方向，创建适合你音域的钢琴音阶。',
     '스케일 만들기': '创建音阶',
+    '스케일 수정': '编辑音阶',
     '스케일': '音阶',
     '시작음과 최고음 사이를 선택한 간격으로 움직이는 피아노 스케일입니다. CC0 라이선스의 실제 피아노 샘플을 이 기기에서만 재생합니다.': '钢琴音阶会在起始音和最高音之间按所选音程移动。真实的 CC0 许可钢琴采样仅在此设备上播放。',
     '스케일 경로': '音阶路径',
@@ -1107,6 +1130,7 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '스케일 연습': '音階練習',
     '시작음, 최고음, 간격, 방향을 정해 내 음역에 맞는 피아노 스케일을 만듭니다.': '選擇起始音、最高音、音程與方向，建立適合你音域的鋼琴音階。',
     '스케일 만들기': '建立音階',
+    '스케일 수정': '編輯音階',
     '스케일': '音階',
     '시작음과 최고음 사이를 선택한 간격으로 움직이는 피아노 스케일입니다. CC0 라이선스의 실제 피아노 샘플을 이 기기에서만 재생합니다.': '鋼琴音階會在起始音和最高音之間依選定音程移動。真實的 CC0 授權鋼琴取樣只會在此裝置上播放。',
     '스케일 경로': '音階路徑',
@@ -1264,6 +1288,7 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '스케일 연습': 'Práctica de escala',
     '시작음, 최고음, 간격, 방향을 정해 내 음역에 맞는 피아노 스케일을 만듭니다.': 'Elige una nota inicial, nota más alta, intervalo y dirección para crear una escala de piano para tu registro.',
     '스케일 만들기': 'Crear escala',
+    '스케일 수정': 'Editar escala',
     '스케일': 'Escala',
     '시작음과 최고음 사이를 선택한 간격으로 움직이는 피아노 스케일입니다. CC0 라이선스의 실제 피아노 샘플을 이 기기에서만 재생합니다.': 'Una escala de piano que se mueve entre la nota inicial y la más alta con el intervalo elegido. Muestras de piano reales con licencia CC0 se reproducen solo en este dispositivo.',
     '스케일 경로': 'Recorrido de la escala',
@@ -1642,6 +1667,28 @@ export function practiceStageMessage(locale: AppLocale, currentPass: number, tot
   return messages[locale];
 }
 
+/**
+ * A failure that carries catalog copy written for the student: either copy in
+ * the locale it was raised in, or a feedback key the app resolves in the
+ * current locale. Any other error is an internal detail and shows the failed
+ * action's own copy instead (Failure visibility 1).
+ */
+export class CatalogCopyError extends Error {
+  /** The feedback key of a module without a locale; the app shows it in the current locale. */
+  readonly key: UiFeedbackMessageKey | null;
+
+  constructor(message: string, options?: ErrorOptions & { key?: UiFeedbackMessageKey }) {
+    super(message, options);
+    this.name = 'CatalogCopyError';
+    this.key = options?.key ?? null;
+  }
+
+  /** A failure named by its feedback key; its message is the Korean source copy. */
+  static keyed(key: UiFeedbackMessageKey): CatalogCopyError {
+    return new CatalogCopyError(uiFeedbackMessage('ko', key), { key });
+  }
+}
+
 export function uiFeedbackMessage(
   locale: AppLocale,
   key: UiFeedbackMessageKey,
@@ -1679,7 +1726,27 @@ export function uiFeedbackMessage(
       'source-preview-resume-failed': '이 브라우저에서 원곡 미리듣기를 이어갈 수 없습니다.',
       'leave-recording-failed': '진행 중인 로컬 녹음을 저장하지 못했습니다. 다시 시도하세요.',
       'queued-key': `${shift}반음은 다음 반복에 적용됩니다.`,
-      'queued-tempo': `${tempo} 속도는 다음 반복에 적용됩니다.`
+      'queued-tempo': `${tempo} 속도는 다음 반복에 적용됩니다.`,
+      'template-delete-list-stale': '연습을 삭제했지만 목록을 새로 고치지 못했습니다. 앱을 다시 열면 목록이 업데이트됩니다.',
+      'recording-discard-list-stale': '중단된 녹음을 삭제했지만 목록을 새로 고치지 못했습니다. 잠시 후 다시 열어 보세요.',
+      'recovery-list-failed': '중단된 녹음 목록을 불러오지 못했습니다. 녹음은 이 기기에 그대로 있으니 연습 노트를 다시 열어 보세요.',
+      'warmup-save-failed': '워밍업 변경사항을 저장하지 못했습니다. 다시 시도하세요.',
+      'warmup-missing': '이 워밍업은 이미 삭제되어 변경사항을 저장하지 않았습니다.',
+      'warmup-range-invalid': '최고음은 시작음보다 높아야 합니다.',
+      'settings-theme-save-failed': '테마를 저장하지 못해 이전 설정으로 되돌렸습니다. 다시 시도하세요.',
+      'settings-language-save-failed': '언어를 저장하지 못해 이전 설정으로 되돌렸습니다. 다시 시도하세요.',
+      'settings-ad-consent-save-failed': '광고 선택을 저장하지 못해 이전 설정으로 되돌렸습니다. 다시 시도하세요.',
+      'settings-calibration-save-failed': '마이크 보정을 저장하지 못해 이전 값으로 되돌렸습니다. 다시 시도하세요.',
+      'warmup-save-list-stale': '워밍업 변경사항을 저장했지만 목록을 새로 고치지 못했습니다. 앱을 다시 열면 목록이 업데이트됩니다.',
+      'recording-storage-low': '녹음을 시작하려면 이 브라우저에 200MB 이상의 여유 공간이 필요합니다.',
+      'template-source-missing': '저장된 원곡 파일을 찾을 수 없습니다. 새 파일로 템플릿을 다시 만드세요.',
+      'recording-delete-missing': '삭제할 녹음을 찾을 수 없습니다. 녹음 목록을 다시 확인해 주세요.',
+      'source-too-large': '원곡 파일은 50MB 이하만 사용할 수 있습니다.',
+      'source-too-long': '원곡 파일은 10분 이하만 사용할 수 있습니다.',
+      'segment-times-required': '구간 시작과 끝 시간을 모두 입력하세요.',
+      'segment-outside-source': '구간은 원곡 길이 안에서 선택해야 합니다.',
+      'segment-too-short': '연습 구간은 0.5초 이상이어야 합니다.',
+      'recording-format-unsupported': '이 브라우저는 재생 가능한 오디오 전용 로컬 녹화를 지원하지 않습니다.'
     },
     en: {
       'microphone-recording': 'Allow microphone access to record.',
@@ -1708,7 +1775,27 @@ export function uiFeedbackMessage(
       'source-preview-resume-failed': 'This browser could not continue the source preview.',
       'leave-recording-failed': 'Could not save the active local recording. Try again.',
       'queued-key': `${shift} semitones will apply on the next repeat.`,
-      'queued-tempo': `Playback at ${tempo} speed will apply on the next repeat.`
+      'queued-tempo': `Playback at ${tempo} speed will apply on the next repeat.`,
+      'template-delete-list-stale': 'The practice was deleted, but the list could not be refreshed. It updates when you open the app again.',
+      'recording-discard-list-stale': 'The interrupted recording was deleted, but the list could not be refreshed. Reopen it in a moment.',
+      'recovery-list-failed': 'Could not load the interrupted recordings. They are still on this device; reopen Practice notes to try again.',
+      'warmup-save-failed': 'Could not save the warm-up changes. Try again.',
+      'warmup-missing': 'This warm-up was already deleted, so the changes were not saved.',
+      'warmup-range-invalid': 'The highest note must be above the start note.',
+      'settings-theme-save-failed': 'The theme was not saved and was set back. Try again.',
+      'settings-language-save-failed': 'The language was not saved and was set back. Try again.',
+      'settings-ad-consent-save-failed': 'The ad choice was not saved and was set back. Try again.',
+      'settings-calibration-save-failed': 'The microphone calibration was not saved and was set back. Try again.',
+      'warmup-save-list-stale': 'The warm-up changes were saved, but the list could not be refreshed. It updates when you open the app again.',
+      'recording-storage-low': 'Recording needs at least 200 MB of free space in this browser.',
+      'template-source-missing': 'The saved song file could not be found. Create the template again with a new file.',
+      'recording-delete-missing': 'The recording to delete could not be found. Check the recording list again.',
+      'source-too-large': 'Song files must be 50 MB or smaller.',
+      'source-too-long': 'Song files must be 10 minutes or shorter.',
+      'segment-times-required': 'Enter both the start and end time of the range.',
+      'segment-outside-source': 'Choose a range within the length of the song.',
+      'segment-too-short': 'The practice range must be at least 0.5 seconds long.',
+      'recording-format-unsupported': 'This browser cannot make a playable audio-only local recording.'
     },
     ja: {
       'microphone-recording': '録音するにはマイクの権限を許可してください。',
@@ -1737,7 +1824,27 @@ export function uiFeedbackMessage(
       'source-preview-resume-failed': 'このブラウザでは原曲プレビューを続けられません。',
       'leave-recording-failed': '進行中のローカル録音を保存できません。再試行してください。',
       'queued-key': `${shift}半音は次の反復から適用されます。`,
-      'queued-tempo': `${tempo}の速度は次の反復から適用されます。`
+      'queued-tempo': `${tempo}の速度は次の反復から適用されます。`,
+      'template-delete-list-stale': '練習は削除しましたが、一覧を更新できませんでした。アプリを開き直すと一覧が更新されます。',
+      'recording-discard-list-stale': '中断された録音は削除しましたが、一覧を更新できませんでした。しばらくしてから開き直してください。',
+      'recovery-list-failed': '中断された録音の一覧を読み込めませんでした。録音はこのデバイスに残っています。練習ノートを開き直してください。',
+      'warmup-save-failed': 'ウォームアップの変更を保存できませんでした。もう一度お試しください。',
+      'warmup-missing': 'このウォームアップはすでに削除されているため、変更は保存されませんでした。',
+      'warmup-range-invalid': '最高音は開始音より高くしてください。',
+      'settings-theme-save-failed': 'テーマを保存できなかったため、元の設定に戻しました。もう一度お試しください。',
+      'settings-language-save-failed': '言語を保存できなかったため、元の設定に戻しました。もう一度お試しください。',
+      'settings-ad-consent-save-failed': '広告の選択を保存できなかったため、元の設定に戻しました。もう一度お試しください。',
+      'settings-calibration-save-failed': 'マイク補正を保存できなかったため、元の値に戻しました。もう一度お試しください。',
+      'warmup-save-list-stale': 'ウォームアップの変更は保存しましたが、一覧を更新できませんでした。アプリを開き直すと一覧が更新されます。',
+      'recording-storage-low': '録音を開始するには、このブラウザに200MB以上の空き容量が必要です。',
+      'template-source-missing': '保存された原曲ファイルが見つかりません。新しいファイルでテンプレートを作り直してください。',
+      'recording-delete-missing': '削除する録音が見つかりません。録音一覧をもう一度確認してください。',
+      'source-too-large': '原曲ファイルは50MB以下のものだけ使用できます。',
+      'source-too-long': '原曲ファイルは10分以下のものだけ使用できます。',
+      'segment-times-required': '区間の開始時間と終了時間を両方入力してください。',
+      'segment-outside-source': '区間は原曲の長さの範囲内で選んでください。',
+      'segment-too-short': '練習区間は0.5秒以上にしてください。',
+      'recording-format-unsupported': 'このブラウザは再生可能な音声のみのローカル録音に対応していません。'
     },
     'zh-CN': {
       'microphone-recording': '允许麦克风权限后即可录音。',
@@ -1766,7 +1873,27 @@ export function uiFeedbackMessage(
       'source-preview-resume-failed': '此浏览器无法继续原曲预览。',
       'leave-recording-failed': '无法保存正在进行的本地录音，请重试。',
       'queued-key': `${shift} 半音将在下一次重复时应用。`,
-      'queued-tempo': `${tempo} 速度将在下一次重复时应用。`
+      'queued-tempo': `${tempo} 速度将在下一次重复时应用。`,
+      'template-delete-list-stale': '练习已删除，但无法刷新列表。重新打开应用后列表会更新。',
+      'recording-discard-list-stale': '中断的录音已删除，但无法刷新列表。请稍后重新打开。',
+      'recovery-list-failed': '无法加载中断的录音列表。录音仍保留在此设备上，请重新打开练习笔记。',
+      'warmup-save-failed': '无法保存热身更改，请重试。',
+      'warmup-missing': '此热身已被删除，因此未保存更改。',
+      'warmup-range-invalid': '最高音必须高于起始音。',
+      'settings-theme-save-failed': '无法保存主题，已恢复为之前的设置。请重试。',
+      'settings-language-save-failed': '无法保存语言，已恢复为之前的设置。请重试。',
+      'settings-ad-consent-save-failed': '无法保存广告选择，已恢复为之前的设置。请重试。',
+      'settings-calibration-save-failed': '无法保存麦克风校准，已恢复为之前的值。请重试。',
+      'warmup-save-list-stale': '热身更改已保存，但无法刷新列表。重新打开应用后列表会更新。',
+      'recording-storage-low': '开始录音需要此浏览器至少有 200MB 可用空间。',
+      'template-source-missing': '找不到已保存的原曲文件。请使用新文件重新创建模板。',
+      'recording-delete-missing': '找不到要删除的录音。请再次检查录音列表。',
+      'source-too-large': '原曲文件不能超过 50MB。',
+      'source-too-long': '原曲文件不能超过 10 分钟。',
+      'segment-times-required': '请同时输入区间的开始时间和结束时间。',
+      'segment-outside-source': '请在原曲长度范围内选择区间。',
+      'segment-too-short': '练习区间至少需要 0.5 秒。',
+      'recording-format-unsupported': '此浏览器不支持可播放的纯音频本地录音。'
     },
     'zh-TW': {
       'microphone-recording': '允許麥克風權限後即可錄音。',
@@ -1795,7 +1922,27 @@ export function uiFeedbackMessage(
       'source-preview-resume-failed': '此瀏覽器無法繼續原曲預覽。',
       'leave-recording-failed': '無法儲存正在進行的本機錄音，請再試一次。',
       'queued-key': `${shift} 半音將在下一次重複時套用。`,
-      'queued-tempo': `${tempo} 速度將在下一次重複時套用。`
+      'queued-tempo': `${tempo} 速度將在下一次重複時套用。`,
+      'template-delete-list-stale': '練習已刪除，但無法重新整理清單。重新開啟應用程式後清單會更新。',
+      'recording-discard-list-stale': '中斷的錄音已刪除，但無法重新整理清單。請稍後再開啟。',
+      'recovery-list-failed': '無法載入中斷的錄音清單。錄音仍保留在此裝置上，請重新開啟練習筆記。',
+      'warmup-save-failed': '無法儲存暖身變更，請再試一次。',
+      'warmup-missing': '此暖身已被刪除，因此未儲存變更。',
+      'warmup-range-invalid': '最高音必須高於起始音。',
+      'settings-theme-save-failed': '無法儲存主題，已恢復為先前的設定。請再試一次。',
+      'settings-language-save-failed': '無法儲存語言，已恢復為先前的設定。請再試一次。',
+      'settings-ad-consent-save-failed': '無法儲存廣告選擇，已恢復為先前的設定。請再試一次。',
+      'settings-calibration-save-failed': '無法儲存麥克風校正，已恢復為先前的值。請再試一次。',
+      'warmup-save-list-stale': '暖身變更已儲存，但無法重新整理清單。重新開啟應用程式後清單會更新。',
+      'recording-storage-low': '開始錄音需要此瀏覽器至少有 200MB 可用空間。',
+      'template-source-missing': '找不到已儲存的原曲檔案。請使用新檔案重新建立範本。',
+      'recording-delete-missing': '找不到要刪除的錄音。請再次檢查錄音清單。',
+      'source-too-large': '原曲檔案不能超過 50MB。',
+      'source-too-long': '原曲檔案不能超過 10 分鐘。',
+      'segment-times-required': '請同時輸入區間的開始時間與結束時間。',
+      'segment-outside-source': '請在原曲長度範圍內選擇區間。',
+      'segment-too-short': '練習區間至少需要 0.5 秒。',
+      'recording-format-unsupported': '此瀏覽器不支援可播放的純音訊本機錄音。'
     },
     es: {
       'microphone-recording': 'Permite el acceso al micrófono para grabar.',
@@ -1824,7 +1971,27 @@ export function uiFeedbackMessage(
       'source-preview-resume-failed': 'Este navegador no pudo continuar la vista previa de la canción.',
       'leave-recording-failed': 'No se pudo guardar la grabación local activa. Inténtalo de nuevo.',
       'queued-key': `${shift} semitonos se aplicarán en la siguiente repetición.`,
-      'queued-tempo': `La velocidad de ${tempo} se aplicará en la siguiente repetición.`
+      'queued-tempo': `La velocidad de ${tempo} se aplicará en la siguiente repetición.`,
+      'template-delete-list-stale': 'La práctica se eliminó, pero no se pudo actualizar la lista. Se actualizará cuando vuelvas a abrir la aplicación.',
+      'recording-discard-list-stale': 'La grabación interrumpida se eliminó, pero no se pudo actualizar la lista. Vuelve a abrirla en un momento.',
+      'recovery-list-failed': 'No se pudieron cargar las grabaciones interrumpidas. Siguen en este dispositivo; vuelve a abrir las notas de práctica para intentarlo de nuevo.',
+      'warmup-save-failed': 'No se pudieron guardar los cambios del calentamiento. Inténtalo de nuevo.',
+      'warmup-missing': 'Este calentamiento ya se eliminó, así que los cambios no se guardaron.',
+      'warmup-range-invalid': 'La nota más alta debe estar por encima de la nota inicial.',
+      'settings-theme-save-failed': 'No se guardó el tema y se restableció el anterior. Inténtalo de nuevo.',
+      'settings-language-save-failed': 'No se guardó el idioma y se restableció el anterior. Inténtalo de nuevo.',
+      'settings-ad-consent-save-failed': 'No se guardó la elección de anuncios y se restableció la anterior. Inténtalo de nuevo.',
+      'settings-calibration-save-failed': 'No se guardó la calibración del micrófono y se restableció el valor anterior. Inténtalo de nuevo.',
+      'warmup-save-list-stale': 'Los cambios del calentamiento se guardaron, pero no se pudo actualizar la lista. Se actualizará cuando vuelvas a abrir la aplicación.',
+      'recording-storage-low': 'Para grabar, este navegador necesita al menos 200 MB de espacio libre.',
+      'template-source-missing': 'No se encontró el archivo de origen guardado. Vuelve a crear la plantilla con un archivo nuevo.',
+      'recording-delete-missing': 'No se encontró la grabación que quieres eliminar. Vuelve a revisar la lista de grabaciones.',
+      'source-too-large': 'El archivo de origen debe ocupar 50 MB o menos.',
+      'source-too-long': 'El archivo de origen debe durar 10 minutos o menos.',
+      'segment-times-required': 'Introduce la hora de inicio y la de fin del tramo.',
+      'segment-outside-source': 'Elige un tramo dentro de la duración de la canción.',
+      'segment-too-short': 'El tramo de práctica debe durar al menos 0,5 segundos.',
+      'recording-format-unsupported': 'Este navegador no puede hacer una grabación local solo de audio que se pueda reproducir.'
     }
   };
   return messages[locale][key];
@@ -1860,6 +2027,7 @@ export const appSourceCopy = {
   scalePractice: '스케일 연습',
   scalePracticeIntro: '시작음, 최고음, 간격, 방향을 정해 내 음역에 맞는 피아노 스케일을 만듭니다.',
   createScaleAction: '스케일 만들기',
+  editScaleTitle: '스케일 수정',
   fullSong: '전체 곡',
   pianoScale: '피아노 스케일',
   keyLabel: '키',
@@ -2081,6 +2249,37 @@ export function warmupIntervalLabel(locale: AppLocale, interval: number): string
     'zh-TW': `每 ${interval} 度`
   };
   return templates[locale];
+}
+
+export interface WarmupNameParts {
+  startNote: string;
+  highestNote: string;
+  stepDegrees: number;
+  direction: 'up' | 'down' | 'up-down';
+}
+
+/** The default name of a warm-up, composed in the locale active when it is created. */
+export function warmupDefaultName(locale: AppLocale, parts: WarmupNameParts): string {
+  const range = `${parts.startNote}–${parts.highestNote}`;
+  const step = parts.stepDegrees;
+  const words: Record<AppLocale, { scale: string; step: string; direction: Record<WarmupNameParts['direction'], string> }> = {
+    ko: { scale: '피아노 스케일', step: `${step}도`, direction: { up: '상행', down: '하행', 'up-down': '왕복' } },
+    en: {
+      scale: 'Piano scale',
+      step: ({ 2: 'by 2nds', 3: 'by 3rds', 4: 'by 4ths', 5: 'by 5ths', 8: 'by octaves' } as Record<number, string>)[step] ?? `by steps of ${step}`,
+      direction: { up: 'ascending', down: 'descending', 'up-down': 'up and down' }
+    },
+    ja: { scale: 'ピアノスケール', step: `${step}度`, direction: { up: '上行', down: '下行', 'up-down': '往復' } },
+    'zh-CN': { scale: '钢琴音阶', step: `${step}度`, direction: { up: '上行', down: '下行', 'up-down': '往返' } },
+    'zh-TW': { scale: '鋼琴音階', step: `${step}度`, direction: { up: '上行', down: '下行', 'up-down': '往返' } },
+    es: {
+      scale: 'Escala de piano',
+      step: ({ 2: 'por segundas', 3: 'por terceras', 4: 'por cuartas', 5: 'por quintas', 8: 'por octavas' } as Record<number, string>)[step] ?? `por intervalos de ${step}`,
+      direction: { up: 'ascendente', down: 'descendente', 'up-down': 'ida y vuelta' }
+    }
+  };
+  const copy = words[locale];
+  return `${copy.scale} · ${range} · ${copy.step} · ${copy.direction[parts.direction]}`;
 }
 
 const KOREAN_SOLFEGE_BY_PITCH_CLASS: Partial<Record<number, string>> = {

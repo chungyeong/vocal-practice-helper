@@ -11,6 +11,7 @@ import {
 } from '../../src/media/recording';
 import type { LocalRecording, RecordingDraft } from '../../src/storage/local-store';
 import * as recordingModule from '../../src/media/recording';
+import { CatalogCopyError } from '../../src/i18n/catalog';
 
 type RecordingFallbackReason = 'video-unsupported' | 'camera-denied' | 'camera-unavailable';
 
@@ -834,5 +835,33 @@ describe('local recording adapters', () => {
     expect(rejection.reason).toBeInstanceOf(AggregateError);
     expect((rejection.reason as AggregateError).errors).toContain(cleanupError);
     expect(harness.sink.finalizeRecording).not.toHaveBeenCalled();
+  });
+});
+
+describe('unsupported recording format guidance (Failure visibility 1)', () => {
+  it('rejects a browser without a playable audio-only format with the recording-format-unsupported key', async () => {
+    const sink: RecordingChunkSink = {
+      startRecordingDraft: vi.fn(async () => undefined),
+      appendRecordingChunk: vi.fn(async () => undefined),
+      finalizeRecording: vi.fn(async () => {
+        throw new Error('this sink finalizes nothing');
+      }),
+      discardRecordingDraft: vi.fn(async () => undefined)
+    };
+    const getUserMedia = vi.fn(async () => {
+      throw new Error('no stream is requested');
+    });
+
+    const failure = await startLocalRecording({
+      recordingId: 'r1',
+      templateId: 't1',
+      sink,
+      mediaDevices: { getUserMedia },
+      mediaSupport: { canRecord: () => false, canPlay: () => false }
+    }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(CatalogCopyError);
+    expect((failure as CatalogCopyError).key).toBe('recording-format-unsupported');
+    expect(getUserMedia).not.toHaveBeenCalled();
   });
 });

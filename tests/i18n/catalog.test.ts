@@ -1,4 +1,4 @@
-import { appSourceCopy, bootstrapFailureCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, type AppLocale } from '../../src/i18n/catalog';
+import { appSourceCopy, bootstrapFailureCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
 
 type RecordingOverlayCopy = (
@@ -250,6 +250,95 @@ describe('local interface translations', () => {
       expect(feedback(locale, key, { sourceName: 'song.mp3', semitoneShift: -2 })).toEqual(expect.any(String));
       expect(feedback(locale, key, { sourceName: 'song.mp3', semitoneShift: -2 }).length).toBeGreaterThan(0);
     }
+  });
+
+  describe('failure visibility and warm-up edit copy (Failure visibility 1-4, warm-up contract 8-9)', () => {
+    const NEW_FEEDBACK_KEYS = [
+      'template-delete-list-stale',
+      'recording-discard-list-stale',
+      'recovery-list-failed',
+      'warmup-save-failed',
+      'warmup-missing',
+      'warmup-range-invalid',
+      'settings-theme-save-failed',
+      'settings-language-save-failed',
+      'settings-ad-consent-save-failed',
+      'settings-calibration-save-failed',
+      'warmup-save-list-stale',
+      'recording-storage-low',
+      'template-source-missing',
+      'recording-delete-missing',
+      'source-too-large',
+      'source-too-long',
+      'segment-times-required',
+      'segment-outside-source',
+      'segment-too-short',
+      'recording-format-unsupported'
+    ] as const;
+    const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+    const feedback = uiFeedbackMessage as (locale: AppLocale, key: string) => string;
+
+    it.each(NEW_FEEDBACK_KEYS)('writes %s in Korean for ko and without Hangul or pasted English elsewhere', (key) => {
+      const english = feedback('en', key);
+      expect(feedback('ko', key)).toMatch(KOREAN);
+      expect(english.length).toBeGreaterThan(0);
+      expect(english).not.toMatch(KOREAN);
+      for (const locale of ['ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+        const localized = feedback(locale, key);
+        expect(localized.length).toBeGreaterThan(0);
+        expect(localized).not.toMatch(KOREAN);
+        expect(localized).not.toBe(english);
+      }
+    });
+
+    // Bootstrap reloads the templates, so a stale list is fixed by opening the app again (Failure visibility 3).
+    it.each([
+      ['template-delete-list-stale', {
+        ko: '연습을 삭제했지만 목록을 새로 고치지 못했습니다. 앱을 다시 열면 목록이 업데이트됩니다.',
+        en: 'The practice was deleted, but the list could not be refreshed. It updates when you open the app again.',
+        ja: '練習は削除しましたが、一覧を更新できませんでした。アプリを開き直すと一覧が更新されます。',
+        'zh-CN': '练习已删除，但无法刷新列表。重新打开应用后列表会更新。',
+        'zh-TW': '練習已刪除，但無法重新整理清單。重新開啟應用程式後清單會更新。',
+        es: 'La práctica se eliminó, pero no se pudo actualizar la lista. Se actualizará cuando vuelvas a abrir la aplicación.'
+      }],
+      ['warmup-save-list-stale', {
+        ko: '워밍업 변경사항을 저장했지만 목록을 새로 고치지 못했습니다. 앱을 다시 열면 목록이 업데이트됩니다.',
+        en: 'The warm-up changes were saved, but the list could not be refreshed. It updates when you open the app again.',
+        ja: 'ウォームアップの変更は保存しましたが、一覧を更新できませんでした。アプリを開き直すと一覧が更新されます。',
+        'zh-CN': '热身更改已保存，但无法刷新列表。重新打开应用后列表会更新。',
+        'zh-TW': '暖身變更已儲存，但無法重新整理清單。重新開啟應用程式後清單會更新。',
+        es: 'Los cambios del calentamiento se guardaron, pero no se pudo actualizar la lista. Se actualizará cuando vuelvas a abrir la aplicación.'
+      }]
+    ] as const)('says %s updates when the app is opened again', (key, expected) => {
+      for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+        expect(feedback(locale, key)).toBe(expected[locale]);
+      }
+    });
+
+    // The type allows any step; a step the scale builder never produces still gets locale words.
+    it.each([
+      ['en', 'Piano scale · C3–C4 · by steps of 6 · ascending'],
+      ['es', 'Escala de piano · C3–C4 · por intervalos de 6 · ascendente']
+    ] as const)('names an unnamed step in %s words', (locale, expected) => {
+      expect(warmupDefaultName(locale, { startNote: 'C3', highestNote: 'C4', stepDegrees: 6, direction: 'up' })).toBe(expected);
+    });
+
+    it('translates the warm-up edit title in every non-Korean locale', () => {
+      const title = (appSourceCopy as Record<string, string>).editScaleTitle ?? '';
+      expect(title).toMatch(KOREAN);
+      for (const locale of ['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+        expect(localizeAppCopy(locale, title)).not.toMatch(KOREAN);
+      }
+    });
+
+    it('writes the warm-up edit title in each non-English locale instead of pasting the English title', () => {
+      const title = (appSourceCopy as Record<string, string>).editScaleTitle ?? '';
+      const english = localizeAppCopy('en', title);
+      expect(english).not.toBe(title);
+      for (const locale of ['ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+        expect(localizeAppCopy(locale, title)).not.toBe(english);
+      }
+    });
   });
 
   it('formats every finite pitch-shift capability reason as a complete six-locale explanation', () => {

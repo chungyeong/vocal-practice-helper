@@ -4,7 +4,8 @@ import {
   type LocalAudioPlaybackFailureReason,
   type PlaybackStartResult
 } from './audio/engine';
-import { validateLoopCount, validateRestSeconds, validateSegment, validateSemitoneShift, validateTempoRate, type Segment } from './domain/models';
+import { validateLoopCount, validateRestSeconds, validateSegment, validateSemitoneShift, validateTempoRate, type Segment, type ValidationResult } from './domain/models';
+import { CatalogCopyError } from './i18n/catalog';
 import { queueSemitoneChange, queueTempoChange } from './audio/pitch-shift';
 import { PracticeScheduler, type SchedulerEvent } from './practice/scheduler';
 import { normalizeReferencePitchEvents, type ReferencePitchEvent } from './practice/reference-pitch';
@@ -77,11 +78,11 @@ export async function inspectLocalSource(
   audio: Pick<LocalAudioEngine, 'load' | 'getWaveformPeaks'>
 ): Promise<{ durationSec: number; waveformPeaks: number[] }> {
   if (source.size > MAX_SOURCE_BYTES) {
-    throw new Error('원곡 파일은 50MB 이하만 사용할 수 있습니다.');
+    throw CatalogCopyError.keyed('source-too-large');
   }
   const durationSec = await audio.load(source);
   if (durationSec > MAX_SOURCE_DURATION_SEC) {
-    throw new Error('원곡 파일은 10분 이하만 사용할 수 있습니다.');
+    throw CatalogCopyError.keyed('source-too-long');
   }
   return { durationSec, waveformPeaks: audio.getWaveformPeaks() };
 }
@@ -118,11 +119,11 @@ export function createStartPracticeHandler(dependencies: StartPracticeDependenci
     const start = normalizeStartInput(input);
     const source = start.source;
     if (source.size > MAX_SOURCE_BYTES) {
-      throw new Error('원곡 파일은 50MB 이하만 사용할 수 있습니다.');
+      throw CatalogCopyError.keyed('source-too-large');
     }
     const durationSec = await dependencies.audio.load(source);
     if (durationSec > MAX_SOURCE_DURATION_SEC) {
-      throw new Error('원곡 파일은 10분 이하만 사용할 수 있습니다.');
+      throw CatalogCopyError.keyed('source-too-long');
     }
     const semitoneShift = unwrap(validateSemitoneShift(start.semitoneShift));
     const tempoRate = unwrap(validateTempoRate(start.tempoRate));
@@ -196,7 +197,7 @@ function validateSegmentSelection(startSec: number | null, endSec: number | null
     return null;
   }
   if (!hasStart || !hasEnd) {
-    throw new Error('구간 시작과 끝 시간을 모두 입력하세요.');
+    throw CatalogCopyError.keyed('segment-times-required');
   }
   return unwrap(
     validateSegment({
@@ -207,9 +208,9 @@ function validateSegmentSelection(startSec: number | null, endSec: number | null
   );
 }
 
-function unwrap<T>(result: { ok: true; value: T } | { ok: false; message: string }): T {
+function unwrap<T>(result: ValidationResult<T>): T {
   if (!result.ok) {
-    throw new Error(result.message);
+    throw result.key ? CatalogCopyError.keyed(result.key) : new Error(result.message);
   }
   return result.value;
 }

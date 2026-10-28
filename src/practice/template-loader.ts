@@ -1,6 +1,7 @@
 import { inspectLocalSource, type PracticeStartInput } from '../app-runtime';
 import type { LocalAudioEngine } from '../audio/engine';
 import type { PitchShiftCapability } from '../audio/pitch-shift';
+import { CatalogCopyError, uiFeedbackMessage, type AppLocale } from '../i18n/catalog';
 import type { PracticeTemplate } from '../storage/local-store';
 import { createWarmupTemplate, type WarmupTemplateInput } from './warmup-template';
 
@@ -16,6 +17,8 @@ export interface TemplateLoaderDependencies {
   /** Makes a song template current: its decoded source and key/tempo capability are already loaded. */
   activateSong(template: PracticeTemplate, capability: PitchShiftCapability): void;
   activateWarmup(template: PracticeTemplate): void;
+  /** The current interface locale; a warm-up started without a name gets its default name in it. */
+  locale(): AppLocale;
 }
 
 export interface TemplateLoader {
@@ -98,7 +101,7 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
         return null;
       }
       if (!source) {
-        throw new Error('저장된 원곡 파일을 찾을 수 없습니다. 새 파일로 템플릿을 다시 만드세요.');
+        throw new CatalogCopyError(uiFeedbackMessage(dependencies.locale(), 'template-source-missing'));
       }
       await dependencies.audio.load(source);
       if (!isCurrent()) {
@@ -114,7 +117,7 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
       return preflightAndActivate(template, isCurrent);
     }),
     startWarmup: (input) => runLatest(null, null, async (isCurrent) => {
-      const template = createWarmupTemplate(input);
+      const template = createWarmupTemplate(input, { locale: dependencies.locale() });
       await dependencies.store.saveTemplate(template);
       if (!isCurrent()) {
         return null;

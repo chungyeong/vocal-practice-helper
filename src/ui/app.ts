@@ -1,7 +1,9 @@
 import type { PlaybackFailureReason, PracticeStartInput, PracticeTemplateUpdateInput } from '../app-runtime';
 import type { IsolatedAdFrame } from '../privacy';
-import type { WarmupTemplateInput } from '../practice/warmup-template';
-import { isDeleteDatabaseBlockedError, type AdConsent, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
+import { MAX_WARMUP_PASSES } from '../domain/music';
+import { warmupEditorValues, type WarmupTemplateInput } from '../practice/warmup-template';
+import type { SettingsField } from '../settings/settings-persistence';
+import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isTemplateNotFoundError, type AdConsent, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
 import { heldReferenceMidiAt, normalizeReferencePitchEvents, type ReferencePitchEvent } from '../practice/reference-pitch';
 import {
@@ -22,6 +24,7 @@ import {
 import { formatPracticeTime, parsePracticeTime } from './time';
 import {
   appSourceCopy,
+  CatalogCopyError,
   localizedDocumentTitle,
   localizeAppCopy,
   loopCountLabel,
@@ -36,8 +39,10 @@ import {
   segmentRangeLabel,
   settingsDataCopy,
   uiFeedbackMessage,
+  warmupDefaultName,
   warmupIntervalLabel,
   type SettingsDataCopy,
+  type UiFeedbackMessageKey,
   type AppLocale,
   type LanguagePreference
 } from '../i18n/catalog';
@@ -65,6 +70,22 @@ const TEMPO_PERCENT_MAX = 100;
 const TEMPO_PERCENT_STEP = 5;
 // Short alias for the Korean source copy referenced throughout the render templates.
 const S = appSourceCopy;
+// The status line each view renders; a view without one shows no status message.
+const STATUS_LINE_SELECTORS: Partial<Record<View, string>> = {
+  home: '.home-message',
+  editor: '.form-message',
+  'warmup-editor': '.form-message',
+  practice: '.practice-message',
+  'result-audio': '[data-result-message]',
+  'result-video': '[data-result-message]',
+  settings: '.settings-message'
+};
+const SETTINGS_SAVE_FAILURE_KEYS: Record<SettingsField, UiFeedbackMessageKey> = {
+  theme: 'settings-theme-save-failed',
+  language: 'settings-language-save-failed',
+  adConsent: 'settings-ad-consent-save-failed',
+  microphoneCalibrationCents: 'settings-calibration-save-failed'
+};
 
 export interface LocalPracticeApp {
   navigate(view: Exclude<View, 'launch' | 'settings'>): void;
@@ -81,7 +102,36 @@ export interface LocalPracticeApp {
   setPitchShiftCapability(capability: PitchShiftCapability): void;
   setRecordingActive(isActive: boolean): void;
   showRecording(recording: LocalRecording): void;
+  /** The recovery list could not be loaded: Home shows that instead of the stale list until a list is set. */
+  setRecoverableRecordingsUnavailable(): void;
+  // Settings applied from outside the Settings controls (a reverted save).
+  setTheme(theme: ThemePreference): void;
+  setLanguagePreference(language: LanguagePreference): void;
+  setAdConsent(consent: AdConsent): void;
+  setCalibrationCents(cents: number): void;
+  /** Says a settings change was not saved, on the status line of the current view. */
+  showSettingsSaveFailure(field: SettingsField): void;
   destroy(): void;
+}
+
+/** A deletion or discard that succeeded but whose list could not be reloaded. */
+export type ListRefreshResult = 'list-refresh-failed';
+
+/** A saved edit whose list could not be reloaded. */
+export interface SavedWithStaleList {
+  template: PracticeTemplate;
+  listRefresh: ListRefreshResult;
+}
+
+interface WarmupEditorDraft {
+  startNote: string;
+  highestNote: string;
+  stepDegrees: number;
+  direction: NonNullable<WarmupTemplateInput['direction']>;
+  bpm: number;
+  passes: number;
+  restSeconds: number;
+  name: string;
 }
 
 export interface RestCountdownView {
@@ -133,9 +183,15 @@ export interface RenderAppOptions {
   // With a template id (that template is being deleted), only an open or edit of that template is dropped.
   onCancelPendingTemplateLoad?: (templateId?: string) => void;
   onSaveTemplateEdit?: (templateId: string, input: PracticeTemplateUpdateInput) => Promise<PracticeTemplate> | PracticeTemplate;
-  onDeleteTemplate?: (templateId: string) => Promise<void> | void;
+  onSaveWarmupEdit?: (
+    templateId: string,
+    input: WarmupTemplateInput
+  ) => Promise<PracticeTemplate | SavedWithStaleList> | PracticeTemplate | SavedWithStaleList;
+  onDeleteTemplate?: (templateId: string) => Promise<ListRefreshResult | void> | ListRefreshResult | void;
   onRecoverRecording?: (recordingId: string) => Promise<LocalRecording | null> | LocalRecording | null;
-  onDiscardRecoverableRecording?: (recordingId: string) => Promise<void> | void;
+  onDiscardRecoverableRecording?: (recordingId: string) => Promise<ListRefreshResult | void> | ListRefreshResult | void;
+  /** Reloads the recovery list after it could not be loaded; the result arrives through setRecoverableRecordings. */
+  onRetryRecoverableRecordings?: () => void;
   onTogglePlayback?: () => Promise<PlaybackState | void> | PlaybackState | void;
   onPracticeTitleChange?: (templateId: string, name: string) => Promise<PracticeTemplate> | PracticeTemplate;
   onPracticeRepeatSettingsChange?: (settings: Pick<PracticeTemplate, 'loopCount' | 'restSeconds'>) => Promise<PracticeTemplate> | PracticeTemplate;
@@ -217,7 +273,22 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let referenceAnalysisInProgress = false;
   let referenceAnalysisAbortController: AbortController | null = null;
   let pendingTemplateDeletion: PracticeTemplate | null = null;
+  // The failure of the deletion the open dialog confirmed; shown inside the dialog.
+  let templateDeletionFailure: string | null = null;
   let recoverableRecordings: LocalRecording[] = [];
+  let recoveryListUnavailable = false;
+  // The saved warm-up the warm-up editor edits; null while it creates one.
+  let editingWarmup: PracticeTemplate | null = null;
+  let warmupDraft = defaultWarmupDraft(locale);
+  // A name the student typed is kept; an untouched or emptied one follows the scale.
+  let warmupNameEdited = false;
+  // The message on the status line of the view it was shown on. It survives
+  // re-renders of that view until the student navigates or starts another action;
+  // a stale recovery list notice also ends when the list loads.
+  let statusMessage: { view: View; text: string; recoveryListStale: boolean } | null = null;
+  // Counts navigations, so a late result of an action that did not change the
+  // view applies only to the page it was started on (Failure visibility 5).
+  let viewGeneration = 0;
   let pendingRecordingDeletion: RecordingViewState | null = null;
   let savedRecordings: RecordingSummary[] = [];
   let pendingSavedRecordingDeletion: RecordingSummary | null = null;
@@ -249,8 +320,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const render = () => {
     document.documentElement.lang = locale;
     document.title = localizedDocumentTitle(locale);
-    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null));
+    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, { draft: warmupDraft, editing: editingWarmup !== null }));
     localizeRenderedCopy(root, locale);
+    if (statusMessage?.view === view) {
+      writeStatusLine(root, view, statusMessage.text);
+    }
     if (view === 'practice') {
       const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;
       currentPracticePass = normalizePracticePass(currentPracticePass, visibleTotalPasses);
@@ -262,6 +336,49 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       updateLivePitch(root, latestPitch, locale);
     }
     updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange));
+  };
+
+  /** Shows a message on the status line of the current view when it is one of the given views. */
+  const showViewMessage = (views: readonly View[] | null, message: string, recoveryListStale = false) => {
+    if ((views && !views.includes(view)) || !STATUS_LINE_SELECTORS[view]) {
+      return;
+    }
+    statusMessage = message ? { view, text: message, recoveryListStale } : null;
+    writeStatusLine(root, view, message);
+  };
+  const setMessage = (message: string) => showViewMessage(['home', 'editor', 'warmup-editor'], message);
+  const setPracticeMessage = (message: string) => showViewMessage(['practice'], message);
+  const setSettingsMessage = (message: string) => showViewMessage(['settings'], message);
+  const setResultMessage = (message: string) => showViewMessage(['result-audio', 'result-video'], localizeAppCopy(locale, message));
+  const showCurrentViewMessage = (message: string) => showViewMessage(null, message);
+  // A discard succeeded but the recovery list did not reload; a later successful load clears this.
+  const showRecoveryListStale = () => showViewMessage(['home'], uiFeedbackMessage(locale, 'recording-discard-list-stale'), true);
+  // The student starts another action: the message of the previous one no longer applies.
+  const clearViewMessage = () => showViewMessage(null, '');
+
+  // The store has no locale, so a recording it no longer holds is told apart by the error's kind.
+  const recordingDeletionFailureMessage = (error: unknown) => (isRecordingNotFoundError(error)
+    ? uiFeedbackMessage(locale, 'recording-delete-missing')
+    : messageFromError(error, settingsDataCopy(locale).recordingDeleteFailed, locale));
+
+  const showSettingsSaveFailure = (field: SettingsField) => {
+    showCurrentViewMessage(uiFeedbackMessage(locale, SETTINGS_SAVE_FAILURE_KEYS[field]));
+  };
+
+  /**
+   * Hands an applied settings change to its handler. The handler reverts and
+   * reports a failed save itself; a handler that throws or rejects is still
+   * reported here instead of failing unhandled.
+   */
+  const persistSetting = (field: SettingsField, save: () => Promise<void> | void) => {
+    let saving: Promise<void> | void;
+    try {
+      saving = save();
+    } catch {
+      showSettingsSaveFailure(field);
+      return;
+    }
+    void Promise.resolve(saving).catch(() => showSettingsSaveFailure(field));
   };
 
   const updateLivePitchChart = () => {
@@ -362,7 +479,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       })
       .catch((error: unknown) => {
         if (view === 'settings') {
-          setSettingsMessage(root, messageFromError(error, settingsDataCopy(locale).recordingsLoadFailed, locale));
+          setSettingsMessage(messageFromError(error, settingsDataCopy(locale).recordingsLoadFailed, locale));
         }
       });
   };
@@ -387,6 +504,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const navigate = (nextView: View) => {
     stopSourcePreview();
     practiceLeavePending = false;
+    statusMessage = null;
+    viewGeneration += 1;
+    // A template deletion dialog belongs to the Home it was opened on.
+    pendingTemplateDeletion = null;
+    templateDeletionFailure = null;
     // A deletion dialog belongs to the result page it was opened on.
     pendingRecordingDeletion = null;
     // The headphones check belongs to the Practice page it was opened on.
@@ -413,6 +535,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     render();
     if (nextView === 'practice' && practiceMicrophoneState === 'idle') {
       runPracticeMicrophoneAttempt();
+    }
+    if (nextView === 'home' && recoveryListUnavailable) {
+      // Entering Home retries the recovery list once (Failure visibility 4).
+      options.onRetryRecoverableRecordings?.();
     }
   };
 
@@ -446,10 +572,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         recordingActive = false;
         updateRecordingButton(root, recordingActive, locale);
         if (isMicrophonePermissionError(error)) {
-          setPracticeMessage(root, uiFeedbackMessage(locale, 'microphone-recording'));
+          setPracticeMessage(uiFeedbackMessage(locale, 'microphone-recording'));
           return;
         }
-        setPracticeMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'recording-generic'), locale));
+        setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'recording-generic'), locale));
       })
       .finally(() => {
         const current = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
@@ -462,13 +588,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const runReferenceAnalysis = () => {
     if (!sourcePreview || !options.onAnalyzeReferencePitches || referenceAnalysisInProgress) {
       if (!referenceAnalysisInProgress) {
-        setMessage(root, uiFeedbackMessage(locale, 'source-analyze-failed'));
+        setMessage(uiFeedbackMessage(locale, 'source-analyze-failed'));
       }
       return;
     }
     const analysisRange = resolveReferenceAnalysisRange(root, sourcePreview.durationSec);
     if (!analysisRange) {
-      setMessage(root, uiFeedbackMessage(locale, 'invalid-range'));
+      setMessage(uiFeedbackMessage(locale, 'invalid-range'));
       return;
     }
     const generation = referenceAnalysisGeneration;
@@ -516,14 +642,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         // range and settings and the playing source preview stay untouched.
         updateSourceReferenceLane(root, editingReferencePitches, sourcePreview.durationSec, locale);
         updateReferenceAnalysisSection(root, editingReferencePitches, locale);
-        setMessage(root, '');
+        setMessage('');
       })
       .catch((error: unknown) => {
         if (generation !== referenceAnalysisGeneration) {
           return;
         }
         const fallback = uiFeedbackMessage(locale, 'source-analyze-failed');
-        setMessage(root, callbackThrewSynchronously ? fallback : messageFromError(error, fallback, locale));
+        setMessage(callbackThrewSynchronously ? fallback : messageFromError(error, fallback, locale));
       })
       .finally(() => {
         if (generation !== referenceAnalysisGeneration) {
@@ -545,6 +671,55 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       });
   };
 
+  const saveWarmupEdit = (input: WarmupTemplateInput) => {
+    if (!editingWarmup) {
+      return;
+    }
+    const isLatestIntent = beginViewIntent();
+    void Promise.resolve(options.onSaveWarmupEdit?.(editingWarmup.id, input))
+      .then((saved) => {
+        if (!saved) {
+          return;
+        }
+        const staleList = 'listRefresh' in saved;
+        const template = staleList ? saved.template : saved;
+        // The app lists the saved revision itself, also when the list could not be reloaded.
+        templates = templates.map((listed) => (listed.id === template.id ? template : listed));
+        if (!isLatestIntent()) {
+          // The student already went on; Home lists the revision without a message (Failure visibility 5).
+          if (view === 'home') {
+            render();
+          }
+          return;
+        }
+        editingWarmup = null;
+        navigate('home');
+        if (staleList) {
+          setMessage(uiFeedbackMessage(locale, 'warmup-save-list-stale'));
+        }
+      })
+      .catch((error: unknown) => {
+        if (!isLatestIntent()) {
+          return;
+        }
+        setMessage(isTemplateNotFoundError(error)
+          ? uiFeedbackMessage(locale, 'warmup-missing')
+          : messageFromError(error, uiFeedbackMessage(locale, 'warmup-save-failed'), locale));
+      });
+  };
+
+  // Failure visibility 1 exception: the launch gate's "seen" flag is a
+  // convenience, so failing to store it lets the student proceed unreported.
+  const rememberLaunchGateDismissal = () => {
+    let remembering: Promise<void> | void;
+    try {
+      remembering = options.onDismissLaunchGate?.();
+    } catch {
+      return;
+    }
+    void Promise.resolve(remembering).catch(() => undefined);
+  };
+
   const onClick = (event: Event) => {
     const target = event.target as HTMLElement;
     const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
@@ -556,7 +731,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
 
     if (action === 'dismiss-launch-gate') {
-      void Promise.resolve(options.onDismissLaunchGate?.());
+      rememberLaunchGateDismissal();
       beginViewIntent();
       navigate('home');
       return;
@@ -611,7 +786,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           pendingSavedRecordingDeletion = null;
           if (view === 'settings') {
             render();
-            setSettingsMessage(root, messageFromError(error, settingsDataCopy(locale).recordingDeleteFailed, locale));
+            setSettingsMessage(recordingDeletionFailureMessage(error));
           }
         })
         .finally(() => {
@@ -641,7 +816,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           render();
           const copy = settingsDataCopy(locale);
           const fallback = isDeleteDatabaseBlockedError(error) ? copy.deleteAllBlocked : copy.deleteAllFailed;
-          setSettingsMessage(root, messageFromError(error, fallback, locale));
+          setSettingsMessage(messageFromError(error, fallback, locale));
         });
       return;
     }
@@ -649,7 +824,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const nextTheme = target.closest<HTMLElement>('[data-theme-option]')?.dataset.themeOption as ThemePreference | undefined;
       if (nextTheme && isThemePreference(nextTheme)) {
         theme = nextTheme;
-        void Promise.resolve(options.onThemeChange?.(theme));
+        clearViewMessage();
+        const selected = theme;
+        persistSetting('theme', () => options.onThemeChange?.(selected));
         render();
       }
       return;
@@ -659,7 +836,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       if (nextLanguage === 'system' || ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'].includes(nextLanguage ?? '')) {
         languagePreference = nextLanguage as LanguagePreference;
         locale = resolveAppLocale(languagePreference, navigator.languages);
-        void Promise.resolve(options.onLanguageChange?.(languagePreference));
+        clearViewMessage();
+        const selected = languagePreference;
+        persistSetting('language', () => options.onLanguageChange?.(selected));
         render();
       }
       return;
@@ -668,7 +847,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const nextConsent = target.closest<HTMLElement>('[data-ad-consent]')?.dataset.adConsent;
       if (isAdConsent(nextConsent)) {
         adConsent = nextConsent;
-        void Promise.resolve(options.onAdConsentChange?.(adConsent));
+        clearViewMessage();
+        const selected = adConsent;
+        persistSetting('adConsent', () => options.onAdConsentChange?.(selected));
         render();
       }
       return;
@@ -728,6 +909,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'new-warmup') {
+      editingWarmup = null;
+      warmupDraft = defaultWarmupDraft(locale);
+      warmupNameEdited = false;
       beginViewIntent();
       navigate('warmup-editor');
       return;
@@ -735,6 +919,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (action === 'open-template') {
       const templateId = target.closest<HTMLElement>('[data-template-id]')?.dataset.templateId;
       if (templateId) {
+        clearViewMessage();
         const isLatestIntent = beginTemplateLoadIntent();
         void Promise.resolve(options.onOpenTemplate?.(templateId))
           .then((template) => {
@@ -748,7 +933,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           })
           .catch((error: unknown) => {
             if (isLatestIntent()) {
-              setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
+              setMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
             }
           });
       }
@@ -758,6 +943,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const templateId = target.closest<HTMLElement>('[data-template-id]')?.dataset.templateId;
       const fallback = templates.find((template) => template.id === templateId) ?? null;
       if (templateId) {
+        clearViewMessage();
         const isLatestIntent = beginTemplateLoadIntent();
         void Promise.resolve(options.onEditTemplate?.(templateId) ?? fallback)
           .then((template) => {
@@ -765,7 +951,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
               return;
             }
             if (!template) {
-              throw new Error(S.templateNotFound);
+              throw new CatalogCopyError(localizeAppCopy(locale, S.templateNotFound));
+            }
+            if (template.type === 'warmup') {
+              // A warm-up has no song source: the warm-up editor edits it (Piano scale warm-up contract 8).
+              warmupDraft = warmupDraftFromTemplate(template);
+              warmupNameEdited = true;
+              editingWarmup = template;
+              navigate('warmup-editor');
+              return;
             }
             const openEditor = (retainedSource: File | null) => {
               editingTemplate = template;
@@ -790,7 +984,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           })
           .catch((error: unknown) => {
             if (isLatestIntent()) {
-              setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
+              setMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
             }
           });
       }
@@ -798,6 +992,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'save-template-edit' && editingTemplate) {
       const input = readTemplateUpdateInput(root, editorDraft, editingReferencePitches);
+      if (!input.name) {
+        setMessage(uiFeedbackMessage(locale, 'template-name-required'));
+        return;
+      }
+      clearViewMessage();
       const isLatestIntent = beginViewIntent();
       void Promise.resolve(options.onSaveTemplateEdit?.(editingTemplate.id, input))
         .then((template) => {
@@ -814,7 +1013,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         })
         .catch((error: unknown) => {
           if (isLatestIntent()) {
-            setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-save-failed'), locale));
+            setMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-save-failed'), locale));
           }
         });
       return;
@@ -822,37 +1021,56 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (action === 'request-delete-template') {
       const templateId = target.closest<HTMLElement>('[data-template-id]')?.dataset.templateId;
       pendingTemplateDeletion = templates.find((template) => template.id === templateId) ?? null;
+      templateDeletionFailure = null;
       if (pendingTemplateDeletion) {
+        clearViewMessage();
         render();
       }
       return;
     }
     if (action === 'cancel-delete-template') {
       pendingTemplateDeletion = null;
+      templateDeletionFailure = null;
       render();
       return;
     }
     if (action === 'confirm-delete-template' && pendingTemplateDeletion) {
       const deleting = pendingTemplateDeletion;
+      const page = viewGeneration;
       // Deleting does not change the view, so it is no view intent: only a
       // pending open or edit of the deleted template is dropped, and it stays
       // dropped even if the deletion fails.
       options.onCancelPendingTemplateLoad?.(deleting.id);
+      clearViewMessage();
+      if (templateDeletionFailure) {
+        templateDeletionFailure = null;
+        render();
+      }
       void Promise.resolve(options.onDeleteTemplate?.(deleting.id))
-        .then(() => {
+        .then((result) => {
           templates = templates.filter((template) => template.id !== deleting.id);
           if (editingTemplate?.id === deleting.id) {
             editingTemplate = null;
           }
-          pendingTemplateDeletion = null;
+          if (pendingTemplateDeletion === deleting) {
+            pendingTemplateDeletion = null;
+            templateDeletionFailure = null;
+          }
           if (view === 'home') {
             render();
           }
-        })
-        .catch((error: unknown) => {
-          if (view === 'home') {
-            setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-delete-failed'), locale));
+          if (result === 'list-refresh-failed' && page === viewGeneration) {
+            setMessage(uiFeedbackMessage(locale, 'template-delete-list-stale'));
           }
+        })
+        .catch(() => {
+          // The failure belongs to the dialog that confirmed this deletion
+          // (Failure visibility 3); a closed dialog or a later page shows nothing.
+          if (page !== viewGeneration || pendingTemplateDeletion !== deleting) {
+            return;
+          }
+          templateDeletionFailure = uiFeedbackMessage(locale, 'template-delete-failed');
+          render();
         });
       return;
     }
@@ -862,6 +1080,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         // The result page replaces Home once the recording is read. A template
         // opened before that is superseded and stays so even when no recording
         // is found; one opened after it is the newer intent and keeps Practice.
+        clearViewMessage();
         const isLatestIntent = beginViewIntent();
         void Promise.resolve(options.onRecoverRecording?.(recordingId))
           .then((partial) => {
@@ -871,7 +1090,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           })
           .catch((error: unknown) => {
             if (isLatestIntent()) {
-              setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'recording-recover-failed'), locale));
+              setMessage(messageFromError(error, uiFeedbackMessage(locale, 'recording-recover-failed'), locale));
             }
           });
       }
@@ -882,20 +1101,31 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       if (recordingId) {
         // Discarding from a result page leaves it for Home; from Home it only updates the list.
         const isLatestIntent = view === 'result-audio' || view === 'result-video' ? beginViewIntent() : null;
+        const page = viewGeneration;
+        clearViewMessage();
         void Promise.resolve(options.onDiscardRecoverableRecording?.(recordingId))
-          .then(() => {
+          .then((result) => {
             recoverableRecordings = recoverableRecordings.filter((partial) => partial.id !== recordingId);
+            const staleList = result === 'list-refresh-failed';
             if (!isLatestIntent) {
               if (view === 'home') {
                 render();
               }
+              if (staleList && page === viewGeneration) {
+                showRecoveryListStale();
+              }
             } else if (isLatestIntent()) {
               navigate('home');
+              if (staleList) {
+                showRecoveryListStale();
+              }
             }
           })
           .catch((error: unknown) => {
-            if (isLatestIntent ? isLatestIntent() : view === 'home') {
-              setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'recording-discard-failed'), locale));
+            const reportable = isLatestIntent ? isLatestIntent() : page === viewGeneration;
+            if (reportable) {
+              // Home or the result page the discard was started on.
+              showCurrentViewMessage(messageFromError(error, uiFeedbackMessage(locale, 'recording-discard-failed'), locale));
             }
           });
       }
@@ -919,7 +1149,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           .catch((error: unknown) => {
             if (isLatestIntent()) {
               practiceLeavePending = false;
-              setPracticeMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'leave-recording-failed'), locale));
+              setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'leave-recording-failed'), locale));
             }
           });
       } else {
@@ -945,7 +1175,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if ((action === 'set-segment-start' || action === 'set-segment-end') && sourcePreview) {
       const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
       if (!preview) {
-        setMessage(root, uiFeedbackMessage(locale, 'source-preview-unavailable'));
+        setMessage(uiFeedbackMessage(locale, 'source-preview-unavailable'));
         return;
       }
       setSegmentBoundary(root, action === 'set-segment-start' ? 'start' : 'end', preview.currentTime, sourcePreview.durationSec);
@@ -957,18 +1187,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const start = practiceTimeOrNull(root.querySelector<HTMLInputElement>('[name="segment-start"]')?.value ?? '');
       const end = practiceTimeOrNull(root.querySelector<HTMLInputElement>('[name="segment-end"]')?.value ?? '');
       if (!preview || start === null || end === null || end - start < 0.5) {
-        setMessage(root, uiFeedbackMessage(locale, 'invalid-range'));
+        setMessage(uiFeedbackMessage(locale, 'invalid-range'));
         return;
       }
       preview.currentTime = start;
       rangePreviewActive = true;
-      void preview.play().catch(() => setMessage(root, uiFeedbackMessage(locale, 'source-preview-play-failed')));
+      void preview.play().catch(() => setMessage(uiFeedbackMessage(locale, 'source-preview-play-failed')));
       updateSourcePreviewPosition(root, start, sourcePreview.durationSec);
       return;
     }
     if (action === 'start-practice') {
       if (!selectedSource) {
-        setMessage(root, uiFeedbackMessage(locale, 'source-required'));
+        setMessage(uiFeedbackMessage(locale, 'source-required'));
         return;
       }
       const input = readPracticeStartInput(root, selectedSource, editorDraft, editingReferencePitches);
@@ -976,7 +1206,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       if (saveButton) {
         saveButton.disabled = true;
       }
-      setMessage(root, uiFeedbackMessage(locale, 'source-preparing'));
+      setMessage(uiFeedbackMessage(locale, 'source-preparing'));
       const isLatestIntent = beginTemplateLoadIntent();
       void Promise.resolve(options.onStartPractice?.(input))
         .then((template) => {
@@ -992,7 +1222,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         })
         .catch((error: unknown) => {
           if (isLatestIntent()) {
-            setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'source-open-failed'), locale));
+            setMessage(messageFromError(error, uiFeedbackMessage(locale, 'source-open-failed'), locale));
           }
         })
         .finally(() => {
@@ -1004,9 +1234,19 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         });
       return;
     }
-    if (action === 'start-warmup') {
+    if (action === 'start-warmup' || action === 'save-warmup-edit') {
+      const input = readWarmupStartInput(root, locale, warmupNameEdited);
+      if (!isWarmupRangeValid(input)) {
+        setMessage(uiFeedbackMessage(locale, 'warmup-range-invalid'));
+        return;
+      }
+      clearViewMessage();
+      if (action === 'save-warmup-edit') {
+        saveWarmupEdit(input);
+        return;
+      }
       const isLatestIntent = beginTemplateLoadIntent();
-      void Promise.resolve(options.onStartWarmup?.(readWarmupStartInput(root)))
+      void Promise.resolve(options.onStartWarmup?.(input))
         .then((template) => {
           if (template === null || !isLatestIntent()) {
             return;
@@ -1018,7 +1258,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         })
         .catch((error: unknown) => {
           if (isLatestIntent()) {
-            setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'warmup-create-failed'), locale));
+            setMessage(messageFromError(error, uiFeedbackMessage(locale, 'warmup-create-failed'), locale));
           }
         });
       return;
@@ -1035,7 +1275,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         })
         .catch(() => {
           if (isLatestCommand()) {
-            setPracticeMessage(root, playbackFailureMessage(locale, 'unknown'));
+            setPracticeMessage(playbackFailureMessage(locale, 'unknown'));
           }
         });
       return;
@@ -1045,7 +1285,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       updatePracticeSettings(root, practiceTemplate, currentPracticePass, activePracticeTotalPasses ?? practiceTemplate.loopCount, locale);
       updatePracticeKey(root, practiceTemplate.semitoneShift, locale);
       if (playbackState === 'playing') {
-        setPracticeMessage(root, uiFeedbackMessage(locale, 'queued-key', { semitoneShift: practiceTemplate.semitoneShift }));
+        setPracticeMessage(uiFeedbackMessage(locale, 'queued-key', { semitoneShift: practiceTemplate.semitoneShift }));
       }
       options.onSemitoneChange?.(-1);
       return;
@@ -1055,7 +1295,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       updatePracticeSettings(root, practiceTemplate, currentPracticePass, activePracticeTotalPasses ?? practiceTemplate.loopCount, locale);
       updatePracticeKey(root, practiceTemplate.semitoneShift, locale);
       if (playbackState === 'playing') {
-        setPracticeMessage(root, uiFeedbackMessage(locale, 'queued-key', { semitoneShift: practiceTemplate.semitoneShift }));
+        setPracticeMessage(uiFeedbackMessage(locale, 'queued-key', { semitoneShift: practiceTemplate.semitoneShift }));
       }
       options.onSemitoneChange?.(1);
       return;
@@ -1080,7 +1320,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       practiceTempoPercent = nextPercent;
       updatePracticeTempo(root, practiceTempoPercent, pitchShiftEnabled);
       if (playbackState === 'playing') {
-        setPracticeMessage(root, uiFeedbackMessage(locale, 'queued-tempo', { tempoPercent: practiceTempoPercent }));
+        setPracticeMessage(uiFeedbackMessage(locale, 'queued-tempo', { tempoPercent: practiceTempoPercent }));
       }
       options.onTempoRateChange?.(practiceTempoPercent / 100);
       return;
@@ -1154,7 +1394,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           }
           pendingRecordingDeletion = null;
           render();
-          setResultMessage(root, messageFromError(error, settingsDataCopy(locale).recordingDeleteFailed, locale), locale);
+          setResultMessage(recordingDeletionFailureMessage(error));
         })
         .finally(() => {
           recordingDeletionsInFlight.delete(deleting.id);
@@ -1163,7 +1403,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'export-recording' && recording) {
       if (!options.onExportRecording) {
-        setResultMessage(root, S.exportUnavailable, locale);
+        setResultMessage(S.exportUnavailable);
         return;
       }
       const button = target.closest<HTMLButtonElement>('[data-action="export-recording"]');
@@ -1172,9 +1412,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       void Promise.resolve(options.onExportRecording?.(recording.localRecording))
         .then((result) => {
-          setResultMessage(root, result === 'shared' ? S.exportShared : S.exportDownloadStarted, locale);
+          setResultMessage(result === 'shared' ? S.exportShared : S.exportDownloadStarted);
         })
-        .catch(() => setResultMessage(root, S.exportUnavailable, locale))
+        .catch(() => setResultMessage(S.exportUnavailable))
         .finally(() => {
           const current = root.querySelector<HTMLButtonElement>('[data-action="export-recording"]');
           if (current) {
@@ -1193,7 +1433,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const nextTitle = input.value.trim();
     if (!nextTitle) {
       input.value = previousTitle;
-      setPracticeMessage(root, uiFeedbackMessage(locale, 'template-name-required'));
+      setPracticeMessage(uiFeedbackMessage(locale, 'template-name-required'));
       return;
     }
     if (nextTitle === previousTitle) {
@@ -1202,7 +1442,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (!practiceTemplate.id || (!options.onPracticeTitleChange && !options.onSaveTemplateEdit)) {
       input.value = previousTitle;
-      setPracticeMessage(root, uiFeedbackMessage(locale, 'template-save-failed'));
+      setPracticeMessage(uiFeedbackMessage(locale, 'template-save-failed'));
       return;
     }
 
@@ -1241,7 +1481,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         if (current) {
           current.value = previousTitle;
         }
-        setPracticeMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'template-save-failed'), locale));
+        setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-save-failed'), locale));
       })
       .finally(() => {
         const current = root.querySelector<HTMLInputElement>('[name="practice-title"]');
@@ -1269,7 +1509,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const source = selectedSource;
       render();
       if (!source) {
-        setMessage(root, '');
+        setMessage('');
         return;
       }
       sourcePreviewObjectUrl = createSourcePreviewObjectUrl(source);
@@ -1280,9 +1520,29 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           }
           sourcePreview = preview;
           render();
-          setMessage(root, uiFeedbackMessage(locale, 'source-selected', { sourceName: source.name }));
+          setMessage(uiFeedbackMessage(locale, 'source-selected', { sourceName: source.name }));
         })
-        .catch((error: unknown) => setMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'source-analyze-failed'), locale)));
+        .catch((error: unknown) => setMessage(messageFromError(error, uiFeedbackMessage(locale, 'source-analyze-failed'), locale)));
+      return;
+    }
+    if (WARMUP_SETTING_FIELDS.includes(input.name)) {
+      warmupDraft = readWarmupDraft(root, warmupDraft.name);
+      if (!warmupNameEdited) {
+        // An untouched name follows the scale settings in the current locale (Piano scale warm-up contract 9).
+        warmupDraft = { ...warmupDraft, name: warmupDraftName(locale, warmupDraft) };
+        const nameInput = root.querySelector<HTMLInputElement>('[name="warmup-name"]');
+        if (nameInput) {
+          nameInput.value = warmupDraft.name;
+        }
+      }
+      return;
+    }
+    if (input.name === 'warmup-name') {
+      if (!input.value.trim()) {
+        warmupNameEdited = false;
+        input.value = warmupDraftName(locale, readWarmupDraft(root, ''));
+      }
+      warmupDraft = { ...warmupDraft, name: input.value };
       return;
     }
     if (input.name === 'loops') {
@@ -1295,7 +1555,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (input.name === 'microphone-calibration') {
       calibrationCents = Math.max(-100, Math.min(100, Math.round(Number(input.value))));
-      void Promise.resolve(options.onCalibrationChange?.(calibrationCents));
+      clearViewMessage();
+      const selected = calibrationCents;
+      persistSetting('microphoneCalibrationCents', () => options.onCalibrationChange?.(selected));
       updateCalibrationValue(root, calibrationCents);
       return;
     }
@@ -1338,7 +1600,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           const currentRest = root.querySelector<HTMLSelectElement>('[name="practice-rest"]');
           if (currentLoopCount) currentLoopCount.value = String(previousTemplate.loopCount);
           if (currentRest) currentRest.value = String(previousTemplate.restSeconds);
-          setPracticeMessage(root, messageFromError(error, uiFeedbackMessage(locale, 'repeat-settings-save-failed'), locale));
+          setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'repeat-settings-save-failed'), locale));
         })
         .finally(() => {
           root.querySelectorAll<HTMLSelectElement>('[name="practice-loop-count"], [name="practice-rest"]')
@@ -1351,6 +1613,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const input = event.target as HTMLInputElement;
     if (input.name === 'template-name') {
       editorDraft = updateSongEditorDraft(editorDraft, { name: input.value });
+      return;
+    }
+    if (input.name === 'warmup-name') {
+      warmupNameEdited = input.value.trim() !== '';
+      warmupDraft = { ...warmupDraft, name: input.value };
       return;
     }
     if ((input.name === 'segment-start' || input.name === 'segment-end') && sourcePreview) {
@@ -1406,12 +1673,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (event.type === 'loadedmetadata') {
       media.controls = true;
       result.dataset.resultState = 'playable';
-      setResultMessage(root, S.resultPlayable, locale);
+      setResultMessage(S.resultPlayable);
       return;
     }
     media.controls = false;
     result.dataset.resultState = 'error';
-    setResultMessage(root, S.resultPreviewUnavailable, locale);
+    setResultMessage(S.resultPreviewUnavailable);
   };
 
   const onSourcePreviewTimeUpdate = (event: Event) => {
@@ -1424,7 +1691,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const end = practiceTimeOrNull(root.querySelector<HTMLInputElement>('[name="segment-end"]')?.value ?? '');
       if (start !== null && end !== null && preview.currentTime >= end) {
         preview.currentTime = start;
-        void preview.play().catch(() => setMessage(root, uiFeedbackMessage(locale, 'source-preview-resume-failed')));
+        void preview.play().catch(() => setMessage(uiFeedbackMessage(locale, 'source-preview-resume-failed')));
       }
     }
     updateSourcePreviewPosition(root, preview.currentTime, sourcePreview.durationSec);
@@ -1479,8 +1746,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       currentPracticePass = normalizePracticePass(pass, visibleTotalPasses);
       updatePracticeStage(root, visibleTotalPasses, currentPracticePass, locale);
     },
-    setPlaybackFailure: (reason) => setPracticeMessage(root, playbackFailureMessage(locale, reason)),
-    setPracticeMessage: (message) => setPracticeMessage(root, message),
+    setPlaybackFailure: (reason) => setPracticeMessage(playbackFailureMessage(locale, reason)),
+    setPracticeMessage: (message) => setPracticeMessage(message),
     setRestCountdown: (countdown) => {
       restCountdown = countdown;
       updateRestCountdown(root, countdown, locale);
@@ -1493,10 +1760,50 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     },
     setRecoverableRecordings: (nextRecoverableRecordings) => {
       recoverableRecordings = [...nextRecoverableRecordings];
+      recoveryListUnavailable = false;
+      if (statusMessage?.recoveryListStale) {
+        statusMessage = null;
+      }
       if (view === 'home') {
         render();
       }
     },
+    setRecoverableRecordingsUnavailable: () => {
+      recoveryListUnavailable = true;
+      if (view === 'home') {
+        render();
+      }
+    },
+    setTheme: (nextTheme) => {
+      theme = nextTheme;
+      if (view === 'settings') {
+        render();
+        return;
+      }
+      const page = root.querySelector<HTMLElement>('[data-view]');
+      if (page) {
+        // Other pages only carry the theme; re-rendering them would drop what the student entered.
+        page.dataset.theme = theme;
+      }
+    },
+    setLanguagePreference: (language) => {
+      languagePreference = language;
+      locale = resolveAppLocale(languagePreference, navigator.languages);
+      render();
+    },
+    setAdConsent: (consent) => {
+      adConsent = consent;
+      if (view === 'settings') {
+        render();
+      }
+    },
+    setCalibrationCents: (cents) => {
+      calibrationCents = cents;
+      if (view === 'settings') {
+        render();
+      }
+    },
+    showSettingsSaveFailure,
     setWarmupTargetNote: (note) => {
       warmupTargetNote = note;
       updateWarmupTarget(root, note, locale, pitchViewport);
@@ -1576,7 +1883,10 @@ function renderView(
   selectedSource: File | null,
   sourcePreview: SourcePreview | null,
   sourcePreviewObjectUrl: string | null,
-  launchAdFrame: IsolatedAdFrame | null
+  launchAdFrame: IsolatedAdFrame | null,
+  templateDeletionFailure: string | null,
+  recoveryListUnavailable: boolean,
+  warmupEditor: { draft: WarmupEditorDraft; editing: boolean }
 ): HTMLElement {
   const container = document.createElement('main');
   container.className = 'app-shell';
@@ -1600,8 +1910,8 @@ function renderView(
     container.innerHTML = `
       <header class="notebook-header"><span class="wordmark">Vocal Drill</span><button class="button button-quiet" type="button" data-action="open-settings">${S.settings}</button></header>
       <section class="home-intro" aria-labelledby="home-title"><p class="kicker">${S.todaysPractice}</p><h1 id="home-title">${S.homeTitleFirstLine}<br>${S.homeTitleSecondLine}</h1><p class="page-copy">${S.homeIntro}</p><button class="button button-primary" type="button" data-action="new-template">${S.newPracticeAction}</button><p class="home-message" role="status"></p></section>
-      ${recoverableRecordings.length > 0 ? recoverySection(recoverableRecordings, locale) : ''}<section class="library-section" aria-labelledby="template-heading"><div class="section-heading"><div><p class="kicker">${S.practiceNotes}</p><h2 id="template-heading">${S.savedPractices}</h2></div><span class="section-count">${visibleTemplates.length}${S.unitItems}</span></div><div class="library-filters" role="group" aria-label="${S.practiceTypeFilter}">${templateFilterButton('all', S.filterAll, templateFilter)}${templateFilterButton('song', S.filterSong, templateFilter)}${templateFilterButton('warmup', S.filterWarmup, templateFilter)}${templateFilterButton('recent', S.filterRecent, templateFilter)}</div><div class="template-index">${visibleTemplates.length > 0 ? visibleTemplates.map((template) => templateRow(template, locale)).join('') : `<p class="empty-state">${S.emptyFilteredPractices}</p>`}</div></section>
-      <section class="warmup-note" aria-labelledby="warmup-heading"><div><p class="kicker">${S.pianoReference}</p><h2 id="warmup-heading">${S.scalePractice}</h2><p>${S.scalePracticeIntro}</p></div><button class="button button-secondary" type="button" data-action="new-warmup">${S.createScaleAction}</button></section>${pendingTemplateDeletion ? templateDeletionDialog(pendingTemplateDeletion) : ''}
+      ${recoveryListUnavailable ? recoveryUnavailableSection(locale) : recoverableRecordings.length > 0 ? recoverySection(recoverableRecordings, locale) : ''}<section class="library-section" aria-labelledby="template-heading"><div class="section-heading"><div><p class="kicker">${S.practiceNotes}</p><h2 id="template-heading">${S.savedPractices}</h2></div><span class="section-count">${visibleTemplates.length}${S.unitItems}</span></div><div class="library-filters" role="group" aria-label="${S.practiceTypeFilter}">${templateFilterButton('all', S.filterAll, templateFilter)}${templateFilterButton('song', S.filterSong, templateFilter)}${templateFilterButton('warmup', S.filterWarmup, templateFilter)}${templateFilterButton('recent', S.filterRecent, templateFilter)}</div><div class="template-index">${visibleTemplates.length > 0 ? visibleTemplates.map((template) => templateRow(template, locale)).join('') : `<p class="empty-state">${S.emptyFilteredPractices}</p>`}</div></section>
+      <section class="warmup-note" aria-labelledby="warmup-heading"><div><p class="kicker">${S.pianoReference}</p><h2 id="warmup-heading">${S.scalePractice}</h2><p>${S.scalePracticeIntro}</p></div><button class="button button-secondary" type="button" data-action="new-warmup">${S.createScaleAction}</button></section>${pendingTemplateDeletion ? templateDeletionDialog(pendingTemplateDeletion, templateDeletionFailure) : ''}
     `;
   }
 
@@ -1620,9 +1930,13 @@ function renderView(
   }
 
   if (view === 'warmup-editor') {
+    const { draft, editing } = warmupEditor;
+    const saveAction = editing
+      ? `<button class="button button-primary button-wide" type="button" data-action="save-warmup-edit">${S.saveChangesAction}</button>`
+      : `<button class="button button-primary button-wide" type="button" data-action="start-warmup">${S.saveAndStartScaleAction}</button>`;
     container.innerHTML = `
       ${subpageHeader(S.scaleHeader)}
-      <section class="editor-page" aria-labelledby="warmup-editor-title"><p class="kicker">${S.pianoReference}</p><h1 id="warmup-editor-title">${S.createScaleAction}</h1><p class="page-copy">${S.warmupIntro}</p><div class="form-stack"><fieldset class="scale-settings"><legend>${S.scalePathLegend}</legend><div class="setting-grid"><label>${S.startNoteLabel}<select name="warmup-start">${warmupNoteOptions('C3')}</select></label><label>${S.highestNoteLabel}<select name="warmup-highest">${warmupNoteOptions('C4')}</select></label></div><div class="setting-grid"><label>${S.intervalLabel}<select name="warmup-interval">${warmupIntervalOptions(locale)}</select></label><label>${S.directionLabel}<select name="warmup-direction">${warmupDirectionOptions()}</select></label></div><p>${S.intervalHint}</p></fieldset><div class="setting-grid"><label>${S.tempoLabel}<select name="warmup-bpm">${warmupBpmOptions()}</select></label><label>${S.repeatLabel}<select name="warmup-passes">${warmupPassOptions()}</select></label></div><label>${S.restBeforeRepeatLabel}<select name="warmup-rest">${restOptions()}</select></label><button class="button button-primary button-wide" type="button" data-action="start-warmup">${S.saveAndStartScaleAction}</button><p class="form-message" role="status"></p></div></section>
+      <section class="editor-page" aria-labelledby="warmup-editor-title"><p class="kicker">${S.pianoReference}</p><h1 id="warmup-editor-title">${editing ? S.editScaleTitle : S.createScaleAction}</h1><p class="page-copy">${S.warmupIntro}</p><div class="form-stack"><label>${S.templateNameLabel}<input name="warmup-name" value="${escapeAttribute(draft.name)}" maxlength="60"></label><fieldset class="scale-settings"><legend>${S.scalePathLegend}</legend><div class="setting-grid"><label>${S.startNoteLabel}<select name="warmup-start">${warmupNoteOptions(draft.startNote)}</select></label><label>${S.highestNoteLabel}<select name="warmup-highest">${warmupNoteOptions(draft.highestNote)}</select></label></div><div class="setting-grid"><label>${S.intervalLabel}<select name="warmup-interval">${warmupIntervalOptions(locale, draft.stepDegrees)}</select></label><label>${S.directionLabel}<select name="warmup-direction">${warmupDirectionOptions(draft.direction)}</select></label></div><p>${S.intervalHint}</p></fieldset><div class="setting-grid"><label>${S.tempoLabel}<select name="warmup-bpm">${warmupBpmOptions(draft.bpm)}</select></label><label>${S.repeatLabel}<select name="warmup-passes">${warmupPassOptions(draft.passes)}</select></label></div><label>${S.restBeforeRepeatLabel}<select name="warmup-rest">${restOptions(draft.restSeconds)}</select></label>${saveAction}<p class="form-message" role="status"></p></div></section>
     `;
   }
 
@@ -1902,8 +2216,9 @@ function waitForBrowserRender(): Promise<void> {
   });
 }
 
-function templateDeletionDialog(template: PracticeTemplate): string {
-  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-template-title" aria-describedby="delete-template-copy"><p class="kicker">${S.deleteLocalFileKicker}</p><h2 id="delete-template-title">${S.deleteTemplateTitle}</h2><p id="delete-template-copy"><span data-user-copy>${escapeHtml(template.name)}</span> ${S.deleteTemplateBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-template">${S.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-template">${S.deleteAction}</button></div></section>`;
+function templateDeletionDialog(template: PracticeTemplate, failure: string | null): string {
+  const failureLine = failure ? `<p class="dialog-message" role="alert">${escapeHtml(failure)}</p>` : '';
+  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-template-title" aria-describedby="delete-template-copy"><p class="kicker">${S.deleteLocalFileKicker}</p><h2 id="delete-template-title">${S.deleteTemplateTitle}</h2><p id="delete-template-copy"><span data-user-copy>${escapeHtml(template.name)}</span> ${S.deleteTemplateBody}</p>${failureLine}<div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-template">${S.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-template">${S.deleteAction}</button></div></section>`;
 }
 
 function recordingDeletionDialog(): string {
@@ -1912,6 +2227,11 @@ function recordingDeletionDialog(): string {
 
 function recoverySection(recordings: readonly LocalRecording[], locale: AppLocale): string {
   return `<section class="recovery-section" aria-labelledby="recovery-title"><div><p class="kicker">${S.safeRecoveryKicker}</p><h2 id="recovery-title">${S.interruptedRecordings}</h2><p>${S.recoveryIntro}</p></div>${recordings.map((recording) => `<div class="recovery-row" data-recording-id="${escapeAttribute(recording.id)}"><span>${formatDuration(recording.durationMs / 1_000 || 0)} · ${localizeAppCopy(locale, recording.hasVideo ? S.videoLabel : S.audioLabel)}</span><div><button class="button button-secondary" type="button" data-action="recover-recording" data-recording-id="${escapeAttribute(recording.id)}">${S.recoverAction}</button><button class="button button-quiet" type="button" data-action="discard-recoverable-recording" data-recording-id="${escapeAttribute(recording.id)}">${S.deleteAction}</button></div></div>`).join('')}</section>`;
+}
+
+// Shown instead of the recovery rows while the recovery list cannot be loaded (Failure visibility 4).
+function recoveryUnavailableSection(locale: AppLocale): string {
+  return `<section class="recovery-section" data-recovery-unavailable aria-labelledby="recovery-title"><div><p class="kicker">${S.safeRecoveryKicker}</p><h2 id="recovery-title">${S.interruptedRecordings}</h2><p role="status">${escapeHtml(uiFeedbackMessage(locale, 'recovery-list-failed'))}</p></div></section>`;
 }
 
 const CONTACT_MAILTO_HREF = `mailto:owner@example.com?subject=${encodeURIComponent('[Vocal Drill] Feedback')}`;
@@ -1943,13 +2263,6 @@ function allDataDeletionDialog(copy: SettingsDataCopy): string {
   return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-all-data-title" aria-describedby="delete-all-data-copy"><h2 id="delete-all-data-title">${copy.deleteAllDialogTitle}</h2><p id="delete-all-data-copy">${copy.deleteAllDialogBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-all-data">${copy.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-all-data">${copy.confirmDeleteAction}</button></div></section>`;
 }
 
-function setSettingsMessage(root: HTMLElement, message: string): void {
-  const target = root.querySelector<HTMLElement>('.settings-message');
-  if (target) {
-    target.textContent = message;
-  }
-}
-
 function formatRecordingSize(sizeBytes: number): string {
   const bounded = Math.max(0, sizeBytes);
   if (bounded >= 1_048_576) {
@@ -1966,15 +2279,9 @@ function recordingPreflightDialog(): string {
   return `<section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="recording-notice-title" aria-describedby="recording-notice-copy"><p class="kicker">${S.recordingNoticeKicker}</p><h2 id="recording-notice-title">${S.headphonesQuestion}</h2><p id="recording-notice-copy">${S.headphonesBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-recording-preflight">${S.cancelAction}</button><button class="button button-record" type="button" data-action="confirm-start-recording">${S.startRecordingAction}</button></div></section>`;
 }
 
-function setMessage(root: HTMLElement, message: string): void {
-  const target = root.querySelector<HTMLElement>('.form-message, .home-message');
-  if (target) {
-    target.textContent = message;
-  }
-}
-
-function setPracticeMessage(root: HTMLElement, message: string): void {
-  const target = root.querySelector<HTMLElement>('.practice-message');
+function writeStatusLine(root: HTMLElement, view: View, message: string): void {
+  const selector = STATUS_LINE_SELECTORS[view];
+  const target = selector ? root.querySelector<HTMLElement>(selector) : null;
   if (target) {
     target.textContent = message;
   }
@@ -2064,13 +2371,6 @@ function createSourcePreviewObjectUrl(source: File): string | null {
 function revokeSourcePreviewObjectUrl(objectUrl: string | null): void {
   if (objectUrl && typeof URL.revokeObjectURL === 'function') {
     URL.revokeObjectURL(objectUrl);
-  }
-}
-
-function setResultMessage(root: HTMLElement, message: string, locale: AppLocale): void {
-  const target = root.querySelector<HTMLElement>('[data-result-message]');
-  if (target) {
-    target.textContent = localizeAppCopy(locale, message);
   }
 }
 
@@ -2173,18 +2473,74 @@ function readTemplateUpdateInput(
   };
 }
 
-function readWarmupStartInput(root: HTMLElement): WarmupTemplateInput {
-  const value = (name: string): string => root.querySelector<HTMLSelectElement>(`[name="${name}"]`)?.value ?? '';
+const WARMUP_SETTING_FIELDS: readonly string[] = ['warmup-start', 'warmup-highest', 'warmup-interval', 'warmup-direction', 'warmup-bpm', 'warmup-passes', 'warmup-rest'];
+
+function defaultWarmupDraft(locale: AppLocale): WarmupEditorDraft {
+  const draft: WarmupEditorDraft = { startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up-down', bpm: 80, passes: 3, restSeconds: 2, name: '' };
+  return { ...draft, name: warmupDraftName(locale, draft) };
+}
+
+function warmupDraftFromTemplate(template: PracticeTemplate): WarmupEditorDraft {
+  const values = warmupEditorValues(template);
   return {
-    kind: 'scale',
+    startNote: normalizeNoteLabel(values.startNote),
+    highestNote: normalizeNoteLabel(values.highestNote),
+    stepDegrees: values.stepDegrees,
+    direction: values.direction,
+    bpm: values.bpm,
+    passes: values.passes,
+    restSeconds: values.restSeconds,
+    name: values.name
+  };
+}
+
+// The editor options spell sharps with '#'; generated names use the sign the scale itself uses.
+function warmupDraftName(locale: AppLocale, draft: Pick<WarmupEditorDraft, 'startNote' | 'highestNote' | 'stepDegrees' | 'direction'>): string {
+  const sharpSign = String.fromCodePoint(0x266f);
+  return warmupDefaultName(locale, {
+    startNote: draft.startNote.replaceAll('#', sharpSign),
+    highestNote: draft.highestNote.replaceAll('#', sharpSign),
+    stepDegrees: draft.stepDegrees,
+    direction: draft.direction
+  });
+}
+
+function readWarmupDraft(root: HTMLElement, name: string): WarmupEditorDraft {
+  const value = (field: string): string => root.querySelector<HTMLSelectElement>(`[name="${field}"]`)?.value ?? '';
+  return {
     startNote: value('warmup-start'),
     highestNote: value('warmup-highest'),
     stepDegrees: Number(value('warmup-interval')),
-    direction: value('warmup-direction') as WarmupTemplateInput['direction'],
+    direction: value('warmup-direction') as WarmupEditorDraft['direction'],
     bpm: Number(value('warmup-bpm')),
     passes: Number(value('warmup-passes')),
-    restSeconds: Number(value('warmup-rest'))
+    restSeconds: Number(value('warmup-rest')),
+    name
   };
+}
+
+/** Reads the warm-up editor; an untouched or emptied name is the generated one for the current scale. */
+function readWarmupStartInput(root: HTMLElement, locale: AppLocale, nameEdited: boolean): WarmupTemplateInput {
+  const typedName = root.querySelector<HTMLInputElement>('[name="warmup-name"]')?.value.trim() ?? '';
+  const draft = readWarmupDraft(root, typedName);
+  return {
+    kind: 'scale',
+    startNote: draft.startNote,
+    highestNote: draft.highestNote,
+    stepDegrees: draft.stepDegrees,
+    direction: draft.direction,
+    bpm: draft.bpm,
+    passes: draft.passes,
+    restSeconds: draft.restSeconds,
+    name: nameEdited && typedName ? typedName : warmupDraftName(locale, draft)
+  };
+}
+
+// A maximum note at or below the start note cannot save (Piano scale warm-up contract 2).
+function isWarmupRangeValid(input: WarmupTemplateInput): boolean {
+  const startMidi = noteToMidi(input.startNote ?? '');
+  const highestMidi = noteToMidi(input.highestNote ?? '');
+  return startMidi === null || highestMidi === null || highestMidi > startMidi;
 }
 
 function practiceTimeOrNull(value: string): number | null {
@@ -2294,15 +2650,15 @@ function warmupDirectionOptions(selected: NonNullable<WarmupTemplateInput['direc
     .join('');
 }
 
-function warmupBpmOptions(): string {
+function warmupBpmOptions(selected = 80): string {
   return Array.from({ length: 13 }, (_, index) => 60 + index * 5)
-    .map((bpm) => `<option value="${bpm}"${bpm === 80 ? ' selected' : ''}>${bpm} BPM</option>`)
+    .map((bpm) => `<option value="${bpm}"${bpm === selected ? ' selected' : ''}>${bpm} BPM</option>`)
     .join('');
 }
 
-function warmupPassOptions(): string {
-  return Array.from({ length: 10 }, (_, index) => index + 1)
-    .map((passes) => `<option value="${passes}"${passes === 3 ? ' selected' : ''}>${passes}${S.unitRepeats}</option>`)
+function warmupPassOptions(selected = 3): string {
+  return Array.from({ length: MAX_WARMUP_PASSES }, (_, index) => index + 1)
+    .map((passes) => `<option value="${passes}"${passes === selected ? ' selected' : ''}>${passes}${S.unitRepeats}</option>`)
     .join('');
 }
 
@@ -2333,13 +2689,14 @@ function escapeAttribute(value: string): string {
   return escapeHtml(value).replaceAll('"', '&quot;');
 }
 
+// Only a failure that carries catalog copy shows it, a keyed one in the current
+// locale; any other error text is an internal detail, so the action's copy is
+// shown (Failure visibility 1).
 function messageFromError(error: unknown, fallback: string, locale: AppLocale): string {
-  if (!(error instanceof Error)) {
+  if (!(error instanceof CatalogCopyError)) {
     return fallback;
   }
-  // Hangul jamo (U+3131-U+3163) and syllables (U+AC00-U+D7A3): curated user-facing errors are authored in Korean.
-  const containsKorean = /[\u3131-\u3163\uAC00-\uD7A3]/.test(error.message);
-  return locale === 'ko' || !containsKorean ? error.message : fallback;
+  return error.key ? uiFeedbackMessage(locale, error.key) : error.message;
 }
 
 function livePitchChartMarkup(viewport: PitchViewport, locale: AppLocale, targetLane = '', hasReference = false): string {

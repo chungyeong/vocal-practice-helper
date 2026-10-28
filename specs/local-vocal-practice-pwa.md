@@ -236,7 +236,7 @@ file again. The app must never silently delete a user's recording.
    then descending does not duplicate its turning note. The maximum note must
    be higher than the start note; invalid templates cannot save.
 3. The editor supports notes from C2 through C6, 60–120 BPM in 5 BPM steps,
-   and 1–10 total passes. Song-only source, segment, and semitone-shift
+   and 1–20 total passes (the same range Practice offers for every template). Song-only source, segment, and semitone-shift
    controls do not apply.
 4. Every generated note plays a real, bundled piano recording selected from a
    local chromatic sample bank. The engine may change its playback rate only to
@@ -257,6 +257,19 @@ file again. The app must never silently delete a user's recording.
    result pipeline as song templates. After saving, both song and warm-up
    templates expose editable repeat and rest settings; the changed values
    persist locally and affect the next playback.
+8. Editing a saved warm-up opens the warm-up editor prefilled with its stored
+   start note, maximum note, step, direction, tempo, actual pass count, rest,
+   and name; saving updates that template in place (same id and creation
+   time) and returns to the library. The song editor never opens for a
+   warm-up. Legacy lip-trill and major-scale warm-ups open prefilled with
+   their legacy interpretation (clause 6). Saving an edit of a warm-up that
+   no longer exists fails with a message and never recreates it.
+9. The warm-up editor shows the name. When creating a warm-up, while the
+   student has not edited the name, it follows the current scale settings and is composed in the current
+   locale; an emptied name is regenerated in the current locale. Once saved,
+   the name is user text and is not re-translated: editing a saved warm-up
+   keeps its stored name unless the student changes or empties it. In every non-ko locale a
+   generated name contains no Hangul.
 
 ## Advertisements and privacy
 

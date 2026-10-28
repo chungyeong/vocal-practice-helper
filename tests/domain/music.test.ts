@@ -52,4 +52,19 @@ describe('local music helpers', () => {
   it('keeps legacy scale templates playable through the piano reference voice', () => {
     expect(buildWarmup({ kind: 'major-scale', root: 'C3', bpm: 80, passes: 1 }).referenceVoice).toEqual({ kind: 'piano' });
   });
+
+  it('accepts 1 to 20 passes, the range Practice offers for every template', () => {
+    const options = { kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80 } as const;
+
+    expect(buildWarmup({ ...options, passes: 20 }).passes).toBe(20);
+    expect(buildWarmup({ ...options, passes: 1 }).passes).toBe(1);
+    expect(() => buildWarmup({ ...options, passes: 21 })).toThrow();
+    expect(() => buildWarmup({ ...options, passes: 0 })).toThrow();
+  });
+
+  it('changes only the repeat count, not the generated notes, with the pass count', () => {
+    const options = { kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 3, direction: 'up-down', bpm: 80 } as const;
+
+    expect(buildWarmup({ ...options, passes: 15 }).notes).toEqual(buildWarmup({ ...options, passes: 1 }).notes);
+  });
 });
