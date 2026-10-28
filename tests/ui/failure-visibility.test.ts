@@ -633,3 +633,74 @@ describe('a failed warm-up or song start shows its own catalog copy (Failure vis
     expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
   });
 });
+
+describe('a saved recording that cannot be opened is reported on Settings (Failure visibility 1 and 5)', () => {
+  const summaries = [{ id: 'r-1', templateId: 'a', templateName: 'Template a', hasVideo: false, durationMs: 1_000, sizeBytes: 10, createdAt: 1 }];
+
+  function settingsMessage(root: HTMLElement): string {
+    const line = root.querySelector('.settings-message');
+    if (!line) {
+      throw new Error('Settings renders no status line');
+    }
+    return line.textContent ?? '';
+  }
+
+  async function openSettings(locale: AppLocale, options: RenderAppOptions) {
+    const mounted = mount(locale, { onListRecordings: async () => summaries, ...options });
+    click(mounted.root, '[data-action="open-settings"]');
+    await vi.waitFor(() => expect(mounted.root.querySelector('[data-action="open-saved-recording"]')).not.toBeNull());
+    return mounted;
+  }
+
+  it.each(FAILURE_LOCALES)('shows the %s open failure on Settings and keeps it through an unrelated re-render', async (locale) => {
+    const { root, app } = await openSettings(locale, { onOpenSavedRecording: async () => {
+      throw new Error(INTERNAL_ERROR_TEXT);
+    } });
+
+    click(root, '[data-action="open-saved-recording"]');
+    await settle();
+    app.setCalibrationCents(5);
+
+    expect(currentView(root)).toBe('settings');
+    expect(settingsMessage(root)).toBe(uiFeedbackMessage(locale, 'recording-open-failed'));
+    expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
+  });
+
+  it('shows the catalog copy an open failure carries instead of the generic open copy', async () => {
+    const { root } = await openSettings('es', { onOpenSavedRecording: async () => {
+      throw CatalogCopyError.keyed('recording-open-unreadable');
+    } });
+
+    click(root, '[data-action="open-saved-recording"]');
+    await settle();
+
+    expect(settingsMessage(root)).toBe(uiFeedbackMessage('es', 'recording-open-unreadable'));
+  });
+
+  it('clears the open failure when the student opens the recording again', async () => {
+    const opening = createDeferred<LocalRecording | null>();
+    const onOpenSavedRecording = vi.fn(async (): Promise<LocalRecording | null> => opening.promise)
+      .mockRejectedValueOnce(new Error(INTERNAL_ERROR_TEXT));
+    const { root } = await openSettings('en', { onOpenSavedRecording });
+    click(root, '[data-action="open-saved-recording"]');
+    await settle();
+    expect(settingsMessage(root)).toBe(uiFeedbackMessage('en', 'recording-open-failed'));
+
+    click(root, '[data-action="open-saved-recording"]');
+
+    expect(settingsMessage(root)).toBe('');
+  });
+
+  it('shows no open failure on the Home the student went back to', async () => {
+    const opening = createDeferred<LocalRecording | null>();
+    const { root } = await openSettings('ja', { onOpenSavedRecording: () => opening.promise });
+    click(root, '[data-action="open-saved-recording"]');
+    click(root, '[data-action="open-library"]');
+
+    opening.reject(new Error(INTERNAL_ERROR_TEXT));
+    await settle();
+
+    expect(currentView(root)).toBe('home');
+    expect(homeMessage(root)).toBe('');
+  });
+});

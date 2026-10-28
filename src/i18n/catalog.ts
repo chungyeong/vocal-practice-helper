@@ -83,7 +83,10 @@ export type UiFeedbackMessageKey =
   | 'segment-times-required'
   | 'segment-outside-source'
   | 'segment-too-short'
-  | 'recording-format-unsupported';
+  | 'recording-format-unsupported'
+  | 'recording-open-missing'
+  | 'recording-open-unreadable'
+  | 'recording-open-failed';
 
 export interface UiFeedbackMessageParameters {
   sourceName?: string;
@@ -423,6 +426,8 @@ export interface SettingsDataCopy {
   recordingNameFallback: string;
   recordingVideoLabel: string;
   recordingAudioLabel: string;
+  recordingOpenAction: string;
+  recordingOpening: string;
   recordingDeleteAction: string;
   recordingDeleteDialogTitle: string;
   recordingDeleteDialogBody: string;
@@ -451,6 +456,8 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingNameFallback: '삭제된 연습의 녹음',
     recordingVideoLabel: '영상 녹음',
     recordingAudioLabel: '오디오 녹음',
+    recordingOpenAction: '열기',
+    recordingOpening: '여는 중…',
     recordingDeleteAction: '삭제',
     recordingDeleteDialogTitle: '이 녹음을 삭제할까요?',
     recordingDeleteDialogBody: '이 녹음과 피치 기록은 이 브라우저에서 삭제되며 되돌릴 수 없습니다.',
@@ -477,6 +484,8 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingNameFallback: 'Recording from a deleted practice',
     recordingVideoLabel: 'Video recording',
     recordingAudioLabel: 'Audio recording',
+    recordingOpenAction: 'Open',
+    recordingOpening: 'Opening…',
     recordingDeleteAction: 'Delete',
     recordingDeleteDialogTitle: 'Delete this recording?',
     recordingDeleteDialogBody: 'This recording and its pitch history will be deleted from this browser and cannot be restored.',
@@ -503,6 +512,8 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingNameFallback: '削除された練習の録音',
     recordingVideoLabel: '動画録音',
     recordingAudioLabel: '音声録音',
+    recordingOpenAction: '開く',
+    recordingOpening: '開いています…',
     recordingDeleteAction: '削除',
     recordingDeleteDialogTitle: 'この録音を削除しますか？',
     recordingDeleteDialogBody: 'この録音とピッチ記録はこのブラウザから削除され、元に戻せません。',
@@ -529,6 +540,8 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingNameFallback: '来自已删除练习的录音',
     recordingVideoLabel: '视频录音',
     recordingAudioLabel: '音频录音',
+    recordingOpenAction: '打开',
+    recordingOpening: '正在打开…',
     recordingDeleteAction: '删除',
     recordingDeleteDialogTitle: '要删除此录音吗？',
     recordingDeleteDialogBody: '此录音及其音高记录将从此浏览器中删除，且无法恢复。',
@@ -555,6 +568,8 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingNameFallback: '來自已刪除練習的錄音',
     recordingVideoLabel: '影片錄音',
     recordingAudioLabel: '音訊錄音',
+    recordingOpenAction: '開啟',
+    recordingOpening: '正在開啟…',
     recordingDeleteAction: '刪除',
     recordingDeleteDialogTitle: '要刪除此錄音嗎？',
     recordingDeleteDialogBody: '此錄音及其音高記錄將從此瀏覽器中刪除，且無法復原。',
@@ -581,6 +596,8 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingNameFallback: 'Grabación de una práctica eliminada',
     recordingVideoLabel: 'Grabación de vídeo',
     recordingAudioLabel: 'Grabación de audio',
+    recordingOpenAction: 'Abrir',
+    recordingOpening: 'Abriendo…',
     recordingDeleteAction: 'Eliminar',
     recordingDeleteDialogTitle: '¿Eliminar esta grabación?',
     recordingDeleteDialogBody: 'Esta grabación y su historial de tono se eliminarán de este navegador y no se podrán restaurar.',
@@ -1746,7 +1763,10 @@ export function uiFeedbackMessage(
       'segment-times-required': '구간 시작과 끝 시간을 모두 입력하세요.',
       'segment-outside-source': '구간은 원곡 길이 안에서 선택해야 합니다.',
       'segment-too-short': '연습 구간은 0.5초 이상이어야 합니다.',
-      'recording-format-unsupported': '이 브라우저는 재생 가능한 오디오 전용 로컬 녹화를 지원하지 않습니다.'
+      'recording-format-unsupported': '이 브라우저는 재생 가능한 오디오 전용 로컬 녹화를 지원하지 않습니다.',
+      'recording-open-missing': '이 녹음을 찾을 수 없습니다. 다른 탭에서 삭제되었을 수 있어 목록에서 뺐습니다.',
+      'recording-open-unreadable': '이 녹음은 이 기기에서 재생할 수 없습니다. 목록에서 삭제할 수 있습니다.',
+      'recording-open-failed': '녹음을 열지 못했습니다. 다시 시도하세요.'
     },
     en: {
       'microphone-recording': 'Allow microphone access to record.',
@@ -1795,7 +1815,10 @@ export function uiFeedbackMessage(
       'segment-times-required': 'Enter both the start and end time of the range.',
       'segment-outside-source': 'Choose a range within the length of the song.',
       'segment-too-short': 'The practice range must be at least 0.5 seconds long.',
-      'recording-format-unsupported': 'This browser cannot make a playable audio-only local recording.'
+      'recording-format-unsupported': 'This browser cannot make a playable audio-only local recording.',
+      'recording-open-missing': 'This recording could not be found. It may have been deleted in another tab, so it was removed from the list.',
+      'recording-open-unreadable': 'This recording cannot be played on this device. You can delete it from the list.',
+      'recording-open-failed': 'Could not open the recording. Try again.'
     },
     ja: {
       'microphone-recording': '録音するにはマイクの権限を許可してください。',
@@ -1844,7 +1867,10 @@ export function uiFeedbackMessage(
       'segment-times-required': '区間の開始時間と終了時間を両方入力してください。',
       'segment-outside-source': '区間は原曲の長さの範囲内で選んでください。',
       'segment-too-short': '練習区間は0.5秒以上にしてください。',
-      'recording-format-unsupported': 'このブラウザは再生可能な音声のみのローカル録音に対応していません。'
+      'recording-format-unsupported': 'このブラウザは再生可能な音声のみのローカル録音に対応していません。',
+      'recording-open-missing': 'この録音が見つかりません。別のタブで削除された可能性があるため、一覧から外しました。',
+      'recording-open-unreadable': 'この録音はこのデバイスでは再生できません。一覧から削除できます。',
+      'recording-open-failed': '録音を開けませんでした。もう一度お試しください。'
     },
     'zh-CN': {
       'microphone-recording': '允许麦克风权限后即可录音。',
@@ -1893,7 +1919,10 @@ export function uiFeedbackMessage(
       'segment-times-required': '请同时输入区间的开始时间和结束时间。',
       'segment-outside-source': '请在原曲长度范围内选择区间。',
       'segment-too-short': '练习区间至少需要 0.5 秒。',
-      'recording-format-unsupported': '此浏览器不支持可播放的纯音频本地录音。'
+      'recording-format-unsupported': '此浏览器不支持可播放的纯音频本地录音。',
+      'recording-open-missing': '找不到此录音。它可能已在其他标签页中删除，因此已从列表中移除。',
+      'recording-open-unreadable': '此录音无法在此设备上播放。你可以从列表中删除它。',
+      'recording-open-failed': '无法打开录音。请重试。'
     },
     'zh-TW': {
       'microphone-recording': '允許麥克風權限後即可錄音。',
@@ -1942,7 +1971,10 @@ export function uiFeedbackMessage(
       'segment-times-required': '請同時輸入區間的開始時間與結束時間。',
       'segment-outside-source': '請在原曲長度範圍內選擇區間。',
       'segment-too-short': '練習區間至少需要 0.5 秒。',
-      'recording-format-unsupported': '此瀏覽器不支援可播放的純音訊本機錄音。'
+      'recording-format-unsupported': '此瀏覽器不支援可播放的純音訊本機錄音。',
+      'recording-open-missing': '找不到此錄音。它可能已在其他分頁中刪除，因此已從清單中移除。',
+      'recording-open-unreadable': '此錄音無法在此裝置上播放。你可以從清單中刪除它。',
+      'recording-open-failed': '無法開啟錄音。請再試一次。'
     },
     es: {
       'microphone-recording': 'Permite el acceso al micrófono para grabar.',
@@ -1991,7 +2023,10 @@ export function uiFeedbackMessage(
       'segment-times-required': 'Introduce la hora de inicio y la de fin del tramo.',
       'segment-outside-source': 'Elige un tramo dentro de la duración de la canción.',
       'segment-too-short': 'El tramo de práctica debe durar al menos 0,5 segundos.',
-      'recording-format-unsupported': 'Este navegador no puede hacer una grabación local solo de audio que se pueda reproducir.'
+      'recording-format-unsupported': 'Este navegador no puede hacer una grabación local solo de audio que se pueda reproducir.',
+      'recording-open-missing': 'No se encontró esta grabación. Es posible que se haya eliminado en otra pestaña, así que se quitó de la lista.',
+      'recording-open-unreadable': 'Esta grabación no se puede reproducir en este dispositivo. Puedes eliminarla de la lista.',
+      'recording-open-failed': 'No se pudo abrir la grabación. Inténtalo de nuevo.'
     }
   };
   return messages[locale][key];

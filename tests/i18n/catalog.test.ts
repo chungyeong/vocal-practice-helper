@@ -1,4 +1,4 @@
-import { appSourceCopy, bootstrapFailureCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, type AppLocale } from '../../src/i18n/catalog';
+import { appSourceCopy, bootstrapFailureCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
 
 type RecordingOverlayCopy = (
@@ -273,7 +273,10 @@ describe('local interface translations', () => {
       'segment-times-required',
       'segment-outside-source',
       'segment-too-short',
-      'recording-format-unsupported'
+      'recording-format-unsupported',
+      'recording-open-missing',
+      'recording-open-unreadable',
+      'recording-open-failed'
     ] as const;
     const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
     const feedback = uiFeedbackMessage as (locale: AppLocale, key: string) => string;
@@ -312,6 +315,44 @@ describe('local interface translations', () => {
     ] as const)('says %s updates when the app is opened again', (key, expected) => {
       for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
         expect(feedback(locale, key)).toBe(expected[locale]);
+      }
+    });
+
+    // Each open failure tells the student what to do next (truthfulness 6).
+    it.each([
+      ['recording-open-missing', 'This recording could not be found. It may have been deleted in another tab, so it was removed from the list.'],
+      ['recording-open-unreadable', 'This recording cannot be played on this device. You can delete it from the list.'],
+      ['recording-open-failed', 'Could not open the recording. Try again.']
+    ] as const)('writes the actionable English copy of %s', (key, expected) => {
+      expect(feedback('en', key)).toBe(expected);
+    });
+
+    // All ten pairs of the five saved-recording open copies differ in every locale.
+    it.each<AppLocale>(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'])('tells the saved-recording open states apart in %s', (locale) => {
+      const copy = settingsDataCopy(locale);
+      const copies = [
+        copy.recordingOpenAction,
+        copy.recordingOpening,
+        ...(['recording-open-missing', 'recording-open-unreadable', 'recording-open-failed'] as const).map((key) => feedback(locale, key))
+      ];
+      for (const [index, first] of copies.entries()) {
+        for (const second of copies.slice(index + 1)) {
+          expect(first).not.toBe(second);
+        }
+      }
+    });
+
+    it('writes the saved-recording Open action and its busy state in every locale', () => {
+      for (const field of ['recordingOpenAction', 'recordingOpening'] as const) {
+        const english = settingsDataCopy('en')[field];
+        expect(settingsDataCopy('ko')[field]).toMatch(KOREAN);
+        expect(english.length).toBeGreaterThan(0);
+        expect(english).not.toMatch(KOREAN);
+        for (const locale of ['ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+          expect(settingsDataCopy(locale)[field].length).toBeGreaterThan(0);
+          expect(settingsDataCopy(locale)[field]).not.toMatch(KOREAN);
+          expect(settingsDataCopy(locale)[field]).not.toBe(english);
+        }
       }
     });
 

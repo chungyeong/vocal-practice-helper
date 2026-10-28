@@ -61,6 +61,10 @@ type TemplateFilter = 'all' | 'song' | 'warmup' | 'recent';
 type PlaybackState = 'idle' | 'playing' | 'paused';
 type RecordingMode = 'audio' | 'camera';
 type PracticeMicrophoneState = 'idle' | 'requesting' | 'ready' | 'denied' | 'failed';
+// The page a result view returns to: Home after recording or recovery, Settings for a saved recording.
+type ResultOrigin = 'home' | 'settings';
+// The check of a result's local Blob with its media element (truthfulness 3).
+type ResultMediaState = 'verifying' | 'playable' | 'error';
 
 const PRACTICE_VIEWPORT_HIGHEST_MIDIS = [48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84] as const;
 // The live chart's plotting area inside its 400 x 180 view box.
@@ -71,6 +75,12 @@ const TEMPO_PERCENT_STEP = 5;
 // Short alias for the Korean source copy referenced throughout the render templates.
 const S = appSourceCopy;
 // The status line each view renders; a view without one shows no status message.
+// The media check has its own line on the result view, so action messages never replace it.
+const RESULT_MEDIA_STATUS: Record<ResultMediaState, string> = {
+  verifying: S.verifyingResultMessage,
+  playable: S.resultPlayable,
+  error: S.resultPreviewUnavailable
+};
 const STATUS_LINE_SELECTORS: Partial<Record<View, string>> = {
   home: '.home-message',
   editor: '.form-message',
@@ -206,6 +216,8 @@ export interface RenderAppOptions {
   onOpenTemplate?: (templateId: string) => Promise<PracticeTemplate | null> | PracticeTemplate | null;
   onLeavePractice?: () => Promise<boolean> | boolean;
   onListRecordings?: () => Promise<readonly RecordingSummary[]> | readonly RecordingSummary[];
+  // Reads a saved recording from local storage for its result view; null means it is missing.
+  onOpenSavedRecording?: (recordingId: string) => Promise<LocalRecording | null> | LocalRecording | null;
   onDeleteAllData?: () => Promise<void> | void;
 }
 
@@ -225,6 +237,16 @@ interface RecordingViewState {
   isFinal: boolean;
   objectUrl: string;
   pitchSamples: LivePitchView[];
+  mediaState: ResultMediaState;
+}
+
+interface SavedRecordingControls {
+  // The row whose open is the student's latest view intent; it shows a busy state.
+  openingId: string | null;
+  // Ids whose deletion is running; their rows cannot be opened.
+  deletingIds: ReadonlySet<string>;
+  // The id awaiting deletion confirmation in the open dialog; its row cannot be opened either.
+  pendingDeletionId: string | null;
 }
 
 interface PracticePitchRange {
@@ -261,6 +283,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let pitchViewport: PitchViewport = createPitchViewport();
   let fixedPitchHighestMidi: number | null = null;
   let recording: RecordingViewState | null = null;
+  let resultOrigin: ResultOrigin = 'home';
+  // The saved recording being read for its result view, owned by the open's view intent.
+  let savedRecordingOpening: { recordingId: string; isLatest: () => boolean } | null = null;
   let recordingActive = false;
   let recordingMode: RecordingMode = 'audio';
   let recordingPreflightVisible = false;
@@ -317,10 +342,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let titleCommitPromise: Promise<void> | null = null;
   let restCountdown: RestCountdownView | null = null;
 
+  // A superseded open shows no busy row; only the latest view intent is loading for the student.
+  const openingSavedRecordingId = () => (savedRecordingOpening?.isLatest() ? savedRecordingOpening.recordingId : null);
+
   const render = () => {
     document.documentElement.lang = locale;
     document.title = localizedDocumentTitle(locale);
-    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, { draft: warmupDraft, editing: editingWarmup !== null }));
+    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, { draft: warmupDraft, editing: editingWarmup !== null }, resultOrigin === 'settings', {
+      openingId: openingSavedRecordingId(),
+      deletingIds: recordingDeletionsInFlight,
+      pendingDeletionId: pendingSavedRecordingDeletion?.id ?? null
+    }));
     localizeRenderedCopy(root, locale);
     if (statusMessage?.view === view) {
       writeStatusLine(root, view, statusMessage.text);
@@ -516,6 +548,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (view === 'editor' && nextView !== 'editor') {
       cancelReferenceAnalysis();
     }
+    if (isResultView(view) && !isResultView(nextView)) {
+      // Leaving a result view releases its recording (truthfulness 6).
+      releaseRecording();
+    }
     if (nextView === 'practice' && view !== 'practice') {
       resetPracticePitchState();
       currentPracticePass = 1;
@@ -542,20 +578,93 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
   };
 
-  const showRecording = (localRecording: LocalRecording) => {
-    if (recording) {
-      URL.revokeObjectURL(recording.objectUrl);
+  // Releases the object URL of the shown recording once and drops the recording from the app.
+  const releaseRecording = () => {
+    if (!recording) {
+      return;
     }
+    URL.revokeObjectURL(recording.objectUrl);
+    recording = null;
+    resultOrigin = 'home';
+  };
+
+  /** Shows a recording whose object URL was already created, so a failed creation keeps the current one. */
+  const showRecording = (localRecording: LocalRecording, objectUrl: string, origin: ResultOrigin) => {
+    releaseRecording();
     recording = {
       id: localRecording.id,
       localRecording,
       hasVideo: localRecording.hasVideo,
       isFinal: localRecording.isFinal,
-      objectUrl: URL.createObjectURL(localRecording.blob),
-      pitchSamples: localRecording.pitchSamples
+      objectUrl,
+      pitchSamples: localRecording.pitchSamples,
+      mediaState: 'verifying'
     };
+    resultOrigin = origin;
     recordingActive = false;
     navigate(recording.hasVideo ? 'result-video' : 'result-audio');
+  };
+
+  // A settled deletion closes its own dialog, not one the student opened meanwhile for another row.
+  const closeSavedRecordingDeletionDialog = (recordingId: string) => {
+    if (pendingSavedRecordingDeletion?.id === recordingId) {
+      pendingSavedRecordingDeletion = null;
+    }
+  };
+
+  // Settings opens with a freshly loaded list and without the dialogs of an earlier visit.
+  const enterSettings = () => {
+    pendingSavedRecordingDeletion = null;
+    allDataDeletionPending = false;
+    navigate('settings');
+    refreshSavedRecordings();
+  };
+
+  /**
+   * Reads a saved recording and shows its result view (truthfulness 6). Only
+   * the latest view intent applies: an open the student left, replaced by
+   * another open or by deleting all local data shows nothing.
+   */
+  const openSavedRecording = (recordingId: string) => {
+    clearViewMessage();
+    const isLatestIntent = beginViewIntent();
+    savedRecordingOpening = { recordingId, isLatest: isLatestIntent };
+    render();
+    void new Promise<LocalRecording | null>((resolve) => {
+      if (!options.onOpenSavedRecording) {
+        throw new Error('No reader for saved recordings.');
+      }
+      // A handler that throws rejects this promise and is reported like a failed read.
+      resolve(options.onOpenSavedRecording(recordingId));
+    })
+      .then((saved) => {
+        if (!isLatestIntent()) {
+          return;
+        }
+        savedRecordingOpening = null;
+        if (!saved) {
+          // Deleted meanwhile (for example in another tab): it leaves the list.
+          savedRecordings = savedRecordings.filter((listed) => listed.id !== recordingId);
+          render();
+          setSettingsMessage(uiFeedbackMessage(locale, 'recording-open-missing'));
+          return;
+        }
+        const objectUrl = playableObjectUrl(saved.blob);
+        if (!objectUrl) {
+          render();
+          setSettingsMessage(uiFeedbackMessage(locale, 'recording-open-unreadable'));
+          return;
+        }
+        showRecording(saved, objectUrl, 'settings');
+      })
+      .catch((error: unknown) => {
+        if (!isLatestIntent()) {
+          return;
+        }
+        savedRecordingOpening = null;
+        render();
+        setSettingsMessage(messageFromError(error, uiFeedbackMessage(locale, 'recording-open-failed'), locale));
+      });
   };
 
   const runRecordingToggle = () => {
@@ -737,15 +846,29 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'open-settings') {
-      pendingSavedRecordingDeletion = null;
-      allDataDeletionPending = false;
       beginViewIntent();
-      navigate('settings');
-      refreshSavedRecordings();
+      enterSettings();
+      return;
+    }
+    if (action === 'open-saved-recording') {
+      const recordingId = target.closest<HTMLElement>('[data-recording-id]')?.dataset.recordingId;
+      // A row that is already opening, or whose deletion runs or awaits confirmation, is not opened.
+      if (
+        recordingId
+        && recordingId !== openingSavedRecordingId()
+        && !recordingDeletionsInFlight.has(recordingId)
+        && pendingSavedRecordingDeletion?.id !== recordingId
+      ) {
+        openSavedRecording(recordingId);
+      }
       return;
     }
     if (action === 'request-delete-saved-recording') {
       const recordingId = target.closest<HTMLElement>('[data-recording-id]')?.dataset.recordingId;
+      // A recording that is opening cannot be deleted until its open settles.
+      if (recordingId === openingSavedRecordingId()) {
+        return;
+      }
       pendingSavedRecordingDeletion = savedRecordings.find((saved) => saved.id === recordingId) ?? null;
       if (pendingSavedRecordingDeletion) {
         render();
@@ -764,10 +887,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         return;
       }
       recordingDeletionsInFlight.add(deleting.id);
+      // Deleting a row is no view intent, so a pending open still applies (truthfulness 6);
+      // the intent current at confirmation tells whether the student started another action since.
+      const intentAtConfirm = viewIntent;
       void Promise.resolve(options.onDeleteRecording?.(deleting.id))
         .then(() => {
+          // Settled before rendering, so the row's Open is enabled again (truthfulness 6).
+          recordingDeletionsInFlight.delete(deleting.id);
           savedRecordings = savedRecordings.filter((saved) => saved.id !== deleting.id);
-          pendingSavedRecordingDeletion = null;
+          closeSavedRecordingDeletionDialog(deleting.id);
           if (view === 'settings') {
             render();
           }
@@ -783,13 +911,19 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           if (recordings) {
             savedRecordings = [...recordings];
           }
-          pendingSavedRecordingDeletion = null;
+          recordingDeletionsInFlight.delete(deleting.id);
+          closeSavedRecordingDeletionDialog(deleting.id);
           if (view === 'settings') {
             render();
-            setSettingsMessage(recordingDeletionFailureMessage(error));
+          }
+          // Shown on Settings, or on the result a pending open showed meanwhile; a failure
+          // after the student started another action is not shown (Failure visibility 1 and 5).
+          if (intentAtConfirm === viewIntent) {
+            showCurrentViewMessage(recordingDeletionFailureMessage(error));
           }
         })
         .finally(() => {
+          // Also settles a deletion whose resync above threw before it was cleared.
           recordingDeletionsInFlight.delete(deleting.id);
         });
       return;
@@ -805,6 +939,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'confirm-delete-all-data') {
+      // Deleting everything supersedes a pending saved-recording open (truthfulness 6).
+      beginViewIntent();
       void Promise.resolve(options.onDeleteAllData?.())
         .then(() => {
           allDataDeletionPending = false;
@@ -1085,7 +1221,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         void Promise.resolve(options.onRecoverRecording?.(recordingId))
           .then((partial) => {
             if (partial && isLatestIntent()) {
-              showRecording(partial);
+              showRecording(partial, URL.createObjectURL(partial.blob), 'home');
             }
           })
           .catch((error: unknown) => {
@@ -1371,33 +1507,44 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (action === 'confirm-delete-recording' && pendingRecordingDeletion) {
       const deleting = pendingRecordingDeletion;
       // A repeated tap while this recording is still being deleted is ignored;
-      // it must not supersede the deletion that will open Home.
+      // it must not supersede the deletion that returns to the result's origin (Settings or Home).
       if (recordingDeletionsInFlight.has(deleting.id)) {
         return;
       }
       recordingDeletionsInFlight.add(deleting.id);
       const isLatestIntent = beginViewIntent();
+      const returnTo = resultOrigin;
       void Promise.resolve(options.onDeleteRecording?.(deleting.id))
         .then(() => {
-          URL.revokeObjectURL(deleting.objectUrl);
-          // The student may have recovered another recording meanwhile; only the deleted one is released.
+          recordingDeletionsInFlight.delete(deleting.id);
+          savedRecordings = savedRecordings.filter((saved) => saved.id !== deleting.id);
+          // Leaving the result or showing another recording already released this one.
           if (recording === deleting) {
-            recording = null;
+            releaseRecording();
           }
           if (isLatestIntent()) {
-            navigate('home');
+            if (returnTo === 'settings') {
+              enterSettings();
+            } else {
+              navigate('home');
+            }
+          } else if (view === 'settings') {
+            // The student went Back to Settings meanwhile: the deleted row leaves the list there.
+            render();
           }
         })
         .catch((error: unknown) => {
+          recordingDeletionsInFlight.delete(deleting.id);
           if (!isLatestIntent()) {
+            // A Settings shown meanwhile enables the row's Open again, without the failure (Failure visibility 5).
+            if (view === 'settings') {
+              render();
+            }
             return;
           }
           pendingRecordingDeletion = null;
           render();
           setResultMessage(recordingDeletionFailureMessage(error));
-        })
-        .finally(() => {
-          recordingDeletionsInFlight.delete(deleting.id);
         });
       return;
     }
@@ -1670,15 +1817,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (!result) {
       return;
     }
-    if (event.type === 'loadedmetadata') {
-      media.controls = true;
-      result.dataset.resultState = 'playable';
-      setResultMessage(S.resultPlayable);
-      return;
+    const mediaState: ResultMediaState = event.type === 'loadedmetadata' ? 'playable' : 'error';
+    // Kept with the recording, so a re-render shows the same check result (Failure visibility 1).
+    if (recording) {
+      recording.mediaState = mediaState;
     }
-    media.controls = false;
-    result.dataset.resultState = 'error';
-    setResultMessage(S.resultPreviewUnavailable);
+    media.controls = mediaState === 'playable';
+    result.dataset.resultState = mediaState;
+    const status = result.querySelector<HTMLElement>('[data-result-media-status]');
+    if (status) {
+      status.textContent = localizeAppCopy(locale, RESULT_MEDIA_STATUS[mediaState]);
+    }
   };
 
   const onSourcePreviewTimeUpdate = (event: Event) => {
@@ -1827,7 +1976,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     },
     showRecording: (localRecording) => {
       beginViewIntent();
-      showRecording(localRecording);
+      showRecording(localRecording, URL.createObjectURL(localRecording.blob), 'home');
     },
     destroy: () => {
       root.removeEventListener('click', onClick);
@@ -1841,9 +1990,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       cancelReferenceAnalysis();
       stopSourcePreview();
       revokeSourcePreviewObjectUrl(sourcePreviewObjectUrl);
-      if (recording) {
-        URL.revokeObjectURL(recording.objectUrl);
-      }
+      releaseRecording();
     }
   };
 }
@@ -1886,7 +2033,9 @@ function renderView(
   launchAdFrame: IsolatedAdFrame | null,
   templateDeletionFailure: string | null,
   recoveryListUnavailable: boolean,
-  warmupEditor: { draft: WarmupEditorDraft; editing: boolean }
+  warmupEditor: { draft: WarmupEditorDraft; editing: boolean },
+  resultBackToSettings: boolean,
+  savedRecordingControls: SavedRecordingControls
 ): HTMLElement {
   const container = document.createElement('main');
   container.className = 'app-shell';
@@ -1974,31 +2123,33 @@ function renderView(
 
   if (view === 'result-audio' || view === 'result-video') {
     const hasVideo = recording?.hasVideo ?? view === 'result-video';
+    const mediaState = recording?.mediaState ?? 'verifying';
+    const controls = mediaState === 'playable' ? ' controls' : '';
     const media = hasVideo
-      ? `<video data-local-media playsinline src="${recording?.objectUrl ?? ''}" aria-label="${S.localVideoRecordingAria}"></video>`
-      : `<audio data-local-media src="${recording?.objectUrl ?? ''}" aria-label="${S.localAudioRecordingAria}"></audio>`;
+      ? `<video data-local-media playsinline${controls} src="${recording?.objectUrl ?? ''}" aria-label="${S.localVideoRecordingAria}"></video>`
+      : `<audio data-local-media${controls} src="${recording?.objectUrl ?? ''}" aria-label="${S.localAudioRecordingAria}"></audio>`;
     const resultDeleteAction = recording?.isFinal === false
       ? `<button class="button button-quiet" type="button" data-action="discard-recoverable-recording" data-recording-id="${escapeAttribute(recording.id)}">${S.deleteRecoveredOriginalAction}</button>`
       : `<button class="button button-danger" type="button" data-action="request-delete-recording">${S.deleteAction}</button>`;
     const pitchReview = recordedPitchReviewMarkup(recording?.pitchSamples ?? [], locale);
     container.innerHTML = `
-      ${subpageHeader(S.practiceResultHeader)}
-      <section class="result-page" data-result-state="verifying" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${pitchReview}<div class="result-actions"><button class="button button-secondary" type="button" data-action="export-recording">${S.exportAsFileAction}</button>${resultDeleteAction}</div><p data-result-message class="result-message" role="status">${S.verifyingResultMessage}</p></section>${pendingRecordingDeletion ? recordingDeletionDialog() : ''}
+      ${resultBackToSettings ? subpageHeader(S.practiceResultHeader, 'open-settings', S.settings) : subpageHeader(S.practiceResultHeader)}
+      <section class="result-page" data-result-state="${mediaState}" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${pitchReview}<div class="result-actions"><button class="button button-secondary" type="button" data-action="export-recording">${S.exportAsFileAction}</button>${resultDeleteAction}</div><p data-result-media-status class="result-message" role="status">${RESULT_MEDIA_STATUS[mediaState]}</p><p data-result-message class="result-message" role="status"></p></section>${pendingRecordingDeletion ? recordingDeletionDialog() : ''}
     `;
   }
 
   if (view === 'settings') {
     container.innerHTML = `
       ${subpageHeader(S.settings)}
-      <section class="settings-page" aria-labelledby="settings-title"><p class="kicker">${S.browserOnlyKicker}</p><h1 id="settings-title">${S.displayModeTitle}</h1><p class="page-copy">${S.displayModeHint}</p><fieldset class="language-settings"><legend>${S.languageLegend}</legend><div class="theme-options" role="group" aria-label="${S.languageLegend}">${languageOption('system', S.deviceLanguageOption, languagePreference)}${languageOption('ko', S.koreanLanguageName, languagePreference)}${languageOption('en', 'English', languagePreference)}${languageOption('ja', '日本語', languagePreference)}${languageOption('zh-CN', '简体中文', languagePreference)}${languageOption('zh-TW', '繁體中文', languagePreference)}${languageOption('es', 'Español', languagePreference)}</div></fieldset><fieldset class="theme-settings"><legend>${S.themeLegend}</legend><div class="theme-options" role="group" aria-label="${S.themeLegend}"><button class="theme-option" type="button" data-action="set-theme" data-theme-option="system" aria-pressed="${theme === 'system'}">${S.themeSystem}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="light" aria-pressed="${theme === 'light'}">${S.themeLight}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="dark" aria-pressed="${theme === 'dark'}">${S.themeDark}</button></div></fieldset><fieldset class="calibration-settings"><legend>${S.microphoneCalibrationLegend}</legend><p>${S.microphoneCalibrationHint}</p><label>${S.calibrationValueLabel} <output data-calibration-value>${formatCalibration(calibrationCents)}</output><input name="microphone-calibration" type="range" min="-100" max="100" step="1" value="${calibrationCents}" aria-label="${S.microphoneCalibrationAria}"></label></fieldset><fieldset class="ad-consent-settings"><legend>${S.launchAdLegend}</legend><p>${S.launchAdHint}</p><div class="theme-options" role="group" aria-label="${S.launchAdChoiceAria}"><button class="theme-option" type="button" data-action="set-ad-consent" data-ad-consent="accepted" aria-pressed="${adConsent === 'accepted'}">${S.allowOption}</button><button class="theme-option" type="button" data-action="set-ad-consent" data-ad-consent="declined" aria-pressed="${adConsent === 'declined'}">${S.declineOption}</button></div></fieldset><section class="privacy-note" aria-labelledby="privacy-title"><h2 id="privacy-title">${S.localProcessingTitle}</h2><p>${S.localProcessingHint}</p></section>${settingsDataSections(savedRecordings, locale)}</section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale)) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}
+      <section class="settings-page" aria-labelledby="settings-title"><p class="kicker">${S.browserOnlyKicker}</p><h1 id="settings-title">${S.displayModeTitle}</h1><p class="page-copy">${S.displayModeHint}</p><fieldset class="language-settings"><legend>${S.languageLegend}</legend><div class="theme-options" role="group" aria-label="${S.languageLegend}">${languageOption('system', S.deviceLanguageOption, languagePreference)}${languageOption('ko', S.koreanLanguageName, languagePreference)}${languageOption('en', 'English', languagePreference)}${languageOption('ja', '日本語', languagePreference)}${languageOption('zh-CN', '简体中文', languagePreference)}${languageOption('zh-TW', '繁體中文', languagePreference)}${languageOption('es', 'Español', languagePreference)}</div></fieldset><fieldset class="theme-settings"><legend>${S.themeLegend}</legend><div class="theme-options" role="group" aria-label="${S.themeLegend}"><button class="theme-option" type="button" data-action="set-theme" data-theme-option="system" aria-pressed="${theme === 'system'}">${S.themeSystem}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="light" aria-pressed="${theme === 'light'}">${S.themeLight}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="dark" aria-pressed="${theme === 'dark'}">${S.themeDark}</button></div></fieldset><fieldset class="calibration-settings"><legend>${S.microphoneCalibrationLegend}</legend><p>${S.microphoneCalibrationHint}</p><label>${S.calibrationValueLabel} <output data-calibration-value>${formatCalibration(calibrationCents)}</output><input name="microphone-calibration" type="range" min="-100" max="100" step="1" value="${calibrationCents}" aria-label="${S.microphoneCalibrationAria}"></label></fieldset><fieldset class="ad-consent-settings"><legend>${S.launchAdLegend}</legend><p>${S.launchAdHint}</p><div class="theme-options" role="group" aria-label="${S.launchAdChoiceAria}"><button class="theme-option" type="button" data-action="set-ad-consent" data-ad-consent="accepted" aria-pressed="${adConsent === 'accepted'}">${S.allowOption}</button><button class="theme-option" type="button" data-action="set-ad-consent" data-ad-consent="declined" aria-pressed="${adConsent === 'declined'}">${S.declineOption}</button></div></fieldset><section class="privacy-note" aria-labelledby="privacy-title"><h2 id="privacy-title">${S.localProcessingTitle}</h2><p>${S.localProcessingHint}</p></section>${settingsDataSections(savedRecordings, locale, savedRecordingControls)}</section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale)) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}
     `;
   }
 
   return container;
 }
 
-function subpageHeader(label: string): string {
-  return `<header class="notebook-header"><button class="button button-quiet" type="button" data-action="open-library">${S.practiceNotes}</button><span class="page-label">${label}</span></header>`;
+function subpageHeader(label: string, backAction = 'open-library', backLabel: string = S.practiceNotes): string {
+  return `<header class="notebook-header"><button class="button button-quiet" type="button" data-action="${backAction}">${backLabel}</button><span class="page-label">${label}</span></header>`;
 }
 
 function templateRow(template: PracticeTemplate, locale: AppLocale): string {
@@ -2236,10 +2387,10 @@ function recoveryUnavailableSection(locale: AppLocale): string {
 
 const CONTACT_MAILTO_HREF = `mailto:owner@example.com?subject=${encodeURIComponent('[Vocal Drill] Feedback')}`;
 
-function settingsDataSections(recordings: readonly RecordingSummary[], locale: AppLocale): string {
+function settingsDataSections(recordings: readonly RecordingSummary[], locale: AppLocale, controls: SavedRecordingControls): string {
   const copy = settingsDataCopy(locale);
   const rows = recordings.length > 0
-    ? recordings.map((recording) => savedRecordingRow(recording, copy, locale)).join('')
+    ? recordings.map((recording) => savedRecordingRow(recording, copy, locale, controls)).join('')
     : `<p class="empty-state" data-saved-recordings-empty>${copy.recordingsEmpty}</p>`;
   return `<section class="privacy-note" data-saved-recordings aria-labelledby="saved-recordings-title"><h2 id="saved-recordings-title">${copy.recordingsTitle}</h2><p>${copy.recordingsDescription}</p>${rows}</section>`
     + `<section class="privacy-note" data-local-data-controls aria-labelledby="local-data-title"><h2 id="local-data-title">${copy.deleteAllTitle}</h2><p>${copy.deleteAllDescription}</p><button class="button button-danger" type="button" data-action="request-delete-all-data">${copy.deleteAllAction}</button><p><a data-third-party-notices href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener noreferrer">${copy.noticesLinkLabel}</a></p></section>`
@@ -2247,11 +2398,31 @@ function settingsDataSections(recordings: readonly RecordingSummary[], locale: A
     + '<p class="settings-message" role="status"></p>';
 }
 
-function savedRecordingRow(recording: RecordingSummary, copy: SettingsDataCopy, locale: AppLocale): string {
+function savedRecordingRow(recording: RecordingSummary, copy: SettingsDataCopy, locale: AppLocale, controls: SavedRecordingControls): string {
   const name = recording.templateName ?? copy.recordingNameFallback;
   const kind = recording.hasVideo ? copy.recordingVideoLabel : copy.recordingAudioLabel;
   const id = escapeAttribute(recording.id);
-  return `<div class="recovery-row" data-saved-recording-id="${id}"><span class="row-main"><strong data-user-copy>${escapeHtml(name)}</strong><small>${kind} · ${formatRecordingDate(recording.createdAt, locale)} · ${formatDuration(recording.durationMs / 1_000)} · ${formatRecordingSize(recording.sizeBytes)}</small></span><div><button class="button button-quiet" type="button" data-action="request-delete-saved-recording" data-recording-id="${id}">${copy.recordingDeleteAction}</button></div></div>`;
+  const opening = controls.openingId === recording.id;
+  const deleting = controls.deletingIds.has(recording.id) || controls.pendingDeletionId === recording.id;
+  const openAction = `<button class="button button-secondary" type="button" data-action="open-saved-recording" data-recording-id="${id}"${opening ? ' aria-busy="true"' : ''}${opening || deleting ? ' disabled' : ''}>${opening ? copy.recordingOpening : copy.recordingOpenAction}</button>`;
+  const deleteAction = `<button class="button button-quiet" type="button" data-action="request-delete-saved-recording" data-recording-id="${id}"${opening ? ' disabled' : ''}>${copy.recordingDeleteAction}</button>`;
+  return `<div class="recovery-row" data-saved-recording-id="${id}"><span class="row-main"><strong data-user-copy>${escapeHtml(name)}</strong><small>${kind} · ${formatRecordingDate(recording.createdAt, locale)} · ${formatDuration(recording.durationMs / 1_000)} · ${formatRecordingSize(recording.sizeBytes)}</small></span><div>${openAction}${deleteAction}</div></div>`;
+}
+
+// A stored recording plays only as a non-empty Blob an object URL can be made for (truthfulness 6).
+function playableObjectUrl(blob: unknown): string | null {
+  if (!(blob instanceof Blob) || blob.size === 0) {
+    return null;
+  }
+  try {
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
+}
+
+function isResultView(view: View): boolean {
+  return view === 'result-audio' || view === 'result-video';
 }
 
 function savedRecordingDeletionDialog(recording: RecordingSummary, copy: SettingsDataCopy): string {

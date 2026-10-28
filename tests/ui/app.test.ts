@@ -3,7 +3,7 @@
 import { renderApp as renderProductionApp } from '../../src/ui/app';
 import type { PracticeTemplateUpdateInput } from '../../src/app-runtime';
 import { CatalogCopyError, recordingRecoveryMessage, uiFeedbackMessage } from '../../src/i18n/catalog';
-import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
+import type { LocalRecording, PracticeTemplate, RecordingSummary } from '../../src/storage/local-store';
 
 function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
   return {
@@ -3173,7 +3173,7 @@ describe('local practice app views', () => {
     app.showRecording(recording);
 
     root.querySelector<HTMLAudioElement>('[data-local-media]')?.dispatchEvent(new Event('loadedmetadata'));
-    expect(root.querySelector('[data-result-message]')?.textContent).toBe('This result can be played on this device.');
+    expect(root.querySelector('[data-result-media-status]')?.textContent).toBe('This result can be played on this device.');
 
     root.querySelector<HTMLButtonElement>('[data-action="export-recording"]')?.click();
     await vi.waitFor(() => expect(onExportRecording).toHaveBeenCalledWith(recording));
@@ -3288,3 +3288,271 @@ describe('local practice app views', () => {
     expect(root.querySelector<HTMLAudioElement>('[data-local-media]')?.src).toBe('blob:recovered-recording');
   });
 });
+
+describe('the result view of a recording opened from Settings (truthfulness 6)', () => {
+  let root: HTMLDivElement;
+  let createdUrls = 0;
+  const createObjectURL = vi.fn((_blob: Blob) => {
+    createdUrls += 1;
+    return `blob:result-${createdUrls}`;
+  });
+  const revokeObjectURL = vi.fn((_url: string) => undefined);
+
+  function savedRecording(id: string, overrides: Partial<LocalRecording> = {}): LocalRecording {
+    return {
+      id, templateId: 'template-1', mimeType: 'audio/webm;codecs=opus', hasVideo: false,
+      width: null, height: null, frameRate: null, audioBitrate: 128_000, durationMs: 1_000, createdAt: 1,
+      isFinal: true, blob: new Blob([`take ${id}`], { type: 'audio/webm;codecs=opus' }), pitchSamples: [],
+      ...overrides
+    };
+  }
+
+  function summary(id: string): RecordingSummary {
+    return { id, templateId: 'template-1', templateName: 'Chorus', hasVideo: false, durationMs: 1_000, sizeBytes: 10, createdAt: 1 };
+  }
+
+  function currentView(): string | undefined {
+    return root.querySelector<HTMLElement>('[data-view]')?.dataset.view;
+  }
+
+  function backButton(): HTMLButtonElement | null {
+    return root.querySelector<HTMLButtonElement>('.notebook-header .button');
+  }
+
+  function clickSelector(selector: string): void {
+    const element = root.querySelector<HTMLElement>(selector);
+    if (!element) {
+      throw new Error(`nothing matches ${selector}`);
+    }
+    element.click();
+  }
+
+  async function openFromSettings(recordingId: string, options: Parameters<typeof renderApp>[1] = {}) {
+    const onListRecordings = vi.fn(async () => [summary('take-1'), summary('take-2')]);
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onListRecordings,
+      onOpenSavedRecording: async (id) => savedRecording(id),
+      ...options
+    });
+    clickSelector('[data-action="open-settings"]');
+    await vi.waitFor(() => expect(root.querySelector(`[data-action="open-saved-recording"][data-recording-id="${recordingId}"]`)).not.toBeNull());
+    clickSelector(`[data-action="open-saved-recording"][data-recording-id="${recordingId}"]`);
+    await vi.waitFor(() => expect(currentView()).toBe('result-audio'));
+    return { app, onListRecordings };
+  }
+
+  async function settle(rounds = 5): Promise<void> {
+    for (let round = 0; round < rounds; round += 1) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    }
+  }
+
+  beforeEach(() => {
+    root = document.createElement('div');
+    document.body.append(root);
+    createdUrls = 0;
+    createObjectURL.mockClear();
+    revokeObjectURL.mockClear();
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+  });
+
+  afterEach(() => {
+    root.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it('labels Back as Settings and returns to Settings with a freshly loaded list', async () => {
+    const { onListRecordings } = await openFromSettings('take-1');
+
+    expect(backButton()?.dataset.action).toBe('open-settings');
+    expect(backButton()?.textContent).toBe('Settings');
+    expect(root.querySelector('[data-action="open-library"]')).toBeNull();
+    backButton()?.click();
+
+    expect(currentView()).toBe('settings');
+    expect(onListRecordings).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(root.querySelector('[data-saved-recording-id="take-2"]')).not.toBeNull());
+  });
+
+  it('labels Back in Korean with the existing Settings copy', async () => {
+    await openFromSettings('take-1', { locale: 'ko', languagePreference: 'ko' });
+
+    expect(backButton()?.textContent).toBe('설정');
+  });
+
+  it('returns to Settings without the dialogs that were open there before the recording was opened', async () => {
+    await openFromSettings('take-1');
+    backButton()?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-action="request-delete-saved-recording"][data-recording-id="take-2"]')).not.toBeNull());
+    clickSelector('[data-action="request-delete-all-data"]');
+    clickSelector('[data-action="request-delete-saved-recording"][data-recording-id="take-2"]');
+    clickSelector('[data-action="open-saved-recording"][data-recording-id="take-1"]');
+    await vi.waitFor(() => expect(currentView()).toBe('result-audio'));
+
+    backButton()?.click();
+
+    expect(currentView()).toBe('settings');
+    expect(root.querySelector('.confirm-dialog')).toBeNull();
+  });
+
+  it('returns Home from the next just-recorded result after a Settings round trip', async () => {
+    const { app } = await openFromSettings('take-1');
+    backButton()?.click();
+    clickSelector('[data-action="open-library"]');
+    expect(currentView()).toBe('home');
+
+    app.showRecording(savedRecording('just-recorded'));
+
+    expect(backButton()?.dataset.action).toBe('open-library');
+    expect(backButton()?.textContent).toBe('Practice notes');
+    backButton()?.click();
+    expect(currentView()).toBe('home');
+  });
+
+  it('keeps a just-recorded result returning Home with the Practice notes label, also after deleting it', async () => {
+    const onDeleteRecording = vi.fn(async () => undefined);
+    const app = renderApp(root, { locale: 'en', languagePreference: 'en', onDeleteRecording });
+    app.showRecording(savedRecording('just-recorded'));
+
+    expect(backButton()?.dataset.action).toBe('open-library');
+    clickSelector('[data-action="request-delete-recording"]');
+    clickSelector('[data-action="confirm-delete-recording"]');
+
+    await vi.waitFor(() => expect(currentView()).toBe('home'));
+    expect(revokeObjectURL).toHaveBeenCalledOnce();
+  });
+
+  it('deletes the opened recording and returns to Settings, not Home, without its row', async () => {
+    const onListRecordings = vi.fn(async () => [summary('take-1'), summary('take-2')]);
+    const onDeleteRecording = vi.fn(async () => {
+      onListRecordings.mockResolvedValue([summary('take-2')]);
+    });
+    await openFromSettings('take-1', { onListRecordings, onDeleteRecording });
+
+    clickSelector('[data-action="request-delete-recording"]');
+    clickSelector('[data-action="confirm-delete-recording"]');
+
+    await vi.waitFor(() => expect(currentView()).toBe('settings'));
+    await settle();
+    expect(onDeleteRecording).toHaveBeenCalledWith('take-1');
+    expect(root.querySelector('[data-saved-recording-id="take-1"]')).toBeNull();
+    expect(root.querySelector('[data-saved-recording-id="take-2"]')).not.toBeNull();
+  });
+
+  it('lists no deleted row when its deletion finishes after the student went Back to Settings', async () => {
+    const deletion = createDeferredValue<void>();
+    await openFromSettings('take-1', { onDeleteRecording: () => deletion.promise });
+    clickSelector('[data-action="request-delete-recording"]');
+    clickSelector('[data-action="confirm-delete-recording"]');
+    backButton()?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-saved-recording-id="take-1"]')).not.toBeNull());
+    expect(root.querySelector<HTMLButtonElement>('[data-action="open-saved-recording"][data-recording-id="take-1"]')?.disabled).toBe(true);
+
+    deletion.resolve();
+    await settle();
+
+    expect(currentView()).toBe('settings');
+    expect(root.querySelector('[data-saved-recording-id="take-1"]')).toBeNull();
+    expect(root.querySelector('[data-saved-recording-id="take-2"]')).not.toBeNull();
+  });
+
+  it('enables Open again when the deletion started on the result fails after Back to Settings', async () => {
+    const deletion = createDeferredValue<void>();
+    await openFromSettings('take-1', { onDeleteRecording: () => deletion.promise });
+    clickSelector('[data-action="request-delete-recording"]');
+    clickSelector('[data-action="confirm-delete-recording"]');
+    backButton()?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-saved-recording-id="take-1"]')).not.toBeNull());
+
+    deletion.reject(new Error('IndexedDB internal detail'));
+    await settle();
+
+    expect(currentView()).toBe('settings');
+    expect(root.querySelector<HTMLButtonElement>('[data-action="open-saved-recording"][data-recording-id="take-1"]')?.disabled).toBe(false);
+    expect(root.querySelector('.settings-message')?.textContent).toBe('');
+  });
+
+  // Each way of leaving renders its own app and returns the URL of the result it left.
+  const LEAVES: readonly (readonly [string, () => Promise<string>])[] = [
+    ['Back to Settings is tapped', async () => {
+      await openFromSettings('take-1');
+      backButton()?.click();
+      return 'blob:result-1';
+    }],
+    ['the recording is deleted and Back is tapped while the deletion runs', async () => {
+      const deletion = createDeferredValue<void>();
+      await openFromSettings('take-1', { onDeleteRecording: () => deletion.promise });
+      clickSelector('[data-action="request-delete-recording"]');
+      clickSelector('[data-action="confirm-delete-recording"]');
+      backButton()?.click();
+      deletion.resolve();
+      await settle();
+      return 'blob:result-1';
+    }],
+    ['a just-recorded result is left for Home', async () => {
+      renderApp(root, { locale: 'en', languagePreference: 'en' }).showRecording(savedRecording('just-recorded'));
+      backButton()?.click();
+      return 'blob:result-1';
+    }]
+  ];
+
+  it.each(LEAVES)('releases the object URL exactly once and drops the recording when %s', async (_name, leave) => {
+    const released = await leave();
+
+    expect(revokeObjectURL).toHaveBeenCalledOnce();
+    expect(revokeObjectURL).toHaveBeenCalledWith(released);
+    expect(root.innerHTML).not.toContain(released);
+  });
+
+  it('shows no released recording when the result view is entered again without a recording', async () => {
+    const app = renderApp(root, { locale: 'en', languagePreference: 'en' });
+    app.showRecording(savedRecording('just-recorded'));
+    backButton()?.click();
+
+    app.navigate('result-audio');
+
+    expect(root.innerHTML).not.toContain('blob:result-1');
+    expect(root.querySelector('[data-local-media]')?.getAttribute('src')).toBe('');
+    expect(revokeObjectURL).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the object URL while the result is shown, also through a re-render', async () => {
+    const { app } = await openFromSettings('take-1');
+
+    app.setLanguagePreference('es');
+
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    expect(root.querySelector('[data-local-media]')?.getAttribute('src')).toBe('blob:result-1');
+  });
+
+  it('releases the previous result once when the runtime shows another recording', async () => {
+    const app = renderApp(root, { locale: 'en', languagePreference: 'en' });
+    app.showRecording(savedRecording('first'));
+    app.showRecording(savedRecording('second'));
+    clickSelector('[data-action="open-library"]');
+
+    expect(revokeObjectURL.mock.calls).toEqual([['blob:result-1'], ['blob:result-2']]);
+  });
+});
+
+interface DeferredValue<T> {
+  promise: Promise<T>;
+  resolve(value: T): void;
+  reject(error: unknown): void;
+}
+
+function createDeferredValue<T>(): DeferredValue<T> {
+  const handlers: { resolve: (value: T) => void; reject: (error: unknown) => void } = {
+    resolve: () => undefined,
+    reject: () => undefined
+  };
+  const promise = new Promise<T>((resolve, reject) => {
+    handlers.resolve = resolve;
+    handlers.reject = reject;
+  });
+  return { promise, resolve: (value) => handlers.resolve(value), reject: (error) => handlers.reject(error) };
+}
