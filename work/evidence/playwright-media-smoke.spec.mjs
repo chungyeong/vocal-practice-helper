@@ -253,6 +253,30 @@ test('records a generated warm-up with fake microphone and camera devices', asyn
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: '파일로 내보내기' }).click();
   expect((await download).suggestedFilename()).toBe('vocal-practice-recording.webm');
+
+  // The saved recording opens again from Settings into a playable result (truthfulness 6).
+  await page.locator('.notebook-header').getByRole('button', { name: '연습 노트', exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.locator('[data-action="open-settings"]').click();
+  const savedRow = page.locator('[data-saved-recordings] [data-saved-recording-id]');
+  await expect(savedRow).toHaveCount(1);
+  const openButton = savedRow.getByRole('button', { name: '열기', exact: true });
+  const deleteButton = savedRow.getByRole('button', { name: '삭제', exact: true });
+  for (const rowButton of [openButton, deleteButton]) {
+    const box = await rowButton.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+  await expect(page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).resolves.toBe(true);
+
+  await openButton.click();
+  const reopened = page.locator('video[data-local-media]');
+  await expect(page.locator('[data-result-state]')).toHaveAttribute('data-result-state', 'playable', { timeout: 10_000 });
+  await expect(reopened).toHaveJSProperty('controls', true);
+  expect(await reopened.evaluate((media) => media.readyState)).toBeGreaterThanOrEqual(1);
+
+  await page.locator('.notebook-header').getByRole('button', { name: '설정', exact: true }).click();
+  await expect(page.locator('.page-label')).toHaveText('설정');
+  await expect(savedRow).toHaveCount(1);
 });
 
 test('shows the automatic reference legend after explicit local analysis', async ({ page }) => {

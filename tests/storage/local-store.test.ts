@@ -475,6 +475,27 @@ describe('LocalPracticeStore', () => {
     await expect(store.getRecording(draft.id)).resolves.toBeNull();
   });
 
+  it('reopens a finalized recording with the pitch samples recorded for its review', async () => {
+    const draft = createDraft({ id: 'reviewed-recording' });
+    const samples = [
+      { timestampMs: 0, frequencyHz: 261.63, note: 'C4', cents: 0, confidence: 0.9, voiced: true },
+      { timestampMs: 100, frequencyHz: 0, note: '—', cents: 0, confidence: 0, voiced: false }
+    ];
+    await store.startRecordingDraft(draft);
+    await store.appendRecordingChunk(draft.id, new Blob(['reviewed'], { type: 'audio/webm' }));
+    await store.finalizeRecording(draft.id, 1_000, samples);
+
+    const reopened = await store.getRecording(draft.id);
+
+    expect(reopened?.pitchSamples).toEqual(samples);
+    expect(reopened?.blob).toBeInstanceOf(Blob);
+    expect(reopened?.blob.size).toBe('reviewed'.length);
+  });
+
+  it('reads no recording for an id it never held', async () => {
+    await expect(store.getRecording('never-recorded')).resolves.toBeNull();
+  });
+
   it('rejects deleting a recording id that does not exist instead of silently succeeding', async () => {
     await expect(store.deleteRecording('missing-recording')).rejects.toThrow(
       '삭제할 녹음을 찾을 수 없습니다'

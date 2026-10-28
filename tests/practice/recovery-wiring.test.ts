@@ -43,7 +43,8 @@ function createStore(outcomes: Array<LocalRecording[] | Error>) {
       return next;
     }),
     recoverRecording: vi.fn(async (recordingId: string) => interruptedRecording(recordingId)),
-    discardRecordingDraft: vi.fn(async () => undefined)
+    discardRecordingDraft: vi.fn(async () => undefined),
+    getRecording: vi.fn(async (recordingId: string): Promise<LocalRecording | null> => ({ ...interruptedRecording(recordingId), isFinal: true }))
   };
 }
 
@@ -126,6 +127,36 @@ describe('recovery wiring (Failure visibility 4)', () => {
     await expect(recovery.handlers.onRecoverRecording('r1')).resolves.toMatchObject({ id: 'r1' });
 
     expect(store.recoverRecording).toHaveBeenCalledWith('r1');
+  });
+
+  it('opens a saved recording with one store read and touches nothing else', async () => {
+    const { recovery, store, view } = createHarness([]);
+
+    await expect(recovery.handlers.onOpenSavedRecording('saved-1')).resolves.toMatchObject({ id: 'saved-1', isFinal: true });
+
+    expect(store.getRecording).toHaveBeenCalledOnce();
+    expect(store.getRecording).toHaveBeenCalledWith('saved-1');
+    expect(store.recoverRecording).not.toHaveBeenCalled();
+    expect(store.listRecoverableRecordings).not.toHaveBeenCalled();
+    expect(store.discardRecordingDraft).not.toHaveBeenCalled();
+    expect(view.setRecoverableRecordings).not.toHaveBeenCalled();
+    expect(view.setRecoverableRecordingsUnavailable).not.toHaveBeenCalled();
+    expect(view.setPracticeMessage).not.toHaveBeenCalled();
+  });
+
+  it('resolves no saved recording when the store no longer holds it', async () => {
+    const { recovery, store } = createHarness([]);
+    store.getRecording.mockResolvedValueOnce(null);
+
+    await expect(recovery.handlers.onOpenSavedRecording('gone')).resolves.toBeNull();
+  });
+
+  it('rejects with the store failure when a saved recording cannot be read, so the app shows its own copy', async () => {
+    const { recovery, store } = createHarness([]);
+    const failure = new Error(INTERNAL_ERROR_TEXT);
+    store.getRecording.mockRejectedValueOnce(failure);
+
+    await expect(recovery.handlers.onOpenSavedRecording('saved-1')).rejects.toBe(failure);
   });
 
   it('shows the list loaded at app start', async () => {

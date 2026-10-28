@@ -129,6 +129,24 @@ paths as production-ready.
    asserts that a file was saved after a browser-level handoff.
 5. An export or playback failure never deletes the source recording. Audio-only
    is an explicit result type, not a silent substitute for a failed video.
+6. Opening a saved recording from Settings loads its Blob and pitch review
+   samples from local storage only and shows the same result view as after
+   recording. While it loads, that row shows a busy state that survives
+   re-renders; a second tap does not start a second load, and a row whose
+   deletion is in progress cannot be opened. A recording that is missing, or
+   unreadable (its stored media is not a non-empty Blob, or no object URL can be
+   created for it), shows an actionable message in Settings and does not
+   navigate; a missing one leaves the list. A stored Blob the browser cannot
+   decode follows clause 3 on the result view. The latest open intent wins, as
+   for templates in Playback lifecycle 11: an open that completes or fails after
+   the student left Settings, opened another recording, or started deleting all
+   local data shows nothing; settings changes made on Settings meanwhile (theme,
+   language, ad consent, calibration) and deleting a different row do not cancel
+   it. Back from that result view returns to Settings (with a freshly loaded
+   list) and is labelled as such. Leaving any result view releases its object
+   URL exactly once and drops the recording from the app, so the result view
+   cannot show it again. Deleting from that result view returns to Settings
+   without the row.
 
 ## Failure visibility
 

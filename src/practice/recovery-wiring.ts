@@ -6,7 +6,7 @@ import type { LocalPracticeApp, RenderAppOptions } from '../ui/app';
 export type RecoveryWiringView = Pick<LocalPracticeApp, 'setRecoverableRecordings' | 'setRecoverableRecordingsUnavailable' | 'setPracticeMessage'>;
 
 export interface RecoveryWiringDependencies {
-  store: Pick<LocalPracticeStore, 'listRecoverableRecordings' | 'recoverRecording' | 'discardRecordingDraft'>;
+  store: Pick<LocalPracticeStore, 'listRecoverableRecordings' | 'recoverRecording' | 'discardRecordingDraft' | 'getRecording'>;
   runtimeLocale: Pick<RuntimeLocale, 'current'>;
   // The app is created after the handlers it receives, so it is resolved when a handler runs.
   view(): RecoveryWiringView;
@@ -14,7 +14,7 @@ export interface RecoveryWiringDependencies {
 
 export type RecoveryWiringHandlers = Required<Pick<
   RenderAppOptions,
-  'onRecoverRecording' | 'onDiscardRecoverableRecording' | 'onRetryRecoverableRecordings'
+  'onRecoverRecording' | 'onDiscardRecoverableRecording' | 'onRetryRecoverableRecordings' | 'onOpenSavedRecording'
 >>;
 
 export interface RecoveryWiring {
@@ -35,7 +35,8 @@ export interface RecoveryWiring {
 /**
  * Connects the interrupted-recording list of Home to the store (Failure
  * visibility 4): a list that cannot be loaded is reported instead of the stale
- * one, and entering Home retries it.
+ * one, and entering Home retries it. It also reads a saved recording for the
+ * result view Settings opens (truthfulness 6), from local storage only.
  */
 export function createRecoveryWiring(dependencies: RecoveryWiringDependencies): RecoveryWiring {
   const { store, view } = dependencies;
@@ -61,7 +62,8 @@ export function createRecoveryWiring(dependencies: RecoveryWiringDependencies): 
       },
       onRetryRecoverableRecordings: () => {
         void refresh();
-      }
+      },
+      onOpenSavedRecording: (recordingId) => store.getRecording(recordingId)
     },
     loadInitial: async () => {
       view().setRecoverableRecordings(await store.listRecoverableRecordings());

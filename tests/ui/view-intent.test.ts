@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { settingsDataCopy, uiFeedbackMessage } from '../../src/i18n/catalog';
+import { appSourceCopy, localizeAppCopy, settingsDataCopy, uiFeedbackMessage } from '../../src/i18n/catalog';
 import { renderApp as renderProductionApp, type RenderAppOptions } from '../../src/ui/app';
 import { LocalPracticeStore, type LocalRecording, type PracticeTemplate, type RecordingSummary } from '../../src/storage/local-store';
 
@@ -150,7 +150,8 @@ const VIEW_STATUS_LINES: Readonly<Record<string, string>> = {
   'warmup-editor': '.form-message',
   practice: '.practice-message',
   settings: '.settings-message',
-  'result-audio': '[data-result-message]'
+  'result-audio': '[data-result-message]',
+  'result-video': '[data-result-message]'
 };
 
 /** Text of the status line of the current view; throws when the view renders none. */
@@ -842,5 +843,268 @@ describe('End practice lets nothing start on the Practice page it is leaving (Pl
     await settle();
 
     expect(currentView(root)).toBe('home');
+  });
+});
+
+describe('only the latest saved-recording open shows its result (truthfulness 6, Playback lifecycle 11)', () => {
+  type OpenOutcome = readonly [string, (call: Deferred<LocalRecording | null>, recording: LocalRecording) => void];
+  const OPEN_OUTCOMES: readonly OpenOutcome[] = [
+    ['finds the recording', (call, recording) => call.resolve(recording)],
+    ['finds no recording', (call) => call.resolve(null)],
+    ['fails', (call) => call.reject(new Error('IndexedDB internal detail'))]
+  ];
+
+  function finalRecording(id: string): LocalRecording {
+    return { ...localRecording(id, true), blob: new Blob([`take ${id}`], { type: 'audio/webm' }) };
+  }
+
+  function openButton(root: HTMLElement, recordingId: string): HTMLButtonElement | null {
+    return root.querySelector<HTMLButtonElement>(`[data-action="open-saved-recording"][data-recording-id="${recordingId}"]`);
+  }
+
+  async function settingsWithRows(options: RenderAppOptions = {}) {
+    const opens = createCallQueue<LocalRecording | null>();
+    const onOpenSavedRecording = vi.fn(opens.next);
+    const mounted = mount({
+      onListRecordings: async () => [savedRecording('a'), savedRecording('b')],
+      onOpenSavedRecording,
+      ...options
+    });
+    clickAction(mounted.root, 'open-settings');
+    await vi.waitFor(() => expect(openButton(mounted.root, 'b')).not.toBeNull());
+    return { ...mounted, opens, onOpenSavedRecording };
+  }
+
+  it.each(OPEN_OUTCOMES)('stays Home without a message when an open that %s finishes after the student left Settings', async (_name, finish) => {
+    const { root, opens } = await settingsWithRows();
+    openButton(root, 'a')?.click();
+    clickAction(root, 'open-library');
+
+    finish(opens.calls[0], finalRecording('a'));
+    await settle();
+
+    expect(currentView(root)).toBe('home');
+    expect(viewMessage(root)).toBe('');
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it.each(OPEN_OUTCOMES)('shows nothing in a Settings reopened after an open that %s was left behind', async (_name, finish) => {
+    const { root, opens } = await settingsWithRows();
+    openButton(root, 'a')?.click();
+    clickAction(root, 'open-library');
+    clickAction(root, 'open-settings');
+    await settle();
+
+    finish(opens.calls[0], finalRecording('a'));
+    await settle();
+
+    expect(currentView(root)).toBe('settings');
+    expect(viewMessage(root)).toBe('');
+    expect(openButton(root, 'a')?.disabled).toBe(false);
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it.each(['the earlier open finishes first', 'the later open finishes first'] as const)('shows only the recording opened last when %s', async (order) => {
+    const { root, opens, onOpenSavedRecording } = await settingsWithRows();
+    const first = finalRecording('a');
+    const second = finalRecording('b');
+    openButton(root, 'a')?.click();
+    openButton(root, 'b')?.click();
+
+    const finishes = order === 'the earlier open finishes first'
+      ? [() => opens.calls[0].resolve(first), () => opens.calls[1].resolve(second)]
+      : [() => opens.calls[1].resolve(second), () => opens.calls[0].resolve(first)];
+    for (const finish of finishes) {
+      finish();
+      await settle();
+    }
+
+    expect(currentView(root)).toBe('result-audio');
+    expect(onOpenSavedRecording).toHaveBeenNthCalledWith(1, 'a');
+    expect(onOpenSavedRecording).toHaveBeenLastCalledWith('b');
+    expect(URL.createObjectURL).toHaveBeenCalledOnce();
+    expect(URL.createObjectURL).toHaveBeenCalledWith(second.blob);
+  });
+
+  it.each(OPEN_OUTCOMES)('keeps the busy row of a second open of the same recording when the first open %s', async (_name, finish) => {
+    const { root, opens } = await settingsWithRows();
+    openButton(root, 'a')?.click();
+    clickAction(root, 'open-library');
+    clickAction(root, 'open-settings');
+    await settle();
+    openButton(root, 'a')?.click();
+
+    finish(opens.calls[0], finalRecording('a'));
+    await settle();
+    expect(viewMessage(root)).toBe('');
+    expect(root.querySelector('[data-saved-recording-id="a"]')).not.toBeNull();
+    // A Settings re-render shows the busy state the app holds, not the one rendered before.
+    click(root, '[data-theme-option="dark"]');
+    expect(currentView(root)).toBe('settings');
+    expect(openButton(root, 'a')?.getAttribute('aria-busy')).toBe('true');
+    openButton(root, 'a')?.removeAttribute('disabled');
+    openButton(root, 'a')?.click();
+    expect(opens.calls).toHaveLength(2);
+
+    opens.calls[1].resolve(finalRecording('a'));
+    await settle();
+    expect(currentView(root)).toBe('result-audio');
+    expect(URL.createObjectURL).toHaveBeenCalledOnce();
+    expect(opens.calls).toHaveLength(2);
+  });
+
+  // Failure visibility 1 and 5: deleting another row does not cancel a pending open, and its
+  // failure is shown on the view the student is on unless they started another action since.
+  it.each([
+    ['on Settings while the open still loads', null],
+    ['on the audio result view the pending open showed meanwhile', 'result-audio'],
+    ['on the video result view the pending open showed meanwhile', 'result-video']
+  ] as const)('reports a failed deletion of another row %s', async (_name, resultView) => {
+    const deletion = createDeferred<void>();
+    const { root, opens } = await settingsWithRows({ onDeleteRecording: () => deletion.promise });
+    openButton(root, 'a')?.click();
+    clickRecordingAction(root, 'request-delete-saved-recording', 'b');
+    clickAction(root, 'confirm-delete-saved-recording');
+    if (resultView) {
+      opens.calls[0].resolve({ ...finalRecording('a'), hasVideo: resultView === 'result-video' });
+      await settle();
+      expect(currentView(root)).toBe(resultView);
+    }
+
+    deletion.reject(new Error('IndexedDB internal detail'));
+    await settle();
+
+    expect(currentView(root)).toBe(resultView ?? 'settings');
+    expect(viewMessage(root)).toBe(settingsDataCopy('en').recordingDeleteFailed);
+    expect(root.textContent).not.toContain('IndexedDB internal detail');
+  });
+
+  it.each([
+    ['went Back Home', (root: HTMLElement) => clickAction(root, 'open-library'), false, 'home'],
+    ['went Back Home and reopened Settings', (root: HTMLElement) => {
+      clickAction(root, 'open-library');
+      clickAction(root, 'open-settings');
+    }, false, 'settings'],
+    ['opened a recording that is still loading', (root: HTMLElement) => openButton(root, 'a')?.click(), false, 'settings'],
+    ['opened a recording', (root: HTMLElement) => openButton(root, 'a')?.click(), true, 'result-audio']
+  ] as const)('shows no failed deletion of a saved recording after the student %s', async (_name, nextAction, openFinishes, expectedView) => {
+    const deletion = createDeferred<void>();
+    const { root, opens } = await settingsWithRows({ onDeleteRecording: () => deletion.promise });
+    clickRecordingAction(root, 'request-delete-saved-recording', 'b');
+    clickAction(root, 'confirm-delete-saved-recording');
+    nextAction(root);
+    if (openFinishes) {
+      opens.calls[0].resolve(finalRecording('a'));
+    }
+    await settle();
+
+    deletion.reject(new Error('IndexedDB internal detail'));
+    await settle();
+
+    expect(currentView(root)).toBe(expectedView);
+    expect(viewMessage(root)).toBe('');
+    expect(root.textContent).not.toContain(settingsDataCopy('en').recordingDeleteFailed);
+  });
+
+  // Truthfulness 3 and Failure visibility 1: the media check and an action failure each keep
+  // their own line on the result view, in either order and through a re-render.
+  it.each([
+    ['audio', 'loadedmetadata', appSourceCopy.resultPlayable],
+    ['video', 'loadedmetadata', appSourceCopy.resultPlayable],
+    ['audio', 'error', appSourceCopy.resultPreviewUnavailable],
+    ['video', 'error', appSourceCopy.resultPreviewUnavailable]
+  ] as const)('keeps a deletion failure and the %s media check (%s) apart on the result view in either order', async (kind, mediaEvent, mediaSource) => {
+    const mediaText = localizeAppCopy('en', mediaSource);
+    for (const failureFirst of [true, false]) {
+      document.body.innerHTML = '';
+      const deletion = createDeferred<void>();
+      const { root, app, opens } = await settingsWithRows({ onDeleteRecording: () => deletion.promise });
+      openButton(root, 'a')?.click();
+      clickRecordingAction(root, 'request-delete-saved-recording', 'b');
+      clickAction(root, 'confirm-delete-saved-recording');
+      opens.calls[0].resolve({ ...finalRecording('a'), hasVideo: kind === 'video' });
+      await settle();
+      const fail = async () => {
+        deletion.reject(new Error('IndexedDB internal detail'));
+        await settle();
+      };
+      const check = () => root.querySelector('[data-local-media]')?.dispatchEvent(new Event(mediaEvent));
+      if (failureFirst) {
+        await fail();
+        check();
+      } else {
+        check();
+        await fail();
+      }
+
+      for (const pass of ['as shown', 'after a re-render']) {
+        expect(root.querySelector('[data-result-message]')?.textContent, pass).toBe(settingsDataCopy('en').recordingDeleteFailed);
+        expect(root.querySelector('[data-result-media-status]')?.textContent, pass).toBe(mediaText);
+        expect(root.querySelector<HTMLElement>('[data-result-state]')?.dataset.resultState, pass).toBe(mediaEvent === 'error' ? 'error' : 'playable');
+        app.setLanguagePreference('en');
+      }
+      app.destroy();
+    }
+  });
+
+  it.each(OPEN_OUTCOMES)('shows nothing when an open that %s finishes after deleting all local data was started', async (_name, finish) => {
+    const deletingAll = createDeferred<void>();
+    const { root, opens } = await settingsWithRows({ onDeleteAllData: () => deletingAll.promise });
+    openButton(root, 'a')?.click();
+    clickAction(root, 'request-delete-all-data');
+    clickAction(root, 'confirm-delete-all-data');
+
+    finish(opens.calls[0], finalRecording('a'));
+    await settle();
+
+    expect(currentView(root)).toBe('settings');
+    expect(viewMessage(root)).toBe('');
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  const SETTINGS_CHANGES: readonly (readonly [string, (root: HTMLElement) => void])[] = [
+    ['the language changes', (root) => click(root, '[data-language-option="es"]')],
+    ['the theme changes', (root) => click(root, '[data-theme-option="dark"]')],
+    ['the ad consent changes', (root) => click(root, '[data-ad-consent="declined"]')],
+    ['the calibration changes', (root) => {
+      const input = root.querySelector<HTMLInputElement>('input[name="microphone-calibration"]');
+      if (!input) {
+        throw new Error('no calibration input');
+      }
+      input.value = '12';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }],
+    ['another recording is deleted', (root) => {
+      clickRecordingAction(root, 'request-delete-saved-recording', 'b');
+      clickAction(root, 'confirm-delete-saved-recording');
+    }]
+  ];
+
+  it.each(SETTINGS_CHANGES)('still opens the recording when %s on Settings while it loads', async (_name, change) => {
+    const { root, opens } = await settingsWithRows({ onDeleteRecording: async () => undefined });
+    const recording = finalRecording('a');
+    openButton(root, 'a')?.click();
+
+    change(root);
+    await settle();
+    expect(openButton(root, 'a')?.getAttribute('aria-busy')).toBe('true');
+    opens.calls[0].resolve(recording);
+    await settle();
+
+    expect(currentView(root)).toBe('result-audio');
+    expect(URL.createObjectURL).toHaveBeenCalledWith(recording.blob);
+    expect(root.querySelector('[data-local-media]')?.getAttribute('src')).toBe('blob:local');
+  });
+
+  it('still reports the failure of an open that fails after a theme change on Settings', async () => {
+    const { root, opens } = await settingsWithRows();
+    openButton(root, 'a')?.click();
+    click(root, '[data-theme-option="dark"]');
+
+    opens.calls[0].reject(new Error('IndexedDB internal detail'));
+    await settle();
+
+    expect(currentView(root)).toBe('settings');
+    expect(viewMessage(root)).toBe(uiFeedbackMessage('en', 'recording-open-failed'));
   });
 });

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { Blob as NodeBlob } from 'node:buffer';
 import { recordingRecoveryMessage, uiFeedbackMessage } from '../src/i18n/catalog';
 import type { ActiveLocalRecording, StartRecordingOptions } from '../src/media/recording';
 import type { AppSettings, LocalPracticeStore, LocalRecording, PracticeTemplate } from '../src/storage/local-store';
@@ -21,6 +22,8 @@ const harness = vi.hoisted(() => ({
   stored: null as AppSettings | null,
   templates: [] as PracticeTemplate[],
   drafts: [] as string[],
+  /** Finalized recordings the store holds, listed in Settings. */
+  finals: [] as string[],
   /** Each recovery-list load takes the next outcome; once empty, it loads. */
   recoverableListOutcomes: [] as Array<'fail' | 'load'>,
   recoverableListCalls: 0,
@@ -116,6 +119,11 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
         for (const id of harness.drafts) {
           await real.startRecordingDraft({ id, templateId: 'w1', mimeType: 'audio/webm', hasVideo: false, width: null, height: null, frameRate: null, audioBitrate: 128_000, durationMs: 1_000, createdAt: 1 });
           await real.appendRecordingChunk(id, new Blob(['take'], { type: 'audio/webm' }));
+        }
+        for (const id of harness.finals) {
+          await real.startRecordingDraft({ id, templateId: 'w1', mimeType: 'audio/webm', hasVideo: false, width: null, height: null, frameRate: null, audioBitrate: 128_000, durationMs: 1_000, createdAt: 1 });
+          await real.appendRecordingChunk(id, new Blob([`saved ${id}`], { type: 'audio/webm' }));
+          await real.finalizeRecording(id, 1_000);
         }
         // Only the reads and writes a test makes fail are replaced; everything else is the real store.
         return Object.assign(Object.create(real) as LocalPracticeStore, {
@@ -247,6 +255,7 @@ beforeEach(() => {
   harness.stored = storedSettings();
   harness.templates = [warmupTemplate()];
   harness.drafts = [];
+  harness.finals = [];
   harness.recoverableListOutcomes = [];
   harness.recoverableListCalls = 0;
   harness.failSettingsSaves = false;
@@ -438,5 +447,29 @@ describe('main.ts: the Settings wiring (Failure visibility 2, Localized interfac
     await vi.waitFor(() => expect(harness.monitors.some((monitor) => monitor.starts > 0)).toBe(true));
 
     expect(startedMonitor().offsets).toEqual([5, -30]);
+  });
+});
+
+describe('main.ts: a saved recording opened from Settings (truthfulness 6)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the tapped recording in its result view through the wiring main.ts passes to the app', async () => {
+    // jsdom's Blob does not survive fake-indexeddb's structured clone; Node's does.
+    vi.stubGlobal('Blob', NodeBlob);
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:bootstrap-saved');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    harness.finals = ['saved-1'];
+    const root = await boot();
+    await openSettings(root);
+    await vi.waitFor(() => expect(root.querySelector('[data-action="open-saved-recording"][data-recording-id="saved-1"]')).not.toBeNull());
+
+    click(root, '[data-action="open-saved-recording"][data-recording-id="saved-1"]');
+
+    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+    expect(root.querySelector('[data-local-media]')?.getAttribute('src')).toBe('blob:bootstrap-saved');
+    await expect((createObjectURL.mock.calls[0][0] as Blob).text()).resolves.toBe('saved saved-1');
   });
 });

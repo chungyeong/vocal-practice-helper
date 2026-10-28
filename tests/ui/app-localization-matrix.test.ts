@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 import { renderApp as renderProductionApp } from '../../src/ui/app';
-import type { AppLocale } from '../../src/i18n/catalog';
-import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
+import { settingsDataCopy, type AppLocale } from '../../src/i18n/catalog';
+import type { LocalRecording, PracticeTemplate, RecordingSummary } from '../../src/storage/local-store';
 
 const KOREAN_PATTERN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 
@@ -204,7 +204,7 @@ describe('non-Korean locale coverage for editor, dialogs, result, and recovery v
     app.showRecording(createRecording());
 
     expect(root.textContent).toContain(expected.resultTitle);
-    expect(root.querySelector('[data-result-message]')?.textContent).toBe(expected.verifyingResult);
+    expect(root.querySelector('[data-result-media-status]')?.textContent).toBe(expected.verifyingResult);
     expectNoKoreanInterface(root);
 
     root.querySelector<HTMLButtonElement>('[data-action="request-delete-recording"]')?.click();
@@ -330,6 +330,42 @@ describe('non-Korean locale coverage for editor, dialogs, result, and recovery v
 
     await vi.waitFor(() => expect(root.querySelector('.dialog-message')).not.toBeNull());
     expect(root.querySelector('[data-recovery-unavailable]')).not.toBeNull();
+    expectNoKoreanInterface(root);
+  });
+
+  const SETTINGS_LABELS: Readonly<Record<Exclude<AppLocale, 'ko'>, string>> = {
+    en: 'Settings',
+    ja: '設定',
+    'zh-CN': '设置',
+    'zh-TW': '設定',
+    es: 'Configuración'
+  };
+
+  it.each(NON_KOREAN_LOCALES)('localizes the saved-recording Open action, its busy state and the Settings-opened result for %s', async (locale) => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:matrix-saved'), revokeObjectURL: vi.fn() });
+    const saved: RecordingSummary = { id: 'recording-1', templateId: 'template-1', templateName: 'Chorus repeat', hasVideo: false, durationMs: 2_000, sizeBytes: 2_048, createdAt: 1 };
+    let finishOpen: (recording: LocalRecording) => void = () => undefined;
+    renderApp(root, {
+      locale,
+      languagePreference: locale,
+      onListRecordings: async () => [saved],
+      onOpenSavedRecording: () => new Promise<LocalRecording>((resolve) => {
+        finishOpen = resolve;
+      })
+    });
+    root.querySelector<HTMLButtonElement>('[data-action="open-settings"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-action="open-saved-recording"]')).not.toBeNull());
+    const rows = () => root.querySelector<HTMLElement>('[data-saved-recordings]');
+
+    expect(root.querySelector('[data-action="open-saved-recording"]')?.textContent).toBe(settingsDataCopy(locale).recordingOpenAction);
+    expectNoKoreanInterface(rows() ?? root);
+    root.querySelector<HTMLButtonElement>('[data-action="open-saved-recording"]')?.click();
+    expect(root.querySelector('[data-action="open-saved-recording"]')?.textContent).toBe(settingsDataCopy(locale).recordingOpening);
+    expectNoKoreanInterface(rows() ?? root);
+
+    finishOpen(createRecording());
+    await vi.waitFor(() => expect(root.querySelector('[data-local-media]')).not.toBeNull());
+    expect(root.querySelector('.notebook-header [data-action="open-settings"]')?.textContent).toBe(SETTINGS_LABELS[locale]);
     expectNoKoreanInterface(root);
   });
 
