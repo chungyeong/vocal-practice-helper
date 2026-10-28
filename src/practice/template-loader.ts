@@ -21,13 +21,22 @@ export interface TemplateLoaderDependencies {
   locale(): AppLocale;
 }
 
+export interface TemplateLoadOptions {
+  /**
+   * Settles before the template is read, such as its pending range saves
+   * (Practice range fine-tune 4). The operation is the latest one from the
+   * call on, so a newer operation meanwhile still wins. It must not reject.
+   */
+  awaitBefore?: Promise<unknown>;
+}
+
 export interface TemplateLoader {
-  openTemplate(templateId: string): Promise<PracticeTemplate | null>;
+  openTemplate(templateId: string, options?: TemplateLoadOptions): Promise<PracticeTemplate | null>;
   startPractice(input: PracticeStartInput): Promise<PracticeTemplate | null>;
   startWarmup(input: WarmupTemplateInput): Promise<PracticeTemplate | null>;
   inspectSource(source: File): Promise<{ durationSec: number; waveformPeaks: number[] } | null>;
   /** Reads the template to edit; null when it is missing. */
-  editTemplate(templateId: string): Promise<PracticeTemplate | null | 'superseded'>;
+  editTemplate(templateId: string, options?: TemplateLoadOptions): Promise<PracticeTemplate | null | 'superseded'>;
   /** Loads the source of the template being edited; null when the template or its saved source is missing. */
   loadSourceForEditing(templateId: string): Promise<File | null | 'superseded'>;
   /**
@@ -84,7 +93,13 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
   };
 
   return {
-    openTemplate: (templateId) => runLatest(null, templateId, async (isCurrent) => {
+    openTemplate: (templateId, options) => runLatest(null, templateId, async (isCurrent) => {
+      if (options?.awaitBefore) {
+        await options.awaitBefore;
+        if (!isCurrent()) {
+          return null;
+        }
+      }
       const template = await dependencies.store.getTemplate(templateId);
       if (!isCurrent()) {
         return null;
@@ -126,7 +141,15 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
       return template;
     }),
     inspectSource: (source) => runLatest(null, null, () => inspectLocalSource(source, dependencies.audio)),
-    editTemplate: (templateId) => runLatest('superseded', templateId, () => dependencies.store.getTemplate(templateId)),
+    editTemplate: (templateId, options) => runLatest('superseded', templateId, async (isCurrent) => {
+      if (options?.awaitBefore) {
+        await options.awaitBefore;
+        if (!isCurrent()) {
+          return 'superseded';
+        }
+      }
+      return dependencies.store.getTemplate(templateId);
+    }),
     loadSourceForEditing: (templateId) => runLatest('superseded', templateId, async (isCurrent) => {
       const template = await dependencies.store.getTemplate(templateId);
       if (!isCurrent()) {

@@ -1,3 +1,4 @@
+import { isRangeLongEnough } from '../domain/models';
 import type { ReferencePitchEvent } from '../practice/reference-pitch';
 
 export interface AnalysisAudioBuffer {
@@ -196,7 +197,7 @@ function resolveAnalysisScope(
     || startSec < 0
     || endSec > durationSec
     || endSec <= startSec
-    || endSec - startSec < 0.5
+    || !isRangeLongEnough(startSec, endSec)
   ) {
     throw invalidAnalysisRange();
   }

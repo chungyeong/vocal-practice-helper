@@ -1,9 +1,10 @@
 import type { LocalPracticeSession } from '../app-runtime';
 import type { PitchTarget } from '../audio/pitch';
 import type { WarmupAudioEngine } from '../audio/warmup-engine';
+import type { Segment } from '../domain/models';
 import type { RuntimeLocale } from '../i18n/runtime-locale';
 import type { LocalPracticeStore, PracticeTemplate } from '../storage/local-store';
-import type { LocalPracticeApp, RenderAppOptions } from '../ui/app';
+import type { LocalPracticeApp, RenderAppOptions, SavedWithStaleList } from '../ui/app';
 import { stopPracticeLifecycle } from './lifecycle';
 import type { PracticeProgressPresenter } from './practice-progress-presenter';
 import { resolveFrameTarget } from './target-pitch';
@@ -16,9 +17,9 @@ export type PracticeWiringView = Pick<
 >;
 
 export interface PracticeWiringDependencies {
-  store: TemplateLoaderDependencies['store'] & Pick<LocalPracticeStore, 'listTemplates' | 'deleteTemplate' | 'updateWarmupTemplate'>;
+  store: TemplateLoaderDependencies['store'] & Pick<LocalPracticeStore, 'listTemplates' | 'deleteTemplate' | 'updateWarmupTemplate' | 'updateTemplateSegment'>;
   audio: TemplateLoaderDependencies['audio'];
-  session: Pick<LocalPracticeSession, 'playbackState' | 'setTemplate' | 'start' | 'pause' | 'resume' | 'stop' | 'changeSemitone'>;
+  session: Pick<LocalPracticeSession, 'playbackState' | 'setTemplate' | 'start' | 'pause' | 'resume' | 'stop' | 'changeSemitone' | 'updateSegment'>;
   warmup: Pick<WarmupAudioEngine, 'play' | 'stop'>;
   pitchMonitor: { stop(): Promise<void> };
   startPractice: TemplateLoaderDependencies['startPractice'];
@@ -52,6 +53,7 @@ export type PracticeWiringHandlers = Required<Pick<
   | 'onLeavePractice'
   | 'onSaveWarmupEdit'
   | 'onDeleteTemplate'
+  | 'onPracticeRangeChange'
 >>;
 
 export interface PracticeWiring {
@@ -68,10 +70,23 @@ export interface PracticeWiring {
   frameTarget(sourceTimeSec: number | null): PitchTarget | null;
 }
 
+/** The range saves of one song template (Practice range fine-tune 4). */
+interface RangeSaves {
+  /** The range last stored; a failed save with no newer move pending reverts the session to it. */
+  stored: Segment | null;
+  /** Counts the moves; a queued save that is no longer the latest is skipped. */
+  latest: number;
+  /** Saves that have not settled yet. */
+  pending: number;
+  /** Settles once every save requested so far has settled; it never rejects. */
+  settled: Promise<void>;
+}
+
 /**
  * Connects the Practice handlers of the app to the template loader, the song
  * session and the warm-up engine, and owns the current template, the
- * requested key and the warm-up note scheduled now.
+ * requested key, the warm-up note scheduled now and the range saves of each
+ * song.
  */
 export function createPracticeWiring(dependencies: PracticeWiringDependencies): PracticeWiring {
   const { store, session, warmup, view, progress } = dependencies;
@@ -80,6 +95,12 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
   // The warm-up note from its start until the next note, the pass rest, the
   // end or a stop of the warm-up, a replay or another template.
   let warmupTargetNote: string | null = null;
+  const rangeSaves = new Map<string, RangeSaves>();
+  // An open or edit of a template waits for its pending range saves, so it reads the saved range.
+  const pendingRangeSaves = (templateId: string) => {
+    const saves = rangeSaves.get(templateId);
+    return saves && saves.pending > 0 ? { awaitBefore: saves.settled } : undefined;
+  };
   const loader = createTemplateLoader({
     store,
     audio: dependencies.audio,
@@ -91,6 +112,10 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       currentTemplate = template;
       warmupTargetNote = null;
       session.setTemplate(template);
+      // Opens wait for pending range saves, so the activated template holds the stored range.
+      if (!rangeSaves.get(template.id)?.pending) {
+        rangeSaves.set(template.id, { stored: template.segment, latest: 0, pending: 0, settled: Promise.resolve() });
+      }
     },
     activateWarmup: (template) => {
       currentTemplate = template;
@@ -127,6 +152,47 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     );
   };
 
+  const refreshListAfterSave = async (template: PracticeTemplate): Promise<PracticeTemplate | SavedWithStaleList> => {
+    let templates: PracticeTemplate[];
+    try {
+      templates = await store.listTemplates();
+    } catch {
+      // The save is done; the app lists it and says the list could not be refreshed.
+      return { template, listRefresh: 'list-refresh-failed' };
+    }
+    view().setTemplates(templates);
+    return template;
+  };
+  /**
+   * Stores the range of one move once the earlier saves of the template
+   * settled. A move a newer one superseded saves nothing; a failure with no
+   * newer move pending reverts the session of that template to the last
+   * stored range and rejects.
+   */
+  const saveRange = async (templateId: string, saves: RangeSaves, move: number, segment: Segment | null): Promise<PracticeTemplate | SavedWithStaleList | 'superseded'> => {
+    try {
+      if (move !== saves.latest) {
+        return 'superseded';
+      }
+      let updated: PracticeTemplate;
+      try {
+        updated = await store.updateTemplateSegment(templateId, segment, Date.now());
+      } catch (error) {
+        if (move !== saves.latest) {
+          return 'superseded';
+        }
+        if (currentTemplate?.id === templateId) {
+          session.updateSegment(saves.stored);
+        }
+        throw error;
+      }
+      saves.stored = updated.segment;
+      return await refreshListAfterSave(updated);
+    } finally {
+      saves.pending -= 1;
+    }
+  };
+
   const handlers: PracticeWiringHandlers = {
     onInspectSource: (source) => loader.inspectSource(source),
     onStartPractice: async (input) => {
@@ -134,8 +200,8 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       view().setTemplates(await store.listTemplates());
       return template;
     },
-    onOpenTemplate: (templateId) => loader.openTemplate(templateId),
-    onEditTemplate: (templateId) => loader.editTemplate(templateId),
+    onOpenTemplate: (templateId) => loader.openTemplate(templateId, pendingRangeSaves(templateId)),
+    onEditTemplate: (templateId) => loader.editTemplate(templateId, pendingRangeSaves(templateId)),
     onLoadTemplateSource: (templateId) => loader.loadSourceForEditing(templateId),
     onCancelPendingTemplateLoad: (templateId) => loader.cancelPending(templateId),
     onTogglePlayback: async () => {
@@ -193,6 +259,26 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       }
       view().setTemplates(templates);
       return undefined;
+    },
+    onPracticeRangeChange: (templateId, segment) => {
+      const saves = rangeSaves.get(templateId);
+      if (!saves) {
+        return Promise.reject(new Error('연습 템플릿을 먼저 열어주세요.'));
+      }
+      // The moved range governs the next pass boundary even before its save finished.
+      if (currentTemplate?.id === templateId) {
+        session.updateSegment(segment);
+      }
+      // With no save pending this one starts at once; otherwise it waits for the earlier ones.
+      const waitsForEarlierSaves = saves.pending > 0;
+      saves.latest += 1;
+      saves.pending += 1;
+      const move = saves.latest;
+      const saving = waitsForEarlierSaves
+        ? saves.settled.then(() => saveRange(templateId, saves, move, segment))
+        : saveRange(templateId, saves, move, segment);
+      saves.settled = saving.then(() => undefined, () => undefined);
+      return saving;
     },
     onSemitoneChange: (delta) => {
       requestedSemitone = Math.max(-12, Math.min(12, requestedSemitone + delta));

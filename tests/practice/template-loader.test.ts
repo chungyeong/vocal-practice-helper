@@ -510,3 +510,80 @@ describe('stale loader work with a slow store read (Playback lifecycle 11)', () 
     await expect(loadedSourceTexts(harness)).resolves.toEqual(['a']);
   });
 });
+
+describe('an open or edit that waits for pending saves first (Practice range fine-tune 4)', () => {
+  it('reads and loads the template only after the awaited saves settle', async () => {
+    const harness = createLoaderHarness();
+    const saves = createDeferred<void>();
+
+    const openA = harness.loader.openTemplate('a', { awaitBefore: saves.promise });
+    await flush();
+    expect(harness.dependencies.store.getTemplate).not.toHaveBeenCalled();
+    saves.resolve(undefined);
+    await flush();
+    harness.loadDeferred('a').resolve(120);
+    await flush();
+    harness.preflights[0]?.resolve(ENABLED);
+
+    await expect(openA).resolves.toMatchObject({ id: 'a' });
+    expect(harness.dependencies.store.getTemplate).toHaveBeenCalledWith('a');
+    expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), ENABLED);
+  });
+
+  it('lets an open of B requested while A waits win, so A is never read, loaded or activated', async () => {
+    const harness = createLoaderHarness();
+    const saves = createDeferred<void>();
+
+    const openA = harness.loader.openTemplate('a', { awaitBefore: saves.promise });
+    const openB = harness.loader.openTemplate('b');
+    await flush();
+    harness.loadDeferred('b').resolve(120);
+    await flush();
+    harness.preflights[0]?.resolve(ENABLED);
+    await expect(openB).resolves.toMatchObject({ id: 'b' });
+    saves.resolve(undefined);
+
+    await expect(openA).resolves.toBeNull();
+    expect(harness.dependencies.store.getTemplate).not.toHaveBeenCalledWith('a');
+    expect(harness.dependencies.store.getSourceBlob).not.toHaveBeenCalledWith('a');
+    expect(harness.dependencies.activateSong).toHaveBeenCalledOnce();
+    expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }), ENABLED);
+  });
+
+  it('drops a waiting open when a warm-up starts or the student leaves the list meanwhile', async () => {
+    for (const supersede of ['warm-up', 'cancel'] as const) {
+      const harness = createLoaderHarness();
+      const saves = createDeferred<void>();
+
+      const openA = harness.loader.openTemplate('a', { awaitBefore: saves.promise });
+      if (supersede === 'warm-up') {
+        await harness.loader.startWarmup({ kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 2, restSeconds: 2 });
+      } else {
+        harness.loader.cancelPending();
+      }
+      saves.resolve(undefined);
+
+      await expect(openA).resolves.toBeNull();
+      expect(harness.dependencies.store.getTemplate).not.toHaveBeenCalledWith('a');
+      expect(harness.dependencies.activateSong).not.toHaveBeenCalled();
+    }
+  });
+
+  it('reads the template to edit only after the awaited saves settle, unless a newer open wins', async () => {
+    const harness = createLoaderHarness();
+    const saves = createDeferred<void>();
+
+    const editA = harness.loader.editTemplate('a', { awaitBefore: saves.promise });
+    await flush();
+    expect(harness.dependencies.store.getTemplate).not.toHaveBeenCalled();
+    saves.resolve(undefined);
+    await expect(editA).resolves.toMatchObject({ id: 'a' });
+
+    const later = createDeferred<void>();
+    const editAgain = harness.loader.editTemplate('a', { awaitBefore: later.promise });
+    void harness.loader.openTemplate('b');
+    later.resolve(undefined);
+    await expect(editAgain).resolves.toBe('superseded');
+    expect(harness.dependencies.store.getTemplate).toHaveBeenCalledTimes(2);
+  });
+});

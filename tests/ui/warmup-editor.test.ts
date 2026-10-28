@@ -114,7 +114,8 @@ function mountWithRealWiring(store: PracticeWiringDependencies['store']) {
       pause: async () => undefined,
       resume: async () => undefined,
       stop: () => undefined,
-      changeSemitone: () => undefined
+      changeSemitone: () => undefined,
+      updateSegment: () => undefined
     },
     warmup: { play: async () => undefined, stop: () => undefined },
     pitchMonitor: { stop: async () => undefined },

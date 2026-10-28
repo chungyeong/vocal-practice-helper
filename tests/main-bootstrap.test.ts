@@ -37,7 +37,12 @@ const harness = vi.hoisted(() => ({
   /** How often a frame target was resolved. */
   frameTargetCalls: 0,
   /** Song audio engines main.ts created; a test moves their playback position. */
-  audioEngines: [] as Array<{ playbackPositionSec: number | null }>
+  audioEngines: [] as Array<{ playbackPositionSec: number | null }>,
+  /** The range of every song pass main.ts asked the audio engine to play. */
+  playedSegments: [] as unknown[],
+  failSegmentSaves: false,
+  /** While set, a practice range save waits for it before it reaches the store. */
+  segmentSaveGate: null as Promise<void> | null
 }));
 
 vi.mock('../src/styles.css', () => ({}));
@@ -71,7 +76,8 @@ vi.mock('../src/audio/engine', () => ({
       return undefined;
     }
     // A started pass keeps playing until the test ends; it never reports its end.
-    async play() {
+    async play(request: { segment: unknown }) {
+      harness.playedSegments.push(request.segment);
       return undefined;
     }
     stop() {
@@ -165,6 +171,15 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
               throw new Error(INTERNAL_ERROR_TEXT);
             }
             return real.saveAppSettings(settings);
+          },
+          updateTemplateSegment: async (...args: Parameters<LocalPracticeStore['updateTemplateSegment']>) => {
+            if (harness.segmentSaveGate) {
+              await harness.segmentSaveGate;
+            }
+            if (harness.failSegmentSaves) {
+              throw new Error(INTERNAL_ERROR_TEXT);
+            }
+            return real.updateTemplateSegment(...args);
           }
         });
       }
@@ -308,6 +323,9 @@ beforeEach(() => {
   harness.stopRecording = null;
   harness.frameTargetCalls = 0;
   harness.audioEngines = [];
+  harness.playedSegments = [];
+  harness.failSegmentSaves = false;
+  harness.segmentSaveGate = null;
   document.documentElement.removeAttribute('lang');
 });
 
@@ -635,5 +653,203 @@ describe('main.ts: one target per frame for Practice, the overlay and the stored
 
     // Active +2 on A4 is B4; the queued +3 (C5) applies only from the next pass.
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4 · on pitch');
+  });
+});
+
+describe('main.ts: the practice range fine-tune (Practice range fine-tune 3, 4, 5)', () => {
+  const RANGE = { startSec: 10, endSec: 20, sourceDurationSec: 30 };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function openSongPractice(root: HTMLElement): Promise<void> {
+    click(root, '[data-action="open-template"][data-template-id="s1"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-action="range-end-earlier"]')).not.toBeNull());
+  }
+
+  async function goHome(root: HTMLElement): Promise<void> {
+    click(root, '[data-action="open-library"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+  }
+
+  function shownRange(root: HTMLElement): [string | null | undefined, string | null | undefined] {
+    return [root.querySelector('[data-practice-range-start]')?.textContent, root.querySelector('[data-practice-range-end]')?.textContent];
+  }
+
+  it('saves a moved range to the local store, lists it on Home and shows it again in Practice and the Editor', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ segment: RANGE })];
+    const root = await boot();
+    await openSongPractice(root);
+
+    click(root, '[data-action="range-end-earlier"]');
+    await settle();
+    await goHome(root);
+
+    expect(root.querySelector('[data-template-id="s1"]')?.textContent).toContain('00:10.0 to 00:19.9');
+    await openSongPractice(root);
+    expect(shownRange(root)).toEqual(['00:10.0', '00:19.9']);
+    await goHome(root);
+    click(root, '[data-action="edit-template"][data-template-id="s1"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('editor'));
+    expect(root.querySelector<HTMLInputElement>('[name="segment-end"]')?.value).toBe('00:19.9');
+  });
+
+  it('starts a stopped song on the moved range even before its save finished', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ segment: RANGE })];
+    let release: () => void = () => undefined;
+    harness.segmentSaveGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const root = await boot();
+    await openSongPractice(root);
+
+    click(root, '[data-action="range-start-later"]');
+    click(root, '[data-action="toggle-playback"]');
+
+    await vi.waitFor(() => expect(harness.playedSegments).toHaveLength(1));
+    expect(harness.playedSegments[0]).toEqual({ startSec: 10.1, endSec: 20, sourceDurationSec: 30 });
+    release();
+  });
+
+  it('reverts the shown and played range and says the range was not saved when the store rejects it', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ segment: RANGE })];
+    harness.failSegmentSaves = true;
+    const root = await boot();
+    await openSongPractice(root);
+
+    click(root, '[data-action="range-end-earlier"]');
+
+    await vi.waitFor(() => expect(root.querySelector('[data-practice-range-message]')?.textContent).toBe(uiFeedbackMessage('en', 'practice-range-save-failed')));
+    expect(shownRange(root)).toEqual(['00:10.0', '00:20.0']);
+    expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(harness.playedSegments).toHaveLength(1));
+    expect(harness.playedSegments[0]).toEqual(RANGE);
+  });
+
+  it('opens the Editor with the moved range when the student opens it while the save is pending', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ segment: RANGE })];
+    let release: () => void = () => undefined;
+    harness.segmentSaveGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const root = await boot();
+    await openSongPractice(root);
+    click(root, '[data-action="range-end-earlier"]');
+    await goHome(root);
+
+    click(root, '[data-action="edit-template"][data-template-id="s1"]');
+    await settle();
+    expect(currentView(root)).toBe('home');
+    release();
+
+    await vi.waitFor(() => expect(currentView(root)).toBe('editor'));
+    expect(root.querySelector<HTMLInputElement>('[name="segment-end"]')?.value).toBe('00:19.9');
+  });
+
+  it('starts on the moved range after repeat and title saves while its range save is pending', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ segment: RANGE })];
+    let release: () => void = () => undefined;
+    harness.segmentSaveGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const root = await boot();
+    await openSongPractice(root);
+    click(root, '[data-action="range-end-earlier"]');
+
+    const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+    const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+    if (!loops || !title) {
+      throw new Error('the repeat or title control is missing');
+    }
+    loops.value = '2';
+    loops.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    title.value = 'Chorus renamed';
+    title.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    click(root, '[data-action="toggle-playback"]');
+
+    await vi.waitFor(() => expect(harness.playedSegments).toHaveLength(1));
+    expect(harness.playedSegments[0]).toEqual({ startSec: 10, endSec: 19.9, sourceDurationSec: 30 });
+    expect(shownRange(root)).toEqual(['00:10.0', '00:19.9']);
+    release();
+  });
+
+  it('reopens on the stored range, without an open failure, when the range save the open waits for fails', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ segment: RANGE })];
+    harness.failSegmentSaves = true;
+    let release: () => void = () => undefined;
+    harness.segmentSaveGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const root = await boot();
+    await openSongPractice(root);
+    click(root, '[data-action="range-end-earlier"]');
+    await goHome(root);
+
+    click(root, '[data-action="open-template"][data-template-id="s1"]');
+    await settle();
+    expect(currentView(root)).toBe('home');
+    release();
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="range-end-earlier"]')).not.toBeNull());
+    expect(shownRange(root)).toEqual(['00:10.0', '00:20.0']);
+    expect(root.querySelector('[data-practice-range-message]')?.textContent).toBe('');
+    expect(root.textContent).not.toContain(uiFeedbackMessage('en', 'template-open-failed'));
+  });
+
+  it('judges frames just before and just after a reference event at its absolute time after a start move', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({
+      segment: { startSec: 0.5, endSec: 3, sourceDurationSec: 30 },
+      referencePitches: [{ timeSec: 0, midi: 69, origin: 'analysis', confidence: 0.9 }, { timeSec: 1, midi: 71, origin: 'analysis', confidence: 0.9 }]
+    })];
+    const root = await boot();
+    await openSongPractice(root);
+    await vi.waitFor(() => expect(startedMonitor().onPitch).not.toBeNull());
+    click(root, '[data-action="range-start-later"]');
+    await settle();
+    const report = startedMonitor().onPitch;
+
+    harness.audioEngines[0].playbackPositionSec = 1.05;
+    report?.({ timestampMs: 9_000, frequencyHz: 494, note: 'B4', cents: 0, confidence: 0.9, voiced: true });
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4 · on pitch');
+    harness.audioEngines[0].playbackPositionSec = 0.95;
+    report?.({ timestampMs: 9_100, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4 · on pitch');
+  });
+
+  it('keeps reference notes at their absolute source times after a move', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({
+      segment: { startSec: 0.5, endSec: 3, sourceDurationSec: 30 },
+      referencePitches: [{ timeSec: 0, midi: 69, origin: 'analysis', confidence: 0.9 }, { timeSec: 1, midi: 71, origin: 'analysis', confidence: 0.9 }]
+    })];
+    const root = await boot();
+    await openSongPractice(root);
+    await vi.waitFor(() => expect(startedMonitor().onPitch).not.toBeNull());
+    const report = startedMonitor().onPitch;
+
+    click(root, '[data-action="range-start-later"]');
+    await settle();
+    harness.audioEngines[0].playbackPositionSec = 1.5;
+    report?.({ timestampMs: 7_000, frequencyHz: 494, note: 'B4', cents: 0, confidence: 0.9, voiced: true });
+
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4 · on pitch');
+    await goHome(root);
+    await openSongPractice(root);
+    await vi.waitFor(() => expect(startedMonitor().onPitch).not.toBeNull());
+    harness.audioEngines[0].playbackPositionSec = 0.7;
+    startedMonitor().onPitch?.({ timestampMs: 8_000, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4 · on pitch');
   });
 });

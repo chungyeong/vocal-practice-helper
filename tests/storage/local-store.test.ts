@@ -431,6 +431,72 @@ describe('LocalPracticeStore', () => {
     });
   });
 
+  describe('practice range update in place (Practice range fine-tune 4)', () => {
+    it('replaces only the range and update time in one transaction, keeping the id and creation time', async () => {
+      await store.saveTemplate(createTemplate({ createdAt: 5, updatedAt: 5 }));
+
+      const updated = await store.updateTemplateSegment('song-template', { startSec: 40.1, endSec: 49.9, sourceDurationSec: 180 }, 9);
+
+      expect(updated).toEqual(createTemplate({ segment: { startSec: 40.1, endSec: 49.9, sourceDurationSec: 180 }, createdAt: 5, updatedAt: 9 }));
+      await expect(store.getTemplate('song-template')).resolves.toEqual(updated);
+      await expect(store.listTemplates()).resolves.toHaveLength(1);
+    });
+
+    it('stores no range for a move back to the whole source', async () => {
+      await store.saveTemplate(createTemplate());
+
+      const updated = await store.updateTemplateSegment('song-template', null, 2);
+
+      expect(updated.segment).toBeNull();
+      await expect(store.getTemplate('song-template')).resolves.toMatchObject({ segment: null, updatedAt: 2 });
+    });
+
+    it('sees a title saved just before it instead of overwriting it', async () => {
+      await store.saveTemplate(createTemplate());
+
+      const [, updated] = await Promise.all([
+        store.updateTemplateTitle('song-template', 'Renamed elsewhere', 8),
+        store.updateTemplateSegment('song-template', { startSec: 41, endSec: 50, sourceDurationSec: 180 }, 9)
+      ]);
+
+      expect(updated).toMatchObject({ name: 'Renamed elsewhere', segment: { startSec: 41, endSec: 50 } });
+    });
+
+    it('keeps a title saved in the same tick just after the range update started', async () => {
+      await store.saveTemplate(createTemplate());
+
+      const updating = store.updateTemplateSegment('song-template', { startSec: 41, endSec: 50, sourceDurationSec: 180 }, 9);
+      const renaming = store.updateTemplateTitle('song-template', 'Renamed meanwhile', 10);
+      await Promise.all([updating, renaming]);
+
+      await expect(store.getTemplate('song-template')).resolves.toMatchObject({ name: 'Renamed meanwhile', segment: { startSec: 41, endSec: 50 } });
+    });
+
+    it('does not recreate a template deleted in the same tick just after the range update started', async () => {
+      await store.saveTemplate(createTemplate());
+
+      const updating = store.updateTemplateSegment('song-template', { startSec: 41, endSec: 50, sourceDurationSec: 180 }, 9);
+      const deleting = store.deleteTemplate('song-template');
+      await Promise.allSettled([updating, deleting]);
+
+      await expect(store.getTemplate('song-template')).resolves.toBeNull();
+      await expect(store.listTemplates()).resolves.toEqual([]);
+    });
+
+    it('rejects a range update of a template deleted just before it and does not recreate it', async () => {
+      await store.saveTemplate(createTemplate());
+
+      const [, update] = await Promise.allSettled([
+        store.deleteTemplate('song-template'),
+        store.updateTemplateSegment('song-template', { startSec: 41, endSec: 50, sourceDurationSec: 180 }, 9)
+      ]);
+
+      expect(update.status).toBe('rejected');
+      expect(isTemplateNotFoundError(update.status === 'rejected' ? update.reason : null)).toBe(true);
+      await expect(store.getTemplate('song-template')).resolves.toBeNull();
+    });
+  });
+
   it('deletes a confirmed template together with its retained local source Blob', async () => {
     const template = createTemplate();
     const sourceBlob = new Blob(['local-song'], { type: 'audio/mp4' });

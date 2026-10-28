@@ -80,6 +80,17 @@ describe('local automatic reference analysis', () => {
     }
   });
 
+  it('accepts a half-second segment whose tenths do not subtract exactly in binary (Practice range fine-tune 2)', async () => {
+    const source = sineBuffer(220, 3, 4_000);
+
+    for (const range of [{ startSec: 0.2, endSec: 0.7 }, { startSec: 1.8, endSec: 2.3 }]) {
+      const result = await analyzeLocalReferencePitches(source, range);
+      expect(result.length).toBeGreaterThan(0);
+      expect(result.every((event) => event.timeSec >= range.startSec && event.timeSec <= range.endSec)).toBe(true);
+    }
+    await expect(analyzeLocalReferencePitches(source, { startSec: 0.2, endSec: 0.69 })).rejects.toThrow('분석 구간');
+  });
+
   it('preserves full-source analysis for a source shorter than the explicit segment minimum', async () => {
     const result = await analyzeLocalReferencePitches(sineBuffer(220, 0.3, 4_000));
 

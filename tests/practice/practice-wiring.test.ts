@@ -37,7 +37,13 @@ function practiceStartInput(): PracticeStartInput {
   return { source: new File(['started'], 'started.mp3', { type: 'audio/mpeg' }), name: 'Started', semitoneShift: -2 };
 }
 
-function createWiringHarness(templates: readonly PracticeTemplate[], options: { withActiveShift?: boolean } = {}) {
+interface WiringHarnessOptions {
+  withActiveShift?: boolean;
+  updateTemplateSegment?: PracticeWiringDependencies['store']['updateTemplateSegment'];
+  listTemplates?: () => Promise<PracticeTemplate[]>;
+}
+
+function createWiringHarness(templates: readonly PracticeTemplate[], options: WiringHarnessOptions = {}) {
   const byId = new Map(templates.map((template) => [template.id, template]));
   let playbackState: 'idle' | 'playing' | 'paused' = 'idle';
   // The key the song session is playing now; a requested change waits for the next pass.
@@ -64,7 +70,8 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: { 
     stop: vi.fn(() => {
       playbackState = 'idle';
     }),
-    changeSemitone: vi.fn<(requestedShift: number) => void>()
+    changeSemitone: vi.fn<(requestedShift: number) => void>(),
+    updateSegment: vi.fn<(segment: PracticeTemplate['segment']) => void>()
   };
   const warmup = { play: vi.fn<WarmupAudioEngine['play']>(async () => undefined), stop: vi.fn() };
   const pitchMonitor = { stop: vi.fn(async () => undefined) };
@@ -89,11 +96,14 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: { 
       getTemplate: async (templateId) => byId.get(templateId) ?? null,
       getSourceBlob: async (templateId) => new Blob([templateId], { type: 'audio/mpeg' }),
       saveTemplate: async () => undefined,
-      listTemplates: async () => [...templates],
+      listTemplates: options.listTemplates ?? (async () => [...templates]),
       deleteTemplate: async () => undefined,
       updateWarmupTemplate: async () => {
         throw new Error('this harness edits no warm-up');
-      }
+      },
+      updateTemplateSegment: options.updateTemplateSegment ?? (async () => {
+        throw new Error('this harness moves no range');
+      })
     },
     audio,
     session,
@@ -471,7 +481,8 @@ describe('practice wiring for warm-up edits and template deletion on the real st
         pause: vi.fn(async () => undefined),
         resume: vi.fn(async () => undefined),
         stop: vi.fn(),
-        changeSemitone: vi.fn()
+        changeSemitone: vi.fn(),
+        updateSegment: vi.fn()
       },
       warmup,
       pitchMonitor: { stop: vi.fn(async () => undefined) },
@@ -614,5 +625,266 @@ describe('practice wiring for warm-up edits and template deletion on the real st
 
     expect(await real.getTemplate('w')).toBeNull();
     expect(harness.view.setTemplates).not.toHaveBeenCalled();
+  });
+});
+
+describe('practice range moves in the wiring (Practice range fine-tune 3, 4)', () => {
+  const S0 = { startSec: 10, endSec: 20, sourceDurationSec: 120 };
+  const S1 = { startSec: 10, endSec: 19.9, sourceDurationSec: 120 };
+  const S2 = { startSec: 10, endSec: 19.8, sourceDurationSec: 120 };
+  const S3 = { startSec: 10, endSec: 19.7, sourceDurationSec: 120 };
+
+  interface PendingRangeSave {
+    templateId: string;
+    segment: PracticeTemplate['segment'];
+    resolve(): void;
+    reject(error: unknown): void;
+  }
+
+  function createRangeHarness(options: Pick<WiringHarnessOptions, 'listTemplates'> & { templates?: PracticeTemplate[] } = {}) {
+    const saves: PendingRangeSave[] = [];
+    const updateTemplateSegment = vi.fn((templateId: string, segment: PracticeTemplate['segment'], updatedAt: number) => new Promise<PracticeTemplate>((resolve, reject) => {
+      saves.push({
+        templateId,
+        segment,
+        resolve: () => resolve(songTemplate(templateId, { segment, updatedAt })),
+        reject
+      });
+    }));
+    const { templates = [songTemplate('a', { segment: S0 }), songTemplate('b')], ...harnessOptions } = options;
+    const harness = createWiringHarness(templates, { updateTemplateSegment, ...harnessOptions });
+    const sessionSegments = () => harness.session.updateSegment.mock.calls.map(([segment]) => segment);
+    return { ...harness, saves, updateTemplateSegment, sessionSegments };
+  }
+
+  it('moves the session range at once and saves the moved range to the template in place', async () => {
+    const harness = createRangeHarness();
+    await harness.handlers.onOpenTemplate('a');
+
+    const moved = harness.handlers.onPracticeRangeChange('a', S1);
+
+    expect(harness.sessionSegments()).toEqual([S1]);
+    expect(harness.updateTemplateSegment).toHaveBeenCalledWith('a', S1, expect.any(Number));
+    harness.view.setTemplates.mockClear();
+    harness.saves[0]?.resolve();
+    await expect(moved).resolves.toMatchObject({ id: 'a', segment: S1 });
+    expect(harness.view.setTemplates).toHaveBeenCalledOnce();
+    expect(harness.session.setTemplate).toHaveBeenCalledOnce();
+    expect(harness.session.stop).not.toHaveBeenCalled();
+  });
+
+  it('serializes the saves of a template and saves only the latest of rapid moves', async () => {
+    const harness = createRangeHarness();
+    await harness.handlers.onOpenTemplate('a');
+
+    const first = harness.handlers.onPracticeRangeChange('a', S1);
+    const second = harness.handlers.onPracticeRangeChange('a', S2);
+    const third = harness.handlers.onPracticeRangeChange('a', S3);
+
+    expect(harness.updateTemplateSegment).toHaveBeenCalledOnce();
+    expect(harness.sessionSegments()).toEqual([S1, S2, S3]);
+    harness.saves[0]?.resolve();
+    await expect(first).resolves.toMatchObject({ segment: S1 });
+    await expect(second).resolves.toBe('superseded');
+    await vi.waitFor(() => expect(harness.updateTemplateSegment).toHaveBeenCalledTimes(2));
+    expect(harness.saves[1]?.segment).toEqual(S3);
+    harness.saves[1]?.resolve();
+    await expect(third).resolves.toMatchObject({ segment: S3 });
+    expect(harness.sessionSegments()).toEqual([S1, S2, S3]);
+  });
+
+  it('reverts the session to the last stored range when a save fails and no newer move is pending', async () => {
+    const harness = createRangeHarness();
+    await harness.handlers.onOpenTemplate('a');
+
+    const first = harness.handlers.onPracticeRangeChange('a', S1);
+    harness.saves[0]?.resolve();
+    await first;
+    const second = harness.handlers.onPracticeRangeChange('a', S2);
+    harness.saves[1]?.reject(new Error('quota exceeded'));
+
+    await expect(second).rejects.toThrow('quota exceeded');
+    expect(harness.sessionSegments()).toEqual([S1, S2, S1]);
+  });
+
+  it('reverts a failed first move to the range the template was opened with', async () => {
+    const harness = createRangeHarness();
+    await harness.handlers.onOpenTemplate('a');
+
+    const moved = harness.handlers.onPracticeRangeChange('a', S1);
+    harness.saves[0]?.reject(new Error('quota exceeded'));
+
+    await expect(moved).rejects.toThrow('quota exceeded');
+    expect(harness.sessionSegments()).toEqual([S1, S0]);
+  });
+
+  it('does not revert a failed save while a newer move is pending, and saves that newer range', async () => {
+    const harness = createRangeHarness();
+    await harness.handlers.onOpenTemplate('a');
+
+    const first = harness.handlers.onPracticeRangeChange('a', S1);
+    const second = harness.handlers.onPracticeRangeChange('a', S2);
+    harness.saves[0]?.reject(new Error('quota exceeded'));
+
+    await expect(first).resolves.toBe('superseded');
+    await vi.waitFor(() => expect(harness.updateTemplateSegment).toHaveBeenCalledTimes(2));
+    expect(harness.saves[1]?.segment).toEqual(S2);
+    harness.saves[1]?.resolve();
+    await expect(second).resolves.toMatchObject({ segment: S2 });
+    expect(harness.sessionSegments()).toEqual([S1, S2]);
+  });
+
+  it('keeps a newer pending range when an older save succeeds, and reverts a later failure to the older stored range', async () => {
+    const harness = createRangeHarness();
+    await harness.handlers.onOpenTemplate('a');
+
+    const first = harness.handlers.onPracticeRangeChange('a', S1);
+    const second = harness.handlers.onPracticeRangeChange('a', S2);
+    harness.saves[0]?.resolve();
+    await expect(first).resolves.toMatchObject({ segment: S1 });
+
+    expect(harness.sessionSegments()).toEqual([S1, S2]);
+    await vi.waitFor(() => expect(harness.updateTemplateSegment).toHaveBeenCalledTimes(2));
+    harness.saves[1]?.reject(new Error('quota exceeded'));
+    await expect(second).rejects.toThrow('quota exceeded');
+    expect(harness.sessionSegments()).toEqual([S1, S2, S1]);
+  });
+
+  it('reports a save whose list refresh failed as saved with a stale list, without reverting', async () => {
+    const harness = createRangeHarness({ listTemplates: async () => {
+      throw new Error('list unavailable');
+    } });
+    await harness.handlers.onOpenTemplate('a');
+
+    const moved = harness.handlers.onPracticeRangeChange('a', S1);
+    harness.saves[0]?.resolve();
+
+    await expect(moved).resolves.toEqual({ template: expect.objectContaining({ segment: S1 }), listRefresh: 'list-refresh-failed' });
+    expect(harness.sessionSegments()).toEqual([S1]);
+  });
+
+  it('refreshes the template list for a save that succeeds after the student left Practice', async () => {
+    const harness = createRangeHarness();
+    await harness.handlers.onOpenTemplate('a');
+    const moved = harness.handlers.onPracticeRangeChange('a', S1);
+    await harness.handlers.onLeavePractice();
+    harness.view.setTemplates.mockClear();
+
+    harness.saves[0]?.resolve();
+
+    await expect(moved).resolves.toMatchObject({ segment: S1 });
+    expect(harness.view.setTemplates).toHaveBeenCalledOnce();
+  });
+
+  it('opens the template only after its pending range save settled', async () => {
+    const harness = createRangeHarness();
+    await harness.handlers.onOpenTemplate('a');
+    harness.audio.load.mockClear();
+    void harness.handlers.onPracticeRangeChange('a', S1);
+
+    const reopened = harness.handlers.onOpenTemplate('a');
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(harness.audio.load).not.toHaveBeenCalled();
+    expect(harness.session.setTemplate).toHaveBeenCalledOnce();
+    harness.saves[0]?.resolve();
+
+    await expect(reopened).resolves.toMatchObject({ id: 'a' });
+    expect(harness.session.setTemplate).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the template to edit only after its pending range save settled', async () => {
+    const harness = createRangeHarness();
+    await harness.handlers.onOpenTemplate('a');
+    void harness.handlers.onPracticeRangeChange('a', S1);
+    let editSettled = false;
+
+    const edited = Promise.resolve(harness.handlers.onEditTemplate('a')).finally(() => {
+      editSettled = true;
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(editSettled).toBe(false);
+    harness.saves[0]?.resolve();
+
+    await expect(edited).resolves.toMatchObject({ id: 'a' });
+  });
+
+  it('lets a newer open win over an open that waits for a pending range save', async () => {
+    const harness = createRangeHarness();
+    await harness.handlers.onOpenTemplate('a');
+    void harness.handlers.onPracticeRangeChange('a', S1);
+
+    const reopenedA = harness.handlers.onOpenTemplate('a');
+    await expect(harness.handlers.onOpenTemplate('b')).resolves.toMatchObject({ id: 'b' });
+    harness.saves[0]?.resolve();
+
+    await expect(reopenedA).resolves.toBeNull();
+    expect(harness.session.setTemplate.mock.calls.map(([template]) => template.id)).toEqual(['a', 'b']);
+  });
+
+  it('lets an open of B win over an edit that waits for a pending range save, even when B loads late', async () => {
+    const harness = createRangeHarness();
+    await harness.handlers.onOpenTemplate('a');
+    void harness.handlers.onPracticeRangeChange('a', S1);
+    let releaseLoad: () => void = () => undefined;
+    harness.audio.load.mockImplementationOnce(() => new Promise<number>((resolve) => {
+      releaseLoad = () => resolve(120);
+    }));
+
+    const edited = Promise.resolve(harness.handlers.onEditTemplate('a'));
+    const openedB = harness.handlers.onOpenTemplate('b');
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    harness.saves[0]?.resolve();
+
+    await expect(edited).resolves.toBe('superseded');
+    releaseLoad();
+    await expect(openedB).resolves.toMatchObject({ id: 'b' });
+    expect(harness.session.setTemplate.mock.calls.map(([template]) => template.id)).toEqual(['a', 'b']);
+  });
+
+  it('reverts a failed save of a reopened template to the range it was reopened with, after the Editor changed it between visits', async () => {
+    const editable = songTemplate('a', { segment: S0 });
+    const harness = createRangeHarness({ templates: [editable, songTemplate('b')] });
+    await harness.handlers.onOpenTemplate('a');
+    const first = harness.handlers.onPracticeRangeChange('a', S1);
+    harness.saves[0]?.resolve();
+    await first;
+    // The Editor stores another range between the two visits.
+    editable.segment = S3;
+
+    await harness.handlers.onOpenTemplate('a');
+    const moved = harness.handlers.onPracticeRangeChange('a', S2);
+    harness.saves[1]?.reject(new Error('quota exceeded'));
+
+    await expect(moved).rejects.toThrow('quota exceeded');
+    expect(harness.sessionSegments()).toEqual([S1, S2, S3]);
+  });
+
+  it('reopens a template at once when none of its range saves is pending', async () => {
+    const harness = createRangeHarness();
+    await harness.handlers.onOpenTemplate('a');
+    const moved = harness.handlers.onPracticeRangeChange('a', S1);
+    harness.saves[0]?.resolve();
+    await moved;
+
+    await expect(harness.handlers.onOpenTemplate('a')).resolves.toMatchObject({ id: 'a' });
+    expect(harness.session.setTemplate).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not move the session of another template that became current when a save of the previous one fails', async () => {
+    const harness = createRangeHarness();
+    await harness.handlers.onOpenTemplate('a');
+    const moved = harness.handlers.onPracticeRangeChange('a', S1);
+    await harness.handlers.onOpenTemplate('b');
+
+    harness.saves[0]?.reject(new Error('quota exceeded'));
+
+    await expect(moved).rejects.toThrow('quota exceeded');
+    expect(harness.sessionSegments()).toEqual([S1]);
   });
 });
