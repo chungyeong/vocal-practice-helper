@@ -1,0 +1,11 @@
+{
+  "notes": ["A♯4", "C♯6", "D♯4", "G♯5"],
+  "locales": {
+    "ko": { "notDetected": "감지 전", "waitingForInput": "입력 대기", "analysingPitch": "음높이 분석 중", "nearlyInTune": "거의 맞음", "slightlySharp": "조금 높음", "slightlyFlat": "조금 낮음", "target": "목표", "estimate": "추정 기준", "onTarget": "맞음", "high": "높음", "low": "낮음" },
+    "en": { "notDetected": "No pitch", "waitingForInput": "Listening", "analysingPitch": "Analysing", "nearlyInTune": "Nearly in tune", "slightlySharp": "Slightly sharp", "slightlyFlat": "Slightly flat", "target": "Target", "estimate": "Estimated reference", "onTarget": "on pitch", "high": "high", "low": "low" },
+    "ja": { "notDetected": "未検出", "waitingForInput": "入力待ち", "analysingPitch": "ピッチを分析中", "nearlyInTune": "ほぼ合っています", "slightlySharp": "少し高め", "slightlyFlat": "少し低め", "target": "目標", "estimate": "推定基準", "onTarget": "合っています", "high": "高め", "low": "低め" },
+    "zh-CN": { "notDetected": "尚未检测", "waitingForInput": "等待输入", "analysingPitch": "正在分析音高", "nearlyInTune": "音准接近", "slightlySharp": "稍高", "slightlyFlat": "稍低", "target": "目标", "estimate": "估计参考", "onTarget": "准确", "high": "偏高", "low": "偏低" },
+    "zh-TW": { "notDetected": "尚未偵測", "waitingForInput": "等待輸入", "analysingPitch": "正在分析音高", "nearlyInTune": "音準接近", "slightlySharp": "稍高", "slightlyFlat": "稍低", "target": "目標", "estimate": "估計參考", "onTarget": "準確", "high": "偏高", "low": "偏低" },
+    "es": { "notDetected": "Sin tono", "waitingForInput": "Esperando", "analysingPitch": "Analizando", "nearlyInTune": "Casi afinado", "slightlySharp": "Un poco alto", "slightlyFlat": "Un poco bajo", "target": "Objetivo", "estimate": "Referencia estimada", "onTarget": "afinado", "high": "alto", "low": "bajo" }
+  }
+}

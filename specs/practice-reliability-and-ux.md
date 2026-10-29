@@ -380,7 +380,7 @@ single-buffer cache, pending semantics, and failure degradation.
    pitch (for example when recording starts or stops, a recording mode
    changes, key and tempo availability changes, or the fixed highest note
    changes) keeps the latest note, status, live curve, and reference line
-   visible; it never resets them to the empty "not detected" state. Starting
+   visible; it never resets them to the empty no-pitch state. Starting
    another run after a run has already played (replay), or retrying the
    microphone after a failure, clears the curve and shows the empty state until
    the next detected frame; the first run after entering Practice keeps what
@@ -397,6 +397,28 @@ single-buffer cache, pending semantics, and failure degradation.
 13. Chart axis labels, rebuilt or not, use the current locale's note names
    with the letter-octave suffix in every locale, in Practice, in the result
    review, and in the video recording overlay.
+14. The Practice pitch heading (the large current note and its status) fits
+   the Practice column at every viewport width from 320 px up, in all six
+   locales and for every note and status it can show, including the longest
+   target-note status (Target-note feedback 2): nothing in it extends past the
+   Practice card's content box, is clipped, or widens the page. The note label
+   never breaks across lines; its size follows the column width so the
+   longest empty-state label fits on one line. Whether the status sits beside
+   the note or on its own row below it depends only on the column width,
+   never on the text shown: below a fixed column-width threshold the status
+   is always on its own row; at or above it, always beside the note, wrapping
+   inside its pill when needed without making the heading taller than the
+   note. So at a given width the heading keeps its height while the student
+   sings, breathes, or moves between on-target, high, and low; the only
+   exception is a stacked status wider than the column, which wraps onto
+   further lines inside its pill. The empty-state labels are short: English
+   `No pitch` with `Listening` or `Analysing`, and Spanish `Sin tono` with
+   `Esperando` or `Analizando`. The recording overlay uses the same labels.
+   (Amended 2026-10-29: English and Spanish Practice previously widened the
+   page from 320 px up to about 620 px with `Not detected` / `Sin detectar`,
+   and target-note statuses reached past the Practice card's content box at
+   narrow widths in all six locales, up to about 350–540 px depending on the
+   locale.)
 
 ### Live pitch detector evaluation gate
 
