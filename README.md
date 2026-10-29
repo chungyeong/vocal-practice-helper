@@ -28,7 +28,8 @@ npm run dev
 - 앱은 계정, 서버 API, 업로드, 유튜브 링크/다운로드, 가사·음원 카탈로그를 사용하지 않습니다.
 - 선택한 원곡, 녹음, 비디오, 피치, 템플릿은 앱이 제어하는 네트워크 요청으로 전송하지 않습니다.
 - 사용자는 해당 원곡을 사용·보관할 권리가 있는지 직접 확인해야 합니다. 이 설계는 저작권에 관한 법률 자문이나 면책 보장이 아닙니다.
-- 현재 광고 프레임은 연결되어 있지 않습니다. 향후 광고는 명시적 동의 후 별도 HTTPS 오리진의 샌드박스 프레임으로만 검토하며, 연습·녹음 화면에는 표시하지 않습니다.
+- 웹 버전에는 광고 프레임이 연결되어 있지 않습니다. 웹 광고는 명시적 동의 후 별도 HTTPS 오리진의 샌드박스 프레임으로만 검토하며, 연습·녹음 화면에는 표시하지 않습니다. 웹 버전은 AdMob 플러그인을 불러오지 않습니다.
+- Android 앱은 Google AdMob(`@capacitor-community/admob` 8.2.1)으로 홈과 설정 하단의 배너와, 맞춤형 광고를 고른 경우 백그라운드에서 홈이나 설정으로 돌아올 때의 앱 오프닝 광고(4시간에 최대 1회)를 표시합니다. 처음 실행하면 광고 선택 화면에서 맞춤형/비맞춤형 광고를 고르기 전까지 SDK를 초기화하지도, 광고를 요청하지도 않습니다. 연습·녹음·결과 화면에는 광고가 없습니다. Android 앱에서 기기 데이터를 보내는 네이티브 구성 요소는 Google Mobile Ads SDK와 User Messaging Platform(UMP) SDK, 그리고 이들이 의존하는 Google 측정 API뿐입니다. iOS 앱은 AdMob 플러그인을 포함하지 않습니다.
 
 ## 문의/버그 신고
 
@@ -87,6 +88,29 @@ npm run bundle:android
 # 결과: android/app/build/outputs/bundle/release/app-release.aab
 ```
 
+`npm run bundle:android`는 웹 번들을 `android-release` 모드로 빌드한 뒤 Android
+프로젝트에 동기화하고 `bundleRelease`를 실행합니다. AdMob ID는 커밋된
+`admob.config.json`(`androidAppId`, `bannerAdUnitId`, `appOpenAdUnitId`)에서 읽습니다.
+
+- Debug 빌드와 `npm run build:android`는 Google이 공개한 테스트 ID를 씁니다.
+- `android-release` 웹 빌드는 세 ID 중 하나라도 비어 있거나, 앞뒤에 공백이 있거나,
+  Google 테스트 ID(게시자 `3940256099942544`)이거나, SDK 형식(`ca-app-pub-` + 숫자
+  16자리, 앱 ID는 `~` + 숫자 10자리, 광고 단위 ID는 `/` + 숫자 10자리)이 아니면
+  실패합니다. Gradle release 작업은 `androidAppId`에 대해 같은 이유로 실패하고,
+  그 값이 매니페스트의 `com.google.android.gms.ads.APPLICATION_ID`가 됩니다.
+- 웹 빌드는 번들에 광고 모드(`admob-mode.txt`: `test` 또는 `android-release`)를
+  씁니다. Gradle release 작업은 동기화된 번들이 `android-release` 모드가 아니면
+  실패하고, Debug 빌드는 `android-release` 모드이면 실패합니다. 그래서 두 변형을
+  한꺼번에 만드는 `assemble`은 항상 실패합니다.
+- Gradle 속성 `-PvocalDrillAdmobConfig=/절대/경로/admob.config.json`으로 release
+  작업이 다른 설정 파일을 읽게 할 수 있습니다. 릴리스 게이트는 이 속성으로
+  테스트 ID가 아닌 자리표시 ID를 넘깁니다.
+- `play-services-ads`(25.4.0)와 `user-messaging-platform`(4.0.0)은
+  `android/variables.gradle`에 정확한 버전으로 고정합니다. 병합된 release
+  매니페스트의 권한 목록은 `android/merged-permissions.txt`에 있고, 릴리스
+  게이트가 release APK의 `aapt2 dump permissions` 결과와 비교합니다. SDK를
+  올릴 때는 게이트가 보여 주는 차이를 검토한 뒤 이 파일을 갱신합니다.
+
 서명 값은 저장소 밖의 Java properties 파일에서 읽습니다. 키는 `storeFile`,
 `storePassword`, `keyAlias`, `keyPassword` 네 개입니다. 상대 경로 `storeFile`은
 properties 파일이 있는 디렉터리를 기준으로 해석합니다. 파일 경로는 다음 순서로
@@ -128,9 +152,13 @@ keyPassword=...
   1 이상 증가시키고, `versionName`은 시맨틱 버전으로 올립니다. 첫 업로드는
   `versionCode 1`, `versionName "1.0.0"`입니다.
 
-릴리스 게이트는 임시 디렉터리에 만든 일회용 키스토어만 사용하고, 소유자의 키와
-properties 파일은 읽지 않으며, 만든 release 산출물을 지웁니다. 기존 release
-산출물이 있으면 덮어쓰지 않고 중단합니다.
+릴리스 게이트는 임시 디렉터리에 만든 일회용 키스토어와 자리표시 AdMob 설정만
+사용하고, 소유자의 키와 properties 파일은 읽지 않으며, 만든 release 산출물을
+지웁니다. 기존 release 산출물이 있으면 덮어쓰지 않고 중단합니다. `androidAppId`가
+비어 있거나, 테스트·샘플 ID이거나, 광고 단위 ID이거나, 공백이 붙은 release 빌드가
+실패하는지, 광고 모드가 빌드 유형과 맞지 않으면 실패하는지, 병합 권한 목록도
+확인합니다. 케이스마다 동기화된 번들의 광고 모드 표시를 바꾸고, 끝나면 원래대로
+되돌립니다.
 
 ```bash
 export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=/path/to/android-sdk

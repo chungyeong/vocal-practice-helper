@@ -1,0 +1,13 @@
+== 2nd session
+2026-10-29T10:08:19.325Z session2-home+20s {"h1":"Practice one sectionat a time.","inset":"64px","shellPad":"112px","dialog":false,"lastShown":null,"loadedAt":"1793268483323"}
+pressed HOME, relaunching
+Warning: Activity not started, its current task has been brought to the front
+    topResumedActivity=ActivityRecord{169544745 u0 com.vocaldrill.app/com.google.android.gms.ads.AdActivity t34}
+  ResumedActivity: ActivityRecord{169544745 u0 com.vocaldrill.app/com.google.android.gms.ads.AdActivity t34}
+    topResumedActivity=ActivityRecord{169544745 u0 com.vocaldrill.app/com.google.android.gms.ads.AdActivity t34}
+2026-10-29T10:08:30.105Z after-app-open {"h1":"Practice one sectionat a time.","inset":"64px","shellPad":"112px","dialog":false,"lastShown":"1793268501625","loadedAt":"1793268483323"}
+    topResumedActivity=ActivityRecord{169544745 u0 com.vocaldrill.app/com.google.android.gms.ads.AdActivity t34}
+2026-10-29T10:08:52.065Z after-ad-closed {"h1":"Practice one sectionat a time.","inset":"64px","shellPad":"112px","dialog":false,"lastShown":"1793268501625","loadedAt":"1793268483323"}
+tap Continue to app
+    topResumedActivity=ActivityRecord{30167458 u0 com.vocaldrill.app/.MainActivity t34}
+2026-10-29T10:09:09.617Z after-continue {"h1":"Practice one sectionat a time.","inset":"64px","shellPad":"112px","dialog":false,"lastShown":"1793268501625","loadedAt":"1793268547573"}

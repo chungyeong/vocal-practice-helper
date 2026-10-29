@@ -1,6 +1,7 @@
 import {
   hasSeenLaunchGate,
   markLaunchGateSeen,
+  nativePlatform,
   resolveIsolatedAdFrame,
   shouldShowLaunchGate
 } from '../../src/privacy';
@@ -51,5 +52,31 @@ describe('isolated advertisement boundary', () => {
     expect(hasSeenLaunchGate(session)).toBe(false);
     markLaunchGateSeen(session);
     expect(hasSeenLaunchGate(session)).toBe(true);
+  });
+});
+
+// Native app ads 9: the ad path is taken only when the Capacitor bridge reports Android.
+describe('native platform detection', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['android', 'android'],
+    ['ios', 'ios'],
+    ['web', null],
+    ['electron', null]
+  ] as const)('reads the bridge platform %s as %s', (reported, expected) => {
+    vi.stubGlobal('window', { Capacitor: { isNativePlatform: () => reported !== 'web', getPlatform: () => reported } });
+
+    expect(nativePlatform()).toBe(expected);
+  });
+
+  it('reports no native platform without the Capacitor bridge or its platform query', () => {
+    vi.stubGlobal('window', {});
+    expect(nativePlatform()).toBeNull();
+
+    vi.stubGlobal('window', { Capacitor: { isNativePlatform: () => true } });
+    expect(nativePlatform()).toBeNull();
   });
 });

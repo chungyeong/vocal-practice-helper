@@ -13,4 +13,8 @@ ext {
     androidxJunitVersion = '1.3.0'
     androidxEspressoCoreVersion = '3.7.0'
     cordovaAndroidVersion = '14.0.1'
+    // Exact Google Mobile Ads and UMP SDK versions for @capacitor-community/admob (Native app ads 8);
+    // the merged release manifest permissions they add are listed in merged-permissions.txt.
+    playServicesAdsVersion = '25.4.0'
+    userMessagingPlatformVersion = '4.0.0'
 }

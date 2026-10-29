@@ -1,0 +1,5 @@
+== delete all
+2026-10-29T10:09:19.682Z settings-before-delete {"h1":"Display mode","inset":"64px","shellPad":"112px","dialog":false,"lastShown":"1793268501625","loadedAt":"1793268547573"}
+2026-10-29T10:09:28.951Z after-delete-reload {"h1":"Choose your ad setting","inset":"","shellPad":"48px","dialog":false,"lastShown":null,"loadedAt":null}
+readbytes after delete+8s: rx=8342959 tx=2721944
+readbytes after delete+38s: rx=8342959 tx=2721944

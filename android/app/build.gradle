@@ -1,5 +1,9 @@
 apply plugin: 'com.android.application'
 
+// Google's published test app ID; every Google test and sample ID belongs to this publisher (Native app ads 7).
+def GOOGLE_TEST_ADMOB_APP_ID = 'ca-app-pub-3940256099942544~3347511713'
+def GOOGLE_TEST_PUBLISHER = '3940256099942544'
+
 android {
     namespace = "com.vocaldrill.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -24,8 +28,13 @@ android {
     buildTypes {
         release {
             signingConfig signingConfigs.release
+            // Filled in from the AdMob config file only when a release task is requested (see below).
+            manifestPlaceholders = [admobAppId: '']
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            manifestPlaceholders = [admobAppId: GOOGLE_TEST_ADMOB_APP_ID]
         }
     }
 }
@@ -79,27 +88,97 @@ def releaseTaskRequested = gradle.startParameter.taskNames.any { requested ->
 }
 def releaseSigningProblem = releaseTaskRequested ? loadReleaseSigning(android.signingConfigs.release) : null
 
-// A release task that signs or packages an artifact (it takes the signing config as input:
-// validateSigningRelease, packageRelease, signReleaseBundle, packageReleaseUniversalApk) only runs
-// with the release signing loaded. Otherwise the build fails here instead of producing an unsigned or
-// debug-signed artifact. Release tasks that produce no artifact (testReleaseUnitTest, uninstallRelease)
-// do not need the file.
-gradle.taskGraph.whenReady { graph ->
-    def signingTasks = graph.allTasks.findAll { task ->
-        task.project == project && task.name.contains('Release') &&
+// The AdMob config file is admob.config.json at the repository root, or the file the Gradle property
+// vocalDrillAdmobConfig names (the local release gate points it at placeholder IDs).
+def admobConfigFile() {
+    def configured = project.findProperty('vocalDrillAdmobConfig')
+    return configured ? rootProject.file(configured) : rootProject.file('../admob.config.json')
+}
+
+// Sets the release AdMob app ID placeholder from the config file. Returns null on success, otherwise a
+// message naming the file and androidAppId when the file is missing or not JSON, or the ID is empty, has
+// surrounding whitespace, is a Google test or sample ID, or does not match the SDK's app ID format.
+def loadReleaseAdmobAppId(buildType, testPublisher) {
+    def configFile = admobConfigFile()
+    if (!configFile.isFile()) {
+        return "AdMob config file not found: ${configFile}"
+    }
+    def config
+    try {
+        config = new groovy.json.JsonSlurper().parse(configFile)
+    } catch (Exception e) {
+        return "AdMob config file ${configFile} is not valid JSON: ${e.message}"
+    }
+    def appId = config instanceof Map && config.androidAppId instanceof String ? config.androidAppId : ''
+    def problem = null
+    if (!appId) {
+        problem = 'is empty'
+    } else if (appId != appId.trim()) {
+        problem = 'has surrounding whitespace'
+    } else if (appId.contains(testPublisher)) {
+        problem = "is a Google test ID (publisher ${testPublisher})"
+    } else if (!(appId ==~ /ca-app-pub-[0-9]{16}~[0-9]{10}/)) {
+        problem = 'does not match the AdMob app ID format ca-app-pub-<16 digits>~<10 digits>'
+    }
+    if (problem) {
+        return "AdMob config file ${configFile}: androidAppId ${problem}; release builds need the app's AdMob app ID"
+    }
+    buildType.manifestPlaceholders.admobAppId = appId
+    return null
+}
+def releaseAdmobProblem = releaseTaskRequested ? loadReleaseAdmobAppId(android.buildTypes.release, GOOGLE_TEST_PUBLISHER) : null
+
+// The ad mode the web build wrote into the bundle Capacitor synced (Native app ads 7): 'test' or
+// 'android-release', or null when the synced bundle has no marker.
+def syncedAdMode() {
+    def marker = file('src/main/assets/public/admob-mode.txt')
+    return marker.isFile() ? marker.text : null
+}
+
+// A release build packages ad unit IDs only from a web bundle built in the android-release mode.
+def releaseAdModeProblem(adMode) {
+    if (adMode != 'android-release') {
+        def found = adMode == null ? 'has no ad mode marker' : "has the ad mode '${adMode}'"
+        return "The synced web bundle ${found}, but release builds need a web bundle built in the " +
+            "'android-release' mode; run npm run bundle:android"
+    }
+    return null
+}
+
+// Tasks of this project and build type that sign or package an artifact (they take the signing
+// config as input: validateSigning*, package*, sign*Bundle, package*UniversalApk).
+def packagingTasks(graph, buildTypeName) {
+    return graph.allTasks.findAll { task ->
+        task.project == project && task.name.contains(buildTypeName) &&
             task.metaClass.properties.any { it.name.startsWith('signingConfigData') }
     }
-    if (!signingTasks) {
-        return
+}
+
+// A release task that signs or packages an artifact only runs with the release signing loaded and a
+// web bundle built in the android-release mode; a debug task that does fails on such a bundle, so the
+// ad unit IDs always match the build type. Otherwise the build fails here instead of producing an
+// unsigned or debug-signed artifact or one with the wrong ads. Release tasks that produce no artifact
+// (testReleaseUnitTest, uninstallRelease) need neither.
+gradle.taskGraph.whenReady { graph ->
+    def adMode = syncedAdMode()
+    def problems = []
+    def debugTasks = packagingTasks(graph, 'Debug')
+    if (debugTasks && adMode == 'android-release') {
+        problems << "Debug task ${debugTasks.last().name} would package a web bundle built in the 'android-release' " +
+            "mode, whose ad unit IDs are the app's own; run npm run build:android before a debug build"
     }
-    if (!releaseTaskRequested) {
+    def signingTasks = packagingTasks(graph, 'Release')
+    if (signingTasks && !releaseTaskRequested) {
         throw new GradleException(
             "Release task ${signingTasks.last().name} signs or packages an artifact but no requested task name selects " +
                 "the release variant, so release signing was not loaded. Request the release task by its full name, " +
                 "for example bundleRelease, or run the debug task instead.")
     }
-    if (releaseSigningProblem) {
-        throw new GradleException(releaseSigningProblem)
+    if (signingTasks) {
+        problems += [releaseSigningProblem, releaseAdmobProblem, releaseAdModeProblem(adMode)].findAll()
+    }
+    if (problems) {
+        throw new GradleException(problems.join('\n'))
     }
 }
 

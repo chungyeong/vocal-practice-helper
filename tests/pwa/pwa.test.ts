@@ -591,6 +591,7 @@ describe('PWA registration', () => {
     expect(notices).toContain('Copyright 2018-2021 Ian Johnson');
     expect(notices).toContain('fft.js 4.0.4');
     expect(notices).toContain('Copyright Fedor Indutny, 2017.');
-    expect(notices.match(/Permission is hereby granted/g)).toHaveLength(2);
+    // MIT texts of Pitchy, fft.js, @capacitor/core and @capacitor-community/admob (Native app ads 10).
+    expect(notices.match(/Permission is hereby granted/g)).toHaveLength(4);
   });
 });

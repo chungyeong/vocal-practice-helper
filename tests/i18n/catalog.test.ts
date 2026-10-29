@@ -1,4 +1,4 @@
-import { appSourceCopy, bootstrapFailureCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, type AppLocale } from '../../src/i18n/catalog';
+import { appSourceCopy, bootstrapFailureCopy, nativeAdCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
 import { readFileSync } from 'node:fs';
 
@@ -764,5 +764,65 @@ describe('practice range fine-tune copy (Practice range fine-tune 1, 3, 4)', () 
       expect(translated).not.toMatch(KOREAN);
       expect(translated).not.toBe(english);
     }
+  });
+});
+
+// Native app ads (Android, Google AdMob) 5: the first-launch ad choice, the Android Settings labels and
+// the privacy options button, in all six app languages.
+describe('native app ad copy', () => {
+  const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+  const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
+  const FIELDS = [
+    'choiceTitle',
+    'choiceBody',
+    'choiceGroupLabel',
+    'personalisedOption',
+    'nonPersonalisedOption',
+    'settingsLegend',
+    'settingsHint',
+    'privacyOptionsAction'
+  ] as const;
+
+  it('writes every field in Korean for ko and without Hangul or pasted English elsewhere', () => {
+    const english = nativeAdCopy('en');
+    for (const field of FIELDS) {
+      expect(nativeAdCopy('ko')[field], field).toMatch(KOREAN);
+      expect(english[field].length, field).toBeGreaterThan(0);
+      expect(english[field], field).not.toMatch(KOREAN);
+      for (const locale of ['ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+        expect(nativeAdCopy(locale)[field].length, `${locale} ${field}`).toBeGreaterThan(0);
+        expect(nativeAdCopy(locale)[field], `${locale} ${field}`).not.toMatch(KOREAN);
+        expect(nativeAdCopy(locale)[field], `${locale} ${field}`).not.toBe(english[field]);
+      }
+    }
+  });
+
+  it.each(LOCALES)('names Google AdMob on the choice screen and tells the two choices apart in %s', (locale) => {
+    const copy = nativeAdCopy(locale);
+
+    expect(copy.choiceBody).toContain('Google AdMob');
+    expect(copy.personalisedOption).not.toBe(copy.nonPersonalisedOption);
+    expect(copy.privacyOptionsAction).not.toBe(settingsDataCopy(locale).privacyPolicyLinkLabel);
+  });
+
+  // Native app ads 5: the choice screen says, in each language, that practice media stays on the device
+  // and that Google AdMob may process device data.
+  it.each([
+    ['ko', '이 기기에만 저장됩니다', '기기 데이터를 처리할 수 있습니다'],
+    ['en', 'stay on this device', 'may process device data'],
+    ['ja', 'このデバイスにのみ保存されます', 'デバイスデータを処理することがあります'],
+    ['zh-CN', '只保存在此设备上', '可能会处理广告 ID 等设备数据'],
+    ['zh-TW', '只會儲存在這部裝置上', '可能會處理廣告 ID 等裝置資料'],
+    ['es', 'se quedan en este dispositivo', 'puede tratar datos del dispositivo']
+  ] as const)('says on the %s choice screen that media stays on the device and AdMob may process device data', (locale, onDevice, deviceData) => {
+    const body = nativeAdCopy(locale).choiceBody;
+
+    expect(body).toContain(onDevice);
+    expect(body).toContain(deviceData);
+  });
+
+  it('labels the choices as personalised and non-personalised ads in English', () => {
+    expect(nativeAdCopy('en').personalisedOption).toBe('Personalised ads');
+    expect(nativeAdCopy('en').nonPersonalisedOption).toBe('Non-personalised ads');
   });
 });

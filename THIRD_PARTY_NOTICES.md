@@ -19,6 +19,23 @@ MIT. Copyright Fedor Indutny, 2017. Transitive runtime dependency of
 `pitchy`, bundled into the deployed application. Full license text is in the
 deployed notice file.
 
+## @capacitor/core 8.4.1
+
+MIT. Copyright (c) 2017-present Drifty Co. Bundled into a lazy chunk
+together with the AdMob plugin's shared enums (`assets/consent-status.enum-*.js`),
+which only the Android ads path loads (Native app ads 10); the web entry chunk
+does not contain it and the web build never requests it. Full license text is
+in the deployed notice file.
+
+## @capacitor-community/admob 8.2.1
+
+MIT. Copyright (c) 2021 Capacitor Community. The AdMob plugin of the Android
+app, pinned exactly in `package.json`. Its code is split over three lazy
+chunks the Android ads path loads: the plugin chunk (`assets/esm-*.js`, which
+registers the plugin), the shared core and enums chunk above, and the plugin's
+web fallback (`assets/web-*.js`), which Capacitor loads only where no native
+plugin is present. Full license text is in the deployed notice file.
+
 ## @soundtouchjs/audio-worklet 2.1.0
 
 This project uses `@soundtouchjs/audio-worklet` as an unmodified dependency

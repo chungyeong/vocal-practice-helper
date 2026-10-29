@@ -1,4 +1,6 @@
 import './styles.css';
+import type { AdIds } from './ads/admob-ids';
+import { createNativeAds, type NativeAds } from './ads/native-ads';
 import { deriveAppLaunchState } from './app-settings';
 import { createStartPracticeHandler, LocalPracticeSession, updatePracticeTemplate } from './app-runtime';
 import { LocalAudioEngine } from './audio/engine';
@@ -19,10 +21,10 @@ import {
   stopRecordingBeforePracticeTeardown,
   type RecordingOperationToken
 } from './practice/recording-lifecycle';
-import { markLaunchGateSeen } from './privacy';
+import { markLaunchGateSeen, nativePlatform } from './privacy';
 import { createSettingsWiring } from './settings/settings-wiring';
 import { isDeleteDatabaseBlockedError, LocalPracticeStore, type LocalRecording } from './storage/local-store';
-import { renderApp, type LocalPracticeApp, type RenderAppOptions } from './ui/app';
+import { renderApp, type AppPlatform, type LocalPracticeApp, type RenderAppOptions } from './ui/app';
 import { renderBootstrapFailure } from './ui/bootstrap-error';
 import { registerPwa } from './pwa';
 import { CatalogCopyError, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage } from './i18n/catalog';
@@ -34,10 +36,83 @@ if (!root) {
   throw new Error('앱 루트를 찾을 수 없습니다.');
 }
 
-void bootstrap(root).catch(() => renderBootstrapFailure(root, () => window.location.reload(), resolveAppLocale('system', navigator.languages)));
+// The AdMob IDs vite.config.ts bundles for the build mode: the config file's in android-release, Google's test IDs otherwise.
+declare const __ADMOB_IDS__: AdIds;
+
+// The Android app's ads controller (Native app ads); null in the web and iOS builds.
+let nativeAds: NativeAds | null = null;
+// One disposal of the ads controller, which a later reload waits for.
+let nativeAdsDisposal: Promise<void> | null = null;
+
+// The startup failure screen shows no ad, so the controller is disposed before it renders (Native app ads 2).
+void bootstrap(root).catch(() => {
+  void disposeNativeAds();
+  renderBootstrapFailure(root, () => void reloadApp(), resolveAppLocale('system', navigator.languages));
+});
 
 const MAX_RECORDING_DURATION_MS = 10 * 60 * 1_000;
 const DELETE_ALL_FAILURE_RELOAD_DELAY_MS = 5_000;
+
+function disposeNativeAds(): Promise<void> {
+  nativeAdsDisposal ??= nativeAds?.dispose() ?? Promise.resolve();
+  return nativeAdsDisposal;
+}
+
+// The banner is removed before a full page reload (Native app ads 3).
+async function reloadApp(): Promise<void> {
+  await disposeNativeAds();
+  window.location.reload();
+}
+
+// The page keeps the banner's reported height free; the bottom system-bar inset is added only while it is above 0.
+function setNativeAdInset(px: number): void {
+  document.documentElement.style.setProperty('--native-ad-inset', `${px}px`);
+  document.documentElement.toggleAttribute('data-native-ad-visible', px > 0);
+}
+
+/**
+ * Creates the Android ads controller. It loads the AdMob plugin with a dynamic import only when it
+ * first needs it, so the web entry chunk never contains the plugin (Native app ads 1, 10).
+ */
+function createAppNativeAds(firstSession: boolean, view: () => LocalPracticeApp): NativeAds {
+  return createNativeAds({
+    loadPlugin: () => import('@capacitor-community/admob'),
+    ids: __ADMOB_IDS__,
+    storage: window.localStorage,
+    now: () => Date.now(),
+    setInset: setNativeAdInset,
+    onPrivacyOptionsRequired: (required) => view().setAdPrivacyOptionsAvailable(required),
+    warn: (message, error) => {
+      if (error === undefined) {
+        console.warn(message);
+      } else {
+        console.warn(message, error);
+      }
+    },
+    firstSession
+  });
+}
+
+/** The RenderAppOptions that connect the app to the Android ads controller. */
+function nativeAdsAppOptions(ads: NativeAds): Pick<RenderAppOptions, 'onBeforeViewChange' | 'onViewChange' | 'onDialogOpenChange' | 'onOpenAdPrivacyOptions'> {
+  return {
+    onBeforeViewChange: (next) => ads.beforeViewChange(next),
+    onViewChange: (view) => ads.afterViewChange(view),
+    onDialogOpenChange: (open) => ads.setDialogOpen(open),
+    onOpenAdPrivacyOptions: () => void ads.openPrivacyOptions()
+  };
+}
+
+// Forwards the app going to the background and returning, for the app open ad (Native app ads 4).
+function installNativeAdsVisibility(ads: NativeAds): void {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      ads.onBackground();
+    } else {
+      ads.onForeground();
+    }
+  });
+}
 
 async function bootstrap(rootElement: HTMLElement): Promise<void> {
   void registerPwa();
@@ -54,6 +129,10 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   const audio = new LocalAudioEngine();
   const pitchShiftCapability = audio.getPitchShiftCapability();
   let app: LocalPracticeApp;
+  // Only the Capacitor Android app shows ads; the choice is first made in a session that starts without one.
+  const platform: AppPlatform = nativePlatform() === 'android' ? 'android' : 'web';
+  const ads = platform === 'android' ? createAppNativeAds(appSettings.adConsent === 'unknown', () => app) : null;
+  nativeAds = ads;
   let progressPresenter: PracticeProgressPresenter;
   const session = new LocalPracticeSession(
     audio,
@@ -106,7 +185,14 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     window.clearTimeout(recordingLimitTimer.timerId);
     recordingLimitTimer = null;
   };
-  const settings = createSettingsWiring({ store, stored: appSettings, view: () => app, runtimeLocale, pitchMonitor });
+  const settings = createSettingsWiring({
+    store,
+    stored: appSettings,
+    view: () => app,
+    runtimeLocale,
+    pitchMonitor,
+    ...(ads ? { ads: { setConsent: (consent) => void ads.setConsent(consent) } } : {})
+  });
   const recovery = createRecoveryWiring({ store, runtimeLocale, view: () => app });
   // Each frame's target is decided once and shown in Practice, on the
   // recording overlay and in the stored recording alike (Target-note feedback 1).
@@ -160,6 +246,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     showLaunchGate: launchState.showLaunchGate,
     launchAdFrame: launchState.launchAdFrame,
     onDismissLaunchGate: () => markLaunchGateSeen(window.sessionStorage),
+    platform,
+    ...(ads ? nativeAdsAppOptions(ads) : {}),
     ...settings.handlers,
     ...practice.handlers,
     ...recovery.handlers,
@@ -326,14 +414,21 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         // restart shortly after the failure message renders instead of keeping
         // the app running against the closed connection.
         if (!isDeleteDatabaseBlockedError(error)) {
-          window.setTimeout(() => window.location.reload(), DELETE_ALL_FAILURE_RELOAD_DELAY_MS);
+          window.setTimeout(() => void reloadApp(), DELETE_ALL_FAILURE_RELOAD_DELAY_MS);
         }
         throw error;
       }
-      window.location.reload();
+      // Only a completed deletion removes the ad data, so the next launch asks for the choice again (Native app ads 11).
+      await ads?.clearStoredData();
+      await reloadApp();
     }
   };
   app = renderApp(rootElement, appOptions);
+  if (ads) {
+    installNativeAdsVisibility(ads);
+    // After the first render, so every controller report finds the app (Native app ads 5).
+    void ads.setConsent(appSettings.adConsent);
+  }
   progressPresenter = createPracticeProgressPresenter({
     view: app,
     locale: () => runtimeLocale.current(),
