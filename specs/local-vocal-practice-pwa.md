@@ -327,9 +327,11 @@ file again. The app must never silently delete a user's recording.
   3. why the microphone and camera are requested, and that both are used only
      while the student practises or records;
   4. that the Android app shows ads from Google AdMob, and that the Google
-     Mobile Ads SDK collects and shares the IP address, product interactions
-     (app launches, taps, video views), diagnostic information, and device
-     and account identifiers (the Android advertising ID and app set ID) for advertising,
+     Mobile Ads SDK automatically collects and shares the IP address (used to
+     estimate the device's general location), product interactions (app
+     launches, taps, video views), diagnostic information (app launch time,
+     hang rate, energy usage), and device and account identifiers (the
+     Android advertising ID and app set ID) for advertising,
      analytics and fraud prevention, encrypted in transit; that the student
      chooses personalised or non-personalised ads in the app and can change
      the choice in Settings; that users in regions that require it see

@@ -177,7 +177,14 @@ if ! grep -qF 'id="privacy-en"' <<< "$privacy_page"; then
   echo 'the privacy policy page must be served at /privacy/, not the app shell' >&2
   exit 1
 fi
-curl "${curl_options[@]}" "${base_url}/privacy/privacy.css" > /dev/null
+privacy_stylesheet_status=$(
+  curl --silent --show-error --output /dev/null --max-time 10 \
+    --write-out '%{http_code}' "${base_url}/privacy/privacy.css"
+)
+if [[ "$privacy_stylesheet_status" != '200' ]]; then
+  echo "the privacy policy stylesheet must answer HTTP 200, got ${privacy_stylesheet_status}" >&2
+  exit 1
+fi
 privacy_headers=$(
   curl --fail --silent --show-error --head --max-time 10 \
     "${base_url}/privacy/" | tr -d '\r'

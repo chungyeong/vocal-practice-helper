@@ -26,13 +26,13 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
     2: ['원곡 오디오', '녹음', '영상', '피치 데이터', '템플릿', '설정', '기기에만 저장', '계정이 없', '서버도 없'],
     3: ['마이크는 연습하는 목소리의 음높이를 분석', '카메라는 영상 녹음을 선택했을 때', '연습하거나 녹음하는 동안에만 사용'],
     4: [
-      'Google AdMob',
-      'Google 모바일 광고 SDK',
-      'IP 주소',
+      'Android 앱은 Google AdMob 광고를 표시합니다',
+      'Google 모바일 광고 SDK는 다음 데이터를 자동으로 수집하고 공유합니다',
+      'IP 주소(기기의 대략적인 위치 추정에 사용)',
       '앱 실행',
       '탭',
       '동영상 조회',
-      '진단 정보',
+      '진단 정보(앱 실행 시간, 멈춤 비율, 에너지 사용량)',
       '기기 및 계정 식별자',
       'Android 광고 ID',
       '앱 세트 ID',
@@ -40,7 +40,7 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       '전송 중에 암호화됩니다',
       '맞춤형 광고와 비맞춤형 광고 중 무엇을 볼지는 앱에서 직접 선택',
       '이 선택은 앱의 설정에서 언제든지 바꿀 수 있습니다',
-      '동의 양식',
+      '동의가 필요한 지역의 사용자에게는 Google의 동의 양식이 표시됩니다',
       'Android 설정에서 재설정하거나 삭제'
     ],
     5: ['웹 버전', '격리된 광고 프레임이 설정된 경우에만 광고를 표시', '그렇지 않으면 광고를 표시하지 않습니다', '미디어도 보내지 않'],
@@ -57,13 +57,13 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       'used only while you practise or record'
     ],
     4: [
-      'Google AdMob',
-      'Google Mobile Ads SDK',
-      'IP address',
+      'The Android app shows ads from Google AdMob',
+      'The Google Mobile Ads SDK in the app automatically collects and shares',
+      "IP address (used to estimate the device's general location)",
       'app launches',
       'taps',
       'video views',
-      'diagnostic information',
+      'diagnostic information (app launch time, hang rate and energy usage)',
       'device and account identifiers',
       'Android advertising ID',
       'app set ID',
@@ -71,7 +71,7 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       'it is encrypted in transit',
       'You choose personalised or non-personalised ads in the app',
       "change the choice at any time in the app's Settings",
-      'consent form',
+      "Users in regions that require it see Google's consent form",
       'reset or delete your advertising ID in Android settings'
     ],
     5: ['web version shows no ads unless an isolated ad frame', 'sends no media'],
@@ -83,8 +83,8 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
 
 // Phrases that would invert a required statement.
 const FORBIDDEN_PHRASES: Record<PolicyLanguage, readonly RegExp[]> = {
-  ko: [/암호화되지 않/],
-  en: [/not encrypted/i, /unencrypted/i]
+  ko: [/암호화되지 않/, /수집하지 않/, /공유하지 않/, /AdMob 광고를 표시하지 않/],
+  en: [/not encrypted/i, /unencrypted/i, /does not collect/i, /does not share/i, /no ads from/i]
 };
 
 const SECTION_IDS: Record<PolicyLanguage, string> = { ko: 'privacy-ko', en: 'privacy-en' };
