@@ -1,0 +1,268 @@
+// @vitest-environment jsdom
+
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { URL as NodeURL } from 'node:url';
+import { settingsDataCopy } from '../../src/i18n/catalog';
+
+// Node's URL: jsdom's URL is no file URL for readFile.
+const PAGE_URL = new NodeURL('../../public/privacy/index.html', import.meta.url);
+const STYLESHEET_URL = new NodeURL('../../public/privacy/privacy.css', import.meta.url);
+const VITE_CONFIG_URL = new NodeURL('../../vite.config.ts', import.meta.url);
+const PUBLIC_PAGE = 'https://vocal-drill.pages.dev/privacy/';
+const STYLESHEET_PATH = '/privacy/privacy.css';
+const CONTACT_ADDRESS = 'owner@example.com';
+const GOOGLE_PARTNER_POLICY = 'https://policies.google.com/technologies/partner-sites';
+const EFFECTIVE_DATE = '2026-10-29';
+const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+
+type PolicyLanguage = 'ko' | 'en';
+
+// Privacy policy page items 1–8 (specs/local-vocal-practice-pwa.md, "Advertisements and privacy"):
+// every phrase must appear inside the section element marked with the item number.
+const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>> = {
+  ko: {
+    1: ['개인 개발자', CONTACT_ADDRESS],
+    2: ['원곡 오디오', '녹음', '영상', '피치 데이터', '템플릿', '설정', '기기에만 저장', '계정이 없', '서버도 없'],
+    3: ['마이크는 연습하는 목소리의 음높이를 분석', '카메라는 영상 녹음을 선택했을 때', '연습하거나 녹음하는 동안에만 사용'],
+    4: [
+      'Google AdMob',
+      'Google 모바일 광고 SDK',
+      'IP 주소',
+      '앱 실행',
+      '탭',
+      '동영상 조회',
+      '진단 정보',
+      '기기 및 계정 식별자',
+      'Android 광고 ID',
+      '앱 세트 ID',
+      '광고, 분석, 사기 방지',
+      '전송 중에 암호화됩니다',
+      '맞춤형 광고와 비맞춤형 광고 중 무엇을 볼지는 앱에서 직접 선택',
+      '이 선택은 앱의 설정에서 언제든지 바꿀 수 있습니다',
+      '동의 양식',
+      'Android 설정에서 재설정하거나 삭제'
+    ],
+    5: ['웹 버전', '격리된 광고 프레임이 설정된 경우에만 광고를 표시', '그렇지 않으면 광고를 표시하지 않습니다', '미디어도 보내지 않'],
+    6: [settingsDataCopy('ko').deleteAllAction, '앱을 삭제', '사이트 데이터를 삭제'],
+    7: ['만 13세 미만 아동을 대상으로 하지 않습니다'],
+    8: ['시행', '이 페이지에 게시']
+  },
+  en: {
+    1: ['individual developer', CONTACT_ADDRESS],
+    2: ['source audio', 'recordings', 'video', 'pitch data', 'templates', 'settings', 'stay on your device', 'no account', 'no server'],
+    3: [
+      'requests the microphone to analyse the pitch of your voice',
+      'requests the camera to film your practice when you choose a video recording',
+      'used only while you practise or record'
+    ],
+    4: [
+      'Google AdMob',
+      'Google Mobile Ads SDK',
+      'IP address',
+      'app launches',
+      'taps',
+      'video views',
+      'diagnostic information',
+      'device and account identifiers',
+      'Android advertising ID',
+      'app set ID',
+      'advertising, analytics and fraud prevention',
+      'it is encrypted in transit',
+      'You choose personalised or non-personalised ads in the app',
+      "change the choice at any time in the app's Settings",
+      'consent form',
+      'reset or delete your advertising ID in Android settings'
+    ],
+    5: ['web version shows no ads unless an isolated ad frame', 'sends no media'],
+    6: [settingsDataCopy('en').deleteAllAction, 'uninstalling the app', 'clearing the site data'],
+    7: ['is not directed to children under 13'],
+    8: ['effective', 'posted on this page']
+  }
+};
+
+// Phrases that would invert a required statement.
+const FORBIDDEN_PHRASES: Record<PolicyLanguage, readonly RegExp[]> = {
+  ko: [/암호화되지 않/],
+  en: [/not encrypted/i, /unencrypted/i]
+};
+
+const SECTION_IDS: Record<PolicyLanguage, string> = { ko: 'privacy-ko', en: 'privacy-en' };
+
+const ENGLISH_MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
+
+// The ISO date a <time> element's visible text names, or null when the text is no date in that language.
+function visibleDate(language: PolicyLanguage, text: string): string | null {
+  const iso = (year: string, month: number, day: string): string =>
+    `${year}-${String(month).padStart(2, '0')}-${day.padStart(2, '0')}`;
+  if (language === 'ko') {
+    const match = text.trim().match(/^(\d{4})년 (\d{1,2})월 (\d{1,2})일$/);
+    return match ? iso(match[1] ?? '', Number(match[2]), match[3] ?? '') : null;
+  }
+  const match = text.trim().match(/^(\d{1,2}) ([A-Z][a-z]+) (\d{4})$/);
+  const month = ENGLISH_MONTHS.indexOf(match?.[2] ?? '') + 1;
+  return match && month > 0 ? iso(match[3] ?? '', month, match[1] ?? '') : null;
+}
+
+async function loadPage(): Promise<{ document: Document }> {
+  const html = await readFile(PAGE_URL, 'utf8');
+  return { document: new DOMParser().parseFromString(html, 'text/html') };
+}
+
+async function productionCsp(): Promise<string> {
+  const config = await readFile(VITE_CONFIG_URL, 'utf8');
+  const csp = config.match(/const PRODUCTION_CSP = "([^"]+)";/)?.[1];
+  expect(csp, 'vite.config.ts must define PRODUCTION_CSP').toBeDefined();
+  return csp ?? '';
+}
+
+function policySection(document: Document, language: PolicyLanguage): Element {
+  const section = document.querySelector(`section[lang="${language}"]`);
+  expect(section, `${language} section`).not.toBeNull();
+  return section ?? document.createElement('section');
+}
+
+function isSameOrigin(reference: string): boolean {
+  return new URL(reference, PUBLIC_PAGE).origin === new URL(PUBLIC_PAGE).origin;
+}
+
+// Every url(...), @import and image-set() string reference in a stylesheet, quoted or not.
+function stylesheetReferences(css: string): string[] {
+  const urls = [...css.matchAll(/url\(\s*(['"]?)([^'")]*)\1\s*\)/gi)].map((match) => match[2] ?? '');
+  const imports = [...css.matchAll(/@import\s+(['"])([^'"]*)\1/gi)].map((match) => match[2] ?? '');
+  const imageSets = [...css.matchAll(/image-set\(((?:[^()]|\([^()]*\))*)\)/gi)].flatMap((match) => (
+    [...(match[1] ?? '').matchAll(/(['"])(.*?)\1/g)].map((candidate) => candidate[2] ?? '')
+  ));
+  return [...urls, ...imports, ...imageSets];
+}
+
+describe('static privacy policy page', () => {
+  it('runs no script, carries no inline style or event handler, and embeds no frame or object', async () => {
+    const { document } = await loadPage();
+
+    expect(document.querySelectorAll('script, style, iframe, frame, object, embed, base')).toHaveLength(0);
+    expect(document.querySelectorAll('meta[http-equiv="refresh" i]')).toHaveLength(0);
+    for (const element of document.querySelectorAll('*')) {
+      const attributes = [...element.attributes].map((attribute) => attribute.name.toLowerCase());
+      expect(attributes.filter((name) => name === 'style' || name.startsWith('on')), element.outerHTML).toEqual([]);
+    }
+    expect(document.querySelectorAll('[href^="javascript:" i], [src^="javascript:" i]')).toHaveLength(0);
+  });
+
+  it('carries the production CSP as a meta policy right after the charset and before any stylesheet', async () => {
+    const { document } = await loadPage();
+    const csp = await productionCsp();
+
+    const policies = document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]');
+    expect(policies).toHaveLength(1);
+    const policy = policies[0];
+    expect(policy?.getAttribute('content')).toBe(csp);
+    expect(policy?.parentElement).toBe(document.head);
+    const charset = document.querySelector('meta[charset]');
+    expect(charset).not.toBeNull();
+    const follows = (earlier: Node | null | undefined, later: Node | null | undefined): boolean =>
+      Boolean(earlier && later && (earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING));
+    expect(follows(charset, policy)).toBe(true);
+    // Every element that can load or point at a resource comes after the policy.
+    for (const element of document.querySelectorAll('link, [src], [srcset]')) {
+      expect(follows(policy, element), element.outerHTML).toBe(true);
+    }
+  });
+
+  it('loads only same-origin resources, its only stylesheet included', async () => {
+    const { document } = await loadPage();
+
+    const resources = [...document.querySelectorAll('[src], [srcset], link[href], [poster], [action], [data]')];
+    for (const element of resources) {
+      for (const name of ['src', 'href', 'poster', 'action', 'data']) {
+        const reference = element.getAttribute(name);
+        if (reference !== null) {
+          expect(isSameOrigin(reference), `${name}="${reference}"`).toBe(true);
+        }
+      }
+      for (const candidate of (element.getAttribute('srcset') ?? '').split(',').filter((entry) => entry.trim() !== '')) {
+        expect(isSameOrigin(candidate.trim().split(/\s+/)[0] ?? ''), candidate).toBe(true);
+      }
+    }
+    const stylesheets = [...document.querySelectorAll('link[rel~="stylesheet"]')].map((link) => link.getAttribute('href'));
+    expect(stylesheets.every((href) => href === STYLESHEET_PATH), stylesheets.join(', ')).toBe(true);
+    if (stylesheets.length > 0) {
+      expect(existsSync(STYLESHEET_URL), `${STYLESHEET_PATH} must exist`).toBe(true);
+      const css = await readFile(STYLESHEET_URL, 'utf8');
+      for (const reference of stylesheetReferences(css)) {
+        expect(isSameOrigin(reference), `stylesheet reference ${reference}`).toBe(true);
+      }
+    }
+  });
+
+  it('links out only to its own sections, the contact address, and Google partner policy', async () => {
+    const { document } = await loadPage();
+    const allowed = new Set([`mailto:${CONTACT_ADDRESS}`, GOOGLE_PARTNER_POLICY]);
+
+    for (const element of document.querySelectorAll('a[href], area[href], link[href], form[action]')) {
+      const reference = element.getAttribute(element.localName === 'form' ? 'action' : 'href') ?? '';
+      if (reference.startsWith('#')) {
+        expect(document.getElementById(reference.slice(1)), `${reference} must resolve`).not.toBeNull();
+        continue;
+      }
+      if (element.localName === 'a' || element.localName === 'area') {
+        expect(allowed.has(reference), reference).toBe(true);
+      } else {
+        expect(isSameOrigin(reference), `${element.localName} ${reference}`).toBe(true);
+      }
+    }
+  });
+
+  it('cross-links the Korean and English sections', async () => {
+    const { document } = await loadPage();
+    const korean = policySection(document, 'ko');
+    const english = policySection(document, 'en');
+
+    expect(korean.id).toBe(SECTION_IDS.ko);
+    expect(english.id).toBe(SECTION_IDS.en);
+    expect(korean.querySelector(`a[href="#${SECTION_IDS.en}"]`)).not.toBeNull();
+    expect(english.querySelector(`a[href="#${SECTION_IDS.ko}"]`)).not.toBeNull();
+    expect(english.contains(korean)).toBe(false);
+    expect(korean.contains(english)).toBe(false);
+  });
+
+  it.each<PolicyLanguage>(['ko', 'en'])('states every required item in the %s section', async (language) => {
+    const { document } = await loadPage();
+    const section = policySection(document, language);
+
+    for (const [item, phrases] of Object.entries(REQUIRED_PHRASES[language])) {
+      const items = section.querySelectorAll(`[data-policy-item="${item}"]`);
+      expect(items, `${language} item ${item}`).toHaveLength(1);
+      const text = (items[0]?.textContent ?? '').replace(/\s+/g, ' ');
+      for (const phrase of phrases) {
+        expect(text, `${language} item ${item}`).toContain(phrase);
+      }
+    }
+    const item = (number: number): Element | null => section.querySelector(`[data-policy-item="${number}"]`);
+    expect(item(1)?.querySelector(`a[href="mailto:${CONTACT_ADDRESS}"]`)).not.toBeNull();
+    expect(item(4)?.querySelector(`a[href="${GOOGLE_PARTNER_POLICY}"]`)).not.toBeNull();
+    expect(item(8)?.querySelector(`time[datetime="${EFFECTIVE_DATE}"]`)).not.toBeNull();
+    const times = [...section.querySelectorAll('time')];
+    expect(times.length).toBeGreaterThan(0);
+    for (const time of times) {
+      expect(time.getAttribute('datetime'), time.outerHTML).toBe(EFFECTIVE_DATE);
+      expect(visibleDate(language, time.textContent ?? ''), time.outerHTML).toBe(EFFECTIVE_DATE);
+    }
+    for (const forbidden of FORBIDDEN_PHRASES[language]) {
+      expect(section.textContent ?? '').not.toMatch(forbidden);
+    }
+  });
+
+  it('keeps the English section free of Hangul apart from its link to the Korean section', async () => {
+    const { document } = await loadPage();
+    const english = policySection(document, 'en');
+    const koreanLink = english.querySelector(`a[href="#${SECTION_IDS.ko}"]`);
+
+    expect(koreanLink).not.toBeNull();
+    expect((english.textContent ?? '').replace(koreanLink?.textContent ?? '', '')).not.toMatch(HANGUL);
+    expect(policySection(document, 'ko').textContent ?? '').toMatch(HANGUL);
+  });
+});

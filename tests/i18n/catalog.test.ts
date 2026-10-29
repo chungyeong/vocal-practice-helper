@@ -419,6 +419,26 @@ describe('local interface translations', () => {
       }
     });
 
+    // Privacy policy page: Settings links to it next to the open-source notices link.
+    it.each([
+      ['ko', '개인정보처리방침'],
+      ['en', 'Privacy policy'],
+      ['ja', 'プライバシーポリシー'],
+      ['zh-CN', '隐私政策'],
+      ['zh-TW', '隱私權政策'],
+      ['es', 'Política de privacidad']
+    ] as const)('names the Settings privacy policy link in %s', (locale, expected) => {
+      const label = settingsDataCopy(locale).privacyPolicyLinkLabel;
+
+      expect(label).toBe(expected);
+      expect(label).not.toBe(settingsDataCopy(locale).noticesLinkLabel);
+      if (locale === 'ko') {
+        expect(label).toMatch(KOREAN);
+      } else {
+        expect(label).not.toMatch(KOREAN);
+      }
+    });
+
     // The type allows any step; a step the scale builder never produces still gets locale words.
     it.each([
       ['en', 'Piano scale · C3–C4 · by steps of 6 · ascending'],

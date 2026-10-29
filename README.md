@@ -37,6 +37,18 @@ npm run dev
 앱의 설정 화면 하단에도 같은 주소로 연결되는 문의 링크가 있습니다. 녹음이나
 로컬 파일은 자동으로 첨부되지 않으며, 사용자가 직접 첨부한 내용만 전송됩니다.
 
+## 개인정보처리방침
+
+개인정보처리방침은 스크립트가 없는 정적 페이지 `public/privacy/index.html`이며,
+빌드 결과에서는 `/privacy/`로 제공됩니다. 한 문서 안에 한국어와 영어 섹션이
+함께 있습니다. 웹 앱의 설정 화면은 오픈소스 고지 링크 옆에서 같은 오리진의
+`/privacy/`를 엽니다. 네이티브 앱은 공개 주소
+`https://vocal-drill.pages.dev/privacy/`를 시스템 브라우저로 엽니다. 네이티브
+WebView는 확장자 없는 경로에 앱 셸을 응답하기 때문입니다. Google Play에도 이
+공개 주소를 등록합니다. `vocal-drill.com` DNS가 아직 Cloudflare Pages를
+가리키지 않아 Pages 기본 도메인을 씁니다. 배포와 검증은
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)의 "개인정보처리방침 페이지"를 참고하세요.
+
 ## 지원 범위와 권장 사항
 
 - 1차 목표: Android 12+ Chrome 122+, macOS/Windows Chrome 또는 Edge 122+

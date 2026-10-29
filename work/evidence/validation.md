@@ -1,5 +1,20 @@
 # Validation evidence — 2026-07-12
 
+## Privacy policy page on the production nginx config — 2026-10-29
+
+Setup: the pinned runtime image `nginxinc/nginx-unprivileged:1.30.6-alpine3.24@sha256:f5116ed4…`. The local `npm run build` output (`dist/`) and `docker/nginx.conf` were mounted read-only, and the container was published on `127.0.0.1:4391`. This was uncommitted work on branch `feat/privacy-policy-page`. The full `scripts/verify-docker-production.sh` was not run, because it labels the image with the HEAD commit and the content would not match that commit. Instead, its new privacy checks were extracted and run against the container.
+
+- With main's `nginx.conf`, `/privacy` answered `301 Location: http://127.0.0.1:8080/privacy/`. That is the container port, not the published one.
+- With `absolute_redirect off;` it answers `301 Location: /privacy/`, and following that reaches `200` at `127.0.0.1:4391/privacy/`.
+- `/privacy/`, `/privacy/index.html` and `/privacy/privacy.css` each answer `200` with:
+  - the full `Content-Security-Policy` (PRODUCTION_CSP plus `frame-ancestors 'none'`);
+  - `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Permissions-Policy: camera=(self), microphone=(self), geolocation=()`;
+  - `Cache-Control: no-cache, no-store, must-revalidate`.
+- The extracted checks pass on the fixed config. They fail on main's config (wrong-port redirect) and on three mutated configs:
+  - `Cache-Control: no-cache` only;
+  - an extra `usb=()` in `Permissions-Policy`;
+  - a duplicated `X-Frame-Options`.
+
 ## Android release build (Play upload) gate — 2026-10-29
 
 `scripts/verify-android-release.sh` ran on Homebrew OpenJDK 21 with Gradle 8.14.3 and AGP 8.13.0. It used only a throwaway PKCS12 keystore created in its own temporary directory, shortened to `<tmp>` below.

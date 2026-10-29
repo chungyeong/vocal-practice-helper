@@ -531,6 +531,7 @@ export interface SettingsDataCopy {
   cancelAction: string;
   confirmDeleteAction: string;
   noticesLinkLabel: string;
+  privacyPolicyLinkLabel: string;
   contactTitle: string;
   contactDescription: string;
   contactAction: string;
@@ -561,6 +562,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     cancelAction: '취소',
     confirmDeleteAction: '삭제',
     noticesLinkLabel: '오픈소스 라이선스 고지',
+    privacyPolicyLinkLabel: '개인정보처리방침',
     contactTitle: '문의 / 버그 신고',
     contactDescription: '문제나 제안이 있으면 이메일로 보내주세요. 녹음이나 파일은 자동으로 첨부되지 않습니다.',
     contactAction: '이메일 보내기'
@@ -589,6 +591,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     cancelAction: 'Cancel',
     confirmDeleteAction: 'Delete',
     noticesLinkLabel: 'Open-source license notices',
+    privacyPolicyLinkLabel: 'Privacy policy',
     contactTitle: 'Contact / bug reports',
     contactDescription: 'Send problems or suggestions by email. Recordings and files are never attached automatically.',
     contactAction: 'Send email'
@@ -617,6 +620,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     cancelAction: 'キャンセル',
     confirmDeleteAction: '削除',
     noticesLinkLabel: 'オープンソースライセンス表記',
+    privacyPolicyLinkLabel: 'プライバシーポリシー',
     contactTitle: 'お問い合わせ / バグ報告',
     contactDescription: '問題や提案はメールでお送りください。録音やファイルが自動で添付されることはありません。',
     contactAction: 'メールを送る'
@@ -645,6 +649,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     cancelAction: '取消',
     confirmDeleteAction: '删除',
     noticesLinkLabel: '开源许可证声明',
+    privacyPolicyLinkLabel: '隐私政策',
     contactTitle: '联系 / 错误报告',
     contactDescription: '如有问题或建议，请通过电子邮件发送。录音和文件不会被自动附加。',
     contactAction: '发送邮件'
@@ -673,6 +678,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     cancelAction: '取消',
     confirmDeleteAction: '刪除',
     noticesLinkLabel: '開源授權聲明',
+    privacyPolicyLinkLabel: '隱私權政策',
     contactTitle: '聯絡 / 錯誤回報',
     contactDescription: '如有問題或建議，請透過電子郵件寄送。錄音和檔案不會被自動附加。',
     contactAction: '寄送郵件'
@@ -701,6 +707,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     cancelAction: 'Cancelar',
     confirmDeleteAction: 'Eliminar',
     noticesLinkLabel: 'Avisos de licencias de código abierto',
+    privacyPolicyLinkLabel: 'Política de privacidad',
     contactTitle: 'Contacto / informes de errores',
     contactDescription: 'Envía problemas o sugerencias por correo electrónico. Las grabaciones y los archivos nunca se adjuntan automáticamente.',
     contactAction: 'Enviar correo'

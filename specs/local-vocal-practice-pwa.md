@@ -303,6 +303,45 @@ file again. The app must never silently delete a user's recording.
   Declining keeps every practice feature available and provides a Settings
   action to change the choice later.
 - If an ad request fails or the device is offline, the app continues with no ad.
+- Privacy policy page (added 2026-10-29). The production build ships a static
+  privacy policy at `/privacy/` (`privacy/index.html`). Google Play links to it
+  on the public web origin `https://vocal-drill.pages.dev/privacy/`, and the
+  app links to it from Settings next to the open-source notices link. In the
+  web build the link is the same-origin `/privacy/`. In the native app the
+  link is the public URL and opens in the system browser, because the native
+  WebView answers extensionless paths with the app shell and has no back
+  navigation out of a static page. The page is one HTML document with a
+  Korean and an English section; the Korean section links to the English one
+  and the English section links to the Korean one. It runs no script, loads
+  only same-origin resources (stylesheets included), carries the production
+  CSP as a `<meta>` policy like `index.html`, and is served with the same
+  response headers as the rest of the bundle. The service worker never
+  answers a navigation to `/privacy`, `/privacy/`, `/privacy/index.html` or
+  any of them with a query string with the app shell; offline, it serves the
+  cached page and its stylesheet when it has them. The page states, in both
+  languages:
+  1. who runs the app and the contact address `owner@example.com`;
+  2. that source audio, recordings, video, pitch data, templates and settings
+     stay on the device, no account exists, and the app has no server that
+     receives them;
+  3. why the microphone and camera are requested, and that both are used only
+     while the student practises or records;
+  4. that the Android app shows ads from Google AdMob, and that the Google
+     Mobile Ads SDK collects and shares the IP address, product interactions
+     (app launches, taps, video views), diagnostic information, and device
+     and account identifiers (the Android advertising ID and app set ID) for advertising,
+     analytics and fraud prevention, encrypted in transit; that the student
+     chooses personalised or non-personalised ads in the app and can change
+     the choice in Settings; that users in regions that require it see
+     Google's consent form; and that the advertising ID can be reset or deleted
+     in Android settings. It links to Google's policy on how Google uses data
+     from partner apps;
+  5. that the web version shows no ads unless an isolated ad frame is
+     configured, and sends no media to it;
+  6. how to delete data: the in-app delete-all action, or uninstalling the app
+     or clearing the site data;
+  7. that the app is not directed to children under 13;
+  8. the effective date, and that changes are posted on this page.
 - HTTPS is mandatory in production for the PWA, service worker, microphone,
   camera, and AudioWorklet paths. `localhost` is development-only.
 

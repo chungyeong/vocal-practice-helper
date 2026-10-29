@@ -1,5 +1,5 @@
 import type { PlaybackFailureReason, PracticeStartInput, PracticeTemplateUpdateInput } from '../app-runtime';
-import type { IsolatedAdFrame } from '../privacy';
+import { isNativeApp, privacyPolicyHref, type IsolatedAdFrame } from '../privacy';
 import { isRangeLongEnough, moveSegmentEdge, practiceRange, segmentForStorage, type Segment, type SegmentEdge } from '../domain/models';
 import { MAX_WARMUP_PASSES } from '../domain/music';
 import { warmupEditorValues, type WarmupTemplateInput } from '../practice/warmup-template';
@@ -2500,9 +2500,18 @@ function settingsDataSections(recordings: readonly RecordingSummary[], locale: A
     ? recordings.map((recording) => savedRecordingRow(recording, copy, locale, controls)).join('')
     : `<p class="empty-state" data-saved-recordings-empty>${copy.recordingsEmpty}</p>`;
   return `<section class="privacy-note" data-saved-recordings aria-labelledby="saved-recordings-title"><h2 id="saved-recordings-title">${copy.recordingsTitle}</h2><p>${copy.recordingsDescription}</p>${rows}</section>`
-    + `<section class="privacy-note" data-local-data-controls aria-labelledby="local-data-title"><h2 id="local-data-title">${copy.deleteAllTitle}</h2><p>${copy.deleteAllDescription}</p><button class="button button-danger" type="button" data-action="request-delete-all-data">${copy.deleteAllAction}</button><p><a data-third-party-notices href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener noreferrer">${copy.noticesLinkLabel}</a></p></section>`
+    + `<section class="privacy-note" data-local-data-controls aria-labelledby="local-data-title"><h2 id="local-data-title">${copy.deleteAllTitle}</h2><p>${copy.deleteAllDescription}</p><button class="button button-danger" type="button" data-action="request-delete-all-data">${copy.deleteAllAction}</button><p><a data-third-party-notices href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener noreferrer">${copy.noticesLinkLabel}</a></p>${privacyPolicyLink(copy)}</section>`
     + `<section class="privacy-note" data-contact-section aria-labelledby="contact-title"><h2 id="contact-title">${copy.contactTitle}</h2><p>${copy.contactDescription}</p><a class="button button-secondary" data-contact-link href="${CONTACT_MAILTO_HREF}">${copy.contactAction}</a></section>`
     + '<p class="settings-message" role="status"></p>';
+}
+
+// Privacy policy page: the web build opens the same-origin page in a new window; the native app links the
+// public page without a target, because the Capacitor bridge hands a top-level navigation to another host
+// to the system browser.
+function privacyPolicyLink(copy: SettingsDataCopy): string {
+  const isNative = isNativeApp();
+  const target = isNative ? '' : ' target="_blank"';
+  return `<p><a data-privacy-policy href="${privacyPolicyHref(isNative)}"${target} rel="noopener noreferrer">${copy.privacyPolicyLinkLabel}</a></p>`;
 }
 
 function savedRecordingRow(recording: RecordingSummary, copy: SettingsDataCopy, locale: AppLocale, controls: SavedRecordingControls): string {
