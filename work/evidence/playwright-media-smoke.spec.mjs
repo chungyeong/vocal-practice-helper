@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { Buffer } from 'node:buffer';
+import { readFileSync } from 'node:fs';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -551,8 +552,7 @@ test('fine-tunes the practice range by 0.1 s with 44 px controls at 320 px in Ko
   await page.locator('[data-action="open-template"]').first().click();
   await expect(end).toHaveText(movedEnd);
   await expect(page.locator('[data-practice-range] legend')).toHaveText('Tramo de práctica');
-  // Spanish Practice already overflows 320 px in its pitch heading ("Sin detectar"), outside the range controls.
-  await expectPracticeRangeControlsFit(page, { pageFits: false });
+  await expectPracticeRangeControlsFit(page, { pageFits: true });
 });
 
 async function createBundledSongPractice(page) {
@@ -808,4 +808,187 @@ test('stops a playing warm-up when the page is hidden and plays no further targe
   }
   expect(shownTargets.filter((text) => text !== '대기')).toEqual([]);
   await expect(page.locator('.practice-message')).toHaveText(BACKGROUNDED_KO);
+});
+
+// Every note and status the Practice pitch heading can show; tests/i18n/catalog.test.ts checks this file against the catalog.
+const pitchHeadingCopy = JSON.parse(readFileSync(new URL('./pitch-heading-copy.json', import.meta.url), 'utf8'));
+
+// The real empty, voiced and target states, plus one deliberately over-wide status that has to wrap inside its pill.
+function pitchHeadingStates(copy, notes) {
+  const states = [[copy.notDetected, copy.waitingForInput], [copy.notDetected, copy.analysingPitch]];
+  for (const note of notes) {
+    for (const status of [copy.nearlyInTune, copy.slightlySharp, copy.slightlyFlat]) {
+      states.push([note, status]);
+    }
+    for (const label of [copy.target, copy.estimate]) {
+      for (const verdict of [copy.onTarget, copy.high, copy.low]) {
+        states.push([note, `${label} ${note} · ${verdict}`]);
+      }
+    }
+  }
+  const longest = states.map(([, status]) => status).reduce((widest, status) => (status.length > widest.length ? status : widest));
+  return { states, overWide: [notes[0], Array(4).fill(longest).join(' ')] };
+}
+
+// Injects each note/status pair and measures it in one synchronous pass, so the live pitch updater cannot
+// interleave. Returns the problems, the column width and the layout mode (stacked or beside) shared by every state.
+async function pitchHeadingLayout(page, { states, overWide }) {
+  return page.evaluate(async ({ pairs, wide }) => {
+    await document.fonts.ready;
+    const problems = [];
+    const card = document.querySelector('.practice-page');
+    const canvas = card.querySelector('.pitch-canvas');
+    const heading = canvas.querySelector('.pitch-heading');
+    const note = heading.querySelector('[data-live-note]');
+    const noteBlock = note.parentElement;
+    const status = heading.querySelector('[data-live-status]');
+    const original = [note.textContent, status.textContent];
+    const probe = (element, css) => {
+      const clone = element.cloneNode(true);
+      clone.style.cssText = `position: absolute; visibility: hidden; max-inline-size: none; ${css}`;
+      heading.append(clone);
+      const box = clone.getBoundingClientRect();
+      clone.remove();
+      return box;
+    };
+    const cardStyle = getComputedStyle(card);
+    const cardBox = card.getBoundingClientRect();
+    const columnLeft = cardBox.left + parseFloat(cardStyle.borderLeftWidth) + parseFloat(cardStyle.paddingLeft);
+    const columnRight = cardBox.right - parseFloat(cardStyle.borderRightWidth) - parseFloat(cardStyle.paddingRight);
+    const gap = parseFloat(getComputedStyle(heading).columnGap);
+    const lineHeight = parseFloat(getComputedStyle(note).lineHeight);
+    if (!Number.isFinite(gap) || !Number.isFinite(lineHeight)) {
+      problems.push(`unmeasurable heading gap ${gap} or note line height ${lineHeight}`);
+    }
+    const modes = new Set();
+    const heights = [];
+    let overWideWrapped = false;
+    for (const [noteText, statusText] of [...pairs, wide]) {
+      const isOverWide = noteText === wide[0] && statusText === wide[1];
+      note.textContent = noteText;
+      status.textContent = statusText;
+      const label = `"${noteText}" + "${statusText}"`;
+      for (const [name, element] of [['canvas', canvas], ['heading', heading], ['note block', noteBlock], ['note', note], ['status', status]]) {
+        const box = element.getBoundingClientRect();
+        if (box.left < columnLeft - 0.5 || box.right > columnRight + 0.5) {
+          problems.push(`${label}: ${name} [${box.left.toFixed(1)}, ${box.right.toFixed(1)}] leaves the card content box [${columnLeft.toFixed(1)}, ${columnRight.toFixed(1)}]`);
+        }
+      }
+      if (heading.scrollWidth > heading.clientWidth + 0.5) {
+        problems.push(`${label}: heading scrolls ${heading.scrollWidth} px in ${heading.clientWidth} px`);
+      }
+      if (document.documentElement.scrollWidth > document.documentElement.clientWidth) {
+        problems.push(`${label}: document is ${document.documentElement.scrollWidth} px wide in ${document.documentElement.clientWidth} px`);
+      }
+      const noteBox = note.getBoundingClientRect();
+      if (noteBox.height > lineHeight * 1.2) {
+        problems.push(`${label}: note is ${noteBox.height.toFixed(1)} px high for a ${lineHeight.toFixed(1)} px line`);
+      }
+      if (note.scrollWidth > note.clientWidth + 0.5) {
+        problems.push(`${label}: note text ${note.scrollWidth} px overflows its ${note.clientWidth} px box`);
+      }
+      if (status.scrollWidth > status.clientWidth + 0.5) {
+        problems.push(`${label}: status text ${status.scrollWidth} px is clipped in its ${status.clientWidth} px pill`);
+      }
+      const headingBox = heading.getBoundingClientRect();
+      const blockBox = noteBlock.getBoundingClientRect();
+      const statusBox = status.getBoundingClientRect();
+      const mode = Math.abs(statusBox.top - blockBox.top) <= 1 ? 'beside' : statusBox.top >= blockBox.bottom - 0.5 ? 'stacked' : 'overlapping';
+      modes.add(mode);
+      const oneLine = probe(status, 'inline-size: max-content; white-space: nowrap;');
+      const room = mode === 'beside' ? headingBox.width - blockBox.width - gap : headingBox.width;
+      const wraps = statusBox.height > oneLine.height + 1;
+      if (oneLine.width > room + 0.5 && !wraps) {
+        problems.push(`${label}: a ${oneLine.width.toFixed(1)} px status did not wrap in ${room.toFixed(1)} px`);
+      }
+      if (mode === 'beside' && statusBox.height > blockBox.height + 0.5) {
+        problems.push(`${label}: status beside the note is ${statusBox.height.toFixed(1)} px high, taller than the ${blockBox.height.toFixed(1)} px note`);
+      }
+      if (isOverWide && wraps) {
+        overWideWrapped = true;
+      }
+      // Only a stacked status wider than the column (or within half a pixel of it) may change the heading height.
+      if (!(mode === 'stacked' && oneLine.width > headingBox.width - 0.5)) {
+        heights.push([label, headingBox.height]);
+      }
+    }
+    if (modes.size !== 1) {
+      problems.push(`the status position depends on the text: ${[...modes].join(', ')}`);
+    }
+    const tallest = heights.reduce((most, entry) => (entry[1] > most[1] ? entry : most), heights[0]);
+    const shortest = heights.reduce((least, entry) => (entry[1] < least[1] ? entry : least), heights[0]);
+    if (tallest && tallest[1] - shortest[1] > 0.5) {
+      problems.push(`the heading height changes with the text: ${shortest[1].toFixed(1)} px for ${shortest[0]}, ${tallest[1].toFixed(1)} px for ${tallest[0]}`);
+    }
+    [note.textContent, status.textContent] = original;
+    return { problems, column: columnRight - columnLeft, mode: modes.size === 1 ? [...modes][0] : 'mixed', overWideWrapped };
+  }, { pairs: states, wide: overWide });
+}
+
+test('fits the practice pitch heading in its column from 320 px to desktop in all six locales for every status', async ({ page }) => {
+  test.setTimeout(180_000);
+  // A silent microphone keeps the rendered empty state on its waiting label; the request completes on demand.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      configurable: true,
+      value: () => new Promise((resolve) => {
+        window.__completeMicrophoneRequest = () => resolve(new AudioContext().createMediaStreamDestination().stream);
+      })
+    });
+  });
+  const widths = [];
+  for (let width = 320; width <= 720; width += 4) {
+    widths.push(width);
+  }
+  widths.push(768, 1024, 1280);
+  const oneLinePillProblems = () => page.evaluate(() => [...document.querySelectorAll('.section-count, .status-pill, .practice-stage')]
+    .filter((pill) => !pill.closest('.pitch-heading') && getComputedStyle(pill).whiteSpace !== 'nowrap')
+    .map((pill) => `${pill.className} "${pill.textContent}" is ${getComputedStyle(pill).whiteSpace}`));
+
+  const problems = [];
+  const thresholds = {};
+  for (const [locale, copy] of Object.entries(pitchHeadingCopy.locales)) {
+    await page.setViewportSize({ width: 414, height: 900 });
+    await page.goto('/');
+    await page.locator('[data-action="open-settings"]').click();
+    await page.locator(`[data-language-option="${locale}"]`).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await page.locator('[data-action="open-library"]').click();
+    problems.push(...(await oneLinePillProblems()).map((problem) => `${locale} home: ${problem}`));
+    await page.locator('[data-action="new-warmup"]').click();
+    await page.locator('[data-action="start-warmup"]').click();
+    await expect(page.locator('[data-microphone-gate] .status-pill')).toBeVisible();
+    problems.push(...(await oneLinePillProblems()).map((problem) => `${locale} microphone gate: ${problem}`));
+    await page.evaluate(() => window.__completeMicrophoneRequest());
+    await expect(page.locator('.pitch-canvas')).toBeVisible();
+    await expect(page.locator('[data-live-note]')).toHaveText(copy.notDetected);
+    await expect(page.locator('[data-live-status]')).toHaveText(copy.waitingForInput);
+    problems.push(...(await oneLinePillProblems()).map((problem) => `${locale} practice: ${problem}`));
+    await page.mouse.move(0, 0);
+    const states = pitchHeadingStates(copy, pitchHeadingCopy.notes);
+    const layouts = [];
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 });
+      const layout = await pitchHeadingLayout(page, states);
+      layouts.push({ width, ...layout });
+      problems.push(...layout.problems.map((problem) => `${locale} ${width} px: ${problem}`));
+    }
+    // Stacked below one column width, beside at and above it, the same in every locale.
+    const stacked = layouts.filter((layout) => layout.mode === 'stacked').map((layout) => layout.column);
+    const beside = layouts.filter((layout) => layout.mode === 'beside').map((layout) => layout.column);
+    if (stacked.length > 0 && beside.length > 0 && Math.max(...stacked) >= Math.min(...beside)) {
+      problems.push(`${locale}: stacked at a ${Math.max(...stacked).toFixed(1)} px column but beside at ${Math.min(...beside).toFixed(1)} px`);
+    }
+    thresholds[locale] = [Math.max(...stacked).toFixed(1), Math.min(...beside).toFixed(1)];
+    if (layouts.at(-1).mode !== 'beside') {
+      problems.push(`${locale} 1280 px: the status is ${layouts.at(-1).mode}, not beside the note`);
+    }
+    for (const mode of ['stacked', 'beside']) {
+      if (!layouts.some((layout) => layout.mode === mode && layout.overWideWrapped)) {
+        problems.push(`${locale}: the over-wide status never wrapped inside its pill while ${mode}`);
+      }
+    }
+  }
+  expect(problems).toEqual([]);
+  expect(new Set(Object.values(thresholds).map((threshold) => threshold.join(' to '))).size).toBe(1);
 });

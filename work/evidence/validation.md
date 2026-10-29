@@ -111,6 +111,7 @@ With the fix, a Korean scripted run passed 13 of 13 checks with no page errors:
 Observed but not changed:
 - Horizontal overflow at the 412 px viewport:
   - English Practice, from the pitch heading row above.
+    This was fixed later; see "Android emulator Practice pitch heading run — 2026-10-29" below.
   - The English song editor and the Korean song editor, from the key and tempo steppers. In Korean the "원래 속도" reset button is pushed past the right edge.
 - Warm-up and song playback keep running while the app is in the background.
   This was then changed: Practice now pauses when the app goes to the background (Playback lifecycle 13). See the run below.
@@ -184,6 +185,91 @@ Result:
 - The Recents overview alone does not hide the document (no `visibilitychange`, as the probe above shows). The song kept playing there and moved on into its rest. The background rule applies once another app takes the foreground.
 
 The emulator cannot show whether sound actually stopped. Audible silence, iOS, and real-device behavior still need the physical-device check.
+
+## Android emulator Practice pitch heading run — 2026-10-29
+
+The emulator is the same as before: Android 16 and WebView 133. The APK was built from the pitch-heading change, so its ja and zh text uses Android's own fallback fonts. The test opened warm-up Practice in each locale. It wrote the empty state and the longest statuses into the heading, then measured the heading against the Practice card's content box. It ran at the device's 412 CSS px, then again at 320 CSS px by setting `wm size 840x1868` (density 2.625).
+
+```text
+$ node <scratch>/android-e2e/evidence-pr9.cjs
+en @ 412 px, column 316 px, note 66.3994px (rendered empty state: No pitch + Listening)
+  ok — status below height=132.3: "No pitch" + "Listening"
+  ok — status below height=132.3: "A♯4" + "Estimated reference A♯4 · on pitch"
+  ok — status below height=132.3: "A♯4" + "Target A♯4 · on pitch"
+  ok — status below height=132.3: "A♯4" + "Nearly in tune"
+  ok — status below height=132.3: "A♯4" + "Analysing"
+es @ 412 px, column 316 px, note 66.3994px (rendered empty state: Sin tono + Esperando)
+  ok — status below height=132.3: "Sin tono" + "Esperando"
+  ok — status below height=132.3: "A♯4" + "Referencia estimada A♯4 · afinado"
+  ok — status below height=132.3: "A♯4" + "Objetivo A♯4 · afinado"
+  ok — status below height=132.3: "A♯4" + "Casi afinado"
+  ok — status below height=132.3: "A♯4" + "Analizando"
+ko @ 412 px, column 316 px, note 66.3994px (rendered empty state: 감지 전 + 입력 대기)
+  ok — status below height=132.3: "감지 전" + "입력 대기"
+  ok — status below height=132.3: "A♯4" + "추정 기준 A♯4 · 맞음"
+  ok — status below height=132.3: "A♯4" + "목표 A♯4 · 맞음"
+  ok — status below height=132.3: "A♯4" + "거의 맞음"
+  ok — status below height=132.3: "A♯4" + "음높이 분석 중"
+ja @ 412 px, column 316 px, note 66.3994px (rendered empty state: 未検出 + 入力待ち)
+  ok — status below height=136.5: "未検出" + "入力待ち"
+  ok — status below height=136.5: "A♯4" + "推定基準 A♯4 · 合っています"
+  ok — status below height=136.5: "A♯4" + "目標 A♯4 · 合っています"
+  ok — status below height=136.5: "A♯4" + "ほぼ合っています"
+  ok — status below height=136.5: "A♯4" + "ピッチを分析中"
+zh-CN @ 412 px, column 316 px, note 66.3994px (rendered empty state: 尚未检测 + 等待输入)
+  ok — status below height=136.5: "尚未检测" + "等待输入"
+  ok — status below height=136.5: "A♯4" + "估计参考 A♯4 · 准确"
+  ok — status below height=136.5: "A♯4" + "目标 A♯4 · 准确"
+  ok — status below height=136.5: "A♯4" + "音准接近"
+  ok — status below height=136.5: "A♯4" + "正在分析音高"
+zh-TW @ 412 px, column 316 px, note 66.3994px (rendered empty state: 尚未偵測 + 等待輸入)
+  ok — status below height=136.5: "尚未偵測" + "等待輸入"
+  ok — status below height=136.5: "A♯4" + "估計參考 A♯4 · 準確"
+  ok — status below height=136.5: "A♯4" + "目標 A♯4 · 準確"
+  ok — status below height=136.5: "A♯4" + "音準接近"
+  ok — status below height=136.5: "A♯4" + "正在分析音高"
+
+$ adb shell wm size 840x1868   # 320 CSS px at density 2.625
+$ node <scratch>/android-e2e/evidence-pr9.cjs
+en @ 320 px, column 232 px, note 48.72px (rendered empty state: No pitch + Listening)
+  ok — status below height=116.4: "No pitch" + "Listening"
+  ok — status below height=135.6: "A♯4" + "Estimated reference A♯4 · on pitch"
+  ok — status below height=116.4: "A♯4" + "Target A♯4 · on pitch"
+  ok — status below height=116.4: "A♯4" + "Nearly in tune"
+  ok — status below height=116.4: "A♯4" + "Analysing"
+es @ 320 px, column 232 px, note 48.72px (rendered empty state: Sin tono + Esperando)
+  ok — status below height=116.4: "Sin tono" + "Esperando"
+  ok — status below height=135.6: "A♯4" + "Referencia estimada A♯4 · afinado"
+  ok — status below height=116.4: "A♯4" + "Objetivo A♯4 · afinado"
+  ok — status below height=116.4: "A♯4" + "Casi afinado"
+  ok — status below height=116.4: "A♯4" + "Analizando"
+ko @ 320 px, column 232 px, note 48.72px (rendered empty state: 감지 전 + 입력 대기)
+  ok — status below height=116.4: "감지 전" + "입력 대기"
+  ok — status below height=116.4: "A♯4" + "추정 기준 A♯4 · 맞음"
+  ok — status below height=116.4: "A♯4" + "목표 A♯4 · 맞음"
+  ok — status below height=116.4: "A♯4" + "거의 맞음"
+  ok — status below height=116.4: "A♯4" + "음높이 분석 중"
+ja @ 320 px, column 232 px, note 48.72px (rendered empty state: 未検出 + 入力待ち)
+  ok — status below height=120.6: "未検出" + "入力待ち"
+  ok — status below height=120.6: "A♯4" + "推定基準 A♯4 · 合っています"
+  ok — status below height=120.6: "A♯4" + "目標 A♯4 · 合っています"
+  ok — status below height=120.6: "A♯4" + "ほぼ合っています"
+  ok — status below height=120.6: "A♯4" + "ピッチを分析中"
+zh-CN @ 320 px, column 232 px, note 48.72px (rendered empty state: 尚未检测 + 等待输入)
+  ok — status below height=120.6: "尚未检测" + "等待输入"
+  ok — status below height=120.6: "A♯4" + "估计参考 A♯4 · 准确"
+  ok — status below height=120.6: "A♯4" + "目标 A♯4 · 准确"
+  ok — status below height=120.6: "A♯4" + "音准接近"
+  ok — status below height=120.6: "A♯4" + "正在分析音高"
+zh-TW @ 320 px, column 232 px, note 48.72px (rendered empty state: 尚未偵測 + 等待輸入)
+  ok — status below height=120.6: "尚未偵測" + "等待輸入"
+  ok — status below height=120.6: "A♯4" + "估計參考 A♯4 · 準確"
+  ok — status below height=120.6: "A♯4" + "目標 A♯4 · 準確"
+  ok — status below height=120.6: "A♯4" + "音準接近"
+  ok — status below height=120.6: "A♯4" + "正在分析音高"
+```
+
+Every case stays inside the card's content box. At both phone widths the status is on its own row, and in each locale the heading height is the same for every status. The one exception is the English and Spanish estimated-reference status at 320 px. It is wider than the column, so it wraps inside its pill, as clause 14 allows.
 
 ## Practice pitch chart run — 2026-10-28
 

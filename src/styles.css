@@ -431,6 +431,16 @@ input, select {
 .pitch-heading { align-items: start; }
 .pitch-canvas strong { display: block; margin-block-start: var(--space-2); color: var(--color-focus-text); font-family: var(--font-display); font-size: clamp(3.5rem, 19vw, 6.2rem); font-weight: 800; letter-spacing: -0.05em; line-height: 0.9; }
 .status-pill { padding: var(--space-2) var(--space-3); background: var(--color-focus-status); color: var(--color-focus-status-text); }
+/* The note never breaks and scales with the Practice column (vw fallback without container units). The column
+   width alone places the status: on its own row below 34rem, beside the note from it; a long status wraps in its pill. */
+.pitch-canvas { container-type: inline-size; }
+.pitch-canvas [data-live-note] { font-size: clamp(2.5rem, 15vw, 6.2rem); font-size: clamp(2.5rem, 21cqi, 6.2rem); white-space: nowrap; }
+.pitch-heading { flex-direction: column; }
+/* A fixed line height keeps fallback glyphs such as ♯ from changing the pill height. */
+.pitch-heading .status-pill { max-inline-size: 100%; line-height: var(--leading-body); white-space: normal; }
+@container (min-width: 34rem) {
+  .pitch-heading { flex-direction: row; }
+}
 .pitch-canvas svg { inline-size: 100%; margin-block: var(--space-7) var(--space-2); color: var(--color-focus-graph); }
 .live-pitch-chart { display: block; overflow: visible; }
 .live-pitch-chart text { fill: var(--color-focus-muted); font-family: var(--font-sans); font-size: 0.625rem; }

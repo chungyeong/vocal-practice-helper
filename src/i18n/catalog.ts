@@ -1622,7 +1622,7 @@ export function createTranslator(locale: AppLocale) {
 const runtimeCopy: Record<AppLocale, Record<string, string>> = {
   ko: {},
   en: {
-    '일시정지': 'Pause', '이어 재생': 'Resume', '재생': 'Play', '감지 전': 'Not detected', '입력 대기': 'Waiting for input', '음높이 분석 중': 'Analysing pitch',
+    '일시정지': 'Pause', '이어 재생': 'Resume', '재생': 'Play', '감지 전': 'No pitch', '입력 대기': 'Listening', '음높이 분석 중': 'Analysing',
     '거의 맞음': 'Nearly in tune', '조금 높음': 'Slightly sharp', '조금 낮음': 'Slightly flat', '대기': 'Waiting',
     '녹음 저장': 'Save recording', '녹음 시작': 'Start recording', '키': 'Key', '원키': 'Original key', '반음': 'semitones', '휴식': 'rest',
     '이 기기에서 재생할 수 있는 결과입니다.': 'This result can be played on this device.',
@@ -1659,7 +1659,7 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
     '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': '此瀏覽器無法預覽該結果。請嘗試匯出檔案並保留結果，不要刪除。'
   },
   es: {
-    '일시정지': 'Pausar', '이어 재생': 'Reanudar', '재생': 'Reproducir', '감지 전': 'Sin detectar', '입력 대기': 'Esperando entrada', '음높이 분석 중': 'Analizando el tono',
+    '일시정지': 'Pausar', '이어 재생': 'Reanudar', '재생': 'Reproducir', '감지 전': 'Sin tono', '입력 대기': 'Esperando', '음높이 분석 중': 'Analizando',
     '거의 맞음': 'Casi afinado', '조금 높음': 'Un poco alto', '조금 낮음': 'Un poco bajo', '대기': 'En espera',
     '녹음 저장': 'Guardar grabación', '녹음 시작': 'Iniciar grabación', '키': 'Tono', '원키': 'Tono original', '반음': 'semitonos', '휴식': 'descanso',
     '이 기기에서 재생할 수 있는 결과입니다.': 'Este resultado se puede reproducir en este dispositivo.',

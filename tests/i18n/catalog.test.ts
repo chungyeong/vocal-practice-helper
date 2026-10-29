@@ -1,5 +1,6 @@
 import { appSourceCopy, bootstrapFailureCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
+import { readFileSync } from 'node:fs';
 
 type RecordingOverlayCopy = (
   locale: AppLocale,
@@ -196,8 +197,9 @@ describe('local interface translations', () => {
       ['일시정지', 'Pause'],
       ['이어 재생', 'Resume'],
       ['재생', 'Play'],
-      ['감지 전', 'Not detected'],
-      ['입력 대기', 'Waiting for input'],
+      ['감지 전', 'No pitch'],
+      ['입력 대기', 'Listening'],
+      ['음높이 분석 중', 'Analysing'],
       ['거의 맞음', 'Nearly in tune'],
       ['조금 높음', 'Slightly sharp'],
       ['조금 낮음', 'Slightly flat'],
@@ -214,28 +216,66 @@ describe('local interface translations', () => {
     );
   });
 
+  it('keeps the Spanish Practice pitch heading empty-state labels short', () => {
+    expect(localizeAppCopy('es', '감지 전')).toBe('Sin tono');
+    expect(localizeAppCopy('es', '입력 대기')).toBe('Esperando');
+    expect(localizeAppCopy('es', '음높이 분석 중')).toBe('Analizando');
+  });
+
   it('provides typed localized recorded-canvas overlay copy for every pitch state and locale', () => {
     expect(typeof recordingOverlayCopy).toBe('function');
     if (!recordingOverlayCopy) {
       return;
     }
     const expected = {
-      ko: ['감지 전', '입력 대기', '거의 맞음', '조금 높음', '조금 낮음'],
-      en: ['Not detected', 'Waiting for input', 'Nearly in tune', 'Slightly sharp', 'Slightly flat'],
-      ja: ['未検出', '入力待ち', 'ほぼ合っています', '少し高め', '少し低め'],
-      'zh-CN': ['尚未检测', '等待输入', '音准接近', '稍高', '稍低'],
-      'zh-TW': ['尚未偵測', '等待輸入', '音準接近', '稍高', '稍低'],
-      es: ['Sin detectar', 'Esperando entrada', 'Casi afinado', 'Un poco alto', 'Un poco bajo']
-    } satisfies Record<AppLocale, readonly [string, string, string, string, string]>;
+      ko: ['감지 전', '입력 대기', '음높이 분석 중', '거의 맞음', '조금 높음', '조금 낮음'],
+      en: ['No pitch', 'Listening', 'Analysing', 'Nearly in tune', 'Slightly sharp', 'Slightly flat'],
+      ja: ['未検出', '入力待ち', 'ピッチを分析中', 'ほぼ合っています', '少し高め', '少し低め'],
+      'zh-CN': ['尚未检测', '等待输入', '正在分析音高', '音准接近', '稍高', '稍低'],
+      'zh-TW': ['尚未偵測', '等待輸入', '正在分析音高', '音準接近', '稍高', '稍低'],
+      es: ['Sin tono', 'Esperando', 'Analizando', 'Casi afinado', 'Un poco alto', 'Un poco bajo']
+    } satisfies Record<AppLocale, readonly [string, string, string, string, string, string]>;
 
     for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
-      const [notDetected, waiting, inTune, sharp, flat] = expected[locale];
+      const [notDetected, waiting, analysing, inTune, sharp, flat] = expected[locale];
       expect(recordingOverlayCopy(locale, null)).toEqual({ note: notDetected, status: waiting });
       expect(recordingOverlayCopy(locale, { note: '—', cents: 0, voiced: false, inputLevel: 0.1 }))
-        .toEqual({ note: notDetected, status: localizeAppCopy(locale, '음높이 분석 중') });
+        .toEqual({ note: notDetected, status: analysing });
       expect(recordingOverlayCopy(locale, { note: 'A4', cents: 5, voiced: true })).toEqual({ note: 'A4', status: inTune });
       expect(recordingOverlayCopy(locale, { note: 'F#4', cents: 18, voiced: true })).toEqual({ note: 'F#4', status: sharp });
       expect(recordingOverlayCopy(locale, { note: 'Bb3', cents: -18, voiced: true })).toEqual({ note: 'Bb3', status: flat });
+    }
+  });
+
+  it('matches the pitch heading copy the Practice layout e2e measures with what the app shows', () => {
+    // work/evidence/pitch-heading-copy.json feeds the pitch heading fit e2e (Practice feedback and recorded review 14).
+    const shared = JSON.parse(readFileSync('work/evidence/pitch-heading-copy.json', 'utf8')) as {
+      notes: string[];
+      locales: Record<AppLocale, Record<'notDetected' | 'waitingForInput' | 'analysingPitch' | 'nearlyInTune' | 'slightlySharp' | 'slightlyFlat' | 'target' | 'estimate' | 'onTarget' | 'high' | 'low', string>>;
+    };
+    const runtimeKeys = {
+      notDetected: '감지 전',
+      waitingForInput: '입력 대기',
+      analysingPitch: '음높이 분석 중',
+      nearlyInTune: '거의 맞음',
+      slightlySharp: '조금 높음',
+      slightlyFlat: '조금 낮음'
+    } as const;
+    const verdicts = { 'on-target': 'onTarget', high: 'high', low: 'low' } as const;
+
+    expect(Object.keys(shared.locales).sort()).toEqual(['en', 'es', 'ja', 'ko', 'zh-CN', 'zh-TW']);
+    expect(shared.notes.length).toBeGreaterThan(0);
+    for (const [locale, copy] of Object.entries(shared.locales) as [AppLocale, (typeof shared.locales)[AppLocale]][]) {
+      for (const [field, source] of Object.entries(runtimeKeys) as [keyof typeof runtimeKeys, string][]) {
+        expect(localizeAppCopy(locale, source), `${locale} ${field}`).toBe(copy[field]);
+      }
+      for (const targetNote of shared.notes) {
+        for (const [kind, label] of [['warmup', copy.target], ['estimate', copy.estimate]] as const) {
+          for (const [verdict, field] of Object.entries(verdicts) as [TargetStatus['verdict'], (typeof verdicts)[TargetStatus['verdict']]][]) {
+            expect(targetPitchStatusMessage?.(locale, { verdict, targetNote, kind })).toBe(`${label} ${targetNote} · ${copy[field]}`);
+          }
+        }
+      }
     }
   });
 
