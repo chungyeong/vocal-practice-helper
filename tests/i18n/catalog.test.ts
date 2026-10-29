@@ -248,8 +248,8 @@ describe('local interface translations', () => {
   });
 
   it('matches the pitch heading copy the Practice layout e2e measures with what the app shows', () => {
-    // work/evidence/pitch-heading-copy.json feeds the pitch heading fit e2e (Practice feedback and recorded review 14).
-    const shared = JSON.parse(readFileSync('work/evidence/pitch-heading-copy.json', 'utf8')) as {
+    // tests/i18n/pitch-heading-copy.json feeds the pitch heading fit e2e (Practice feedback and recorded review 14).
+    const shared = JSON.parse(readFileSync('tests/i18n/pitch-heading-copy.json', 'utf8')) as {
       notes: string[];
       locales: Record<AppLocale, Record<'notDetected' | 'waitingForInput' | 'analysingPitch' | 'nearlyInTune' | 'slightlySharp' | 'slightlyFlat' | 'target' | 'estimate' | 'onTarget' | 'high' | 'low', string>>;
     };
