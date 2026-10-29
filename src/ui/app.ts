@@ -1,5 +1,5 @@
 import type { PlaybackFailureReason, PracticeStartInput, PracticeTemplateUpdateInput } from '../app-runtime';
-import type { IsolatedAdFrame } from '../privacy';
+import { isNativeApp, privacyPolicyHref, type IsolatedAdFrame } from '../privacy';
 import { isRangeLongEnough, moveSegmentEdge, practiceRange, segmentForStorage, type Segment, type SegmentEdge } from '../domain/models';
 import { MAX_WARMUP_PASSES } from '../domain/music';
 import { warmupEditorValues, type WarmupTemplateInput } from '../practice/warmup-template';
@@ -28,6 +28,7 @@ import { formatPracticeTime, parsePracticeTime } from './time';
 import {
   appSourceCopy,
   CatalogCopyError,
+  nativeAdCopy,
   localizedDocumentTitle,
   localizeAppCopy,
   loopCountLabel,
@@ -57,7 +58,10 @@ import {
   type SongEditorDraft
 } from './editor-draft';
 
-type View = 'launch' | 'home' | 'editor' | 'warmup-editor' | 'practice' | 'result-audio' | 'result-video' | 'settings';
+type View = 'launch' | 'ad-choice' | 'home' | 'editor' | 'warmup-editor' | 'practice' | 'result-audio' | 'result-video' | 'settings';
+export type AppViewName = View;
+/** 'android' is the Capacitor Android app, which shows Google AdMob ads (Native app ads); every other build is 'web'. */
+export type AppPlatform = 'web' | 'android';
 type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'type' | 'semitoneShift' | 'tempoRate' | 'loopCount' | 'restSeconds' | 'referencePitches'> & {
   id?: string;
   segment?: PracticeTemplate['segment'];
@@ -113,7 +117,7 @@ const SETTINGS_SAVE_FAILURE_KEYS: Record<SettingsField, UiFeedbackMessageKey> = 
 };
 
 export interface LocalPracticeApp {
-  navigate(view: Exclude<View, 'launch' | 'settings'>): void;
+  navigate(view: Exclude<View, 'launch' | 'ad-choice' | 'settings'>): void;
   setPlaybackState(state: PlaybackState): void;
   setPracticePass(pass: number, totalPasses?: number): void;
   setPlaybackFailure(reason: PlaybackFailureReason): void;
@@ -136,6 +140,8 @@ export interface LocalPracticeApp {
   setCalibrationCents(cents: number): void;
   /** Says a settings change was not saved, on the status line of the current view. */
   showSettingsSaveFailure(field: SettingsField): void;
+  /** Whether Settings offers Google's ad privacy options form (Android only, Native app ads 5). */
+  setAdPrivacyOptionsAvailable(available: boolean): void;
   destroy(): void;
 }
 
@@ -238,6 +244,22 @@ export interface RenderAppOptions {
   // Reads a saved recording from local storage for its result view; null means it is missing.
   onOpenSavedRecording?: (recordingId: string) => Promise<LocalRecording | null> | LocalRecording | null;
   onDeleteAllData?: () => Promise<void> | void;
+  /** Default 'web'. 'android' opens on the ad choice while the choice is unknown and labels it for AdMob. */
+  platform?: AppPlatform;
+  /** A navigation is about to render another view (Native app ads 2). */
+  onBeforeViewChange?: (next: AppViewName) => void;
+  /** The initial view, and every view a navigation changed to, has been rendered. */
+  onViewChange?: (view: AppViewName) => void;
+  /** A confirmation dialog on Home or Settings opened (true) or the open one closed (false). */
+  onDialogOpenChange?: (open: boolean) => void;
+  /** The student asked for Google's ad privacy options form in Settings. */
+  onOpenAdPrivacyOptions?: () => void;
+}
+
+/** The native ads state a view renders. */
+interface NativeAdsViewState {
+  platform: AppPlatform;
+  privacyOptionsAvailable: boolean;
 }
 
 export interface SourcePreview {
@@ -276,7 +298,8 @@ interface PracticePitchRange {
 }
 
 export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): LocalPracticeApp {
-  let view: View = options.showLaunchGate && options.launchAdFrame ? 'launch' : 'home';
+  const platform: AppPlatform = options.platform ?? 'web';
+  let view: View = initialView(platform, options);
   let theme: ThemePreference = options.theme ?? 'system';
   let locale: AppLocale = options.locale ?? 'ko';
   let languagePreference: LanguagePreference = options.languagePreference ?? locale;
@@ -366,18 +389,32 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let hasStartedPracticeRun = false;
   let titleCommitPromise: Promise<void> | null = null;
   let restCountdown: RestCountdownView | null = null;
+  let adPrivacyOptionsAvailable = false;
+  // The last state reported through onDialogOpenChange.
+  let dialogOpenReported = false;
 
   // A superseded open shows no busy row; only the latest view intent is loading for the student.
   const openingSavedRecordingId = () => (savedRecordingOpening?.isLatest() ? savedRecordingOpening.recordingId : null);
 
+  // Reports a confirmation dialog on Home or Settings opening or closing, before the page shows the change.
+  const reportDialogOpen = () => {
+    const open = (view === 'home' && pendingTemplateDeletion !== null)
+      || (view === 'settings' && (pendingSavedRecordingDeletion !== null || allDataDeletionPending));
+    if (open !== dialogOpenReported) {
+      dialogOpenReported = open;
+      options.onDialogOpenChange?.(open);
+    }
+  };
+
   const render = () => {
+    reportDialogOpen();
     document.documentElement.lang = locale;
     document.title = localizedDocumentTitle(locale);
     root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, { draft: warmupDraft, editing: editingWarmup !== null }, resultOrigin === 'settings', {
       openingId: openingSavedRecordingId(),
       deletingIds: recordingDeletionsInFlight,
       pendingDeletionId: pendingSavedRecordingDeletion?.id ?? null
-    }));
+    }, { platform, privacyOptionsAvailable: adPrivacyOptionsAvailable }));
     localizeRenderedCopy(root, locale);
     if (statusMessage?.view === view) {
       writeStatusLine(root, view, statusMessage.text);
@@ -560,6 +597,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   const navigate = (nextView: View) => {
+    const changesView = nextView !== view;
+    if (changesView) {
+      options.onBeforeViewChange?.(nextView);
+    }
     stopSourcePreview();
     practiceLeavePending = false;
     statusMessage = null;
@@ -596,6 +637,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     view = nextView;
     render();
+    if (changesView) {
+      options.onViewChange?.(view);
+    }
     if (nextView === 'practice' && practiceMicrophoneState === 'idle') {
       runPracticeMicrophoneAttempt();
     }
@@ -871,6 +915,20 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       rememberLaunchGateDismissal();
       beginViewIntent();
       navigate('home');
+      return;
+    }
+    if (action === 'choose-ad-consent') {
+      const chosen = target.closest<HTMLElement>('[data-ad-consent]')?.dataset.adConsent;
+      if (view === 'ad-choice' && (chosen === 'accepted' || chosen === 'declined')) {
+        adConsent = chosen;
+        persistSetting('adConsent', () => options.onAdConsentChange?.(chosen));
+        beginViewIntent();
+        navigate('home');
+      }
+      return;
+    }
+    if (action === 'open-ad-privacy-options') {
+      options.onOpenAdPrivacyOptions?.();
       return;
     }
     if (action === 'open-settings') {
@@ -1961,6 +2019,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   root.addEventListener('error', onResultMediaEvent, true);
   root.addEventListener('timeupdate', onSourcePreviewTimeUpdate, true);
   render();
+  options.onViewChange?.(view);
   return {
     // Runtime navigations (e.g. a stopped recording's result) are the latest intent too.
     navigate: (nextView) => {
@@ -2059,6 +2118,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
     },
     showSettingsSaveFailure,
+    setAdPrivacyOptionsAvailable: (available) => {
+      adPrivacyOptionsAvailable = available;
+      if (view === 'settings') {
+        render();
+      }
+    },
     setWarmupTargetNote: (note) => {
       warmupTargetNote = note;
       updateWarmupTarget(root, note, locale, pitchViewport);
@@ -2141,7 +2206,8 @@ function renderView(
   recoveryListUnavailable: boolean,
   warmupEditor: { draft: WarmupEditorDraft; editing: boolean },
   resultBackToSettings: boolean,
-  savedRecordingControls: SavedRecordingControls
+  savedRecordingControls: SavedRecordingControls,
+  nativeAds: NativeAdsViewState
 ): HTMLElement {
   const container = document.createElement('main');
   container.className = 'app-shell';
@@ -2158,6 +2224,10 @@ function renderView(
         <button class="button button-primary button-wide" type="button" data-action="dismiss-launch-gate">${S.startPracticeAction}</button>
       </section>
     `;
+  }
+
+  if (view === 'ad-choice') {
+    container.innerHTML = adChoiceScreen(locale);
   }
 
   if (view === 'home') {
@@ -2248,11 +2318,38 @@ function renderView(
   if (view === 'settings') {
     container.innerHTML = `
       ${subpageHeader(S.settings)}
-      <section class="settings-page" aria-labelledby="settings-title"><p class="kicker">${S.browserOnlyKicker}</p><h1 id="settings-title">${S.displayModeTitle}</h1><p class="page-copy">${S.displayModeHint}</p><fieldset class="language-settings"><legend>${S.languageLegend}</legend><div class="theme-options" role="group" aria-label="${S.languageLegend}">${languageOption('system', S.deviceLanguageOption, languagePreference)}${languageOption('ko', S.koreanLanguageName, languagePreference)}${languageOption('en', 'English', languagePreference)}${languageOption('ja', '日本語', languagePreference)}${languageOption('zh-CN', '简体中文', languagePreference)}${languageOption('zh-TW', '繁體中文', languagePreference)}${languageOption('es', 'Español', languagePreference)}</div></fieldset><fieldset class="theme-settings"><legend>${S.themeLegend}</legend><div class="theme-options" role="group" aria-label="${S.themeLegend}"><button class="theme-option" type="button" data-action="set-theme" data-theme-option="system" aria-pressed="${theme === 'system'}">${S.themeSystem}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="light" aria-pressed="${theme === 'light'}">${S.themeLight}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="dark" aria-pressed="${theme === 'dark'}">${S.themeDark}</button></div></fieldset><fieldset class="calibration-settings"><legend>${S.microphoneCalibrationLegend}</legend><p>${S.microphoneCalibrationHint}</p><label>${S.calibrationValueLabel} <output data-calibration-value>${formatCalibration(calibrationCents)}</output><input name="microphone-calibration" type="range" min="-100" max="100" step="1" value="${calibrationCents}" aria-label="${S.microphoneCalibrationAria}"></label></fieldset><fieldset class="ad-consent-settings"><legend>${S.launchAdLegend}</legend><p>${S.launchAdHint}</p><div class="theme-options" role="group" aria-label="${S.launchAdChoiceAria}"><button class="theme-option" type="button" data-action="set-ad-consent" data-ad-consent="accepted" aria-pressed="${adConsent === 'accepted'}">${S.allowOption}</button><button class="theme-option" type="button" data-action="set-ad-consent" data-ad-consent="declined" aria-pressed="${adConsent === 'declined'}">${S.declineOption}</button></div></fieldset><section class="privacy-note" aria-labelledby="privacy-title"><h2 id="privacy-title">${S.localProcessingTitle}</h2><p>${S.localProcessingHint}</p></section>${settingsDataSections(savedRecordings, locale, savedRecordingControls)}</section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale)) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}
+      <section class="settings-page" aria-labelledby="settings-title"><p class="kicker">${S.browserOnlyKicker}</p><h1 id="settings-title">${S.displayModeTitle}</h1><p class="page-copy">${S.displayModeHint}</p><fieldset class="language-settings"><legend>${S.languageLegend}</legend><div class="theme-options" role="group" aria-label="${S.languageLegend}">${languageOption('system', S.deviceLanguageOption, languagePreference)}${languageOption('ko', S.koreanLanguageName, languagePreference)}${languageOption('en', 'English', languagePreference)}${languageOption('ja', '日本語', languagePreference)}${languageOption('zh-CN', '简体中文', languagePreference)}${languageOption('zh-TW', '繁體中文', languagePreference)}${languageOption('es', 'Español', languagePreference)}</div></fieldset><fieldset class="theme-settings"><legend>${S.themeLegend}</legend><div class="theme-options" role="group" aria-label="${S.themeLegend}"><button class="theme-option" type="button" data-action="set-theme" data-theme-option="system" aria-pressed="${theme === 'system'}">${S.themeSystem}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="light" aria-pressed="${theme === 'light'}">${S.themeLight}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="dark" aria-pressed="${theme === 'dark'}">${S.themeDark}</button></div></fieldset><fieldset class="calibration-settings"><legend>${S.microphoneCalibrationLegend}</legend><p>${S.microphoneCalibrationHint}</p><label>${S.calibrationValueLabel} <output data-calibration-value>${formatCalibration(calibrationCents)}</output><input name="microphone-calibration" type="range" min="-100" max="100" step="1" value="${calibrationCents}" aria-label="${S.microphoneCalibrationAria}"></label></fieldset>${adConsentSettings(adConsent, nativeAds, locale)}<section class="privacy-note" aria-labelledby="privacy-title"><h2 id="privacy-title">${S.localProcessingTitle}</h2><p>${S.localProcessingHint}</p></section>${settingsDataSections(savedRecordings, locale, savedRecordingControls)}</section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale)) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}
     `;
   }
 
   return container;
+}
+
+function initialView(platform: AppPlatform, options: RenderAppOptions): View {
+  if (platform === 'android') {
+    // The Android app asks for the ad choice before anything else and never shows the web launch gate (Native app ads 5).
+    return (options.adConsent ?? 'unknown') === 'unknown' ? 'ad-choice' : 'home';
+  }
+  return options.showLaunchGate && options.launchAdFrame ? 'launch' : 'home';
+}
+
+function adChoiceScreen(locale: AppLocale): string {
+  const copy = nativeAdCopy(locale);
+  const choice = (consent: AdConsent, label: string) => `<button class="button button-secondary button-wide" type="button" data-action="choose-ad-consent" data-ad-consent="${consent}">${label}</button>`;
+  return `<section class="ad-choice" aria-labelledby="ad-choice-title"><p class="kicker">Vocal Drill</p><h1 id="ad-choice-title">${copy.choiceTitle}</h1><p class="page-copy">${copy.choiceBody}</p>${privacyPolicyLink(settingsDataCopy(locale))}<div class="ad-choice-actions" role="group" aria-label="${copy.choiceGroupLabel}">${choice('accepted', copy.personalisedOption)}${choice('declined', copy.nonPersonalisedOption)}</div></section>`;
+}
+
+// The web build asks about its launch-gate ad; the Android app labels the same stored choice for AdMob (Native app ads 5).
+function adConsentSettings(adConsent: AdConsent, nativeAds: NativeAdsViewState, locale: AppLocale): string {
+  const option = (consent: AdConsent, label: string) => `<button class="theme-option" type="button" data-action="set-ad-consent" data-ad-consent="${consent}" aria-pressed="${adConsent === consent}">${label}</button>`;
+  if (nativeAds.platform === 'web') {
+    return `<fieldset class="ad-consent-settings"><legend>${S.launchAdLegend}</legend><p>${S.launchAdHint}</p><div class="theme-options" role="group" aria-label="${S.launchAdChoiceAria}">${option('accepted', S.allowOption)}${option('declined', S.declineOption)}</div></fieldset>`;
+  }
+  const copy = nativeAdCopy(locale);
+  const privacyOptions = nativeAds.privacyOptionsAvailable
+    ? `<button class="button button-secondary" type="button" data-action="open-ad-privacy-options">${copy.privacyOptionsAction}</button>`
+    : '';
+  return `<fieldset class="ad-consent-settings"><legend>${copy.settingsLegend}</legend><p>${copy.settingsHint}</p><div class="theme-options" role="group" aria-label="${copy.choiceGroupLabel}">${option('accepted', copy.personalisedOption)}${option('declined', copy.nonPersonalisedOption)}</div>${privacyOptions}</fieldset>`;
 }
 
 function subpageHeader(label: string, backAction = 'open-library', backLabel: string = S.practiceNotes): string {
@@ -2500,9 +2597,18 @@ function settingsDataSections(recordings: readonly RecordingSummary[], locale: A
     ? recordings.map((recording) => savedRecordingRow(recording, copy, locale, controls)).join('')
     : `<p class="empty-state" data-saved-recordings-empty>${copy.recordingsEmpty}</p>`;
   return `<section class="privacy-note" data-saved-recordings aria-labelledby="saved-recordings-title"><h2 id="saved-recordings-title">${copy.recordingsTitle}</h2><p>${copy.recordingsDescription}</p>${rows}</section>`
-    + `<section class="privacy-note" data-local-data-controls aria-labelledby="local-data-title"><h2 id="local-data-title">${copy.deleteAllTitle}</h2><p>${copy.deleteAllDescription}</p><button class="button button-danger" type="button" data-action="request-delete-all-data">${copy.deleteAllAction}</button><p><a data-third-party-notices href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener noreferrer">${copy.noticesLinkLabel}</a></p></section>`
+    + `<section class="privacy-note" data-local-data-controls aria-labelledby="local-data-title"><h2 id="local-data-title">${copy.deleteAllTitle}</h2><p>${copy.deleteAllDescription}</p><button class="button button-danger" type="button" data-action="request-delete-all-data">${copy.deleteAllAction}</button><p><a data-third-party-notices href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener noreferrer">${copy.noticesLinkLabel}</a></p>${privacyPolicyLink(copy)}</section>`
     + `<section class="privacy-note" data-contact-section aria-labelledby="contact-title"><h2 id="contact-title">${copy.contactTitle}</h2><p>${copy.contactDescription}</p><a class="button button-secondary" data-contact-link href="${CONTACT_MAILTO_HREF}">${copy.contactAction}</a></section>`
     + '<p class="settings-message" role="status"></p>';
+}
+
+// Privacy policy page: the web build opens the same-origin page in a new window; the native app links the
+// public page without a target, because the Capacitor bridge hands a top-level navigation to another host
+// to the system browser.
+function privacyPolicyLink(copy: SettingsDataCopy): string {
+  const isNative = isNativeApp();
+  const target = isNative ? '' : ' target="_blank"';
+  return `<p><a data-privacy-policy href="${privacyPolicyHref(isNative)}"${target} rel="noopener noreferrer">${copy.privacyPolicyLinkLabel}</a></p>`;
 }
 
 function savedRecordingRow(recording: RecordingSummary, copy: SettingsDataCopy, locale: AppLocale, controls: SavedRecordingControls): string {

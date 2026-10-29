@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vocal-practice-shell-v8';
+const CACHE_NAME = 'vocal-practice-shell-v9';
 const PITCH_CAPTURE_WORKLET = '/pitch-frame-capture.worklet.js';
 const PITCH_DETECTOR_WORKER = '/assets/pitch-detector.worker.js';
 const PIANO_SAMPLE_BANK = [
@@ -12,6 +12,10 @@ const PIANO_SAMPLE_BANK = [
   '/audio/piano/kawai-fs5.mp3',
   '/audio/piano/kawai-c6.mp3'
 ];
+// The static privacy policy page answers to each of these paths and is never replaced with the app shell.
+const PRIVACY_PAGE = '/privacy/';
+const PRIVACY_PAGE_PATHS = ['/privacy', PRIVACY_PAGE, '/privacy/index.html'];
+const PRIVACY_STYLESHEET = '/privacy/privacy.css';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -47,6 +51,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   const isNavigation = request.mode === 'navigate';
+  const isPrivacyPage = PRIVACY_PAGE_PATHS.includes(requestUrl.pathname);
   const isContentHashedAsset =
     /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$/
     .test(requestUrl.pathname);
@@ -59,6 +64,7 @@ self.addEventListener('fetch', (event) => {
     || requestUrl.pathname === '/sw.js'
     || requestUrl.pathname === '/icon.svg'
     || requestUrl.pathname === '/pitch-frame-capture.worklet.js'
+    || requestUrl.pathname === PRIVACY_STYLESHEET
     || (requestUrl.pathname.startsWith('/assets/') && !isContentHashedAsset)
     || requestUrl.pathname.startsWith('/fonts/')
     || requestUrl.pathname.startsWith('/audio/piano/');
@@ -70,14 +76,20 @@ self.addEventListener('fetch', (event) => {
       if (isContentHashedAsset) {
         return cacheFirst(cache, request);
       }
-      return networkFirst(
-        cache,
-        request,
-        isNavigation && !isAssetLookingPath ? '/index.html' : undefined
-      );
+      return networkFirst(cache, request, navigationFallback(isNavigation, isPrivacyPage, isAssetLookingPath));
     })
   );
 });
+
+function navigationFallback(isNavigation, isPrivacyPage, isAssetLookingPath) {
+  if (!isNavigation) {
+    return undefined;
+  }
+  if (isPrivacyPage) {
+    return PRIVACY_PAGE;
+  }
+  return isAssetLookingPath ? undefined : '/index.html';
+}
 
 function cacheFirst(cache, request) {
   return cache.match(request).then((cached) => (

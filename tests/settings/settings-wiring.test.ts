@@ -4,7 +4,7 @@ import { uiFeedbackMessage, type LanguagePreference } from '../../src/i18n/catal
 import { createRuntimeLocale } from '../../src/i18n/runtime-locale';
 import { createPracticeWiring } from '../../src/practice/practice-wiring';
 import { createSettingsWiring } from '../../src/settings/settings-wiring';
-import { LocalPracticeStore, type AppSettings } from '../../src/storage/local-store';
+import { LocalPracticeStore, type AdConsent, type AppSettings } from '../../src/storage/local-store';
 import { renderApp, type LocalPracticeApp } from '../../src/ui/app';
 
 // Failure visibility 2 through the wiring main.ts uses and the real app: a
@@ -32,7 +32,11 @@ function createDeferred<T>(): Deferred<T> {
 const INTERNAL_ERROR_TEXT = 'IndexedDB internal detail';
 const STORED: AppSettings = { id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0 };
 
-function mountSettings(stored: AppSettings = STORED, listRecordings: () => Promise<never[]> | never[] = () => []) {
+function mountSettings(
+  stored: AppSettings = STORED,
+  listRecordings: () => Promise<never[]> | never[] = () => [],
+  ads?: { setConsent(consent: AdConsent): void }
+) {
   const saves: Array<{ payload: AppSettings; result: Deferred<void> }> = [];
   const store = {
     saveAppSettings: vi.fn((payload: AppSettings) => {
@@ -61,7 +65,8 @@ function mountSettings(stored: AppSettings = STORED, listRecordings: () => Promi
       setTuningOffsetCents: (cents) => {
         runtime.tuningOffsetCents = cents;
       }
-    }
+    },
+    ...(ads ? { ads } : {})
   });
   const root = document.createElement('div');
   document.body.append(root);
@@ -352,5 +357,55 @@ describe('one runtime locale shared by the settings and practice wiring', () => 
     const started = await practice.handlers.onStartWarmup(SCALE);
 
     expect(started?.name).toBe('ピアノスケール · C3–C4 · 2度 · 上行');
+  });
+});
+
+// Native app ads 5: a changed choice applies to the next ad request at once, and a choice whose save fails
+// leaves the ads following the stored value Settings rolled back to.
+describe('the ad choice the native ads follow', () => {
+  function mountWithAds(stored: AppSettings = STORED) {
+    const consents: AdConsent[] = [];
+    const mounted = mountSettings(stored, () => [], { setConsent: (consent) => consents.push(consent) });
+    return { ...mounted, consents };
+  }
+
+  it('hands a changed choice to the ads before its save settles', () => {
+    const { root, saves, consents } = mountWithAds();
+
+    click(root, '[data-ad-consent="accepted"]');
+
+    expect(saves).toHaveLength(1);
+    expect(consents).toEqual(['accepted']);
+  });
+
+  it('keeps the ads on a choice whose save succeeds', async () => {
+    const { root, saves, consents } = mountWithAds();
+    click(root, '[data-ad-consent="accepted"]');
+
+    saves[0]?.result.resolve(undefined);
+    await settle();
+
+    expect(consents).toEqual(['accepted']);
+  });
+
+  it('returns the ads to the stored choice when its save fails', async () => {
+    const { root, saves, consents } = mountWithAds();
+    click(root, '[data-ad-consent="accepted"]');
+
+    saves[0]?.result.reject(new Error(INTERNAL_ERROR_TEXT));
+    await settle();
+
+    expect(consents).toEqual(['accepted', 'declined']);
+    expect(pressed(root, '[data-ad-consent="declined"]')).toBe('true');
+  });
+
+  it('does not touch the ads when another setting fails', async () => {
+    const { root, saves, consents } = mountWithAds();
+    click(root, '[data-theme-option="dark"]');
+
+    saves[0]?.result.reject(new Error(INTERNAL_ERROR_TEXT));
+    await settle();
+
+    expect(consents).toEqual([]);
   });
 });

@@ -531,6 +531,7 @@ export interface SettingsDataCopy {
   cancelAction: string;
   confirmDeleteAction: string;
   noticesLinkLabel: string;
+  privacyPolicyLinkLabel: string;
   contactTitle: string;
   contactDescription: string;
   contactAction: string;
@@ -561,6 +562,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     cancelAction: '취소',
     confirmDeleteAction: '삭제',
     noticesLinkLabel: '오픈소스 라이선스 고지',
+    privacyPolicyLinkLabel: '개인정보처리방침',
     contactTitle: '문의 / 버그 신고',
     contactDescription: '문제나 제안이 있으면 이메일로 보내주세요. 녹음이나 파일은 자동으로 첨부되지 않습니다.',
     contactAction: '이메일 보내기'
@@ -589,6 +591,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     cancelAction: 'Cancel',
     confirmDeleteAction: 'Delete',
     noticesLinkLabel: 'Open-source license notices',
+    privacyPolicyLinkLabel: 'Privacy policy',
     contactTitle: 'Contact / bug reports',
     contactDescription: 'Send problems or suggestions by email. Recordings and files are never attached automatically.',
     contactAction: 'Send email'
@@ -617,6 +620,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     cancelAction: 'キャンセル',
     confirmDeleteAction: '削除',
     noticesLinkLabel: 'オープンソースライセンス表記',
+    privacyPolicyLinkLabel: 'プライバシーポリシー',
     contactTitle: 'お問い合わせ / バグ報告',
     contactDescription: '問題や提案はメールでお送りください。録音やファイルが自動で添付されることはありません。',
     contactAction: 'メールを送る'
@@ -645,6 +649,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     cancelAction: '取消',
     confirmDeleteAction: '删除',
     noticesLinkLabel: '开源许可证声明',
+    privacyPolicyLinkLabel: '隐私政策',
     contactTitle: '联系 / 错误报告',
     contactDescription: '如有问题或建议，请通过电子邮件发送。录音和文件不会被自动附加。',
     contactAction: '发送邮件'
@@ -673,6 +678,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     cancelAction: '取消',
     confirmDeleteAction: '刪除',
     noticesLinkLabel: '開源授權聲明',
+    privacyPolicyLinkLabel: '隱私權政策',
     contactTitle: '聯絡 / 錯誤回報',
     contactDescription: '如有問題或建議，請透過電子郵件寄送。錄音和檔案不會被自動附加。',
     contactAction: '寄送郵件'
@@ -701,6 +707,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     cancelAction: 'Cancelar',
     confirmDeleteAction: 'Eliminar',
     noticesLinkLabel: 'Avisos de licencias de código abierto',
+    privacyPolicyLinkLabel: 'Política de privacidad',
     contactTitle: 'Contacto / informes de errores',
     contactDescription: 'Envía problemas o sugerencias por correo electrónico. Las grabaciones y los archivos nunca se adjuntan automáticamente.',
     contactAction: 'Enviar correo'
@@ -709,6 +716,85 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
 
 export function settingsDataCopy(locale: AppLocale): SettingsDataCopy {
   return settingsDataMessages[locale];
+}
+
+/** The Android app's ad copy (Native app ads 5): the first-launch ad choice and its Settings controls. */
+export interface NativeAdCopy {
+  choiceTitle: string;
+  choiceBody: string;
+  choiceGroupLabel: string;
+  personalisedOption: string;
+  nonPersonalisedOption: string;
+  settingsLegend: string;
+  settingsHint: string;
+  privacyOptionsAction: string;
+}
+
+const nativeAdMessages: Record<AppLocale, NativeAdCopy> = {
+  ko: {
+    choiceTitle: '광고 설정을 선택하세요',
+    choiceBody: '연습 녹음, 원곡 파일, 템플릿은 이 기기에만 저장됩니다. Vocal Drill은 Google AdMob 광고를 표시하며, Google AdMob은 광고를 표시하고 측정하기 위해 광고 ID 같은 기기 데이터를 처리할 수 있습니다. 이 선택은 나중에 설정에서 바꿀 수 있습니다.',
+    choiceGroupLabel: '광고 맞춤 설정',
+    personalisedOption: '맞춤형 광고',
+    nonPersonalisedOption: '비맞춤형 광고',
+    settingsLegend: '광고',
+    settingsHint: 'Google AdMob 광고는 홈과 설정 화면 하단에만 표시되며, 맞춤형 광고를 선택하면 앱으로 돌아올 때 가끔 표시됩니다. 비맞춤형 광고는 과거 활동을 기반으로 하지 않지만, 노출 빈도 제한과 부정 행위 방지를 위해 기기 데이터를 사용합니다.',
+    privacyOptionsAction: '광고 개인정보 옵션'
+  },
+  en: {
+    choiceTitle: 'Choose your ad setting',
+    choiceBody: 'Your practice recordings, source files and templates stay on this device. Vocal Drill shows ads from Google AdMob, which may process device data such as an advertising ID to show and measure ads. You can change this choice later in Settings.',
+    choiceGroupLabel: 'Ad personalisation',
+    personalisedOption: 'Personalised ads',
+    nonPersonalisedOption: 'Non-personalised ads',
+    settingsLegend: 'Ads',
+    settingsHint: 'Ads from Google AdMob appear only at the bottom of Home and Settings and, with personalised ads, sometimes when you return to the app. Non-personalised ads are not based on your past activity, but still use device data to limit how often an ad is shown and to prevent fraud.',
+    privacyOptionsAction: 'Ad privacy options'
+  },
+  ja: {
+    choiceTitle: '広告の設定を選んでください',
+    choiceBody: '練習の録音、原曲ファイル、テンプレートはこのデバイスにのみ保存されます。Vocal Drill は Google AdMob の広告を表示します。Google AdMob は広告の表示と測定のため、広告 ID などのデバイスデータを処理することがあります。この選択は後から設定で変更できます。',
+    choiceGroupLabel: '広告のパーソナライズ',
+    personalisedOption: 'パーソナライズド広告',
+    nonPersonalisedOption: '非パーソナライズド広告',
+    settingsLegend: '広告',
+    settingsHint: 'Google AdMob の広告はホームと設定の下部にのみ表示され、パーソナライズド広告を選ぶとアプリに戻ったときに表示されることがあります。非パーソナライズド広告は過去の行動に基づきませんが、表示回数の制限や不正防止のためにデバイスデータを使用します。',
+    privacyOptionsAction: '広告のプライバシー設定'
+  },
+  'zh-CN': {
+    choiceTitle: '选择广告设置',
+    choiceBody: '练习录音、原曲文件和模板只保存在此设备上。Vocal Drill 会显示 Google AdMob 广告，Google AdMob 可能会处理广告 ID 等设备数据，用于展示和衡量广告。你可以稍后在设置中更改此选择。',
+    choiceGroupLabel: '广告个性化',
+    personalisedOption: '个性化广告',
+    nonPersonalisedOption: '非个性化广告',
+    settingsLegend: '广告',
+    settingsHint: 'Google AdMob 广告只显示在主页和设置页底部；选择个性化广告时，返回应用时有时也会显示。非个性化广告不基于你过去的活动，但仍会使用设备数据来限制展示频率和防止欺诈。',
+    privacyOptionsAction: '广告隐私选项'
+  },
+  'zh-TW': {
+    choiceTitle: '選擇廣告設定',
+    choiceBody: '練習錄音、原曲檔案和範本只會儲存在這部裝置上。Vocal Drill 會顯示 Google AdMob 廣告，Google AdMob 可能會處理廣告 ID 等裝置資料，用於顯示和評估廣告。你可以稍後在設定中變更這個選擇。',
+    choiceGroupLabel: '廣告個人化',
+    personalisedOption: '個人化廣告',
+    nonPersonalisedOption: '非個人化廣告',
+    settingsLegend: '廣告',
+    settingsHint: 'Google AdMob 廣告只會顯示在首頁和設定頁底部；選擇個人化廣告時，返回應用程式時有時也會顯示。非個人化廣告不會根據你過去的活動，但仍會使用裝置資料來限制顯示頻率及防範詐騙。',
+    privacyOptionsAction: '廣告隱私權選項'
+  },
+  es: {
+    choiceTitle: 'Elige tu configuración de anuncios',
+    choiceBody: 'Tus grabaciones de práctica, archivos de origen y plantillas se quedan en este dispositivo. Vocal Drill muestra anuncios de Google AdMob, que puede tratar datos del dispositivo, como un ID de publicidad, para mostrar y medir anuncios. Puedes cambiar esta opción más tarde en Configuración.',
+    choiceGroupLabel: 'Personalización de anuncios',
+    personalisedOption: 'Anuncios personalizados',
+    nonPersonalisedOption: 'Anuncios no personalizados',
+    settingsLegend: 'Anuncios',
+    settingsHint: 'Los anuncios de Google AdMob solo aparecen en la parte inferior de Inicio y Configuración y, con anuncios personalizados, a veces al volver a la app. Los anuncios no personalizados no se basan en tu actividad anterior, pero siguen usando datos del dispositivo para limitar la frecuencia y prevenir el fraude.',
+    privacyOptionsAction: 'Opciones de privacidad de anuncios'
+  }
+};
+
+export function nativeAdCopy(locale: AppLocale): NativeAdCopy {
+  return nativeAdMessages[locale];
 }
 
 const catalog = {

@@ -1,5 +1,150 @@
 # Validation evidence — 2026-07-12
 
+## Android AdMob ads (Native app ads) — 2026-10-29
+
+Uncommitted work on branch `feat/android-admob`, Homebrew OpenJDK 21, Gradle 8.14.3, AGP 8.13.0,
+build-tools 36.0.0. The committed `admob.config.json` holds empty strings until the owner supplies the
+real IDs, so no Play upload bundle was built.
+
+- SDK pins: `./gradlew :capacitor-community-admob:dependencies` resolved the plugin's
+  `play-services-ads:25.4.+` to `25.4.0`, with `user-messaging-platform:4.0.0`. Both are pinned
+  exactly in `android/variables.gradle`.
+- Debug APK (`assembleDebug`): the merged manifest carries
+  `com.google.android.gms.ads.APPLICATION_ID = ca-app-pub-3940256099942544~3347511713` (Google's test
+  app ID) and `com.google.android.gms.ads.DELAY_APP_MEASUREMENT_INIT = true`.
+- `npx vite build --mode android-release` with the committed config fails before bundling, naming the
+  empty `androidAppId`, `bannerAdUnitId` and `appOpenAdUnitId`. `tests/pwa/android-release-build.test.ts`
+  runs the same Vite build against fixture configs: valid IDs end up in the emitted JavaScript with the
+  marker `admob-mode.txt` = `android-release`, and empty, test, unit-as-app, whitespace and non-string IDs
+  fail the build.
+- `npm run build` (web) succeeds and writes `admob-mode.txt` = `test`. Its entry chunk holds neither the
+  plugin nor `@capacitor/core`. The Android ads path loads three lazy chunks through a dynamic import:
+  - `assets/esm-*.js`, the plugin, which registers it;
+  - `assets/consent-status.enum-*.js`, `@capacitor/core` with the plugin's shared enums;
+  - `assets/web-*.js`, the plugin's web fallback, which Capacitor loads only where no native plugin exists.
+- Playwright (`playwright-native-ads.spec.mjs`, production build): the web build never fetched a script
+  that registers the AdMob plugin, even after accepting the launch-ad choice. With a bridge reporting
+  `android`, the app opened on the ad choice, fetched no plugin script until the choice, and fetched it
+  once after "Non-personalised ads". The full e2e suite passed (29 tests).
+
+Merged release permissions (`aapt2 dump permissions` of the gate's release APK, equal to
+`android/merged-permissions.txt`):
+
+```text
+permission: com.vocaldrill.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+uses-permission: name='android.permission.ACCESS_ADSERVICES_AD_ID'
+uses-permission: name='android.permission.ACCESS_ADSERVICES_ATTRIBUTION'
+uses-permission: name='android.permission.ACCESS_ADSERVICES_TOPICS'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.CAMERA'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.MODIFY_AUDIO_SETTINGS'
+uses-permission: name='android.permission.RECORD_AUDIO'
+uses-permission: name='android.permission.WAKE_LOCK'
+uses-permission: name='com.google.android.gms.permission.AD_ID'
+uses-permission: name='com.vocaldrill.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+```
+
+Every gate case passed `-PvocalDrillAdmobConfig` naming a scratch config: placeholder IDs outside
+Google's test publisher, except cases j2 and j3, which use Google's test and sample app IDs to prove
+the release build rejects them. Every case also set the synced bundle's ad mode marker
+(`android/app/src/main/assets/public/admob-mode.txt`): `android-release` for release cases, `test` for
+debug and unit-test cases, or none. The gate restored the marker on exit (`test` afterwards, from
+`npm run build:android`). `assemble` builds both variants from one synced bundle, so (h3) now expects
+it to fail. `<tmp>` is the gate's temporary directory.
+
+```text
+$ scripts/verify-android-release.sh
+PASS (a) bundleRelease with the property naming a nonexistent file: failed naming <tmp>/absent/keystore.properties, no release artifact
+PASS (b) bundleRelease with keyAlias absent and keyPassword empty: failed naming <tmp>/incomplete/keystore.properties keyAlias keyPassword, no release artifact
+PASS (c) bundleRelease with a complete file and a relative storeFile: app-release.aab verified, signer CN=Vocal Drill Release Gate Throwaway
+PASS (d) assembleRelease with keyAlias absent and keyPassword empty: failed naming <tmp>/incomplete/keystore.properties keyAlias keyPassword, no release artifact
+PASS (e1) bundleRelease with the environment naming a complete file and the property a nonexistent one: failed naming <tmp>/absent/keystore.properties, no release artifact
+PASS (e2) bundleRelease with only the environment naming a complete file: app-release.aab verified, signer CN=Vocal Drill Release Gate Throwaway
+PASS (f) assembleDebug with an incomplete file: succeeded, no release artifact
+PASS (f2) assembleDebug with the property naming a nonexistent file (the CI condition): succeeded, no release artifact
+PASS (f3) assembleDebug with an unreadable properties file (debug never opens it): succeeded, no release artifact
+PASS (g) abbreviated bundleR task name with a complete file available: failed naming no requested task name selects the release variant, no release artifact
+PASS (h1) assemble with keyAlias absent and keyPassword empty: failed naming <tmp>/incomplete/keystore.properties keyAlias keyPassword, no release artifact
+PASS (h2) build with keyAlias absent and keyPassword empty: failed naming <tmp>/incomplete/keystore.properties keyAlias keyPassword, no release artifact
+PASS (h3) assemble with a complete file and a bundle in the test ad mode: failed naming has the ad mode 'test' android-release, no release artifact
+PASS (h4) assembleRelease with a complete file: 1 release APK(s) verified, signer CN=Vocal Drill Release Gate Throwaway
+PASS (i) test (debug and release unit tests) with no properties file: succeeded, no release artifact
+PASS (j1) bundleRelease with a complete file and an empty androidAppId: failed naming <tmp>/admob/empty-app-id.json androidAppId is empty, no release artifact
+PASS (j2) assembleRelease with a complete file and the Google test androidAppId: failed naming <tmp>/admob/test-app-id.json androidAppId is a Google test ID, no release artifact
+PASS (j3) bundleRelease with a complete file and another Google sample androidAppId: failed naming <tmp>/admob/sample-app-id.json androidAppId is a Google test ID, no release artifact
+PASS (j4) bundleRelease with a complete file and an ad unit ID as androidAppId: failed naming <tmp>/admob/unit-as-app-id.json androidAppId does not match the AdMob app ID format, no release artifact
+PASS (j5) bundleRelease with a complete file and whitespace around androidAppId: failed naming <tmp>/admob/spaced-app-id.json androidAppId has surrounding whitespace, no release artifact
+PASS (k) assembleRelease with a complete file and placeholder AdMob IDs: 13 pinned permission lines match, APPLICATION_ID=ca-app-pub-0000000000000000~0000000000
+PASS (m1) bundleRelease with a complete file and a bundle in the test ad mode: failed naming has the ad mode 'test' android-release, no release artifact
+PASS (m2) bundleRelease with a complete file and a bundle without an ad mode marker: failed naming has no ad mode marker android-release, no release artifact
+PASS (m3) assembleDebug with a bundle in the android-release ad mode: failed naming Debug task android-release, no release artifact
+android release verification passed
+```
+
+The same gate was run against broken build files in a scratch copy. In the first round each broken tree
+failed only the case that guards it:
+- no Google-test-ID check: (j2) failed;
+- release placeholder not filled from the config: (k) failed;
+- no empty-ID check: (j1) failed;
+- `WAKE_LOCK` removed from the pinned list: (k) failed and showed the diff.
+In the fix round, two broken trees ran the 24-case gate:
+- no whitespace check, no release ad-mode check and no debug ad-mode check: only (h3), (j5), (m1),
+  (m2) and (m3) failed;
+- no Google publisher check and no app ID format check: only (j2), (j3) and (j4) failed.
+
+Not verified here: the emulator run with Google's test IDs (consent screen, banner on Home and
+Settings only, app open ad on return), and the banner layout against the system bars. The iOS project
+was not synced; `capacitor.config.json` excludes the plugin from iOS.
+
+## Android emulator AdMob run (orchestrator) — 2026-10-29
+
+AVD `vocal-drill-36` (Android 16), English system locale. The debug APK was built with
+`npm run verify:android` from an rsync copy of this branch's final working tree (ad mode marker
+`test`, Google's test IDs; APK SHA-256 prefix `250af50bb6af1f2c`). The page was driven over the
+WebView's CDP socket because the AdMob SDK adds its own WebViews to the app process. Traffic is the
+app uid's cumulative `dumpsys netstats detail` byte count (uid 10217). The raw outputs are in
+`work/evidence/android-admob-emulator/` (`run-1` to `run-4`, and the UMP preference files before and
+after the deletion, with the consent token redacted).
+
+```text
+pm clear, start, 45 s on the first screen   -> "Choose your ad setting", no banner; rx +0 B, tx +0 B
+tap "Personalised ads" (+15 s)              -> rx +958,146 B, tx +93,276 B; Home with the test banner
+Home                                        -> --native-ad-inset 64px, .app-shell padding-bottom 112px
+New practice (editor) +300 ms and +1.8 s    -> inset 0px, padding 48px
+back to Home / Settings                     -> inset 64px each
+"Delete all local data" dialog open         -> inset 0px; Cancel -> inset 64px
+2nd session (force-stop, start, 20 s), HOME key, relaunch
+                                            -> top activity com.google.android.gms.ads.AdActivity
+                                               (full-screen test app open ad); last-shown stored
+"Continue to app" on the ad                 -> MainActivity, no second app open ad; a new ad preloaded
+Settings -> Delete all local data -> Delete -> after reload: "Choose your ad setting",
+                                               both app open timestamps null, UMP preference files
+                                               empty (consent_status 1 before); rx/tx +0 B in the
+                                               next 30 s
+```
+
+Logcat showed `adservices: Failed to bind to measurement service` about 1 s after process start
+(`MobileAdsInitProvider` is still registered by the SDK), while the counter above shows no traffic
+until the choice. The startup-failure screen, the 4 h cap and its retired cached ad, and returns to
+non-ad views are covered by unit tests, not by this run.
+
+## Privacy policy page on the production nginx config — 2026-10-29
+
+Setup: the pinned runtime image `nginxinc/nginx-unprivileged:1.30.6-alpine3.24@sha256:f5116ed4…`. The local `npm run build` output (`dist/`) and `docker/nginx.conf` were mounted read-only, and the container was published on `127.0.0.1:4391`. This was uncommitted work on branch `feat/privacy-policy-page`. The full `scripts/verify-docker-production.sh` was not run, because it labels the image with the HEAD commit and the content would not match that commit. Instead, its new privacy checks were extracted and run against the container.
+
+- With main's `nginx.conf`, `/privacy` answered `301 Location: http://127.0.0.1:8080/privacy/`. That is the container port, not the published one.
+- With `absolute_redirect off;` it answers `301 Location: /privacy/`, and following that reaches `200` at `127.0.0.1:4391/privacy/`.
+- `/privacy/`, `/privacy/index.html` and `/privacy/privacy.css` each answer `200` with:
+  - the full `Content-Security-Policy` (PRODUCTION_CSP plus `frame-ancestors 'none'`);
+  - `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Permissions-Policy: camera=(self), microphone=(self), geolocation=()`;
+  - `Cache-Control: no-cache, no-store, must-revalidate`.
+- The extracted checks pass on the fixed config. They fail on main's config (wrong-port redirect) and on three mutated configs:
+  - `Cache-Control: no-cache` only;
+  - an extra `usb=()` in `Permissions-Policy`;
+  - a duplicated `X-Frame-Options`.
+
 ## Android release build (Play upload) gate — 2026-10-29
 
 `scripts/verify-android-release.sh` ran on Homebrew OpenJDK 21 with Gradle 8.14.3 and AGP 8.13.0. It used only a throwaway PKCS12 keystore created in its own temporary directory, shortened to `<tmp>` below.

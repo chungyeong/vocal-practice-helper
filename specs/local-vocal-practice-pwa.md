@@ -12,8 +12,9 @@ application-controlled network request.
 The practice application does not execute third-party ad code in its own origin.
 An optional, separately hosted ad frame may make Google AdSense requests only
 inside a single launch gate. It appears at most once per browser app session,
-before the local library opens. Ads are excluded from Home, Template Library,
-Template Editor, Practice, Recording, and Result screens.
+before the local library opens. In the web build, ads are excluded from Home,
+Template Library, Template Editor, Practice, Recording, and Result screens (the
+Android app follows "Native app ads" instead).
 
 ## Product branding
 
@@ -111,9 +112,9 @@ video with their pitch movement for later review.
   The dismissal action always remains available. It is never shown again in the
   same browser app session.
 - Home: resume/start a template, recent templates, and a generated warm-up
-  entry. No ad slot.
+  entry. No ad slot in the web build (Android: "Native app ads" item 2).
 - Template Library: all templates, filter by Warm-up, Song, and Recent. No ad
-  slot.
+  slot in the web build (Android: part of Home, "Native app ads" item 2).
 - Template Editor: source file, waveform/segment, key, repeat, rest, local
   storage indicator. No ads.
 - Practice: one primary transport control, key control, loop/rest state, live
@@ -291,18 +292,184 @@ file again. The app must never silently delete a user's recording.
   frame. No AdSense or other third-party script executes in the PWA origin.
 - The ad frame integration is a production gate: it must pass AdSense policy
   review. If it does not, the app ships with no embedded ad frame; AdSense may
-  instead run only on a separate public information site. A future native app
-  uses AdMob under its own privacy and consent review.
-- The UI labels the launch-gate ad clearly, keeps its dismiss action visually
-  distinct, and never places an ad near Play, Record, Export, Delete, or any
-  practice-time control. No later screen contains an ad container.
-- On first launch, show a privacy disclosure that app media stays local but the
+  instead run only on a separate public information site. The Android app uses
+  AdMob as described in "Native app ads" below.
+- In the web build, the UI labels the launch-gate ad clearly, keeps its
+  dismiss action visually distinct, and never places an ad near Play, Record,
+  Export, Delete, or any practice-time control. No later screen contains an ad
+  container. The Android app follows "Native app ads" below instead.
+- In the web build, on first launch, show a privacy disclosure that app media stays local but the
   advertising provider may process advertising-related device data. The default
   is no ad request until the user accepts. If accepted and an approved frame is
   configured, show the launch gate only once in that browser app session.
   Declining keeps every practice feature available and provides a Settings
   action to change the choice later.
 - If an ad request fails or the device is offline, the app continues with no ad.
+- Privacy policy page (added 2026-10-29). The production build ships a static
+  privacy policy at `/privacy/` (`privacy/index.html`). Google Play links to it
+  on the public web origin `https://vocal-drill.pages.dev/privacy/`, and the
+  app links to it from Settings next to the open-source notices link. In the
+  web build the link is the same-origin `/privacy/`. In the native app the
+  link is the public URL and opens in the system browser, because the native
+  WebView answers extensionless paths with the app shell and has no back
+  navigation out of a static page. The page is one HTML document with a
+  Korean and an English section; the Korean section links to the English one
+  and the English section links to the Korean one. It runs no script, loads
+  only same-origin resources (stylesheets included), carries the production
+  CSP as a `<meta>` policy like `index.html`, and is served with the same
+  response headers as the rest of the bundle. The service worker never
+  answers a navigation to `/privacy`, `/privacy/`, `/privacy/index.html` or
+  any of them with a query string with the app shell; offline, it serves the
+  cached page and its stylesheet when it has them. The page states, in both
+  languages:
+  1. who runs the app and the contact address `owner@example.com`;
+  2. that source audio, recordings, video, pitch data, templates and settings
+     stay on the device, no account exists, and the app has no server that
+     receives them;
+  3. why the microphone and camera are requested, and that both are used only
+     while the student practises or records;
+  4. that the Android app shows ads from Google AdMob, and that the Google
+     Mobile Ads SDK automatically collects and shares the IP address (used to
+     estimate the device's general location), product interactions (app
+     launches, taps, video views), diagnostic information (app launch time,
+     hang rate, energy usage), and device and account identifiers (the
+     Android advertising ID and app set ID) for advertising,
+     analytics and fraud prevention, encrypted in transit; that the student
+     chooses personalised or non-personalised ads in the app and can change
+     the choice in Settings; that users in regions that require it see
+     Google's consent form; and that the advertising ID can be reset or deleted
+     in Android settings. It links to Google's policy on how Google uses data
+     from partner apps;
+  5. that the web version shows no ads unless an isolated ad frame is
+     configured, and sends no media to it;
+  6. how to delete data: the in-app delete-all action, or uninstalling the app
+     or clearing the site data; on Android, that data the Google SDKs keep for
+     themselves is removed only by uninstalling the app or clearing its storage
+     in Android settings (Native app ads item 11);
+  7. that the app is not directed to children under 13;
+  8. the effective date, and that changes are posted on this page.
+
+### Native app ads (Android, Google AdMob) — added 2026-10-29
+
+Owner decisions of 2026-10-27 and 2026-10-29. This subsection governs the
+Capacitor Android app only. The web build behaves as before: it never loads
+the AdMob plugin module and keeps the isolated-frame rules above. Validation
+criterion 7 below applies to the web build.
+
+1. Plugin: `@capacitor-community/admob` 8.2.1 (MIT), pinned exactly. The app
+   loads it with a dynamic import only when the Capacitor bridge reports the
+   `android` platform; the web build never requests that chunk.
+2. Formats and places: an anchored adaptive banner at the bottom of Home
+   (including its saved-practice list) and Settings, and an app open ad. No
+   other view shows an ad: not the first-launch ad choice, the startup failure
+   screen, Template Editor, Warm-up Editor, Practice, Recording or Result. Navigation away from Home or Settings starts hiding the
+   banner before the next view is rendered; returning shows it again. While any
+   confirmation dialog is open on Home or Settings (delete a template, a
+   recording, or all data), the banner is hidden.
+3. Layout: the banner sits in space the page reserves at the bottom (its
+   reported height plus the bottom system-bar inset), so no control, fixed
+   dialog included, sits under the ad. The reserved space stays until the
+   native side confirms the banner is hidden, and a size report that arrives
+   after a hide is ignored. When the banner hides, fails or is removed, the
+   reserved space returns to 0. Before a full page reload (for example after
+   deleting all data) the banner is removed.
+4. App open ad: shown only when the app returns from the background to Home
+   or Settings, never on a cold start (the app has no loading screen to show
+   it from, and Google's guidance is not to show it once the main content is
+   visible). It is shown at most once every 4 hours (the last show time is
+   kept in the app's local storage), only while the choice is personalised
+   (item 5), and never before the student has made the ad choice, nor in the
+   app session in which the choice was first made. The
+   app preloads one app open ad after the choice and after each show. The
+   pinned plugin keeps a loaded ad until it is shown and answers a new load
+   request with that same ad, so the app keeps the time of the first load: an
+   ad loaded more than 4 hours earlier is never shown, and no app open ad is
+   shown again in that app process. If no ad is
+   loaded at the moment of the return, that return shows nothing; the ad
+   never appears later in the same foreground period. Returning from the app
+   open ad itself (or from a click on it), from a banner click, or from the
+   consent or privacy options form does not trigger an app open ad. A return
+   from the privacy policy page opened in the system browser counts as an
+   ordinary return (known limitation).
+5. Choice and consent:
+   - The existing Settings ad choice is shown on Android as "personalised ads" /
+     "non-personalised ads". The stored value `accepted` means personalised and
+     `declined` means non-personalised.
+   - While the stored choice is `unknown`, the Android app opens on a
+     first-launch ad choice screen instead of Home. It says that practice media
+     stays on the device and that Google AdMob may process device data for ads,
+     links to the privacy policy, and offers both choices. Until the student
+     chooses, the app neither initialises the SDK nor requests an ad.
+   - After the choice, the app requests Google UMP consent information and shows
+     Google's consent form when UMP says it is required. It requests ads only
+     while UMP reports `canRequestAds`.
+   - Every banner request sets `npa: true` when the choice is non-personalised.
+   - App open ads are requested and shown only while the choice is
+     personalised, because the pinned plugin cannot mark an app open request as
+     non-personalised. A non-personalised choice gets banners only, and an app
+     open ad loaded under a personalised choice is never shown after the choice
+     changes.
+   - Changing the choice in Settings applies to the next request: the visible
+     banner is reloaded with the new setting. If saving the choice fails and
+     Settings rolls back to the stored value, the ads follow the stored value.
+   - After the privacy options form closes, the app requests consent
+     information again; when `canRequestAds` is no longer true it removes the
+     banner and requests nothing more.
+   - When UMP reports that privacy options are required, Settings shows a button
+     that opens Google's privacy options form.
+   - Initialisation sets `tagForChildDirectedTreatment: false` and
+     `maxAdContentRating: ParentalGuidance`.
+5a. The manifest sets `com.google.android.gms.ads.DELAY_APP_MEASUREMENT_INIT`
+   to `true`, so the SDK's measurement does not start before the app
+   initialises the SDK after the choice.
+6. Failure: an SDK, consent or load failure never blocks practice, shows no
+   error to the student and leaves the reserved space at 0. Each failure is
+   logged with `console.warn` naming the step.
+7. IDs: the AdMob app ID and the banner and app open ad unit IDs live in the
+   committed file `admob.config.json` (`androidAppId`, `bannerAdUnitId`,
+   `appOpenAdUnitId`). Debug builds and `npm run build:android` use Google's
+   published test IDs. `npm run bundle:android` builds the web bundle in the
+   `android-release` mode, which uses the file's ad unit IDs and fails the build
+   when any of the three IDs is empty, has surrounding whitespace, is a Google
+   test ID (publisher `3940256099942544`), or does not match the SDK's format
+   (`ca-app-pub-` + 16 digits, then `~` + 10 digits for the app ID or `/` + 10
+   digits for an ad unit ID); Gradle release tasks fail the same way for
+   `androidAppId`. The manifest's `com.google.android.gms.ads.APPLICATION_ID`
+   comes from that value (the test app ID in debug builds). The web build
+   writes its ad mode (`test` or `android-release`) into the bundle, and
+   Gradle checks it against the build type: a release task fails unless the
+   synced bundle was built in `android-release` mode, and a debug build fails
+   if it was, so ad unit IDs always match the build type. The Gradle property
+   `vocalDrillAdmobConfig` may point release tasks at another config file; the
+   local release gate uses it with placeholder non-test IDs.
+8. Permissions and versions: `play-services-ads` and
+   `user-messaging-platform` are pinned to exact versions in
+   `android/variables.gradle`. The merged release manifest contains exactly
+   the app's own permissions plus the permissions those SDK versions add
+   (including `com.google.android.gms.permission.AD_ID`); the local release
+   gate compares the merged set with a list in the repository, so a dependency
+   update cannot add one silently.
+9. iOS: the iOS app does not include the AdMob plugin
+   (`capacitor.config.json` `ios.includePlugins`), shows no ads, and the web
+   code takes the ad path only when the Capacitor bridge reports `android`.
+10. Bundling: the web entry chunk does not contain the plugin or
+   `@capacitor/core`; only the Android path loads the lazy chunks that hold
+   them, and both appear in the third-party notices.
+11. Delete all local data: after the database is deleted and before the app
+   reloads, the Android app removes the two app open ad timestamps from local
+   storage and, when the ad plugin is loaded in this app process, resets the
+   Google consent information (UMP), so the next launch asks again like a
+   first launch. It never loads the plugin only to do this: once a choice is
+   made the plugin is loaded in every app process, and Settings cannot be
+   reached before the choice. A consent form already open finishes first, so
+   the reset is the last consent write, and a consent flow that started
+   before the deletion never opens the form afterwards. After this step the ad
+   module writes nothing more to local storage in that page. A failed reset is
+   reported as a warning like any other ad failure and does not stop the
+   reload. When the database deletion fails, nothing ad-related is removed.
+   Data the Google SDKs keep for themselves is removed only by uninstalling the
+   app or clearing its storage in Android settings, and the privacy page says
+   so.
 - HTTPS is mandatory in production for the PWA, service worker, microphone,
   camera, and AudioWorklet paths. `localhost` is development-only.
 
@@ -340,9 +507,10 @@ file again. The app must never silently delete a user's recording.
    labeled as key adjustment.
 5. The note label and pitch curve respond to a test tone and microphone input.
 6. A recording can be previewed, exported, and deleted locally.
-7. Ad containers are absent from Home, Template Library, Template Editor,
-   Practice, Recording, and Result; an approved isolated ad frame can appear
-   only once in the launch gate per browser app session.
+7. In the web build, ad containers are absent from Home, Template Library,
+   Template Editor, Practice, Recording, and Result; an approved isolated ad
+   frame can appear only once in the launch gate per browser app session. The
+   Android app follows "Native app ads" above.
 8. Permission-denied, missing-file, and full-storage paths leave existing local
    data intact and tell the user what to do next.
 9. An exported video visibly contains the pitch overlay in a sampled frame and

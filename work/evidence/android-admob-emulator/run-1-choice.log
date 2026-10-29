@@ -1,0 +1,8 @@
+== apk 250af50bb6af1f2c uid=10217
+t0 (stopped, cleared): rx=7082420 tx=2509278
+t0+30s (still stopped): rx=7082420 tx=2509278
+after 45s on ad-choice screen: rx=7082420 tx=2509278
+== choice
+2026-10-29T10:06:43.418Z first-screen {"h1":"Choose your ad setting","inset":"","shellPad":"48px","dialog":false,"lastShown":null,"loadedAt":null}
+2026-10-29T10:06:58.743Z home+15s {"h1":"Practice one sectionat a time.","inset":"64px","shellPad":"112px","dialog":false,"lastShown":null,"loadedAt":"1793268406097"}
+after choice +15s: rx=8040566 tx=2602554

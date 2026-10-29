@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { AD_MODE_MARKER } from '../../vite.config';
 
 const ANDROID_MANIFEST = new URL('../../android/app/src/main/AndroidManifest.xml', import.meta.url);
 const BRIDGE_CHROME_CLIENT = new URL(
@@ -748,11 +749,12 @@ describe('native Capacitor delivery', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('builds the Play upload bundle with the release Gradle task after the Android web sync', async () => {
+  // delivery-automation.md "Android release build" 1: the web bundle is built in the android-release mode.
+  it('builds the Play upload bundle with the release Gradle task after an android-release web build and sync', async () => {
     const packageJson = await readFile(new URL('../../package.json', import.meta.url), 'utf8');
     const script = (JSON.parse(packageJson).scripts as Record<string, string>)['bundle:android'] ?? '';
 
-    expect(script).toMatch(/^npm run build:android && cd android && \.\/gradlew bundleRelease$/);
+    expect(script).toMatch(/^tsc --noEmit && vite build --mode android-release && cap sync android && cd android && \.\/gradlew bundleRelease$/);
   });
 
   it('declares the first Play upload version in the Android build', () => {
@@ -1019,5 +1021,163 @@ describe('native Capacitor delivery', () => {
     expect(wholeDomainExclusions(cloud ?? ''), 'cloud-backup').toEqual([...BACKUP_DOMAINS].sort());
     expect(wholeDomainExclusions(transfer ?? ''), 'device-transfer').toEqual([...BACKUP_DOMAINS].sort());
     expect(wholeDomainExclusions(fullBackup ?? ''), 'full-backup-content').toEqual([...BACKUP_DOMAINS].sort());
+  });
+});
+
+// Native app ads (Android, Google AdMob) 1, 5a, 7, 8 and 9; release-hardening "Native container delivery" 1-2.
+describe('Android AdMob delivery', () => {
+  const GOOGLE_TEST_APP_ID = 'ca-app-pub-3940256099942544~3347511713';
+
+  function manifestMetaData(): Map<string, string> {
+    const manifest = readFileSync(fileURLToPath(ANDROID_MANIFEST), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+    const application = manifest.match(/<application\b[\s\S]*?<\/application>/)?.[0] ?? '';
+    const entries = Array.from(application.matchAll(/<meta-data\b([^>]*?)\/?>/g), (match) => xmlAttributes(match[1]));
+    return new Map(entries.map((attributes) => [attributes.get('android:name') ?? '', attributes.get('android:value') ?? '']));
+  }
+
+  function pinnedPermissions(): string[] {
+    return readFileSync(join(REPO_ROOT, 'android/merged-permissions.txt'), 'utf8').split('\n').filter((line) => line !== '');
+  }
+
+  it('takes the AdMob app ID from a build placeholder and delays SDK measurement until the app initialises it', () => {
+    const metaData = manifestMetaData();
+
+    expect(metaData.get('com.google.android.gms.ads.APPLICATION_ID')).toBe('${admobAppId}');
+    expect(metaData.get('com.google.android.gms.ads.DELAY_APP_MEASUREMENT_INIT')).toBe('true');
+  });
+
+  it('uses the Google test app ID in debug builds and the AdMob config value in release builds', () => {
+    const gradle = appGradle();
+    const debugBuildType = gradle.match(/\bdebug\s*\{([^{}]*)\}/)?.[1] ?? '';
+    const releaseBuildType = gradle.match(/buildTypes\s*\{\s*release\s*\{([\s\S]*?)\}/)?.[1] ?? '';
+
+    expect(gradle).toContain(`def GOOGLE_TEST_ADMOB_APP_ID = '${GOOGLE_TEST_APP_ID}'`);
+    expect(debugBuildType).toMatch(/^\s*manifestPlaceholders = \[admobAppId: GOOGLE_TEST_ADMOB_APP_ID\]$/m);
+    expect(releaseBuildType).toMatch(/^\s*manifestPlaceholders = \[admobAppId: ''\]$/m);
+    expect(gradle).toMatch(/buildType\.manifestPlaceholders\.admobAppId = appId/);
+    expect(gradle).toContain("project.findProperty('vocalDrillAdmobConfig')");
+    expect(gradle).toContain("rootProject.file('../admob.config.json')");
+    expect(gradle).toMatch(/releaseTaskRequested \? loadReleaseAdmobAppId\(android\.buildTypes\.release, GOOGLE_TEST_PUBLISHER\) : null/);
+    expect(gradle).toMatch(/\[releaseSigningProblem, releaseAdmobProblem, releaseAdModeProblem\(adMode\)\]\.findAll\(\)/);
+  });
+
+  it('checks the release androidAppId the way the web build checks the IDs: whitespace, Google\'s publisher and the SDK format', () => {
+    const gradle = appGradle();
+    const loader = gradle.match(/def loadReleaseAdmobAppId\(buildType, testPublisher\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
+
+    expect(gradle).toContain("def GOOGLE_TEST_PUBLISHER = '3940256099942544'");
+    expect(loader).not.toMatch(/\.trim\(\)\s*:/);
+    expect(loader).toMatch(/appId != appId\.trim\(\)/);
+    expect(loader).toMatch(/appId\.contains\(testPublisher\)/);
+    expect(loader).toContain('appId ==~ /ca-app-pub-[0-9]{16}~[0-9]{10}/');
+    expect(loader.indexOf('appId ==~')).toBeGreaterThan(loader.indexOf('appId.contains(testPublisher)'));
+    expect(loader.indexOf('buildType.manifestPlaceholders.admobAppId = appId')).toBeGreaterThan(loader.indexOf('appId ==~'));
+  });
+
+  it('checks the ad mode the web build wrote into the synced bundle against the build type', () => {
+    const gradle = appGradle();
+    const capacitor = JSON.parse(readFileSync(join(REPO_ROOT, 'capacitor.config.json'), 'utf8')) as { webDir?: string };
+    const vite = withoutCodeComments(readFileSync(join(REPO_ROOT, 'vite.config.ts'), 'utf8'));
+
+    expect(capacitor.webDir).toBe('dist');
+    expect(vite).toContain(`export const AD_MODE_MARKER = '${AD_MODE_MARKER}';`);
+    expect(vite).toMatch(/fileName: AD_MODE_MARKER, source: adMode/);
+    expect(gradle).toContain(`file('src/main/assets/public/${AD_MODE_MARKER}')`);
+    expect(gradle).toMatch(/adMode != 'android-release'/);
+    expect(gradle).toMatch(/packagingTasks\(graph, 'Debug'\)/);
+    expect(gradle).toMatch(/adMode == 'android-release'/);
+  });
+
+  it('commits the AdMob config with the three IDs the app and the release build read', () => {
+    const config = JSON.parse(readFileSync(join(REPO_ROOT, 'admob.config.json'), 'utf8')) as Record<string, unknown>;
+
+    expect(Object.keys(config).sort()).toEqual(['androidAppId', 'appOpenAdUnitId', 'bannerAdUnitId']);
+    for (const value of Object.values(config)) {
+      expect(typeof value).toBe('string');
+    }
+  });
+
+  it('pins the Google Mobile Ads and UMP SDKs to exact versions', () => {
+    const variables = withoutCodeComments(readFileSync(join(REPO_ROOT, 'android/variables.gradle'), 'utf8'));
+
+    expect(variables).toMatch(/^\s*playServicesAdsVersion = '25\.4\.0'$/m);
+    expect(variables).toMatch(/^\s*userMessagingPlatformVersion = '4\.0\.0'$/m);
+    expect(variables.match(/^\s*(playServicesAdsVersion|userMessagingPlatformVersion) = '([^']*)'$/gm)?.join()).not.toMatch(/[+\[\]()]|latest/);
+  });
+
+  it('includes the AdMob plugin in the Android project and keeps it out of iOS', () => {
+    const config = JSON.parse(readFileSync(join(REPO_ROOT, 'capacitor.config.json'), 'utf8')) as { ios?: { includePlugins?: unknown } };
+    const settings = readFileSync(join(REPO_ROOT, 'android/capacitor.settings.gradle'), 'utf8');
+    const appBuild = readFileSync(join(REPO_ROOT, 'android/app/capacitor.build.gradle'), 'utf8');
+    const podfile = readFileSync(join(REPO_ROOT, 'ios/App/Podfile'), 'utf8');
+
+    expect(config.ios?.includePlugins).toEqual([]);
+    expect(settings).toContain("include ':capacitor-community-admob'");
+    expect(settings).toContain("new File('../node_modules/@capacitor-community/admob/android')");
+    expect(appBuild).toContain("implementation project(':capacitor-community-admob')");
+    expect(podfile).not.toMatch(/admob/i);
+  });
+
+  it('lists the merged release permissions: the app\'s own plus those the pinned SDKs add, AD_ID included', () => {
+    const lines = pinnedPermissions();
+    const own = grantablePermissions(readFileSync(fileURLToPath(ANDROID_MANIFEST), 'utf8'));
+    const requested = new Set(lines.flatMap((line) => line.match(/^uses-permission: name='([^']+)'/)?.[1] ?? []));
+
+    expect(lines.length).toBeGreaterThan(own.size);
+    expect([...lines].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))).toEqual(lines);
+    expect(new Set(lines).size).toBe(lines.length);
+    for (const line of lines) {
+      expect(line).toMatch(/^(uses-permission: name='[\w.]+'( maxSdkVersion='\d+')?|permission: [\w.]+)$/);
+    }
+    for (const permission of own) {
+      expect(requested, permission).toContain(permission);
+    }
+    expect(requested).toContain('com.google.android.gms.permission.AD_ID');
+    expect(requested).toContain('android.permission.ACCESS_NETWORK_STATE');
+  });
+
+  it('compares the merged release manifest with the pinned list and checks the release app ID in the release gate', () => {
+    const source = readFileSync(join(REPO_ROOT, 'scripts/verify-android-release.sh'), 'utf8');
+    const lines = shellLogicalLines(source);
+    const runners = gradleRunningFunctions(source);
+    const runnerCall = new RegExp(`(^|[\\s;(!])(${[...runners].join('|')})\\s`);
+    const calls = lines.filter((line) => !line.indented && runnerCall.test(line.text) && !/^\w+\(\) \{/.test(line.text));
+    const temporaryPaths = new Set(Array.from(source.matchAll(/^readonly (\w+)="\$WORK_DIR\/[^"]*"$/gm), (match) => match[1]));
+
+    expect(source).toContain('readonly PINNED_PERMISSIONS="$ANDROID_DIR/merged-permissions.txt"');
+    expect(source).toMatch(/"\$AAPT2" dump permissions "\$apk"/);
+    expect(source).toMatch(/LC_ALL=C sort \| diff -u "\$PINNED_PERMISSIONS" -/);
+    expect(source).not.toContain('admob.config.json');
+    expect(calls.length).toBeGreaterThanOrEqual(24);
+    for (const call of calls) {
+      expect(temporaryPaths, call.text).toContain(call.text.match(/"-PvocalDrillAdmobConfig=\$(\w+)"/)?.[1]);
+    }
+    expect(calls.filter((call) => /expect_failure \w+ .*androidAppId/.test(call.text))).toHaveLength(5);
+    expect(calls.filter((call) => /expect_release_manifest /.test(call.text))).toHaveLength(1);
+  });
+
+  it('sets the synced bundle\'s ad mode for every release gate case and restores it on exit', () => {
+    const source = readFileSync(join(REPO_ROOT, 'scripts/verify-android-release.sh'), 'utf8');
+    const lines = shellLogicalLines(source);
+    const runners = gradleRunningFunctions(source);
+    const runnerCall = new RegExp(`(^|[\\s;(!])(${[...runners].join('|')})\\s`);
+    const calls = lines.filter((line) => !line.indented && runnerCall.test(line.text) && !/^\w+\(\) \{/.test(line.text));
+    const mode = (text: string) => text.match(/(?:^|\s)AD_MODE=([\w-]+) /)?.[1];
+    const caseOf = (pattern: RegExp) => calls.filter((call) => pattern.test(call.text)).map((call) => mode(call.text));
+    const cleanup = source.match(/^cleanup\(\) \{\n([\s\S]*?)^\}/m)?.[1] ?? '';
+
+    expect(source).toContain(`readonly AD_MODE_MARKER="$ANDROID_DIR/app/src/main/assets/public/${AD_MODE_MARKER}"`);
+    for (const call of calls) {
+      expect(['test', 'android-release', 'none'], call.text).toContain(mode(call.text));
+    }
+    expect(caseOf(/(^|\s)expect_(signed_bundle|signed_release_apks|release_manifest) /)).toEqual(expect.arrayContaining(['android-release']));
+    expect(new Set(caseOf(/(^|\s)expect_(signed_bundle|signed_release_apks|release_manifest) /))).toEqual(new Set(['android-release']));
+    expect(new Set(caseOf(/(^|\s)expect_success /))).toEqual(new Set(['test']));
+    expect(caseOf(/expect_failure \w+ .*'android-release'.* --\s+bundleRelease "-PvocalDrillKeystoreProperties=\$VALID" "-PvocalDrillAdmobConfig=\$ADMOB"$/)).toEqual(['test', 'none']);
+    expect(caseOf(/expect_failure \w+ .*'android-release'.* --\s+assembleDebug /)).toEqual(['android-release']);
+    expect(caseOf(/expect_failure \w+ .*androidAppId/)).toEqual(Array(5).fill('android-release'));
+    expect(cleanup).toMatch(/restore_ad_mode_marker/);
+    expect(cleanup.indexOf('restore_ad_mode_marker')).toBeLessThan(cleanup.indexOf('rm -rf "$WORK_DIR"'));
+    expect(source).toContain('ORG_GRADLE_PROJECT_vocalDrillAdmobConfig');
   });
 });

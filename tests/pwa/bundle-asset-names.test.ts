@@ -77,4 +77,42 @@ describe('production bundle file names', () => {
       await rm(outDir, { recursive: true, force: true });
     }
   }, 60_000);
+
+  // Native app ads 1 and 10: the web build never requests the AdMob plugin; only the Android path imports it.
+  it('keeps the AdMob plugin and @capacitor/core out of the web entry chunk behind a dynamic import', async () => {
+    const PLUGIN_MARKER = 'AdMob native ad bridge is not configured';
+    const CORE_MARKER = 'plugin is not implemented on';
+    const WEB_FALLBACK_MARKER = 'async requestTrackingAuthorization(){console.log(';
+    const outDir = await mkdtemp(join(tmpdir(), 'vocal-drill-bundle-'));
+    try {
+      await build({
+        root: fileURLToPath(new URL('../../', import.meta.url)),
+        configFile: fileURLToPath(new URL('../../vite.config.ts', import.meta.url)),
+        logLevel: 'silent',
+        build: { outDir, emptyOutDir: true }
+      });
+      const html = await readFile(join(outDir, 'index.html'), 'utf8');
+      const entry = /<script type="module"[^>]*\ssrc="\/assets\/([^"]+)"/.exec(html)?.[1] ?? '';
+      const entrySource = await readFile(join(outDir, 'assets', entry), 'utf8');
+      const chunks = (await readdir(join(outDir, 'assets'))).filter((name) => name.endsWith('.js'));
+      const sources = new Map(await Promise.all(chunks.map(async (name) => [name, await readFile(join(outDir, 'assets', name), 'utf8')] as const)));
+      const pluginChunks = chunks.filter((name) => sources.get(name)?.includes(PLUGIN_MARKER));
+      const staticImports = Array.from(entrySource.matchAll(/(?:\bfrom\s*|\bimport\s*)[`'"]\.\/([^`'"]+)[`'"]/g), (match) => match[1]);
+      const dynamicImports = Array.from(entrySource.matchAll(/import\(\s*[`'"]\.\/([^`'"]+)[`'"]\s*\)/g), (match) => match[1]);
+
+      expect(entry).not.toBe('');
+      expect(entrySource).not.toContain(PLUGIN_MARKER);
+      expect(entrySource).not.toContain(CORE_MARKER);
+      expect(pluginChunks).toHaveLength(1);
+      expect(dynamicImports).toContain(pluginChunks[0]);
+      expect(staticImports).not.toContain(pluginChunks[0]);
+      expect(html).not.toContain(pluginChunks[0]);
+      // The lazy chunks THIRD_PARTY_NOTICES.md names: the plugin, @capacitor/core with the shared enums, the web fallback.
+      expect(pluginChunks).toEqual([expect.stringMatching(/^esm-/)]);
+      expect(chunks.filter((name) => sources.get(name)?.includes(CORE_MARKER))).toEqual([expect.stringMatching(/^consent-status\.enum-/)]);
+      expect(chunks.filter((name) => sources.get(name)?.includes(WEB_FALLBACK_MARKER))).toEqual([expect.stringMatching(/^web-/)]);
+    } finally {
+      await rm(outDir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

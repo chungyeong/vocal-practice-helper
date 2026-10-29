@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
 import { Blob as NodeBlob } from 'node:buffer';
+import { GOOGLE_TEST_IDS } from '../src/ads/admob-ids';
+import type { NativeAds, NativeAdsDeps } from '../src/ads/native-ads';
 import { decimatePitchSamples, type DetectedPitch } from '../src/audio/pitch';
 import { playbackFailureMessage, practiceRuntimeMessage, recordingRecoveryMessage, uiFeedbackMessage } from '../src/i18n/catalog';
 import type { ActiveLocalRecording, StartRecordingOptions } from '../src/media/recording';
@@ -54,8 +56,70 @@ const harness = vi.hoisted(() => ({
   /** The pass-end callback of every song pass played; calling one ends that pass. */
   songPassEnds: [] as Array<() => void>,
   /** While set, pausing the song audio engine throws. */
-  failSongPause: false
+  failSongPause: false,
+  /** While set, deleting the database fails with an error other than a blocked deletion. */
+  failDeleteDatabase: false,
+  /** While set, deleting the database fails as blocked by another open connection. */
+  blockDeleteDatabase: false,
+  /** How often main.ts asked the store to delete the database. */
+  deleteDatabaseCalls: 0
 }));
+
+// The Android ads controller main.ts creates (Native app ads); its own behaviour is tested in tests/ads.
+const adsHarness = vi.hoisted(() => ({
+  created: [] as NativeAdsDeps[],
+  /** Every controller call, in order, as "method:argument". */
+  calls: [] as string[],
+  /** While set, dispose() waits for it. */
+  disposeGate: null as Promise<void> | null,
+  /** While set, dispose() calls it first. */
+  onDispose: null as (() => void) | null,
+  /** While set, clearStoredData() waits for it. */
+  clearGate: null as Promise<void> | null,
+  /** How often the AdMob plugin module was imported in this test. */
+  pluginImports: 0,
+  /** While set, main.ts gets the real controller, driving the fake plugin below. */
+  realController: false
+}));
+
+vi.mock('../src/ads/native-ads', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../src/ads/native-ads')>();
+  return {
+    createNativeAds: (deps: NativeAdsDeps): NativeAds => {
+      adsHarness.created.push(deps);
+      if (adsHarness.realController) {
+        return original.createNativeAds(deps);
+      }
+      const record = (call: string) => {
+        adsHarness.calls.push(call);
+      };
+      return {
+        setConsent: async (consent) => record(`consent:${consent}`),
+        beforeViewChange: (next) => record(`before:${next}`),
+        afterViewChange: (view) => record(`after:${view}`),
+        setDialogOpen: (open) => record(`dialog:${open}`),
+        onForeground: () => record('foreground'),
+        onBackground: () => record('background'),
+        openPrivacyOptions: async () => record('privacy-options'),
+        clearStoredData: async () => {
+          record('clear');
+          if (adsHarness.clearGate) {
+            await adsHarness.clearGate;
+          }
+          record('cleared');
+        },
+        dispose: async () => {
+          adsHarness.onDispose?.();
+          record('dispose');
+          if (adsHarness.disposeGate) {
+            await adsHarness.disposeGate;
+          }
+          record('disposed');
+        }
+      };
+    }
+  };
+});
 
 vi.mock('../src/styles.css', () => ({}));
 vi.mock('../src/practice/target-pitch', async (importOriginal) => {
@@ -190,6 +254,18 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
               throw new Error(INTERNAL_ERROR_TEXT);
             }
             return real.listRecoverableRecordings();
+          },
+          deleteDatabase: async () => {
+            harness.deleteDatabaseCalls += 1;
+            if (harness.blockDeleteDatabase) {
+              // The name the real store gives a deletion another open connection blocks.
+              throw Object.assign(new Error(INTERNAL_ERROR_TEXT), { name: 'DeleteDatabaseBlockedError' });
+            }
+            if (harness.failDeleteDatabase) {
+              throw new Error(INTERNAL_ERROR_TEXT);
+            }
+            await real.deleteDatabase();
+            adsHarness.calls.push('database-deleted');
           },
           saveAppSettings: async (settings: AppSettings) => {
             if (harness.failSettingsSaves) {
@@ -335,10 +411,50 @@ function startedMonitor(): FakePitchMonitor {
   return started[0];
 }
 
+function bannerScreen(): string {
+  const view = document.querySelector<HTMLElement>('[data-view]')?.dataset.view ?? 'none';
+  return document.querySelector('[data-boot-error]') ? 'startup-failure' : view;
+}
+
+/**
+ * The AdMob plugin the real controller drives: UMP needs no form and allows ads, an app open ad is always
+ * loaded, and every banner or app open show is recorded with the screen it would cover.
+ */
+function createFakeAdMob() {
+  const record = (call: string) => {
+    adsHarness.calls.push(call);
+  };
+  const consentInfo = { status: 'NOT_REQUIRED', canRequestAds: true, privacyOptionsRequirementStatus: 'NOT_REQUIRED' };
+  return {
+    initialize: async () => record('initialize'),
+    requestConsentInfo: async () => consentInfo,
+    showConsentForm: async () => consentInfo,
+    showPrivacyOptionsForm: async () => undefined,
+    showBanner: async () => record(`showBanner:${bannerScreen()}`),
+    hideBanner: async () => record('hideBanner'),
+    resumeBanner: async () => record(`resumeBanner:${bannerScreen()}`),
+    removeBanner: async () => record('removeBanner'),
+    loadAppOpen: async () => undefined,
+    isAppOpenLoaded: async () => ({ value: true }),
+    showAppOpen: async () => record(`showAppOpen:${bannerScreen()}`),
+    addListener: async () => ({ remove: async () => undefined })
+  };
+}
+
+let fakeAdMob: ReturnType<typeof createFakeAdMob> | null = null;
+
 let visibilityListeners: EventListenerOrEventListenerObject[] = [];
 let addDocumentListener: { mockRestore(): void } | null = null;
 
 beforeEach(() => {
+  // Registered per test, so each import main.ts makes in this test is counted.
+  adsHarness.pluginImports = 0;
+  fakeAdMob = null;
+  vi.doMock('@capacitor-community/admob', async (importOriginal) => {
+    adsHarness.pluginImports += 1;
+    fakeAdMob = createFakeAdMob();
+    return { ...(await importOriginal<typeof import('@capacitor-community/admob')>()), AdMob: fakeAdMob };
+  });
   harness.stored = storedSettings();
   harness.templates = [warmupTemplate()];
   harness.drafts = [];
@@ -360,6 +476,9 @@ beforeEach(() => {
   harness.songStops = 0;
   harness.songPassEnds = [];
   harness.failSongPause = false;
+  harness.failDeleteDatabase = false;
+  harness.blockDeleteDatabase = false;
+  harness.deleteDatabaseCalls = 0;
   document.documentElement.removeAttribute('lang');
   visibilityListeners = [];
   addDocumentListener = vi.spyOn(document, 'addEventListener').mockImplementation(function record(this: Document, ...args: Parameters<Document['addEventListener']>) {
@@ -1019,5 +1138,385 @@ describe('main.ts: Practice playback in the background (Playback lifecycle 13)',
     expect(harness.warmupBackgroundStops).toBe(0);
     expect(harness.warmupStops).toBe(0);
     expect(root.querySelector('.practice-message')).toBeNull();
+  });
+});
+
+describe('main.ts: the Android ads wiring (Native app ads 1-11)', () => {
+  beforeEach(() => {
+    adsHarness.created = [];
+    adsHarness.calls = [];
+    adsHarness.disposeGate = null;
+    adsHarness.onDispose = null;
+    adsHarness.clearGate = null;
+    adsHarness.realController = false;
+    document.documentElement.style.removeProperty('--native-ad-inset');
+    document.documentElement.removeAttribute('data-native-ad-visible');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function stubBridge(platform: string): void {
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => platform !== 'web', getPlatform: () => platform });
+  }
+
+  function controllerDeps(): NativeAdsDeps {
+    expect(adsHarness.created).toHaveLength(1);
+    return adsHarness.created[0];
+  }
+
+  function setVisibility(state: DocumentVisibilityState): void {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+
+  /** Replaces the page location after boot, so a reload is observed instead of performed. */
+  function stubReload(): { reload: ReturnType<typeof vi.fn> } {
+    const reload = vi.fn(() => {
+      adsHarness.calls.push('reload');
+    });
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, search: '', reload });
+    return { reload };
+  }
+
+  it.each(['web', 'ios'])('creates no ads controller and never loads the plugin on the %s platform', async (platform) => {
+    if (platform !== 'web') {
+      stubBridge(platform);
+    }
+    harness.stored = storedSettings({ adConsent: 'unknown' });
+
+    const root = await boot();
+
+    expect(currentView(root)).toBe('home');
+    expect(adsHarness.created).toEqual([]);
+    expect(adsHarness.pluginImports).toBe(0);
+    expect(document.documentElement.style.getPropertyValue('--native-ad-inset')).toBe('');
+  });
+
+  it('creates the controller with the test IDs outside the android-release mode and loads the plugin only when asked', async () => {
+    stubBridge('android');
+
+    await boot();
+    const deps = controllerDeps();
+
+    expect(deps.ids).toEqual(GOOGLE_TEST_IDS);
+    expect(deps.firstSession).toBe(false);
+    expect(deps.storage).toBe(window.localStorage);
+    expect(adsHarness.pluginImports).toBe(0);
+    const plugin = await deps.loadPlugin();
+    expect(adsHarness.pluginImports).toBe(1);
+    expect(plugin.AdMob).toBe(fakeAdMob);
+  });
+
+  it('reports the initial Home and then applies the stored choice', async () => {
+    stubBridge('android');
+    harness.stored = storedSettings({ adConsent: 'accepted' });
+
+    const root = await boot();
+
+    expect(currentView(root)).toBe('home');
+    expect(adsHarness.calls).toEqual(['after:home', 'consent:accepted']);
+  });
+
+  it('opens on the ad choice in the session the choice is first made and hands the choice to the controller', async () => {
+    stubBridge('android');
+    harness.stored = storedSettings({ adConsent: 'unknown' });
+    const root = await boot();
+
+    expect(currentView(root)).toBe('ad-choice');
+    expect(controllerDeps().firstSession).toBe(true);
+    expect(adsHarness.calls).toEqual(['after:ad-choice', 'consent:unknown']);
+
+    click(root, '[data-action="choose-ad-consent"][data-ad-consent="accepted"]');
+    await settle();
+
+    expect(currentView(root)).toBe('home');
+    expect(adsHarness.calls.slice(2)).toEqual(['consent:accepted', 'before:home', 'after:home']);
+  });
+
+  it('forwards view changes and the Settings confirmation dialog', async () => {
+    stubBridge('android');
+    const root = await boot();
+    adsHarness.calls = [];
+
+    await openSettings(root);
+    click(root, '[data-action="request-delete-all-data"]');
+    click(root, '[data-action="cancel-delete-all-data"]');
+    click(root, '[data-action="open-library"]');
+    await openPractice(root);
+
+    expect(adsHarness.calls).toEqual([
+      'before:settings', 'after:settings', 'dialog:true', 'dialog:false',
+      'before:home', 'after:home', 'before:practice', 'after:practice'
+    ]);
+  });
+
+  it('forwards the app going to the background and returning', async () => {
+    stubBridge('android');
+    await boot();
+    adsHarness.calls = [];
+
+    setVisibility('hidden');
+    setVisibility('visible');
+
+    expect(adsHarness.calls).toEqual(['background', 'foreground']);
+  });
+
+  it('follows a changed Settings choice and the stored choice after its save fails', async () => {
+    stubBridge('android');
+    const root = await boot();
+    await openSettings(root);
+    adsHarness.calls = [];
+    harness.failSettingsSaves = true;
+
+    click(root, '[data-action="set-ad-consent"][data-ad-consent="accepted"]');
+    await vi.waitFor(() => expect(adsHarness.calls).toEqual(['consent:accepted', 'consent:declined']));
+
+    expect(root.querySelector('[data-ad-consent="declined"]')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('offers the privacy options form in Settings while the controller reports it required', async () => {
+    stubBridge('android');
+    const root = await boot();
+    await openSettings(root);
+
+    controllerDeps().onPrivacyOptionsRequired(true);
+    click(root, '[data-action="open-ad-privacy-options"]');
+    controllerDeps().onPrivacyOptionsRequired(false);
+
+    expect(adsHarness.calls).toContain('privacy-options');
+    expect(root.querySelector('[data-action="open-ad-privacy-options"]')).toBeNull();
+  });
+
+  it('reserves the reported banner height on the page and frees it at 0', async () => {
+    stubBridge('android');
+    await boot();
+    const rootElement = document.documentElement;
+
+    controllerDeps().setInset(50);
+    expect(rootElement.style.getPropertyValue('--native-ad-inset')).toBe('50px');
+    expect(rootElement.hasAttribute('data-native-ad-visible')).toBe(true);
+
+    controllerDeps().setInset(0);
+    expect(rootElement.style.getPropertyValue('--native-ad-inset')).toBe('0px');
+    expect(rootElement.hasAttribute('data-native-ad-visible')).toBe(false);
+  });
+
+  it('logs a controller warning with console.warn', async () => {
+    stubBridge('android');
+    await boot();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failure = new Error('banner load failed');
+
+    controllerDeps().warn('AdMob banner: load failed', failure);
+    controllerDeps().warn('AdMob consent: form unavailable');
+
+    expect(warn.mock.calls).toEqual([['AdMob banner: load failed', failure], ['AdMob consent: form unavailable']]);
+  });
+
+  it('removes the banner before the reload that follows deleting all data', async () => {
+    stubBridge('android');
+    const root = await boot();
+    await openSettings(root);
+    let openGate = () => undefined as void;
+    adsHarness.disposeGate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    const { reload } = stubReload();
+    adsHarness.calls = [];
+
+    click(root, '[data-action="request-delete-all-data"]');
+    click(root, '[data-action="confirm-delete-all-data"]');
+    await vi.waitFor(() => expect(adsHarness.calls).toContain('dispose'));
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+
+    openGate();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(adsHarness.calls.filter((call) => ['dispose', 'disposed', 'reload'].includes(call))).toEqual(['dispose', 'disposed', 'reload']);
+  });
+
+  it('removes the banner before the delayed reload that follows a failed deletion of all data', async () => {
+    stubBridge('android');
+    const root = await boot();
+    await openSettings(root);
+    harness.failDeleteDatabase = true;
+    const timers: Array<{ run: () => void; delay: number | undefined }> = [];
+    const setTimer = window.setTimeout.bind(window);
+    vi.spyOn(window, 'setTimeout').mockImplementation(((handler: TimerHandler, delay?: number, ...rest: unknown[]) => {
+      if (delay === 5_000 && typeof handler === 'function') {
+        timers.push({ run: () => handler(), delay });
+        return 0;
+      }
+      return setTimer(handler, delay, ...rest);
+    }) as typeof window.setTimeout);
+    let openGate = () => undefined as void;
+    adsHarness.disposeGate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    const { reload } = stubReload();
+    adsHarness.calls = [];
+
+    click(root, '[data-action="request-delete-all-data"]');
+    click(root, '[data-action="confirm-delete-all-data"]');
+    await vi.waitFor(() => expect(timers).toHaveLength(1));
+    expect(adsHarness.calls).not.toContain('dispose');
+
+    timers[0].run();
+    await vi.waitFor(() => expect(adsHarness.calls).toContain('dispose'));
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+
+    openGate();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(adsHarness.calls.filter((call) => ['dispose', 'disposed', 'reload'].includes(call))).toEqual(['dispose', 'disposed', 'reload']);
+  });
+
+  /** Captures the delayed reload a failed deletion of all data schedules, so a test runs it. */
+  function captureFailureReloadTimers(): Array<() => void> {
+    const timers: Array<() => void> = [];
+    const setTimer = window.setTimeout.bind(window);
+    vi.spyOn(window, 'setTimeout').mockImplementation(((handler: TimerHandler, delay?: number, ...rest: unknown[]) => {
+      if (delay === 5_000 && typeof handler === 'function') {
+        timers.push(() => handler());
+        return 0;
+      }
+      return setTimer(handler, delay, ...rest);
+    }) as typeof window.setTimeout);
+    return timers;
+  }
+
+  it('clears the stored ad data after the database is deleted and before the reload (Native app ads 11)', async () => {
+    stubBridge('android');
+    const root = await boot();
+    await openSettings(root);
+    let openGate = () => undefined as void;
+    adsHarness.clearGate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    const { reload } = stubReload();
+    adsHarness.calls = [];
+
+    click(root, '[data-action="request-delete-all-data"]');
+    click(root, '[data-action="confirm-delete-all-data"]');
+    await vi.waitFor(() => expect(adsHarness.calls).toContain('clear'));
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+    expect(adsHarness.calls).not.toContain('dispose');
+
+    openGate();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    const order = ['database-deleted', 'clear', 'cleared', 'dispose', 'disposed', 'reload'];
+    expect(adsHarness.calls.filter((call) => order.includes(call))).toEqual(order);
+  });
+
+  it('keeps the stored ad data when deleting all data is blocked by another open app (Native app ads 11)', async () => {
+    stubBridge('android');
+    const root = await boot();
+    await openSettings(root);
+    harness.blockDeleteDatabase = true;
+    const timers = captureFailureReloadTimers();
+    const { reload } = stubReload();
+    adsHarness.calls = [];
+
+    click(root, '[data-action="request-delete-all-data"]');
+    click(root, '[data-action="confirm-delete-all-data"]');
+    await vi.waitFor(() => expect(harness.deleteDatabaseCalls).toBe(1));
+    await settle(30);
+
+    expect(adsHarness.calls).not.toContain('clear');
+    expect(adsHarness.calls).not.toContain('dispose');
+    expect(timers).toEqual([]);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('keeps the stored ad data when deleting all data fails, though the app still reloads (Native app ads 11)', async () => {
+    stubBridge('android');
+    const root = await boot();
+    await openSettings(root);
+    harness.failDeleteDatabase = true;
+    const timers = captureFailureReloadTimers();
+    const { reload } = stubReload();
+    adsHarness.calls = [];
+
+    click(root, '[data-action="request-delete-all-data"]');
+    click(root, '[data-action="confirm-delete-all-data"]');
+    await vi.waitFor(() => expect(timers).toHaveLength(1));
+    timers[0]?.();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+
+    expect(adsHarness.calls).not.toContain('clear');
+    expect(adsHarness.calls.filter((call) => ['dispose', 'disposed', 'reload'].includes(call))).toEqual(['dispose', 'disposed', 'reload']);
+  });
+
+  it('deletes all data and reloads on the web, where no ads controller exists', async () => {
+    const root = await boot();
+    await openSettings(root);
+    const { reload } = stubReload();
+
+    click(root, '[data-action="request-delete-all-data"]');
+    click(root, '[data-action="confirm-delete-all-data"]');
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+
+    expect(harness.deleteDatabaseCalls).toBe(1);
+    expect(adsHarness.created).toEqual([]);
+    expect(adsHarness.calls).toEqual(['database-deleted', 'reload']);
+  });
+
+  /** Boots main.ts and resolves once the startup failure screen shows its retry. */
+  async function bootIntoStartupFailure(): Promise<HTMLElement> {
+    harness.recoverableListOutcomes = ['fail'];
+    vi.resetModules();
+    document.body.innerHTML = '<div id="app"></div>';
+    await import('../src/main');
+    const root = appRoot();
+    await vi.waitFor(() => expect(root.querySelector('[data-action="retry-bootstrap"]')).not.toBeNull());
+    return root;
+  }
+
+  it('shows no banner and no app open ad on the startup failure screen with the real controller', async () => {
+    stubBridge('android');
+    adsHarness.realController = true;
+    // A fresh local storage, so no app open show time kept by another test holds the ad back.
+    const kept = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) });
+    harness.stored = storedSettings({ adConsent: 'accepted' });
+
+    await bootIntoStartupFailure();
+    await settle(30);
+    setVisibility('hidden');
+    setVisibility('visible');
+    await settle(30);
+
+    expect(adsHarness.pluginImports).toBe(1);
+    const shows = adsHarness.calls.filter((call) => /^(showBanner|resumeBanner|showAppOpen):/.test(call));
+    expect(shows.filter((call) => call.endsWith(':startup-failure'))).toEqual([]);
+    expect(adsHarness.calls.filter((call) => call.startsWith('showAppOpen'))).toEqual([]);
+    // A banner requested before the failure is removed again.
+    const bannerCalls = adsHarness.calls.filter((call) => /^(showBanner|resumeBanner|hideBanner|removeBanner)/.test(call));
+    expect(bannerCalls.length === 0 || bannerCalls[bannerCalls.length - 1] === 'removeBanner').toBe(true);
+  });
+
+  it('disposes the controller before the startup failure screen renders', async () => {
+    stubBridge('android');
+    const screensAtDispose: string[] = [];
+    adsHarness.onDispose = () => screensAtDispose.push(bannerScreen());
+
+    await bootIntoStartupFailure();
+
+    expect(screensAtDispose).toEqual(['home']);
+  });
+
+  it('removes the banner before the reload the startup failure screen retries with', async () => {
+    stubBridge('android');
+    const root = await bootIntoStartupFailure();
+    const { reload } = stubReload();
+
+    click(root, '[data-action="retry-bootstrap"]');
+
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(adsHarness.calls.filter((call) => ['dispose', 'disposed', 'reload'].includes(call))).toEqual(['dispose', 'disposed', 'reload']);
   });
 });

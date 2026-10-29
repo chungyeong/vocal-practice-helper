@@ -1,5 +1,5 @@
 import type { RuntimeLocale } from '../i18n/runtime-locale';
-import type { AppSettings } from '../storage/local-store';
+import type { AdConsent, AppSettings } from '../storage/local-store';
 import type { LocalPracticeApp, RenderAppOptions } from '../ui/app';
 import { createSettingsPersistence, type SettingsPersistenceDependencies } from './settings-persistence';
 
@@ -17,6 +17,8 @@ export interface SettingsWiringDependencies {
   runtimeLocale: Pick<RuntimeLocale, 'update'>;
   /** The pitch monitor a calibration applies to. */
   pitchMonitor: { setTuningOffsetCents(cents: number): void };
+  /** The Android ads, which follow every applied and reverted ad choice (Native app ads 5); absent in the web build. */
+  ads?: { setConsent(consent: AdConsent): void };
 }
 
 export type SettingsWiringHandlers = Required<Pick<
@@ -44,6 +46,7 @@ export function createSettingsWiring(dependencies: SettingsWiringDependencies): 
           view().setLanguagePreference(stored.language);
           return;
         case 'adConsent':
+          dependencies.ads?.setConsent(stored.adConsent);
           view().setAdConsent(stored.adConsent);
           return;
         case 'microphoneCalibrationCents':
@@ -65,7 +68,10 @@ export function createSettingsWiring(dependencies: SettingsWiringDependencies): 
         dependencies.pitchMonitor.setTuningOffsetCents(cents);
         return persistence.change('microphoneCalibrationCents', cents);
       },
-      onAdConsentChange: (consent) => persistence.change('adConsent', consent)
+      onAdConsentChange: (consent) => {
+        dependencies.ads?.setConsent(consent);
+        return persistence.change('adConsent', consent);
+      }
     }
   };
 }

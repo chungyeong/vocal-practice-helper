@@ -74,11 +74,20 @@ server, account, music catalogue, lyric import, or source-melody extraction.
 
 ## Native container delivery
 
-1. iOS and Android use the same locally built `dist/` web bundle through a
-   Capacitor container. No native path may upload source audio, recordings,
-   pitch data, templates, or telemetry.
+1. iOS and Android use the web bundle built locally from this repository
+   through a Capacitor container (the Android Play bundle uses its
+   `android-release` build mode, which differs only in the ad unit IDs and the
+   ad mode marker, `local-vocal-practice-pwa.md` "Native app ads" item 7). No native path may upload source audio, recordings,
+   pitch data, templates, or telemetry. The Google Mobile Ads and User
+   Messaging Platform SDKs in the Android app (with the Google measurement API
+   they depend on) are the only native components that send device data, under
+   `local-vocal-practice-pwa.md` "Native app ads" (amended 2026-10-29).
 2. The container allows only the explicit camera and microphone capabilities
-   required by the existing local recording flow. It must not request a
+   required by the existing local recording flow, plus the permissions the
+   pinned AdMob and UMP SDK versions and the AndroidX libraries merge into the
+   Android app (including AndroidX's app-internal
+   `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`), listed in the repository and
+   compared by the release gate (see "Native app ads" item 8). It must not request a
    permission before the student explicitly enters Practice. Practice entry
    initiates microphone pitch monitoring; camera permission remains deferred
    until the student explicitly chooses camera recording. iOS camera and

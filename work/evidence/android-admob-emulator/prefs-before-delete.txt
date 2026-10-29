@@ -1,0 +1,35 @@
+== __GOOGLE_FUNDING_CHOICE_SDK_INTERNAL__.xml
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <set name="stored_info">
+        <string>GppMetadata</string>
+        <string>IDFA_freqCapNumViews</string>
+        <string>UMP_CoMoAdStoragePurposeConsentStatus</string>
+        <string>UMP_CoMoAnalyticsStoragePurposeConsentStatus</string>
+        <string>IABTCF_TCString</string>
+        <string>UMP_CoMoAdPersonalizationPurposeConsentStatus</string>
+        <string>UMP_cdd</string>
+        <string>UMP_CoMoAdUserDataPurposeConsentStatus</string>
+        <string>IABTCF_AddtlConsent</string>
+        <string>IABTCF_idfaFlowControl</string>
+        <string>IABGPP_HDR_GppString</string>
+        <string>IABGPP_GppSID</string>
+    </set>
+    <string name="privacy_options_requirement_status">NOT_REQUIRED</string>
+    <set name="written_values">
+        <string>UMP_cdd</string>
+        <string>IABTCF_gdprApplies</string>
+        <string>UMP_consentModeValues</string>
+        <string>IABTCF_CmpSdkID</string>
+    </set>
+    <boolean name="is_pub_misconfigured" value="false" />
+    <int name="consent_status" value="1" />
+</map>
+== com.vocaldrill.app_preferences.xml
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="UMP_cdd"><redacted></string>
+    <int name="IABTCF_gdprApplies" value="0" />
+    <string name="UMP_consentModeValues">4444</string>
+    <int name="IABTCF_CmpSdkID" value="300" />
+</map>

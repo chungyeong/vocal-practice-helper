@@ -172,6 +172,58 @@ for missing_path in \
   fi
 done
 
+privacy_page=$(curl "${curl_options[@]}" "${base_url}/privacy/")
+if ! grep -qF 'id="privacy-en"' <<< "$privacy_page"; then
+  echo 'the privacy policy page must be served at /privacy/, not the app shell' >&2
+  exit 1
+fi
+privacy_stylesheet_status=$(
+  curl --silent --show-error --output /dev/null --max-time 10 \
+    --write-out '%{http_code}' "${base_url}/privacy/privacy.css"
+)
+if [[ "$privacy_stylesheet_status" != '200' ]]; then
+  echo "the privacy policy stylesheet must answer HTTP 200, got ${privacy_stylesheet_status}" >&2
+  exit 1
+fi
+privacy_headers=$(
+  curl --fail --silent --show-error --head --max-time 10 \
+    "${base_url}/privacy/" | tr -d '\r'
+)
+if [[ "$(head -n 1 <<< "$privacy_headers")" != 'HTTP/1.1 200 OK' ]]; then
+  echo 'the privacy policy page must answer HTTP 200' >&2
+  exit 1
+fi
+production_csp=$(
+  sed -n "s/^const PRODUCTION_CSP = \"\(.*\)\";$/\1/p" vite.config.ts
+)
+if [[ -z "$production_csp" ]]; then
+  echo 'vite.config.ts must define PRODUCTION_CSP' >&2
+  exit 1
+fi
+# Each header must appear exactly once with exactly this value.
+expect_privacy_header() {
+  local name=$1 expected=$2 lines
+  lines=$(grep -i -- "^${name}:" <<< "$privacy_headers" || true)
+  if [[ -z "$lines" || "$lines" == *$'\n'* || "${lines#*: }" != "$expected" ]]; then
+    echo "the privacy policy page must send exactly '${name}: ${expected}', got '${lines}'" >&2
+    exit 1
+  fi
+}
+expect_privacy_header 'Content-Security-Policy' "${production_csp}; frame-ancestors 'none'"
+expect_privacy_header 'X-Content-Type-Options' 'nosniff'
+expect_privacy_header 'X-Frame-Options' 'DENY'
+expect_privacy_header 'Referrer-Policy' 'no-referrer'
+expect_privacy_header 'Permissions-Policy' 'camera=(self), microphone=(self), geolocation=()'
+expect_privacy_header 'Cache-Control' 'no-cache, no-store, must-revalidate'
+privacy_redirect=$(
+  curl --silent --show-error --output /dev/null --max-time 10 \
+    --write-out '%{http_code} %{redirect_url}' "${base_url}/privacy"
+)
+if [[ ! "$privacy_redirect" =~ ^30[1278]\ "${base_url}/privacy/"$ ]]; then
+  echo "/privacy must redirect to ${base_url}/privacy/, got '${privacy_redirect}'" >&2
+  exit 1
+fi
+
 runtime_user=$(docker inspect --format '{{.Config.User}}' "$container_id")
 if [[ -z "$runtime_user" || "$runtime_user" == '0' || "$runtime_user" == 'root' ]]; then
   echo 'verification container must run as a non-root user' >&2

@@ -312,6 +312,58 @@ describe('settings saved recordings and local data controls', () => {
     expect(contact?.getAttribute('href')).toContain(`subject=${encodeURIComponent('[Vocal Drill] Feedback')}`);
   });
 
+  // Privacy policy page: the web build links the same-origin page right beside the notices link.
+  it('links the same-origin privacy policy page beside the notices link in the web build', () => {
+    renderApp(root);
+
+    openSettings(root);
+
+    const notices = root.querySelector<HTMLAnchorElement>('[data-third-party-notices]');
+    const privacy = root.querySelector<HTMLAnchorElement>('[data-privacy-policy]');
+    expect(privacy).not.toBeNull();
+    expect(notices?.parentElement?.nextElementSibling).toBe(privacy?.parentElement);
+    expect(privacy?.closest('[data-local-data-controls]')).not.toBeNull();
+    expect(privacy?.getAttribute('href')).toBe('/privacy/');
+    expect(privacy?.getAttribute('target')).toBe('_blank');
+    expect(privacy?.getAttribute('rel')).toContain('noopener');
+    expect(privacy?.textContent).toBe('개인정보처리방침');
+  });
+
+  // Privacy policy page: the native WebView answers /privacy/ with the app shell, so the native app
+  // opens the public page, and a plain top-level link is what the bridge hands to the system browser.
+  it('links the public privacy policy page without a new-window target in the native app', () => {
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true });
+    renderApp(root, { locale: 'en', languagePreference: 'en' } as Parameters<typeof renderApp>[1]);
+
+    openSettings(root);
+
+    const privacy = root.querySelector<HTMLAnchorElement>('[data-privacy-policy]');
+    expect(privacy?.getAttribute('href')).toBe('https://vocal-drill.pages.dev/privacy/');
+    expect(privacy?.hasAttribute('target')).toBe(false);
+    expect(privacy?.textContent).toBe('Privacy policy');
+  });
+
+  it('keeps the same-origin privacy policy link when a Capacitor global reports the web platform', () => {
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => false });
+    renderApp(root);
+
+    openSettings(root);
+
+    const privacy = root.querySelector<HTMLAnchorElement>('[data-privacy-policy]');
+    expect(privacy?.getAttribute('href')).toBe('/privacy/');
+    expect(privacy?.getAttribute('target')).toBe('_blank');
+  });
+
+  it.each(['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)('labels the privacy policy link without Hangul in %s', (locale) => {
+    renderApp(root, { locale, languagePreference: locale } as Parameters<typeof renderApp>[1]);
+
+    openSettings(root);
+
+    const privacy = root.querySelector<HTMLAnchorElement>('[data-privacy-policy]');
+    expect(privacy?.textContent).toBe(settingsDataCopy(locale).privacyPolicyLinkLabel);
+    expect(privacy?.textContent).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+  });
+
   it.each([
     ['en', 'Saved recordings', 'Delete all local data', 'Contact / bug reports'],
     ['ja', '保存した録音', 'すべてのローカルデータを削除', 'お問い合わせ / バグ報告'],
