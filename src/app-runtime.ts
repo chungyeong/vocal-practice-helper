@@ -37,6 +37,7 @@ export type PracticeProgressEvent = SchedulerEvent
   | { type: 'playback-started'; pass: number }
   | { type: 'playback-failed'; reason: PlaybackFailureReason }
   | { type: 'playback-interrupted' }
+  | { type: 'playback-backgrounded' }
   | { type: 'rest-resumed'; nextPass: number };
 
 export interface StartPracticeDependencies {
@@ -228,7 +229,7 @@ export class LocalPracticeSession {
   private runId = 0;
   private currentPass = 0;
   private restNextPass: number | null = null;
-  private pauseCause: 'student' | 'interruption' = 'student';
+  private pauseCause: 'student' | 'interruption' | 'background' = 'student';
 
   constructor(
     private readonly audio: PlaybackPort | LocalAudioEngine,
@@ -301,7 +302,7 @@ export class LocalPracticeSession {
     if (event.type === 'rest') {
       this.restNextPass = event.nextPass;
     }
-    this.onProgress(event.type === 'paused' && this.pauseCause === 'interruption' ? { type: 'playback-interrupted' } : event);
+    this.onProgress(event.type === 'paused' ? this.pausedEvent() : event);
     if (event.type === 'play') {
       if (this.currentShift !== 0 || this.currentTempo !== 1) {
         this.onProgress({ type: 'preparing-shift', pass: event.pass, semitoneShift: this.currentShift });
@@ -311,6 +312,17 @@ export class LocalPracticeSession {
     if (event.type === 'complete') {
       this.endRun();
     }
+  }
+
+  /** The scheduler's paused event, reported under the cause of the pause. */
+  private pausedEvent(): PracticeProgressEvent {
+    if (this.pauseCause === 'interruption') {
+      return { type: 'playback-interrupted' };
+    }
+    if (this.pauseCause === 'background') {
+      return { type: 'playback-backgrounded' };
+    }
+    return { type: 'paused' };
   }
 
   private playPass(run: number, scheduler: PracticeScheduler, pass: number): void {
@@ -415,6 +427,20 @@ export class LocalPracticeSession {
   }
 
   /**
+   * Going to the background pauses a playing, starting, or resting run like
+   * Pause and reports playback-backgrounded instead of paused; a start or
+   * resume still pending never becomes audible. Idle and paused sessions
+   * ignore it.
+   */
+  async pauseForBackground(): Promise<void> {
+    if (!this.playing || this.paused) {
+      return;
+    }
+    this.pauseScheduler('background');
+    await this.audio.pause?.();
+  }
+
+  /**
    * A system interruption pauses a playing, starting, or resting run (the
    * engine has already silenced itself) and reports playback-interrupted
    * instead of paused. Idle and paused sessions ignore it.
@@ -423,8 +449,12 @@ export class LocalPracticeSession {
     if (!this.playing || this.paused) {
       return;
     }
+    this.pauseScheduler('interruption');
+  }
+
+  private pauseScheduler(cause: 'interruption' | 'background'): void {
     this.paused = true;
-    this.pauseCause = 'interruption';
+    this.pauseCause = cause;
     try {
       this.scheduler?.pause();
     } finally {

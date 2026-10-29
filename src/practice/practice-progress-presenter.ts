@@ -30,10 +30,11 @@ export interface PracticeProgressPresenter {
 
 /**
  * Maps structured song-session and warm-up progress to the Practice view.
- * Song events that end or interrupt playback (playback-failed, complete,
- * playback-interrupted) always set the transport. The warm-up transport is a
- * static Play button: a warm-up completion leaves the playback state alone,
- * and a warm-up interruption only resets it to idle and shows the message.
+ * Song events that end, interrupt or background playback (playback-failed,
+ * complete, playback-interrupted, playback-backgrounded) always set the
+ * transport. The warm-up transport is a static Play button: a warm-up
+ * completion leaves the playback state alone, and a warm-up interruption or
+ * background stop only resets it to idle and shows its message.
  */
 export function createPracticeProgressPresenter(dependencies: PracticeProgressPresenterDependencies): PracticeProgressPresenter {
   const { view } = dependencies;
@@ -80,6 +81,10 @@ export function createPracticeProgressPresenter(dependencies: PracticeProgressPr
           view.setPlaybackState('paused');
           message('interrupted');
           return;
+        case 'playback-backgrounded':
+          view.setPlaybackState('paused');
+          message('backgrounded');
+          return;
         case 'rest':
           view.setRestCountdown({ nextPass: event.nextPass, remainingMs: event.durationMs, totalMs: event.durationMs });
           message('rest', { nextPass: event.nextPass });
@@ -108,9 +113,9 @@ export function createPracticeProgressPresenter(dependencies: PracticeProgressPr
       }
       view.setWarmupTargetNote(null);
       view.setPracticePass(1);
-      if (event.type === 'interrupted') {
+      if (event.type === 'interrupted' || event.type === 'backgrounded') {
         view.setPlaybackState('idle');
-        message('interrupted');
+        message(event.type);
       }
     }
   };

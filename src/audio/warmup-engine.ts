@@ -23,6 +23,10 @@ export type WarmupProgressEvent =
   | {
       // The system suspended or interrupted the warm-up audio context mid-run.
       type: 'interrupted';
+    }
+  | {
+      // The document became hidden while a run was active.
+      type: 'backgrounded';
     };
 
 export interface WarmupSample {
@@ -112,9 +116,10 @@ export class WarmupAudioEngine {
   ): Promise<void> {
     this.stop();
     const generation = this.runGeneration;
-    this.activeRun = { generation, onProgress };
     const context = this.getContext();
     const schedule = createWarmupSchedule(options);
+    // The run is active only once it can start; a play that throws before this leaves none.
+    this.activeRun = { generation, onProgress };
     try {
       await this.loadSampleBuffers(context, schedule);
       if (generation !== this.runGeneration) {
@@ -192,6 +197,20 @@ export class WarmupAudioEngine {
       }
     }
     this.activeNotes = [];
+  }
+
+  /**
+   * A warm-up has no pause: going to the background stops an active run,
+   * including one still loading its samples or resuming its context, and
+   * reports it once. Without an active run nothing happens.
+   */
+  stopForBackground(): void {
+    const run = this.activeRun;
+    if (!run) {
+      return;
+    }
+    this.stop();
+    run.onProgress?.({ type: 'backgrounded' });
   }
 
   private async loadSampleBuffers(context: AudioContext, schedule: readonly WarmupScheduleNote[]): Promise<void> {
