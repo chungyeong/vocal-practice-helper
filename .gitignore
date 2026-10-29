@@ -11,3 +11,8 @@ ios/App/Pods/
 
 # JetBrains IDE
 .idea/
+
+# Android release signing material lives outside the repository
+*.jks
+*.keystore
+keystore.properties

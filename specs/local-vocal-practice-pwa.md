@@ -23,12 +23,19 @@ Template Editor, Practice, Recording, and Result screens.
   and iOS native launch screen.
 - Localized feature copy may describe the product as vocal practice, but it
   must not replace the canonical product name in a brand surface.
-- The existing web origin, `com.vocalpractice.helper` application identifier,
-  and native bridge/class filenames remain unchanged. A visual product rename
-  must not create a second installed app or break updates for existing users.
+- The existing web origin and native bridge/class file names remain
+  unchanged by a visual product rename, which must not create a second
+  installed app or break updates for existing users. The one-time identifier
+  change below moved the Java package directory with the identifier.
+- The native application identifier is `com.vocaldrill.app` on Android
+  (`applicationId` and `namespace`) and iOS (bundle identifier), and in the
+  Capacitor configuration. Amended 2026-10-29: the identifier was
+  `com.vocalpractice.helper`. It changed before the first store release, when
+  no store-installed copy existed to update, as the owner decided on
+  2026-10-27. From the first Play upload on, it never changes.
 - Acceptance: the web, installed PWA, Android, and iOS launch surfaces all
   expose `Vocal Drill`; automated file-level tests protect those surfaces and
-  the stable app identifier.
+  the app identifier.
 
 ## Target user and job
 

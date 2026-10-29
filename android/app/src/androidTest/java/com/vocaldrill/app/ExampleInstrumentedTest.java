@@ -1,4 +1,4 @@
-package com.vocalpractice.helper;
+package com.vocaldrill.app;
 
 import static org.junit.Assert.assertEquals;
 
@@ -15,6 +15,6 @@ public class ExampleInstrumentedTest {
     public void useAppContext() {
         Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
-        assertEquals("com.vocalpractice.helper", appContext.getPackageName());
+        assertEquals("com.vocaldrill.app", appContext.getPackageName());
     }
 }

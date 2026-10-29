@@ -2,6 +2,6 @@
 <resources>
     <string name="app_name">Vocal Drill</string>
     <string name="title_activity_main">Vocal Drill</string>
-    <string name="package_name">com.vocalpractice.helper</string>
-    <string name="custom_url_scheme">com.vocalpractice.helper</string>
+    <string name="package_name">com.vocaldrill.app</string>
+    <string name="custom_url_scheme">com.vocaldrill.app</string>
 </resources>

@@ -1,14 +1,14 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace = "com.vocalpractice.helper"
+    namespace = "com.vocaldrill.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.vocalpractice.helper"
+        applicationId "com.vocaldrill.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
-        versionName "1.0"
+        versionName "1.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,11 +16,90 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        // Filled in from the owner's properties file only when a release task is requested (see below).
+        release {
+        }
+    }
     buildTypes {
         release {
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
+    }
+}
+
+// The upload key never lives in the repository. Its properties file path is the Gradle property
+// vocalDrillKeystoreProperties, else VOCAL_DRILL_KEYSTORE_PROPERTIES, else the owner's config directory.
+def releaseSigningPropertiesFile() {
+    def configured = project.findProperty('vocalDrillKeystoreProperties') ?: System.getenv('VOCAL_DRILL_KEYSTORE_PROPERTIES')
+    if (configured) {
+        return rootProject.file(configured)
+    }
+    return new File(System.getProperty('user.home'), '.config/vocal-drill/keystore.properties')
+}
+
+// Fills the release signing config from the properties file. Returns null on success, otherwise a
+// message naming the file and the missing or empty keys. Messages never include a value from the file.
+def loadReleaseSigning(signingConfig) {
+    def propertiesFile = releaseSigningPropertiesFile()
+    if (!propertiesFile.isFile()) {
+        return "Release signing properties file not found: ${propertiesFile}"
+    }
+    def properties = new Properties()
+    propertiesFile.withInputStream { properties.load(it) }
+    def keys = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword']
+    def missing = keys.findAll { !properties.containsKey(it) }
+    def empty = keys.findAll { properties.containsKey(it) && !properties.getProperty(it).trim() }
+    if (missing || empty) {
+        def problems = []
+        if (missing) {
+            problems << "missing keys: ${missing.join(', ')}"
+        }
+        if (empty) {
+            problems << "empty keys: ${empty.join(', ')}"
+        }
+        return "Release signing properties file ${propertiesFile} is incomplete (${problems.join('; ')})"
+    }
+    def storeFile = new File(properties.getProperty('storeFile'))
+    signingConfig.storeFile = storeFile.absolute ? storeFile : new File(propertiesFile.parentFile, storeFile.path)
+    signingConfig.storePassword = properties.getProperty('storePassword')
+    signingConfig.keyAlias = properties.getProperty('keyAlias')
+    signingConfig.keyPassword = properties.getProperty('keyPassword')
+    return null
+}
+
+// The Android plugin locks signing values once configuration ends, before the task graph exists, so
+// the file is read during configuration only when a requested task name selects the release variant
+// (or is a lifecycle task that builds it). Debug builds never read it.
+def releaseTaskRequested = gradle.startParameter.taskNames.any { requested ->
+    def taskName = requested.tokenize(':').last()
+    taskName.contains('Release') || taskName in ['assemble', 'build', 'bundle']
+}
+def releaseSigningProblem = releaseTaskRequested ? loadReleaseSigning(android.signingConfigs.release) : null
+
+// A release task that signs or packages an artifact (it takes the signing config as input:
+// validateSigningRelease, packageRelease, signReleaseBundle, packageReleaseUniversalApk) only runs
+// with the release signing loaded. Otherwise the build fails here instead of producing an unsigned or
+// debug-signed artifact. Release tasks that produce no artifact (testReleaseUnitTest, uninstallRelease)
+// do not need the file.
+gradle.taskGraph.whenReady { graph ->
+    def signingTasks = graph.allTasks.findAll { task ->
+        task.project == project && task.name.contains('Release') &&
+            task.metaClass.properties.any { it.name.startsWith('signingConfigData') }
+    }
+    if (!signingTasks) {
+        return
+    }
+    if (!releaseTaskRequested) {
+        throw new GradleException(
+            "Release task ${signingTasks.last().name} signs or packages an artifact but no requested task name selects " +
+                "the release variant, so release signing was not loaded. Request the release task by its full name, " +
+                "for example bundleRelease, or run the debug task instead.")
+    }
+    if (releaseSigningProblem) {
+        throw new GradleException(releaseSigningProblem)
     }
 }
 

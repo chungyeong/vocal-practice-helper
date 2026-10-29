@@ -14,6 +14,7 @@
     "build:android": "npm run build && cap sync android",
     "verify:ios": "npm run build:ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath .native-build/ios build CODE_SIGNING_ALLOWED=NO",
     "verify:android": "npm run build:android && cd android && ./gradlew assembleDebug",
+    "bundle:android": "npm run build:android && cd android && ./gradlew bundleRelease",
     "benchmark:pitch": "npm run typecheck:benchmark:pitch && vitest run --config bench/pitch/vitest.config.ts --reporter=verbose",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
