@@ -109,10 +109,7 @@ export function targetPitchStatus(pitch: Pick<DetectedPitch, 'voiced' | 'note' |
  */
 export function summarizeTake(frames: readonly TakeFrame[]): TakeSummary {
   const sections = createSectionCollector();
-  let countedMs = 0;
-  let onTargetMs = 0;
-  let weightedDeviation = 0;
-  let againstEstimate = false;
+  const totals: TakeTotals = { countedMs: 0, onTargetMs: 0, weightedDeviation: 0, againstEstimate: false };
   let takeStartMs: number | null = null;
   let previousTarget: PitchTarget | null = null;
   let windowEndMs = Number.NEGATIVE_INFINITY;
@@ -135,32 +132,56 @@ export function summarizeTake(frames: readonly TakeFrame[]): TakeSummary {
     }
     const gapMs = next && Number.isFinite(next.timestampMs) ? Math.max(0, next.timestampMs - timestampMs) : 0;
     if (timestampMs >= windowEndMs) {
-      const frameMs = Math.min(gapMs, MAX_FRAME_COUNTED_MS);
-      const verdict = verdictOf(deviation);
-      countedMs += frameMs;
-      weightedDeviation += Math.abs(deviation) * frameMs;
-      againstEstimate ||= target.kind === 'estimate';
-      if (verdict === 'on-target') {
-        onTargetMs += frameMs;
-        sections.end();
-      } else {
-        sections.extend(verdict, timestampMs - takeStartMs, frameMs);
-      }
+      countFrame(totals, sections, target, deviation, timestampMs - takeStartMs, Math.min(gapMs, MAX_FRAME_COUNTED_MS));
     }
     if (gapMs > MAX_FRAME_COUNTED_MS) {
       sections.end();
     }
   }
   sections.end();
-  if (countedMs < MIN_SUMMARY_COUNTED_MS) {
+  return completedSummary(totals, sections);
+}
+
+interface TakeTotals {
+  countedMs: number;
+  onTargetMs: number;
+  weightedDeviation: number;
+  againstEstimate: boolean;
+}
+
+type SectionCollector = ReturnType<typeof createSectionCollector>;
+
+/** Adds a counted frame to the totals and to the current section. */
+function countFrame(
+  totals: TakeTotals,
+  sections: SectionCollector,
+  target: PitchTarget,
+  deviation: number,
+  sinceTakeStartMs: number,
+  frameMs: number
+): void {
+  const verdict = verdictOf(deviation);
+  totals.countedMs += frameMs;
+  totals.weightedDeviation += Math.abs(deviation) * frameMs;
+  totals.againstEstimate ||= target.kind === 'estimate';
+  if (verdict === 'on-target') {
+    totals.onTargetMs += frameMs;
+    sections.end();
+  } else {
+    sections.extend(verdict, sinceTakeStartMs, frameMs);
+  }
+}
+
+function completedSummary(totals: TakeTotals, sections: SectionCollector): TakeSummary {
+  if (totals.countedMs < MIN_SUMMARY_COUNTED_MS) {
     return { kind: 'not-enough' };
   }
   return {
     kind: 'summary',
-    onTargetPercent: Math.floor((100 * onTargetMs) / countedMs + PERCENT_EPSILON),
-    meanDeviationCents: Math.round(weightedDeviation / countedMs),
+    onTargetPercent: Math.floor((100 * totals.onTargetMs) / totals.countedMs + PERCENT_EPSILON),
+    meanDeviationCents: Math.round(totals.weightedDeviation / totals.countedMs),
     sections: sections.listed(),
-    againstEstimate
+    againstEstimate: totals.againstEstimate
   };
 }
 
@@ -175,29 +196,9 @@ interface CollectedSection extends TakeSection {
 function createSectionCollector() {
   let open: CollectedSection | null = null;
   const kept: CollectedSection[] = [];
-  const keep = (section: CollectedSection) => {
-    if (kept.length < MAX_LISTED_SECTIONS) {
-      kept.push(section);
-      return;
-    }
-    // The candidate to drop is the shortest kept section; among equally short
-    // ones the latest, so on equal counted time the earlier section is kept.
-    let shortest = 0;
-    for (let index = 1; index < kept.length; index += 1) {
-      const candidate = kept[index];
-      const current = kept[shortest];
-      if (candidate.countedMs < current.countedMs || (candidate.countedMs === current.countedMs && candidate.startMs > current.startMs)) {
-        shortest = index;
-      }
-    }
-    // A new section is later than every kept one, so it replaces one only when longer.
-    if (section.countedMs > kept[shortest].countedMs) {
-      kept[shortest] = section;
-    }
-  };
   const end = () => {
     if (open && open.countedMs >= MIN_SECTION_COUNTED_MS) {
-      keep(open);
+      keepSection(kept, open);
     }
     open = null;
   };
@@ -215,6 +216,27 @@ function createSectionCollector() {
       .sort((left, right) => left.startMs - right.startMs)
       .map(({ side, startMs, endMs }) => ({ side, startMs, endMs }))
   };
+}
+
+function keepSection(kept: CollectedSection[], section: CollectedSection): void {
+  if (kept.length < MAX_LISTED_SECTIONS) {
+    kept.push(section);
+    return;
+  }
+  // The candidate to drop is the shortest kept section; among equally short
+  // ones the latest, so on equal counted time the earlier section is kept.
+  let shortest = 0;
+  for (let index = 1; index < kept.length; index += 1) {
+    const candidate = kept[index];
+    const current = kept[shortest];
+    if (candidate.countedMs < current.countedMs || (candidate.countedMs === current.countedMs && candidate.startMs > current.startMs)) {
+      shortest = index;
+    }
+  }
+  // A new section is later than every kept one, so it replaces one only when longer.
+  if (section.countedMs > kept[shortest].countedMs) {
+    kept[shortest] = section;
+  }
 }
 
 function verdictOf(deviationCents: number): TargetVerdict {
