@@ -9,7 +9,7 @@ import { WarmupAudioEngine } from './audio/warmup-engine';
 import { assessRecordingStorage, startLocalRecording, type ActiveLocalRecording } from './media/recording';
 import { createWebExportPort, exportLocalRecording } from './media/export';
 import { drawPitchOverlay } from './media/pitch-overlay';
-import { handlePracticeRuntimeFailure } from './practice/lifecycle';
+import { handlePracticeRuntimeFailure, installBackgroundPause } from './practice/lifecycle';
 import { createPracticeProgressPresenter, type PracticeProgressPresenter } from './practice/practice-progress-presenter';
 import { createPracticeWiring } from './practice/practice-wiring';
 import { createRecoveryWiring } from './practice/recovery-wiring';
@@ -339,6 +339,13 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     locale: () => runtimeLocale.current(),
     activeSemitoneShift: () => session.activeSemitoneShift,
     templateLoopCount: () => practice.currentTemplate()?.loopCount ?? null
+  });
+  // A pause that fails in the background stops the song and the warm-up so nothing keeps sounding (Playback lifecycle 13).
+  installBackgroundPause(document, practice.pauseForBackground, () => {
+    session.stop();
+    warmupAudio.stop();
+    progressPresenter.handleSessionEvent({ type: 'playback-failed', reason: 'unknown' });
+    app.setPlaybackFailure('unknown');
   });
   app.setTemplates(await store.listTemplates());
   // A failed first load rejects, so the startup failure screen replaces Home (Failure visibility 4).

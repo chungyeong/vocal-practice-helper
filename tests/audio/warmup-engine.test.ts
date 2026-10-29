@@ -3,7 +3,8 @@ import { createWarmupSchedule, WarmupAudioEngine } from '../../src/audio/warmup-
 type WarmupProgressEvent =
   | { type: 'pass-start'; pass: number; totalPasses: number }
   | { type: 'complete'; pass: number; totalPasses: number }
-  | { type: 'interrupted' };
+  | { type: 'interrupted' }
+  | { type: 'backgrounded' };
 type ProgressAwareWarmupPlay = (
   options: Parameters<typeof createWarmupSchedule>[0],
   onTargetNote?: (note: string) => void,
@@ -36,6 +37,10 @@ function createProgressHarness(options: Parameters<typeof createWarmupSchedule>[
   sources: ScheduledNode[];
   gains: ScheduledNode[];
   createBufferSource: ReturnType<typeof vi.fn>;
+  /** Holds the next audio context resume until the returned function is called. */
+  deferNextResume(): () => void;
+  /** Forgets the preloaded samples so the next play fetches and decodes them. */
+  forgetSamples(): void;
 } {
   const sources: ScheduledNode[] = [];
   const gains: ScheduledNode[] = [];
@@ -86,6 +91,7 @@ function createProgressHarness(options: Parameters<typeof createWarmupSchedule>[
     resume: vi.fn(async () => {
       setState('running');
     }),
+    decodeAudioData: vi.fn(async () => ({}) as AudioBuffer),
     createBufferSource,
     createGain: vi.fn(() => {
       const node: ScheduledNode = { connected: false, started: false, stopped: false };
@@ -111,7 +117,24 @@ function createProgressHarness(options: Parameters<typeof createWarmupSchedule>[
   for (const item of schedule) {
     engine.sampleBuffers.set(item.sample.path, {} as AudioBuffer);
   }
-  return { engine: engine as unknown as WarmupAudioEngine, play: engine.play.bind(engine), setState, sources, gains, createBufferSource };
+  const deferNextResume = () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    context.resume.mockImplementationOnce(() => held.then(() => setState('running')));
+    return () => release();
+  };
+  return {
+    engine: engine as unknown as WarmupAudioEngine,
+    play: engine.play.bind(engine),
+    setState,
+    sources,
+    gains,
+    createBufferSource,
+    deferNextResume,
+    forgetSamples: () => engine.sampleBuffers.clear()
+  };
 }
 
 describe('generated warm-up schedule', () => {
@@ -406,6 +429,134 @@ describe('warm-up system interruption (Playback lifecycle 12)', () => {
     harness.engine.stop();
     harness.setState('suspended');
     harness.setState('interrupted');
+
+    expect(progress).toEqual([]);
+  });
+});
+
+describe('warm-up stop in the background (Playback lifecycle 13)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('window', globalThis);
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('stops every scheduled note and timer of a playing run and reports one background stop', async () => {
+    const progress: WarmupProgressEvent[] = [];
+    const targets: string[] = [];
+    const harness = createProgressHarness(twoPassWarmup);
+    await harness.play(twoPassWarmup, (note) => targets.push(note), (event) => progress.push(event));
+    await vi.advanceTimersByTimeAsync(scheduledStartLeadMs + 1_000);
+    const targetsBeforeHidden = targets.length;
+    expect(targetsBeforeHidden).toBeGreaterThan(0);
+
+    harness.engine.stopForBackground();
+
+    expect(progress.at(-1)).toEqual({ type: 'backgrounded' });
+    expect(harness.sources.length).toBeGreaterThan(0);
+    expect(harness.sources.every((node) => node.stopped && !node.connected)).toBe(true);
+    expect(harness.gains.every((node) => !node.connected)).toBe(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(targets).toHaveLength(targetsBeforeHidden);
+    expect(progress.filter((event) => event.type === 'backgrounded')).toHaveLength(1);
+    expect(progress).not.toContainEqual(expect.objectContaining({ type: 'complete' }));
+    expect(progress).not.toContainEqual({ type: 'interrupted' });
+  });
+
+  it('never schedules a note for a run whose audio context was still resuming when hidden', async () => {
+    const progress: WarmupProgressEvent[] = [];
+    const targets: string[] = [];
+    const harness = createProgressHarness(twoPassWarmup);
+    const releaseResume = harness.deferNextResume();
+
+    const playing = harness.play(twoPassWarmup, (note) => targets.push(note), (event) => progress.push(event));
+    await vi.advanceTimersByTimeAsync(0);
+    harness.engine.stopForBackground();
+    releaseResume();
+    await playing;
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(harness.createBufferSource).not.toHaveBeenCalled();
+    expect(targets).toEqual([]);
+    expect(progress).toEqual([{ type: 'backgrounded' }]);
+  });
+
+  it('never schedules a note for a run still loading its samples when hidden', async () => {
+    const progress: WarmupProgressEvent[] = [];
+    const harness = createProgressHarness(twoPassWarmup);
+    harness.forgetSamples();
+    let releaseFetch: () => void = () => undefined;
+    const heldFetch = new Promise<void>((resolve) => {
+      releaseFetch = resolve;
+    });
+    vi.stubGlobal('document', { baseURI: 'http://127.0.0.1/' });
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      await heldFetch;
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+    }));
+
+    const playing = harness.play(twoPassWarmup, undefined, (event) => progress.push(event));
+    await vi.advanceTimersByTimeAsync(0);
+    harness.engine.stopForBackground();
+    releaseFetch();
+    await playing;
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(harness.createBufferSource).not.toHaveBeenCalled();
+    expect(progress).toEqual([{ type: 'backgrounded' }]);
+  });
+
+  it('reports nothing without an active run: before playing, after completion, after a student stop, or when hidden twice', async () => {
+    const progress: WarmupProgressEvent[] = [];
+    const harness = createProgressHarness({ ...twoPassWarmup, passes: 1 });
+
+    harness.engine.stopForBackground();
+    expect(progress).toEqual([]);
+
+    await harness.play({ ...twoPassWarmup, passes: 1 }, undefined, (event) => progress.push(event));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(progress.at(-1)).toMatchObject({ type: 'complete' });
+    const eventsAfterComplete = progress.length;
+    harness.engine.stopForBackground();
+    expect(progress).toHaveLength(eventsAfterComplete);
+
+    await harness.play({ ...twoPassWarmup, passes: 1 }, undefined, (event) => progress.push(event));
+    harness.engine.stop();
+    harness.engine.stopForBackground();
+    expect(progress).toHaveLength(eventsAfterComplete);
+
+    await harness.play({ ...twoPassWarmup, passes: 1 }, undefined, (event) => progress.push(event));
+    harness.engine.stopForBackground();
+    harness.engine.stopForBackground();
+    expect(progress.slice(eventsAfterComplete)).toEqual([{ type: 'backgrounded' }]);
+  });
+
+  it('leaves no active run when the warm-up options are invalid, so a later background stop reports nothing', async () => {
+    const progress: WarmupProgressEvent[] = [];
+    const harness = createProgressHarness(twoPassWarmup);
+
+    await expect(harness.play({ ...twoPassWarmup, bpm: 61 }, undefined, (event) => progress.push(event))).rejects.toThrow();
+    harness.engine.stopForBackground();
+
+    expect(progress).toEqual([]);
+    expect(harness.createBufferSource).not.toHaveBeenCalled();
+  });
+
+  it('leaves no active run when the audio context cannot be created, so a later background stop reports nothing', async () => {
+    const progress: WarmupProgressEvent[] = [];
+    vi.stubGlobal('AudioContext', class {
+      constructor() {
+        throw new Error('audio unavailable');
+      }
+    });
+    const engine = new WarmupAudioEngine();
+
+    await expect(engine.play(twoPassWarmup, undefined, (event) => progress.push(event))).rejects.toThrow('audio unavailable');
+    engine.stopForBackground();
 
     expect(progress).toEqual([]);
   });

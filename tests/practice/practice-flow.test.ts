@@ -196,7 +196,7 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
     store,
     audio,
     session,
-    warmup: { play: async () => undefined, stop: () => undefined },
+    warmup: { play: async () => undefined, stop: () => undefined, stopForBackground: () => undefined },
     pitchMonitor: { stop: options.stopPitchMonitor ?? (async () => undefined) },
     startPractice: createStartPracticeHandler({
       store,

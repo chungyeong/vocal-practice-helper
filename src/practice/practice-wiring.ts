@@ -19,8 +19,8 @@ export type PracticeWiringView = Pick<
 export interface PracticeWiringDependencies {
   store: TemplateLoaderDependencies['store'] & Pick<LocalPracticeStore, 'listTemplates' | 'deleteTemplate' | 'updateWarmupTemplate' | 'updateTemplateSegment'>;
   audio: TemplateLoaderDependencies['audio'];
-  session: Pick<LocalPracticeSession, 'playbackState' | 'setTemplate' | 'start' | 'pause' | 'resume' | 'stop' | 'changeSemitone' | 'updateSegment'>;
-  warmup: Pick<WarmupAudioEngine, 'play' | 'stop'>;
+  session: Pick<LocalPracticeSession, 'playbackState' | 'setTemplate' | 'start' | 'pause' | 'resume' | 'pauseForBackground' | 'stop' | 'changeSemitone' | 'updateSegment'>;
+  warmup: Pick<WarmupAudioEngine, 'play' | 'stop' | 'stopForBackground'>;
   pitchMonitor: { stop(): Promise<void> };
   startPractice: TemplateLoaderDependencies['startPractice'];
   /** Stops the active recording, if any; resolves whether one was active. */
@@ -63,6 +63,11 @@ export interface PracticeWiring {
   updateCurrentTemplate(template: PracticeTemplate): boolean;
   /** Stops the song, the warm-up and pitch monitoring. */
   stopPractice(): Promise<void>;
+  /**
+   * Pauses the song or stops the warm-up of the current template because the
+   * document became hidden (Playback lifecycle 13); idle playback is unchanged.
+   */
+  pauseForBackground(): Promise<void>;
   /**
    * The target of a pitch frame reported now, at the song's current source
    * position (Target-note feedback 1).
@@ -309,6 +314,15 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       return true;
     },
     stopPractice,
+    pauseForBackground: async () => {
+      if (currentTemplate?.type === 'warmup') {
+        warmup.stopForBackground();
+        return;
+      }
+      if (currentTemplate) {
+        await session.pauseForBackground();
+      }
+    },
     frameTarget: (sourceTimeSec) => {
       const activeShift = dependencies.activeSemitoneShift;
       const songWithKnownKey = currentTemplate?.type === 'song' && activeShift !== undefined;

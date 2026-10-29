@@ -749,3 +749,63 @@ test('keeps the editor key and tempo steppers inside their box from 320 px to de
   }
   expect(problems).toEqual([]);
 });
+
+// ---------------------------------------------------------------------------
+// Playback lifecycle 13: Practice playback pauses when the document is hidden.
+// ---------------------------------------------------------------------------
+
+const BACKGROUNDED_KO = '앱이 백그라운드로 전환되어 재생을 일시정지했습니다.';
+
+async function emulateVisibility(page, state) {
+  await page.evaluate((nextState) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => nextState });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+}
+
+test('pauses a playing song when the page is hidden and keeps it paused when it is visible again', async ({ page }) => {
+  await createBundledSongPractice(page);
+  const transport = page.locator('[data-action="toggle-playback"]');
+  await transport.click();
+  await expect(transport).toHaveAttribute('data-playback-state', 'playing');
+
+  await emulateVisibility(page, 'hidden');
+  await expect(transport).toHaveAttribute('data-playback-state', 'paused');
+  await expect(transport).toHaveText('이어 재생');
+  await expect(page.locator('.practice-message')).toHaveText(BACKGROUNDED_KO);
+
+  await emulateVisibility(page, 'visible');
+  await page.waitForTimeout(1_200);
+  await expect(transport).toHaveAttribute('data-playback-state', 'paused');
+  await expect(page.locator('.practice-message')).toHaveText(BACKGROUNDED_KO);
+
+  await transport.click();
+  await expect(transport).toHaveAttribute('data-playback-state', 'playing');
+});
+
+test('stops a playing warm-up when the page is hidden and plays no further target notes when it is visible again', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('[data-action="new-warmup"]').click();
+  await page.locator('[data-action="start-warmup"]').click();
+  const transport = page.locator('[data-action="toggle-playback"]');
+  const targetNote = page.locator('[data-target-note]');
+  await expect(targetNote).toHaveText('대기');
+  await transport.click();
+  await expect(targetNote).not.toHaveText('대기');
+
+  await emulateVisibility(page, 'hidden');
+  await expect(targetNote).toHaveText('대기');
+  await expect(transport).toHaveText('기준음 재생');
+  await expect(transport).toBeEnabled();
+  await expect(page.locator('.practice-message')).toHaveText(BACKGROUNDED_KO);
+
+  await emulateVisibility(page, 'visible');
+  // Sampled without retrying: a warm-up that kept running would show a target note within this window.
+  const shownTargets = [];
+  for (let sample = 0; sample < 16; sample += 1) {
+    shownTargets.push(await targetNote.textContent());
+    await page.waitForTimeout(250);
+  }
+  expect(shownTargets.filter((text) => text !== '대기')).toEqual([]);
+  await expect(page.locator('.practice-message')).toHaveText(BACKGROUNDED_KO);
+});

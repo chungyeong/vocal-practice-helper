@@ -67,13 +67,19 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
     resume: vi.fn(async () => {
       playbackState = 'playing';
     }),
+    pauseForBackground: vi.fn(async () => {
+      await Promise.resolve();
+      if (playbackState === 'playing') {
+        playbackState = 'paused';
+      }
+    }),
     stop: vi.fn(() => {
       playbackState = 'idle';
     }),
     changeSemitone: vi.fn<(requestedShift: number) => void>(),
     updateSegment: vi.fn<(segment: PracticeTemplate['segment']) => void>()
   };
-  const warmup = { play: vi.fn<WarmupAudioEngine['play']>(async () => undefined), stop: vi.fn() };
+  const warmup = { play: vi.fn<WarmupAudioEngine['play']>(async () => undefined), stop: vi.fn(), stopForBackground: vi.fn() };
   const pitchMonitor = { stop: vi.fn(async () => undefined) };
   const view = {
     setPitchShiftCapability: vi.fn(),
@@ -343,6 +349,70 @@ describe('practice wiring shared by main.ts and the Practice flow tests', () => 
   });
 });
 
+describe('practice wiring in the background (Playback lifecycle 13)', () => {
+  it('pauses the playing song session and leaves the warm-up alone', async () => {
+    const harness = createWiringHarness([songTemplate('a')]);
+    await harness.handlers.onOpenTemplate('a');
+    await harness.handlers.onTogglePlayback();
+
+    await harness.wiring.pauseForBackground();
+
+    expect(harness.session.pauseForBackground).toHaveBeenCalledOnce();
+    expect(harness.session.playbackState).toBe('paused');
+    expect(harness.warmup.stopForBackground).not.toHaveBeenCalled();
+    expect(harness.session.stop).not.toHaveBeenCalled();
+    expect(harness.pitchMonitor.stop).not.toHaveBeenCalled();
+    expect(harness.stopRecordingIfActive).not.toHaveBeenCalled();
+  });
+
+  it('stops the current warm-up, whose background event clears its target note, and leaves the song session alone', async () => {
+    const harness = createWiringHarness([warmupTemplate('w')]);
+    await harness.handlers.onOpenTemplate('w');
+    const { onTargetNote, onProgress } = await playOpenedWarmup(harness);
+    onTargetNote('D3');
+    harness.warmup.stopForBackground.mockImplementationOnce(() => onProgress({ type: 'backgrounded' }));
+
+    await harness.wiring.pauseForBackground();
+
+    expect(harness.warmup.stopForBackground).toHaveBeenCalledOnce();
+    expect(harness.progress.handleWarmupEvent).toHaveBeenLastCalledWith({ type: 'backgrounded' });
+    expect(harness.wiring.frameTarget(null)).toBeNull();
+    expect(harness.session.pauseForBackground).not.toHaveBeenCalled();
+    expect(harness.warmup.stop).not.toHaveBeenCalled();
+    expect(harness.pitchMonitor.stop).not.toHaveBeenCalled();
+    expect(harness.stopRecordingIfActive).not.toHaveBeenCalled();
+  });
+
+  it('does nothing before a template is opened', async () => {
+    const harness = createWiringHarness([songTemplate('a')]);
+
+    await harness.wiring.pauseForBackground();
+
+    expect(harness.session.pauseForBackground).not.toHaveBeenCalled();
+    expect(harness.warmup.stopForBackground).not.toHaveBeenCalled();
+  });
+
+  it('rejects with the failure of the song session pause', async () => {
+    const harness = createWiringHarness([songTemplate('a')]);
+    await harness.handlers.onOpenTemplate('a');
+    const failure = new Error('pause failed');
+    harness.session.pauseForBackground.mockRejectedValueOnce(failure);
+
+    await expect(harness.wiring.pauseForBackground()).rejects.toBe(failure);
+  });
+
+  it('rejects with the failure of the warm-up stop', async () => {
+    const harness = createWiringHarness([warmupTemplate('w')]);
+    await harness.handlers.onOpenTemplate('w');
+    const failure = new Error('stop failed');
+    harness.warmup.stopForBackground.mockImplementationOnce(() => {
+      throw failure;
+    });
+
+    await expect(harness.wiring.pauseForBackground()).rejects.toBe(failure);
+  });
+});
+
 describe('the target of each reported frame (Target-note feedback 1, 5)', () => {
   const REFERENCE = [
     { timeSec: 0, midi: 60, origin: 'analysis' as const, confidence: 0.9 },
@@ -463,7 +533,7 @@ describe('practice wiring for warm-up edits and template deletion on the real st
     for (const template of templates) {
       await store.saveTemplate(template);
     }
-    const warmup = { play: vi.fn<WarmupAudioEngine['play']>(async () => undefined), stop: vi.fn() };
+    const warmup = { play: vi.fn<WarmupAudioEngine['play']>(async () => undefined), stop: vi.fn(), stopForBackground: vi.fn() };
     const view = {
       setPitchShiftCapability: vi.fn(),
       setPlaybackFailure: vi.fn(),
@@ -480,6 +550,7 @@ describe('practice wiring for warm-up edits and template deletion on the real st
         start: vi.fn(async () => undefined),
         pause: vi.fn(async () => undefined),
         resume: vi.fn(async () => undefined),
+        pauseForBackground: vi.fn(async () => undefined),
         stop: vi.fn(),
         changeSemitone: vi.fn(),
         updateSegment: vi.fn()

@@ -1250,3 +1250,184 @@ describe('a moved practice range follows the next-pass rule (Practice range fine
     expect(harness.segments()).toEqual([MOVED]);
   });
 });
+
+describe('practice session pause in the background (Playback lifecycle 13)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('window', globalThis);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('pauses a playing pass at its offset, reports only playback-backgrounded, and resumes there without a new pass', async () => {
+    const harness = createEngineSession();
+    await harness.session.start();
+    await flushPromises();
+    harness.advanceSec(4);
+
+    await harness.session.pauseForBackground();
+
+    expect(harness.session.playbackState).toBe('paused');
+    expect(harness.events).toEqual([{ type: 'play', pass: 1 }, { type: 'playback-started', pass: 1 }, { type: 'playback-backgrounded' }]);
+    expect(harness.audibleSources()).toHaveLength(0);
+    await flushPromises();
+    expect(harness.audibleSources()).toHaveLength(0);
+
+    await harness.session.resume();
+    expect(harness.audibleSources()).toHaveLength(1);
+    expect(harness.audibleSources()[0]?.offsetSec).toBeCloseTo(4);
+    expect(harness.events.filter((event) => event.type === 'play')).toHaveLength(1);
+    expect(harness.events.at(-1)).toEqual({ type: 'playback-started', pass: 1 });
+  });
+
+  it('freezes the remaining rest when hidden during rest and continues it only on Resume', async () => {
+    vi.useFakeTimers();
+    const harness = createEngineSession({ template: { loopCount: 2, restSeconds: 2 } });
+    await harness.session.start();
+    await vi.advanceTimersByTimeAsync(0);
+    harness.audibleSources()[0]?.end();
+    await vi.advanceTimersByTimeAsync(500);
+
+    await harness.session.pauseForBackground();
+
+    expect(harness.session.playbackState).toBe('paused');
+    expect(harness.events.at(-1)).toEqual({ type: 'playback-backgrounded' });
+    expect(eventTypes(harness.events)).not.toContain('paused');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(harness.events.filter((event) => event.type === 'play')).toHaveLength(1);
+    expect(harness.events.at(-1)).toEqual({ type: 'playback-backgrounded' });
+
+    await harness.session.resume();
+    expect(harness.events.at(-1)).toEqual({ type: 'rest-resumed', nextPass: 2 });
+    await vi.advanceTimersByTimeAsync(1_400);
+    expect(harness.events.filter((event) => event.type === 'play')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(harness.events.filter((event) => event.type === 'play')).toEqual([{ type: 'play', pass: 1 }, { type: 'play', pass: 2 }]);
+  });
+
+  it('settles a start whose audio context is still resuming as paused, silent after it resumes, even when hidden twice', async () => {
+    const harness = createEngineSession({ initialState: 'suspended' });
+    const pendingResume = harness.deferNextResume();
+
+    await harness.session.start();
+    await harness.session.pauseForBackground();
+    await harness.session.pauseForBackground();
+    pendingResume.resolve();
+    await flushPromises();
+
+    expect(harness.session.playbackState).toBe('paused');
+    expect(harness.startedSources()).toHaveLength(0);
+    expect(harness.events).toEqual([{ type: 'play', pass: 1 }, { type: 'playback-backgrounded' }]);
+
+    await harness.session.resume();
+    expect(harness.startedSources()).toHaveLength(1);
+    expect(harness.startedSources()[0]?.offsetSec).toBe(0);
+  });
+
+  it('never reports a start whose render resolves after the document was hidden', async () => {
+    const { port, plays } = createDeferredPort();
+    const events: PracticeProgressEvent[] = [];
+    const session = new LocalPracticeSession(port, undefined, (event) => events.push(event));
+    session.setTemplate(songTemplate({ semitoneShift: -2 }));
+
+    await session.start();
+    await session.pauseForBackground();
+    plays[0]?.result.resolve('started');
+    await flushPromises();
+
+    expect(session.playbackState).toBe('paused');
+    expect(port.pause).toHaveBeenCalledOnce();
+    expect(eventTypes(events)).toEqual(['play', 'preparing-shift', 'playback-backgrounded']);
+  });
+
+  it('settles a Resume still waiting for its audio as paused and silent when the document is hidden', async () => {
+    const harness = createEngineSession();
+    await harness.session.start();
+    await flushPromises();
+    await harness.session.pause();
+    const pendingResume = harness.deferNextResume();
+
+    const resuming = harness.session.resume();
+    await harness.session.pauseForBackground();
+    pendingResume.resolve();
+    await resuming;
+    await flushPromises();
+
+    expect(harness.session.playbackState).toBe('paused');
+    expect(harness.audibleSources()).toHaveLength(0);
+    expect(harness.events.at(-1)).toEqual({ type: 'playback-backgrounded' });
+    expect(eventTypes(harness.events)).not.toContain('playback-interrupted');
+  });
+
+  it('changes nothing and calls no audio when idle or already paused by the student', async () => {
+    const { port, plays } = createDeferredPort();
+    const events: PracticeProgressEvent[] = [];
+    const session = new LocalPracticeSession(port, undefined, (event) => events.push(event));
+    session.setTemplate(songTemplate());
+    port.stop.mockClear();
+
+    await session.pauseForBackground();
+    expect(events).toEqual([]);
+    expect(session.playbackState).toBe('idle');
+    expect(port.pause).not.toHaveBeenCalled();
+    expect(port.stop).not.toHaveBeenCalled();
+
+    await session.start();
+    plays[0]?.result.resolve('started');
+    await flushPromises();
+    await session.pause();
+    const eventsWhilePaused = events.length;
+    await session.pauseForBackground();
+
+    expect(events.slice(eventsWhilePaused)).toEqual([]);
+    expect(events.at(-1)).toEqual({ type: 'paused' });
+    expect(port.pause).toHaveBeenCalledOnce();
+    expect(session.playbackState).toBe('paused');
+  });
+
+  it('ignores a system interruption that follows a background pause', async () => {
+    const harness = createEngineSession();
+    await harness.session.start();
+    await flushPromises();
+    await harness.session.pauseForBackground();
+    const eventsAfterBackground = harness.events.length;
+
+    harness.setState('suspended');
+    harness.setState('running');
+    await flushPromises();
+
+    expect(harness.events.slice(eventsAfterBackground)).toEqual([]);
+    expect(harness.audibleSources()).toHaveLength(0);
+    expect(harness.session.playbackState).toBe('paused');
+  });
+
+  it('keeps the interruption of a system interruption that arrived first and reports no background pause', async () => {
+    const harness = createEngineSession();
+    await harness.session.start();
+    await flushPromises();
+    harness.setState('suspended');
+    expect(harness.events.at(-1)).toEqual({ type: 'playback-interrupted' });
+    const eventsAfterInterruption = harness.events.length;
+
+    await harness.session.pauseForBackground();
+
+    expect(harness.events.slice(eventsAfterInterruption)).toEqual([]);
+    expect(harness.session.playbackState).toBe('paused');
+  });
+
+  it('reports a later student Pause as paused after a background pause was resumed', async () => {
+    const harness = createEngineSession();
+    await harness.session.start();
+    await flushPromises();
+    await harness.session.pauseForBackground();
+    await harness.session.resume();
+    const eventsAfterResume = harness.events.length;
+
+    await harness.session.pause();
+
+    expect(harness.events.slice(eventsAfterResume)).toEqual([{ type: 'paused' }]);
+    expect(harness.session.playbackState).toBe('paused');
+  });
+});

@@ -6,7 +6,7 @@ export const APP_LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
 
 export type AppLocale = (typeof APP_LOCALES)[number];
 export type LanguagePreference = 'system' | AppLocale;
-export type PracticeRuntimeMessageKey = 'playing' | 'preparing-shift' | 'rest' | 'paused' | 'interrupted' | 'complete' | 'recording-limit';
+export type PracticeRuntimeMessageKey = 'playing' | 'preparing-shift' | 'rest' | 'paused' | 'interrupted' | 'backgrounded' | 'complete' | 'recording-limit';
 
 export interface PracticeRuntimeMessageParameters {
   pass?: number;
@@ -1769,6 +1769,7 @@ export function practiceRuntimeMessage(
       rest: `다음 ${nextPass}회차 전 휴식`,
       paused: '연습을 일시정지했습니다.',
       interrupted: '다른 앱이나 시스템이 오디오를 가져가 재생이 중단되었습니다.',
+      backgrounded: '앱이 백그라운드로 전환되어 재생을 일시정지했습니다.',
       complete: '설정한 반복 연습이 끝났습니다.',
       'recording-limit': '최대 10분에 도달해 녹음을 저장합니다.'
     },
@@ -1778,6 +1779,7 @@ export function practiceRuntimeMessage(
       rest: `Rest before pass ${nextPass}.`,
       paused: 'Practice is paused.',
       interrupted: 'Playback was interrupted by the system or another app.',
+      backgrounded: 'Playback paused because the app went to the background.',
       complete: 'The scheduled practice repeats are complete.',
       'recording-limit': 'The 10-minute limit was reached. Saving the recording.'
     },
@@ -1787,6 +1789,7 @@ export function practiceRuntimeMessage(
       rest: `次の${nextPass}回目まで休憩`,
       paused: '練習を一時停止しました。',
       interrupted: 'システムまたは他のアプリによって再生が中断されました。',
+      backgrounded: 'アプリがバックグラウンドに移ったため、再生を一時停止しました。',
       complete: '設定した反復練習が終了しました。',
       'recording-limit': '10分の上限に達したため、録音を保存します。'
     },
@@ -1796,6 +1799,7 @@ export function practiceRuntimeMessage(
       rest: `第 ${nextPass} 次前休息`,
       paused: '练习已暂停。',
       interrupted: '播放被系统或其他应用中断。',
+      backgrounded: '应用已转到后台，播放已暂停。',
       complete: '设定的重复练习已完成。',
       'recording-limit': '已达到 10 分钟上限，正在保存录音。'
     },
@@ -1805,6 +1809,7 @@ export function practiceRuntimeMessage(
       rest: `第 ${nextPass} 次前休息`,
       paused: '練習已暫停。',
       interrupted: '播放被系統或其他應用程式中斷。',
+      backgrounded: '應用程式已移至背景，播放已暫停。',
       complete: '設定的重複練習已完成。',
       'recording-limit': '已達 10 分鐘上限，正在儲存錄音。'
     },
@@ -1814,6 +1819,7 @@ export function practiceRuntimeMessage(
       rest: `Descanso antes de la repetición ${nextPass}.`,
       paused: 'La práctica está en pausa.',
       interrupted: 'El sistema u otra aplicación interrumpió la reproducción.',
+      backgrounded: 'La reproducción se pausó porque la aplicación pasó a segundo plano.',
       complete: 'Las repeticiones programadas terminaron.',
       'recording-limit': 'Se alcanzó el límite de 10 minutos. Guardando la grabación.'
     }

@@ -110,6 +110,28 @@ paths as production-ready.
    note immediately, returns the transport to `Play`, and shows the same
    message; it never keeps sounding or advancing target notes. An interruption
    while idle or already paused changes nothing and shows no message.
+13. When the app or browser tab goes to the background (the document becomes
+   hidden) during Practice, playback stops sounding. A song session that is
+   playing, starting a pass, or resting enters `paused` (pass and offset
+   retained) or `paused-rest` (remaining rest retained), as the student's
+   `Pause` would; a warm-up stops every scheduled note and timer and returns
+   its transport to `Play`. Practice tells the student, in the current
+   locale, that playback was paused because the app went to the background.
+   Returning to the foreground never continues on its own; only the
+   student's `Resume` or `Play` does. A start that is still preparing when the
+   document is hidden (decoding, rendering, or resuming the audio context)
+   never becomes audible while hidden or after returning: a song start or
+   `Resume` still waiting for its audio settles as paused, and a warm-up
+   still loading its samples or resuming its audio context settles as
+   stopped with its transport on `Play`. Going to the
+   background while idle, already paused (including a system interruption
+   that arrived first, whose clause 12 message stays), or outside Practice
+   changes nothing and shows no message. If pausing fails, Practice stops the
+   song or warm-up and shows the playback failure message, so nothing keeps
+   sounding. A recording in progress and the pitch monitor are not changed by
+   this rule. (Amended 2026-10-29:
+   playback previously kept sounding in the background, observed on the
+   Android app.)
 
 ## Recording, playback, and export truthfulness
 

@@ -2,7 +2,7 @@
 
 import { Blob as NodeBlob } from 'node:buffer';
 import { decimatePitchSamples, type DetectedPitch } from '../src/audio/pitch';
-import { recordingRecoveryMessage, uiFeedbackMessage } from '../src/i18n/catalog';
+import { playbackFailureMessage, practiceRuntimeMessage, recordingRecoveryMessage, uiFeedbackMessage } from '../src/i18n/catalog';
 import type { ActiveLocalRecording, StartRecordingOptions } from '../src/media/recording';
 import type { AppSettings, LocalPracticeStore, LocalRecording, PracticeTemplate } from '../src/storage/local-store';
 
@@ -17,6 +17,7 @@ interface FakePitchMonitor {
   /** Every tuning offset this monitor was given, starting with the one it was created with. */
   offsets: number[];
   starts: number;
+  stops: number;
   /** The frame callback main.ts started this monitor with. */
   onPitch: ((pitch: DetectedPitch) => void) | null;
 }
@@ -42,7 +43,18 @@ const harness = vi.hoisted(() => ({
   playedSegments: [] as unknown[],
   failSegmentSaves: false,
   /** While set, a practice range save waits for it before it reaches the store. */
-  segmentSaveGate: null as Promise<void> | null
+  segmentSaveGate: null as Promise<void> | null,
+  /** How often main.ts stopped the warm-up engine, and stopped it for the background. */
+  warmupStops: 0,
+  warmupBackgroundStops: 0,
+  /** While set, a background stop of the warm-up throws. */
+  failWarmupBackgroundStop: false,
+  /** How often main.ts stopped the song audio engine. */
+  songStops: 0,
+  /** The pass-end callback of every song pass played; calling one ends that pass. */
+  songPassEnds: [] as Array<() => void>,
+  /** While set, pausing the song audio engine throws. */
+  failSongPause: false
 }));
 
 vi.mock('../src/styles.css', () => ({}));
@@ -76,12 +88,18 @@ vi.mock('../src/audio/engine', () => ({
       return undefined;
     }
     // A started pass keeps playing until the test ends; it never reports its end.
-    async play(request: { segment: unknown }) {
+    async play(request: { segment: unknown; onEnded: () => void }) {
       harness.playedSegments.push(request.segment);
+      harness.songPassEnds.push(request.onEnded);
       return undefined;
     }
+    async pause() {
+      if (harness.failSongPause) {
+        throw new Error(INTERNAL_ERROR_TEXT);
+      }
+    }
     stop() {
-      return undefined;
+      harness.songStops += 1;
     }
   }
 }));
@@ -91,7 +109,13 @@ vi.mock('../src/audio/warmup-engine', () => ({
       return undefined;
     }
     stop() {
-      return undefined;
+      harness.warmupStops += 1;
+    }
+    stopForBackground() {
+      harness.warmupBackgroundStops += 1;
+      if (harness.failWarmupBackgroundStop) {
+        throw new Error(INTERNAL_ERROR_TEXT);
+      }
     }
   }
 }));
@@ -99,6 +123,7 @@ vi.mock('../src/audio/live-pitch-monitor', () => ({
   LivePitchMonitor: class implements FakePitchMonitor {
     offsets: number[];
     starts = 0;
+    stops = 0;
     onPitch: ((pitch: DetectedPitch) => void) | null = null;
     constructor(options: { tuningOffsetCents: number }) {
       this.offsets = [options.tuningOffsetCents];
@@ -112,7 +137,7 @@ vi.mock('../src/audio/live-pitch-monitor', () => ({
       this.onPitch = onPitch;
     }
     async stop() {
-      return undefined;
+      this.stops += 1;
     }
   }
 }));
@@ -310,6 +335,9 @@ function startedMonitor(): FakePitchMonitor {
   return started[0];
 }
 
+let visibilityListeners: EventListenerOrEventListenerObject[] = [];
+let addDocumentListener: { mockRestore(): void } | null = null;
+
 beforeEach(() => {
   harness.stored = storedSettings();
   harness.templates = [warmupTemplate()];
@@ -326,12 +354,31 @@ beforeEach(() => {
   harness.playedSegments = [];
   harness.failSegmentSaves = false;
   harness.segmentSaveGate = null;
+  harness.warmupStops = 0;
+  harness.warmupBackgroundStops = 0;
+  harness.failWarmupBackgroundStop = false;
+  harness.songStops = 0;
+  harness.songPassEnds = [];
+  harness.failSongPause = false;
   document.documentElement.removeAttribute('lang');
+  visibilityListeners = [];
+  addDocumentListener = vi.spyOn(document, 'addEventListener').mockImplementation(function record(this: Document, ...args: Parameters<Document['addEventListener']>) {
+    if (args[0] === 'visibilitychange') {
+      visibilityListeners.push(args[1]);
+    }
+    EventTarget.prototype.addEventListener.apply(this, args);
+  });
 });
 
 afterEach(() => {
   Reflect.deleteProperty(navigator, 'storage');
   document.body.innerHTML = '';
+  // Each boot installs main.ts's background listener on the shared jsdom document; a later test never hears an earlier app.
+  addDocumentListener?.mockRestore();
+  for (const listener of visibilityListeners) {
+    document.removeEventListener('visibilitychange', listener);
+  }
+  Reflect.deleteProperty(document, 'visibilityState');
 });
 
 describe('main.ts: the first recovery-list load (Failure visibility 4)', () => {
@@ -851,5 +898,126 @@ describe('main.ts: the practice range fine-tune (Practice range fine-tune 3, 4, 
     harness.audioEngines[0].playbackPositionSec = 0.7;
     startedMonitor().onPitch?.({ timestampMs: 8_000, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4 · on pitch');
+  });
+});
+
+describe('main.ts: Practice playback in the background (Playback lifecycle 13)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function setVisibility(state: DocumentVisibilityState): void {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+
+  function transportState(root: HTMLElement): string | undefined {
+    return root.querySelector<HTMLElement>('[data-action="toggle-playback"]')?.dataset.playbackState;
+  }
+
+  async function playSong(root: HTMLElement): Promise<void> {
+    click(root, '[data-action="open-template"][data-template-id="s1"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(transportState(root)).toBe('playing'));
+    await settle();
+  }
+
+  it('pauses a playing song with the background message and stays paused when the app returns', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 2 })];
+    const root = await boot();
+    await playSong(root);
+
+    setVisibility('hidden');
+    await settle();
+
+    expect(transportState(root)).toBe('paused');
+    expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'backgrounded'));
+    setVisibility('visible');
+    await settle();
+    expect(transportState(root)).toBe('paused');
+    expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'backgrounded'));
+    expect(harness.playedSegments).toHaveLength(1);
+    expect(harness.warmupBackgroundStops).toBe(0);
+  });
+
+  it('writes the background message in the language the student switched to after start', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 2 })];
+    const root = await boot();
+    await chooseLanguage(root, 'ja');
+    await playSong(root);
+
+    setVisibility('hidden');
+    await settle();
+
+    expect(practiceMessage(root)).toBe(practiceRuntimeMessage('ja', 'backgrounded'));
+  });
+
+  it('stops the current warm-up for the background', async () => {
+    const root = await boot();
+    await openPractice(root);
+    click(root, '[data-action="toggle-playback"]');
+    await settle();
+
+    setVisibility('hidden');
+    await settle();
+
+    expect(harness.warmupBackgroundStops).toBe(1);
+    expect(practiceMessage(root)).not.toBe(playbackFailureMessage('en', 'unknown'));
+  });
+
+  it('stops the song and the warm-up and shows the playback failure message when the background pause fails', async () => {
+    harness.failWarmupBackgroundStop = true;
+    const root = await boot();
+    await openPractice(root);
+    click(root, '[data-action="toggle-playback"]');
+    await settle();
+    const stopsBeforeHidden = harness.warmupStops;
+
+    setVisibility('hidden');
+    await settle();
+
+    expect(harness.warmupBackgroundStops).toBe(1);
+    expect(harness.warmupStops).toBe(stopsBeforeHidden + 1);
+    expect(practiceMessage(root)).toBe(playbackFailureMessage('en', 'unknown'));
+    expect(root.querySelector('[data-action="toggle-playback"]')?.textContent).toBe('Play reference');
+    expect(practiceMessage(root)).not.toContain(INTERNAL_ERROR_TEXT);
+  });
+
+  it('stops a song whose background pause fails, returns it to Play at the first pass with the failure message, and keeps the pitch monitor', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 0 })];
+    harness.failSongPause = true;
+    const root = await boot();
+    await playSong(root);
+    await vi.waitFor(() => expect(startedMonitor().onPitch).not.toBeNull());
+    harness.songPassEnds.at(-1)?.();
+    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 2 of 3'));
+    const songStopsBeforeHidden = harness.songStops;
+    const monitorStopsBeforeHidden = startedMonitor().stops;
+
+    setVisibility('hidden');
+    await settle();
+
+    expect(harness.songStops).toBe(songStopsBeforeHidden + 1);
+    expect(transportState(root)).toBe('idle');
+    expect(root.querySelector('[data-action="toggle-playback"]')?.textContent).toBe('Play');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
+    expect(practiceMessage(root)).toBe(playbackFailureMessage('en', 'unknown'));
+    expect(startedMonitor().stops).toBe(monitorStopsBeforeHidden);
+  });
+
+  it('changes nothing on Home before any template is opened', async () => {
+    const root = await boot();
+
+    setVisibility('hidden');
+    await settle();
+
+    expect(currentView(root)).toBe('home');
+    expect(harness.warmupBackgroundStops).toBe(0);
+    expect(harness.warmupStops).toBe(0);
+    expect(root.querySelector('.practice-message')).toBeNull();
   });
 });

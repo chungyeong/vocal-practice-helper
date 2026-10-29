@@ -113,6 +113,7 @@ Observed but not changed:
   - English Practice, from the pitch heading row above.
   - The English song editor and the Korean song editor, from the key and tempo steppers. In Korean the "원래 속도" reset button is pushed past the right edge.
 - Warm-up and song playback keep running while the app is in the background.
+  This was then changed: Practice now pauses when the app goes to the background (Playback lifecycle 13). See the run below.
 
 The editor stepper overflow listed above was then fixed by letting each stepper wrap its reset onto its own row. The same emulator, with an APK built from that change, shows no page overflow and no stepper control outside its box in any of the six languages, at the default values and at key +12 with the minimum tempo:
 
@@ -133,6 +134,56 @@ zh-TW song editor with source, key +12 / tempo minimum: scrollWidth=412 clientWi
 ```
 
 This is emulator evidence only. The emulator gives no sung input: every take reports not enough targeted singing, and the camera is the emulator's virtual scene. The physical-device rows below still apply.
+
+## Android emulator background pause run — 2026-10-29
+
+This run used the same emulator (Android 16, WebView 133) with an APK built from the background-pause change. The app was in Korean. A probe recorded the page's `visibilitychange` events while it pressed a key and then reopened the app. HOME produced `hidden` and then `visible`. The Recents overview (`KEYCODE_APP_SWITCH`) produced no event:
+
+```text
+$ AWAY_KEY=KEYCODE_HOME node <scratch>/android-e2e/probe-visibility-key.cjs
+KEYCODE_HOME: {"vis":["start visible","visibilitychange hidden at 693039","visibilitychange visible at 696639"],"ticks":66}
+$ AWAY_KEY=KEYCODE_APP_SWITCH node <scratch>/android-e2e/probe-visibility-key.cjs
+KEYCODE_APP_SWITCH: {"vis":["start visible"],"ticks":133}
+```
+
+The song was started and then left in four ways:
+- HOME;
+- the Recents overview alone;
+- Recents, then the system Settings app;
+- the screen turned off.
+
+The warm-up was started and then left with HOME. The "app audio players" lines list the app's Android audio streams while it is away. They stay `started` in every case, so they do not show whether anything was audible. In the block below, adb's `Warning:` lines are left out and the scratch path is shortened.
+
+```text
+$ node <scratch>/android-e2e/evidence-pr10.cjs
+song before HOME: transport="일시정지" state=playing message="1회차 재생 중"
+  while away (HOME): app audio players state:started, state:started
+song after HOME: transport="이어 재생" state=paused message="앱이 백그라운드로 전환되어 재생을 일시정지했습니다."
+song 1.5 s later: transport="이어 재생" state=paused message="앱이 백그라운드로 전환되어 재생을 일시정지했습니다."
+song before Recents only: transport="일시정지" state=playing message="1회차 재생 중"
+  while away (Recents only): app audio players state:started, state:started
+song after Recents only: transport="일시정지" state=playing message="1회차 재생 중"
+song 1.5 s later: transport="일시정지" state=playing message="다음 2회차 전 휴식"
+song before Recents then Settings app: transport="일시정지" state=playing message="다음 2회차 전 휴식"
+  while away (Recents then Settings app): app audio players state:started, state:started
+song after Recents then Settings app: transport="이어 재생" state=paused message="앱이 백그라운드로 전환되어 재생을 일시정지했습니다."
+song 1.5 s later: transport="이어 재생" state=paused message="앱이 백그라운드로 전환되어 재생을 일시정지했습니다."
+song before screen off: transport="일시정지" state=playing message="2회차 재생 중"
+  while away (screen off): app audio players state:started, state:started
+song after screen off: transport="이어 재생" state=paused message="앱이 백그라운드로 전환되어 재생을 일시정지했습니다."
+song 1.5 s later: transport="이어 재생" state=paused message="앱이 백그라운드로 전환되어 재생을 일시정지했습니다."
+warm-up before HOME: transport="기준음 재생" state=(none) message="" target="C3"
+  while away (HOME): app audio players state:started, state:started, state:started
+warm-up after HOME: transport="기준음 재생" state=(none) message="앱이 백그라운드로 전환되어 재생을 일시정지했습니다." target="대기"
+warm-up 2 s later: target="대기"
+```
+
+Result:
+- HOME, switching to another app, and turning the screen off paused the song with the background message, and it stayed paused after returning.
+- The warm-up stopped on HOME and its target went back to the waiting placeholder.
+- The Recents overview alone does not hide the document (no `visibilitychange`, as the probe above shows). The song kept playing there and moved on into its rest. The background rule applies once another app takes the foreground.
+
+The emulator cannot show whether sound actually stopped. Audible silence, iOS, and real-device behavior still need the physical-device check.
 
 ## Practice pitch chart run — 2026-10-28
 

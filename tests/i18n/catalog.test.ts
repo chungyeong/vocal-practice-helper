@@ -177,7 +177,7 @@ describe('local interface translations', () => {
   });
 
   it.each<AppLocale>(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'])('provides every typed practice runtime status for %s', (locale) => {
-    for (const key of ['playing', 'preparing-shift', 'rest', 'paused', 'interrupted', 'complete', 'recording-limit'] as const) {
+    for (const key of ['playing', 'preparing-shift', 'rest', 'paused', 'interrupted', 'backgrounded', 'complete', 'recording-limit'] as const) {
       const message: unknown = practiceRuntimeMessage(locale, key, { pass: 1, semitoneShift: 0, nextPass: 2 });
       expect(typeof message, `${locale} ${key}`).toBe('string');
       expect(String(message).trim().length, `${locale} ${key}`).toBeGreaterThan(0);
@@ -508,6 +508,17 @@ describe('local interface translations', () => {
       expect(practiceRuntimeMessage(locale, 'interrupted')).not.toBe(english);
     }
     expect(practiceRuntimeMessage('zh-CN', 'interrupted')).not.toBe(practiceRuntimeMessage('zh-TW', 'interrupted'));
+  });
+
+  it('says in every locale that playback paused because the app went to the background (Playback lifecycle 13)', () => {
+    expect(Object.fromEntries((['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const).map((locale) => [locale, practiceRuntimeMessage(locale, 'backgrounded')]))).toEqual({
+      ko: '앱이 백그라운드로 전환되어 재생을 일시정지했습니다.',
+      en: 'Playback paused because the app went to the background.',
+      ja: 'アプリがバックグラウンドに移ったため、再生を一時停止しました。',
+      'zh-CN': '应用已转到后台，播放已暂停。',
+      'zh-TW': '應用程式已移至背景，播放已暫停。',
+      es: 'La reproducción se pausó porque la aplicación pasó a segundo plano.'
+    });
   });
 
   it('explains an audio output that cannot start as its own typed playback failure in every locale', () => {

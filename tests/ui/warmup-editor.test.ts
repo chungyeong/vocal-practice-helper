@@ -113,11 +113,12 @@ function mountWithRealWiring(store: PracticeWiringDependencies['store']) {
       start: async () => undefined,
       pause: async () => undefined,
       resume: async () => undefined,
+      pauseForBackground: async () => undefined,
       stop: () => undefined,
       changeSemitone: () => undefined,
       updateSegment: () => undefined
     },
-    warmup: { play: async () => undefined, stop: () => undefined },
+    warmup: { play: async () => undefined, stop: () => undefined, stopForBackground: () => undefined },
     pitchMonitor: { stop: async () => undefined },
     startPractice: async () => songTemplate('never'),
     stopRecordingIfActive: async () => false,

@@ -305,11 +305,12 @@ describe('one runtime locale shared by the settings and practice wiring', () => 
         start: async () => undefined,
         pause: async () => undefined,
         resume: async () => undefined,
+        pauseForBackground: async () => undefined,
         stop: () => undefined,
         changeSemitone: () => undefined,
         updateSegment: () => undefined
       },
-      warmup: { play: async () => undefined, stop: () => undefined },
+      warmup: { play: async () => undefined, stop: () => undefined, stopForBackground: () => undefined },
       pitchMonitor: { stop: async () => undefined },
       startPractice: async () => {
         throw new Error('this harness starts no song');
