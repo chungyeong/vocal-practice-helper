@@ -129,7 +129,8 @@ web feature only works there if the native layer lets it through.
    video result with fake media, and derives permission origin from the active
    Playwright base URL.
 2. The Android instrumentation smoke test asserts the configured application ID
-   `com.vocalpractice.helper`; delivery automation must not present the generated
+   `com.vocaldrill.app` (amended 2026-10-29, see
+   `local-vocal-practice-pwa.md`); delivery automation must not present the generated
    Capacitor placeholder test as native coverage.
 3. The repository declares Node 26 and the lockfile-generating npm version
    (the npm bundled with the pinned Node 26 release).

@@ -63,3 +63,73 @@ export PATH="$JAVA_HOME/bin:$PATH"
 npm run verify:android
 ```
 
+## Android release (Play upload)
+
+Play 업로드용 AAB는 업로드 키가 필요하므로 소유자 컴퓨터에서만 만들고, Gitea CI는
+release 작업을 실행하지 않습니다. 앱 식별자는 `com.vocaldrill.app`입니다. 이전
+식별자로 설치한 Debug 앱은 별도 앱으로 남고, 그 앱의 로컬 데이터는 새 앱으로
+옮겨지지 않습니다.
+
+```bash
+npm run bundle:android
+# 결과: android/app/build/outputs/bundle/release/app-release.aab
+```
+
+서명 값은 저장소 밖의 Java properties 파일에서 읽습니다. 키는 `storeFile`,
+`storePassword`, `keyAlias`, `keyPassword` 네 개입니다. 상대 경로 `storeFile`은
+properties 파일이 있는 디렉터리를 기준으로 해석합니다. 파일 경로는 다음 순서로
+정합니다.
+
+1. Gradle 속성 `-PvocalDrillKeystoreProperties=/절대/경로/keystore.properties`
+   (상대 경로는 `android/app` 기준으로 해석되므로 절대 경로를 씁니다)
+2. 환경 변수 `VOCAL_DRILL_KEYSTORE_PROPERTIES`
+3. 기본값 `~/.config/vocal-drill/keystore.properties`
+
+```properties
+storeFile=upload.jks
+storePassword=...
+keyAlias=upload
+keyPassword=...
+```
+
+- 파일이 없거나 키가 없거나 비어 있으면 release 빌드는 실패하고, 읽은 경로와
+  문제 키 이름을 알려 줍니다. 값(비밀번호)은 출력하지 않습니다. 서명되지 않거나
+  Debug 키로 서명된 산출물로 대신하지 않습니다.
+- `assembleDebug`와 CI의 `android-debug` 작업은 이 파일을 읽지 않습니다.
+- release 산출물을 만드는 작업은 `bundleRelease`, `assembleRelease`처럼 이름 전체로
+  요청합니다. `assemble`, `build`, `bundle`도 서명 파일을 읽습니다. 축약 이름
+  (`bundleR`)이나 `buildNeeded` 같은 묶음 작업으로 release 산출물을
+  서명·패키징하려 하면 서명을 불러오지 않은 채 실패합니다. 산출물을 만들지 않는 작업(`test`, `check`, `testReleaseUnitTest`,
+  `uninstallAll` 등)은 서명 파일 없이 동작합니다.
+- 앱은 Android 자동 백업과 기기 간 이전에서 모든 데이터를 제외합니다
+  (`android:allowBackup="false"`, `res/xml/data_extraction_rules.xml`,
+  `res/xml/backup_rules.xml`). 템플릿·녹음·설정은 기기 밖으로 복사되지 않습니다.
+- `*.jks`, `*.keystore`, `keystore.properties`는 git이 무시합니다. 키 파일과
+  비밀번호는 커밋하지 않습니다.
+
+키와 버전 관리:
+
+- 앱 서명 키는 Play App Signing이 보관합니다. 소유자는 업로드 키(`.jks`)와
+  properties 파일을 저장소 밖 안전한 곳에 백업합니다.
+- 업로드 키를 잃어버리면 Play Console 지원을 통해 업로드 키 재설정을 요청합니다.
+- 버전은 `android/app/build.gradle`에 있습니다. Play에 올릴 때마다 `versionCode`를
+  1 이상 증가시키고, `versionName`은 시맨틱 버전으로 올립니다. 첫 업로드는
+  `versionCode 1`, `versionName "1.0.0"`입니다.
+
+릴리스 게이트는 임시 디렉터리에 만든 일회용 키스토어만 사용하고, 소유자의 키와
+properties 파일은 읽지 않으며, 만든 release 산출물을 지웁니다. 기존 release
+산출물이 있으면 덮어쓰지 않고 중단합니다.
+
+```bash
+export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=/path/to/android-sdk
+scripts/verify-android-release.sh
+```
+
+런처 아이콘과 스플래시 PNG는 `public/icon.svg`에서 생성합니다. 적응형 아이콘
+전경은 손으로 옮긴 벡터 `android/app/src/main/res/drawable/ic_launcher_foreground.xml`
+입니다.
+
+```bash
+node scripts/generate-android-icons.mjs
+```
+

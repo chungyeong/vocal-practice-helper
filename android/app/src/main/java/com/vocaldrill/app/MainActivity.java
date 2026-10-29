@@ -1,4 +1,4 @@
-package com.vocalpractice.helper;
+package com.vocaldrill.app;
 
 import com.getcapacitor.BridgeActivity;
 

@@ -1,5 +1,66 @@
 # Validation evidence — 2026-07-12
 
+## Android release build (Play upload) gate — 2026-10-29
+
+`scripts/verify-android-release.sh` ran on Homebrew OpenJDK 21 with Gradle 8.14.3 and AGP 8.13.0. It used only a throwaway PKCS12 keystore created in its own temporary directory, shortened to `<tmp>` below.
+- Its passwords were random, and the script checked that no Gradle output contained them.
+- Every case named its properties path with `-PvocalDrillKeystoreProperties` or a scoped `VOCAL_DRILL_KEYSTORE_PROPERTIES`.
+- Every case started without release outputs, and the script removed the outputs it produced afterwards.
+
+```text
+$ scripts/verify-android-release.sh
+PASS (a) bundleRelease with the property naming a nonexistent file: failed naming <tmp>/absent/keystore.properties, no release artifact
+PASS (b) bundleRelease with keyAlias absent and keyPassword empty: failed naming <tmp>/incomplete/keystore.properties keyAlias keyPassword, no release artifact
+PASS (c) bundleRelease with a complete file and a relative storeFile: app-release.aab verified, signer CN=Vocal Drill Release Gate Throwaway
+PASS (d) assembleRelease with keyAlias absent and keyPassword empty: failed naming <tmp>/incomplete/keystore.properties keyAlias keyPassword, no release artifact
+PASS (e1) bundleRelease with the environment naming a complete file and the property a nonexistent one: failed naming <tmp>/absent/keystore.properties, no release artifact
+PASS (e2) bundleRelease with only the environment naming a complete file: app-release.aab verified, signer CN=Vocal Drill Release Gate Throwaway
+PASS (f) assembleDebug with an incomplete file: succeeded, no release artifact
+PASS (f2) assembleDebug with the property naming a nonexistent file (the CI condition): succeeded, no release artifact
+PASS (f3) assembleDebug with an unreadable properties file (debug never opens it): succeeded, no release artifact
+PASS (g) abbreviated bundleR task name with a complete file available: failed naming no requested task name selects the release variant, no release artifact
+PASS (h1) assemble with keyAlias absent and keyPassword empty: failed naming <tmp>/incomplete/keystore.properties keyAlias keyPassword, no release artifact
+PASS (h2) build with keyAlias absent and keyPassword empty: failed naming <tmp>/incomplete/keystore.properties keyAlias keyPassword, no release artifact
+PASS (h3) assemble with a complete file: 1 release APK(s) verified, signer CN=Vocal Drill Release Gate Throwaway
+PASS (i) test (debug and release unit tests) with no properties file: succeeded, no release artifact
+android release verification passed
+```
+
+The release guard only fails a build when a release task that signs or packages an artifact is scheduled without loaded signing. Those are the tasks that take the signing config as input (`validateSigningRelease`, `packageRelease`, `signReleaseBundle`, `packageReleaseUniversalApk`). `test`, `check` and `uninstallAll` build their task graphs without a properties file.
+
+The same script was run against broken build files in a scratch copy:
+- Guarding on every task named "Release" while signing release with the debug key: (c), (e2), (h3) and (i) failed.
+- No guard, with the file read on every build: (a), (b), (d), (e1), (f3), (g), (h1) and (h2) failed.
+
+`aapt2 dump badging` on a debug APK built from the same tree:
+
+```text
+package: name='com.vocaldrill.app' versionCode='1' versionName='1.0.0' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+application-icon-160:'res/mipmap-anydpi-v26/ic_launcher.xml'
+launchable-activity: name='com.vocaldrill.app.MainActivity'  label='Vocal Drill' icon=''
+```
+
+The manifest sets `android:allowBackup="false"`, `android:dataExtractionRules="@xml/data_extraction_rules"` and `android:fullBackupContent="@xml/backup_rules"`. Both rule files exclude all nine domains with `path="."`. The release `assemble` in case (h3) ran `lintVitalRelease` over them.
+
+`node scripts/generate-android-icons.mjs` was run twice and both runs wrote byte-identical launcher and splash PNGs.
+
+The changed resource folder hit a stale incremental merge once. The vector foreground moved from `drawable-v24/` to `drawable/`, and a tree that had already built the old resources failed to link `@drawable/ic_launcher_foreground` until `android/app/build/intermediates` was removed. A fresh checkout is not affected.
+
+Orchestrator runs (2026-10-29, scratch copy of this branch, owner upload key
+read from the default `~/.config/vocal-drill/keystore.properties`):
+
+```text
+$ npm run bundle:android                         -> exit 0, app-release.aab 7,011,555 bytes
+$ jarsigner -verify -certs app-release.aab       -> jar verified, signer CN=Vocal Drill, O=Vocal Drill
+$ ./gradlew assembleRelease; adb install -r app-release.apk   -> Success (AVD vocal-drill-36, Android 16)
+$ adb shell dumpsys package com.vocaldrill.app   -> versionName=1.0.0, pkgFlags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]
+```
+
+`pkgFlags` has no `ALLOW_BACKUP` and no `DEBUGGABLE`. Cold-start screenshots
+show the system splash with the Vocal Drill mark on `#091827` and the launcher
+icon with the new mark; the app then opened on Home. This AAB has no AdMob
+and is not the Play upload.
+
 ## Android emulator Practice run — 2026-10-28
 
 This was the first emulator run that went past the home and settings screens.
