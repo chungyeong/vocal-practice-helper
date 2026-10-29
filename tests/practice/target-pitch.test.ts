@@ -520,6 +520,18 @@ describe('the take summary (Target-note feedback 3-5)', () => {
     ]);
   });
 
+  it('keeps the earlier five of six sections with equal counted time', () => {
+    // Six high sections of 600 ms counted time each, on target between them.
+    const starts = [200, 900, 1_600, 2_300, 3_000, 3_700];
+    const frames = run(0, 4_500, 50, (offsetMs) => (
+      frame(offsetMs, 'A4', starts.some((start) => offsetMs >= start && offsetMs < start + 600) ? 40 : 0)
+    ));
+
+    expect(summary(frames).sections.map(({ startMs, endMs }) => [startMs, endMs])).toEqual([
+      [200, 800], [900, 1_500], [1_600, 2_200], [2_300, 2_900], [3_000, 3_600]
+    ]);
+  });
+
   it('ends a high section at an unvoiced frame and at an untargeted frame followed by more high frames', () => {
     const lead = run(0, 800, 100, (offsetMs) => frame(offsetMs, 'A4', 40));
     const tail = (fromMs: number) => [...run(fromMs, fromMs + 600, 100, (offsetMs) => frame(offsetMs, 'A4', 40)), frame(fromMs + 700, 'A4', 0)];

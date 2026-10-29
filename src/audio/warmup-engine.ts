@@ -94,6 +94,12 @@ interface ScheduledNote {
   nodes: AudioNode[];
 }
 
+interface WarmupRunCallbacks {
+  onTargetNote?: (note: string) => void;
+  onProgress?: (event: WarmupProgressEvent) => void;
+  onRest?: () => void;
+}
+
 export class WarmupAudioEngine {
   private context: AudioContext | null = null;
   private activeNotes: ScheduledNote[] = [];
@@ -135,43 +141,7 @@ export class WarmupAudioEngine {
     if (generation !== this.runGeneration) {
       return;
     }
-    const scheduledBaseTime = context.currentTime + 0.05;
-    for (const item of schedule) {
-      this.scheduleSampleNote(context, item, scheduledBaseTime + item.startSec);
-    }
-    const timerRegistrationContextTime = context.currentTime;
-    const scheduledStartDelayMs = Math.max(0, scheduledBaseTime - timerRegistrationContextTime) * 1_000;
-    this.targetTimers = schedule.map((item) => window.setTimeout(() => {
-      if (generation === this.runGeneration) {
-        onTargetNote?.(item.targetNote);
-      }
-    }, scheduledStartDelayMs + item.startSec * 1_000));
-    const passStartTimers = schedule
-      .filter((item, index) => index === 0 || schedule[index - 1].pass !== item.pass)
-      .map((item) => window.setTimeout(() => {
-        if (generation === this.runGeneration) {
-          onProgress?.({ type: 'pass-start', pass: item.pass, totalPasses: options.passes });
-        }
-      }, scheduledStartDelayMs + item.startSec * 1_000));
-    const restTimers = options.restSeconds > 0
-      ? schedule
-          .filter((item, index) => index + 1 < schedule.length && schedule[index + 1].pass !== item.pass)
-          .map((item) => window.setTimeout(() => {
-            if (generation === this.runGeneration) {
-              onRest?.();
-            }
-          }, scheduledStartDelayMs + (item.startSec + item.durationSec) * 1_000))
-      : [];
-    const lastItem = schedule.at(-1);
-    const completionTimers = lastItem
-      ? [window.setTimeout(() => {
-          if (generation === this.runGeneration) {
-            this.activeRun = null;
-            onProgress?.({ type: 'complete', pass: lastItem.pass, totalPasses: options.passes });
-          }
-        }, scheduledStartDelayMs + (lastItem.startSec + lastItem.durationSec) * 1_000)]
-      : [];
-    this.progressTimers = [...passStartTimers, ...restTimers, ...completionTimers];
+    this.startRun(context, schedule, generation, options, { onTargetNote, onProgress, onRest });
   }
 
   stop(): void {
@@ -211,6 +181,65 @@ export class WarmupAudioEngine {
     }
     this.stop();
     run.onProgress?.({ type: 'backgrounded' });
+  }
+
+  private startRun(
+    context: AudioContext,
+    schedule: readonly WarmupScheduleNote[],
+    generation: number,
+    options: WarmupOptions & { restSeconds: number },
+    callbacks: WarmupRunCallbacks
+  ): void {
+    const { onTargetNote } = callbacks;
+    const scheduledBaseTime = context.currentTime + 0.05;
+    for (const item of schedule) {
+      this.scheduleSampleNote(context, item, scheduledBaseTime + item.startSec);
+    }
+    const timerRegistrationContextTime = context.currentTime;
+    const scheduledStartDelayMs = Math.max(0, scheduledBaseTime - timerRegistrationContextTime) * 1_000;
+    this.targetTimers = schedule.map((item) => this.setRunTimer(generation, scheduledStartDelayMs + item.startSec * 1_000, () => {
+      onTargetNote?.(item.targetNote);
+    }));
+    this.progressTimers = this.setProgressTimers(schedule, generation, options, scheduledStartDelayMs, callbacks);
+  }
+
+  private setProgressTimers(
+    schedule: readonly WarmupScheduleNote[],
+    generation: number,
+    options: WarmupOptions & { restSeconds: number },
+    scheduledStartDelayMs: number,
+    callbacks: WarmupRunCallbacks
+  ): number[] {
+    const { onProgress, onRest } = callbacks;
+    const passStartTimers = schedule
+      .filter((item, index) => index === 0 || schedule[index - 1].pass !== item.pass)
+      .map((item) => this.setRunTimer(generation, scheduledStartDelayMs + item.startSec * 1_000, () => {
+        onProgress?.({ type: 'pass-start', pass: item.pass, totalPasses: options.passes });
+      }));
+    const restTimers = options.restSeconds > 0
+      ? schedule
+          .filter((item, index) => index + 1 < schedule.length && schedule[index + 1].pass !== item.pass)
+          .map((item) => this.setRunTimer(generation, scheduledStartDelayMs + (item.startSec + item.durationSec) * 1_000, () => {
+            onRest?.();
+          }))
+      : [];
+    const lastItem = schedule.at(-1);
+    const completionTimers = lastItem
+      ? [this.setRunTimer(generation, scheduledStartDelayMs + (lastItem.startSec + lastItem.durationSec) * 1_000, () => {
+          this.activeRun = null;
+          onProgress?.({ type: 'complete', pass: lastItem.pass, totalPasses: options.passes });
+        })]
+      : [];
+    return [...passStartTimers, ...restTimers, ...completionTimers];
+  }
+
+  /** A timer whose callback runs only while its run is still the current one. */
+  private setRunTimer(generation: number, delayMs: number, callback: () => void): number {
+    return window.setTimeout(() => {
+      if (generation === this.runGeneration) {
+        callback();
+      }
+    }, delayMs);
   }
 
   private async loadSampleBuffers(context: AudioContext, schedule: readonly WarmupScheduleNote[]): Promise<void> {
