@@ -811,7 +811,7 @@ test('stops a playing warm-up when the page is hidden and plays no further targe
 });
 
 // Every note and status the Practice pitch heading can show; tests/i18n/catalog.test.ts checks this file against the catalog.
-const pitchHeadingCopy = JSON.parse(readFileSync(new URL('./pitch-heading-copy.json', import.meta.url), 'utf8'));
+const pitchHeadingCopy = JSON.parse(readFileSync(new URL('../../tests/i18n/pitch-heading-copy.json', import.meta.url), 'utf8'));
 
 // The real empty, voiced and target states, plus one deliberately over-wide status that has to wrap inside its pill.
 function pitchHeadingStates(copy, notes) {
