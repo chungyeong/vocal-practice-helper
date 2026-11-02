@@ -17,7 +17,7 @@ RUN npm run benchmark:pitch
 RUN npm run typecheck
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e AS runtime
+FROM nginxinc/nginx-unprivileged:1.30.6-alpine3.24@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03 AS runtime
 
 ARG VCS_REF
 LABEL org.opencontainers.image.revision="${VCS_REF}"
