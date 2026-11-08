@@ -458,6 +458,9 @@ single-buffer cache, pending semantics, and failure degradation.
    post-filter output must retain the detector accuracy and recall limits above,
    reduce false-voiced noise output to at most 1%, reject every isolated octave
    alias, and accept an intentional leap within 80 ms.
+   A short loud unclear burst, such as the microphone start transient, must
+   not lock out a steady clear voice that follows it without a pause: that
+   voice is accepted within 500 ms of the burst ending.
 9. Superseded by the 2026-11 redesign decision (specs/redesign-2026-11.md §9.4):
    the AudioWorklet capture with the Pitchy detector Worker and its sequence
    filter is the default pipeline, and the YIN `LivePitchMonitor` is the

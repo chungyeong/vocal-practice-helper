@@ -15,9 +15,10 @@
     }
   ],
   "sequences": {
-    "total": 20,
-    "frames": 3408,
+    "total": 22,
+    "frames": 3628,
     "categories": [
+      "burst-recovery",
       "changing-noise",
       "glide",
       "intentional-leap",
@@ -32,13 +33,13 @@
     "bySampleRate": [
       {
         "sampleRate": 48000,
-        "total": 10,
-        "frames": 1704
+        "total": 11,
+        "frames": 1814
       },
       {
         "sampleRate": 96000,
-        "total": 10,
-        "frames": 1704
+        "total": 11,
+        "frames": 1814
       }
     ],
     "overlapSamplesVerified": true
@@ -47,17 +48,18 @@
     "noiseFrames": 1680,
     "noiseFalseVoiced": 0,
     "noiseFalseVoicedRate": 0,
-    "voicedExpectedFrames": 1404,
-    "voicedAcceptedFrames": 1380,
-    "voicedRecall": 0.9829,
-    "voicedP95AbsoluteCents": 0.4255,
+    "voicedExpectedFrames": 1612,
+    "voicedAcceptedFrames": 1574,
+    "voicedRecall": 0.9764,
+    "voicedP95AbsoluteCents": 0.4184,
     "isolatedOctaveAliasesAccepted": 0,
     "repeatedOctaveAliasesAccepted": 0,
     "nearJumpTransientsAccepted": 0,
     "noiseRecoveryRecall": 0.9677,
     "vibratoRecall": 0.9929,
     "glideRecall": 0.9938,
-    "intentionalLeapLatencyMs": 64
+    "intentionalLeapLatencyMs": 64,
+    "burstRecoveryLatencyMs": 96
   },
   "decision": {
     "sequenceEligible": true,
@@ -77,7 +79,8 @@
       "voicedP95AtMostFiftyCents": true,
       "vibratoRecallAtLeastNinetyPercent": true,
       "glideRecallAtLeastNinetyPercent": true,
-      "intentionalLeapVisibleWithinEightyMs": true
+      "intentionalLeapVisibleWithinEightyMs": true,
+      "burstRecoveryWithinFiveHundredMs": true
     },
     "failedGates": []
   }

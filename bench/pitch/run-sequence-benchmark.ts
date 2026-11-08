@@ -12,12 +12,14 @@ import {
 } from './run-benchmark';
 
 const PITCHY_VERSION = '4.1.0';
+const BURST_FRAMES = 8;
 const CAPTURE_CONFIGS = [
   { sampleRate: 48_000, frameSize: 2_048, hopSize: 512 },
   { sampleRate: 96_000, frameSize: 4_096, hopSize: 1_024 }
 ] as const;
 
 type SequenceCategory =
+  | 'burst-recovery'
   | 'changing-noise'
   | 'glide'
   | 'intentional-leap'
@@ -46,6 +48,7 @@ interface SequenceFrame {
   aliasKind?: 'isolated' | 'repeated';
   nearJumpTransient?: boolean;
   noiseRecoveryVoice?: boolean;
+  burstRecoveryVoice?: boolean;
 }
 
 interface PitchSequence {
@@ -97,6 +100,7 @@ export interface PitchSequenceMetrics {
   vibratoRecall: number;
   glideRecall: number;
   intentionalLeapLatencyMs: number;
+  burstRecoveryLatencyMs: number;
 }
 
 export interface PitchSequenceDecision {
@@ -118,6 +122,7 @@ export interface PitchSequenceDecision {
     vibratoRecallAtLeastNinetyPercent: boolean;
     glideRecallAtLeastNinetyPercent: boolean;
     intentionalLeapVisibleWithinEightyMs: boolean;
+    burstRecoveryWithinFiveHundredMs: boolean;
   };
   failedGates: string[];
 }
@@ -172,6 +177,12 @@ export function runPitchSequenceBenchmark(): PitchSequenceBenchmarkReport {
       evaluated.filter((frame) => frame.sequence === sequence),
       sequence
     ));
+  const burstRecoveryLatencies = sequences
+    .filter(({ category }) => category === 'burst-recovery')
+    .map((sequence) => burstRecoveryLatencyMs(
+      evaluated.filter((frame) => frame.sequence === sequence),
+      sequence
+    ));
   const metrics: PitchSequenceMetrics = {
     noiseFrames: noiseFrames.length,
     noiseFalseVoiced: noiseFrames.filter(({ output }) => output !== null).length,
@@ -201,7 +212,8 @@ export function runPitchSequenceBenchmark(): PitchSequenceBenchmarkReport {
       glideFrames.filter(({ output }) => output !== null).length,
       glideFrames.length
     ),
-    intentionalLeapLatencyMs: Math.max(...leapLatencies)
+    intentionalLeapLatencyMs: Math.max(...leapLatencies),
+    burstRecoveryLatencyMs: Math.max(...burstRecoveryLatencies)
   };
   const rawReport = runPitchBenchmark();
   const rawCandidate = rawReport.pitchyPostClaritySweep
@@ -247,7 +259,8 @@ export function runPitchSequenceBenchmark(): PitchSequenceBenchmarkReport {
       noiseRecoveryRecall: round(metrics.noiseRecoveryRecall),
       vibratoRecall: round(metrics.vibratoRecall),
       glideRecall: round(metrics.glideRecall),
-      intentionalLeapLatencyMs: round(metrics.intentionalLeapLatencyMs)
+      intentionalLeapLatencyMs: round(metrics.intentionalLeapLatencyMs),
+      burstRecoveryLatencyMs: round(metrics.burstRecoveryLatencyMs)
     },
     decision
   };
@@ -279,7 +292,8 @@ export function evaluatePitchSequenceDecision(
     voicedP95AtMostFiftyCents: metrics.voicedP95AbsoluteCents <= 50,
     vibratoRecallAtLeastNinetyPercent: metrics.vibratoRecall >= 0.9,
     glideRecallAtLeastNinetyPercent: metrics.glideRecall >= 0.9,
-    intentionalLeapVisibleWithinEightyMs: metrics.intentionalLeapLatencyMs <= 80
+    intentionalLeapVisibleWithinEightyMs: metrics.intentionalLeapLatencyMs <= 80,
+    burstRecoveryWithinFiveHundredMs: metrics.burstRecoveryLatencyMs <= 500
   };
   const failedGates = Object.entries(gates)
     .filter(([, passed]) => !passed)
@@ -334,6 +348,7 @@ function createSequences(config: CaptureConfig): PitchSequence[] {
     nearJumpTransient: true
   });
   const noiseRecovery = noiseSilenceVoiceFrames(config);
+  const burstRecovery = burstVoiceFrames(config);
 
   return [
     createSequence('sustained-a3', 'sustained', sustained, config),
@@ -371,7 +386,14 @@ function createSequences(config: CaptureConfig): PitchSequence[] {
       nearJumpFrames,
       config
     ),
-    createSequence('noise-silence-voice', 'noise-recovery', noiseRecovery, config)
+    createSequence('noise-silence-voice', 'noise-recovery', noiseRecovery, config),
+    createSequence(
+      'loud-burst-then-voice',
+      'burst-recovery',
+      burstRecovery,
+      config,
+      BURST_FRAMES * config.hopSize
+    )
   ];
 }
 
@@ -479,6 +501,32 @@ function noiseSilenceVoiceFrames(config: CaptureConfig): SequenceFrame[] {
   });
 }
 
+/** A loud unclear burst, like a microphone start transient, followed without a pause by a steady A3 voice. */
+function burstVoiceFrames(config: CaptureConfig): SequenceFrame[] {
+  const count = 110;
+  const sampleCount = config.frameSize + (count - 1) * config.hopSize;
+  let state = (config.sampleRate ^ 0x6b_2e) >>> 0;
+  let phase = 0;
+  const continuous = Float32Array.from({ length: sampleCount }, (_, sampleIndex) => {
+    if (sampleIndex < BURST_FRAMES * config.hopSize) {
+      state = nextNoiseState(state);
+      return noiseSample(state, 0.95);
+    }
+    phase += (2 * Math.PI * 220) / config.sampleRate;
+    return 0.62 * Math.sin(phase)
+      + 0.18 * Math.sin(phase * 2)
+      + 0.08 * Math.sin(phase * 3);
+  });
+  const centerOffsetFrames = config.frameSize / (2 * config.hopSize);
+  return sliceContinuousFrames(continuous, count, config, (frameIndex) => {
+    const voice = frameIndex + centerOffsetFrames >= BURST_FRAMES;
+    return {
+      expectedFrequencyHz: voice ? 220 : null,
+      burstRecoveryVoice: voice
+    };
+  });
+}
+
 function sliceContinuousFrames(
   continuous: Float32Array,
   count: number,
@@ -523,6 +571,19 @@ function detectPitch(
     clarity,
     rms: calculateRms(samples)
   };
+}
+
+function burstRecoveryLatencyMs(
+  frames: readonly EvaluatedFrame[],
+  sequence: PitchSequence
+): number {
+  const burstEndSampleIndex = sequence.acousticTransitionSampleIndex;
+  const voiceAccepted = frames.find(({ frame, output }) =>
+    frame.burstRecoveryVoice && output !== null
+  );
+  return burstEndSampleIndex !== undefined && voiceAccepted
+    ? calculateCausalLeapLatencyMs(burstEndSampleIndex, voiceAccepted.frameIndex, sequence.config)
+    : Number.POSITIVE_INFINITY;
 }
 
 function leapLatencyMs(

@@ -48,11 +48,14 @@ runtime-reported only.
 configurations: 48 kHz with 2,048/512 frame/hop and 96 kHz with 4,096/1,024.
 Every generated transition uses the same 75% frame overlap as the Worklet.
 The deterministic sequences cover sustained voice, onset/offset, stationary
-and changing noise, noise-to-silence-to-voice recovery, isolated and repeated
-octave aliases, a near-five-semitone transient, vibrato, a glide, and an
-intentional octave leap. The gate reports post-filter recall and cents error,
-false-voiced noise output, recovery, transient and alias acceptance, and leap
-latency. Leap latency is causal: it starts at the exact acoustic transition
+and changing noise, noise-to-silence-to-voice recovery, a loud unclear burst
+(like a microphone start transient) followed without a pause by a steady voice,
+isolated and repeated octave aliases, a near-five-semitone transient, vibrato,
+a glide, and an intentional octave leap. The gate reports post-filter recall and
+cents error, false-voiced noise output, recovery, transient and alias
+acceptance, leap latency, and burst-recovery latency. Burst-recovery latency
+uses the same causal measure from the last burst sample and must stay within
+500 ms. Leap latency is causal: it starts at the exact acoustic transition
 sample and ends only when the first accepted frame is fully available, so it
 includes the detector window-completion cost instead of counting only filter
 frame-index hops. The filter treats an exact three-semitone change as the

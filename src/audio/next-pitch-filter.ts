@@ -86,11 +86,7 @@ export class NextPitchSequenceFilter {
   }
 
   private passesInputGates(candidate: RawPitchCandidate): boolean {
-    return Number.isFinite(candidate.frequencyHz)
-      && candidate.frequencyHz >= NEXT_PITCH_MIN_HZ
-      && candidate.frequencyHz <= NEXT_PITCH_MAX_HZ
-      && Number.isFinite(candidate.clarity)
-      && candidate.clarity >= NEXT_PITCH_MIN_CLARITY
+    return isClearInRangePitch(candidate)
       && Number.isFinite(candidate.rms)
       && candidate.rms >= Math.max(ABSOLUTE_MIN_RMS, this.noiseFloorRms * NOISE_FLOOR_MULTIPLIER);
   }
@@ -99,7 +95,13 @@ export class NextPitchSequenceFilter {
     if (!Number.isFinite(candidate.rms) || candidate.rms < 0) {
       return;
     }
-    if (candidate.rms === 0) {
+    // Silence, or a clear in-range pitch rejected only by the floor gate, is evidence that the
+    // floor overestimates the noise (for example after a loud start transient). Letting it fall
+    // keeps a steady clear voice from being locked out; sustained unclear noise raises it again.
+    if (
+      candidate.rms === 0
+      || (isClearInRangePitch(candidate) && candidate.rms >= ABSOLUTE_MIN_RMS)
+    ) {
       this.noiseFloorRms += (
         INITIAL_NOISE_FLOOR_RMS - this.noiseFloorRms
       ) * NOISE_FLOOR_ALPHA;
@@ -119,6 +121,14 @@ export class NextPitchSequenceFilter {
     this.onsetRun = null;
     this.leapRun = null;
   }
+}
+
+function isClearInRangePitch(candidate: RawPitchCandidate): boolean {
+  return Number.isFinite(candidate.frequencyHz)
+    && candidate.frequencyHz >= NEXT_PITCH_MIN_HZ
+    && candidate.frequencyHz <= NEXT_PITCH_MAX_HZ
+    && Number.isFinite(candidate.clarity)
+    && candidate.clarity >= NEXT_PITCH_MIN_CLARITY;
 }
 
 function extendRun(run: CandidateRun | null, candidate: RawPitchCandidate): CandidateRun {

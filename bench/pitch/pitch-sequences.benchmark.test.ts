@@ -21,10 +21,11 @@ describe('Pitchy temporal sequence quality gate', () => {
       { sampleRate: 96_000, frameSize: 4_096, hopSize: 1_024, hopMs: 10.667 }
     ]);
     expect(report.sequences.bySampleRate).toEqual([
-      { sampleRate: 48_000, total: 10, frames: 1_704 },
-      { sampleRate: 96_000, total: 10, frames: 1_704 }
+      { sampleRate: 48_000, total: 11, frames: 1_814 },
+      { sampleRate: 96_000, total: 11, frames: 1_814 }
     ]);
     expect(report.sequences.categories).toEqual([
+      'burst-recovery',
       'changing-noise',
       'glide',
       'intentional-leap',
@@ -43,6 +44,7 @@ describe('Pitchy temporal sequence quality gate', () => {
     expect(report.metrics.nearJumpTransientsAccepted).toBe(0);
     expect(report.metrics.noiseRecoveryRecall).toBeGreaterThanOrEqual(0.9);
     expect(report.metrics.intentionalLeapLatencyMs).toBeLessThanOrEqual(80);
+    expect(report.metrics.burstRecoveryLatencyMs).toBeLessThanOrEqual(500);
     expect(report.metrics.voicedP95AbsoluteCents).toBeLessThanOrEqual(50);
     expect(report.metrics.vibratoRecall).toBeGreaterThanOrEqual(0.9);
     expect(report.metrics.glideRecall).toBeGreaterThanOrEqual(0.9);
@@ -164,5 +166,24 @@ describe('Pitchy temporal sequence quality gate', () => {
     expect(decision.gates.intentionalLeapVisibleWithinEightyMs).toBe(false);
     expect(decision.sequenceEligible).toBe(false);
     expect(decision.failedGates).toContain('intentionalLeapVisibleWithinEightyMs');
+  }, 30_000);
+
+  it('fails sequence eligibility when a voice after a loud burst is not accepted within 500 ms', () => {
+    const sequence = runPitchSequenceBenchmark();
+    const raw = runPitchBenchmark();
+    const rawCandidate = raw.pitchyPostClaritySweep
+      .find(({ threshold }) => threshold === NEXT_PITCH_MIN_CLARITY)!.metrics;
+
+    for (const burstRecoveryLatencyMs of [500.001, Number.POSITIVE_INFINITY]) {
+      const decision = evaluatePitchSequenceDecision(
+        { ...sequence.metrics, burstRecoveryLatencyMs },
+        raw.algorithms.currentYin,
+        rawCandidate
+      );
+
+      expect(decision.gates.burstRecoveryWithinFiveHundredMs).toBe(false);
+      expect(decision.sequenceEligible).toBe(false);
+      expect(decision.failedGates).toContain('burstRecoveryWithinFiveHundredMs');
+    }
   }, 30_000);
 });

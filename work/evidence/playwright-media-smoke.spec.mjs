@@ -130,11 +130,6 @@ async function useA3Microphone(page) {
         oscillator.connect(destination);
         oscillator.start();
         await context.resume();
-        // Like a live microphone, the tone is already flowing when the request resolves; frames of its
-        // onset would raise the worklet filter's noise floor above the steady tone for good.
-        while (context.currentTime < 0.3) {
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
         return destination.stream;
       }
     });
@@ -918,7 +913,7 @@ function pitchHeadingStates(copy, notes) {
       states.push([note, status]);
     }
     for (const label of [copy.target, copy.estimate]) {
-      for (const verdict of [copy.onTarget, copy.high, copy.low]) {
+      for (const verdict of [copy.onTarget, copy.high, copy.low, copy.octaveAbove, copy.octaveBelow]) {
         states.push([note, `${label} ${note} · ${verdict}`]);
       }
     }

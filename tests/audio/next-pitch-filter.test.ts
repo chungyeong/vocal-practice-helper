@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   NextPitchSequenceFilter,
+  type FilteredPitchCandidate,
   type RawPitchCandidate
 } from '../../src/audio/next-pitch-filter';
 
@@ -194,5 +195,106 @@ describe('NextPitchSequenceFilter', () => {
 
     expect(filter.accept(candidate(660, 220, { rms: 0.02 }))).toBeNull();
     expect(filter.accept(candidate(671, 220, { rms: 0.02 }))).not.toBeNull();
+  });
+});
+
+describe('NextPitchSequenceFilter noise floor after a short loud unclear burst', () => {
+  const HOP_MS = 11;
+  const VOICE_ACCEPTANCE_LIMIT_MS = 500;
+
+  function unclear(timestampMs: number, rms: number): RawPitchCandidate {
+    return candidate(timestampMs, 220, { clarity: 0.3, rms });
+  }
+
+  function acceptBurst(filter: NextPitchSequenceFilter, frames: number, rms: number): number {
+    for (let index = 0; index < frames; index += 1) {
+      expect(filter.accept(unclear(index * HOP_MS, rms))).toBeNull();
+    }
+    return frames * HOP_MS;
+  }
+
+  function acceptSteadyVoice(
+    filter: NextPitchSequenceFilter,
+    startMs: number,
+    rms: number,
+    frames: number
+  ): Array<FilteredPitchCandidate | null> {
+    return Array.from({ length: frames }, (_, index) =>
+      filter.accept(candidate(startMs + index * HOP_MS, 220, { rms })));
+  }
+
+  it('accepts a steady clear voice within 500 ms after a start transient raised the floor above it', () => {
+    const filter = new NextPitchSequenceFilter();
+    const burstEndMs = acceptBurst(filter, 4, 0.55);
+
+    const outputs = acceptSteadyVoice(filter, burstEndMs, 0.7, 120);
+
+    // Without the raised floor the second voice frame would complete the onset.
+    expect(outputs[1]).toBeNull();
+    const firstAccepted = outputs.findIndex((output) => output !== null);
+    expect(firstAccepted).toBeGreaterThan(1);
+    expect(firstAccepted * HOP_MS).toBeLessThanOrEqual(VOICE_ACCEPTANCE_LIMIT_MS);
+    expect(outputs[firstAccepted]).toMatchObject({ frequencyHz: 220, startsNewSegment: true });
+    expect(outputs.slice(firstAccepted).every((output) => output?.frequencyHz === 220)).toBe(true);
+  });
+
+  it.each([
+    { burstFrames: 1, burstRms: 1, voiceRms: 0.3 },
+    { burstFrames: 4, burstRms: 1, voiceRms: 0.3 },
+    { burstFrames: 12, burstRms: 1, voiceRms: 0.3 },
+    { burstFrames: 47, burstRms: 1, voiceRms: 0.3 },
+    { burstFrames: 12, burstRms: 1, voiceRms: 0.02 },
+    { burstFrames: 47, burstRms: 1, voiceRms: 0.006 }
+  ])(
+    'does not lock out a $voiceRms RMS voice after a $burstFrames-frame $burstRms RMS burst',
+    ({ burstFrames, burstRms, voiceRms }) => {
+      const filter = new NextPitchSequenceFilter();
+      const burstEndMs = acceptBurst(filter, burstFrames, burstRms);
+
+      const outputs = acceptSteadyVoice(filter, burstEndMs, voiceRms, 100);
+
+      expect(outputs[1]).toBeNull();
+      const firstAccepted = outputs.findIndex((output) => output !== null);
+      expect(firstAccepted).toBeGreaterThan(1);
+      expect(firstAccepted * HOP_MS).toBeLessThanOrEqual(VOICE_ACCEPTANCE_LIMIT_MS);
+      expect(outputs.slice(firstAccepted).every((output) => output !== null)).toBe(true);
+    }
+  );
+
+  it('keeps steady stationary noise silent when it briefly reads as clear at its own level', () => {
+    const filter = new NextPitchSequenceFilter();
+
+    for (let index = 0; index < 400; index += 1) {
+      // Three agreeing clear frames every 12 frames stay below 2.5 times the floor the noise keeps refreshing.
+      const frame = index % 12 >= 9
+        ? candidate(index * HOP_MS, 220, { clarity: 0.95, rms: 0.05 })
+        : unclear(index * HOP_MS, 0.05);
+      expect(filter.accept(frame), `frame ${index}`).toBeNull();
+    }
+  });
+
+  it('keeps changing noise silent when it briefly reads as clear at its own level', () => {
+    const filter = new NextPitchSequenceFilter();
+
+    for (let index = 0; index < 480; index += 1) {
+      const phase = index % 120;
+      const rms = phase < 60 ? 0.02 + phase * 0.001 : 0.08 - (phase - 60) * 0.001;
+      const frame = index % 12 >= 9
+        ? candidate(index * HOP_MS, 220, { clarity: 0.95, rms })
+        : unclear(index * HOP_MS, rms);
+      expect(filter.accept(frame), `frame ${index}`).toBeNull();
+    }
+  });
+
+  it('rejects a quiet clear signal heard through gaps in a sustained louder unclear noise bed', () => {
+    const filter = new NextPitchSequenceFilter();
+
+    for (let index = 0; index < 280; index += 1) {
+      // The bed keeps the floor near 0.1 RMS, so 0.11 RMS clear runs never reach 2.5 times the floor.
+      const frame = index % 7 >= 4
+        ? candidate(index * HOP_MS, 220, { rms: 0.11 })
+        : unclear(index * HOP_MS, 0.1);
+      expect(filter.accept(frame), `frame ${index}`).toBeNull();
+    }
   });
 });
