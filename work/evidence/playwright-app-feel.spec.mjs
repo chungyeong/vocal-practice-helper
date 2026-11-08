@@ -57,7 +57,11 @@ function appFeelProblems(page) {
         }
         continue;
       }
-      if (box.width < minTarget || box.height < minTarget) {
+      // Chrome lays boxes out in 1/64 px units. A fractional translate (a hover lift mid-transition) can
+      // turn an exact 44 px box into 43.99999… in floating point, so compare in layout units.
+      const layoutWidth = Math.round(box.width * 64) / 64;
+      const layoutHeight = Math.round(box.height * 64) / 64;
+      if (layoutWidth < minTarget || layoutHeight < minTarget) {
         problems.push(`${describe(element)} is ${box.width.toFixed(1)}×${box.height.toFixed(1)} px`);
       }
       if (userSelect !== 'none') {
