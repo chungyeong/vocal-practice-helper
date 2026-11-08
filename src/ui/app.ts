@@ -130,6 +130,11 @@ export interface LocalPracticeApp {
   setWarmupTargetNote(note: string | null): void;
   setPitchShiftCapability(capability: PitchShiftCapability): void;
   setRecordingActive(isActive: boolean): void;
+  /**
+   * A warm-up run started (its first pass began) or ended. The warm-up engine's run events decide it, not the transport;
+   * a stop of practice and a failed play, which the engine reports no event for, end it too.
+   */
+  setWarmupRunActive(isActive: boolean): void;
   showRecording(recording: LocalRecording): void;
   /** The recovery list could not be loaded: Home shows that instead of the stale list until a list is set. */
   setRecoverableRecordingsUnavailable(): void;
@@ -142,6 +147,13 @@ export interface LocalPracticeApp {
   showSettingsSaveFailure(field: SettingsField): void;
   /** Whether Settings offers Google's ad privacy options form (Android only, Native app ads 5). */
   setAdPrivacyOptionsAvailable(available: boolean): void;
+  /**
+   * The app's back action (Redesign 2026-11 §4, §9.1): closes an open dialog
+   * like its cancel control, or does what the view's back control does.
+   * 'exit' means the app has nothing left to go back to (Home, the ad choice,
+   * the launch gate) and should go to the background; the view stays.
+   */
+  handleBack(): 'handled' | 'exit';
   destroy(): void;
 }
 
@@ -254,6 +266,13 @@ export interface RenderAppOptions {
   onDialogOpenChange?: (open: boolean) => void;
   /** The student asked for Google's ad privacy options form in Settings. */
   onOpenAdPrivacyOptions?: () => void;
+  /** A back action found nothing left to go back to: the app should go to the background (§9.1). */
+  onExitRequested?: () => void;
+  /**
+   * Song playback is playing, a recording runs or a warm-up run is in progress
+   * (true), or none of them is any more (false); reported on change (§9.2).
+   */
+  onPracticeActivityChange?: (active: boolean) => void;
 }
 
 /** The native ads state a view renders. */
@@ -392,6 +411,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let adPrivacyOptionsAvailable = false;
   // The last state reported through onDialogOpenChange.
   let dialogOpenReported = false;
+  // Set from the warm-up engine's run events, and cleared by a stop of practice or a failed play, which the engine
+  // reports no event for: the warm-up transport stays idle while a run plays.
+  let warmupRunActive = false;
+  // The last state reported through onPracticeActivityChange.
+  let practiceActivityReported = false;
 
   // A superseded open shows no busy row; only the latest view intent is loading for the student.
   const openingSavedRecordingId = () => (savedRecordingOpening?.isLatest() ? savedRecordingOpening.recordingId : null);
@@ -406,8 +430,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
   };
 
+  // Reports song playback, a recording or a warm-up run starting while none ran, or the last of them stopping.
+  const reportPracticeActivity = () => {
+    const active = playbackState === 'playing' || recordingActive || warmupRunActive;
+    if (active !== practiceActivityReported) {
+      practiceActivityReported = active;
+      options.onPracticeActivityChange?.(active);
+    }
+  };
+
   const render = () => {
     reportDialogOpen();
+    reportPracticeActivity();
     document.documentElement.lang = locale;
     document.title = localizedDocumentTitle(locale);
     root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, restCountdown, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, { draft: warmupDraft, editing: editingWarmup !== null }, resultOrigin === 'settings', {
@@ -504,6 +538,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       hasStartedPracticeRun = true;
     }
     updateSongTransport(root, playbackState, locale);
+    reportPracticeActivity();
   };
 
   const stopSourcePreview = () => {
@@ -748,10 +783,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       .then((active) => {
         recordingActive = active ?? false;
         updateRecordingButton(root, recordingActive, locale);
+        reportPracticeActivity();
       })
       .catch((error: unknown) => {
         recordingActive = false;
         updateRecordingButton(root, recordingActive, locale);
+        reportPracticeActivity();
         if (isMicrophonePermissionError(error)) {
           setPracticeMessage(uiFeedbackMessage(locale, 'microphone-recording'));
           return;
@@ -901,6 +938,131 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     void Promise.resolve(remembering).catch(() => undefined);
   };
 
+  // The cancel controls of the dialogs, shared with the back action.
+  const cancelTemplateDeletion = () => {
+    pendingTemplateDeletion = null;
+    templateDeletionFailure = null;
+    render();
+  };
+  const cancelSavedRecordingDeletion = () => {
+    pendingSavedRecordingDeletion = null;
+    render();
+  };
+  const cancelAllDataDeletion = () => {
+    allDataDeletionPending = false;
+    render();
+  };
+  const cancelRecordingPreflight = () => {
+    recordingPreflightVisible = false;
+    render();
+  };
+  const cancelRecordingDeletion = () => {
+    pendingRecordingDeletion = null;
+    render();
+  };
+
+  const openSettings = () => {
+    beginViewIntent();
+    enterSettings();
+  };
+
+  /** Goes Home; leaving Practice first waits for its teardown, which may show a stopped recording's result instead. */
+  const openLibrary = () => {
+    const isLatestIntent = beginViewIntent();
+    if (view !== 'practice') {
+      navigate('home');
+      return;
+    }
+    practiceLeavePending = true;
+    void Promise.resolve(options.onLeavePractice?.())
+      .then((shouldNavigate) => {
+        if (!isLatestIntent()) {
+          return;
+        }
+        if (shouldNavigate ?? true) {
+          navigate('home');
+        } else {
+          practiceLeavePending = false;
+        }
+      })
+      .catch((error: unknown) => {
+        if (isLatestIntent()) {
+          practiceLeavePending = false;
+          setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'leave-recording-failed'), locale));
+        }
+      });
+  };
+
+  /** Closes the dialog open on the current view like its cancel control; the topmost one first. Returns whether one was open. */
+  const closeOpenDialog = (): boolean => {
+    if (view === 'home' && pendingTemplateDeletion) {
+      cancelTemplateDeletion();
+      return true;
+    }
+    if (view === 'practice' && recordingPreflightVisible) {
+      cancelRecordingPreflight();
+      return true;
+    }
+    if (isResultView(view) && pendingRecordingDeletion) {
+      cancelRecordingDeletion();
+      return true;
+    }
+    if (view === 'settings' && allDataDeletionPending) {
+      cancelAllDataDeletion();
+      return true;
+    }
+    if (view === 'settings' && pendingSavedRecordingDeletion) {
+      cancelSavedRecordingDeletion();
+      return true;
+    }
+    return false;
+  };
+
+  const handleBack = (): 'handled' | 'exit' => {
+    if (closeOpenDialog()) {
+      return 'handled';
+    }
+    switch (view) {
+      case 'practice':
+        // A back while End practice is still tearing down is ignored, so Practice is left once.
+        if (!practiceLeavePending) {
+          openLibrary();
+        }
+        return 'handled';
+      case 'editor':
+      case 'warmup-editor':
+      case 'settings':
+        openLibrary();
+        return 'handled';
+      case 'result-audio':
+      case 'result-video':
+        if (resultOrigin === 'settings') {
+          openSettings();
+        } else {
+          openLibrary();
+        }
+        return 'handled';
+      case 'home':
+      case 'ad-choice':
+      case 'launch':
+        // The app goes to the background: a template load still pending must not navigate there.
+        // The ad choice stays unknown, so it is asked again.
+        beginViewIntent();
+        return 'exit';
+    }
+  };
+
+  // The native back button and the e2e tests dispatch this event; a failure keeps the view and is reported, never thrown.
+  const onBackEvent = () => {
+    try {
+      if (handleBack() === 'exit') {
+        options.onExitRequested?.();
+      }
+    } catch (error) {
+      console.warn('Vocal Drill back action failed', error);
+    }
+  };
+
   const onClick = (event: Event) => {
     const target = event.target as HTMLElement;
     const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
@@ -932,8 +1094,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'open-settings') {
-      beginViewIntent();
-      enterSettings();
+      openSettings();
       return;
     }
     if (action === 'open-saved-recording') {
@@ -962,8 +1123,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'cancel-delete-saved-recording') {
-      pendingSavedRecordingDeletion = null;
-      render();
+      cancelSavedRecordingDeletion();
       return;
     }
     if (action === 'confirm-delete-saved-recording' && pendingSavedRecordingDeletion) {
@@ -1020,8 +1180,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'cancel-delete-all-data') {
-      allDataDeletionPending = false;
-      render();
+      cancelAllDataDeletion();
       return;
     }
     if (action === 'confirm-delete-all-data') {
@@ -1251,9 +1410,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'cancel-delete-template') {
-      pendingTemplateDeletion = null;
-      templateDeletionFailure = null;
-      render();
+      cancelTemplateDeletion();
       return;
     }
     if (action === 'confirm-delete-template' && pendingTemplateDeletion) {
@@ -1354,29 +1511,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'open-library') {
-      const isLatestIntent = beginViewIntent();
-      if (view === 'practice') {
-        practiceLeavePending = true;
-        void Promise.resolve(options.onLeavePractice?.())
-          .then((shouldNavigate) => {
-            if (!isLatestIntent()) {
-              return;
-            }
-            if (shouldNavigate ?? true) {
-              navigate('home');
-            } else {
-              practiceLeavePending = false;
-            }
-          })
-          .catch((error: unknown) => {
-            if (isLatestIntent()) {
-              practiceLeavePending = false;
-              setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'leave-recording-failed'), locale));
-            }
-          });
-      } else {
-        navigate('home');
-      }
+      openLibrary();
       return;
     }
     if (action === 'seek-source-preview' && sourcePreview) {
@@ -1564,8 +1699,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'cancel-recording-preflight') {
-      recordingPreflightVisible = false;
-      render();
+      cancelRecordingPreflight();
       return;
     }
     if (action === 'toggle-recording') {
@@ -1591,8 +1725,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'cancel-delete-recording') {
-      pendingRecordingDeletion = null;
-      render();
+      cancelRecordingDeletion();
       return;
     }
     if (action === 'confirm-delete-recording' && pendingRecordingDeletion) {
@@ -2018,6 +2151,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   root.addEventListener('loadedmetadata', onResultMediaEvent, true);
   root.addEventListener('error', onResultMediaEvent, true);
   root.addEventListener('timeupdate', onSourcePreviewTimeUpdate, true);
+  window.addEventListener('vocaldrill:back', onBackEvent);
   render();
   options.onViewChange?.(view);
   return {
@@ -2118,6 +2252,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
     },
     showSettingsSaveFailure,
+    handleBack,
     setAdPrivacyOptionsAvailable: (available) => {
       adPrivacyOptionsAvailable = available;
       if (view === 'settings') {
@@ -2139,11 +2274,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       if (view === 'practice') {
         render();
+      } else {
+        reportPracticeActivity();
       }
     },
     setRecordingActive: (isActive) => {
       recordingActive = isActive;
       updateRecordingButton(root, recordingActive, locale);
+      reportPracticeActivity();
+    },
+    setWarmupRunActive: (isActive) => {
+      warmupRunActive = isActive;
+      reportPracticeActivity();
     },
     showRecording: (localRecording) => {
       beginViewIntent();
@@ -2158,6 +2300,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       root.removeEventListener('loadedmetadata', onResultMediaEvent, true);
       root.removeEventListener('error', onResultMediaEvent, true);
       root.removeEventListener('timeupdate', onSourcePreviewTimeUpdate, true);
+      window.removeEventListener('vocaldrill:back', onBackEvent);
       cancelReferenceAnalysis();
       stopSourcePreview();
       revokeSourcePreviewObjectUrl(sourcePreviewObjectUrl);
