@@ -16,6 +16,8 @@ import type { AppSettings, LocalPracticeStore, LocalRecording, PracticeTemplate 
 const INTERNAL_ERROR_TEXT = 'IndexedDB internal detail';
 
 interface FakePitchMonitor {
+  /** The pitch pipeline this monitor stands for. */
+  pipeline: 'worklet' | 'yin';
   /** Every tuning offset this monitor was given, starting with the one it was created with. */
   offsets: number[];
   starts: number;
@@ -38,6 +40,8 @@ const harness = vi.hoisted(() => ({
   recoverableListGate: null as Promise<void> | null,
   failSettingsSaves: false,
   monitors: [] as FakePitchMonitor[],
+  /** While set, the worklet monitor's start fails: its worklet is unavailable, or the microphone is denied. */
+  workletStartFailure: null as 'unavailable' | 'denied' | null,
   recordingStarts: [] as StartRecordingOptions[],
   stopRecording: null as (() => Promise<LocalRecording>) | null,
   /** How often a frame target was resolved. */
@@ -184,28 +188,51 @@ vi.mock('../src/audio/warmup-engine', () => ({
     }
   }
 }));
-vi.mock('../src/audio/live-pitch-monitor', () => ({
-  LivePitchMonitor: class implements FakePitchMonitor {
-    offsets: number[];
-    starts = 0;
-    stops = 0;
-    onPitch: ((pitch: DetectedPitch) => void) | null = null;
-    constructor(options: { tuningOffsetCents: number }) {
-      this.offsets = [options.tuningOffsetCents];
-      harness.monitors.push(this);
-    }
-    setTuningOffsetCents(cents: number) {
-      this.offsets.push(cents);
-    }
-    async start(onPitch: (pitch: DetectedPitch) => void) {
-      this.starts += 1;
-      this.onPitch = onPitch;
-    }
-    async stop() {
-      this.stops += 1;
-    }
+// The worklet and YIN pitch monitors main.ts creates; the real fallback between them is tested in tests/audio.
+const fakePitchMonitors = vi.hoisted(() => ({
+  monitorClass(pipeline: 'worklet' | 'yin', startFailure: () => unknown) {
+    return class implements FakePitchMonitor {
+      pipeline = pipeline;
+      offsets: number[];
+      starts = 0;
+      stops = 0;
+      onPitch: ((pitch: DetectedPitch) => void) | null = null;
+      constructor(options: { tuningOffsetCents: number }) {
+        this.offsets = [options.tuningOffsetCents];
+        harness.monitors.push(this);
+      }
+      setTuningOffsetCents(cents: number) {
+        this.offsets.push(cents);
+      }
+      async start(onPitch: (pitch: DetectedPitch) => void) {
+        this.starts += 1;
+        const failure = startFailure();
+        if (failure) {
+          throw failure;
+        }
+        this.onPitch = onPitch;
+      }
+      async stop() {
+        this.stops += 1;
+      }
+    };
   }
 }));
+vi.mock('../src/audio/live-pitch-monitor', () => ({
+  LivePitchMonitor: fakePitchMonitors.monitorClass('yin', () => null)
+}));
+vi.mock('../src/audio/next-live-pitch-monitor', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../src/audio/next-live-pitch-monitor')>();
+  return {
+    ...original,
+    NextLivePitchMonitor: fakePitchMonitors.monitorClass('worklet', () => {
+      if (harness.workletStartFailure === 'unavailable') {
+        return new original.PitchWorkletUnavailableError(new Error('AudioWorklet addModule failed'));
+      }
+      return harness.workletStartFailure === 'denied' ? new DOMException('Permission denied', 'NotAllowedError') : null;
+    })
+  };
+});
 vi.mock('../src/media/export', () => ({ createWebExportPort: () => ({}), exportLocalRecording: async () => 'downloaded' }));
 vi.mock('../src/media/recording', async (importOriginal) => {
   const original = await importOriginal<typeof import('../src/media/recording')>();
@@ -493,6 +520,7 @@ beforeEach(() => {
   harness.recoverableListGate = null;
   harness.failSettingsSaves = false;
   harness.monitors = [];
+  harness.workletStartFailure = null;
   harness.recordingStarts = [];
   harness.stopRecording = null;
   harness.frameTargetCalls = 0;
@@ -510,6 +538,7 @@ beforeEach(() => {
   harness.blockDeleteDatabase = false;
   harness.deleteDatabaseCalls = 0;
   document.documentElement.removeAttribute('lang');
+  document.documentElement.removeAttribute('data-pitch-pipeline');
   visibilityListeners = [];
   addDocumentListener = vi.spyOn(document, 'addEventListener').mockImplementation(function record(this: Document, ...args: Parameters<Document['addEventListener']>) {
     if (args[0] === 'visibilitychange') {
@@ -749,6 +778,124 @@ describe('main.ts: the Settings wiring (Failure visibility 2, Localized interfac
     await vi.waitFor(() => expect(harness.monitors.some((monitor) => monitor.starts > 0)).toBe(true));
 
     expect(startedMonitor().offsets).toEqual([5, -30]);
+  });
+});
+
+describe('main.ts: the pitch pipeline Practice listens with (Redesign 2026-11 §9.4)', () => {
+  /** The browser has AudioWorklet: an AudioWorkletNode and an audioWorklet on every AudioContext. */
+  function stubAudioWorklet(): void {
+    class AudioContextWithWorklet {}
+    Object.defineProperty(AudioContextWithWorklet.prototype, 'audioWorklet', { configurable: true, get: () => ({}) });
+    vi.stubGlobal('AudioWorkletNode', class {});
+    vi.stubGlobal('AudioContext', AudioContextWithWorklet);
+  }
+
+  function startedPipelines(): string[] {
+    return harness.monitors.filter((monitor) => monitor.starts > 0).map((monitor) => monitor.pipeline);
+  }
+
+  function microphoneGateTitle(root: HTMLElement): string | null | undefined {
+    return root.querySelector('[data-microphone-gate]')?.querySelector('h1')?.textContent;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('starts the worklet pipeline by default and marks it on the page only once it runs', async () => {
+    stubAudioWorklet();
+    const root = await boot();
+    expect(document.documentElement.dataset.pitchPipeline).toBeUndefined();
+
+    await openPractice(root);
+
+    await vi.waitFor(() => expect(document.documentElement.dataset.pitchPipeline).toBe('worklet'));
+    expect(startedPipelines()).toEqual(['worklet']);
+    expect(root.querySelector('[data-microphone-gate]')).toBeNull();
+  });
+
+  it('starts YIN and marks it when the browser has no AudioWorklet', async () => {
+    const root = await boot();
+
+    await openPractice(root);
+
+    await vi.waitFor(() => expect(document.documentElement.dataset.pitchPipeline).toBe('yin'));
+    expect(startedPipelines()).toEqual(['yin']);
+    expect(root.querySelector('[data-microphone-gate]')).toBeNull();
+  });
+
+  it('starts YIN for ?pitchPipeline=yin even with AudioWorklet', async () => {
+    stubAudioWorklet();
+    window.history.replaceState(null, '', '/?pitchPipeline=yin');
+    const root = await boot();
+
+    await openPractice(root);
+
+    await vi.waitFor(() => expect(document.documentElement.dataset.pitchPipeline).toBe('yin'));
+    expect(startedPipelines()).toEqual(['yin']);
+  });
+
+  it.each(['?pitchPipeline=YIN', '?pitchPipeline=yin&pitchPipeline=yin', '?pitchPipeline=next'])(
+    'keeps the worklet default for %s',
+    async (search) => {
+      stubAudioWorklet();
+      window.history.replaceState(null, '', `/${search}`);
+      const root = await boot();
+
+      await openPractice(root);
+
+      await vi.waitFor(() => expect(document.documentElement.dataset.pitchPipeline).toBe('worklet'));
+      expect(startedPipelines()).toEqual(['worklet']);
+    }
+  );
+
+  it('falls back to YIN without a microphone failure when the worklet cannot start', async () => {
+    stubAudioWorklet();
+    harness.workletStartFailure = 'unavailable';
+    const root = await boot();
+
+    await openPractice(root);
+
+    await vi.waitFor(() => expect(document.documentElement.dataset.pitchPipeline).toBe('yin'));
+    expect(startedPipelines()).toEqual(['worklet', 'yin']);
+    await settle();
+    expect(root.querySelector('[data-microphone-gate]')).toBeNull();
+  });
+
+  it('shows the microphone permission failure without a fallback when access is denied', async () => {
+    stubAudioWorklet();
+    harness.workletStartFailure = 'denied';
+    const root = await boot();
+
+    await openPractice(root);
+
+    await vi.waitFor(() => expect(microphoneGateTitle(root)).toBe('Microphone access is required'));
+    expect(startedPipelines()).toEqual(['worklet']);
+    expect(document.documentElement.dataset.pitchPipeline).toBeUndefined();
+  });
+
+  it('gives a saved and a changed calibration to the YIN monitor a fallback starts', async () => {
+    stubAudioWorklet();
+    harness.workletStartFailure = 'unavailable';
+    harness.stored = storedSettings({ microphoneCalibrationCents: 5 });
+    const root = await boot();
+    await openSettings(root);
+    const slider = root.querySelector<HTMLInputElement>('input[name="microphone-calibration"]');
+    if (!slider) {
+      throw new Error('no calibration slider');
+    }
+    slider.value = '-30';
+    slider.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    click(root, '[data-action="open-library"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+
+    await openPractice(root);
+
+    await vi.waitFor(() => expect(document.documentElement.dataset.pitchPipeline).toBe('yin'));
+    const yin = harness.monitors.find((monitor) => monitor.pipeline === 'yin');
+    expect(yin?.offsets).toEqual([5, -30]);
   });
 });
 

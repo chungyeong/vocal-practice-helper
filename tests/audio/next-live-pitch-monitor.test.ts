@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   LatestFrameDetectorQueue,
   NextLivePitchMonitor,
+  PitchWorkletUnavailableError,
   selectNextPitchCaptureConfig,
   type CapturedPitchFrame,
   type NextAudioContextLike,
@@ -93,8 +94,9 @@ function createHarness(overrides: {
   const createObjectUrl = vi.fn(() => `blob:resource-${++nextBlobUrl}`);
   const revokeObjectUrl = vi.fn();
   const createWorkletNode = vi.fn(() => worklet);
+  const getUserMedia = vi.fn().mockResolvedValue(stream);
   const monitorOptions = {
-    mediaDevices: { getUserMedia: vi.fn().mockResolvedValue(stream) },
+    mediaDevices: { getUserMedia },
     createAudioContext: () => context,
     createWorkletNode,
     workletModuleUrl: '/pitch-frame-capture.worklet.js',
@@ -122,7 +124,18 @@ function createHarness(overrides: {
     trackStop,
     fetchResource,
     createObjectUrl,
-    revokeObjectUrl
+    revokeObjectUrl,
+    getUserMedia
+  };
+}
+
+function createWorkerFake() {
+  return {
+    onmessage: null as ((event: MessageEvent) => void) | null,
+    onerror: null as ((event: ErrorEvent) => void) | null,
+    onmessageerror: null as ((event: MessageEvent) => void) | null,
+    postMessage: vi.fn(),
+    terminate: vi.fn()
   };
 }
 
@@ -218,13 +231,7 @@ describe('NextLivePitchMonitor', () => {
   });
 
   it('loads default Worklet and Worker sources through fetched Blob URLs and revokes both', async () => {
-    const worker = {
-      onmessage: null as ((event: MessageEvent) => void) | null,
-      onerror: null as ((event: ErrorEvent) => void) | null,
-      onmessageerror: null as ((event: MessageEvent) => void) | null,
-      postMessage: vi.fn(),
-      terminate: vi.fn()
-    };
+    const worker = createWorkerFake();
     const createWorker = vi.fn(() => worker);
     const harness = createHarness({
       executor: null,
@@ -296,16 +303,22 @@ describe('NextLivePitchMonitor', () => {
     expect(harness.context.onstatechange).toBeNull();
   });
 
-  it('cleans acquired resources when worklet startup fails', async () => {
+  it('reports a worklet module load failure as unavailable without asking for the microphone', async () => {
+    const loadFailure = new Error('worklet load failed');
     const harness = createHarness({
-      addModule: vi.fn().mockRejectedValue(new Error('worklet load failed'))
+      addModule: vi.fn().mockRejectedValue(loadFailure)
     });
 
-    await expect(harness.monitor.start(vi.fn())).rejects.toThrow('worklet load failed');
+    const failure = await harness.monitor.start(vi.fn()).then(() => null, (error: unknown) => error);
 
-    expect(harness.trackStop).toHaveBeenCalledOnce();
+    expect(failure).toBeInstanceOf(PitchWorkletUnavailableError);
+    expect(failure).toMatchObject({
+      message: 'Pitch worklet is unavailable: worklet load failed',
+      cause: loadFailure
+    });
+    expect(harness.getUserMedia).not.toHaveBeenCalled();
+    expect(harness.trackStop).not.toHaveBeenCalled();
     expect(harness.context.close).toHaveBeenCalledOnce();
-    expect(harness.executor.dispose).not.toHaveBeenCalled();
     expect(harness.revokeObjectUrl).toHaveBeenCalledWith('blob:resource-1');
   });
 
@@ -331,8 +344,118 @@ describe('NextLivePitchMonitor', () => {
 
     expect(harness.revokeObjectUrl).toHaveBeenCalledTimes(1);
     expect(harness.revokeObjectUrl).toHaveBeenCalledWith('blob:resource-1');
+    expect(harness.getUserMedia).not.toHaveBeenCalled();
+    expect(harness.context.close).toHaveBeenCalledOnce();
+  });
+
+  it('prepares the Worklet, its node and the detector Worker before it asks for the microphone', async () => {
+    const createWorker = vi.fn(() => createWorkerFake());
+    const harness = createHarness({
+      executor: null,
+      extraOptions: { detectorWorkerModuleUrl: '/pitch-detector.worker.js', createWorker }
+    });
+
+    await harness.monitor.start(vi.fn());
+
+    const microphoneOrder = harness.getUserMedia.mock.invocationCallOrder[0];
+    for (const step of [
+      harness.fetchResource.mock.invocationCallOrder[0],
+      harness.fetchResource.mock.invocationCallOrder[1],
+      vi.mocked(harness.addModule).mock.invocationCallOrder[0],
+      harness.createWorkletNode.mock.invocationCallOrder[0],
+      createWorker.mock.invocationCallOrder[0]
+    ]) {
+      expect(step).toBeLessThan(microphoneOrder);
+    }
+    expect(harness.getUserMedia).toHaveBeenCalledOnce();
+    expect(vi.mocked(harness.context.createMediaStreamSource).mock.invocationCallOrder[0])
+      .toBeGreaterThan(microphoneOrder);
+    await harness.monitor.stop();
+  });
+
+  it.each([
+    ['the Worklet module is not served', {
+      extraOptions: {
+        fetchResource: vi.fn(async () => ({ ok: false, status: 404, blob: async () => new Blob([]) }))
+      }
+    }],
+    ['the AudioWorkletNode cannot be created', {
+      extraOptions: {
+        createWorkletNode: () => {
+          throw new DOMException('The node could not be created.', 'InvalidStateError');
+        }
+      }
+    }],
+    ['the detector Worker cannot be created', {
+      executor: null,
+      extraOptions: {
+        detectorWorkerModuleUrl: '/pitch-detector.worker.js',
+        createWorker: () => {
+          throw new DOMException('Worker blocked.', 'SecurityError');
+        }
+      }
+    }]
+  ] as const)('reports the worklet as unavailable, before any microphone request, when %s', async (_case, overrides) => {
+    const harness = createHarness(overrides);
+
+    await expect(harness.monitor.start(vi.fn())).rejects.toBeInstanceOf(PitchWorkletUnavailableError);
+
+    expect(harness.getUserMedia).not.toHaveBeenCalled();
+    expect(harness.context.close).toHaveBeenCalledOnce();
+  });
+
+  it('reports the worklet as unavailable when the AudioContext has no audioWorklet', async () => {
+    const harness = createHarness();
+    Reflect.deleteProperty(harness.context, 'audioWorklet');
+
+    await expect(harness.monitor.start(vi.fn())).rejects.toBeInstanceOf(PitchWorkletUnavailableError);
+
+    expect(harness.getUserMedia).not.toHaveBeenCalled();
+    expect(harness.context.close).toHaveBeenCalledOnce();
+  });
+
+  it('reports a denied microphone as it is and releases the prepared worklet', async () => {
+    const harness = createHarness();
+    const denied = new DOMException('Permission denied', 'NotAllowedError');
+    harness.getUserMedia.mockRejectedValueOnce(denied);
+
+    await expect(harness.monitor.start(vi.fn())).rejects.toBe(denied);
+
+    expect(harness.getUserMedia).toHaveBeenCalledOnce();
+    expect(harness.port.close).toHaveBeenCalledOnce();
+    expect(harness.executor.dispose).toHaveBeenCalledOnce();
+    expect(harness.context.close).toHaveBeenCalledOnce();
+    expect(harness.revokeObjectUrl).toHaveBeenCalledWith('blob:resource-1');
+  });
+
+  it('reports an AudioContext that does not resume after the microphone as it is', async () => {
+    const harness = createHarness();
+    harness.context.state = 'suspended';
+    harness.context.resume = vi.fn().mockRejectedValue(new Error('resume refused'));
+
+    const failure = await harness.monitor.start(vi.fn()).then(() => null, (error: unknown) => error);
+
+    expect(failure).not.toBeInstanceOf(PitchWorkletUnavailableError);
+    expect(failure).toMatchObject({ message: 'resume refused' });
+    expect(harness.getUserMedia).toHaveBeenCalledOnce();
     expect(harness.trackStop).toHaveBeenCalledOnce();
     expect(harness.context.close).toHaveBeenCalledOnce();
+  });
+
+  it('asks for no microphone when stopped while the worklet is being prepared', async () => {
+    const moduleLoad = deferred<void>();
+    const harness = createHarness({ addModule: vi.fn(() => moduleLoad.promise) });
+
+    const starting = harness.monitor.start(vi.fn());
+    await vi.waitFor(() => expect(harness.addModule).toHaveBeenCalledOnce());
+    await harness.monitor.stop();
+    moduleLoad.resolve();
+    await starting;
+
+    expect(harness.getUserMedia).not.toHaveBeenCalled();
+    expect(harness.createWorkletNode).not.toHaveBeenCalled();
+    expect(harness.context.close).toHaveBeenCalledOnce();
+    expect(harness.revokeObjectUrl).toHaveBeenCalledWith('blob:resource-1');
   });
 
   it('cleans every resource and reports a detector runtime failure once', async () => {

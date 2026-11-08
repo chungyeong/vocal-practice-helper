@@ -105,6 +105,8 @@ test('shows only the microphone gate until the automatic monitor is ready', asyn
   await expect(page.locator('[data-action="toggle-playback"]')).toHaveCount(0);
   await expect(page.locator('[data-action="toggle-recording"]')).toHaveCount(0);
 
+  // The pitch worklet is prepared before the microphone is requested (Redesign 2026-11 §9.4).
+  await page.waitForFunction(() => typeof window.__completeMicrophoneRequest === 'function');
   await page.evaluate(() => window.__completeMicrophoneRequest());
 
   await expect(page.locator('.pitch-canvas')).toBeVisible();
@@ -113,25 +115,122 @@ test('shows only the microphone gate until the automatic monitor is ready', asyn
   await expect(page.locator('[data-action="start-pitch-monitor"]')).toHaveCount(0);
 });
 
-test('starts the next pitch pipeline preview without blocking the practice UI', async ({ page }) => {
-  const pageErrors = [];
-  page.on('pageerror', (error) => pageErrors.push(error));
+/** Every microphone request returns a steady 220 Hz (A3) tone; window.__microphoneRequests counts the requests. */
+async function useA3Microphone(page) {
+  await page.addInitScript(() => {
+    window.__microphoneRequests = 0;
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      configurable: true,
+      value: async () => {
+        window.__microphoneRequests += 1;
+        const context = new AudioContext();
+        const oscillator = context.createOscillator();
+        oscillator.frequency.value = 220;
+        const destination = context.createMediaStreamDestination();
+        oscillator.connect(destination);
+        oscillator.start();
+        await context.resume();
+        // Like a live microphone, the tone is already flowing when the request resolves; frames of its
+        // onset would raise the worklet filter's noise floor above the steady tone for good.
+        while (context.currentTime < 0.3) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return destination.stream;
+      }
+    });
+  });
+}
 
-  await page.goto('/?pitchPipeline=next');
+async function startWarmupPractice(page) {
   await page.getByRole('button', { name: '스케일 만들기' }).click();
   await page.getByRole('button', { name: '저장하고 스케일 시작' }).click();
+}
 
-  await expect(page.locator('html')).toHaveAttribute('data-pitch-pipeline', 'next');
+/** Practice follows the A3 tone through the pipeline the page marks as running, after one microphone request. */
+async function expectLiveA3(page, pipeline) {
   await expect(page.locator('.pitch-canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-live-note]')).toHaveText('A3', { timeout: 15_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-pitch-pipeline', pipeline);
+  await expect(page.locator('[data-microphone-gate]')).toHaveCount(0);
+  await expect(page.evaluate(() => window.__microphoneRequests)).resolves.toBe(1);
+}
+
+test('starts the worklet pitch pipeline by default and follows a 220 Hz tone', async ({ page }) => {
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error));
+  await useA3Microphone(page);
+
+  await page.goto('/');
+  await expect(page.locator('html')).not.toHaveAttribute('data-pitch-pipeline', /.*/);
+  await startWarmupPractice(page);
+
+  await expectLiveA3(page, 'worklet');
   await expect(page.locator('[data-live-status]')).toBeVisible();
-  await expect(pageErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
 });
 
-test('reloads and starts the next pitch pipeline with worker assets offline', async ({ page, context }) => {
+test('forces YIN with ?pitchPipeline=yin and follows a 220 Hz tone', async ({ page }) => {
+  await useA3Microphone(page);
+
+  await page.goto('/?pitchPipeline=yin');
+  await startWarmupPractice(page);
+
+  await expectLiveA3(page, 'yin');
+});
+
+test('keeps the worklet default for a ?pitchPipeline value other than one lowercase yin', async ({ page }) => {
+  await useA3Microphone(page);
+
+  await page.goto('/?pitchPipeline=YIN');
+  await startWarmupPractice(page);
+
+  await expectLiveA3(page, 'worklet');
+});
+
+test('falls back to YIN and follows a 220 Hz tone in a browser without AudioWorklet', async ({ page }) => {
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error));
+  await page.addInitScript(() => {
+    delete window.AudioWorkletNode;
+    delete BaseAudioContext.prototype.audioWorklet;
+  });
+  await useA3Microphone(page);
+
+  await page.goto('/');
+  await expect(page.evaluate(() => typeof AudioWorkletNode === 'undefined' && !('audioWorklet' in AudioContext.prototype))).resolves.toBe(true);
+  await startWarmupPractice(page);
+
+  await expectLiveA3(page, 'yin');
+  expect(pageErrors).toEqual([]);
+});
+
+test.describe('when a pitch worklet asset cannot be loaded', () => {
+  // Without a service worker every asset request reaches the page routes below.
+  test.use({ serviceWorkers: 'block' });
+
+  for (const asset of ['/pitch-frame-capture.worklet.js', '/assets/pitch-detector.worker.js']) {
+    test(`falls back to YIN with one microphone request when ${asset} fails`, async ({ page }) => {
+      const aborted = [];
+      await page.route(`**${asset}`, (route) => {
+        aborted.push(route.request().url());
+        return route.abort();
+      });
+      await useA3Microphone(page);
+
+      await page.goto('/');
+      await startWarmupPractice(page);
+
+      await expectLiveA3(page, 'yin');
+      expect(aborted).toHaveLength(1);
+    });
+  }
+});
+
+test('reloads and starts the default worklet pitch pipeline with worker assets offline', async ({ page, context }) => {
   const failedRequests = [];
   page.on('requestfailed', (request) => failedRequests.push(request.url()));
 
-  await page.goto('/?pitchPipeline=next');
+  await page.goto('/');
   await page.evaluate(() => navigator.serviceWorker.ready);
   await expect.poll(
     () => page.evaluate(() => Boolean(navigator.serviceWorker.controller)),
@@ -140,15 +239,13 @@ test('reloads and starts the next pitch pipeline with worker assets offline', as
 
   // Warm hashed application assets under service-worker control before going offline.
   await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('data-pitch-pipeline', 'next');
   await context.setOffline(true);
   await page.reload();
 
-  await page.getByRole('button', { name: '스케일 만들기' }).click();
-  await page.getByRole('button', { name: '저장하고 스케일 시작' }).click();
+  await startWarmupPractice(page);
 
-  await expect(page.locator('html')).toHaveAttribute('data-pitch-pipeline', 'next');
   await expect(page.locator('.pitch-canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-pitch-pipeline', 'worklet');
   await expect(page.locator('[data-live-status]')).toBeVisible();
   expect(failedRequests).toEqual([]);
 });
@@ -959,6 +1056,7 @@ test('fits the practice pitch heading in its column from 320 px to desktop in al
     await page.locator('[data-action="start-warmup"]').click();
     await expect(page.locator('[data-microphone-gate] .status-pill')).toBeVisible();
     problems.push(...(await oneLinePillProblems()).map((problem) => `${locale} microphone gate: ${problem}`));
+    await page.waitForFunction(() => typeof window.__completeMicrophoneRequest === 'function');
     await page.evaluate(() => window.__completeMicrophoneRequest());
     await expect(page.locator('.pitch-canvas')).toBeVisible();
     await expect(page.locator('[data-live-note]')).toHaveText(copy.notDetected);
