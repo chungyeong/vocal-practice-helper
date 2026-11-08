@@ -1,4 +1,10 @@
-import { heldReferenceAt, heldReferenceMidiAt, normalizeReferencePitchEvents, type ReferencePitchEvent } from '../../src/practice/reference-pitch';
+import {
+  dropShortReferenceExcursions,
+  heldReferenceAt,
+  heldReferenceMidiAt,
+  normalizeReferencePitchEvents,
+  type ReferencePitchEvent
+} from '../../src/practice/reference-pitch';
 
 describe('manual reference pitches', () => {
   it('sorts valid events and replaces an earlier event at the same timestamp', () => {
@@ -235,6 +241,226 @@ describe('held reference note with its origin (Target-note feedback 1)', () => {
     const seeded = randomSortedEvents(seededRandom(7), 400);
     for (const query of [-1, 0, 3.3, 17.2, 41.0, 1_000]) {
       expect(heldReferenceAt(seeded, query, 3)?.midi ?? null).toBe(heldReferenceMidiAt(seeded, query, 3));
+    }
+  });
+});
+
+function analysisNote(timeSec: number, midi: number | null): ReferencePitchEvent {
+  return { timeSec, midi, origin: 'analysis', confidence: 0.8 };
+}
+
+function midis(events: readonly ReferencePitchEvent[]): (number | null)[] {
+  return events.map((event) => event.midi);
+}
+
+// Times as the store keeps them: rounded to the millisecond.
+function cadenceTime(index: number, cadenceSec: number): number {
+  return Number((index * cadenceSec).toFixed(3));
+}
+
+describe('short automatic-analysis reference excursions (§5-4, §9.6)', () => {
+  it('drops a single 0.15 s event 8 semitones above both neighbours and keeps its time and other fields', () => {
+    const events = [analysisNote(0, 60), analysisNote(0.15, 68), analysisNote(0.3, 60)];
+
+    expect(dropShortReferenceExcursions(events)).toEqual([
+      analysisNote(0, 60),
+      { timeSec: 0.15, midi: null, origin: 'analysis', confidence: 0.8 },
+      analysisNote(0.3, 60)
+    ]);
+  });
+
+  it('drops a single event 8 semitones below both neighbours', () => {
+    expect(midis(dropShortReferenceExcursions([analysisNote(0, 60), analysisNote(0.15, 52), analysisNote(0.3, 61)]))).toEqual([60, null, 61]);
+  });
+
+  it('drops every event of a two-event run lasting 0.29 s', () => {
+    const events = [analysisNote(0, 60), analysisNote(0.1, 72), analysisNote(0.2, 73), analysisNote(0.39, 60)];
+
+    expect(midis(dropShortReferenceExcursions(events))).toEqual([60, null, null, 60]);
+  });
+
+  it('drops an analysis blip between manual and legacy neighbours', () => {
+    const events: ReferencePitchEvent[] = [
+      { timeSec: 0, midi: 60, origin: 'manual' },
+      analysisNote(0.15, 72),
+      { timeSec: 0.3, midi: 60 }
+    ];
+
+    expect(midis(dropShortReferenceExcursions(events))).toEqual([60, null, 60]);
+  });
+
+  it('keeps an event exactly 7 semitones from a neighbour, above or below', () => {
+    for (const events of [
+      [analysisNote(0, 60), analysisNote(0.15, 67), analysisNote(0.3, 60)],
+      [analysisNote(0, 60), analysisNote(0.15, 53), analysisNote(0.3, 60)],
+      [analysisNote(0, 60), analysisNote(0.15, 72), analysisNote(0.3, 65)],
+      [analysisNote(0, 65), analysisNote(0.15, 72), analysisNote(0.3, 60)]
+    ]) {
+      expect(midis(dropShortReferenceExcursions(events)), JSON.stringify(events)).toEqual(midis(events));
+    }
+  });
+
+  it('keeps a run that lasts 0.3 s, including when the time difference rounds just below 0.3', () => {
+    expect(0.7 - 0.4).toBeLessThan(0.3);
+    for (const [start, next] of [[0.1, 0.4], [0.4, 0.7], [1.15, 1.45], [0, 0.3]]) {
+      const events = [analysisNote(start - 0.05, 60), analysisNote(start, 72), analysisNote(next, 60)];
+      expect(midis(dropShortReferenceExcursions(events)), `${start}→${next}`).toEqual([60, 72, 60]);
+    }
+  });
+
+  it('drops a run just under 0.3 s', () => {
+    for (const duration of [0.299, 0.29999]) {
+      const events = [analysisNote(0, 60), analysisNote(1, 72), analysisNote(1 + duration, 60)];
+      expect(midis(dropShortReferenceExcursions(events)), String(duration)).toEqual([60, null, 60]);
+    }
+  });
+
+  it('keeps an event far above the previous note but within 7 semitones of the next', () => {
+    expect(midis(dropShortReferenceExcursions([analysisNote(0, 60), analysisNote(0.15, 72), analysisNote(0.3, 66)]))).toEqual([60, 72, 66]);
+    expect(midis(dropShortReferenceExcursions([analysisNote(0, 66), analysisNote(0.15, 72), analysisNote(0.3, 60)]))).toEqual([66, 72, 60]);
+  });
+
+  it('keeps a run whose neighbour is a gap or the start or end of the list', () => {
+    for (const events of [
+      [analysisNote(0, null), analysisNote(0.15, 72), analysisNote(0.3, 60)],
+      [analysisNote(0, 60), analysisNote(0.15, 72), analysisNote(0.3, null)],
+      [analysisNote(0, 72), analysisNote(0.15, 60)],
+      [analysisNote(0, 60), analysisNote(0.15, 72)]
+    ]) {
+      expect(midis(dropShortReferenceExcursions(events)), JSON.stringify(events)).toEqual(midis(events));
+    }
+  });
+
+  it('keeps a run that contains a manual or legacy event', () => {
+    for (const events of [
+      [analysisNote(0, 60), { timeSec: 0.15, midi: 72, origin: 'manual' as const }, analysisNote(0.3, 60)],
+      [analysisNote(0, 60), { timeSec: 0.15, midi: 72 }, analysisNote(0.3, 60)],
+      [analysisNote(0, 60), analysisNote(0.1, 72), { timeSec: 0.2, midi: 73, origin: 'manual' as const }, analysisNote(0.25, 60)],
+      [analysisNote(0, 60), { timeSec: 0.1, midi: 72 }, analysisNote(0.2, 73), analysisNote(0.25, 60)]
+    ]) {
+      expect(midis(dropShortReferenceExcursions(events)), JSON.stringify(events)).toEqual(midis(events));
+    }
+  });
+
+  it('keeps the whole run when one of its events is within 7 semitones of a neighbour', () => {
+    // 80 is far from both 60 and 72, but the run [80, 70] ends at 72 and 70 is close to it.
+    const events = [analysisNote(0, 60), analysisNote(0.1, 80), analysisNote(0.2, 70), analysisNote(0.25, 72)];
+
+    expect(midis(dropShortReferenceExcursions(events))).toEqual([60, 80, 70, 72]);
+  });
+
+  it('reads the neighbours from the input, not from the already filtered output', () => {
+    const events = [analysisNote(0, 60), analysisNote(0.15, 72), analysisNote(0.3, 60), analysisNote(0.45, 72), analysisNote(0.6, 60)];
+
+    expect(midis(dropShortReferenceExcursions(events))).toEqual([60, null, null, null, 60]);
+  });
+
+  it('drops a short excursion that starts inside a longer kept run', () => {
+    // [72, 84] after 60 is kept (72 is the next note), but 84 between 72 and 72 is an excursion of its own.
+    const events = [analysisNote(0, 60), analysisNote(0.15, 72), analysisNote(0.3, 84), analysisNote(0.45, 72)];
+
+    expect(midis(dropShortReferenceExcursions(events))).toEqual([60, 72, null, 72]);
+  });
+
+  it('drops two separate excursions in one list', () => {
+    const events = [
+      analysisNote(0, 60),
+      analysisNote(0.15, 72),
+      analysisNote(0.3, 60),
+      analysisNote(0.45, 60),
+      analysisNote(0.6, 48),
+      analysisNote(0.75, 62)
+    ];
+
+    expect(midis(dropShortReferenceExcursions(events))).toEqual([60, null, 60, 60, null, 62]);
+  });
+
+  it('handles an empty list, a single event and an all-gap list', () => {
+    expect(dropShortReferenceExcursions([])).toEqual([]);
+    expect(dropShortReferenceExcursions([analysisNote(0, 72)])).toEqual([analysisNote(0, 72)]);
+    const gaps = [analysisNote(0, null), analysisNote(0.15, null), analysisNote(0.3, null)];
+    expect(dropShortReferenceExcursions(gaps)).toEqual(gaps);
+  });
+
+  it('returns a new array of the same length, order and times without mutating the input', () => {
+    const events: ReferencePitchEvent[] = [
+      { timeSec: 0, midi: 60, origin: 'manual' },
+      analysisNote(0.15, 72),
+      analysisNote(0.3, 60),
+      analysisNote(0.45, null),
+      analysisNote(0.6, 64)
+    ];
+    const before = structuredClone(events);
+
+    const result = dropShortReferenceExcursions(events);
+
+    expect(result).not.toBe(events);
+    expect(events).toEqual(before);
+    expect(result.map((event) => event.timeSec)).toEqual(before.map((event) => event.timeSec));
+    expect(result.map((event) => event.origin)).toEqual(before.map((event) => event.origin));
+    expect(midis(result)).toEqual([60, null, 60, null, 64]);
+  });
+
+  it('never treats an event with a non-finite time as part of a run or as a neighbour', () => {
+    for (const badTime of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      for (const events of [
+        // non-finite previous note
+        [analysisNote(badTime, 60), analysisNote(0.15, 72), analysisNote(0.3, 60)],
+        // non-finite next note
+        [analysisNote(0, 60), analysisNote(0.15, 72), analysisNote(badTime, 60)],
+        // non-finite blip
+        [analysisNote(0, 60), analysisNote(badTime, 72), analysisNote(0.3, 60)],
+        // a non-finite event ends the run, so its next event is not a finite note
+        [analysisNote(0, 60), analysisNote(0.1, 72), analysisNote(badTime, 72), analysisNote(0.2, 60)]
+      ]) {
+        expect(midis(dropShortReferenceExcursions(events)), `${badTime} ${JSON.stringify(midis(events))}`).toEqual(midis(events));
+      }
+      // Non-finite times at the tail (the store order) leave an earlier excursion droppable.
+      const tail = [analysisNote(0, 60), analysisNote(0.15, 72), analysisNote(0.3, 60), analysisNote(badTime, 72), analysisNote(badTime, 60)];
+      expect(midis(dropShortReferenceExcursions(tail)), String(badTime)).toEqual([60, null, 60, 72, 60]);
+    }
+  });
+
+  it('at 0.15 s cadence drops a one-event blip and keeps a two-event run at every position', () => {
+    for (let k = 0; k <= 4000; k += 1) {
+      const blip = [
+        analysisNote(cadenceTime(k, 0.15), 60),
+        analysisNote(cadenceTime(k + 1, 0.15), 72),
+        analysisNote(cadenceTime(k + 2, 0.15), 60)
+      ];
+      const twoEventRun = [
+        analysisNote(cadenceTime(k, 0.15), 60),
+        analysisNote(cadenceTime(k + 1, 0.15), 72),
+        analysisNote(cadenceTime(k + 2, 0.15), 72),
+        analysisNote(cadenceTime(k + 3, 0.15), 60)
+      ];
+      expect(midis(dropShortReferenceExcursions(blip)), `blip at k=${k}`).toEqual([60, null, 60]);
+      expect(midis(dropShortReferenceExcursions(twoEventRun)), `run at k=${k}`).toEqual([60, 72, 72, 60]);
+    }
+  });
+
+  it('at 0.08 s cadence drops runs of up to three events and keeps four', () => {
+    for (let k = 0; k <= 4000; k += 1) {
+      for (let length = 1; length <= 4; length += 1) {
+        const events = [
+          analysisNote(cadenceTime(k, 0.08), 60),
+          ...Array.from({ length }, (_, offset) => analysisNote(cadenceTime(k + 1 + offset, 0.08), 72)),
+          analysisNote(cadenceTime(k + 1 + length, 0.08), 60)
+        ];
+        const run = Array.from({ length }, () => (length <= 3 ? null : 72));
+        expect(midis(dropShortReferenceExcursions(events)), `length ${length} at k=${k}`).toEqual([60, ...run, 60]);
+      }
+    }
+  });
+
+  it('at 0.5 s cadence keeps every one-event blip', () => {
+    for (let k = 0; k <= 4000; k += 1) {
+      const events = [
+        analysisNote(cadenceTime(k, 0.5), 60),
+        analysisNote(cadenceTime(k + 1, 0.5), 72),
+        analysisNote(cadenceTime(k + 2, 0.5), 60)
+      ];
+      expect(midis(dropShortReferenceExcursions(events)), `k=${k}`).toEqual([60, 72, 60]);
     }
   });
 });

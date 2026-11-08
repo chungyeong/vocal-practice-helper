@@ -1,6 +1,6 @@
 import type { PlaybackFailureReason } from '../app-runtime';
 import type { PitchShiftFailureReason } from '../audio/pitch-shift';
-import type { TakeSection, TargetPitchStatus } from '../practice/target-pitch';
+import type { OctaveNotice, TakeSection, TargetPitchStatus } from '../practice/target-pitch';
 
 export const APP_LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
 
@@ -422,15 +422,16 @@ const referenceLegendMessages: Record<AppLocale, Record<'manual' | 'automatic', 
   }
 };
 
-// The target label and verdict words of a targeted pitch status (Target-note
-// feedback 2): only an automatic-analysis estimate is labelled as one.
-const targetPitchStatusWords: Record<AppLocale, { target: string; estimate: string } & Record<TargetPitchStatus['verdict'], string>> = {
-  ko: { target: '목표', estimate: '추정 기준', 'on-target': '맞음', high: '높음', low: '낮음' },
-  en: { target: 'Target', estimate: 'Estimated reference', 'on-target': 'on pitch', high: 'high', low: 'low' },
-  ja: { target: '目標', estimate: '推定基準', 'on-target': '合っています', high: '高め', low: '低め' },
-  'zh-CN': { target: '目标', estimate: '估计参考', 'on-target': '准确', high: '偏高', low: '偏低' },
-  'zh-TW': { target: '目標', estimate: '估計參考', 'on-target': '準確', high: '偏高', low: '偏低' },
-  es: { target: 'Objetivo', estimate: 'Referencia estimada', 'on-target': 'afinado', high: 'alto', low: 'bajo' }
+// The target label, verdict words and octave notices of a targeted pitch
+// status (Target-note feedback 2): only an automatic-analysis estimate is
+// labelled as one.
+const targetPitchStatusWords: Record<AppLocale, { target: string; estimate: string } & Record<TargetPitchStatus['verdict'] | OctaveNotice, string>> = {
+  ko: { target: '목표', estimate: '추정 기준', 'on-target': '맞음', high: '높음', low: '낮음', 'octave-above': '한 옥타브 위로 부르고 있어요', 'octave-below': '한 옥타브 아래로 부르고 있어요' },
+  en: { target: 'Target', estimate: 'Estimated reference', 'on-target': 'on pitch', high: 'high', low: 'low', 'octave-above': 'singing an octave above', 'octave-below': 'singing an octave below' },
+  ja: { target: '目標', estimate: '推定基準', 'on-target': '合っています', high: '高め', low: '低め', 'octave-above': '1オクターブ上で歌っています', 'octave-below': '1オクターブ下で歌っています' },
+  'zh-CN': { target: '目标', estimate: '估计参考', 'on-target': '准确', high: '偏高', low: '偏低', 'octave-above': '唱高了一个八度', 'octave-below': '唱低了一个八度' },
+  'zh-TW': { target: '目標', estimate: '估計參考', 'on-target': '準確', high: '偏高', low: '偏低', 'octave-above': '唱高了一個八度', 'octave-below': '唱低了一個八度' },
+  es: { target: 'Objetivo', estimate: 'Referencia estimada', 'on-target': 'afinado', high: 'alto', low: 'bajo', 'octave-above': 'una octava arriba', 'octave-below': 'una octava abajo' }
 };
 
 export interface TakeSummaryCopy {
@@ -1796,10 +1797,14 @@ export function recordingOverlayCopy(
   };
 }
 
-/** Names the target and says whether the frame is on it, high or low; an estimate is labelled as one. */
-export function targetPitchStatusMessage(locale: AppLocale, status: TargetPitchStatus): string {
+/**
+ * Names the target and says whether the frame is on it, high or low, or, with
+ * an octave notice (Practice only), that it is sung an octave above or below;
+ * an estimate is labelled as one.
+ */
+export function targetPitchStatusMessage(locale: AppLocale, status: TargetPitchStatus, octaveNotice: OctaveNotice | null = null): string {
   const words = targetPitchStatusWords[locale];
-  return `${status.kind === 'estimate' ? words.estimate : words.target} ${status.targetNote} · ${words[status.verdict]}`;
+  return `${status.kind === 'estimate' ? words.estimate : words.target} ${status.targetNote} · ${words[octaveNotice ?? status.verdict]}`;
 }
 
 export function takeSummaryCopy(locale: AppLocale): TakeSummaryCopy {

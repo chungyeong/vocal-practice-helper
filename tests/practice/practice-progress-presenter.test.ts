@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 
+import type { PitchShiftCapability } from '../../src/audio/pitch-shift';
+import type { WarmupAudioEngine } from '../../src/audio/warmup-engine';
 import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
+import { createPracticeWiring } from '../../src/practice/practice-wiring';
 import { practiceRuntimeMessage, type AppLocale } from '../../src/i18n/catalog';
-import { renderApp } from '../../src/ui/app';
+import { renderApp, type LocalPracticeApp } from '../../src/ui/app';
 import type { PracticeTemplate } from '../../src/storage/local-store';
 
 function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
@@ -38,6 +41,90 @@ async function openPractice(root: HTMLElement, template: PracticeTemplate, local
     templateLoopCount: () => template.loopCount
   });
   return { app, presenter };
+}
+
+/**
+ * Opens a warm-up with the real practice wiring in front of the presenter, as
+ * main.ts does: the wiring receives the warm-up engine's callbacks, owns the
+ * target note and forwards the progress events. Returns the engine callbacks and
+ * the target writes the presenter itself made.
+ */
+async function openWarmupThroughWiring(root: HTMLElement) {
+  const template = createTemplate({
+    type: 'warmup',
+    name: 'Scale',
+    loopCount: 3,
+    warmup: { kind: 'scale', root: 'C3', bpm: 80, passes: 3, startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up' }
+  });
+  let app: LocalPracticeApp | null = null;
+  const view = () => {
+    if (!app) {
+      throw new Error('the app is not rendered yet');
+    }
+    return app;
+  };
+  const presenterTargetWrites = vi.fn<(note: string | null) => void>();
+  const presenter = createPracticeProgressPresenter({
+    view: {
+      setPlaybackState: (state) => view().setPlaybackState(state),
+      setPracticeMessage: (text) => view().setPracticeMessage(text),
+      setPracticePass: (pass, total) => view().setPracticePass(pass, total),
+      setReferenceSemitoneShift: (shift) => view().setReferenceSemitoneShift(shift),
+      setRestCountdown: (countdown) => view().setRestCountdown(countdown),
+      setWarmupTargetNote: presenterTargetWrites,
+      setWarmupRunActive: (active) => view().setWarmupRunActive(active)
+    },
+    locale: () => 'en',
+    activeSemitoneShift: () => 0,
+    templateLoopCount: () => template.loopCount
+  });
+  const warmup = { play: vi.fn<WarmupAudioEngine['play']>(async () => undefined), stop: vi.fn(), stopForBackground: vi.fn() };
+  const wiring = createPracticeWiring({
+    store: {
+      getTemplate: async () => template,
+      getSourceBlob: async () => null,
+      saveTemplate: async () => undefined,
+      listTemplates: async () => [template],
+      deleteTemplate: async () => undefined,
+      updateWarmupTemplate: async () => template,
+      updateTemplateSegment: async () => template
+    },
+    audio: {
+      load: vi.fn(async () => 0),
+      unload: vi.fn(),
+      getWaveformPeaks: vi.fn(() => []),
+      preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true }))
+    },
+    session: {
+      playbackState: 'idle',
+      setTemplate: vi.fn(),
+      start: vi.fn(async () => undefined),
+      pause: vi.fn(async () => undefined),
+      resume: vi.fn(async () => undefined),
+      pauseForBackground: vi.fn(async () => undefined),
+      stop: vi.fn(),
+      changeSemitone: vi.fn(),
+      updateSegment: vi.fn()
+    },
+    warmup,
+    pitchMonitor: { stop: vi.fn(async () => undefined) },
+    startPractice: vi.fn(async () => template),
+    stopRecordingIfActive: vi.fn(async () => false),
+    runtimeLocale: { current: () => 'en' },
+    view,
+    progress: () => presenter
+  });
+  app = renderApp(root, { locale: 'en', languagePreference: 'en', onStartPitchMonitor: () => undefined, ...wiring.handlers });
+  app.setTemplates([template]);
+  root.querySelector<HTMLButtonElement>(`[data-template-id="${template.id}"]`)?.click();
+  await vi.waitFor(() => expect(root.querySelector('[data-target-note]')).not.toBeNull());
+  root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.click();
+  await vi.waitFor(() => expect(warmup.play).toHaveBeenCalledOnce());
+  const [, onTargetNote, onProgress] = warmup.play.mock.calls[0];
+  if (!onTargetNote || !onProgress) {
+    throw new Error('the warm-up was played without target and progress callbacks');
+  }
+  return { onTargetNote, onProgress, presenterTargetWrites };
 }
 
 function transport(root: HTMLElement): HTMLButtonElement | null {
@@ -146,33 +233,48 @@ describe('practice progress presenter', () => {
     expect(message(root)).toBe(practiceRuntimeMessage('en', 'complete'));
   });
 
+  // The target note has one owner, the practice wiring (redesign §9.5): the
+  // presenter never writes it, and the wiring clears it as the run ends.
   it('stops a warm-up display on interruption: Play transport, waiting target, first pass and the interrupted message', async () => {
-    const { app, presenter } = await openPractice(root, createTemplate({ type: 'warmup', name: 'Scale', loopCount: 3 }));
-    const warmupButton = transport(root);
-    expect(warmupButton?.textContent).toBe('Play reference');
-    presenter.handleWarmupEvent({ type: 'pass-start', pass: 2, totalPasses: 3 });
-    app.setWarmupTargetNote('D3');
+    const { onTargetNote, onProgress, presenterTargetWrites } = await openWarmupThroughWiring(root);
+    expect(transport(root)?.textContent).toBe('Play reference');
+    onProgress({ type: 'pass-start', pass: 2, totalPasses: 3 });
+    onTargetNote('D3');
+    expect(root.querySelector('[data-target-note]')?.textContent).toBe('D3');
     expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 2 of 3');
 
-    presenter.handleWarmupEvent({ type: 'interrupted' });
+    onProgress({ type: 'interrupted' });
 
     expect(message(root)).toBe(INTERRUPTED);
     expect(root.querySelector('[data-target-note]')?.textContent).toBe('Waiting');
+    expect(root.querySelector('[data-target-lane]')).toBeNull();
     expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
     expect(transport(root)?.textContent).toBe('Play reference');
     expect(transport(root)?.disabled).toBe(false);
+    expect(presenterTargetWrites).not.toHaveBeenCalled();
   });
 
   it('returns a completed warm-up to the first pass without an interruption message', async () => {
-    const { app, presenter } = await openPractice(root, createTemplate({ type: 'warmup', name: 'Scale', loopCount: 3 }));
-    presenter.handleWarmupEvent({ type: 'pass-start', pass: 3, totalPasses: 3 });
-    app.setWarmupTargetNote('E3');
+    const { onTargetNote, onProgress, presenterTargetWrites } = await openWarmupThroughWiring(root);
+    onProgress({ type: 'pass-start', pass: 3, totalPasses: 3 });
+    onTargetNote('E3');
 
-    presenter.handleWarmupEvent({ type: 'complete', pass: 3, totalPasses: 3 });
+    onProgress({ type: 'complete', pass: 3, totalPasses: 3 });
 
     expect(root.querySelector('[data-target-note]')?.textContent).toBe('Waiting');
     expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
     expect(message(root)).not.toBe(INTERRUPTED);
+    expect(presenterTargetWrites).not.toHaveBeenCalled();
+  });
+
+  it('never writes the target note itself for any warm-up event', async () => {
+    const { app, presenter } = await openPractice(root, createTemplate({ type: 'warmup', name: 'Scale', loopCount: 3 }));
+    app.setWarmupTargetNote('D3');
+
+    for (const event of [{ type: 'pass-start', pass: 2, totalPasses: 3 }, { type: 'complete', pass: 3, totalPasses: 3 }, { type: 'interrupted' }, { type: 'backgrounded' }] as const) {
+      presenter.handleWarmupEvent(event);
+      expect(root.querySelector('[data-target-note]')?.textContent, event.type).toBe('D3');
+    }
   });
 
   it('shows the background message and Resume after a background pause while playing (Playback lifecycle 13)', async () => {
@@ -204,17 +306,18 @@ describe('practice progress presenter', () => {
   });
 
   it('stops a warm-up display in the background: Play transport, waiting target, first pass and the background message', async () => {
-    const { app, presenter } = await openPractice(root, createTemplate({ type: 'warmup', name: 'Scale', loopCount: 3 }));
-    presenter.handleWarmupEvent({ type: 'pass-start', pass: 2, totalPasses: 3 });
-    app.setWarmupTargetNote('D3');
+    const { onTargetNote, onProgress, presenterTargetWrites } = await openWarmupThroughWiring(root);
+    onProgress({ type: 'pass-start', pass: 2, totalPasses: 3 });
+    onTargetNote('D3');
 
-    presenter.handleWarmupEvent({ type: 'backgrounded' });
+    onProgress({ type: 'backgrounded' });
 
     expect(message(root)).toBe(BACKGROUNDED);
     expect(root.querySelector('[data-target-note]')?.textContent).toBe('Waiting');
     expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
     expect(transport(root)?.textContent).toBe('Play reference');
     expect(transport(root)?.disabled).toBe(false);
+    expect(presenterTargetWrites).not.toHaveBeenCalled();
   });
 
   it('writes the background message in the locale current when the document is hidden', async () => {

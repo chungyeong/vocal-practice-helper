@@ -1,10 +1,12 @@
 import type { DetectedPitch, PitchTarget } from '../../src/audio/pitch';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 import {
+  createOctaveNoticeTracker,
   resolveFrameTarget,
   summarizeTake,
   targetDeviationCents,
-  targetPitchStatus
+  targetPitchStatus,
+  type OctaveNotice
 } from '../../src/practice/target-pitch';
 
 // Target-note feedback and take summary 1-5. Timestamps start at a raw
@@ -163,13 +165,15 @@ describe('the deviation from a target (Target-note feedback 2)', () => {
     expect(targetDeviationCents({ note: 'G♯4', cents: 5 }, 69)).toBe(-95);
   });
 
-  it('folds to the target octave nearest the sung pitch, in (−600, 600]', () => {
-    expect(targetDeviationCents({ note: 'A3', cents: 0 }, 69)).toBe(0);
-    expect(targetDeviationCents({ note: 'A5', cents: -30 }, 69)).toBe(-30);
-    expect(targetDeviationCents({ note: 'D#4', cents: 0 }, 69)).toBe(600);
+  it('does not fold octaves: the cents are measured as sung (specs/redesign-2026-11.md §9.5)', () => {
+    expect(targetDeviationCents({ note: 'C3', cents: 0 }, 60)).toBe(-1_200);
+    expect(targetDeviationCents({ note: 'A3', cents: 0 }, 69)).toBe(-1_200);
+    expect(targetDeviationCents({ note: 'A5', cents: -30 }, 69)).toBe(1_170);
+    expect(targetDeviationCents({ note: 'D#4', cents: 0 }, 69)).toBe(-600);
     expect(targetDeviationCents({ note: 'D#5', cents: 0 }, 69)).toBe(600);
     expect(targetDeviationCents({ note: 'D#4', cents: 1 }, 69)).toBe(-599);
-    expect(targetDeviationCents({ note: 'D#5', cents: 1 }, 69)).toBe(-599);
+    expect(targetDeviationCents({ note: 'D#5', cents: 1 }, 69)).toBe(601);
+    expect(targetDeviationCents({ note: 'A2', cents: 10 }, 69)).toBe(-2_390);
   });
 
   it('has no deviation for a note it cannot read', () => {
@@ -186,7 +190,9 @@ describe('the deviation from a target (Target-note feedback 2)', () => {
     expect(status('A4', 30)?.verdict).toBe('high');
     expect(status('A4', -26)?.verdict).toBe('low');
     expect(status('A4', -30)?.verdict).toBe('low');
-    expect(status('A3', 0)?.verdict).toBe('on-target');
+    expect(status('A3', 0)?.verdict).toBe('low');
+    expect(status('A5', 0)?.verdict).toBe('high');
+    expect(status('C3', 0, { midi: 60, kind: 'warmup' })).toEqual({ verdict: 'low', targetNote: 'C4', kind: 'warmup' });
     expect(status('C♯4', 0, { midi: 61, kind: 'estimate' })).toEqual({ verdict: 'on-target', targetNote: 'C♯4', kind: 'estimate' });
   });
 
@@ -299,16 +305,20 @@ describe('the take summary (Target-note feedback 3-5)', () => {
     expect(summary(mixed)).toMatchObject({ onTargetPercent: 100, meanDeviationCents: 0, sections: [] });
   });
 
-  it('treats octave errors as on target, like the live status', () => {
-    const frames = run(0, 1_500, 100, (offsetMs) => frame(offsetMs, offsetMs % 200 === 0 ? 'A3' : 'A5', 0));
+  it('counts frames sung an octave off as off target, low below and high above, like the live status', () => {
+    const below = run(0, 1_500, 100, (offsetMs) => frame(offsetMs, 'A3', 0));
+    const above = run(0, 1_500, 100, (offsetMs) => frame(offsetMs, 'A5', 0));
 
-    expect(summary(frames)).toMatchObject({ onTargetPercent: 100, meanDeviationCents: 0, sections: [] });
+    expect(summary(below)).toMatchObject({ onTargetPercent: 0, meanDeviationCents: 1_200, sections: [{ side: 'low', startMs: 200, endMs: 1_500 }] });
+    expect(summary(above)).toMatchObject({ onTargetPercent: 0, meanDeviationCents: 1_200, sections: [{ side: 'high', startMs: 200, endMs: 1_500 }] });
   });
 
-  it('counts the +600 / −600 tie as high', () => {
-    const frames = run(0, 1_500, 100, (offsetMs) => frame(offsetMs, offsetMs % 200 === 0 ? 'D#4' : 'D#5', 0));
+  it('measures a tritone below as −600 (low) and one above as +600 (high), unfolded', () => {
+    const below = run(0, 1_500, 100, (offsetMs) => frame(offsetMs, 'D#4', 0));
+    const above = run(0, 1_500, 100, (offsetMs) => frame(offsetMs, 'D#5', 0));
 
-    expect(summary(frames)).toMatchObject({ onTargetPercent: 0, meanDeviationCents: 600, sections: [{ side: 'high', startMs: 200, endMs: 1_500 }] });
+    expect(summary(below)).toMatchObject({ onTargetPercent: 0, meanDeviationCents: 600, sections: [{ side: 'low', startMs: 200, endMs: 1_500 }] });
+    expect(summary(above)).toMatchObject({ onTargetPercent: 0, meanDeviationCents: 600, sections: [{ side: 'high', startMs: 200, endMs: 1_500 }] });
   });
 
   it('uses the stored note and cents even when the stored frequency disagrees', () => {
@@ -588,5 +598,119 @@ describe('the take summary (Target-note feedback 3-5)', () => {
     // 200-400 count 450 ms and the frames after the gap 300 ms: only together do they reach 0.5 s.
     expect(summary(take(250)).sections).toEqual([{ side: 'high', startMs: 200, endMs: 950 }]);
     expect(summary(take(251)).sections).toEqual([]);
+  });
+});
+
+describe('the octave notice of the Practice live status (Target-note feedback 2, redesign §9.5)', () => {
+  /** Feeds the frames in order and returns the notice for each. */
+  function notices(frames: readonly DetectedPitch[]): (OctaveNotice | null)[] {
+    const tracker = createOctaveNoticeTracker();
+    return frames.map((pitch) => tracker.observe(pitch));
+  }
+
+  it('shows octave-below once a C3 sung against target C4 has lasted 0.5 s of frame time', () => {
+    const C4: PitchTarget = { midi: 60, kind: 'warmup' };
+    const result = notices(run(0, 600, 50, (offsetMs) => frame(offsetMs, 'C3', 0, C4)));
+
+    expect(result.slice(0, 10)).toEqual(Array(10).fill(null));
+    expect(result.slice(10)).toEqual(['octave-below', 'octave-below', 'octave-below']);
+  });
+
+  it('shows octave-above for a pitch an octave above the target', () => {
+    expect(notices(run(0, 500, 100, (offsetMs) => frame(offsetMs, 'A5', 10))).at(-1)).toBe('octave-above');
+  });
+
+  it('shows the notice at exactly 500 ms and not at 499 ms', () => {
+    expect(notices([frame(0, 'A3', 0), frame(499, 'A3', 0)])).toEqual([null, null]);
+    expect(notices([frame(0, 'A3', 0), frame(250, 'A3', 0), frame(500, 'A3', 0)])).toEqual([null, null, 'octave-below']);
+  });
+
+  it('has no notice after 0.49 s in the octave band', () => {
+    expect(notices(run(0, 490, 10, (offsetMs) => frame(offsetMs, 'A3', 0)))).toEqual(Array(50).fill(null));
+  });
+
+  it('takes deviations within 50 cents of ±1200 inclusive as the band and nothing beyond', () => {
+    const held = (note: string, cents: number) => notices(run(0, 1_000, 100, (offsetMs) => frame(offsetMs, note, cents))).at(-1);
+
+    // Against A4: +1150, +1250, −1150 and −1250 are in the band.
+    expect(held('A5', -50)).toBe('octave-above');
+    expect(held('A5', 50)).toBe('octave-above');
+    expect(held('A3', 50)).toBe('octave-below');
+    expect(held('A3', -50)).toBe('octave-below');
+    // +1149, +1251, −1149 and −1251 are not.
+    expect(held('G#5', 49)).toBeNull();
+    expect(held('A#5', -49)).toBeNull();
+    expect(held('A#3', -49)).toBeNull();
+    expect(held('G#3', 49)).toBeNull();
+  });
+
+  it('gives +1149 cents a plain high verdict and never the octave notice', () => {
+    expect(targetPitchStatus({ voiced: true, note: 'G#5', cents: 49, target: A4 })?.verdict).toBe('high');
+    expect(notices(run(0, 2_000, 100, (offsetMs) => frame(offsetMs, 'G#5', 49))).every((notice) => notice === null)).toBe(true);
+  });
+
+  it('restarts the 0.5 s when +1200 turns into −1200 back to back', () => {
+    const result = notices([
+      ...run(0, 300, 100, (offsetMs) => frame(offsetMs, 'A5', 0)),
+      ...run(400, 800, 100, (offsetMs) => frame(offsetMs, 'A3', 0)),
+      frame(900, 'A3', 0)
+    ]);
+
+    expect(result.slice(0, 9)).toEqual(Array(9).fill(null));
+    expect(result[9]).toBe('octave-below');
+  });
+
+  // Frames 0-400 are in the band; the frame at 450 is the case under test; 500-800 are in the band again.
+  // Without a restart the frame at 800 would be 0.8 s into the run; with one it is 0.3 s into it.
+  function restartsAt(interruption: DetectedPitch): (OctaveNotice | null)[] {
+    return notices([...run(0, 400, 100, (offsetMs) => frame(offsetMs, 'A3', 0)), interruption, ...run(500, 800, 100, (offsetMs) => frame(offsetMs, 'A3', 0))]);
+  }
+
+  it.each([
+    ['a frame outside the band', frame(450, 'A4', 0)],
+    ['an unvoiced frame', frame(450, '—', 0, A4, false)],
+    ['a frame with no target', frame(450, 'A3', 0, null)],
+    ['a frame with a malformed target', frame(450, 'A3', 0, { midi: 69.5, kind: 'warmup' })]
+  ])('restarts at %s', (_name, interruption) => {
+    expect(restartsAt(interruption)).toEqual(Array(10).fill(null));
+  });
+
+  it('keeps counting across in-band frames of the same target', () => {
+    expect(restartsAt(frame(450, 'A3', 30)).at(-1)).toBe('octave-below');
+  });
+
+  it('restarts when the target changes its kind or its note', () => {
+    const otherKind: PitchTarget = { midi: 69, kind: 'estimate' };
+    const otherNote: PitchTarget = { midi: 57, kind: 'warmup' };
+
+    expect(restartsAt(frame(450, 'A3', 0, otherKind)).at(-1)).toBeNull();
+    expect(notices([
+      ...run(0, 400, 100, (offsetMs) => frame(offsetMs, 'A3', 0)),
+      ...run(500, 800, 100, (offsetMs) => frame(offsetMs, 'A2', 0, otherNote))
+    ]).at(-1)).toBeNull();
+    expect(notices([
+      ...run(0, 400, 100, (offsetMs) => frame(offsetMs, 'A3', 0)),
+      ...run(500, 1_000, 100, (offsetMs) => frame(offsetMs, 'A2', 0, otherNote))
+    ]).at(-1)).toBe('octave-below');
+  });
+
+  it('keeps the run across a 250 ms gap between frames and restarts it after 251 ms', () => {
+    const withGap = (gapMs: number) => notices([
+      ...run(0, 300, 100, (offsetMs) => frame(offsetMs, 'A3', 0)),
+      frame(300 + gapMs, 'A3', 0)
+    ]).at(-1);
+
+    expect(withGap(250)).toBe('octave-below');
+    expect(withGap(251)).toBeNull();
+  });
+
+  it('restarts after reset, as when the pitch monitor starts again or Practice stops', () => {
+    const tracker = createOctaveNoticeTracker();
+    run(0, 400, 100, (offsetMs) => frame(offsetMs, 'A3', 0)).forEach((pitch) => tracker.observe(pitch));
+
+    tracker.reset();
+
+    expect(run(500, 900, 100, (offsetMs) => frame(offsetMs, 'A3', 0)).map((pitch) => tracker.observe(pitch))).toEqual(Array(5).fill(null));
+    expect(tracker.observe(frame(1_000, 'A3', 0))).toBe('octave-below');
   });
 });

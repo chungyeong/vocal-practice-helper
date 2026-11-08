@@ -86,6 +86,61 @@ export function heldReferenceMidiAt(
   return heldReferenceAt(events, sourceTimeSec, semitoneShift)?.midi ?? null;
 }
 
+const EXCURSION_SEMITONES = 7;
+const EXCURSION_MAX_SEC = 0.3;
+// A run that lasts 0.3 s up to float error is kept.
+const EXCURSION_TIME_TOLERANCE_SEC = 1e-6;
+
+/**
+ * Returns the events with every short automatic-analysis excursion turned
+ * into a gap: a run of consecutive finite-time `analysis` notes, each more
+ * than 7 semitones from both the note just before the run and the note just
+ * after it, lasting less than 0.3 s from its first event to the next event.
+ * Neighbours that are gaps, non-finite times or the list ends never form an
+ * excursion. Times, order and other fields are kept; the input is not changed.
+ */
+export function dropShortReferenceExcursions(events: readonly ReferencePitchEvent[]): ReferencePitchEvent[] {
+  const dropped = new Array<boolean>(events.length).fill(false);
+  // Every index is a candidate start, with neighbours read from the input.
+  for (let start = 1; start < events.length; start += 1) {
+    const end = shortExcursionEnd(events, start);
+    if (end !== null) {
+      dropped.fill(true, start, end);
+    }
+  }
+  return events.map((event, index) => (dropped[index] ? { ...event, midi: null } : event));
+}
+
+/** The index just past the excursion that starts at `start`, or null when there is none to drop. */
+function shortExcursionEnd(events: readonly ReferencePitchEvent[], start: number): number | null {
+  const previousMidi = finiteNoteMidi(events[start - 1]);
+  if (previousMidi === null) {
+    return null;
+  }
+
+  let end = start;
+  while (end < events.length && events[end].origin === 'analysis' && isFarFrom(finiteNoteMidi(events[end]), previousMidi)) {
+    end += 1;
+  }
+  if (end === start || end === events.length) {
+    return null;
+  }
+
+  const nextMidi = finiteNoteMidi(events[end]);
+  if (nextMidi === null || !events.slice(start, end).every((event) => isFarFrom(event.midi, nextMidi))) {
+    return null;
+  }
+  return events[end].timeSec - events[start].timeSec < EXCURSION_MAX_SEC - EXCURSION_TIME_TOLERANCE_SEC ? end : null;
+}
+
+function finiteNoteMidi(event: ReferencePitchEvent): number | null {
+  return Number.isFinite(event.timeSec) ? event.midi : null;
+}
+
+function isFarFrom(midi: number | null, otherMidi: number): boolean {
+  return midi !== null && Math.abs(midi - otherMidi) > EXCURSION_SEMITONES;
+}
+
 function isValidReferencePitchEvent(event: ReferencePitchEvent, sourceDurationSec: number): boolean {
   return (
     Number.isFinite(sourceDurationSec) &&

@@ -5,6 +5,8 @@ import { createPracticeProgressPresenter } from '../../src/practice/practice-pro
 import { createPracticeWiring, type PracticeWiringDependencies } from '../../src/practice/practice-wiring';
 import type { WarmupTemplateInput } from '../../src/practice/warmup-template';
 import { LocalPracticeStore, type PracticeTemplate } from '../../src/storage/local-store';
+import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
+import { noteToMidi } from '../../src/ui/pitch-chart';
 
 const ENABLED: PitchShiftCapability = { enabled: true, reason: null, standardPlaybackEnabled: true };
 
@@ -709,6 +711,116 @@ describe('the target of each reported frame (Target-note feedback 1, 5)', () => 
     await harness.handlers.onOpenTemplate('a');
 
     expect(harness.wiring.frameTarget(0.5)).toBeNull();
+  });
+});
+
+describe('one source for the warm-up target shown and judged (redesign §9.5)', () => {
+  /** The view shows exactly the note frames are judged against, and the wiring has told the view. */
+  function expectShownTargetIsJudged(harness: ReturnType<typeof createWiringHarness>, label: string): void {
+    const calls = harness.view.setWarmupTargetNote.mock.calls;
+    expect(calls.length, `${label}: the view was never told the target`).toBeGreaterThan(0);
+    const shown = calls[calls.length - 1][0] as string | null;
+    expect(shown === null ? null : noteToMidi(shown), label).toBe(harness.wiring.frameTarget(null)?.midi ?? null);
+  }
+
+  it('clears the shown target with the judged one when a template opens, Practice stops, a replay starts and the warm-up ends', async () => {
+    const harness = createWiringHarness([warmupTemplate('w'), songTemplate('a')]);
+    await harness.handlers.onOpenTemplate('w');
+    expectShownTargetIsJudged(harness, 'open');
+    const first = await playOpenedWarmup(harness);
+    expectShownTargetIsJudged(harness, 'play');
+
+    first.onTargetNote('D3');
+    expect(harness.view.setWarmupTargetNote).toHaveBeenLastCalledWith('D3');
+    expectShownTargetIsJudged(harness, 'note');
+
+    await harness.wiring.stopPractice();
+    expect(harness.view.setWarmupTargetNote).toHaveBeenLastCalledWith(null);
+    expectShownTargetIsJudged(harness, 'stop');
+
+    first.onTargetNote('E3');
+    const replay = await playOpenedWarmup(harness);
+    expect(harness.view.setWarmupTargetNote).toHaveBeenLastCalledWith(null);
+    expectShownTargetIsJudged(harness, 'replay');
+
+    for (const event of [{ type: 'complete', pass: 4, totalPasses: 4 }, { type: 'interrupted' }, { type: 'backgrounded' }] as const) {
+      replay.onTargetNote('F3');
+      replay.onProgress(event);
+      expect(harness.view.setWarmupTargetNote, event.type).toHaveBeenLastCalledWith(null);
+      expectShownTargetIsJudged(harness, event.type);
+    }
+
+    replay.onTargetNote('G3');
+    replay.onProgress({ type: 'pass-start', pass: 2, totalPasses: 4 });
+    expect(harness.view.setWarmupTargetNote).toHaveBeenLastCalledWith('G3');
+    expectShownTargetIsJudged(harness, 'pass start');
+
+    replay.onRest();
+    expectShownTargetIsJudged(harness, 'rest');
+
+    replay.onTargetNote('A3');
+    await harness.handlers.onOpenTemplate('a');
+    expect(harness.view.setWarmupTargetNote).toHaveBeenLastCalledWith(null);
+    expectShownTargetIsJudged(harness, 'switch template');
+  });
+
+  it('clears the shown target before the progress presenter sees a run end, and leaves a pass start to the presenter alone', async () => {
+    const harness = createWiringHarness([warmupTemplate('w')]);
+    await harness.handlers.onOpenTemplate('w');
+    const { onTargetNote, onProgress } = await playOpenedWarmup(harness);
+    onTargetNote('C3');
+    const callsBefore = harness.view.setWarmupTargetNote.mock.calls.length;
+
+    onProgress({ type: 'pass-start', pass: 2, totalPasses: 4 });
+    expect(harness.view.setWarmupTargetNote).toHaveBeenCalledTimes(callsBefore);
+
+    onProgress({ type: 'interrupted' });
+    expect(harness.view.setWarmupTargetNote).toHaveBeenCalledTimes(callsBefore + 1);
+    expect(harness.view.setWarmupTargetNote).toHaveBeenLastCalledWith(null);
+    const clearOrder = harness.view.setWarmupTargetNote.mock.invocationCallOrder.at(-1) ?? Number.POSITIVE_INFINITY;
+    const presenterOrder = harness.progress.handleWarmupEvent.mock.invocationCallOrder.at(-1) ?? Number.NEGATIVE_INFINITY;
+    expect(clearOrder).toBeLessThan(presenterOrder);
+  });
+});
+
+describe('short reference excursions in judging (redesign §5-4, §9.6)', () => {
+  // E4 every 0.15 s with one 0.15 s +12 semitone blip at 1.05 s.
+  const WITH_BLIP: ReferencePitchEvent[] = Array.from({ length: 21 }, (_, index) => ({
+    timeSec: Number((index * 0.15).toFixed(3)),
+    midi: index === 7 ? 76 : 64,
+    origin: 'analysis' as const,
+    confidence: 0.9
+  }));
+
+  it('judges the blip time as having no reference and keeps the stored events as saved', async () => {
+    const harness = createWiringHarness([songTemplate('a', { referencePitches: WITH_BLIP })]);
+    await harness.handlers.onOpenTemplate('a');
+
+    expect(harness.wiring.frameTarget(0.95)).toEqual({ midi: 64, kind: 'estimate' });
+    expect(harness.wiring.frameTarget(1.05)).toBeNull();
+    expect(harness.wiring.frameTarget(1.15)).toBeNull();
+    expect(harness.wiring.frameTarget(1.2)).toEqual({ midi: 64, kind: 'estimate' });
+    expect(harness.wiring.currentTemplate()?.referencePitches?.[7]).toMatchObject({ timeSec: 1.05, midi: 76 });
+    expect(harness.session.setTemplate.mock.calls[0]?.[0].referencePitches?.[7]?.midi).toBe(76);
+  });
+
+  it('drops the blip of a saved revision of the current song too', async () => {
+    const harness = createWiringHarness([songTemplate('a')]);
+    await harness.handlers.onOpenTemplate('a');
+
+    harness.wiring.updateCurrentTemplate(songTemplate('a', { referencePitches: WITH_BLIP }));
+
+    expect(harness.wiring.frameTarget(1.1)).toBeNull();
+    expect(harness.wiring.frameTarget(1.3)).toEqual({ midi: 64, kind: 'estimate' });
+    expect(harness.wiring.currentTemplate()?.referencePitches?.[7]?.midi).toBe(76);
+  });
+
+  it('keeps a manual reference note that differs as much as a blip', async () => {
+    const manual = WITH_BLIP.map((event, index) => (index === 7 ? { ...event, origin: 'manual' as const } : event));
+    const harness = createWiringHarness([songTemplate('a', { referencePitches: manual })]);
+    await harness.handlers.onOpenTemplate('a');
+
+    expect(harness.wiring.frameTarget(1.1)).toEqual({ midi: 76, kind: 'manual' });
   });
 });
 

@@ -35,7 +35,9 @@ export interface PracticeProgressPresenter {
  * transport. The warm-up transport is a static Play button: a warm-up
  * completion leaves the playback state alone, and a warm-up interruption or
  * background stop only resets it to idle and shows its message. A warm-up
- * pass start marks its run active and every other warm-up event ends it.
+ * pass start marks its run active and every other warm-up event ends it. The
+ * warm-up target note is left to the practice wiring, which judges it and
+ * clears it as the run ends (redesign §9.5).
  */
 export function createPracticeProgressPresenter(dependencies: PracticeProgressPresenterDependencies): PracticeProgressPresenter {
   const { view } = dependencies;
@@ -114,7 +116,6 @@ export function createPracticeProgressPresenter(dependencies: PracticeProgressPr
         return;
       }
       view.setWarmupRunActive(false);
-      view.setWarmupTargetNote(null);
       view.setPracticePass(1);
       if (event.type === 'interrupted' || event.type === 'backgrounded') {
         view.setPlaybackState('idle');
