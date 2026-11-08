@@ -458,12 +458,15 @@ single-buffer cache, pending semantics, and failure degradation.
    post-filter output must retain the detector accuracy and recall limits above,
    reduce false-voiced noise output to at most 1%, reject every isolated octave
    alias, and accept an intentional leap within 80 ms.
-9. Before the real-device and vocal evidence in clause 5 is complete, a passing
-   temporal candidate may be included only as an explicit non-persistent preview
-   selected by the `pitchPipeline=next` URL parameter. The default path remains
-   the last approved production detector. The preview performs no telemetry,
-   stores no audio, and displays the same UI; removing the parameter restores
-   the production path.
+9. Superseded by the 2026-11 redesign decision (specs/redesign-2026-11.md §9.4):
+   the AudioWorklet capture with the Pitchy detector Worker and its sequence
+   filter is the default pipeline, and the YIN `LivePitchMonitor` is the
+   fallback when AudioWorklet is missing or the worklet fails to start. A
+   microphone permission failure does not fall back. `?pitchPipeline=yin`
+   (exactly once, lowercase) forces YIN for diagnosis. The clause 4 on-device
+   compute limit and the clause 5 vocal evidence moved to the owner's real-device
+   checklist (§9.9 of that SDD). Neither pipeline performs telemetry or stores
+   audio, and both display the same UI.
 
 ## Target-note feedback and take summary
 
@@ -476,15 +479,19 @@ single-buffer cache, pending semantics, and failure degradation.
    (a legacy manual reference). The same target is attached to the live frame
    shown in Practice, the recording overlay, and the stored recording frame.
 2. With a target, the status compares the frame's calibrated pitch (its note
-   and cents, not the raw frequency) with the target, or with the target's
-   octave nearest to the sung pitch: a deviation of at most 25 cents is on
-   target, above is high, below is low, and the target note is named. An
+   and cents, not the raw frequency) with the target itself, without octave
+   folding (specs/redesign-2026-11.md §9.5): a deviation of at most 25 cents is
+   on target, above is high, below is low, and the target note is named. In
+   Practice, a deviation within 50 cents of +1200 or −1200 cents held for at
+   least 0.5 s of frame time shows the octave-above or octave-below notice in
+   place of high or low; it restarts when a frame leaves that band or the
+   target changes. The recording overlay shows the status without that notice. An
    `estimate` target is labelled as the estimated reference. Without a
    target, the nearest-semitone status (±10 cents) is unchanged. Practice and
    the recording overlay show the same status.
 3. A finished recording's result view shows a take summary computed from its
    stored frames, with each frame's deviation measured as in clause 2
-   (octave-folded, in (−600, 600] cents). A frame counts for the time until the
+   (unfolded cents). A frame counts for the time until the
    next frame, at most 250 ms. A target change (a different kind or MIDI note
    than the previous stored frame's target, including none to a target) starts a
    150 ms window, from that frame's timestamp, in which frames are not counted;

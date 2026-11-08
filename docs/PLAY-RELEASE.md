@@ -200,4 +200,6 @@ npm run bundle:android
   배너가 없습니다.
 - 백그라운드에 갔다가 돌아와도 전면 광고는 나오지 않습니다. 앱의 광고는 홈·설정 하단 배너뿐입니다.
 - 마이크·카메라 권한, 구간 반복·키 변경·녹음·내보내기, 백그라운드 전환 시 재생 일시정지.
+- 음정 검출: 연습 화면에서 노래하면 음이름이 따라 바뀝니다. PC의 `chrome://inspect`로 앱 WebView에서
+  `document.documentElement.dataset.pitchPipeline`을 보면 `worklet`입니다(`yin`이면 Worklet 폴백이 일어난 것).
 - 설정 → 개인정보처리방침 링크가 시스템 브라우저에서 열립니다.

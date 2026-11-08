@@ -36,8 +36,8 @@ double-count timing samples. The report separately evaluates every available
 synthetic quality gate and the CI p95 gate for each threshold, lists failed
 gates, and reports whether any threshold is eligible on this evidence without
 auto-selecting one. Device, consented vocal, bundle-size, and delivery gates
-remain outside this harness. Pitchy is imported only by the preview detector
-Worker and never by the default `LivePitchMonitor`.
+remain outside this harness. Pitchy is imported only by the detector Worker of
+the default Worklet pipeline and never by the YIN fallback `LivePitchMonitor`.
 
 `quality-baseline.json` commits the timing-free fixture counts, quality metrics,
 per-threshold quality decisions, and failure reasons. The benchmark deep-checks
@@ -60,11 +60,11 @@ confirmation boundary using a cents comparison with a floating-point tolerance,
 while changes genuinely below that boundary remain immediately trackable. The
 sequence gate also reuses the independent-frame decision function to enforce
 exact-tone, gross-error, octave-error, reduction, and recall thresholds rather
-than duplicating those formulas. A passing result permits only the explicit
-`pitchPipeline=next` preview; it does not replace the default detector or stand
-in for consented real-device vocal evidence.
+than duplicating those formulas. Since the 2026-11 redesign (specs/redesign-2026-11.md
+§9.4) the Worklet pipeline is the default and YIN is the fallback; a passing
+result does not stand in for the owner's real-device checks.
 
-The preview bundles `pitchy@4.1.0` and its `fft.js@4.0.4` transitive dependency.
+The Worklet pipeline bundles `pitchy@4.1.0` and its `fft.js@4.0.4` transitive dependency.
 Both packages declare the MIT license. The AudioWorklet only assembles and
 transfers overlapping frames; Pitchy runs in the dedicated detector Worker.
 The monitor resolves both static modules through same-origin fetches into
