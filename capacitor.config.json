@@ -2,8 +2,13 @@
   "appId": "com.vocaldrill.app",
   "appName": "Vocal Drill",
   "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "hostname": "localhost"
+  },
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "backgroundColor": "#091827"
   },
   "ios": {
     "includePlugins": []

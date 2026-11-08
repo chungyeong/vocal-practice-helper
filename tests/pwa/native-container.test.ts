@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { access, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
@@ -532,6 +532,244 @@ function bridgeCapturePermissions(source: string, resource: 'AUDIO_CAPTURE' | 'V
   );
 }
 
+const APP_SOURCE_DIR = 'android/app/src/main/java/com/vocaldrill/app/';
+// Redesign 2026-11 §9.1: the AppShell plugin is compiled into the app, so no npm package or Gradle project is added.
+const PINNED_NPM_DEPENDENCIES = [
+  '@capacitor-community/admob', '@capacitor/android', '@capacitor/cli', '@capacitor/core', '@capacitor/ios',
+  '@playwright/test', '@soundtouchjs/audio-worklet', '@types/node', 'fake-indexeddb', 'jsdom', 'pitchy',
+  'typescript', 'vite', 'vitest'
+];
+const PINNED_GRADLE_PROJECTS = ["':capacitor-android'", "':capacitor-community-admob'"];
+const PINNED_APP_GRADLE_DEPENDENCIES = [
+  "implementation fileTree(include: ['*.jar'], dir: 'libs')",
+  'implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"',
+  'implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"',
+  'implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"',
+  "implementation project(':capacitor-android')",
+  'testImplementation "junit:junit:$junitVersion"',
+  'androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"',
+  'androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"',
+  "implementation project(':capacitor-cordova-android-plugins')",
+  "implementation project(':capacitor-community-admob')"
+];
+
+interface AppShellSources {
+  activity: string;
+  plugin: string;
+  packageJson: string;
+  settingsGradle: string;
+  appGradle: string;
+  capacitorBuildGradle: string;
+}
+
+function readAppShellSources(): AppShellSources {
+  const read = (path: string): string => {
+    const absolute = join(REPO_ROOT, path);
+    return existsSync(absolute) ? readFileSync(absolute, 'utf8') : '';
+  };
+  return {
+    activity: read(`${APP_SOURCE_DIR}MainActivity.java`),
+    plugin: read(`${APP_SOURCE_DIR}AppShellPlugin.java`),
+    packageJson: read('package.json'),
+    settingsGradle: read('android/capacitor.settings.gradle'),
+    appGradle: read('android/app/build.gradle'),
+    capacitorBuildGradle: read('android/app/capacitor.build.gradle')
+  };
+}
+
+// [start, end) of the brace body that follows `signature`, or undefined when the source lacks it.
+function bodySpan(source: string, signature: string): [number, number] | undefined {
+  if (!source.includes(signature)) {
+    return undefined;
+  }
+  const open = source.indexOf('{', source.indexOf(signature));
+  return [open + 1, open + 1 + methodBody(source, signature).length];
+}
+
+function bodyOf(source: string, signature: string): string {
+  const span = bodySpan(source, signature);
+  return span === undefined ? '' : source.slice(...span);
+}
+
+// [start, end) of the argument list of every `name(...)` call, found by matching parentheses.
+function callArgumentSpans(source: string, name: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  for (const match of source.matchAll(new RegExp(`\\b${name}\\s*\\(`, 'g'))) {
+    const open = match.index + match[0].length - 1;
+    let depth = 0;
+    for (let index = open; index < source.length; index += 1) {
+      depth += source[index] === '(' ? 1 : source[index] === ')' ? -1 : 0;
+      if (depth === 0) {
+        spans.push([open + 1, index]);
+        break;
+      }
+    }
+  }
+  return spans;
+}
+
+function occurrences(source: string, pattern: RegExp): number[] {
+  return Array.from(source.matchAll(pattern), (match) => match.index);
+}
+
+function within(spans: Array<[number, number] | undefined>, index: number): boolean {
+  return spans.some((span) => span !== undefined && index >= span[0] && index < span[1]);
+}
+
+function activityViolations(activity: string): string[] {
+  const violations: string[] = [];
+  const onCreate = bodyOf(activity, 'public void onCreate(Bundle savedInstanceState)');
+  const register = onCreate.indexOf('registerPlugin(AppShellPlugin.class);');
+  const superCall = onCreate.indexOf('super.onCreate(savedInstanceState);');
+  if (register < 0 || superCall < 0 || register > superCall) {
+    violations.push('MainActivity registers AppShellPlugin before super.onCreate');
+  }
+  if (/\bfinish(AndRemoveTask|Affinity)?\s*\(/.test(activity)) {
+    violations.push('MainActivity never calls finish()');
+  }
+  if (/FLAG_KEEP_SCREEN_ON|triggerWindowJSEvent|OnBackPressed|setOverScrollMode/.test(activity)) {
+    violations.push('MainActivity leaves BACK, keep-screen-on and overscroll to AppShellPlugin');
+  }
+  return violations;
+}
+
+function backCallbackViolations(plugin: string): string[] {
+  const violations: string[] = [];
+  const load = bodyOf(plugin, 'public void load()');
+  if (!/getActivity\(\)\.getOnBackPressedDispatcher\(\)\.addCallback\(\s*getActivity\(\),\s*new OnBackPressedCallback\(true\)/.test(load)) {
+    violations.push('load() adds an enabled OnBackPressedCallback to the activity dispatcher');
+  }
+  if (/new OnBackPressedCallback\((?!true\))|\bsetEnabled\s*\(|\.remove\s*\(\s*\)/.test(plugin)) {
+    violations.push('the back callback stays enabled');
+  }
+  const handler = bodyOf(plugin, 'public void handleOnBackPressed()');
+  if (!/^\s*if \(backHandlerReady\) \{\s*bridge\.triggerWindowJSEvent\("vocaldrill:back"\);\s*\} else \{\s*getActivity\(\)\.moveTaskToBack\(true\);\s*\}\s*$/.test(handler)) {
+    violations.push('BACK emits vocaldrill:back when ready and otherwise moves the task to the back');
+  }
+  const readyBlock = bodySpan(plugin, 'if (backHandlerReady)');
+  const reachable = occurrences(plugin, /\btrigger\w*JSEvent\s*\(|\beval\s*\(|\bnotifyListeners\s*\(|vocaldrill:back/g)
+    .filter((index) => !within([readyBlock], index));
+  if (reachable.length > 0 || occurrences(plugin, /if \(backHandlerReady\)/g).length !== 1) {
+    violations.push('vocaldrill:back is only emitted behind the ready check');
+  }
+  // The one overscroll call is load()'s, and it turns overscroll off.
+  const overScrollModes = callArgumentSpans(plugin, 'setOverScrollMode').map(([start, end]) => plugin.slice(start, end).trim());
+  if (!load.includes('bridge.getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);') || overScrollModes.join() !== 'View.OVER_SCROLL_NEVER') {
+    violations.push('load() turns WebView overscroll off and nothing sets it again');
+  }
+  if (/\bfinish(AndRemoveTask|Affinity)?\s*\(/.test(plugin)) {
+    violations.push('AppShellPlugin never calls finish()');
+  }
+  return violations;
+}
+
+function pluginMethodViolations(plugin: string): string[] {
+  const violations: string[] = [];
+  if (!/@CapacitorPlugin\(name = "AppShell"\)\s*public class AppShellPlugin extends Plugin \{/.test(plugin)) {
+    violations.push('AppShellPlugin is the Capacitor plugin named AppShell');
+  }
+  const methods = Array.from(plugin.matchAll(/@PluginMethod\s+public void (\w+)\(PluginCall call\)/g), (match) => match[1]);
+  if (methods.sort().join() !== 'moveToBackground,setBackHandlerReady,setKeepScreenOn') {
+    violations.push('AppShell exposes setBackHandlerReady, moveToBackground and setKeepScreenOn');
+  }
+  for (const name of ['setBackHandlerReady', 'moveToBackground', 'setKeepScreenOn']) {
+    if (!bodyOf(plugin, `public void ${name}(PluginCall call)`).includes('call.resolve();')) {
+      violations.push(`${name} resolves the call`);
+    }
+  }
+  for (const [name, option] of [['setBackHandlerReady', 'ready'], ['setKeepScreenOn', 'on']]) {
+    const guard = new RegExp(
+      `^\\s*Boolean ${option} = call\\.getBoolean\\("${option}"\\);\\s*if \\(${option} == null\\) \\{\\s*call\\.reject\\("[^"]+"\\);\\s*return;\\s*\\}`
+    );
+    if (!guard.test(bodyOf(plugin, `public void ${name}(PluginCall call)`))) {
+      violations.push(`${name} rejects a missing or non-boolean ${option}`);
+    }
+  }
+  const setReady = bodySpan(plugin, 'public void setBackHandlerReady(PluginCall call)');
+  const outsideAssignments = occurrences(plugin, /\bbackHandlerReady\s*=(?!=)/g).filter((index) => !within([setReady], index));
+  if (!/private volatile boolean backHandlerReady = false;/.test(plugin) || outsideAssignments.length !== 1
+    || !bodyOf(plugin, 'public void setBackHandlerReady(PluginCall call)').includes('backHandlerReady = ready;')) {
+    violations.push('backHandlerReady starts false and only setBackHandlerReady changes it');
+  }
+  const readyBody = /^\s*Boolean ready = call\.getBoolean\("ready"\);\s*if \(ready == null\) \{\s*call\.reject\("[^"]+"\);\s*return;\s*\}\s*backHandlerReady = ready;\s*call\.resolve\(\);\s*$/;
+  if (!readyBody.test(bodyOf(plugin, 'public void setBackHandlerReady(PluginCall call)'))) {
+    violations.push('setBackHandlerReady stores ready as given, then resolves');
+  }
+  return violations;
+}
+
+function uiThreadViolations(plugin: string): string[] {
+  const violations: string[] = [];
+  const uiCode = (source: string): string =>
+    callArgumentSpans(source, 'runOnUiThread').map(([start, end]) => source.slice(start, end)).join('\n');
+  // One UI-thread task: the task moves to the back, then the call resolves.
+  const moveTask = /^\s*getActivity\(\)\.runOnUiThread\(\(\)\s*->\s*\{\s*getActivity\(\)\.moveTaskToBack\(true\);\s*call\.resolve\(\);\s*\}\);\s*$/;
+  if (!moveTask.test(bodyOf(plugin, 'public void moveToBackground(PluginCall call)'))) {
+    violations.push('moveToBackground moves the task to the back on the UI thread, then resolves the call');
+  }
+  // One UI-thread task: on adds the flag, off clears it, then the call resolves.
+  const keepOn = uiCode(bodyOf(plugin, 'public void setKeepScreenOn(PluginCall call)'));
+  const keepOnTask = new RegExp(
+    '^\\s*\\(\\)\\s*->\\s*\\{\\s*if \\(on\\) \\{\\s*getActivity\\(\\)\\.getWindow\\(\\)\\.addFlags\\(WindowManager\\.LayoutParams\\.FLAG_KEEP_SCREEN_ON\\);'
+      + '\\s*\\} else \\{\\s*getActivity\\(\\)\\.getWindow\\(\\)\\.clearFlags\\(WindowManager\\.LayoutParams\\.FLAG_KEEP_SCREEN_ON\\);'
+      + '\\s*\\}\\s*call\\.resolve\\(\\);\\s*\\}\\s*$'
+  );
+  if (!keepOnTask.test(keepOn)) {
+    violations.push('setKeepScreenOn adds FLAG_KEEP_SCREEN_ON when on and clears it when off');
+  }
+  const uiSpans = callArgumentSpans(plugin, 'runOnUiThread');
+  const handler = bodySpan(plugin, 'public void handleOnBackPressed()');
+  if (occurrences(plugin, /FLAG_KEEP_SCREEN_ON|\b(add|clear|set)Flags\s*\(/g).some((index) => !within(uiSpans, index))) {
+    violations.push('the window flags are only touched on the UI thread');
+  }
+  if (occurrences(plugin, /\bmoveTaskToBack\s*\(/g).some((index) => !within([...uiSpans, handler], index))) {
+    violations.push('the task only moves to the back on the UI thread');
+  }
+  return violations;
+}
+
+function dependencyViolations(sources: AppShellSources): string[] {
+  const violations: string[] = [];
+  const manifest = JSON.parse(sources.packageJson || '{}') as Record<string, unknown>;
+  const npmNames = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']
+    .flatMap((section) => Object.keys((manifest[section] ?? {}) as Record<string, string>));
+  if (npmNames.sort().join() !== PINNED_NPM_DEPENDENCIES.join()) {
+    violations.push('package.json keeps its dependency list');
+  }
+  const projects = Array.from(withoutCodeComments(sources.settingsGradle).matchAll(/^\s*include\s+(.+)$/gm), (match) => match[1].trim());
+  if (projects.join() !== PINNED_GRADLE_PROJECTS.join()) {
+    violations.push('capacitor.settings.gradle keeps its Gradle projects');
+  }
+  const declarations = [sources.appGradle, sources.capacitorBuildGradle].flatMap((text) =>
+    Array.from(
+      withoutCodeComments(text).matchAll(/^\s*(?:\w*[iI]mplementation|api|compileOnly|runtimeOnly|annotationProcessor|kapt|ksp)\b.*$/gm),
+      (match) => match[0].trim()
+    ));
+  if (declarations.join('\n') !== PINNED_APP_GRADLE_DEPENDENCIES.join('\n')) {
+    violations.push('the app Gradle build keeps its dependencies');
+  }
+  return violations;
+}
+
+// Redesign 2026-11 §9.1, §9.2 and §9.3: the contract the in-app AppShell plugin and MainActivity must keep.
+function appShellViolations(sources: AppShellSources): string[] {
+  const plugin = withoutCodeComments(sources.plugin);
+  return [
+    ...activityViolations(withoutCodeComments(sources.activity)),
+    ...backCallbackViolations(plugin),
+    ...pluginMethodViolations(plugin),
+    ...uiThreadViolations(plugin),
+    ...dependencyViolations(sources)
+  ];
+}
+
+function replaced(source: string, target: string, replacement: string): string {
+  if (!source.includes(target)) {
+    throw new Error(`Mutation target not found: ${target}`);
+  }
+  return source.replace(target, replacement);
+}
+
 describe('native Capacitor delivery', () => {
   it('configures the same dist bundle for iOS and Android synchronization', async () => {
     const [config, packageJson] = await Promise.all([
@@ -547,6 +785,52 @@ describe('native Capacitor delivery', () => {
     expect(scripts['build:ios']).toContain('cap sync ios');
     expect(scripts['build:android']).toContain('npm run build');
     expect(scripts['build:android']).toContain('cap sync android');
+  });
+
+  // Redesign 2026-11 §9.7: IndexedDB and localStorage belong to the WebView origin, so the scheme and host are
+  // written out instead of left to Capacitor's defaults, and may never change once the app is released.
+  describe('the pinned Android app origin', () => {
+    function committedConfig(): { server?: unknown; android?: Record<string, unknown> } {
+      return JSON.parse(readFileSync(join(REPO_ROOT, 'capacitor.config.json'), 'utf8')) as { server?: unknown; android?: Record<string, unknown> };
+    }
+
+    it('serves the bundle from https://localhost, written out in capacitor.config.json', () => {
+      const config = committedConfig();
+
+      expect(config.server).toStrictEqual({ androidScheme: 'https', hostname: 'localhost' });
+    });
+
+    // The Capacitor CLI reads capacitor.config.ts, then .js, and falls back to the JSON file only when neither exists.
+    it('has no TypeScript or JavaScript Capacitor config that would replace capacitor.config.json', () => {
+      const cliConfig = readFileSync(join(REPO_ROOT, 'node_modules/@capacitor/cli/dist/config.js'), 'utf8');
+
+      expect(cliConfig).toContain("CONFIG_FILE_NAME_TS = 'capacitor.config.ts'");
+      expect(cliConfig).toContain("CONFIG_FILE_NAME_JS = 'capacitor.config.js'");
+      expect(existsSync(join(REPO_ROOT, 'capacitor.config.ts'))).toBe(false);
+      expect(existsSync(join(REPO_ROOT, 'capacitor.config.js'))).toBe(false);
+    });
+
+    it('uses the keys the bundled Capacitor Android bridge reads for the scheme, host and WebView background', () => {
+      const capConfig = readFileSync(
+        join(REPO_ROOT, 'node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/CapConfig.java'),
+        'utf8'
+      );
+
+      expect(capConfig).toContain('"server.hostname"');
+      expect(capConfig).toContain('"server.androidScheme"');
+      expect(capConfig).toContain('"android.backgroundColor"');
+    });
+
+    // §9.3: the WebView paints this colour until the first page frame, so no white frame follows the splash.
+    // The window background is left alone, so the system-bar strips keep their theme colour.
+    it('paints the WebView in the splash background colour before the first page frame', () => {
+      const styles = readRes('values/styles.xml');
+      const launch = styleDefinition(styles, 'AppTheme.NoActionBarLaunch');
+
+      expect(committedConfig().android?.backgroundColor).toBe(MARK_BACKGROUND);
+      expect(resolveColor(launch.items.get('windowSplashScreenBackground') ?? '')).toBe(MARK_BACKGROUND);
+      expect(styles).not.toContain('windowBackground');
+    });
   });
 
   it('declares only camera and microphone capabilities needed by the local recorder', async () => {
@@ -1022,6 +1306,196 @@ describe('native Capacitor delivery', () => {
     expect(wholeDomainExclusions(transfer ?? ''), 'device-transfer').toEqual([...BACKUP_DOMAINS].sort());
     expect(wholeDomainExclusions(fullBackup ?? ''), 'full-backup-content').toEqual([...BACKUP_DOMAINS].sort());
   });
+
+  // Redesign 2026-11 §9.1 (native BACK into the app's back action, else background), §9.2 (Android keeps the screen on
+  // through FLAG_KEEP_SCREEN_ON) and §9.3 (no WebView overscroll), from an in-app plugin without new dependencies.
+  describe('the in-app AppShell plugin', () => {
+    const BYPASSES: Array<{ name: string; mutate: (sources: AppShellSources) => AppShellSources; violation: string }> = [
+      {
+        name: 'the BACK handler finishes the activity',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'getActivity().moveTaskToBack(true);', 'getActivity().finish();') }),
+        violation: 'AppShellPlugin never calls finish()'
+      },
+      {
+        name: 'MainActivity finishes itself',
+        mutate: (s) => ({
+          ...s,
+          activity: replaced(s.activity, 'super.onCreate(savedInstanceState);', 'super.onCreate(savedInstanceState);\n        finish();')
+        }),
+        violation: 'MainActivity never calls finish()'
+      },
+      {
+        name: 'MainActivity registers the plugin after super.onCreate',
+        mutate: (s) => ({
+          ...s,
+          activity: replaced(
+            replaced(s.activity, 'registerPlugin(AppShellPlugin.class);', ''),
+            'super.onCreate(savedInstanceState);',
+            'super.onCreate(savedInstanceState);\n        registerPlugin(AppShellPlugin.class);'
+          )
+        }),
+        violation: 'MainActivity registers AppShellPlugin before super.onCreate'
+      },
+      {
+        name: 'BACK emits vocaldrill:back without the ready check',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'if (backHandlerReady)', 'if (backHandlerReady || true)') }),
+        violation: 'vocaldrill:back is only emitted behind the ready check'
+      },
+      {
+        name: 'load() emits vocaldrill:back outside the BACK handler',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(s.plugin, 'public void load() {', 'public void load() {\n        bridge.triggerWindowJSEvent("vocaldrill:back");')
+        }),
+        violation: 'vocaldrill:back is only emitted behind the ready check'
+      },
+      {
+        name: 'load() marks the back handler ready before the web app asks',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'public void load() {', 'public void load() {\n        backHandlerReady = true;') }),
+        violation: 'backHandlerReady starts false and only setBackHandlerReady changes it'
+      },
+      {
+        name: 'the plugin methods run their window work on the plugin thread',
+        mutate: (s) => ({ ...s, plugin: s.plugin.replaceAll('getActivity().runOnUiThread(', 'bridge.execute(') }),
+        violation: 'the window flags are only touched on the UI thread'
+      },
+      {
+        name: 'setKeepScreenOn sets FLAG_KEEP_SCREEN_ON before posting to the UI thread',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(
+            s.plugin,
+            'public void setKeepScreenOn(PluginCall call) {',
+            'public void setKeepScreenOn(PluginCall call) {\n        getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);'
+          )
+        }),
+        violation: 'the window flags are only touched on the UI thread'
+      },
+      {
+        name: 'setKeepScreenOn swaps its branches, so on=true clears the flag',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, '            if (on) {', '            if (!on) {') }),
+        violation: 'setKeepScreenOn adds FLAG_KEEP_SCREEN_ON when on and clears it when off'
+      },
+      {
+        name: 'setKeepScreenOn only adds the flag and names the clear in a string',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(
+            s.plugin,
+            '                getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);',
+            '                getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);\n'
+              + '                String unused = "clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)";'
+          )
+        }),
+        violation: 'setKeepScreenOn adds FLAG_KEEP_SCREEN_ON when on and clears it when off'
+      },
+      {
+        name: 'load() turns WebView overscroll back on after turning it off',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(
+            s.plugin,
+            'bridge.getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);',
+            'bridge.getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);\n        bridge.getWebView().setOverScrollMode(View.OVER_SCROLL_ALWAYS);'
+          )
+        }),
+        violation: 'load() turns WebView overscroll off and nothing sets it again'
+      },
+      {
+        name: 'moveToBackground never resolves the call',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(s.plugin, 'getActivity().moveTaskToBack(true);\n            call.resolve();', 'getActivity().moveTaskToBack(true);')
+        }),
+        violation: 'moveToBackground moves the task to the back on the UI thread, then resolves the call'
+      },
+      {
+        name: 'moveToBackground only names the resolve in a string',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(
+            s.plugin,
+            'getActivity().moveTaskToBack(true);\n            call.resolve();',
+            'getActivity().moveTaskToBack(true);\n            String unused = "call.resolve();";'
+          )
+        }),
+        violation: 'moveToBackground moves the task to the back on the UI thread, then resolves the call'
+      },
+      {
+        name: 'moveToBackground resolves the call only in a dead branch',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(
+            s.plugin,
+            'getActivity().moveTaskToBack(true);\n            call.resolve();',
+            'getActivity().moveTaskToBack(true);\n            if (false) { call.resolve(); }'
+          )
+        }),
+        violation: 'moveToBackground moves the task to the back on the UI thread, then resolves the call'
+      },
+      {
+        name: 'setBackHandlerReady only ever stores true',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, '        backHandlerReady = ready;', '        if (ready) { backHandlerReady = ready; }') }),
+        violation: 'setBackHandlerReady stores ready as given, then resolves'
+      },
+      {
+        name: 'setBackHandlerReady forces true after storing ready',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(s.plugin, '        backHandlerReady = ready;', '        backHandlerReady = ready;\n        backHandlerReady = true;')
+        }),
+        violation: 'setBackHandlerReady stores ready as given, then resolves'
+      },
+      {
+        name: 'setKeepScreenOn accepts a missing option',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'if (on == null)', 'if (false)') }),
+        violation: 'setKeepScreenOn rejects a missing or non-boolean on'
+      },
+      {
+        name: 'the BACK callback is created disabled',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'new OnBackPressedCallback(true)', 'new OnBackPressedCallback(false)') }),
+        violation: 'the back callback stays enabled'
+      },
+      {
+        name: 'the BACK callback disables itself',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(s.plugin, 'public void handleOnBackPressed() {', 'public void handleOnBackPressed() {\n                setEnabled(false);')
+        }),
+        violation: 'the back callback stays enabled'
+      },
+      {
+        name: 'an npm dependency is added',
+        mutate: (s) => ({ ...s, packageJson: replaced(s.packageJson, '"dependencies": {', '"dependencies": {\n    "@capacitor/app": "^8.0.0",') }),
+        violation: 'package.json keeps its dependency list'
+      },
+      {
+        name: 'a Gradle project is included',
+        mutate: (s) => ({ ...s, settingsGradle: `${s.settingsGradle}\ninclude ':capacitor-app'\n` }),
+        violation: 'capacitor.settings.gradle keeps its Gradle projects'
+      },
+      {
+        name: 'a Gradle library is added to the app',
+        mutate: (s) => ({
+          ...s,
+          appGradle: replaced(
+            s.appGradle,
+            "implementation project(':capacitor-android')",
+            "implementation project(':capacitor-android')\n    implementation \"androidx.activity:activity:1.10.1\""
+          )
+        }),
+        violation: 'the app Gradle build keeps its dependencies'
+      }
+    ];
+
+    it('hands BACK to the app when ready, keeps the screen on and stops overscroll, with no new dependency', () => {
+      expect(appShellViolations(readAppShellSources())).toEqual([]);
+    });
+
+    it.each(BYPASSES)('fails the contract when $name', ({ mutate, violation }) => {
+      expect(appShellViolations(mutate(readAppShellSources()))).toContain(violation);
+    });
+  });
 });
 
 // Native app ads (Android, Google AdMob) 1, 5a, 7, 8 and 9; release-hardening "Native container delivery" 1-2.
@@ -1088,10 +1562,13 @@ describe('Android AdMob delivery', () => {
     expect(gradle).toMatch(/adMode == 'android-release'/);
   });
 
-  it('commits the AdMob config with the three IDs the app and the release build read', () => {
+  it('commits the AdMob config, and has the release gate write its configs, with the two IDs the app and the release build read', () => {
     const config = JSON.parse(readFileSync(join(REPO_ROOT, 'admob.config.json'), 'utf8')) as Record<string, unknown>;
+    const gate = readFileSync(join(REPO_ROOT, 'scripts/verify-android-release.sh'), 'utf8');
+    const gateTemplate = gate.match(/^admob_config\(\) \{\n {2}printf '([^']*)'/m)?.[1] ?? '';
 
-    expect(Object.keys(config).sort()).toEqual(['androidAppId', 'appOpenAdUnitId', 'bannerAdUnitId']);
+    expect(Object.keys(config).sort()).toEqual(['androidAppId', 'bannerAdUnitId']);
+    expect(Array.from(gateTemplate.matchAll(/"(\w+)":/g), (match) => match[1]).sort()).toEqual(['androidAppId', 'bannerAdUnitId']);
     for (const value of Object.values(config)) {
       expect(typeof value).toBe('string');
     }
@@ -1179,5 +1656,48 @@ describe('Android AdMob delivery', () => {
     expect(cleanup).toMatch(/restore_ad_mode_marker/);
     expect(cleanup.indexOf('restore_ad_mode_marker')).toBeLessThan(cleanup.indexOf('rm -rf "$WORK_DIR"'));
     expect(source).toContain('ORG_GRADLE_PROJECT_vocalDrillAdmobConfig');
+  });
+
+  // Redesign 2026-11 §8 and §9.8, for the Android project that tests/ads/app-open-absence.test.ts cannot read inside
+  // the Docker build context: the same identifier forms appear nowhere in the native app code or its Gradle build.
+  describe('the removed app open ad', () => {
+    const APP_OPEN_PATTERNS = [/appOpen|AppOpen|APP_OPEN|app-open|app_open/, /앱 오프닝|오프닝 광고/];
+    // `npx cap sync android` copies the built web bundle and the Capacitor config here, and git ignores it. The
+    // Gradle output under android/app/build is outside android/app/src.
+    const GENERATED_DIRECTORY = 'android/app/src/main/assets/';
+
+    function scannedAndroidPaths(): string[] {
+      const nested = readdirSync(join(REPO_ROOT, 'android/app/src'), { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => relative(REPO_ROOT, join(entry.parentPath, entry.name)))
+        .filter((path) => !path.startsWith(GENERATED_DIRECTORY));
+      return [...nested, 'android/app/build.gradle'].sort();
+    }
+
+    // Launcher and splash images hold no source text; a NUL byte marks a file as binary.
+    function textLines(path: string): string[] {
+      const content = readFileSync(join(REPO_ROOT, path));
+      return content.includes(0) ? [] : content.toString('utf8').split('\n');
+    }
+
+    it('scans the Android app code, resources and Gradle build', () => {
+      expect(scannedAndroidPaths()).toEqual(expect.arrayContaining([
+        'android/app/src/main/AndroidManifest.xml',
+        'android/app/src/main/java/com/vocaldrill/app/MainActivity.java',
+        'android/app/src/main/res/values/styles.xml',
+        'android/app/build.gradle'
+      ]));
+    });
+
+    it('names the app open ad nowhere in them', () => {
+      const hits = scannedAndroidPaths().flatMap((path) =>
+        textLines(path)
+          .map((line, index) => ({ line, at: `${path}:${index + 1}` }))
+          .filter(({ line }) => APP_OPEN_PATTERNS.some((pattern) => pattern.test(line)))
+          .map(({ line, at }) => `${at}: ${line.trim()}`)
+      );
+
+      expect(hits).toEqual([]);
+    });
   });
 });

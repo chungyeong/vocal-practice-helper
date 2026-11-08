@@ -32,7 +32,10 @@ const harness = vi.hoisted(() => ({
   finals: [] as string[],
   /** Each recovery-list load takes the next outcome; once empty, it loads. */
   recoverableListOutcomes: [] as Array<'fail' | 'load'>,
-  recoverableListCalls: 0,
+  /** Recovery-list loads that settled (loaded or failed), counted once the read is done. */
+  recoverableListLoads: 0,
+  /** While set, a recovery-list load waits for it before it reads the store. */
+  recoverableListGate: null as Promise<void> | null,
   failSettingsSaves: false,
   monitors: [] as FakePitchMonitor[],
   recordingStarts: [] as StartRecordingOptions[],
@@ -98,8 +101,6 @@ vi.mock('../src/ads/native-ads', async (importOriginal) => {
         beforeViewChange: (next) => record(`before:${next}`),
         afterViewChange: (view) => record(`after:${view}`),
         setDialogOpen: (open) => record(`dialog:${open}`),
-        onForeground: () => record('foreground'),
-        onBackground: () => record('background'),
         openPrivacyOptions: async () => record('privacy-options'),
         clearStoredData: async () => {
           record('clear');
@@ -249,11 +250,17 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
         // Only the reads and writes a test makes fail are replaced; everything else is the real store.
         return Object.assign(Object.create(real) as LocalPracticeStore, {
           listRecoverableRecordings: async () => {
-            harness.recoverableListCalls += 1;
-            if (harness.recoverableListOutcomes.shift() === 'fail') {
+            const outcome = harness.recoverableListOutcomes.shift();
+            if (harness.recoverableListGate) {
+              await harness.recoverableListGate;
+            }
+            if (outcome === 'fail') {
+              harness.recoverableListLoads += 1;
               throw new Error(INTERNAL_ERROR_TEXT);
             }
-            return real.listRecoverableRecordings();
+            const recordings = await real.listRecoverableRecordings();
+            harness.recoverableListLoads += 1;
+            return recordings;
           },
           deleteDatabase: async () => {
             harness.deleteDatabaseCalls += 1;
@@ -358,13 +365,22 @@ function practiceMessage(root: HTMLElement): string | null | undefined {
   return root.querySelector('.practice-message')?.textContent;
 }
 
-/** Runs src/main.ts against a fresh store and resolves once its first recovery-list load settled. */
-async function boot(): Promise<HTMLElement> {
+// A cold import of main.ts boots the whole app against a fresh IndexedDB store, which takes longer than
+// vi.waitFor's default second while other test files run in parallel. Polling every 5 ms instead of the
+// default 50 ms lets a wait see its condition within a few timer turns of it becoming true.
+const COLD_BOOT_WAIT = { timeout: 4_000, interval: 5 };
+
+/**
+ * Runs src/main.ts against a fresh store and resolves once its first recovery-list load settled and the
+ * view the app opens on (Home, or the ad choice in the session it is first made) is rendered.
+ */
+async function boot(entryView: 'home' | 'ad-choice' = 'home'): Promise<HTMLElement> {
   vi.resetModules();
   document.body.innerHTML = '<div id="app"></div>';
   await import('../src/main');
   const root = appRoot();
-  await vi.waitFor(() => expect(harness.recoverableListCalls).toBe(1));
+  await vi.waitFor(() => expect(harness.recoverableListLoads).toBe(1), COLD_BOOT_WAIT);
+  await vi.waitFor(() => expect(currentView(root)).toBe(entryView), COLD_BOOT_WAIT);
   await settle();
   return root;
 }
@@ -417,12 +433,17 @@ function bannerScreen(): string {
 }
 
 /**
- * The AdMob plugin the real controller drives: UMP needs no form and allows ads, an app open ad is always
- * loaded, and every banner or app open show is recorded with the screen it would cover.
+ * The AdMob plugin the real controller drives: UMP needs no form and allows ads, and every banner show is
+ * recorded with the screen it would cover. Every full-screen ad method the plugin has is recorded as
+ * "fullscreen:<method>"; the app shows none (Redesign 2026-11 §8).
  */
 function createFakeAdMob() {
   const record = (call: string) => {
     adsHarness.calls.push(call);
+  };
+  const fullScreen = (method: string) => async () => {
+    record(`fullscreen:${method}`);
+    return { value: true };
   };
   const consentInfo = { status: 'NOT_REQUIRED', canRequestAds: true, privacyOptionsRequirementStatus: 'NOT_REQUIRED' };
   return {
@@ -434,9 +455,15 @@ function createFakeAdMob() {
     hideBanner: async () => record('hideBanner'),
     resumeBanner: async () => record(`resumeBanner:${bannerScreen()}`),
     removeBanner: async () => record('removeBanner'),
-    loadAppOpen: async () => undefined,
-    isAppOpenLoaded: async () => ({ value: true }),
-    showAppOpen: async () => record(`showAppOpen:${bannerScreen()}`),
+    loadAppOpen: fullScreen('loadAppOpen'),
+    isAppOpenLoaded: fullScreen('isAppOpenLoaded'),
+    showAppOpen: fullScreen('showAppOpen'),
+    prepareInterstitial: fullScreen('prepareInterstitial'),
+    showInterstitial: fullScreen('showInterstitial'),
+    prepareRewardVideoAd: fullScreen('prepareRewardVideoAd'),
+    showRewardVideoAd: fullScreen('showRewardVideoAd'),
+    prepareRewardInterstitialAd: fullScreen('prepareRewardInterstitialAd'),
+    showRewardInterstitialAd: fullScreen('showRewardInterstitialAd'),
     addListener: async () => ({ remove: async () => undefined })
   };
 }
@@ -445,6 +472,8 @@ let fakeAdMob: ReturnType<typeof createFakeAdMob> | null = null;
 
 let visibilityListeners: EventListenerOrEventListenerObject[] = [];
 let addDocumentListener: { mockRestore(): void } | null = null;
+let backListeners: EventListenerOrEventListenerObject[] = [];
+let addWindowListener: { mockRestore(): void } | null = null;
 
 beforeEach(() => {
   // Registered per test, so each import main.ts makes in this test is counted.
@@ -460,7 +489,8 @@ beforeEach(() => {
   harness.drafts = [];
   harness.finals = [];
   harness.recoverableListOutcomes = [];
-  harness.recoverableListCalls = 0;
+  harness.recoverableListLoads = 0;
+  harness.recoverableListGate = null;
   harness.failSettingsSaves = false;
   harness.monitors = [];
   harness.recordingStarts = [];
@@ -487,6 +517,14 @@ beforeEach(() => {
     }
     EventTarget.prototype.addEventListener.apply(this, args);
   });
+  backListeners = [];
+  const addToWindow = window.addEventListener;
+  addWindowListener = vi.spyOn(window, 'addEventListener').mockImplementation((...args: Parameters<Window['addEventListener']>) => {
+    if (args[0] === 'vocaldrill:back') {
+      backListeners.push(args[1]);
+    }
+    Reflect.apply(addToWindow, window, args);
+  });
 });
 
 afterEach(() => {
@@ -496,6 +534,11 @@ afterEach(() => {
   addDocumentListener?.mockRestore();
   for (const listener of visibilityListeners) {
     document.removeEventListener('visibilitychange', listener);
+  }
+  // Each booted app listens for the native back event on the shared jsdom window; a later test never hears an earlier app.
+  addWindowListener?.mockRestore();
+  for (const listener of backListeners) {
+    window.removeEventListener('vocaldrill:back', listener);
   }
   Reflect.deleteProperty(document, 'visibilityState');
 });
@@ -508,11 +551,40 @@ describe('main.ts: the first recovery-list load (Failure visibility 4)', () => {
     await import('../src/main');
     const root = appRoot();
 
-    await vi.waitFor(() => expect(root.querySelector('[data-boot-error]')).not.toBeNull());
+    await vi.waitFor(() => expect(root.querySelector('[data-boot-error]')).not.toBeNull(), COLD_BOOT_WAIT);
 
     expect(root.querySelector('[data-view]')).toBeNull();
     expect(root.querySelector('[data-action="retry-bootstrap"]')).not.toBeNull();
     expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
+  });
+
+  it('does not hand over the booted app before its first recovery-list load settled', async () => {
+    harness.drafts = ['r1'];
+    let release = (): void => undefined;
+    harness.recoverableListGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let booted = false;
+    const booting = boot().then((root) => {
+      booted = true;
+      return root;
+    });
+
+    await vi.waitFor(() => expect(document.querySelector('[data-view]')).not.toBeNull(), COLD_BOOT_WAIT);
+    // Ten poll intervals and then more timer turns than boot() settles for: a boot() that waited for the view
+    // alone has seen it and resolved by now, while the list load is still held.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10 * COLD_BOOT_WAIT.interval);
+    });
+    await settle(30);
+    expect(booted).toBe(false);
+    expect(document.querySelector('[data-recording-id="r1"]')).toBeNull();
+
+    release();
+    const root = await booting;
+
+    expect(harness.recoverableListLoads).toBe(1);
+    expect(root.querySelector('[data-action="recover-recording"][data-recording-id="r1"]')).not.toBeNull();
   });
 
   it('shows Home with the loaded list when the first load succeeds', async () => {
@@ -536,11 +608,11 @@ describe('main.ts: the recovery handlers on Home (Failure visibility 4)', () => 
     click(root, '[data-action="discard-recoverable-recording"][data-recording-id="r1"]');
     await vi.waitFor(() => expect(root.querySelector('.home-message')?.textContent).toBe(uiFeedbackMessage('en', 'recording-discard-list-stale')));
     expect(root.querySelector('[data-recovery-unavailable]')?.textContent).toContain(uiFeedbackMessage('en', 'recovery-list-failed'));
-    expect(harness.recoverableListCalls).toBe(2);
+    expect(harness.recoverableListLoads).toBe(2);
 
     await openSettings(root);
     click(root, '[data-action="open-library"]');
-    await vi.waitFor(() => expect(harness.recoverableListCalls).toBe(3));
+    await vi.waitFor(() => expect(harness.recoverableListLoads).toBe(3));
     await settle();
 
     expect(currentView(root)).toBe('home');
@@ -561,7 +633,7 @@ describe('main.ts: a recording whose stop fails (Failure visibility 1)', () => {
     };
 
     click(root, '[data-action="toggle-recording"]');
-    await vi.waitFor(() => expect(harness.recoverableListCalls).toBe(2));
+    await vi.waitFor(() => expect(harness.recoverableListLoads).toBe(2));
     await settle();
 
     expect(currentView(root)).toBe('practice');
@@ -578,7 +650,7 @@ describe('main.ts: a recording whose stop fails (Failure visibility 1)', () => {
     };
 
     click(root, '[data-action="toggle-recording"]');
-    await vi.waitFor(() => expect(harness.recoverableListCalls).toBe(2));
+    await vi.waitFor(() => expect(harness.recoverableListLoads).toBe(2));
     await settle();
 
     expect(practiceMessage(root)).toBe(recordingRecoveryMessage('es'));
@@ -593,7 +665,7 @@ describe('main.ts: a recording whose stop fails (Failure visibility 1)', () => {
 
     harness.recordingStarts[0].onFatalError?.(new Error(INTERNAL_ERROR_TEXT));
     // The failed stop reloads the list, then the write-failure cleanup reloads it again.
-    await vi.waitFor(() => expect(harness.recoverableListCalls).toBe(3));
+    await vi.waitFor(() => expect(harness.recoverableListLoads).toBe(3));
     await settle();
 
     expect(currentView(root)).toBe('practice');
@@ -1202,8 +1274,7 @@ describe('main.ts: the Android ads wiring (Native app ads 1-11)', () => {
     const deps = controllerDeps();
 
     expect(deps.ids).toEqual(GOOGLE_TEST_IDS);
-    expect(deps.firstSession).toBe(false);
-    expect(deps.storage).toBe(window.localStorage);
+    expect(Object.keys(deps).sort()).toEqual(['ids', 'loadPlugin', 'onPrivacyOptionsRequired', 'setInset', 'warn']);
     expect(adsHarness.pluginImports).toBe(0);
     const plugin = await deps.loadPlugin();
     expect(adsHarness.pluginImports).toBe(1);
@@ -1223,10 +1294,9 @@ describe('main.ts: the Android ads wiring (Native app ads 1-11)', () => {
   it('opens on the ad choice in the session the choice is first made and hands the choice to the controller', async () => {
     stubBridge('android');
     harness.stored = storedSettings({ adConsent: 'unknown' });
-    const root = await boot();
+    const root = await boot('ad-choice');
 
     expect(currentView(root)).toBe('ad-choice');
-    expect(controllerDeps().firstSession).toBe(true);
     expect(adsHarness.calls).toEqual(['after:ad-choice', 'consent:unknown']);
 
     click(root, '[data-action="choose-ad-consent"][data-ad-consent="accepted"]');
@@ -1253,15 +1323,20 @@ describe('main.ts: the Android ads wiring (Native app ads 1-11)', () => {
     ]);
   });
 
-  it('forwards the app going to the background and returning', async () => {
+  it('neither loads nor shows a full-screen ad when the app returns from the background (Redesign 2026-11 §8)', async () => {
     stubBridge('android');
-    await boot();
-    adsHarness.calls = [];
+    adsHarness.realController = true;
+    harness.stored = storedSettings({ adConsent: 'accepted' });
 
+    const root = await boot();
+    await vi.waitFor(() => expect(adsHarness.calls).toContain('showBanner:home'), COLD_BOOT_WAIT);
     setVisibility('hidden');
     setVisibility('visible');
+    await settle(30);
 
-    expect(adsHarness.calls).toEqual(['background', 'foreground']);
+    expect(currentView(root)).toBe('home');
+    expect(adsHarness.pluginImports).toBe(1);
+    expect(adsHarness.calls.filter((call) => call.startsWith('fullscreen:'))).toEqual([]);
   });
 
   it('follows a changed Settings choice and the stored choice after its save fails', async () => {
@@ -1472,16 +1547,13 @@ describe('main.ts: the Android ads wiring (Native app ads 1-11)', () => {
     document.body.innerHTML = '<div id="app"></div>';
     await import('../src/main');
     const root = appRoot();
-    await vi.waitFor(() => expect(root.querySelector('[data-action="retry-bootstrap"]')).not.toBeNull());
+    await vi.waitFor(() => expect(root.querySelector('[data-action="retry-bootstrap"]')).not.toBeNull(), COLD_BOOT_WAIT);
     return root;
   }
 
-  it('shows no banner and no app open ad on the startup failure screen with the real controller', async () => {
+  it('shows no banner and no full-screen ad on the startup failure screen with the real controller', async () => {
     stubBridge('android');
     adsHarness.realController = true;
-    // A fresh local storage, so no app open show time kept by another test holds the ad back.
-    const kept = new Map<string, string>();
-    vi.stubGlobal('localStorage', { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) });
     harness.stored = storedSettings({ adConsent: 'accepted' });
 
     await bootIntoStartupFailure();
@@ -1491,9 +1563,9 @@ describe('main.ts: the Android ads wiring (Native app ads 1-11)', () => {
     await settle(30);
 
     expect(adsHarness.pluginImports).toBe(1);
-    const shows = adsHarness.calls.filter((call) => /^(showBanner|resumeBanner|showAppOpen):/.test(call));
+    const shows = adsHarness.calls.filter((call) => /^(showBanner|resumeBanner):/.test(call));
     expect(shows.filter((call) => call.endsWith(':startup-failure'))).toEqual([]);
-    expect(adsHarness.calls.filter((call) => call.startsWith('showAppOpen'))).toEqual([]);
+    expect(adsHarness.calls.filter((call) => call.startsWith('fullscreen:'))).toEqual([]);
     // A banner requested before the failure is removed again.
     const bannerCalls = adsHarness.calls.filter((call) => /^(showBanner|resumeBanner|hideBanner|removeBanner)/.test(call));
     expect(bannerCalls.length === 0 || bannerCalls[bannerCalls.length - 1] === 'removeBanner').toBe(true);
@@ -1518,5 +1590,317 @@ describe('main.ts: the Android ads wiring (Native app ads 1-11)', () => {
 
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
     expect(adsHarness.calls.filter((call) => ['dispose', 'disposed', 'reload'].includes(call))).toEqual(['dispose', 'disposed', 'reload']);
+  });
+});
+
+describe('main.ts: the Android app shell wiring (Redesign 2026-11 §9.1, §9.2)', () => {
+  interface ShellCall {
+    call: string;
+    /** The view on the page when the call was made; 'none' before the app rendered. */
+    screen: string;
+  }
+
+  let shellCalls: ShellCall[] = [];
+  let shellOutcome: (method: string) => Promise<unknown> = async () => undefined;
+
+  beforeEach(() => {
+    shellCalls = [];
+    shellOutcome = async () => undefined;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(navigator, 'wakeLock');
+  });
+
+  /** The Capacitor bridge of the Android app, with the AppShell plugin compiled in. */
+  function stubAndroidShell(): void {
+    vi.stubGlobal('Capacitor', {
+      isNativePlatform: () => true,
+      getPlatform: () => 'android',
+      isPluginAvailable: (name: string) => name === 'AppShell',
+      nativePromise: (plugin: string, method: string, options?: unknown) => {
+        shellCalls.push({ call: `${plugin}.${method}:${JSON.stringify(options)}`, screen: bannerScreen() });
+        return shellOutcome(method);
+      }
+    });
+  }
+
+  function shellLog(): string[] {
+    return shellCalls.map((entry) => entry.call);
+  }
+
+  function readyCalls(): ShellCall[] {
+    return shellCalls.filter((entry) => entry.call.startsWith('AppShell.setBackHandlerReady:'));
+  }
+
+  function keepScreenOnCalls(): string[] {
+    return shellLog().filter((call) => call.startsWith('AppShell.setKeepScreenOn:'));
+  }
+
+  function pressBack(): void {
+    window.dispatchEvent(new CustomEvent('vocaldrill:back'));
+  }
+
+  function transportState(root: HTMLElement): string | undefined {
+    return root.querySelector<HTMLElement>('[data-action="toggle-playback"]')?.dataset.playbackState;
+  }
+
+  async function playSong(root: HTMLElement): Promise<void> {
+    click(root, '[data-action="open-template"][data-template-id="s1"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(transportState(root)).toBe('playing'));
+    await settle();
+  }
+
+  async function pauseSong(root: HTMLElement): Promise<void> {
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(transportState(root)).toBe('paused'));
+    await settle();
+  }
+
+  it('reports the back handler ready once, after the booted app shows Home', async () => {
+    stubAndroidShell();
+
+    await boot();
+
+    expect(readyCalls()).toEqual([{ call: 'AppShell.setBackHandlerReady:{"ready":true}', screen: 'home' }]);
+  });
+
+  it('never reports the back handler ready on the startup failure screen, and withdraws it before the retry reloads', async () => {
+    stubAndroidShell();
+    harness.recoverableListOutcomes = ['fail'];
+    vi.resetModules();
+    document.body.innerHTML = '<div id="app"></div>';
+    await import('../src/main');
+    const root = appRoot();
+    await vi.waitFor(() => expect(root.querySelector('[data-action="retry-bootstrap"]')).not.toBeNull(), COLD_BOOT_WAIT);
+    await settle(30);
+    expect(readyCalls()).toEqual([]);
+    const reload = vi.fn(() => {
+      shellCalls.push({ call: 'reload', screen: bannerScreen() });
+    });
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, search: '', reload });
+
+    click(root, '[data-action="retry-bootstrap"]');
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+
+    expect(shellLog().filter((call) => call.includes('"ready":true'))).toEqual([]);
+    expect(shellLog().filter((call) => call.startsWith('AppShell.setBackHandlerReady:') || call === 'reload')).toEqual([
+      'AppShell.setBackHandlerReady:{"ready":false}',
+      'reload'
+    ]);
+  });
+
+  it('withdraws the back handler and lets the screen turn off before the reload that follows deleting all data', async () => {
+    stubAndroidShell();
+    const root = await boot();
+    await openSettings(root);
+    const reload = vi.fn(() => {
+      shellCalls.push({ call: 'reload', screen: bannerScreen() });
+    });
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, search: '', reload });
+    shellCalls = [];
+
+    click(root, '[data-action="request-delete-all-data"]');
+    click(root, '[data-action="confirm-delete-all-data"]');
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+
+    expect(shellLog()).toEqual([
+      'AppShell.setBackHandlerReady:{"ready":false}',
+      'AppShell.setKeepScreenOn:{"on":false}',
+      'reload'
+    ]);
+  });
+
+  it('reloads only once the native calls withdrawing the back handler and letting the screen turn off have settled', async () => {
+    stubAndroidShell();
+    const root = await boot();
+    await openSettings(root);
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, search: '', reload });
+    const pending = new Map<string, () => void>();
+    shellOutcome = (method) => {
+      if (method !== 'setBackHandlerReady' && method !== 'setKeepScreenOn') {
+        return Promise.resolve(undefined);
+      }
+      return new Promise((resolve) => {
+        pending.set(method, () => resolve(undefined));
+      });
+    };
+
+    click(root, '[data-action="request-delete-all-data"]');
+    click(root, '[data-action="confirm-delete-all-data"]');
+    await vi.waitFor(() => expect([...pending.keys()].sort()).toEqual(['setBackHandlerReady', 'setKeepScreenOn']));
+    await settle(10);
+    expect(reload).not.toHaveBeenCalled();
+
+    pending.get('setBackHandlerReady')?.();
+    await settle(10);
+    expect(reload).not.toHaveBeenCalled();
+
+    pending.get('setKeepScreenOn')?.();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  });
+
+  it('moves the app to the background when back on Home has nothing left to do', async () => {
+    stubAndroidShell();
+    const root = await boot();
+    shellCalls = [];
+
+    pressBack();
+    await settle();
+
+    expect(shellLog()).toEqual(['AppShell.moveToBackground:{}']);
+    expect(currentView(root)).toBe('home');
+  });
+
+  it('goes back inside the app without moving it to the background when back has somewhere to go', async () => {
+    stubAndroidShell();
+    const root = await boot();
+    await openSettings(root);
+    shellCalls = [];
+
+    pressBack();
+    await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+    await settle();
+
+    expect(shellLog()).toEqual([]);
+  });
+
+  it('reports a failed move to the background with console.warn and leaves no unhandled rejection', async () => {
+    stubAndroidShell();
+    const root = await boot();
+    const failure = new Error('activity gone');
+    shellOutcome = async (method) => {
+      if (method === 'moveToBackground') {
+        throw failure;
+      }
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      pressBack();
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledOnce());
+      await settle();
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+
+    expect(warn.mock.calls[0]?.[0]).toBe('Vocal Drill app shell: moving the app to the background failed');
+    expect(warn.mock.calls[0]?.[1]).toMatchObject({ message: 'AppShell.moveToBackground failed: activity gone', cause: failure });
+    expect(unhandled).toEqual([]);
+    expect(currentView(root)).toBe('home');
+  });
+
+  it('keeps the screen on while a song plays and lets it turn off when the song pauses', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    stubAndroidShell();
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 2 })];
+    const root = await boot();
+
+    await playSong(root);
+    expect(keepScreenOnCalls()).toEqual(['AppShell.setKeepScreenOn:{"on":true}']);
+
+    await pauseSong(root);
+    expect(keepScreenOnCalls()).toEqual(['AppShell.setKeepScreenOn:{"on":true}', 'AppShell.setKeepScreenOn:{"on":false}']);
+  });
+
+  it('keeps the screen on while a take still records after the song paused (Redesign 2026-11 §9.2)', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    stubAndroidShell();
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 2 })];
+    const root = await boot();
+    await playSong(root);
+    click(root, '[data-action="toggle-recording"]');
+    click(root, '[data-action="confirm-start-recording"]');
+    await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(1));
+    await settle();
+
+    await pauseSong(root);
+    expect(keepScreenOnCalls()).toEqual(['AppShell.setKeepScreenOn:{"on":true}']);
+
+    harness.stopRecording = async () => {
+      throw new Error(INTERNAL_ERROR_TEXT);
+    };
+    click(root, '[data-action="toggle-recording"]');
+    await vi.waitFor(() => expect(keepScreenOnCalls()).toHaveLength(2));
+    expect(keepScreenOnCalls()).toEqual(['AppShell.setKeepScreenOn:{"on":true}', 'AppShell.setKeepScreenOn:{"on":false}']);
+  });
+
+  it('holds a screen wake lock on the web while a song plays and releases it when the song pauses', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    const sentinel = { released: false, release: vi.fn(async () => {
+      sentinel.released = true;
+    }) };
+    const request = vi.fn(async () => sentinel);
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 2 })];
+    const root = await boot();
+
+    await playSong(root);
+    expect(request.mock.calls).toEqual([['screen']]);
+    expect(sentinel.release).not.toHaveBeenCalled();
+
+    await pauseSong(root);
+    expect(sentinel.release).toHaveBeenCalledOnce();
+    expect(shellCalls).toEqual([]);
+  });
+
+  it('reports a failed keep-screen-on call with console.warn and leaves no unhandled rejection', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    stubAndroidShell();
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 2 })];
+    const root = await boot();
+    const failure = new Error('window gone');
+    shellOutcome = async (method) => {
+      if (method === 'setKeepScreenOn') {
+        throw failure;
+      }
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      await playSong(root);
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledOnce());
+      await settle();
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+
+    expect(keepScreenOnCalls()).toEqual(['AppShell.setKeepScreenOn:{"on":true}']);
+    expect(warn.mock.calls[0]?.[0]).toBe('Vocal Drill app shell: keeping the screen on failed');
+    expect(warn.mock.calls[0]?.[1]).toMatchObject({ message: 'AppShell.setKeepScreenOn failed: window gone', cause: failure });
+    expect(unhandled).toEqual([]);
+    expect(transportState(root)).toBe('playing');
+  });
+
+  it('reports a refused screen wake lock on the web with console.warn', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    const failure = new Error('wake lock refused');
+    const request = vi.fn(async () => {
+      throw failure;
+    });
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 2 })];
+    const root = await boot();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    await playSong(root);
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledOnce());
+
+    expect(request.mock.calls).toEqual([['screen']]);
+    expect(warn.mock.calls).toEqual([['Vocal Drill app shell: keeping the screen on failed', failure]]);
+    expect(transportState(root)).toBe('playing');
   });
 });

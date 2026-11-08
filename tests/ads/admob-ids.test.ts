@@ -6,18 +6,15 @@ import { GOOGLE_TEST_IDS, resolveAdIds, validateReleaseAdIds, type AdIds } from 
 
 const RELEASE_IDS: AdIds = {
   androidAppId: 'ca-app-pub-1111111111111111~2222222222',
-  bannerAdUnitId: 'ca-app-pub-1111111111111111/3333333333',
-  appOpenAdUnitId: 'ca-app-pub-1111111111111111/4444444444'
+  bannerAdUnitId: 'ca-app-pub-1111111111111111/3333333333'
 };
-const FIELDS = ['androidAppId', 'bannerAdUnitId', 'appOpenAdUnitId'] as const;
-const UNIT_FIELDS = ['bannerAdUnitId', 'appOpenAdUnitId'] as const;
+const FIELDS = ['androidAppId', 'bannerAdUnitId'] as const;
 
 describe('GOOGLE_TEST_IDS', () => {
   it('holds the IDs Google publishes for Android test ads', () => {
     expect(GOOGLE_TEST_IDS).toEqual({
       androidAppId: 'ca-app-pub-3940256099942544~3347511713',
-      bannerAdUnitId: 'ca-app-pub-3940256099942544/9214589741',
-      appOpenAdUnitId: 'ca-app-pub-3940256099942544/9257395921'
+      bannerAdUnitId: 'ca-app-pub-3940256099942544/9214589741'
     });
   });
 });
@@ -28,7 +25,7 @@ describe('resolveAdIds', () => {
   });
 
   it('returns the configured values unchanged, leaving rejection to validateReleaseAdIds', () => {
-    const padded: AdIds = { androidAppId: ` ${RELEASE_IDS.androidAppId}`, bannerAdUnitId: `${RELEASE_IDS.bannerAdUnitId}\n`, appOpenAdUnitId: '' };
+    const padded: AdIds = { androidAppId: ` ${RELEASE_IDS.androidAppId}`, bannerAdUnitId: `${RELEASE_IDS.bannerAdUnitId}\n` };
     expect(resolveAdIds('android-release', padded)).toEqual(padded);
   });
 
@@ -37,7 +34,7 @@ describe('resolveAdIds', () => {
   });
 
   it('uses the Google test IDs outside the release mode even when the config is empty', () => {
-    expect(resolveAdIds('production', { androidAppId: '', bannerAdUnitId: '', appOpenAdUnitId: '' })).toEqual(GOOGLE_TEST_IDS);
+    expect(resolveAdIds('production', { androidAppId: '', bannerAdUnitId: '' })).toEqual(GOOGLE_TEST_IDS);
   });
 });
 
@@ -73,8 +70,8 @@ describe('validateReleaseAdIds', () => {
       .toEqual(['androidAppId is a Google test ID (ca-app-pub-3940256099942544~1458002511)']);
   });
 
-  it.each(UNIT_FIELDS)('flags an app ID pasted as %s', (field) => {
-    expect(validateReleaseAdIds({ ...RELEASE_IDS, [field]: RELEASE_IDS.androidAppId })).toEqual([`${field} does not match the AdMob ad unit ID format`]);
+  it('flags an app ID pasted as bannerAdUnitId', () => {
+    expect(validateReleaseAdIds({ ...RELEASE_IDS, bannerAdUnitId: RELEASE_IDS.androidAppId })).toEqual(['bannerAdUnitId does not match the AdMob ad unit ID format']);
   });
 
   it('flags an ad unit ID pasted as androidAppId', () => {
@@ -90,7 +87,7 @@ describe('validateReleaseAdIds', () => {
     ['a wrong prefix', 'ca-app-pab-1111111111111111/3333333333'],
     ['trailing text', 'ca-app-pub-1111111111111111/3333333333/x']
   ])('flags an ad unit ID with %s', (_case, value) => {
-    expect(validateReleaseAdIds({ ...RELEASE_IDS, appOpenAdUnitId: value })).toEqual(['appOpenAdUnitId does not match the AdMob ad unit ID format']);
+    expect(validateReleaseAdIds({ ...RELEASE_IDS, bannerAdUnitId: value })).toEqual(['bannerAdUnitId does not match the AdMob ad unit ID format']);
   });
 
   it.each([
@@ -102,6 +99,9 @@ describe('validateReleaseAdIds', () => {
   });
 
   it('reports every problem at once', () => {
-    expect(validateReleaseAdIds({ androidAppId: '', bannerAdUnitId: GOOGLE_TEST_IDS.bannerAdUnitId, appOpenAdUnitId: 'x' })).toHaveLength(3);
+    expect(validateReleaseAdIds({ androidAppId: '', bannerAdUnitId: GOOGLE_TEST_IDS.bannerAdUnitId })).toEqual([
+      'androidAppId is empty',
+      `bannerAdUnitId is a Google test ID (${GOOGLE_TEST_IDS.bannerAdUnitId})`
+    ]);
   });
 });

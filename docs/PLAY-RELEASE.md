@@ -23,17 +23,15 @@ Vocal Drill Android 앱(`com.vocaldrill.app`)을 Google Play에 처음 올리고
 1. AdMob → 앱 → 앱 추가 → Android → "앱이 지원되는 스토어에 등록되어 있나요?"에
    아직 아니오로 등록합니다. 앱 ID(`ca-app-pub-…~…`)가 발급됩니다. Play에 공개된 뒤
    AdMob에서 스토어 등록 정보를 연결합니다.
-2. 광고 단위를 두 개 만듭니다.
-   - 배너(적응형 배너로 사용) — 홈과 설정 하단에 표시
-   - 앱 오프닝 — 백그라운드에서 돌아올 때, 맞춤 광고를 고른 사용자에게만 표시
+2. 배너 광고 단위를 한 개 만듭니다(적응형 배너로 사용, 홈과 설정 하단에 표시).
+   앱 ID와 이 배너 광고 단위 ID, 두 값을 저장소에 넣습니다.
 3. 저장소 루트의 `admob.config.json`에 값을 넣고 커밋합니다. 이 값들은 비밀이 아닙니다
    (앱 바이너리에 그대로 들어갑니다).
 
    ```json
    {
      "androidAppId": "ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY",
-     "bannerAdUnitId": "ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ",
-     "appOpenAdUnitId": "ca-app-pub-XXXXXXXXXXXXXXXX/WWWWWWWWWW"
+     "bannerAdUnitId": "ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ"
    }
    ```
 
@@ -200,7 +198,6 @@ npm run bundle:android
 - 설정 → 모든 로컬 데이터 삭제 후 다시 광고 선택 화면이 나옵니다.
 - 홈·설정 하단 배너가 버튼이나 삭제 대화상자를 가리지 않습니다. 연습·편집·결과 화면에는
   배너가 없습니다.
-- 백그라운드에 갔다가 홈으로 돌아오면(맞춤 광고, 첫 세션 이후, 4시간 간격) 앱 오프닝 광고가
-  나올 수 있습니다. 연습 화면으로 돌아올 때는 나오지 않습니다.
+- 백그라운드에 갔다가 돌아와도 전면 광고는 나오지 않습니다. 앱의 광고는 홈·설정 하단 배너뿐입니다.
 - 마이크·카메라 권한, 구간 반복·키 변경·녹음·내보내기, 백그라운드 전환 시 재생 일시정지.
 - 설정 → 개인정보처리방침 링크가 시스템 브라우저에서 열립니다.

@@ -2,6 +2,7 @@ import './styles.css';
 import type { AdIds } from './ads/admob-ids';
 import { createNativeAds, type NativeAds } from './ads/native-ads';
 import { deriveAppLaunchState } from './app-settings';
+import { createAppShell } from './app-shell';
 import { createStartPracticeHandler, LocalPracticeSession, updatePracticeTemplate } from './app-runtime';
 import { LocalAudioEngine } from './audio/engine';
 import { LivePitchMonitor } from './audio/live-pitch-monitor';
@@ -15,6 +16,7 @@ import { handlePracticeRuntimeFailure, installBackgroundPause } from './practice
 import { createPracticeProgressPresenter, type PracticeProgressPresenter } from './practice/practice-progress-presenter';
 import { createPracticeWiring } from './practice/practice-wiring';
 import { createRecoveryWiring } from './practice/recovery-wiring';
+import { createWakeLockController } from './practice/wake-lock';
 import {
   attachRecordingOrCleanup,
   createRecordingOperationCoordinator,
@@ -43,6 +45,8 @@ declare const __ADMOB_IDS__: AdIds;
 let nativeAds: NativeAds | null = null;
 // One disposal of the ads controller, which a later reload waits for.
 let nativeAdsDisposal: Promise<void> | null = null;
+// The Android app's AppShell plugin (Redesign 2026-11 §9.1, §9.2); its calls do nothing in the web and iOS builds.
+const appShell = createAppShell(window.Capacitor);
 
 // The startup failure screen shows no ad, so the controller is disposed before it renders (Native app ads 2).
 void bootstrap(root).catch(() => {
@@ -58,9 +62,22 @@ function disposeNativeAds(): Promise<void> {
   return nativeAdsDisposal;
 }
 
+// Reported like an ads controller warning: a failed shell call leaves the app as it is.
+function warnAppShellFailure(action: string, error: unknown): void {
+  console.warn(`Vocal Drill app shell: ${action} failed`, error);
+}
+
+// Native BACK goes to the background again and the screen may turn off: the reloaded page sets both anew.
+function releaseAppShell(): Promise<void> {
+  return Promise.all([
+    appShell.setBackHandlerReady(false).catch((error: unknown) => warnAppShellFailure('withdrawing the back handler', error)),
+    appShell.setKeepScreenOn(false).catch((error: unknown) => warnAppShellFailure('letting the screen turn off', error))
+  ]).then(() => undefined);
+}
+
 // The banner is removed before a full page reload (Native app ads 3).
 async function reloadApp(): Promise<void> {
-  await disposeNativeAds();
+  await Promise.all([disposeNativeAds(), releaseAppShell()]);
   window.location.reload();
 }
 
@@ -74,12 +91,10 @@ function setNativeAdInset(px: number): void {
  * Creates the Android ads controller. It loads the AdMob plugin with a dynamic import only when it
  * first needs it, so the web entry chunk never contains the plugin (Native app ads 1, 10).
  */
-function createAppNativeAds(firstSession: boolean, view: () => LocalPracticeApp): NativeAds {
+function createAppNativeAds(view: () => LocalPracticeApp): NativeAds {
   return createNativeAds({
     loadPlugin: () => import('@capacitor-community/admob'),
     ids: __ADMOB_IDS__,
-    storage: window.localStorage,
-    now: () => Date.now(),
     setInset: setNativeAdInset,
     onPrivacyOptionsRequired: (required) => view().setAdPrivacyOptionsAvailable(required),
     warn: (message, error) => {
@@ -88,8 +103,7 @@ function createAppNativeAds(firstSession: boolean, view: () => LocalPracticeApp)
       } else {
         console.warn(message, error);
       }
-    },
-    firstSession
+    }
   });
 }
 
@@ -101,17 +115,6 @@ function nativeAdsAppOptions(ads: NativeAds): Pick<RenderAppOptions, 'onBeforeVi
     onDialogOpenChange: (open) => ads.setDialogOpen(open),
     onOpenAdPrivacyOptions: () => void ads.openPrivacyOptions()
   };
-}
-
-// Forwards the app going to the background and returning, for the app open ad (Native app ads 4).
-function installNativeAdsVisibility(ads: NativeAds): void {
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      ads.onBackground();
-    } else {
-      ads.onForeground();
-    }
-  });
 }
 
 async function bootstrap(rootElement: HTMLElement): Promise<void> {
@@ -129,9 +132,9 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   const audio = new LocalAudioEngine();
   const pitchShiftCapability = audio.getPitchShiftCapability();
   let app: LocalPracticeApp;
-  // Only the Capacitor Android app shows ads; the choice is first made in a session that starts without one.
+  // Only the Capacitor Android app shows ads.
   const platform: AppPlatform = nativePlatform() === 'android' ? 'android' : 'web';
-  const ads = platform === 'android' ? createAppNativeAds(appSettings.adConsent === 'unknown', () => app) : null;
+  const ads = platform === 'android' ? createAppNativeAds(() => app) : null;
   nativeAds = ads;
   let progressPresenter: PracticeProgressPresenter;
   const session = new LocalPracticeSession(
@@ -149,6 +152,13 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     : new LivePitchMonitor({ tuningOffsetCents: appSettings.microphoneCalibrationCents });
   const warmupAudio = new WarmupAudioEngine();
   const exportPort = createWebExportPort();
+  // The screen stays on while a song plays, a take records or a warm-up runs (Redesign 2026-11 §9.2).
+  const screenOn = createWakeLockController({
+    keepScreenOn: appShell.available ? (on) => appShell.setKeepScreenOn(on) : undefined,
+    wakeLock: 'wakeLock' in navigator ? navigator.wakeLock : undefined,
+    documentRef: document,
+    reportError: (error) => warnAppShellFailure('keeping the screen on', error)
+  });
   let currentRecordingToken: RecordingOperationToken | null = null;
   const practice = createPracticeWiring({
     store,
@@ -247,6 +257,10 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     launchAdFrame: launchState.launchAdFrame,
     onDismissLaunchGate: () => markLaunchGateSeen(window.sessionStorage),
     platform,
+    onExitRequested: () => {
+      void appShell.moveToBackground().catch((error: unknown) => warnAppShellFailure('moving the app to the background', error));
+    },
+    onPracticeActivityChange: (active) => screenOn.setActive(active),
     ...(ads ? nativeAdsAppOptions(ads) : {}),
     ...settings.handlers,
     ...practice.handlers,
@@ -425,7 +439,6 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   };
   app = renderApp(rootElement, appOptions);
   if (ads) {
-    installNativeAdsVisibility(ads);
     // After the first render, so every controller report finds the app (Native app ads 5).
     void ads.setConsent(appSettings.adConsent);
   }
@@ -445,4 +458,6 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   app.setTemplates(await store.listTemplates());
   // A failed first load rejects, so the startup failure screen replaces Home (Failure visibility 4).
   await recovery.loadInitial();
+  // Only a booted app takes native BACK; before this, and on the startup failure screen, BACK goes to the background.
+  void appShell.setBackHandlerReady(true).catch((error: unknown) => warnAppShellFailure('reporting the back handler ready', error));
 }

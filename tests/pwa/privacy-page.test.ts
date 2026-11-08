@@ -13,7 +13,7 @@ const PUBLIC_PAGE = 'https://vocal-drill.pages.dev/privacy/';
 const STYLESHEET_PATH = '/privacy/privacy.css';
 const CONTACT_ADDRESS = 'owner@example.com';
 const GOOGLE_PARTNER_POLICY = 'https://policies.google.com/technologies/partner-sites';
-const EFFECTIVE_DATE = '2026-10-29';
+const EFFECTIVE_DATE = '2026-11-08';
 const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 
 type PolicyLanguage = 'ko' | 'en';
@@ -42,12 +42,9 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       '이 선택은 앱의 설정에서 언제든지 바꿀 수 있습니다',
       '동의가 필요한 지역의 사용자에게는 Google의 동의 양식이 표시됩니다',
       'Android 설정에서 재설정하거나 삭제',
-      // Native app ads 2, 4, 5: where and when the app shows ads, and the privacy options button.
+      // Native app ads 2, 5: where the app shows ads, and the privacy options button.
       '배너 광고는 홈과 설정 화면 하단에만 표시',
       '연습, 녹음, 결과 화면에는 광고가 없습니다',
-      '맞춤형 광고를 선택한 경우에만',
-      '앱으로 돌아올 때 앱 오프닝 광고',
-      '최대 4시간에 한 번',
       'Google이 요구하는 경우 설정에 개인정보 옵션 버튼이 표시'
     ],
     5: ['웹 버전', '격리된 광고 프레임이 설정된 경우에만 광고를 표시', '그렇지 않으면 광고를 표시하지 않습니다', '미디어도 보내지 않'],
@@ -89,12 +86,9 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       "change the choice at any time in the app's Settings",
       "Users in regions that require it see Google's consent form",
       'reset or delete your advertising ID in Android settings',
-      // Native app ads 2, 4, 5: where and when the app shows ads, and the privacy options button.
+      // Native app ads 2, 5: where the app shows ads, and the privacy options button.
       'A banner ad appears only at the bottom of Home and Settings',
       'Practice, Recording and Result show no ads',
-      'Only if you choose personalised ads',
-      'an app open ad may appear when you return to the app',
-      'at most once every 4 hours',
       'When Google requires it, Settings shows a privacy options button'
     ],
     5: ['web version shows no ads unless an isolated ad frame', 'sends no media'],
@@ -113,15 +107,16 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
   }
 };
 
-// Phrases that would invert a required statement.
+// Phrases that would invert a required statement, and the app open ad removed by specs/redesign-2026-11.md §8.
 const FORBIDDEN_PHRASES: Record<PolicyLanguage, readonly RegExp[]> = {
   ko: [
     /암호화되지 않/, /수집하지 않/, /공유하지 않/, /AdMob 광고를 표시하지 않/,
-    /배너 광고는 표시되지 않/, /앱 오프닝 광고는 표시되지 않/, /비맞춤형 광고를 선택한 경우에도/, /개인정보 옵션 버튼이 표시되지 않/
+    /배너 광고는 표시되지 않/, /앱\s*오프닝|앱\s*오픈|오프닝\s*광고/, /비맞춤형 광고를 선택한 경우에도/, /개인정보 옵션 버튼이 표시되지 않/
   ],
   en: [
     /not encrypted/i, /unencrypted/i, /does not collect/i, /does not share/i, /no ads from/i,
-    /banner ads? (does|do) not appear/i, /app open ads? (is|are) never shown/i, /even with non-personalised ads/i,
+    /banner ads? (does|do) not appear/i, /app\s+open/i, /full[-\s]?screen\s+ads?\b/i, /when\s+you\s+return\s+to\s+the\s+app/i,
+    /even with non-personalised ads/i,
     /never shows a privacy options button/i
   ]
 };

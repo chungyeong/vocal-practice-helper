@@ -726,3 +726,12 @@ first second still shows the OS's black process-transition frame before the
 app's launch/WebView surfaces become visible. This did not prevent the bundled
 home screen from loading, but a real-device cold-launch visual check remains
 open rather than being represented as passed.
+
+## R0a emulator check — 2026-11-08
+
+Android 16 AVD (pixel_7), debug APKs built from origin/main (base) and from the R0a branch (new). Frames were extracted every 50 ms from a cold-launch screen recording in light system theme. A frame counts as white when at least 90% of the WebView area (status and navigation strips excluded) has every channel ≥ 245. Files are in `work/evidence/r0a-emulator/`.
+
+- White frame after the splash: base reproduced it in both runs, with 40 of 186 frames (about 2.0 s) and 33 of 277 frames (about 1.65 s) white between the splash and the boot screen. The new build had 0 white frames in its runs that reached first paint (maximum near-white fraction 0.035 over 145 frames and 0.000 over 248 frames). It goes from the splash to a plain #091827 frame and then to the boot screen. See `strip-base-run2.png` and `strip-new-run3.png`. Per-frame values are in `frame_stats.csv`; the `new-attempt2-homescreen-invalid` rows were recorded after an emulator system_server restart and show the launcher, not the app.
+- System bars: unchanged between base and new. Light theme gives top #f6f6f6 and bottom #f3f3f3; dark theme gives top #363636 and bottom #383838 (`strip-bars.png`).
+- Overscroll: CSS `overscroll-behavior: none` does not stop the Android 12+ WebView stretch. Pulling down on Home stretched both builds (base 17–61 px, new 16–53 px) and the page returned to rest on release (`strip-overscroll-home-rep2.png`). R0b adds the native fix in MainActivity.
+- Host load reached 15–126 during the runs, so launch timing from this session is not a measurement.

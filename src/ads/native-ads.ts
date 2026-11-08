@@ -12,12 +12,9 @@ type ConsentInfo = Awaited<ReturnType<AdMobPlugin['requestConsentInfo']>>;
 export interface NativeAdsDeps {
   loadPlugin(): Promise<AdMobModule>;
   ids: AdIds;
-  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-  now(): number;
   setInset(px: number): void;
   onPrivacyOptionsRequired(required: boolean): void;
   warn(message: string, error?: unknown): void;
-  firstSession: boolean;
 }
 
 export interface NativeAds {
@@ -25,18 +22,11 @@ export interface NativeAds {
   beforeViewChange(next: AppViewName): void;
   afterViewChange(view: AppViewName): void;
   setDialogOpen(open: boolean): void;
-  onForeground(): void;
-  onBackground(): void;
   openPrivacyOptions(): Promise<void>;
   clearStoredData(): Promise<void>;
   dispose(): Promise<void>;
 }
 
-const APP_OPEN_INTERVAL_MS = 4 * 60 * 60 * 1000;
-const APP_OPEN_LAST_SHOWN_KEY = 'vocal-practice-helper:app-open-last-shown';
-// First load time of the app open ad the plugin holds; it outlives a page reload like the plugin's cache does.
-const APP_OPEN_LOADED_AT_KEY = 'vocal-practice-helper:app-open-loaded-at';
-const APP_OPEN_RETIRED = 'retired';
 const AD_VIEWS: ReadonlySet<AppViewName> = new Set<AppViewName>(['home', 'settings']);
 // The plugin's PrivacyOptionsRequirementStatus enum is not exported from its
 // entry point; the native side sends the UMP status name.
@@ -57,19 +47,8 @@ class NativeAdsController implements NativeAds {
   private dialogOpen = false;
   private banner: BannerState = 'none';
   private bannerNpa = false;
-  // First load time of the ad the plugin holds, or null when it holds none.
-  private appOpenHeldSince: number | null = null;
-  // The plugin answers every load with the ad it holds, so a held ad that must never be
-  // shown blocks app open ads for the rest of the process (Native app ads 4).
-  private appOpenRetired = false;
-  private appOpenLoading = false;
-  private backgrounded = false;
-  private bannerClicked = false;
-  private formOpen = false;
   // The consent form call in flight, so delete all local data can let it settle before the reset (Native app ads 11).
   private consentForm: Promise<ConsentInfo> | null = null;
-  // Set by delete all local data: from then on nothing is written to storage in this page (Native app ads 11).
-  private storageCleared = false;
 
   constructor(private readonly deps: NativeAdsDeps) {}
 
@@ -79,9 +58,6 @@ class NativeAdsController implements NativeAds {
     }
     const generation = ++this.generation;
     this.consent = consent;
-    if (consent !== 'accepted') {
-      this.retireAppOpenIfHeld();
-    }
     if (consent === 'unknown') {
       this.stopAds();
       return;
@@ -113,23 +89,6 @@ class NativeAdsController implements NativeAds {
     this.syncBanner();
   }
 
-  onBackground(): void {
-    this.backgrounded = true;
-  }
-
-  onForeground(): void {
-    if (!this.backgrounded) {
-      return;
-    }
-    this.backgrounded = false;
-    // A return from a banner click, or from a link opened inside a consent or privacy options form, does not count.
-    const causedByAd = this.bannerClicked || this.formOpen;
-    this.bannerClicked = false;
-    if (!causedByAd) {
-      this.maybeShowAppOpen();
-    }
-  }
-
   async openPrivacyOptions(): Promise<void> {
     const mod = this.module;
     if (!mod || this.disposed) {
@@ -137,13 +96,10 @@ class NativeAdsController implements NativeAds {
       return;
     }
     const generation = this.generation;
-    this.formOpen = true;
     try {
       await mod.AdMob.showPrivacyOptionsForm();
     } catch (error) {
       this.deps.warn('AdMob privacy options form failed', error);
-    } finally {
-      this.formOpen = false;
     }
     if (!this.isCurrent(generation)) {
       return;
@@ -156,15 +112,8 @@ class NativeAdsController implements NativeAds {
 
   // Never loads the plugin for this: once a choice is made the plugin is loaded in every app process.
   async clearStoredData(): Promise<void> {
-    this.storageCleared = true;
     // A consent flow still in progress would gather consent again after the reset.
     this.generation += 1;
-    try {
-      this.deps.storage.removeItem(APP_OPEN_LAST_SHOWN_KEY);
-      this.deps.storage.removeItem(APP_OPEN_LOADED_AT_KEY);
-    } catch (error) {
-      this.deps.warn('AdMob app open times could not be removed', error);
-    }
     const mod = this.module ?? (await this.modulePromise);
     if (!mod) {
       return;
@@ -226,9 +175,6 @@ class NativeAdsController implements NativeAds {
     try {
       this.listeners.push(await plugin.addListener(events.SizeChanged, (size) => this.handleBannerSize(size.height)));
       this.listeners.push(await plugin.addListener(events.FailedToLoad, (error) => this.handleBannerFailed(error)));
-      this.listeners.push(await plugin.addListener(events.Opened, () => {
-        this.bannerClicked = true;
-      }));
       return true;
     } catch (error) {
       this.deps.warn('AdMob listener registration failed', error);
@@ -242,7 +188,6 @@ class NativeAdsController implements NativeAds {
     if (!info || info.status !== mod.AdmobConsentStatus.REQUIRED || !this.isCurrent(generation)) {
       return info;
     }
-    this.formOpen = true;
     let form: Promise<ConsentInfo> | null = null;
     try {
       form = mod.AdMob.showConsentForm();
@@ -252,7 +197,6 @@ class NativeAdsController implements NativeAds {
       this.deps.warn('AdMob consent form failed', error);
       return null;
     } finally {
-      this.formOpen = false;
       if (this.consentForm === form) {
         this.consentForm = null;
       }
@@ -288,7 +232,6 @@ class NativeAdsController implements NativeAds {
     }
     this.canRequestAds = true;
     this.syncBanner();
-    this.preloadAppOpen();
   }
 
   private initialize(mod: AdMobModule): Promise<boolean> {
@@ -308,7 +251,6 @@ class NativeAdsController implements NativeAds {
 
   private stopAds(): void {
     this.canRequestAds = false;
-    this.retireAppOpenIfHeld();
     this.syncBanner();
   }
 
@@ -411,131 +353,6 @@ class NativeAdsController implements NativeAds {
     this.deps.warn('AdMob banner load failed', error);
     this.bannerGone();
   }
-
-  // After the stored data is cleared an app open ad could neither keep its show time nor its load time.
-  private appOpenAllowed(): boolean {
-    return this.canRequestAds && this.consent === 'accepted' && !this.appOpenRetired && !this.storageCleared;
-  }
-
-  private retireAppOpenIfHeld(): void {
-    if (this.appOpenHeldSince !== null || this.appOpenLoading) {
-      this.appOpenRetired = true;
-      this.keepAppOpenLoadedAt(APP_OPEN_RETIRED);
-    }
-  }
-
-  private preloadAppOpen(): void {
-    const mod = this.module;
-    if (!mod || !this.appOpenAllowed() || this.appOpenHeldSince !== null || this.appOpenLoading) {
-      return;
-    }
-    this.appOpenLoading = true;
-    void this.prepareAppOpen(mod).finally(() => {
-      this.appOpenLoading = false;
-    });
-  }
-
-  // A held ad (left from before a page reload) is never loaded over: the plugin would answer with it.
-  private async prepareAppOpen(mod: AdMobModule): Promise<void> {
-    const adId = this.deps.ids.appOpenAdUnitId;
-    try {
-      if ((await mod.AdMob.isAppOpenLoaded({ adId })).value) {
-        this.adoptHeldAppOpen();
-        return;
-      }
-    } catch (error) {
-      this.deps.warn('AdMob app open load check failed', error);
-      return;
-    }
-    try {
-      await mod.AdMob.loadAppOpen({ adId });
-    } catch (error) {
-      this.deps.warn('AdMob app open load failed', error);
-      return;
-    }
-    this.appOpenHeldSince = this.deps.now();
-    this.keepAppOpenLoadedAt(this.appOpenRetired ? APP_OPEN_RETIRED : String(this.appOpenHeldSince));
-  }
-
-  private adoptHeldAppOpen(): void {
-    const loadedAt = this.readAppOpenLoadedAt();
-    this.appOpenHeldSince = loadedAt ?? this.deps.now();
-    if (loadedAt === null) {
-      this.appOpenRetired = true;
-    }
-  }
-
-  private readAppOpenLoadedAt(): number | null {
-    try {
-      const stored = this.deps.storage.getItem(APP_OPEN_LOADED_AT_KEY);
-      const loadedAt = stored === null ? Number.NaN : Number(stored);
-      return Number.isFinite(loadedAt) ? loadedAt : null;
-    } catch (error) {
-      this.deps.warn('AdMob app open load time could not be read', error);
-      return null;
-    }
-  }
-
-  private keepAppOpenLoadedAt(value: string): void {
-    if (this.storageCleared) {
-      return;
-    }
-    try {
-      this.deps.storage.setItem(APP_OPEN_LOADED_AT_KEY, value);
-    } catch (error) {
-      this.deps.warn('AdMob app open load time could not be kept', error);
-    }
-  }
-
-  private maybeShowAppOpen(): void {
-    const mod = this.module;
-    const heldSince = this.appOpenHeldSince;
-    if (!mod || !this.appOpenAllowed() || this.deps.firstSession || !this.onAdView || heldSince === null) {
-      return;
-    }
-    const now = this.deps.now();
-    if (now - heldSince > APP_OPEN_INTERVAL_MS) {
-      this.retireAppOpenIfHeld();
-      return;
-    }
-    // The show time is kept before the ad appears, so the return from the ad itself is inside the cap.
-    if (this.appOpenCapElapsed(now) && this.keepAppOpenShowTime(now)) {
-      this.showAppOpen(mod);
-    }
-  }
-
-  private appOpenCapElapsed(now: number): boolean {
-    try {
-      const stored = this.deps.storage.getItem(APP_OPEN_LAST_SHOWN_KEY);
-      const lastShown = stored === null ? Number.NaN : Number(stored);
-      return !Number.isFinite(lastShown) || now - lastShown >= APP_OPEN_INTERVAL_MS;
-    } catch (error) {
-      this.deps.warn('AdMob app open skipped: the last show time could not be read', error);
-      return false;
-    }
-  }
-
-  private keepAppOpenShowTime(now: number): boolean {
-    try {
-      this.deps.storage.setItem(APP_OPEN_LAST_SHOWN_KEY, String(now));
-      return true;
-    } catch (error) {
-      this.deps.warn('AdMob app open skipped: the show time could not be kept', error);
-      return false;
-    }
-  }
-
-  private showAppOpen(mod: AdMobModule): void {
-    mod.AdMob.showAppOpen()
-      .catch((error: unknown) => {
-        this.deps.warn('AdMob app open show failed', error);
-      })
-      .finally(() => {
-        // The plugin drops the ad once it is dismissed or fails to show.
-        this.appOpenHeldSince = null;
-        this.preloadAppOpen();
-      });
-  }
 }
 
 export function createNativeAds(deps: NativeAdsDeps): NativeAds {
@@ -545,8 +362,6 @@ export function createNativeAds(deps: NativeAdsDeps): NativeAds {
     beforeViewChange: (next) => controller.beforeViewChange(next),
     afterViewChange: (view) => controller.afterViewChange(view),
     setDialogOpen: (open) => controller.setDialogOpen(open),
-    onForeground: () => controller.onForeground(),
-    onBackground: () => controller.onBackground(),
     openPrivacyOptions: () => controller.openPrivacyOptions(),
     clearStoredData: () => controller.clearStoredData(),
     dispose: () => controller.dispose()

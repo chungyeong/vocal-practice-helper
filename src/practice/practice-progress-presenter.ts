@@ -10,7 +10,7 @@ import type { LocalPracticeApp } from '../ui/app';
 
 export type PracticeProgressView = Pick<
   LocalPracticeApp,
-  'setPlaybackState' | 'setPracticeMessage' | 'setPracticePass' | 'setReferenceSemitoneShift' | 'setRestCountdown' | 'setWarmupTargetNote'
+  'setPlaybackState' | 'setPracticeMessage' | 'setPracticePass' | 'setReferenceSemitoneShift' | 'setRestCountdown' | 'setWarmupTargetNote' | 'setWarmupRunActive'
 >;
 
 export interface PracticeProgressPresenterDependencies {
@@ -34,7 +34,8 @@ export interface PracticeProgressPresenter {
  * complete, playback-interrupted, playback-backgrounded) always set the
  * transport. The warm-up transport is a static Play button: a warm-up
  * completion leaves the playback state alone, and a warm-up interruption or
- * background stop only resets it to idle and shows its message.
+ * background stop only resets it to idle and shows its message. A warm-up
+ * pass start marks its run active and every other warm-up event ends it.
  */
 export function createPracticeProgressPresenter(dependencies: PracticeProgressPresenterDependencies): PracticeProgressPresenter {
   const { view } = dependencies;
@@ -108,9 +109,11 @@ export function createPracticeProgressPresenter(dependencies: PracticeProgressPr
     },
     handleWarmupEvent: (event) => {
       if (event.type === 'pass-start') {
+        view.setWarmupRunActive(true);
         view.setPracticePass(event.pass, event.totalPasses);
         return;
       }
+      view.setWarmupRunActive(false);
       view.setWarmupTargetNote(null);
       view.setPracticePass(1);
       if (event.type === 'interrupted' || event.type === 'backgrounded') {

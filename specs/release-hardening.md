@@ -76,7 +76,7 @@ server, account, music catalogue, lyric import, or source-melody extraction.
 
 1. iOS and Android use the web bundle built locally from this repository
    through a Capacitor container (the Android Play bundle uses its
-   `android-release` build mode, which differs only in the ad unit IDs and the
+   `android-release` build mode, which differs only in the AdMob IDs (app ID and banner ad unit ID) and the
    ad mode marker, `local-vocal-practice-pwa.md` "Native app ads" item 7). No native path may upload source audio, recordings,
    pitch data, templates, or telemetry. The Google Mobile Ads and User
    Messaging Platform SDKs in the Android app (with the Google measurement API
