@@ -302,6 +302,29 @@ describe('FallbackPitchMonitor', () => {
     expect(worklet.starts).toBe(2);
     expect(started).toEqual(['worklet', 'worklet']);
   });
+
+  it('ignores frames and failures from a stopped start after the next start', async () => {
+    const { monitor, worklet, started } = createFallback();
+    await monitor.start(vi.fn(), vi.fn());
+    const staleOnPitch = worklet.onPitch;
+    const staleOnFailure = worklet.onFailure;
+    if (!staleOnPitch || !staleOnFailure) {
+      throw new Error('The first start did not hand callbacks to the worklet monitor.');
+    }
+    await monitor.stop();
+    const latestPitch = vi.fn();
+    const latestFailure = vi.fn();
+    await monitor.start(latestPitch, latestFailure);
+
+    staleOnPitch(voiced('C4'));
+    staleOnFailure(new Error('Stale capture failure.'));
+    worklet.emit(voiced('A3'));
+
+    expect(latestFailure).not.toHaveBeenCalled();
+    expect(latestPitch.mock.calls).toEqual([[voiced('A3')]]);
+    expect(worklet.starts).toBe(2);
+    expect(started).toEqual(['worklet', 'worklet']);
+  });
 });
 
 describe('browserSupportsAudioWorklet', () => {
@@ -328,6 +351,8 @@ function createRealPipelines(overrides: {
   createWorkletNode?: () => WorkletNodeLike;
   createWorker?: () => never;
   fetchWorkletFails?: boolean;
+  workletContextState?: AudioContextState;
+  resume?: () => Promise<void>;
 } = {}) {
   const trackStop = vi.fn();
   const stream = { getTracks: () => [{ stop: trackStop, onended: null }] } as unknown as MediaStream;
@@ -336,10 +361,11 @@ function createRealPipelines(overrides: {
   const workletContext: NextAudioContextLike = {
     sampleRate: 48_000,
     currentTime: 0,
-    state: 'running',
+    state: overrides.workletContextState ?? 'running',
     onstatechange: null,
     destination: {},
     audioWorklet: { addModule: vi.fn(overrides.addModule ?? (async () => undefined)) },
+    ...(overrides.resume === undefined ? {} : { resume: vi.fn(overrides.resume) }),
     createMediaStreamSource: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
     createGain: vi.fn(() => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() })),
     close: vi.fn().mockResolvedValue(undefined)
@@ -445,6 +471,33 @@ describe('FallbackPitchMonitor with the real worklet and YIN monitors', () => {
     expect(pipelines.createYinContext).not.toHaveBeenCalled();
     expect(pipelines.workletContext.close).toHaveBeenCalledOnce();
     expect(pipelines.started).toEqual([]);
+  });
+
+  it.each([
+    ['the microphone cannot be read', () => {
+      const failure = new DOMException('Could not start audio source', 'NotReadableError');
+      return { failure, overrides: { getUserMedia: async (): Promise<MediaStream> => { throw failure; } } };
+    }],
+    ['no microphone is found', () => {
+      const failure = new DOMException('Requested device not found', 'NotFoundError');
+      return { failure, overrides: { getUserMedia: async (): Promise<MediaStream> => { throw failure; } } };
+    }],
+    ['the suspended AudioContext does not resume', () => {
+      const failure = new DOMException('The AudioContext could not resume', 'InvalidStateError');
+      return { failure, overrides: { workletContextState: 'suspended' as const, resume: async (): Promise<void> => { throw failure; } } };
+    }]
+  ] as const)('reports the failure without starting YIN after one microphone request when %s', async (_case, setup) => {
+    const { failure, overrides } = setup();
+    const pipelines = createRealPipelines(overrides);
+    const onFailure = vi.fn();
+
+    await expect(pipelines.monitor.start(vi.fn(), onFailure)).rejects.toBe(failure);
+
+    expect(pipelines.getUserMedia).toHaveBeenCalledOnce();
+    expect(pipelines.createYinContext).not.toHaveBeenCalled();
+    expect(pipelines.workletContext.close).toHaveBeenCalledOnce();
+    expect(pipelines.started).toEqual([]);
+    expect(onFailure).not.toHaveBeenCalled();
   });
 
   it('keeps the worklet running with one microphone request when it starts', async () => {

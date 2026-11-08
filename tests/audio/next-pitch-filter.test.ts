@@ -297,6 +297,30 @@ describe('NextPitchSequenceFilter noise floor after a short loud unclear burst',
       expect(filter.accept(frame), `frame ${index}`).toBeNull();
     }
   });
+
+  it.each([
+    { bypass: '0.004 RMS clear 220 Hz', frame: (timestampMs: number) => candidate(timestampMs, 220, { rms: 0.004 }) },
+    { bypass: '0.1 RMS clear 50 Hz hum', frame: (timestampMs: number) => candidate(timestampMs, 50, { rms: 0.1 }) }
+  ])('keeps the floor raised by a louder unclear noise bed through $bypass frames', ({ frame }) => {
+    // Only a clear in-range frame of at least 0.006 RMS lowers the floor: these frames below the
+    // absolute RMS gate or outside C2–C6 must not let the 0.11 RMS clear runs through the 0.1 RMS bed.
+    const filter = new NextPitchSequenceFilter();
+    const outputs: Array<FilteredPitchCandidate | null> = [];
+
+    for (let index = 0; index < 280; index += 1) {
+      const phase = index % 10;
+      const timestampMs = index * HOP_MS;
+      if (phase < 4) {
+        outputs.push(filter.accept(unclear(timestampMs, 0.1)));
+      } else if (phase < 7) {
+        outputs.push(filter.accept(frame(timestampMs)));
+      } else {
+        outputs.push(filter.accept(candidate(timestampMs, 220, { rms: 0.11 })));
+      }
+    }
+
+    expect(outputs.filter((output) => output !== null)).toEqual([]);
+  });
 });
 
 describe('NextPitchSequenceFilter noise floor when the detector queue drops frames', () => {

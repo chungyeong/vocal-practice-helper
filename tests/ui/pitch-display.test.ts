@@ -632,7 +632,17 @@ describe('practice pitch display', () => {
       }
     }
 
-    async function practiceView(events: readonly ReferencePitchEvent[]) {
+    /** Sings E4 from source time 0.6 s to 1.1 s, stopping inside the blip. */
+    function singIntoBlip(app: ReturnType<typeof renderApp>): void {
+      for (let index = 0; index <= 10; index += 1) {
+        app.setLivePitch(voiced(index * 50, 'E4', { sourceTimeSec: Number((0.6 + index * 0.05).toFixed(3)) }));
+      }
+    }
+
+    async function practiceView(
+      events: readonly ReferencePitchEvent[],
+      sing: (app: ReturnType<typeof renderApp>) => void = singAcrossBlip
+    ) {
       const target = document.createElement('div');
       document.body.append(target);
       const saved = createTemplate({ referencePitches: [...events] });
@@ -640,7 +650,7 @@ describe('practice pitch display', () => {
       app.setTemplates([saved]);
       click(target, '[data-template-id="template-1"]');
       await vi.waitFor(() => expect(target.querySelector('[data-reference-curve]')).not.toBeNull());
-      singAcrossBlip(app);
+      sing(app);
       const view = {
         reference: target.querySelector('[data-reference-curve]')?.innerHTML,
         axis: axisLabels(target, '[data-pitch-axis]')
@@ -662,6 +672,19 @@ describe('practice pitch display', () => {
       const filtered = await practiceView(WITH_BLIP);
       const blipFree = await practiceView(WITHOUT_BLIP);
 
+      expect(blipFree.axis).toEqual(expectedAxis('ko', C4_TO_C5));
+      expect(filtered.axis).toEqual(blipFree.axis);
+    });
+
+    it('fits the Practice viewport after a key shift as if the blip were not there', async () => {
+      const shiftInsideBlip = (app: ReturnType<typeof renderApp>): void => {
+        singIntoBlip(app);
+        app.setReferenceSemitoneShift(2);
+      };
+      const filtered = await practiceView(WITH_BLIP, shiftInsideBlip);
+      const blipFree = await practiceView(WITHOUT_BLIP, shiftInsideBlip);
+
+      // The shifted blip would be F#5, above the C4–C5 window the sung E4 keeps.
       expect(blipFree.axis).toEqual(expectedAxis('ko', C4_TO_C5));
       expect(filtered.axis).toEqual(blipFree.axis);
     });
