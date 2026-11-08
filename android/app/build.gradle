@@ -135,7 +135,7 @@ def syncedAdMode() {
     return marker.isFile() ? marker.text : null
 }
 
-// A release build packages ad unit IDs only from a web bundle built in the android-release mode.
+// A release build packages the banner ad unit ID only from a web bundle built in the android-release mode.
 def releaseAdModeProblem(adMode) {
     if (adMode != 'android-release') {
         def found = adMode == null ? 'has no ad mode marker' : "has the ad mode '${adMode}'"
@@ -156,7 +156,7 @@ def packagingTasks(graph, buildTypeName) {
 
 // A release task that signs or packages an artifact only runs with the release signing loaded and a
 // web bundle built in the android-release mode; a debug task that does fails on such a bundle, so the
-// ad unit IDs always match the build type. Otherwise the build fails here instead of producing an
+// bundled banner ad unit ID always matches the build type. Otherwise the build fails here instead of producing an
 // unsigned or debug-signed artifact or one with the wrong ads. Release tasks that produce no artifact
 // (testReleaseUnitTest, uninstallRelease) need neither.
 gradle.taskGraph.whenReady { graph ->

@@ -11,7 +11,7 @@ export function chunkFileName(chunk: { name: string }): string {
 }
 
 const ADMOB_CONFIG_PATH = fileURLToPath(new URL('./admob.config.json', import.meta.url));
-const AD_ID_FIELDS = ['androidAppId', 'bannerAdUnitId', 'appOpenAdUnitId'] as const;
+const AD_ID_FIELDS = ['androidAppId', 'bannerAdUnitId'] as const;
 
 function readAdmobConfig(path: string): AdIds {
   let parsed: unknown;
@@ -24,7 +24,7 @@ function readAdmobConfig(path: string): AdIds {
     throw new Error(`The AdMob config ${path} is not a JSON object`);
   }
   const fields = new Map(Object.entries(parsed));
-  const config: AdIds = { androidAppId: '', bannerAdUnitId: '', appOpenAdUnitId: '' };
+  const config: AdIds = { androidAppId: '', bannerAdUnitId: '' };
   for (const field of AD_ID_FIELDS) {
     const value = fields.get(field);
     if (typeof value !== 'string') {

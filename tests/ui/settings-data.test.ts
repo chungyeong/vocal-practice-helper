@@ -442,11 +442,15 @@ describe('opening a saved recording from its Settings row (truthfulness 6)', () 
     }
   });
 
-  it('gives the saved-recording row buttons the 44 px control height and leaves the Home recovery rows as they were', async () => {
-    const css = await readFile(STYLES_URL, 'utf8');
+  // Redesign 2026-11 §9.3: every touch target is at least 44 px, the Home recovery rows included.
+  it('gives the saved-recording and the Home recovery row buttons the 44 px control height', async () => {
+    const css = (await readFile(STYLES_URL, 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = Array.from(css.matchAll(/([^{}]*\.recovery-row \.button)\s*\{([^}]*)\}/g), (match) => ({ selector: match[1].trim(), body: match[2] }));
 
-    expect(css).toMatch(/\[data-saved-recordings\] \.recovery-row \.button\s*\{[^}]*min-block-size:\s*var\(--control-height\)/);
-    expect(css).toMatch(/(^|\n)\.recovery-row \.button\s*\{[^}]*min-block-size:\s*2\.25rem/);
+    expect(rules.map((rule) => rule.selector)).toContain('.recovery-row .button');
+    for (const rule of rules) {
+      expect(rule.body, rule.selector).toMatch(/min-block-size:\s*var\(--control-height\)/);
+    }
   });
 
   it('shows a busy Open row that survives the Settings list reload and a language change, then opens the recording', async () => {

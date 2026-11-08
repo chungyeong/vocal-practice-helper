@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { access, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
@@ -549,6 +549,52 @@ describe('native Capacitor delivery', () => {
     expect(scripts['build:android']).toContain('cap sync android');
   });
 
+  // Redesign 2026-11 §9.7: IndexedDB and localStorage belong to the WebView origin, so the scheme and host are
+  // written out instead of left to Capacitor's defaults, and may never change once the app is released.
+  describe('the pinned Android app origin', () => {
+    function committedConfig(): { server?: unknown; android?: Record<string, unknown> } {
+      return JSON.parse(readFileSync(join(REPO_ROOT, 'capacitor.config.json'), 'utf8')) as { server?: unknown; android?: Record<string, unknown> };
+    }
+
+    it('serves the bundle from https://localhost, written out in capacitor.config.json', () => {
+      const config = committedConfig();
+
+      expect(config.server).toStrictEqual({ androidScheme: 'https', hostname: 'localhost' });
+    });
+
+    // The Capacitor CLI reads capacitor.config.ts, then .js, and falls back to the JSON file only when neither exists.
+    it('has no TypeScript or JavaScript Capacitor config that would replace capacitor.config.json', () => {
+      const cliConfig = readFileSync(join(REPO_ROOT, 'node_modules/@capacitor/cli/dist/config.js'), 'utf8');
+
+      expect(cliConfig).toContain("CONFIG_FILE_NAME_TS = 'capacitor.config.ts'");
+      expect(cliConfig).toContain("CONFIG_FILE_NAME_JS = 'capacitor.config.js'");
+      expect(existsSync(join(REPO_ROOT, 'capacitor.config.ts'))).toBe(false);
+      expect(existsSync(join(REPO_ROOT, 'capacitor.config.js'))).toBe(false);
+    });
+
+    it('uses the keys the bundled Capacitor Android bridge reads for the scheme, host and WebView background', () => {
+      const capConfig = readFileSync(
+        join(REPO_ROOT, 'node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/CapConfig.java'),
+        'utf8'
+      );
+
+      expect(capConfig).toContain('"server.hostname"');
+      expect(capConfig).toContain('"server.androidScheme"');
+      expect(capConfig).toContain('"android.backgroundColor"');
+    });
+
+    // §9.3: the WebView paints this colour until the first page frame, so no white frame follows the splash.
+    // The window background is left alone, so the system-bar strips keep their theme colour.
+    it('paints the WebView in the splash background colour before the first page frame', () => {
+      const styles = readRes('values/styles.xml');
+      const launch = styleDefinition(styles, 'AppTheme.NoActionBarLaunch');
+
+      expect(committedConfig().android?.backgroundColor).toBe(MARK_BACKGROUND);
+      expect(resolveColor(launch.items.get('windowSplashScreenBackground') ?? '')).toBe(MARK_BACKGROUND);
+      expect(styles).not.toContain('windowBackground');
+    });
+  });
+
   it('declares only camera and microphone capabilities needed by the local recorder', async () => {
     const [iosPlist, androidManifest, bridgeSource] = await Promise.all([
       readFile(new URL('../../ios/App/App/Info.plist', import.meta.url), 'utf8'),
@@ -1088,10 +1134,13 @@ describe('Android AdMob delivery', () => {
     expect(gradle).toMatch(/adMode == 'android-release'/);
   });
 
-  it('commits the AdMob config with the three IDs the app and the release build read', () => {
+  it('commits the AdMob config, and has the release gate write its configs, with the two IDs the app and the release build read', () => {
     const config = JSON.parse(readFileSync(join(REPO_ROOT, 'admob.config.json'), 'utf8')) as Record<string, unknown>;
+    const gate = readFileSync(join(REPO_ROOT, 'scripts/verify-android-release.sh'), 'utf8');
+    const gateTemplate = gate.match(/^admob_config\(\) \{\n {2}printf '([^']*)'/m)?.[1] ?? '';
 
-    expect(Object.keys(config).sort()).toEqual(['androidAppId', 'appOpenAdUnitId', 'bannerAdUnitId']);
+    expect(Object.keys(config).sort()).toEqual(['androidAppId', 'bannerAdUnitId']);
+    expect(Array.from(gateTemplate.matchAll(/"(\w+)":/g), (match) => match[1]).sort()).toEqual(['androidAppId', 'bannerAdUnitId']);
     for (const value of Object.values(config)) {
       expect(typeof value).toBe('string');
     }
@@ -1179,5 +1228,48 @@ describe('Android AdMob delivery', () => {
     expect(cleanup).toMatch(/restore_ad_mode_marker/);
     expect(cleanup.indexOf('restore_ad_mode_marker')).toBeLessThan(cleanup.indexOf('rm -rf "$WORK_DIR"'));
     expect(source).toContain('ORG_GRADLE_PROJECT_vocalDrillAdmobConfig');
+  });
+
+  // Redesign 2026-11 §8 and §9.8, for the Android project that tests/ads/app-open-absence.test.ts cannot read inside
+  // the Docker build context: the same identifier forms appear nowhere in the native app code or its Gradle build.
+  describe('the removed app open ad', () => {
+    const APP_OPEN_PATTERNS = [/appOpen|AppOpen|APP_OPEN|app-open|app_open/, /앱 오프닝|오프닝 광고/];
+    // `npx cap sync android` copies the built web bundle and the Capacitor config here, and git ignores it. The
+    // Gradle output under android/app/build is outside android/app/src.
+    const GENERATED_DIRECTORY = 'android/app/src/main/assets/';
+
+    function scannedAndroidPaths(): string[] {
+      const nested = readdirSync(join(REPO_ROOT, 'android/app/src'), { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => relative(REPO_ROOT, join(entry.parentPath, entry.name)))
+        .filter((path) => !path.startsWith(GENERATED_DIRECTORY));
+      return [...nested, 'android/app/build.gradle'].sort();
+    }
+
+    // Launcher and splash images hold no source text; a NUL byte marks a file as binary.
+    function textLines(path: string): string[] {
+      const content = readFileSync(join(REPO_ROOT, path));
+      return content.includes(0) ? [] : content.toString('utf8').split('\n');
+    }
+
+    it('scans the Android app code, resources and Gradle build', () => {
+      expect(scannedAndroidPaths()).toEqual(expect.arrayContaining([
+        'android/app/src/main/AndroidManifest.xml',
+        'android/app/src/main/java/com/vocaldrill/app/MainActivity.java',
+        'android/app/src/main/res/values/styles.xml',
+        'android/app/build.gradle'
+      ]));
+    });
+
+    it('names the app open ad nowhere in them', () => {
+      const hits = scannedAndroidPaths().flatMap((path) =>
+        textLines(path)
+          .map((line, index) => ({ line, at: `${path}:${index + 1}` }))
+          .filter(({ line }) => APP_OPEN_PATTERNS.some((pattern) => pattern.test(line)))
+          .map(({ line, at }) => `${at}: ${line.trim()}`)
+      );
+
+      expect(hits).toEqual([]);
+    });
   });
 });

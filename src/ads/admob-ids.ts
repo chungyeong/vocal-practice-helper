@@ -1,14 +1,12 @@
 export interface AdIds {
   androidAppId: string;
   bannerAdUnitId: string;
-  appOpenAdUnitId: string;
 }
 
 // Google's published Android test IDs: https://developers.google.com/admob/android/test-ads
 export const GOOGLE_TEST_IDS: Readonly<AdIds> = {
   androidAppId: 'ca-app-pub-3940256099942544~3347511713',
-  bannerAdUnitId: 'ca-app-pub-3940256099942544/9214589741',
-  appOpenAdUnitId: 'ca-app-pub-3940256099942544/9257395921'
+  bannerAdUnitId: 'ca-app-pub-3940256099942544/9214589741'
 };
 
 const RELEASE_MODE = 'android-release';
@@ -18,15 +16,14 @@ const APP_ID_FORMAT = { pattern: /^ca-app-pub-[0-9]{16}~[0-9]{10}$/, name: 'app 
 const AD_UNIT_ID_FORMAT = { pattern: /^ca-app-pub-[0-9]{16}\/[0-9]{10}$/, name: 'ad unit ID' };
 const AD_ID_FORMATS = {
   androidAppId: APP_ID_FORMAT,
-  bannerAdUnitId: AD_UNIT_ID_FORMAT,
-  appOpenAdUnitId: AD_UNIT_ID_FORMAT
+  bannerAdUnitId: AD_UNIT_ID_FORMAT
 } as const;
-const AD_ID_FIELDS = ['androidAppId', 'bannerAdUnitId', 'appOpenAdUnitId'] as const;
+const AD_ID_FIELDS = ['androidAppId', 'bannerAdUnitId'] as const;
 
 // Returns the values unchanged; validateReleaseAdIds is the release gate.
 export function resolveAdIds(mode: string, config: AdIds): AdIds {
   const source = mode === RELEASE_MODE ? config : GOOGLE_TEST_IDS;
-  return { androidAppId: source.androidAppId, bannerAdUnitId: source.bannerAdUnitId, appOpenAdUnitId: source.appOpenAdUnitId };
+  return { androidAppId: source.androidAppId, bannerAdUnitId: source.bannerAdUnitId };
 }
 
 export function validateReleaseAdIds(config: AdIds): string[] {
