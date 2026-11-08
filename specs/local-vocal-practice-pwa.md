@@ -359,10 +359,9 @@ criterion 7 below applies to the web build.
 1. Plugin: `@capacitor-community/admob` 8.2.1 (MIT), pinned exactly. The app
    loads it with a dynamic import only when the Capacitor bridge reports the
    `android` platform; the web build never requests that chunk.
-2. Formats and places: an anchored adaptive banner at the bottom of Home
-   (including its saved-practice list) and Settings, and an app open ad. No
-   other view shows an ad: not the first-launch ad choice, the startup failure
-   screen, Template Editor, Warm-up Editor, Practice, Recording or Result. Navigation away from Home or Settings starts hiding the
+2. Format and places: an anchored adaptive banner at the bottom of Home
+   (including its saved-practice list) and Settings. No other view shows an
+   ad: not the first-launch ad choice, the startup failure screen, Template Editor, Warm-up Editor, Practice, Recording or Result. Navigation away from Home or Settings starts hiding the
    banner before the next view is rendered; returning shows it again. While any
    confirmation dialog is open on Home or Settings (delete a template, a
    recording, or all data), the banner is hidden.
@@ -373,24 +372,7 @@ criterion 7 below applies to the web build.
    after a hide is ignored. When the banner hides, fails or is removed, the
    reserved space returns to 0. Before a full page reload (for example after
    deleting all data) the banner is removed.
-4. App open ad: shown only when the app returns from the background to Home
-   or Settings, never on a cold start (the app has no loading screen to show
-   it from, and Google's guidance is not to show it once the main content is
-   visible). It is shown at most once every 4 hours (the last show time is
-   kept in the app's local storage), only while the choice is personalised
-   (item 5), and never before the student has made the ad choice, nor in the
-   app session in which the choice was first made. The
-   app preloads one app open ad after the choice and after each show. The
-   pinned plugin keeps a loaded ad until it is shown and answers a new load
-   request with that same ad, so the app keeps the time of the first load: an
-   ad loaded more than 4 hours earlier is never shown, and no app open ad is
-   shown again in that app process. If no ad is
-   loaded at the moment of the return, that return shows nothing; the ad
-   never appears later in the same foreground period. Returning from the app
-   open ad itself (or from a click on it), from a banner click, or from the
-   consent or privacy options form does not trigger an app open ad. A return
-   from the privacy policy page opened in the system browser counts as an
-   ordinary return (known limitation).
+4. The app open ad was removed by `specs/redesign-2026-11.md` §8 (2026-11-08).
 5. Choice and consent:
    - The existing Settings ad choice is shown on Android as "personalised ads" /
      "non-personalised ads". The stored value `accepted` means personalised and
@@ -404,11 +386,6 @@ criterion 7 below applies to the web build.
      Google's consent form when UMP says it is required. It requests ads only
      while UMP reports `canRequestAds`.
    - Every banner request sets `npa: true` when the choice is non-personalised.
-   - App open ads are requested and shown only while the choice is
-     personalised, because the pinned plugin cannot mark an app open request as
-     non-personalised. A non-personalised choice gets banners only, and an app
-     open ad loaded under a personalised choice is never shown after the choice
-     changes.
    - Changing the choice in Settings applies to the next request: the visible
      banner is reloaded with the new setting. If saving the choice fails and
      Settings rolls back to the stored value, the ads follow the stored value.
@@ -425,13 +402,11 @@ criterion 7 below applies to the web build.
 6. Failure: an SDK, consent or load failure never blocks practice, shows no
    error to the student and leaves the reserved space at 0. Each failure is
    logged with `console.warn` naming the step.
-7. IDs: the AdMob app ID and the banner and app open ad unit IDs live in the
-   committed file `admob.config.json` (`androidAppId`, `bannerAdUnitId`,
-   `appOpenAdUnitId`). Debug builds and `npm run build:android` use Google's
-   published test IDs. `npm run bundle:android` builds the web bundle in the
-   `android-release` mode, which uses the file's ad unit IDs and fails the build
-   when any of the three IDs is empty, has surrounding whitespace, is a Google
-   test ID (publisher `3940256099942544`), or does not match the SDK's format
+7. IDs: the AdMob app ID and the banner ad unit ID live in the committed file
+   `admob.config.json` (`androidAppId`, `bannerAdUnitId`). Debug builds and
+   `npm run build:android` use Google's published test IDs. `npm run bundle:android` builds the web bundle in the
+   `android-release` mode, which uses the file's app ID and banner ad unit ID and fails the build
+   when either ID is empty, has surrounding whitespace, is a Google test ID (publisher `3940256099942544`), or does not match the SDK's format
    (`ca-app-pub-` + 16 digits, then `~` + 10 digits for the app ID or `/` + 10
    digits for an ad unit ID); Gradle release tasks fail the same way for
    `androidAppId`. The manifest's `com.google.android.gms.ads.APPLICATION_ID`
@@ -439,7 +414,7 @@ criterion 7 below applies to the web build.
    writes its ad mode (`test` or `android-release`) into the bundle, and
    Gradle checks it against the build type: a release task fails unless the
    synced bundle was built in `android-release` mode, and a debug build fails
-   if it was, so ad unit IDs always match the build type. The Gradle property
+   if it was, so the bundled banner ad unit ID always matches the build type. The Gradle property
    `vocalDrillAdmobConfig` may point release tasks at another config file; the
    local release gate uses it with placeholder non-test IDs.
 8. Permissions and versions: `play-services-ads` and
@@ -456,15 +431,13 @@ criterion 7 below applies to the web build.
    `@capacitor/core`; only the Android path loads the lazy chunks that hold
    them, and both appear in the third-party notices.
 11. Delete all local data: after the database is deleted and before the app
-   reloads, the Android app removes the two app open ad timestamps from local
-   storage and, when the ad plugin is loaded in this app process, resets the
-   Google consent information (UMP), so the next launch asks again like a
-   first launch. It never loads the plugin only to do this: once a choice is
+   reloads, the Android app, when the ad plugin is loaded in this app process,
+   resets the Google consent information (UMP), so the next launch asks again
+   like a first launch. It never loads the plugin only to do this: once a choice is
    made the plugin is loaded in every app process, and Settings cannot be
    reached before the choice. A consent form already open finishes first, so
    the reset is the last consent write, and a consent flow that started
-   before the deletion never opens the form afterwards. After this step the ad
-   module writes nothing more to local storage in that page. A failed reset is
+   before the deletion never opens the form afterwards. A failed reset is
    reported as a warning like any other ad failure and does not stop the
    reload. When the database deletion fails, nothing ad-related is removed.
    Data the Google SDKs keep for themselves is removed only by uninstalling the

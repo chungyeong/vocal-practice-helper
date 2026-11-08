@@ -74,12 +74,10 @@ function setNativeAdInset(px: number): void {
  * Creates the Android ads controller. It loads the AdMob plugin with a dynamic import only when it
  * first needs it, so the web entry chunk never contains the plugin (Native app ads 1, 10).
  */
-function createAppNativeAds(firstSession: boolean, view: () => LocalPracticeApp): NativeAds {
+function createAppNativeAds(view: () => LocalPracticeApp): NativeAds {
   return createNativeAds({
     loadPlugin: () => import('@capacitor-community/admob'),
     ids: __ADMOB_IDS__,
-    storage: window.localStorage,
-    now: () => Date.now(),
     setInset: setNativeAdInset,
     onPrivacyOptionsRequired: (required) => view().setAdPrivacyOptionsAvailable(required),
     warn: (message, error) => {
@@ -88,8 +86,7 @@ function createAppNativeAds(firstSession: boolean, view: () => LocalPracticeApp)
       } else {
         console.warn(message, error);
       }
-    },
-    firstSession
+    }
   });
 }
 
@@ -101,17 +98,6 @@ function nativeAdsAppOptions(ads: NativeAds): Pick<RenderAppOptions, 'onBeforeVi
     onDialogOpenChange: (open) => ads.setDialogOpen(open),
     onOpenAdPrivacyOptions: () => void ads.openPrivacyOptions()
   };
-}
-
-// Forwards the app going to the background and returning, for the app open ad (Native app ads 4).
-function installNativeAdsVisibility(ads: NativeAds): void {
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      ads.onBackground();
-    } else {
-      ads.onForeground();
-    }
-  });
 }
 
 async function bootstrap(rootElement: HTMLElement): Promise<void> {
@@ -129,9 +115,9 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   const audio = new LocalAudioEngine();
   const pitchShiftCapability = audio.getPitchShiftCapability();
   let app: LocalPracticeApp;
-  // Only the Capacitor Android app shows ads; the choice is first made in a session that starts without one.
+  // Only the Capacitor Android app shows ads.
   const platform: AppPlatform = nativePlatform() === 'android' ? 'android' : 'web';
-  const ads = platform === 'android' ? createAppNativeAds(appSettings.adConsent === 'unknown', () => app) : null;
+  const ads = platform === 'android' ? createAppNativeAds(() => app) : null;
   nativeAds = ads;
   let progressPresenter: PracticeProgressPresenter;
   const session = new LocalPracticeSession(
@@ -425,7 +411,6 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   };
   app = renderApp(rootElement, appOptions);
   if (ads) {
-    installNativeAdsVisibility(ads);
     // After the first render, so every controller report finds the app (Native app ads 5).
     void ads.setConsent(appSettings.adConsent);
   }

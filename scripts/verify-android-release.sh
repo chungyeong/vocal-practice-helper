@@ -125,9 +125,9 @@ readonly ADMOB_UNIT_AS_APP_ID="$WORK_DIR/admob/unit-as-app-id.json"
 readonly ADMOB_SPACED_APP_ID="$WORK_DIR/admob/spaced-app-id.json"
 mkdir -p "$WORK_DIR/valid" "$WORK_DIR/incomplete" "$WORK_DIR/unreadable" "$WORK_DIR/admob"
 
-# admob_config <file> <androidAppId>: placeholder ad unit IDs, so only androidAppId differs per case.
+# admob_config <file> <androidAppId>: a placeholder banner ad unit ID, so only androidAppId differs per case.
 admob_config() {
-  printf '{\n  "androidAppId": "%s",\n  "bannerAdUnitId": "ca-app-pub-0000000000000000/0000000001",\n  "appOpenAdUnitId": "ca-app-pub-0000000000000000/0000000002"\n}\n' \
+  printf '{\n  "androidAppId": "%s",\n  "bannerAdUnitId": "ca-app-pub-0000000000000000/0000000001"\n}\n' \
     "$2" >"$1"
 }
 admob_config "$ADMOB" "$PLACEHOLDER_APP_ID"

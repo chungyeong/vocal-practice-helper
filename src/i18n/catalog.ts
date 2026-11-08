@@ -738,7 +738,7 @@ const nativeAdMessages: Record<AppLocale, NativeAdCopy> = {
     personalisedOption: '맞춤형 광고',
     nonPersonalisedOption: '비맞춤형 광고',
     settingsLegend: '광고',
-    settingsHint: 'Google AdMob 광고는 홈과 설정 화면 하단에만 표시되며, 맞춤형 광고를 선택하면 앱으로 돌아올 때 가끔 표시됩니다. 비맞춤형 광고는 과거 활동을 기반으로 하지 않지만, 노출 빈도 제한과 부정 행위 방지를 위해 기기 데이터를 사용합니다.',
+    settingsHint: 'Google AdMob 광고는 홈과 설정 화면 하단에만 표시됩니다. 비맞춤형 광고는 과거 활동을 기반으로 하지 않지만, 노출 빈도 제한과 부정 행위 방지를 위해 기기 데이터를 사용합니다.',
     privacyOptionsAction: '광고 개인정보 옵션'
   },
   en: {
@@ -748,7 +748,7 @@ const nativeAdMessages: Record<AppLocale, NativeAdCopy> = {
     personalisedOption: 'Personalised ads',
     nonPersonalisedOption: 'Non-personalised ads',
     settingsLegend: 'Ads',
-    settingsHint: 'Ads from Google AdMob appear only at the bottom of Home and Settings and, with personalised ads, sometimes when you return to the app. Non-personalised ads are not based on your past activity, but still use device data to limit how often an ad is shown and to prevent fraud.',
+    settingsHint: 'Ads from Google AdMob appear only at the bottom of Home and Settings. Non-personalised ads are not based on your past activity, but still use device data to limit how often an ad is shown and to prevent fraud.',
     privacyOptionsAction: 'Ad privacy options'
   },
   ja: {
@@ -758,7 +758,7 @@ const nativeAdMessages: Record<AppLocale, NativeAdCopy> = {
     personalisedOption: 'パーソナライズド広告',
     nonPersonalisedOption: '非パーソナライズド広告',
     settingsLegend: '広告',
-    settingsHint: 'Google AdMob の広告はホームと設定の下部にのみ表示され、パーソナライズド広告を選ぶとアプリに戻ったときに表示されることがあります。非パーソナライズド広告は過去の行動に基づきませんが、表示回数の制限や不正防止のためにデバイスデータを使用します。',
+    settingsHint: 'Google AdMob の広告はホームと設定の下部にのみ表示されます。非パーソナライズド広告は過去の行動に基づきませんが、表示回数の制限や不正防止のためにデバイスデータを使用します。',
     privacyOptionsAction: '広告のプライバシー設定'
   },
   'zh-CN': {
@@ -768,7 +768,7 @@ const nativeAdMessages: Record<AppLocale, NativeAdCopy> = {
     personalisedOption: '个性化广告',
     nonPersonalisedOption: '非个性化广告',
     settingsLegend: '广告',
-    settingsHint: 'Google AdMob 广告只显示在主页和设置页底部；选择个性化广告时，返回应用时有时也会显示。非个性化广告不基于你过去的活动，但仍会使用设备数据来限制展示频率和防止欺诈。',
+    settingsHint: 'Google AdMob 广告只显示在主页和设置页底部。非个性化广告不基于你过去的活动，但仍会使用设备数据来限制展示频率和防止欺诈。',
     privacyOptionsAction: '广告隐私选项'
   },
   'zh-TW': {
@@ -778,7 +778,7 @@ const nativeAdMessages: Record<AppLocale, NativeAdCopy> = {
     personalisedOption: '個人化廣告',
     nonPersonalisedOption: '非個人化廣告',
     settingsLegend: '廣告',
-    settingsHint: 'Google AdMob 廣告只會顯示在首頁和設定頁底部；選擇個人化廣告時，返回應用程式時有時也會顯示。非個人化廣告不會根據你過去的活動，但仍會使用裝置資料來限制顯示頻率及防範詐騙。',
+    settingsHint: 'Google AdMob 廣告只會顯示在首頁和設定頁底部。非個人化廣告不會根據你過去的活動，但仍會使用裝置資料來限制顯示頻率及防範詐騙。',
     privacyOptionsAction: '廣告隱私權選項'
   },
   es: {
@@ -788,7 +788,7 @@ const nativeAdMessages: Record<AppLocale, NativeAdCopy> = {
     personalisedOption: 'Anuncios personalizados',
     nonPersonalisedOption: 'Anuncios no personalizados',
     settingsLegend: 'Anuncios',
-    settingsHint: 'Los anuncios de Google AdMob solo aparecen en la parte inferior de Inicio y Configuración y, con anuncios personalizados, a veces al volver a la app. Los anuncios no personalizados no se basan en tu actividad anterior, pero siguen usando datos del dispositivo para limitar la frecuencia y prevenir el fraude.',
+    settingsHint: 'Los anuncios de Google AdMob solo aparecen en la parte inferior de Inicio y Configuración. Los anuncios no personalizados no se basan en tu actividad anterior, pero siguen usando datos del dispositivo para limitar la frecuencia y prevenir el fraude.',
     privacyOptionsAction: 'Opciones de privacidad de anuncios'
   }
 };

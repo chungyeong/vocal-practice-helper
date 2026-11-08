@@ -29,7 +29,7 @@ npm run dev
 - 선택한 원곡, 녹음, 비디오, 피치, 템플릿은 앱이 제어하는 네트워크 요청으로 전송하지 않습니다.
 - 사용자는 해당 원곡을 사용·보관할 권리가 있는지 직접 확인해야 합니다. 이 설계는 저작권에 관한 법률 자문이나 면책 보장이 아닙니다.
 - 웹 버전에는 광고 프레임이 연결되어 있지 않습니다. 웹 광고는 명시적 동의 후 별도 HTTPS 오리진의 샌드박스 프레임으로만 검토하며, 연습·녹음 화면에는 표시하지 않습니다. 웹 버전은 AdMob 플러그인을 불러오지 않습니다.
-- Android 앱은 Google AdMob(`@capacitor-community/admob` 8.2.1)으로 홈과 설정 하단의 배너와, 맞춤형 광고를 고른 경우 백그라운드에서 홈이나 설정으로 돌아올 때의 앱 오프닝 광고(4시간에 최대 1회)를 표시합니다. 처음 실행하면 광고 선택 화면에서 맞춤형/비맞춤형 광고를 고르기 전까지 SDK를 초기화하지도, 광고를 요청하지도 않습니다. 연습·녹음·결과 화면에는 광고가 없습니다. Android 앱에서 기기 데이터를 보내는 네이티브 구성 요소는 Google Mobile Ads SDK와 User Messaging Platform(UMP) SDK, 그리고 이들이 의존하는 Google 측정 API뿐입니다. iOS 앱은 AdMob 플러그인을 포함하지 않습니다.
+- Android 앱은 Google AdMob(`@capacitor-community/admob` 8.2.1)으로 홈과 설정 하단의 배너만 표시합니다. 처음 실행하면 광고 선택 화면에서 맞춤형/비맞춤형 광고를 고르기 전까지 SDK를 초기화하지도, 광고를 요청하지도 않습니다. 연습·녹음·결과 화면에는 광고가 없습니다. Android 앱에서 기기 데이터를 보내는 네이티브 구성 요소는 Google Mobile Ads SDK와 User Messaging Platform(UMP) SDK, 그리고 이들이 의존하는 Google 측정 API뿐입니다. iOS 앱은 AdMob 플러그인을 포함하지 않습니다.
 
 ## 문의/버그 신고
 
@@ -90,10 +90,10 @@ npm run bundle:android
 
 `npm run bundle:android`는 웹 번들을 `android-release` 모드로 빌드한 뒤 Android
 프로젝트에 동기화하고 `bundleRelease`를 실행합니다. AdMob ID는 커밋된
-`admob.config.json`(`androidAppId`, `bannerAdUnitId`, `appOpenAdUnitId`)에서 읽습니다.
+`admob.config.json`(`androidAppId`, `bannerAdUnitId`)에서 읽습니다.
 
 - Debug 빌드와 `npm run build:android`는 Google이 공개한 테스트 ID를 씁니다.
-- `android-release` 웹 빌드는 세 ID 중 하나라도 비어 있거나, 앞뒤에 공백이 있거나,
+- `android-release` 웹 빌드는 두 ID 중 하나라도 비어 있거나, 앞뒤에 공백이 있거나,
   Google 테스트 ID(게시자 `3940256099942544`)이거나, SDK 형식(`ca-app-pub-` + 숫자
   16자리, 앱 ID는 `~` + 숫자 10자리, 광고 단위 ID는 `/` + 숫자 10자리)이 아니면
   실패합니다. Gradle release 작업은 `androidAppId`에 대해 같은 이유로 실패하고,
