@@ -110,6 +110,17 @@ const RAW_MICROPHONE_CONSTRAINTS: MediaStreamConstraints = {
 const WORKLET_PROCESSOR_NAME = 'pitch-frame-capture';
 const VISIBLE_INTERVAL_MS = 40;
 
+/**
+ * The capture Worklet or the detector Worker could not be set up. It is raised before the microphone is
+ * requested, so another pipeline can still start (Redesign 2026-11 §9.4).
+ */
+export class PitchWorkletUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super(`Pitch worklet is unavailable: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = 'PitchWorkletUnavailableError';
+  }
+}
+
 export function selectNextPitchCaptureConfig(sampleRate: number): NextPitchCaptureConfig {
   return sampleRate <= 48_000
     ? { frameSize: 2_048, hopSize: 512 }
@@ -281,74 +292,37 @@ export class NextLivePitchMonitor {
       revokeObjectUrl: this.revokeObjectUrl
     };
     try {
+      const context = this.createAudioContext();
+      resources.context = context;
+      const worklet = await this.prepareCapture(generation, context, resources);
+      if (!worklet) {
+        await disposeResources(resources);
+        return;
+      }
       resources.stream = await this.mediaDevices.getUserMedia(RAW_MICROPHONE_CONSTRAINTS);
       if (generation !== this.generation) {
         await disposeResources(resources);
         return;
       }
-      resources.context = this.createAudioContext();
-      if (resources.context.state === 'suspended') {
-        if (!resources.context.resume) {
+      if (context.state === 'suspended') {
+        if (!context.resume) {
           throw new Error('AudioContext cannot resume.');
         }
-        await resources.context.resume();
+        await context.resume();
       }
-      if (resources.context.state && resources.context.state !== 'running') {
-        throw new Error(`AudioContext is not running: ${resources.context.state}`);
+      if (context.state && context.state !== 'running') {
+        throw new Error(`AudioContext is not running: ${context.state}`);
       }
       if (generation !== this.generation) {
         await disposeResources(resources);
         return;
       }
 
-      const captureConfig = selectNextPitchCaptureConfig(resources.context.sampleRate);
-      const workletBlobUrl = await this.loadModuleBlobUrl(
-        this.workletModuleUrl,
-        resources.objectUrls
-      );
-      if (generation !== this.generation) {
-        await disposeResources(resources);
-        return;
-      }
-      await resources.context.audioWorklet.addModule(workletBlobUrl);
-      if (generation !== this.generation) {
-        await disposeResources(resources);
-        return;
-      }
-      resources.source = resources.context.createMediaStreamSource(resources.stream);
-      resources.worklet = this.createWorkletNode(resources.context, WORKLET_PROCESSOR_NAME, {
-        processorOptions: captureConfig
-      });
-      resources.mutedOutput = resources.context.createGain();
+      resources.source = context.createMediaStreamSource(resources.stream);
+      resources.mutedOutput = context.createGain();
       resources.mutedOutput.gain.value = 0;
-      const detectorConfig = {
-        ...captureConfig,
-        sampleRate: resources.context.sampleRate
-      };
-      let executor: PitchDetectorExecutor;
-      if (this.createDetectorExecutor) {
-        executor = this.createDetectorExecutor(detectorConfig);
-      } else {
-        const workerBlobUrl = await this.loadModuleBlobUrl(
-          this.detectorWorkerModuleUrl,
-          resources.objectUrls
-        );
-        if (generation !== this.generation) {
-          await disposeResources(resources);
-          return;
-        }
-        executor = new WorkerPitchDetectorExecutor(
-          this.createWorker(workerBlobUrl),
-          detectorConfig.sampleRate
-        );
-      }
-      resources.detectorQueue = new LatestFrameDetectorQueue(
-        executor,
-        (result) => this.handleDetection(generation, result),
-        (error) => void this.handleRuntimeFailure(generation, error)
-      );
-      const sessionOriginMs = this.now() - (resources.context.currentTime ?? 0) * 1_000;
-      resources.worklet.port.onmessage = (event) => {
+      const sessionOriginMs = this.now() - (context.currentTime ?? 0) * 1_000;
+      worklet.port.onmessage = (event) => {
         try {
           const captured = parseCapturedFrame(event.data, sessionOriginMs);
           resources.detectorQueue?.submit(captured);
@@ -360,10 +334,10 @@ export class NextLivePitchMonitor {
           void this.handleRuntimeFailure(generation, error);
         }
       };
-      resources.worklet.port.onmessageerror = () => {
+      worklet.port.onmessageerror = () => {
         void this.handleRuntimeFailure(generation, new Error('Pitch capture message could not be decoded.'));
       };
-      resources.worklet.onprocessorerror = () => {
+      worklet.onprocessorerror = () => {
         void this.handleRuntimeFailure(generation, new Error('Pitch capture processor failed.'));
       };
       for (const track of resources.stream.getTracks()) {
@@ -371,18 +345,18 @@ export class NextLivePitchMonitor {
           void this.handleRuntimeFailure(generation, new Error('Microphone track ended.'));
         };
       }
-      resources.context.onstatechange = () => {
-        if (resources.context?.state && resources.context.state !== 'running') {
+      context.onstatechange = () => {
+        if (context.state && context.state !== 'running') {
           void this.handleRuntimeFailure(
             generation,
-            new Error(`AudioContext stopped running: ${resources.context.state}`)
+            new Error(`AudioContext stopped running: ${context.state}`)
           );
         }
       };
-      resources.worklet.port.start?.();
-      resources.source.connect(resources.worklet);
-      resources.worklet.connect(resources.mutedOutput);
-      resources.mutedOutput.connect(resources.context.destination);
+      worklet.port.start?.();
+      resources.source.connect(worklet);
+      worklet.connect(resources.mutedOutput);
+      resources.mutedOutput.connect(context.destination);
       if (generation !== this.generation) {
         await disposeResources(resources);
         return;
@@ -412,6 +386,51 @@ export class NextLivePitchMonitor {
         this.onFailure = null;
       }
       throw error;
+    }
+  }
+
+  /**
+   * Loads the capture Worklet, creates its node and the detector before the microphone is requested; a
+   * failure here is a PitchWorkletUnavailableError. Resolves null when a stop() superseded the start.
+   */
+  private async prepareCapture(
+    generation: number,
+    context: NextAudioContextLike,
+    resources: OwnedResources
+  ): Promise<WorkletNodeLike | null> {
+    try {
+      const captureConfig = selectNextPitchCaptureConfig(context.sampleRate);
+      const workletBlobUrl = await this.loadModuleBlobUrl(this.workletModuleUrl, resources.objectUrls);
+      if (generation !== this.generation) {
+        return null;
+      }
+      await context.audioWorklet.addModule(workletBlobUrl);
+      if (generation !== this.generation) {
+        return null;
+      }
+      const worklet = this.createWorkletNode(context, WORKLET_PROCESSOR_NAME, {
+        processorOptions: captureConfig
+      });
+      resources.worklet = worklet;
+      const detectorConfig = { ...captureConfig, sampleRate: context.sampleRate };
+      let executor: PitchDetectorExecutor;
+      if (this.createDetectorExecutor) {
+        executor = this.createDetectorExecutor(detectorConfig);
+      } else {
+        const workerBlobUrl = await this.loadModuleBlobUrl(this.detectorWorkerModuleUrl, resources.objectUrls);
+        if (generation !== this.generation) {
+          return null;
+        }
+        executor = new WorkerPitchDetectorExecutor(this.createWorker(workerBlobUrl), detectorConfig.sampleRate);
+      }
+      resources.detectorQueue = new LatestFrameDetectorQueue(
+        executor,
+        (result) => this.handleDetection(generation, result),
+        (error) => void this.handleRuntimeFailure(generation, error)
+      );
+      return worklet;
+    } catch (error) {
+      throw new PitchWorkletUnavailableError(error);
     }
   }
 
