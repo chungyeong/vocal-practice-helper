@@ -12,7 +12,7 @@ import {
 import { NEXT_PITCH_MIN_CLARITY } from '../../src/audio/next-pitch-filter';
 
 describe('Pitchy temporal sequence quality gate', () => {
-  it('passes every explicit preview gate with deterministic evidence', () => {
+  it('passes every sequence gate with deterministic evidence', () => {
     const report = runPitchSequenceBenchmark();
 
     expect(report.pitchyVersion).toBe('4.1.0');

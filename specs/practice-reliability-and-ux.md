@@ -466,9 +466,11 @@ single-buffer cache, pending semantics, and failure degradation.
    filter is the default pipeline, and the YIN `LivePitchMonitor` is the
    fallback when AudioWorklet is missing or the worklet fails to start. A
    microphone permission failure does not fall back. `?pitchPipeline=yin`
-   (exactly once, lowercase) forces YIN for diagnosis. The clause 4 on-device
-   compute limit and the clause 5 vocal evidence moved to the owner's real-device
-   checklist (§9.9 of that SDD). Neither pipeline performs telemetry or stores
+   (exactly once, lowercase) forces YIN for diagnosis. For this adoption the
+   owner decision replaces the clause 4 on-device compute limit, the clause 5
+   vocal evidence and the clause 7 fallback-to-the-existing-detector rule with
+   the owner's real-device checks (that SDD §9.4 and §9.9; docs/PLAY-RELEASE.md
+   "실기기 체크"); the CI benchmark gates of clauses 3, 4 and 8 still apply. Neither pipeline performs telemetry or stores
    audio, and both display the same UI.
 
 ## Target-note feedback and take summary
@@ -487,11 +489,13 @@ single-buffer cache, pending semantics, and failure degradation.
    on target, above is high, below is low, and the target note is named. In
    Practice, a deviation within 50 cents of +1200 or −1200 cents held for at
    least 0.5 s of frame time shows the octave-above or octave-below notice in
-   place of high or low; it restarts when a frame leaves that band or the
-   target changes. The recording overlay shows the status without that notice. An
+   place of high or low; it restarts when a frame leaves that band, is
+   unvoiced or untargeted, follows a gap over 250 ms, when the target changes,
+   or when the pitch monitor restarts. The recording overlay shows the status without that notice. An
    `estimate` target is labelled as the estimated reference. Without a
    target, the nearest-semitone status (±10 cents) is unchanged. Practice and
-   the recording overlay show the same status.
+   the recording overlay show the same status, except that only Practice shows
+   the octave notice.
 3. A finished recording's result view shows a take summary computed from its
    stored frames, with each frame's deviation measured as in clause 2
    (unfolded cents). A frame counts for the time until the

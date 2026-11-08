@@ -343,23 +343,48 @@ describe('short automatic-analysis reference excursions (§5-4, §9.6)', () => {
   });
 
   it('keeps the whole run when one of its events is within 7 semitones of a neighbour', () => {
-    // 80 is far from both 60 and 72, but the run [80, 70] ends at 72 and 70 is close to it.
+    // 80 alone is next to 75 and the run [80, 75] ends at 72, where 75 is close, so no run qualifies.
+    const events = [analysisNote(0, 60), analysisNote(0.1, 80), analysisNote(0.2, 75), analysisNote(0.25, 72)];
+
+    expect(midis(dropShortReferenceExcursions(events))).toEqual([60, 80, 75, 72]);
+  });
+
+  it('drops the shortest qualifying run, not the longest run far from the previous note', () => {
+    // 80 alone is far from 60 and from the next note 70, so it is dropped although 70 is far from 60 too.
     const events = [analysisNote(0, 60), analysisNote(0.1, 80), analysisNote(0.2, 70), analysisNote(0.25, 72)];
 
-    expect(midis(dropShortReferenceExcursions(events))).toEqual([60, 80, 70, 72]);
+    expect(midis(dropShortReferenceExcursions(events))).toEqual([60, null, 70, 72]);
   });
 
-  it('reads the neighbours from the input, not from the already filtered output', () => {
+  it('treats a dropped blip as a gap, so each blip of an alternating line is dropped and the notes between them stay', () => {
     const events = [analysisNote(0, 60), analysisNote(0.15, 72), analysisNote(0.3, 60), analysisNote(0.45, 72), analysisNote(0.6, 60)];
 
-    expect(midis(dropShortReferenceExcursions(events))).toEqual([60, null, null, null, 60]);
+    expect(midis(dropShortReferenceExcursions(events))).toEqual([60, null, 60, null, 60]);
   });
 
-  it('drops a short excursion that starts inside a longer kept run', () => {
-    // [72, 84] after 60 is kept (72 is the next note), but 84 between 72 and 72 is an excursion of its own.
+  it('drops the first event of a leap run when it is far from both its neighbours, and nothing after it', () => {
+    // 72 is far from 60 and from the next note 84; 84 then follows a dropped event, so it has no previous note.
     const events = [analysisNote(0, 60), analysisNote(0.15, 72), analysisNote(0.3, 84), analysisNote(0.45, 72)];
 
-    expect(midis(dropShortReferenceExcursions(events))).toEqual([60, 72, null, 72]);
+    expect(midis(dropShortReferenceExcursions(events))).toEqual([60, null, 84, 72]);
+  });
+
+  it('drops a short blip at a melodic leap of more than 7 semitones', () => {
+    for (const [events, expected] of [
+      [[analysisNote(0, 60), analysisNote(1, 80), analysisNote(1.1, 72), analysisNote(3, 72)], [60, null, 72, 72]],
+      [[analysisNote(0, 60), analysisNote(1, 84), analysisNote(1.1, 72), analysisNote(3, 72)], [60, null, 72, 72]],
+      [[analysisNote(0, 60), analysisNote(1, 80), analysisNote(1.1, 81), analysisNote(1.2, 50), analysisNote(4, 50)], [60, null, null, 50, 50]],
+      // Control: a blip that returns to the previous note.
+      [[analysisNote(0, 60), analysisNote(1, 72), analysisNote(1.1, 60), analysisNote(3, 60)], [60, null, 60, 60]]
+    ] as const) {
+      expect(midis(dropShortReferenceExcursions(events)), JSON.stringify(midis(events))).toEqual(expected);
+    }
+  });
+
+  it('does not cascade: the real notes after a dropped blip are kept', () => {
+    const events = [analysisNote(0, 60), analysisNote(1, 72), analysisNote(1.1, 60), analysisNote(1.2, 60), analysisNote(1.25, 70)];
+
+    expect(midis(dropShortReferenceExcursions(events))).toEqual([60, null, 60, 60, 70]);
   });
 
   it('drops two separate excursions in one list', () => {
@@ -463,4 +488,82 @@ describe('short automatic-analysis reference excursions (§5-4, §9.6)', () => {
       expect(midis(dropShortReferenceExcursions(events)), `k=${k}`).toEqual([60, 72, 60]);
     }
   });
+
+  it('matches a brute-force reading of the rule on seeded random lists', () => {
+    const random = seededRandom(20_261_109);
+    for (let trial = 0; trial < 3_000; trial += 1) {
+      const events = randomExcursionEvents(random);
+      expect(midis(dropShortReferenceExcursions(events)), `trial ${trial} ${JSON.stringify(events)}`).toEqual(
+        midis(bruteForceDropShortExcursions(events))
+      );
+    }
+  });
 });
+
+const EXCURSION_MIDIS = [48, 52, 55, 56, 60, 63, 67, 68, 72, 76, 80, 84];
+const EXCURSION_STEPS_SEC = [0, 0.05, 0.08, 0.1, 0.15, 0.2, 0.25, 0.29, 0.299_999, 0.3, 0.31, 0.5, 1];
+const NON_FINITE_TIMES = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
+
+function pick<T>(random: () => number, values: readonly T[]): T {
+  return values[Math.floor(random() * values.length)];
+}
+
+// Time-ordered events with close and far notes, gaps, every origin, steps around
+// the 0.3 s limit and, sometimes, non-finite times at the tail (the store order).
+function randomExcursionEvents(random: () => number): ReferencePitchEvent[] {
+  const events: ReferencePitchEvent[] = [];
+  let timeSec = random() < 0.5 ? 0 : 0.123;
+  const count = Math.floor(random() * 15);
+  for (let index = 0; index < count; index += 1) {
+    timeSec += pick(random, EXCURSION_STEPS_SEC);
+    events.push(randomExcursionEvent(random, timeSec));
+  }
+  const nonFiniteCount = random() < 0.15 ? 1 + Math.floor(random() * 2) : 0;
+  for (let index = 0; index < nonFiniteCount; index += 1) {
+    events.push(randomExcursionEvent(random, pick(random, NON_FINITE_TIMES)));
+  }
+  return events;
+}
+
+function randomExcursionEvent(random: () => number, timeSec: number): ReferencePitchEvent {
+  const midi = random() < 0.15 ? null : pick(random, EXCURSION_MIDIS);
+  const originRoll = random();
+  if (originRoll < 0.1) {
+    return { timeSec, midi, origin: 'manual' };
+  }
+  return originRoll < 0.2 ? { timeSec, midi } : { timeSec, midi, origin: 'analysis' };
+}
+
+// The §9.6 rule read literally: for each start whose previous event is a kept
+// finite-time note, drop the smallest end such that every event from the start
+// to it is a finite-time analysis note more than 7 semitones from the previous
+// note, the run was under 0.3 s at every end tried so far, and the next event
+// is a finite-time note more than 7 semitones from every event of the run.
+function bruteForceDropShortExcursions(events: readonly ReferencePitchEvent[]): ReferencePitchEvent[] {
+  const isFiniteNote = (event: ReferencePitchEvent): boolean => Number.isFinite(event.timeSec) && event.midi !== null;
+  const far = (left: number | null, right: number | null): boolean =>
+    left !== null && right !== null && Math.abs(left - right) > 7;
+  const dropped = events.map(() => false);
+  for (let start = 1; start < events.length; start += 1) {
+    const previous = events[start - 1];
+    if (dropped[start - 1] || !isFiniteNote(previous)) {
+      continue;
+    }
+    for (let end = start; end + 1 < events.length; end += 1) {
+      const indices = Array.from({ length: end - start + 1 }, (_, offset) => start + offset);
+      const next = events[end + 1];
+      const qualifies =
+        indices.every((index) => events[index].origin === 'analysis' && isFiniteNote(events[index]) && far(events[index].midi, previous.midi))
+        && indices.every((index) => events[index + 1].timeSec - events[start].timeSec < 0.3 - 1e-6)
+        && isFiniteNote(next)
+        && indices.every((index) => far(events[index].midi, next.midi));
+      if (qualifies) {
+        indices.forEach((index) => {
+          dropped[index] = true;
+        });
+        break;
+      }
+    }
+  }
+  return events.map((event, index) => (dropped[index] ? { ...event, midi: null } : event));
+}

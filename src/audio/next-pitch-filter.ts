@@ -22,6 +22,11 @@ export const NEXT_PITCH_MIN_CLARITY = 0.9;
 const ABSOLUTE_MIN_RMS = 0.006;
 const NOISE_FLOOR_MULTIPLIER = 2.5;
 const NOISE_FLOOR_ALPHA = 0.2;
+// The floor moves at a rate in time: NOISE_FLOOR_ALPHA per 512-sample hop at 48 kHz, scaled by
+// the time since the previous candidate, so frames the detector queue drops slow neither its
+// rise nor its decay. The first candidate counts as one hop, and a longer gap as at most four.
+const NOISE_FLOOR_STEP_MS = 512 / 48;
+const MAX_NOISE_FLOOR_STEP_MS = 4 * NOISE_FLOOR_STEP_MS;
 const INITIAL_NOISE_FLOOR_RMS = 0.002;
 const AGREEMENT_CENTS = 50;
 const CONFIRMED_JUMP_CENTS = 300;
@@ -35,13 +40,15 @@ export class NextPitchSequenceFilter {
   private leapRun: CandidateRun | null = null;
   private lastGatedCandidateMs = Number.NEGATIVE_INFINITY;
   private noiseFloorRms = INITIAL_NOISE_FLOOR_RMS;
+  private lastCandidateMs: number | null = null;
 
   accept(candidate: RawPitchCandidate): FilteredPitchCandidate | null {
+    const floorAlpha = this.noiseFloorAlpha(candidate.timestampMs);
     this.expireStaleHistory(candidate.timestampMs);
     if (!this.passesInputGates(candidate)) {
       this.onsetRun = null;
       this.leapRun = null;
-      this.learnNoiseFloor(candidate);
+      this.learnNoiseFloor(candidate, floorAlpha);
       return null;
     }
 
@@ -83,6 +90,16 @@ export class NextPitchSequenceFilter {
     this.leapRun = null;
     this.lastGatedCandidateMs = Number.NEGATIVE_INFINITY;
     this.noiseFloorRms = INITIAL_NOISE_FLOOR_RMS;
+    this.lastCandidateMs = null;
+  }
+
+  private noiseFloorAlpha(timestampMs: number): number {
+    const elapsedMs = this.lastCandidateMs === null ? NOISE_FLOOR_STEP_MS : timestampMs - this.lastCandidateMs;
+    this.lastCandidateMs = timestampMs;
+    const stepMs = Number.isFinite(elapsedMs)
+      ? Math.min(Math.max(elapsedMs, 0), MAX_NOISE_FLOOR_STEP_MS)
+      : NOISE_FLOOR_STEP_MS;
+    return 1 - (1 - NOISE_FLOOR_ALPHA) ** (stepMs / NOISE_FLOOR_STEP_MS);
   }
 
   private passesInputGates(candidate: RawPitchCandidate): boolean {
@@ -91,7 +108,7 @@ export class NextPitchSequenceFilter {
       && candidate.rms >= Math.max(ABSOLUTE_MIN_RMS, this.noiseFloorRms * NOISE_FLOOR_MULTIPLIER);
   }
 
-  private learnNoiseFloor(candidate: RawPitchCandidate): void {
+  private learnNoiseFloor(candidate: RawPitchCandidate, alpha: number): void {
     if (!Number.isFinite(candidate.rms) || candidate.rms < 0) {
       return;
     }
@@ -102,15 +119,13 @@ export class NextPitchSequenceFilter {
       candidate.rms === 0
       || (isClearInRangePitch(candidate) && candidate.rms >= ABSOLUTE_MIN_RMS)
     ) {
-      this.noiseFloorRms += (
-        INITIAL_NOISE_FLOOR_RMS - this.noiseFloorRms
-      ) * NOISE_FLOOR_ALPHA;
+      this.noiseFloorRms += (INITIAL_NOISE_FLOOR_RMS - this.noiseFloorRms) * alpha;
       return;
     }
     if (candidate.clarity >= NEXT_PITCH_MIN_CLARITY) {
       return;
     }
-    this.noiseFloorRms += (candidate.rms - this.noiseFloorRms) * NOISE_FLOOR_ALPHA;
+    this.noiseFloorRms += (candidate.rms - this.noiseFloorRms) * alpha;
   }
 
   private expireStaleHistory(timestampMs: number): void {

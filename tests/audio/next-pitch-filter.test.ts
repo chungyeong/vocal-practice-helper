@@ -298,3 +298,84 @@ describe('NextPitchSequenceFilter noise floor after a short loud unclear burst',
     }
   });
 });
+
+describe('NextPitchSequenceFilter noise floor when the detector queue drops frames', () => {
+  // One 512-sample hop at 48 kHz.
+  const HOP_MS = 512 / 48;
+  const VOICE_ACCEPTANCE_LIMIT_MS = 500;
+  const BURST_MS = 100;
+
+  // A 0.5 RMS unclear burst for 100 ms, then a steady clear 220 Hz voice, both
+  // seen every `cadenceMs` (10.67 ms is every 512-sample hop at 48 kHz).
+  function msToAcceptVoiceAfterBurst(cadenceMs: number, voiceRms: number): number | null {
+    const filter = new NextPitchSequenceFilter();
+    let frame = 0;
+    for (; frame * cadenceMs < BURST_MS; frame += 1) {
+      expect(filter.accept(candidate(frame * cadenceMs, 220, { clarity: 0.3, rms: 0.5 }))).toBeNull();
+    }
+    const voiceStartMs = frame * cadenceMs;
+    for (; frame * cadenceMs < voiceStartMs + 2_000; frame += 1) {
+      if (filter.accept(candidate(frame * cadenceMs, 220, { rms: voiceRms })) !== null) {
+        return frame * cadenceMs - voiceStartMs;
+      }
+    }
+    return null;
+  }
+
+  it.each([
+    { cadence: 10.67, cadenceMs: HOP_MS, voiceRms: 0.007 },
+    { cadence: 10.67, cadenceMs: HOP_MS, voiceRms: 0.01 },
+    { cadence: 21.3, cadenceMs: 2 * HOP_MS, voiceRms: 0.007 },
+    { cadence: 21.3, cadenceMs: 2 * HOP_MS, voiceRms: 0.01 },
+    { cadence: 32, cadenceMs: 32, voiceRms: 0.007 },
+    { cadence: 32, cadenceMs: 32, voiceRms: 0.01 }
+  ])('accepts a $voiceRms RMS voice within 500 ms at a $cadence ms detection cadence', ({ cadenceMs, voiceRms }) => {
+    const latencyMs = msToAcceptVoiceAfterBurst(cadenceMs, voiceRms);
+
+    expect(latencyMs).not.toBeNull();
+    expect(latencyMs!).toBeLessThanOrEqual(VOICE_ACCEPTANCE_LIMIT_MS);
+  });
+
+  it('keeps stationary noise that briefly reads as clear silent when only every second or third frame is detected', () => {
+    // Five clear frames in every twelve stay silent at the full cadence; dropping frames must not let them through.
+    for (const keepEvery of [1, 2, 3]) {
+      for (let phase = 0; phase < keepEvery; phase += 1) {
+        const filter = new NextPitchSequenceFilter();
+        for (let index = phase; index < 1_200; index += keepEvery) {
+          const clarity = index % 12 >= 7 ? 0.95 : 0.3;
+          expect(filter.accept(candidate(index * HOP_MS, 220, { clarity, rms: 0.05 })), `1/${keepEvery} frame ${index}`).toBeNull();
+        }
+      }
+    }
+  });
+
+  it('counts the first candidate as one hop of noise-floor learning, whatever its timestamp', () => {
+    // One 0.5 RMS unclear frame lifts the floor from 0.002 to 0.1016: a 0.3 RMS voice clears 2.5 times it, 0.2 RMS does not.
+    const loud = new NextPitchSequenceFilter();
+    expect(loud.accept(candidate(5_000, 220, { clarity: 0.3, rms: 0.5 }))).toBeNull();
+    expect(loud.accept(candidate(5_000 + HOP_MS, 220, { rms: 0.3 }))).toBeNull();
+    expect(loud.accept(candidate(5_000 + 2 * HOP_MS, 220, { rms: 0.3 }))).not.toBeNull();
+
+    const quiet = new NextPitchSequenceFilter();
+    expect(quiet.accept(candidate(5_000, 220, { clarity: 0.3, rms: 0.5 }))).toBeNull();
+    expect(quiet.accept(candidate(5_000 + HOP_MS, 220, { rms: 0.2 }))).toBeNull();
+    expect(quiet.accept(candidate(5_000 + 2 * HOP_MS, 220, { rms: 0.2 }))).toBeNull();
+  });
+
+  it('counts a long pause between candidates as at most four hops of noise-floor decay', () => {
+    const filter = new NextPitchSequenceFilter();
+    let frame = 0;
+    for (; frame * HOP_MS < 100; frame += 1) {
+      filter.accept(candidate(frame * HOP_MS, 220, { clarity: 0.3, rms: 0.5 }));
+    }
+    const voiceStartMs = frame * HOP_MS + 1_000;
+
+    const outputs = Array.from({ length: 60 }, (_, index) =>
+      filter.accept(candidate(voiceStartMs + index * HOP_MS, 220, { rms: 0.01 })));
+
+    // A full decay over the pause would complete the onset on the second voice frame.
+    const firstAccepted = outputs.findIndex((output) => output !== null);
+    expect(firstAccepted).toBeGreaterThan(4);
+    expect(firstAccepted * HOP_MS).toBeLessThanOrEqual(VOICE_ACCEPTANCE_LIMIT_MS);
+  });
+});

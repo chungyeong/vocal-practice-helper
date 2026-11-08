@@ -96,13 +96,19 @@ const EXCURSION_TIME_TOLERANCE_SEC = 1e-6;
  * into a gap: a run of consecutive finite-time `analysis` notes, each more
  * than 7 semitones from both the note just before the run and the note just
  * after it, lasting less than 0.3 s from its first event to the next event.
- * Neighbours that are gaps, non-finite times or the list ends never form an
- * excursion. Times, order and other fields are kept; the input is not changed.
+ * Scanning left to right, each start tries ends one by one while its events
+ * stay far from the previous note and the run stays under 0.3 s, and drops the
+ * shortest run that qualifies. A dropped event counts as a gap, so the note
+ * after it is never dropped against it. Neighbours that are gaps, non-finite
+ * times or the list ends never form an excursion. Times, order and other
+ * fields are kept; the input is not changed.
  */
 export function dropShortReferenceExcursions(events: readonly ReferencePitchEvent[]): ReferencePitchEvent[] {
   const dropped = new Array<boolean>(events.length).fill(false);
-  // Every index is a candidate start, with neighbours read from the input.
   for (let start = 1; start < events.length; start += 1) {
+    if (dropped[start - 1]) {
+      continue;
+    }
     const end = shortExcursionEnd(events, start);
     if (end !== null) {
       dropped.fill(true, start, end);
@@ -111,26 +117,28 @@ export function dropShortReferenceExcursions(events: readonly ReferencePitchEven
   return events.map((event, index) => (dropped[index] ? { ...event, midi: null } : event));
 }
 
-/** The index just past the excursion that starts at `start`, or null when there is none to drop. */
+/** The index just past the shortest excursion that starts at `start`, or null when there is none to drop. */
 function shortExcursionEnd(events: readonly ReferencePitchEvent[], start: number): number | null {
   const previousMidi = finiteNoteMidi(events[start - 1]);
   if (previousMidi === null) {
     return null;
   }
 
-  let end = start;
-  while (end < events.length && events[end].origin === 'analysis' && isFarFrom(finiteNoteMidi(events[end]), previousMidi)) {
-    end += 1;
+  for (let end = start + 1; end < events.length; end += 1) {
+    const last = events[end - 1];
+    if (
+      last.origin !== 'analysis'
+      || !isFarFrom(finiteNoteMidi(last), previousMidi)
+      || !(events[end].timeSec - events[start].timeSec < EXCURSION_MAX_SEC - EXCURSION_TIME_TOLERANCE_SEC)
+    ) {
+      return null;
+    }
+    const nextMidi = finiteNoteMidi(events[end]);
+    if (nextMidi !== null && events.slice(start, end).every((event) => isFarFrom(event.midi, nextMidi))) {
+      return end;
+    }
   }
-  if (end === start || end === events.length) {
-    return null;
-  }
-
-  const nextMidi = finiteNoteMidi(events[end]);
-  if (nextMidi === null || !events.slice(start, end).every((event) => isFarFrom(event.midi, nextMidi))) {
-    return null;
-  }
-  return events[end].timeSec - events[start].timeSec < EXCURSION_MAX_SEC - EXCURSION_TIME_TOLERANCE_SEC ? end : null;
+  return null;
 }
 
 function finiteNoteMidi(event: ReferencePitchEvent): number | null {

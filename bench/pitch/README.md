@@ -1,13 +1,13 @@
 # Pitch estimator comparison benchmark
 
-Run `npm run benchmark:pitch` to compare the production `estimatePitchYin`
-function with the exact-pinned `pitchy@4.1.0` candidate and to exercise the
-separate temporal preview gate.
+Run `npm run benchmark:pitch` to compare the YIN fallback's `estimatePitchYin`
+function with the exact-pinned `pitchy@4.1.0` detector of the default Worklet
+pipeline and to exercise the separate temporal sequence gate.
 
-The fixture set is deterministic and preserves production parity: every
-44.1, 48, and 96 kHz fixture contains exactly 2,048 samples, matching
+The fixture set is deterministic and preserves parity with the YIN fallback:
+every 44.1, 48, and 96 kHz fixture contains exactly 2,048 samples, matching
 `LivePitchMonitor`. The full C2-C6 matrix remains expected-voiced at every
-sample rate, including C2 at 96 kHz where the short production frame may cause
+sample rate, including C2 at 96 kHz where the short 2,048-sample frame may cause
 a miss. Both algorithms always receive the same frame. The suite also covers
 harmonic-rich and missing-fundamental signals, at least 100 seeded
 white/low-pass/high-pass noise frames, clipping, DC offset, and separate frames
@@ -54,7 +54,7 @@ isolated and repeated octave aliases, a near-five-semitone transient, vibrato,
 a glide, and an intentional octave leap. The gate reports post-filter recall and
 cents error, false-voiced noise output, recovery, transient and alias
 acceptance, leap latency, and burst-recovery latency. Burst-recovery latency
-uses the same causal measure from the last burst sample and must stay within
+uses the same causal measure from the first voice sample after the burst and must stay within
 500 ms. Leap latency is causal: it starts at the exact acoustic transition
 sample and ends only when the first accepted frame is fully available, so it
 includes the detector window-completion cost instead of counting only filter
