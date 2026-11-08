@@ -57,7 +57,11 @@ function appFeelProblems(page) {
         }
         continue;
       }
-      if (box.width < minTarget || box.height < minTarget) {
+      // Chrome lays boxes out in 1/64 px units. A fractional translate (a hover lift mid-transition) can
+      // turn an exact 44 px box into 43.99999… in floating point, so compare in layout units.
+      const layoutWidth = Math.round(box.width * 64) / 64;
+      const layoutHeight = Math.round(box.height * 64) / 64;
+      if (layoutWidth < minTarget || layoutHeight < minTarget) {
         problems.push(`${describe(element)} is ${box.width.toFixed(1)}×${box.height.toFixed(1)} px`);
       }
       if (userSelect !== 'none') {
@@ -242,4 +246,78 @@ test('text fields keep selectable text', async ({ page }) => {
     return field.value.slice(field.selectionStart, field.selectionEnd);
   })).toBe('Chorus take');
   await expect(name).toHaveCSS('user-select', 'text');
+});
+
+// Redesign 2026-11 §9.3 "앱처럼": a finger leaves no hover colour or lift on the control it tapped. The
+// Settings contact link is a styled button whose tap starts no re-render, so the same node is measured
+// before and after the touch. Its mail link is cancelled so the tap opens no mail app and keeps the page.
+const HOVER_PROBE = '[data-contact-link]';
+
+async function openSettingsForHoverProbe(page, open) {
+  await page.goto('/');
+  await open(page.locator('[data-action="open-settings"]'));
+  await expect(page.locator('[data-view="settings"]')).toBeVisible();
+  const control = page.locator(HOVER_PROBE);
+  await control.scrollIntoViewIfNeeded();
+  await page.evaluate((selector) => {
+    document.addEventListener('click', (event) => {
+      if (event.target instanceof Element && event.target.closest(selector)) {
+        event.preventDefault();
+      }
+    }, true);
+  }, HOVER_PROBE);
+  return control;
+}
+
+/**
+ * The control's background and transform once every running transition on it has finished. Chromium holds
+ * :active briefly after a tap, so the press feedback is let to end first.
+ */
+async function settledLook(handle) {
+  await expect.poll(() => handle.evaluate((element) => element.matches(':active'))).toBe(false);
+  return handle.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+    const style = getComputedStyle(element);
+    return { backgroundColor: style.backgroundColor, transform: style.transform };
+  });
+}
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('a tapped control keeps its resting look after the finger lifts', async ({ page }) => {
+    // Every step is a touch: a mouse moved by a click would hold the hover where it last pointed.
+    const control = await openSettingsForHoverProbe(page, (locator) => locator.tap());
+    expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true);
+    const handle = await control.elementHandle();
+    const resting = await settledLook(handle);
+    // Playwright's tap sends bare touch events; Chromium sets hover from a tap only on the gesture path a finger takes.
+    const cdp = await page.context().newCDPSession(page);
+    const tapGesture = async (locator) => {
+      const box = await locator.boundingBox();
+      await cdp.send('Input.synthesizeTapGesture', { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), gestureSourceType: 'touch' });
+    };
+
+    await tapGesture(control);
+    expect(await handle.evaluate((element) => element.isConnected)).toBe(true);
+    expect(await settledLook(handle), 'right after the tap').toEqual(resting);
+
+    await tapGesture(page.locator('[data-contact-section] p'));
+    expect(await handle.evaluate((element) => element.isConnected)).toBe(true);
+    expect(await settledLook(handle), 'after a tap on plain text').toEqual(resting);
+  });
+});
+
+test('a mouse hovering the same control still shows its hover style', async ({ page }) => {
+  const control = await openSettingsForHoverProbe(page, (locator) => locator.click());
+  expect(await page.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(true);
+  await page.mouse.move(0, 0);
+  const handle = await control.elementHandle();
+  const resting = await settledLook(handle);
+
+  await control.hover();
+  const hovered = await settledLook(handle);
+
+  expect(hovered.backgroundColor).not.toBe(resting.backgroundColor);
+  expect(hovered.transform).not.toBe(resting.transform);
 });

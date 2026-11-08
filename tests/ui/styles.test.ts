@@ -44,6 +44,60 @@ describe('responsive style contract', () => {
     expect(css).toMatch(/prefers-reduced-motion:\s*reduce[\s\S]*data-analysis-busy="true"[\s\S]*animation:\s*none/);
   });
 
+  // Redesign 2026-11 §9.3: a touch screen has no pointer to move away, so a hover style left on a tapped
+  // control stays painted until the next touch. Every :hover rule applies only where the device can hover.
+  describe('hover styles on touch screens', () => {
+    // One query that requires hover: a `not`, an `or` or a query list (comma) would also match a touch screen.
+    const HOVER_MEDIA = /^@media\b(?!.*(?:\bnot\b|\bor\b|,)).*\(\s*hover\s*:\s*hover\s*\)/;
+
+    /** Lists the selectors of every :hover rule that is not nested in an `@media (hover: hover)` block. */
+    function hoverRulesOutsideHoverMedia(source: string): string[] {
+      const css = source.replace(/\/\*[\s\S]*?\*\//g, '');
+      const open: string[] = [];
+      const outside: string[] = [];
+      let start = 0;
+      for (let index = 0; index < css.length; index += 1) {
+        const char = css[index];
+        if (char === '{') {
+          const prelude = css.slice(start, index).trim().replace(/\s+/g, ' ');
+          if (!prelude.startsWith('@') && prelude.includes(':hover') && !open.some((block) => HOVER_MEDIA.test(block))) {
+            outside.push(prelude);
+          }
+          open.push(prelude);
+          start = index + 1;
+        } else if (char === '}') {
+          open.pop();
+          start = index + 1;
+        } else if (char === ';') {
+          start = index + 1;
+        }
+      }
+      return outside;
+    }
+
+    it('finds a :hover rule outside, or after, an `@media (hover: hover)` block', () => {
+      const css = '@media (hover: hover) { .a:hover { color: red; } }\n.b:hover { color: blue; }\n'
+        + '@media not (hover: hover) { .c:hover { color: green; } }\n@media (min-width: 44rem) { .d:hover { color: black; } }';
+
+      expect(hoverRulesOutsideHoverMedia(css)).toEqual(['.b:hover', '.c:hover', '.d:hover']);
+    });
+
+    it('finds a :hover rule in a media query list or `or` condition that a touch screen also matches', () => {
+      const css = '@media (hover: hover), (pointer: coarse) { .e:hover { color: red; } }\n'
+        + '@media (hover: hover) or (pointer: coarse) { .f:hover { color: red; } }\n'
+        + '@media (hover: hover) and (min-width: 44rem) { .g:hover { color: red; } }';
+
+      expect(hoverRulesOutsideHoverMedia(css)).toEqual(['.e:hover', '.f:hover']);
+    });
+
+    it('applies every :hover rule only inside an `@media (hover: hover)` block', async () => {
+      const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
+
+      expect(css).toContain(':hover');
+      expect(hoverRulesOutsideHoverMedia(css)).toEqual([]);
+    });
+  });
+
   // Native app ads 3: the page reserves the reported banner height, plus the bottom system-bar inset only
   // while a banner is reported, below every control and fixed dialog.
   describe('the space reserved for the Android banner', () => {

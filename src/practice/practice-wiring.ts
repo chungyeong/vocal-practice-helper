@@ -13,7 +13,7 @@ import { reviseWarmupTemplate } from './warmup-template';
 
 export type PracticeWiringView = Pick<
   LocalPracticeApp,
-  'setPitchShiftCapability' | 'setPlaybackFailure' | 'setPracticePass' | 'setTemplates' | 'setWarmupTargetNote'
+  'setPitchShiftCapability' | 'setPlaybackFailure' | 'setPlaybackState' | 'setPracticePass' | 'setTemplates' | 'setWarmupTargetNote' | 'setWarmupRunActive'
 >;
 
 export interface PracticeWiringDependencies {
@@ -100,6 +100,8 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
   // The warm-up note from its start until the next note, the pass rest, the
   // end or a stop of the warm-up, a replay or another template.
   let warmupTargetNote: string | null = null;
+  // Counts the warm-up plays; a failure of a play a newer one superseded leaves the newer run alone.
+  let warmupPlays = 0;
   const rangeSaves = new Map<string, RangeSaves>();
   // An open or edit of a template waits for its pending range saves, so it reads the saved range.
   const pendingRangeSaves = (templateId: string) => {
@@ -129,32 +131,46 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
   });
   const stopPractice = () => {
     warmupTargetNote = null;
-    return stopPracticeLifecycle({ session, warmup, pitchMonitor: dependencies.pitchMonitor });
+    const stopping = stopPracticeLifecycle({ session, warmup, pitchMonitor: dependencies.pitchMonitor });
+    // The song session and the warm-up engine report no event for a stop they were asked for, so both runs end here,
+    // even when the microphone stop still fails.
+    view().setPlaybackState('idle');
+    view().setWarmupRunActive(false);
+    return stopping;
   };
   const playWarmup = async (template: PracticeTemplate): Promise<void> => {
     if (!template.warmup) {
       return;
     }
+    const play = ++warmupPlays;
     const totalPasses = template.loopCount;
     warmupTargetNote = null;
     view().setPracticePass(1, totalPasses);
-    await warmup.play(
-      { ...template.warmup, passes: totalPasses, restSeconds: template.restSeconds },
-      (note) => {
-        warmupTargetNote = note;
-        view().setWarmupTargetNote(note);
-      },
-      (event) => {
-        if (event.type !== 'pass-start') {
+    try {
+      await warmup.play(
+        { ...template.warmup, passes: totalPasses, restSeconds: template.restSeconds },
+        (note) => {
+          warmupTargetNote = note;
+          view().setWarmupTargetNote(note);
+        },
+        (event) => {
+          if (event.type !== 'pass-start') {
+            warmupTargetNote = null;
+          }
+          progress().handleWarmupEvent(event);
+        },
+        () => {
           warmupTargetNote = null;
+          view().setWarmupTargetNote(null);
         }
-        progress().handleWarmupEvent(event);
-      },
-      () => {
-        warmupTargetNote = null;
-        view().setWarmupTargetNote(null);
+      );
+    } catch (error) {
+      // A play first stops any earlier run without an event, and a failed one starts none.
+      if (play === warmupPlays) {
+        view().setWarmupRunActive(false);
       }
-    );
+      throw error;
+    }
   };
 
   const refreshListAfterSave = async (template: PracticeTemplate): Promise<PracticeTemplate | SavedWithStaleList> => {

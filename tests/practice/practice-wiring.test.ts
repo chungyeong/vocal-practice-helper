@@ -1,6 +1,7 @@
 import type { PracticeStartInput } from '../../src/app-runtime';
 import type { PitchShiftCapability } from '../../src/audio/pitch-shift';
-import type { WarmupAudioEngine } from '../../src/audio/warmup-engine';
+import { WarmupAudioEngine } from '../../src/audio/warmup-engine';
+import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import { createPracticeWiring, type PracticeWiringDependencies } from '../../src/practice/practice-wiring';
 import type { WarmupTemplateInput } from '../../src/practice/warmup-template';
 import { LocalPracticeStore, type PracticeTemplate } from '../../src/storage/local-store';
@@ -86,7 +87,9 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
     setPlaybackFailure: vi.fn(),
     setPracticePass: vi.fn(),
     setTemplates: vi.fn(),
-    setWarmupTargetNote: vi.fn()
+    setWarmupTargetNote: vi.fn(),
+    setWarmupRunActive: vi.fn(),
+    setPlaybackState: vi.fn()
   };
   const progress = { beginSongRun: vi.fn(), endSongRun: vi.fn(), handleWarmupEvent: vi.fn() };
   const stopRecordingIfActive = vi.fn(async () => recordingActive);
@@ -349,6 +352,188 @@ describe('practice wiring shared by main.ts and the Practice flow tests', () => 
   });
 });
 
+// Redesign 2026-11 §9.2: the session and the warm-up engine report no event for a stop they were asked for, nor the
+// engine for a replay that failed to load.
+describe('the run end the wiring reports itself (§9.2)', () => {
+  it('ends the warm-up run when it stops practice', async () => {
+    const harness = createWiringHarness([warmupTemplate('w')]);
+    await harness.handlers.onOpenTemplate('w');
+    await playOpenedWarmup(harness);
+
+    await harness.wiring.stopPractice();
+
+    expect(harness.warmup.stop).toHaveBeenCalled();
+    expect(harness.view.setWarmupRunActive).toHaveBeenLastCalledWith(false);
+  });
+
+  it('puts the song transport to idle when it stops practice, since the session reports no event for it', async () => {
+    const harness = createWiringHarness([songTemplate('a')]);
+    await harness.handlers.onOpenTemplate('a');
+    await harness.handlers.onTogglePlayback();
+    expect(harness.session.playbackState).toBe('playing');
+
+    await harness.wiring.stopPractice();
+
+    expect(harness.session.stop).toHaveBeenCalledOnce();
+    expect(harness.view.setPlaybackState.mock.calls).toEqual([['idle']]);
+  });
+
+  it('puts the song transport to idle even when the microphone stop rejects', async () => {
+    const harness = createWiringHarness([songTemplate('a')]);
+    await harness.handlers.onOpenTemplate('a');
+    await harness.handlers.onTogglePlayback();
+    const failure = new Error('microphone stop failed');
+    harness.pitchMonitor.stop.mockRejectedValueOnce(failure);
+
+    await expect(harness.wiring.stopPractice()).rejects.toBe(failure);
+
+    expect(harness.view.setPlaybackState.mock.calls).toEqual([['idle']]);
+  });
+
+  it('ends the warm-up run and rejects when a play fails, since the play stopped any earlier run', async () => {
+    const harness = createWiringHarness([warmupTemplate('w')]);
+    await harness.handlers.onOpenTemplate('w');
+    const failure = new Error('sample load failed');
+    harness.warmup.play.mockRejectedValueOnce(failure);
+
+    await expect(harness.handlers.onTogglePlayback()).rejects.toBe(failure);
+
+    expect(harness.view.setWarmupRunActive).toHaveBeenLastCalledWith(false);
+  });
+
+  it('leaves the run state to the engine events when a play settles', async () => {
+    const harness = createWiringHarness([warmupTemplate('w')]);
+    await harness.handlers.onOpenTemplate('w');
+
+    await playOpenedWarmup(harness);
+
+    expect(harness.view.setWarmupRunActive).not.toHaveBeenCalled();
+  });
+});
+
+describe('a superseded warm-up play with the real warm-up engine (§9.2)', () => {
+  /** A fetch that holds every sample response until the test settles it. */
+  interface HeldFetch {
+    resolve(): void;
+    reject(error: Error): void;
+  }
+
+  /** An audio context that is running, decodes any sample and schedules silent nodes. */
+  class RunningAudioContext {
+    readonly currentTime = 0;
+    readonly state = 'running';
+    readonly destination = {};
+    addEventListener(): void {}
+    async resume(): Promise<void> {}
+    async decodeAudioData(): Promise<AudioBuffer> {
+      return {} as AudioBuffer;
+    }
+    createBufferSource() {
+      return { playbackRate: { setValueAtTime: vi.fn() }, connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn(), addEventListener: vi.fn() };
+    }
+    createGain() {
+      return { gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() }, connect: vi.fn(), disconnect: vi.fn() };
+    }
+  }
+
+  let fetches: HeldFetch[] = [];
+
+  beforeEach(() => {
+    fetches = [];
+    vi.useFakeTimers();
+    vi.stubGlobal('window', globalThis);
+    vi.stubGlobal('document', { baseURI: 'http://127.0.0.1/' });
+    vi.stubGlobal('AudioContext', RunningAudioContext);
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve, reject) => {
+      fetches.push({
+        resolve: () => resolve({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }),
+        reject
+      });
+    })));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps the newer run active when the sample fetch of the play it superseded rejects', async () => {
+    const template = warmupTemplate('w');
+    let runActive: boolean | null = null;
+    const view = {
+      setPitchShiftCapability: vi.fn(),
+      setPlaybackFailure: vi.fn(),
+      setPracticePass: vi.fn(),
+      setTemplates: vi.fn(),
+      setWarmupTargetNote: vi.fn(),
+      setWarmupRunActive: vi.fn((active: boolean) => {
+        runActive = active;
+      }),
+      setPlaybackState: vi.fn(),
+      setPracticeMessage: vi.fn(),
+      setReferenceSemitoneShift: vi.fn(),
+      setRestCountdown: vi.fn()
+    };
+    const presenter = createPracticeProgressPresenter({ view, locale: () => 'en', activeSemitoneShift: () => 0, templateLoopCount: () => template.loopCount });
+    const wiring = createPracticeWiring({
+      store: {
+        getTemplate: async () => template,
+        getSourceBlob: async () => null,
+        saveTemplate: async () => undefined,
+        listTemplates: async () => [template],
+        deleteTemplate: async () => undefined,
+        updateWarmupTemplate: async () => template,
+        updateTemplateSegment: async () => template
+      },
+      audio: { load: vi.fn(async () => 0), unload: vi.fn(), getWaveformPeaks: vi.fn(() => []), preflightPitchShift: vi.fn(async () => ENABLED) },
+      session: {
+        playbackState: 'idle',
+        setTemplate: vi.fn(),
+        start: vi.fn(async () => undefined),
+        pause: vi.fn(async () => undefined),
+        resume: vi.fn(async () => undefined),
+        pauseForBackground: vi.fn(async () => undefined),
+        stop: vi.fn(),
+        changeSemitone: vi.fn(),
+        updateSegment: vi.fn()
+      },
+      warmup: new WarmupAudioEngine(),
+      pitchMonitor: { stop: vi.fn(async () => undefined) },
+      startPractice: vi.fn(async () => template),
+      stopRecordingIfActive: vi.fn(async () => false),
+      runtimeLocale: { current: () => 'en' },
+      view: () => view,
+      progress: () => presenter
+    });
+    await wiring.handlers.onOpenTemplate('w');
+
+    // Play is tapped twice while the samples load.
+    const firstPlay = wiring.handlers.onTogglePlayback();
+    await vi.advanceTimersByTimeAsync(0);
+    const firstFetches = fetches.splice(0);
+    const secondPlay = wiring.handlers.onTogglePlayback();
+    await vi.advanceTimersByTimeAsync(0);
+    const secondFetches = fetches.splice(0);
+    expect(firstFetches.length).toBeGreaterThan(0);
+    expect(secondFetches).toHaveLength(firstFetches.length);
+
+    // The second play loads its samples and starts its run.
+    for (const fetch of secondFetches) {
+      fetch.resolve();
+    }
+    await expect(secondPlay).resolves.toBe('idle');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(runActive).toBe(true);
+
+    // The leftover sample fetch of the first play rejects while the second run plays.
+    const failure = new Error('sample fetch failed');
+    firstFetches[0].reject(failure);
+    await expect(firstPlay).rejects.toBe(failure);
+
+    expect(runActive).toBe(true);
+  });
+});
+
 describe('practice wiring in the background (Playback lifecycle 13)', () => {
   it('pauses the playing song session and leaves the warm-up alone', async () => {
     const harness = createWiringHarness([songTemplate('a')]);
@@ -539,7 +724,9 @@ describe('practice wiring for warm-up edits and template deletion on the real st
       setPlaybackFailure: vi.fn(),
       setPracticePass: vi.fn(),
       setTemplates: vi.fn(),
-      setWarmupTargetNote: vi.fn()
+      setWarmupTargetNote: vi.fn(),
+      setWarmupRunActive: vi.fn(),
+      setPlaybackState: vi.fn()
     };
     const wiring = createPracticeWiring({
       store: overrides.store ?? store,
