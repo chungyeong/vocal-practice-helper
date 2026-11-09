@@ -686,9 +686,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   /**
-   * A stopped song waits for no next pass and plays none: the replay starts with the waiting key, tempo and range, so
-   * the status line drops a waiting key, tempo or range notice, the next-pass preparing notice, the playing pass
-   * notice and the line a key notice replaced (redesign §5-1 S4a); other messages stay.
+   * A stopped song waits for no next pass and neither plays, rests nor pauses: the replay starts with the waiting key,
+   * tempo and range, so the status line drops a waiting key, tempo or range notice, the next-pass preparing notice,
+   * the playing pass, rest and pause notices and the line a key notice replaced (redesign §5-1 S4a); other messages,
+   * such as a failure, stay. A rest waits for the pass after the one shown.
    */
   const withdrawWaitingAndProgressNotices = () => {
     const withdrawnNotices = [
@@ -696,7 +697,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       uiFeedbackMessage(locale, 'queued-tempo', { tempoPercent: practiceTempoPercent }),
       uiFeedbackMessage(locale, 'queued-range'),
       practiceRuntimeMessage(locale, 'preparing-shift', { semitoneShift: activeReferenceSemitoneShift }),
-      practiceRuntimeMessage(locale, 'playing', { pass: currentPracticePass })
+      practiceRuntimeMessage(locale, 'playing', { pass: currentPracticePass }),
+      practiceRuntimeMessage(locale, 'rest', { nextPass: currentPracticePass + 1 }),
+      practiceRuntimeMessage(locale, 'paused'),
+      practiceRuntimeMessage(locale, 'backgrounded'),
+      practiceRuntimeMessage(locale, 'interrupted')
     ];
     if (statusMessage?.view === 'practice' && withdrawnNotices.includes(statusMessage.text)) {
       setPracticeMessage('');

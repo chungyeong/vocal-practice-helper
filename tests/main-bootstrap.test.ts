@@ -24,6 +24,8 @@ interface FakePitchMonitor {
   stops: number;
   /** The frame callback main.ts started this monitor with. */
   onPitch: ((pitch: DetectedPitch) => void) | null;
+  /** The runtime failure callback main.ts started this monitor with; calling it fails the microphone. */
+  onFailure: ((error: unknown) => void) | null;
 }
 
 const harness = vi.hoisted(() => ({
@@ -202,6 +204,7 @@ const fakePitchMonitors = vi.hoisted(() => ({
       starts = 0;
       stops = 0;
       onPitch: ((pitch: DetectedPitch) => void) | null = null;
+      onFailure: ((error: unknown) => void) | null = null;
       constructor(options: { tuningOffsetCents: number }) {
         this.offsets = [options.tuningOffsetCents];
         harness.monitors.push(this);
@@ -209,13 +212,14 @@ const fakePitchMonitors = vi.hoisted(() => ({
       setTuningOffsetCents(cents: number) {
         this.offsets.push(cents);
       }
-      async start(onPitch: (pitch: DetectedPitch) => void) {
+      async start(onPitch: (pitch: DetectedPitch) => void, onFailure?: (error: unknown) => void) {
         this.starts += 1;
         const failure = startFailure();
         if (failure) {
           throw failure;
         }
         this.onPitch = onPitch;
+        this.onFailure = onFailure ?? null;
       }
       async stop() {
         this.stops += 1;
@@ -1416,6 +1420,44 @@ describe('main.ts: Practice playback in the background (Playback lifecycle 13)',
     await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(2));
     expect(harness.playedKeys[0]).toEqual({ semitoneShift: 0, tempoRate: 1 });
     expect(harness.playedKeys[1]).toEqual({ semitoneShift: 1, tempoRate: 0.95 });
+  });
+
+  // Redesign §5-1 S4a (amended 2026-11-09): while stopped the status line keeps no progress notice and the lane no rest.
+  it('clears the rest message and the rest display when a microphone failure stops the song during its rest', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 2 })];
+    const root = await boot();
+    await playSong(root);
+    await vi.waitFor(() => expect(startedMonitor().onFailure).not.toBeNull());
+    harness.songPassEnds.at(-1)?.();
+    await vi.waitFor(() => expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'rest', { nextPass: 2 })));
+    expect(root.querySelector<HTMLElement>('[data-rest-countdown]')?.hidden).toBe(false);
+
+    startedMonitor().onFailure?.(new Error('track ended'));
+    await settle();
+
+    expect(transportState(root)).toBe('idle');
+    expect(root.querySelector('[data-microphone-gate]')).not.toBeNull();
+    expect(practiceMessage(root)).toBe('');
+    expect(root.querySelector<HTMLElement>('[data-rest-countdown]')?.hidden).toBe(true);
+  });
+
+  it('clears the paused message when a microphone failure stops a paused song', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 0 })];
+    const root = await boot();
+    await playSong(root);
+    await vi.waitFor(() => expect(startedMonitor().onFailure).not.toBeNull());
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(transportState(root)).toBe('paused'));
+    expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'paused'));
+
+    startedMonitor().onFailure?.(new Error('track ended'));
+    await settle();
+
+    expect(transportState(root)).toBe('idle');
+    expect(root.querySelector('[data-microphone-gate]')).not.toBeNull();
+    expect(practiceMessage(root)).toBe('');
   });
 
   it('changes nothing on Home before any template is opened', async () => {

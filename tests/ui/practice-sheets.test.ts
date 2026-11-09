@@ -653,6 +653,32 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       expect(pending().hidden).toBe(true);
     });
 
+    it('withdraws the background pause notice and shows the playback failure when a failed background pause stops playback', async () => {
+      const { app, presenter } = await playWithPresenter();
+      presenter.handleSessionEvent({ type: 'playback-backgrounded' });
+      expect(status()).toBe('앱이 백그라운드로 전환되어 재생을 일시정지했습니다.');
+
+      // main.ts stops the session, reports the failure through the presenter and then shows it.
+      presenter.handleSessionEvent({ type: 'playback-failed', reason: 'unknown' });
+      expect(status()).toBe('');
+      app.setPlaybackFailure('unknown');
+      expect(status()).toBe(playbackFailureMessage('ko', 'unknown'));
+    });
+
+    it('withdraws the rest and the interruption notices when playback stops', async () => {
+      const { app, presenter, startRun } = await playWithPresenter();
+      presenter.handleSessionEvent({ type: 'rest', nextPass: 2, durationMs: 2_000 });
+      expect(status()).toBe('다음 2회차 전 휴식');
+      app.setPlaybackState('idle');
+      expect(status()).toBe('');
+
+      startRun();
+      presenter.handleSessionEvent({ type: 'playback-interrupted' });
+      expect(status()).toBe('다른 앱이나 시스템이 오디오를 가져가 재생이 중단되었습니다.');
+      app.setPlaybackState('idle');
+      expect(status()).toBe('');
+    });
+
     it('keeps the status line empty when the key moves to another key while stopped', async () => {
       const { app } = await playWithPresenter();
       control('[data-action="shift-up"]').click();
