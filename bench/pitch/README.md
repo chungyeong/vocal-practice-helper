@@ -45,15 +45,33 @@ that projection, while machine-dependent compute timing and its CI gate remain
 runtime-reported only.
 
 `sequence-quality-baseline.json` separately locks the production capture
-configurations: 48 kHz with 2,048/512 frame/hop and 96 kHz with 4,096/1,024.
-Every generated transition uses the same 75% frame overlap as the Worklet.
+configurations: 44.1 and 48 kHz with 2,048/512 frame/hop and 96 kHz with
+4,096/1,024. Every generated transition uses the same 75% frame overlap as the Worklet.
 The deterministic sequences cover sustained voice, onset/offset, stationary
-and changing noise, noise-to-silence-to-voice recovery, a loud unclear burst
+and changing noise, stationary noise whose detector readings are clear on five
+frames in twelve at the noise's own level, noise-to-silence-to-voice recovery,
+a loud unclear burst
 (like a microphone start transient) followed without a pause by a steady voice,
 isolated and repeated octave aliases, a near-five-semitone transient, vibrato,
 a glide, and an intentional octave leap. The gate reports post-filter recall and
 cents error, false-voiced noise output, recovery, transient and alias
-acceptance, leap latency, and burst-recovery latency. Burst-recovery latency
+acceptance, leap latency, and burst-recovery latency.
+
+Because the detector queue keeps at most one frame behind the one being
+handled, a slow detector sees every frame, every second frame, or every third
+frame. The `delivery` section replays the filter at each of those strides and
+every phase, with the candidates' real timestamps, and gates false-voiced noise
+output at no more than 1%, every isolated octave alias rejected, and burst
+recovery within 500 ms at every stride. It also sweeps intentional leaps (12
+note pairs from 110 to 660 Hz, levels 0.1/0.3/1, transitions at four successive
+hops) and onsets from silence (8 notes from 110 to 523 Hz, levels 0.05/0.2/0.6,
+four successive hops) at every sample rate. Every swept leap must become a new
+segment, and every swept onset voiced, within 80 ms when every frame is
+detected, the normal hop at which the spec keeps confirmation delay below 80
+ms. When only every second or third frame arrives, three agreeing frames of
+the new note alone take at least 85.3 ms at 48 kHz, and the two of an onset
+fit only at some positions, so those strides report their worst latency, locked
+by the baseline, instead of gating it. Burst-recovery latency
 uses the same causal measure from the first voice sample after the burst and must stay within
 500 ms. Leap latency is causal: it starts at the exact acoustic transition
 sample and ends only when the first accepted frame is fully available, so it

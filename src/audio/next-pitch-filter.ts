@@ -27,6 +27,11 @@ const NOISE_FLOOR_ALPHA = 0.2;
 // rise nor its decay. The first candidate counts as one hop, and a longer gap as at most four.
 const NOISE_FLOOR_STEP_MS = 512 / 48;
 const MAX_NOISE_FLOOR_STEP_MS = 4 * NOISE_FLOOR_STEP_MS;
+// Frames whose 2,048-sample window straddles a pitch change start within three hops of the last
+// frame before it, or four hops of the last delivered one when the detector queue drops every
+// other frame. The bound sits half a hop past four of the longest hop (512 samples at 44.1 kHz),
+// so it never falls on a frame boundary: 52.2 ms, short of five 48 kHz hops (53.3 ms).
+const VOICE_TRANSITION_MS = 4.5 * (512 / 44.1);
 const INITIAL_NOISE_FLOOR_RMS = 0.002;
 const AGREEMENT_CENTS = 50;
 const CONFIRMED_JUMP_CENTS = 300;
@@ -122,10 +127,18 @@ export class NextPitchSequenceFilter {
       this.noiseFloorRms += (INITIAL_NOISE_FLOOR_RMS - this.noiseFloorRms) * alpha;
       return;
     }
-    if (candidate.clarity >= NEXT_PITCH_MIN_CLARITY) {
+    if (candidate.clarity >= NEXT_PITCH_MIN_CLARITY || this.isVoiceTransition(candidate)) {
       return;
     }
     this.noiseFloorRms += (candidate.rms - this.noiseFloorRms) * alpha;
+  }
+
+  // Unclear frames right after an accepted voice frame are that voice changing pitch (a leap's
+  // transition frames mix both notes at the voice's own level), not a noise bed, so they must not
+  // raise the floor above the voice and hold back the new note. Longer unclear input is learned.
+  private isVoiceTransition(candidate: RawPitchCandidate): boolean {
+    return this.stable !== null
+      && candidate.timestampMs - this.lastGatedCandidateMs < VOICE_TRANSITION_MS;
   }
 
   private expireStaleHistory(timestampMs: number): void {

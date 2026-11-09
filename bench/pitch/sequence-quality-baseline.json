@@ -2,6 +2,12 @@
   "pitchyVersion": "4.1.0",
   "captures": [
     {
+      "sampleRate": 44100,
+      "frameSize": 2048,
+      "hopSize": 512,
+      "hopMs": 11.61
+    },
+    {
       "sampleRate": 48000,
       "frameSize": 2048,
       "hopSize": 512,
@@ -15,8 +21,8 @@
     }
   ],
   "sequences": {
-    "total": 22,
-    "frames": 3628,
+    "total": 36,
+    "frames": 6702,
     "categories": [
       "burst-recovery",
       "changing-noise",
@@ -32,25 +38,30 @@
     ],
     "bySampleRate": [
       {
+        "sampleRate": 44100,
+        "total": 12,
+        "frames": 2234
+      },
+      {
         "sampleRate": 48000,
-        "total": 11,
-        "frames": 1814
+        "total": 12,
+        "frames": 2234
       },
       {
         "sampleRate": 96000,
-        "total": 11,
-        "frames": 1814
+        "total": 12,
+        "frames": 2234
       }
     ],
     "overlapSamplesVerified": true
   },
   "metrics": {
-    "noiseFrames": 1680,
+    "noiseFrames": 3780,
     "noiseFalseVoiced": 0,
     "noiseFalseVoicedRate": 0,
-    "voicedExpectedFrames": 1612,
-    "voicedAcceptedFrames": 1574,
-    "voicedRecall": 0.9764,
+    "voicedExpectedFrames": 2418,
+    "voicedAcceptedFrames": 2358,
+    "voicedRecall": 0.9752,
     "voicedP95AbsoluteCents": 0.4184,
     "isolatedOctaveAliasesAccepted": 0,
     "repeatedOctaveAliasesAccepted": 0,
@@ -58,8 +69,247 @@
     "noiseRecoveryRecall": 0.9677,
     "vibratoRecall": 0.9929,
     "glideRecall": 0.9938,
-    "intentionalLeapLatencyMs": 64,
-    "burstRecoveryLatencyMs": 96
+    "intentionalLeapLatencyMs": 69.6599,
+    "burstRecoveryLatencyMs": 104.4898,
+    "worstDeliveryNoiseFalseVoicedRate": 0,
+    "isolatedOctaveAliasesAcceptedAtAnyDelivery": 0,
+    "worstDeliveryBurstRecoveryLatencyMs": 174.1497,
+    "sweptLeapLatencyMsAtEveryFrame": 69.6599,
+    "sweptOnsetLatencyMsAtEveryFrame": 69.6599
+  },
+  "delivery": {
+    "noise": [
+      {
+        "everyNthFrame": 1,
+        "frames": 3780,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0
+      },
+      {
+        "everyNthFrame": 2,
+        "frames": 3780,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0
+      },
+      {
+        "everyNthFrame": 3,
+        "frames": 3780,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0
+      }
+    ],
+    "isolatedOctaveAliases": [
+      {
+        "everyNthFrame": 1,
+        "isolatedAliasesDelivered": 3,
+        "isolatedAliasesAccepted": 0
+      },
+      {
+        "everyNthFrame": 2,
+        "isolatedAliasesDelivered": 3,
+        "isolatedAliasesAccepted": 0
+      },
+      {
+        "everyNthFrame": 3,
+        "isolatedAliasesDelivered": 3,
+        "isolatedAliasesAccepted": 0
+      }
+    ],
+    "burstRecovery": [
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 1,
+        "cases": 1,
+        "worstLatencyMs": 104.4898,
+        "casesOverEightyMs": 1
+      },
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 2,
+        "cases": 2,
+        "worstLatencyMs": 127.7098,
+        "casesOverEightyMs": 2
+      },
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 3,
+        "cases": 3,
+        "worstLatencyMs": 174.1497,
+        "casesOverEightyMs": 3
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 1,
+        "cases": 1,
+        "worstLatencyMs": 96,
+        "casesOverEightyMs": 1
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 2,
+        "cases": 2,
+        "worstLatencyMs": 117.3333,
+        "casesOverEightyMs": 2
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 3,
+        "cases": 3,
+        "worstLatencyMs": 160,
+        "casesOverEightyMs": 3
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 1,
+        "cases": 1,
+        "worstLatencyMs": 96,
+        "casesOverEightyMs": 1
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 2,
+        "cases": 2,
+        "worstLatencyMs": 117.3333,
+        "casesOverEightyMs": 2
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 3,
+        "cases": 3,
+        "worstLatencyMs": 160,
+        "casesOverEightyMs": 3
+      }
+    ],
+    "sweptLeaps": [
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 1,
+        "cases": 144,
+        "worstLatencyMs": 69.6599,
+        "casesOverEightyMs": 0
+      },
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 2,
+        "cases": 288,
+        "worstLatencyMs": 104.4898,
+        "casesOverEightyMs": 258
+      },
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 3,
+        "cases": 432,
+        "worstLatencyMs": 139.3197,
+        "casesOverEightyMs": 432
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 1,
+        "cases": 144,
+        "worstLatencyMs": 64,
+        "casesOverEightyMs": 0
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 2,
+        "cases": 288,
+        "worstLatencyMs": 96,
+        "casesOverEightyMs": 282
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 3,
+        "cases": 432,
+        "worstLatencyMs": 128,
+        "casesOverEightyMs": 429
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 1,
+        "cases": 144,
+        "worstLatencyMs": 64,
+        "casesOverEightyMs": 0
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 2,
+        "cases": 288,
+        "worstLatencyMs": 96,
+        "casesOverEightyMs": 282
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 3,
+        "cases": 432,
+        "worstLatencyMs": 128,
+        "casesOverEightyMs": 429
+      }
+    ],
+    "sweptOnsets": [
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 1,
+        "cases": 96,
+        "worstLatencyMs": 69.6599,
+        "casesOverEightyMs": 0
+      },
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 2,
+        "cases": 192,
+        "worstLatencyMs": 104.4898,
+        "casesOverEightyMs": 24
+      },
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 3,
+        "cases": 288,
+        "worstLatencyMs": 139.3197,
+        "casesOverEightyMs": 156
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 1,
+        "cases": 96,
+        "worstLatencyMs": 64,
+        "casesOverEightyMs": 0
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 2,
+        "cases": 192,
+        "worstLatencyMs": 96,
+        "casesOverEightyMs": 24
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 3,
+        "cases": 288,
+        "worstLatencyMs": 128,
+        "casesOverEightyMs": 72
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 1,
+        "cases": 96,
+        "worstLatencyMs": 64,
+        "casesOverEightyMs": 0
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 2,
+        "cases": 192,
+        "worstLatencyMs": 96,
+        "casesOverEightyMs": 24
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 3,
+        "cases": 288,
+        "worstLatencyMs": 128,
+        "casesOverEightyMs": 72
+      }
+    ]
   },
   "decision": {
     "sequenceEligible": true,
@@ -80,7 +330,12 @@
       "vibratoRecallAtLeastNinetyPercent": true,
       "glideRecallAtLeastNinetyPercent": true,
       "intentionalLeapVisibleWithinEightyMs": true,
-      "burstRecoveryWithinFiveHundredMs": true
+      "burstRecoveryWithinFiveHundredMs": true,
+      "noiseFalseVoicedRateAtMostOnePercentAtEveryDelivery": true,
+      "isolatedOctaveAliasesRejectedAtEveryDelivery": true,
+      "burstRecoveryWithinFiveHundredMsAtEveryDelivery": true,
+      "sweptLeapsVisibleWithinEightyMs": true,
+      "sweptOnsetsVoicedWithinEightyMs": true
     },
     "failedGates": []
   }
