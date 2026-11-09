@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer';
 
 // Redesign §5-5 R1-3, range sheet: a section name or memo is saved when the input ends, and a press or Tab that ends
 // it still acts where it lands (a chip selects, delete asks, the focus reaches the next field). A drag of a range
-// handle that loses its handle to a redraw ends without saving, so a later press never moves the range.
+// handle goes on across a redraw of Practice and saves once on release, so a later move never moves the range.
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['ko-KR'] });
@@ -182,7 +182,7 @@ test.describe('with touch', () => {
   });
 });
 
-test('ends a mouse drag that a redraw interrupts, released outside the page, without moving the range', async ({ page }) => {
+test('keeps a mouse drag across a redraw, saves it once on a release outside the page, and moves nothing after', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await createTonePractice(page, 6);
   const endLabel = page.locator('[data-action="tap-range-end"]');
@@ -200,12 +200,56 @@ test('ends a mouse drag that a redraw interrupts, released outside the page, wit
   await page.evaluate(() => document.querySelector('[data-action="toggle-recording"]')?.click());
   await expect(page.locator('[data-action="cancel-recording-preflight"]')).toBeVisible();
   await page.mouse.move(-30, y, { steps: 4 });
+  // The redrawn handle holds the pointer, so the release outside the page still ends the drag at the end's limit.
   await page.mouse.up();
 
-  await expect(endLabel).toHaveText('B 0:06.0');
+  await expect(endLabel).toHaveText('B 0:00.5');
+  await expect(page.locator('[data-transport-range]')).toHaveText('0:00.0–0:00.5');
   await page.locator('[data-action="cancel-recording-preflight"]').click();
   await page.mouse.move(track.x + track.width * 0.9, y, { steps: 3 });
 
-  await expect(endLabel).toHaveText('B 0:06.0');
-  await expect(page.locator('[data-transport-range]')).toHaveText('0:00.0–0:06.0');
+  await expect(endLabel).toHaveText('B 0:00.5');
+  await expect(page.locator('[data-transport-range]')).toHaveText('0:00.0–0:00.5');
+});
+
+test.describe('with a slow microphone', () => {
+  // A microphone that starts late, as a permission prompt or a slow device makes it; its ready state redraws the page.
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const start = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = (constraints) => new Promise((resolve, reject) => {
+        setTimeout(() => start(constraints).then(resolve, reject), window.microphoneDelayMs ?? 0);
+      });
+    });
+  });
+
+  test('keeps a handle drag held while the microphone becomes ready, and saves it once on release', async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await createTonePractice(page, 6);
+    await page.getByRole('button', { name: '연습 끝내기' }).click();
+    await page.evaluate(() => { window.microphoneDelayMs = 2_500; });
+    await page.locator('[data-action="open-template"]').first().click();
+    await expect(page.locator('[data-microphone-gate]')).toHaveCount(1);
+    const endLabel = page.locator('[data-action="tap-range-end"]');
+    await expect(endLabel).toHaveText('B 0:06.0');
+    const track = await page.locator('[data-practice-range-track]').boundingBox();
+    const handle = await page.locator('[data-range-handle="end"]').boundingBox();
+    const x = handle.x + handle.width / 2;
+    const y = handle.y + handle.height / 2;
+
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - track.width / 4, y, { steps: 4 });
+    await expect(endLabel).not.toHaveText('B 0:06.0');
+    await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 10_000 });
+    await page.mouse.move(x - track.width / 2, y, { steps: 6 });
+    await expect(endLabel).toHaveText('B 0:03.0');
+    await page.mouse.up();
+
+    await expect(page.locator('[data-transport-range]')).toHaveText('0:00.0–0:03.0');
+    await page.getByRole('button', { name: '연습 끝내기' }).click();
+    await page.locator('[data-action="open-template"]').first().click();
+    await expect(page.locator('[data-action="tap-range-end"]')).toHaveText('B 0:03.0');
+  });
 });

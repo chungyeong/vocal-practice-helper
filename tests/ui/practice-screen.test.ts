@@ -1106,7 +1106,19 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
       expect(onPracticeRangeChange).not.toHaveBeenCalled();
     });
 
-    it('ends a drag a redraw of the screen drops, and saves nothing for the release', async () => {
+    // jsdom has no pointer capture; these tests give the handles one that records the element and the pointer.
+    function withPointerCapture(capture: (element: HTMLElement, pointerId: number) => void, run: () => Promise<void>) {
+      Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', {
+        configurable: true,
+        writable: true,
+        value(this: HTMLElement, pointerId: number) { capture(this, pointerId); }
+      });
+      return run().finally(() => {
+        Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture');
+      });
+    }
+
+    it('keeps a drag across a redraw of the screen, drawing its preview, and saves it once on release', async () => {
       const { app, onPracticeRangeChange } = await openSong();
       layOutTrack();
       const dragged = handle('end');
@@ -1115,11 +1127,69 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
       pointer(dragged, 'pointermove', 160);
       app.setNoteNotation('korean');
       expect(handle('end')).not.toBe(dragged);
+      expect(windowBox()?.style.width).toBe('41.667%');
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
       layOutTrack();
       pointer(handle('end'), 'pointermove', 170);
       pointer(handle('end'), 'pointerup', 170);
 
-      expect(windowBox()?.style.width).toBe('25%');
+      expect(onPracticeRangeChange).toHaveBeenCalledOnce();
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 30, endSec: 85, sourceDurationSec: 120 });
+    });
+
+    it('gives the pointer of a drag to the new handle after a redraw, so the old handle losing it ends nothing', async () => {
+      const captures: Array<[HTMLElement, number]> = [];
+      await withPointerCapture((element, pointerId) => captures.push([element, pointerId]), async () => {
+        const { app, onPracticeRangeChange } = await openSong();
+        layOutTrack();
+        const dragged = handle('end');
+
+        pointer(dragged, 'pointerdown', 120, 7);
+        pointer(dragged, 'pointermove', 160, 7);
+        app.setNoteNotation('korean');
+        pointer(dragged, 'lostpointercapture', 160, 7);
+
+        expect(captures).toEqual([[dragged, 7], [handle('end'), 7]]);
+        expect(windowBox()?.style.width).toBe('41.667%');
+        pointer(handle('end'), 'pointerup', 160, 7);
+        expect(onPracticeRangeChange).toHaveBeenCalledOnce();
+        expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 30, endSec: 80, sourceDurationSec: 120 });
+      });
+    });
+
+    it('ends a drag without saving when the new handle cannot take its pointer after a redraw', async () => {
+      // The browser no longer has the pointer, as after a release the page never saw.
+      let captureRefused = false;
+      await withPointerCapture(() => {
+        if (captureRefused) {
+          throw new DOMException('No active pointer with the given id is found.', 'NotFoundError');
+        }
+      }, async () => {
+        const { app, onPracticeRangeChange } = await openSong();
+        layOutTrack();
+
+        pointer(handle('end'), 'pointerdown', 120);
+        pointer(handle('end'), 'pointermove', 160);
+        captureRefused = true;
+        app.setNoteNotation('korean');
+
+        expect(windowBox()?.style.width).toBe('25%');
+        pointer(handle('end'), 'pointermove', 170);
+        pointer(handle('end'), 'pointerup', 170);
+        expect(onPracticeRangeChange).not.toHaveBeenCalled();
+      });
+    });
+
+    it('ends a drag without saving when Practice is left during it', async () => {
+      const { onPracticeRangeChange } = await openSong();
+      layOutTrack();
+
+      pointer(handle('end'), 'pointerdown', 120);
+      pointer(handle('end'), 'pointermove', 160);
+      root.querySelector<HTMLButtonElement>('[data-action="open-library"]')?.click();
+      await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).toBeNull());
+      pointer(root, 'pointerup', 170);
+
       expect(onPracticeRangeChange).not.toHaveBeenCalled();
     });
 

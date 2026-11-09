@@ -631,9 +631,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     document.title = localizedDocumentTitle(locale);
     const focusedSheetControl = openSheet ? focusedSheetControlOf(root) : null;
     const focusedSelection = openSheet ? focusedTextSelectionOf(root) : null;
-    // A redraw replaces the handle being dragged, so that drag ends without saving and the stored range is drawn.
-    rangeDrag = null;
-    rangeDragPreview = null;
     replacingPage = true;
     root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, { draft: warmupDraft, editing: editingWarmup !== null }, resultOrigin === 'settings', {
       openingId: openingSavedRecordingId(),
@@ -652,6 +649,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       currentPracticePass = normalizePracticePass(currentPracticePass, visibleTotalPasses);
       updatePracticeStage(root, visibleTotalPasses, currentPracticePass, locale);
       updateRestDisplay();
+      recaptureRangeDrag();
       refreshPracticeRange();
       writePracticeFailure(root, practiceFailureMessage);
       refreshAbButtons();
@@ -2439,6 +2437,36 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     rangeDrag = null;
     rangeDragPreview = null;
     refreshPracticeRange();
+  };
+
+  /**
+   * A redraw of Practice replaced the handle being dragged: the new one takes the pointer, so the drag goes on while
+   * playing or not and its release still saves once. The drag ends without saving when its handle is gone or the
+   * browser no longer has its pointer; the caller draws the range after this.
+   */
+  const recaptureRangeDrag = () => {
+    if (rangeDrag === null) {
+      return;
+    }
+    const handle = root.querySelector<HTMLElement>(`[data-range-handle="${rangeDrag.edge}"]`);
+    if (!handle) {
+      rangeDrag = null;
+      rangeDragPreview = null;
+      return;
+    }
+    // jsdom and old WebViews lack capture; there the drag goes on as it started.
+    if (typeof handle.setPointerCapture !== 'function') {
+      return;
+    }
+    try {
+      handle.setPointerCapture(rangeDrag.pointerId);
+    } catch (error) {
+      if (!(error instanceof DOMException)) {
+        throw error;
+      }
+      rangeDrag = null;
+      rangeDragPreview = null;
+    }
   };
 
   /** Starts dragging the handle pressed, or the nearer one when the press is in both hit areas (redesign §5-5 R1-3). */
