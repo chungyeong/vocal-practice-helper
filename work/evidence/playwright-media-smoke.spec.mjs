@@ -179,7 +179,9 @@ test('starts the worklet pitch pipeline by default and follows a 220 Hz tone', a
   await startWarmupPractice(page);
 
   await expectLiveA3(page, 'worklet');
-  await expect(page.locator('[data-live-status]')).toBeVisible();
+  // Redesign §5-3 R1-2: a voiced frame without a target (the warm-up is not playing) leaves the pill empty.
+  await expect(page.locator('[data-live-status]')).toHaveText('');
+  await expect(page.locator('[data-live-status]')).toBeAttached();
   expect(pageErrors).toEqual([]);
 });
 
@@ -260,7 +262,8 @@ test('reloads and starts the default worklet pitch pipeline with worker assets o
 
   await expect(page.locator('[data-practice-lane]')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('html')).toHaveAttribute('data-pitch-pipeline', 'worklet');
-  await expect(page.locator('[data-live-status]')).toBeVisible();
+  // The pill is there; a voiced frame without a target leaves it empty and unseen (redesign §5-3 R1-2).
+  await expect(page.locator('[data-live-status]')).toBeAttached();
   expect(failedRequests).toEqual([]);
 });
 
@@ -972,28 +975,31 @@ const pitchHeadingCopy = JSON.parse(readFileSync(new URL('../../tests/i18n/pitch
 // Redesign §5-2: a Korean screen names a note "2옥 라♯ · A♯4" by default; every other locale uses only "A♯4".
 const KOREAN_NOTE_NAMES = { 'A♯4': '2옥 라♯ · A♯4', 'C♯6': '4옥 도♯ · C♯6', 'D♯4': '2옥 레♯ · D♯4', 'G♯5': '3옥 솔♯ · G♯5' };
 
-// The real empty, voiced and target states, plus one deliberately over-wide status that has to wrap inside its pill.
+// The real empty, voiced and target states (redesign §5-3 R1-2: no status without a target, the target alone
+// before a verdict, the target with one of the four steps or an octave notice), plus one deliberately over-wide
+// status that has to wrap inside its pill. The steady states are the input states, the empty pill and every
+// verdict up to the longest (estimate + target + step): none of them changes the heading height.
 function pitchHeadingStates(copy, notes) {
   const states = [[copy.notDetected, copy.waitingForInput], [copy.notDetected, copy.analysingPitch]];
+  const steps = [copy.verdictOn, copy.verdictSlightlyHigh, copy.verdictSlightlyLow, copy.verdictSemitoneHigh, copy.verdictSemitoneLow, copy.verdictOther];
+  const steady = [...states];
   for (const note of notes) {
-    for (const status of [copy.nearlyInTune, copy.slightlySharp, copy.slightlyFlat]) {
-      states.push([note, status]);
-    }
+    steady.push([note, '']);
     for (const label of [copy.target, copy.estimate]) {
-      for (const verdict of [copy.onTarget, copy.high, copy.low, copy.octaveAbove, copy.octaveBelow]) {
-        states.push([note, `${label} ${note} · ${verdict}`]);
-      }
+      steady.push([note, `${label} ${note}`], ...steps.map((step) => [note, `${label} ${note} · ${step}`]));
+      states.push([note, `${label} ${note} · ${copy.octaveAbove}`], [note, `${label} ${note} · ${copy.octaveBelow}`]);
     }
   }
+  states.push(...steady.slice(2));
   const longest = states.map(([, status]) => status).reduce((widest, status) => (status.length > widest.length ? status : widest));
-  return { states, overWide: [notes[0], Array(4).fill(longest).join(' ')] };
+  return { states, steady, overWide: [notes[0], Array(4).fill(longest).join(' ')] };
 }
 
 // Injects each note/status pair into the lane heading and measures it in one synchronous pass, so the live pitch
 // updater cannot interleave. The heading lies over the chart (redesign §5-1 R1-1): the note stays on one unclipped
 // line, the status wraps inside its pill, both stay inside the lane, and no text moves or resizes the chart.
-async function laneHeadingLayout(page, { states, overWide }) {
-  return page.evaluate(async ({ pairs, wide }) => {
+async function laneHeadingLayout(page, { states, steady, overWide }) {
+  return page.evaluate(async ({ pairs, steadyPairs, wide }) => {
     await document.fonts.ready;
     const problems = [];
     const lane = document.querySelector('[data-practice-lane]');
@@ -1044,9 +1050,20 @@ async function laneHeadingLayout(page, { states, overWide }) {
         overWideWrapped = true;
       }
     }
+    // The heading is as high for every steady state as for the waiting state at this width.
+    [note.textContent, status.textContent] = steadyPairs[0];
+    const steadyHeight = heading.getBoundingClientRect().height;
+    for (const [noteText, statusText] of steadyPairs) {
+      note.textContent = noteText;
+      status.textContent = statusText;
+      const height = heading.getBoundingClientRect().height;
+      if (Math.abs(height - steadyHeight) > 0.5) {
+        problems.push(`"${noteText}" + "${statusText}": the heading is ${height.toFixed(1)} px high, not ${steadyHeight.toFixed(1)} px`);
+      }
+    }
     [note.textContent, status.textContent] = original;
     return { problems, overWideWrapped };
-  }, { pairs: states, wide: overWide });
+  }, { pairs: states, steadyPairs: steady, wide: overWide });
 }
 
 test('fits the practice lane heading over the chart from 320 px to desktop in all six locales for every status', async ({ page }) => {

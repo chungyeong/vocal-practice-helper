@@ -708,6 +708,42 @@ describe('the octave notice of the Practice live status (Target-note feedback 2,
     expect(withGap(251)).toBeNull();
   });
 
+  // Redesign §5-3 "R1-2 구현 기준": Practice measures the octave notice on the smoothed (period-averaged)
+  // deviation, so a vibrato that swings past the band frame by frame still gets the notice.
+  describe('with a deviation given in place of the frame\'s own', () => {
+    it('compares the given deviation with the band, not the frame\'s note and cents', () => {
+      const tracker = createOctaveNoticeTracker();
+      const result = run(0, 500, 50, (offsetMs) => frame(offsetMs, 'A5', 60)).map((pitch) => tracker.observe(pitch, 1_195));
+
+      // The frame alone is +1260 cents, outside the band; the given +1195 is inside.
+      expect(result.at(-1)).toBe('octave-above');
+    });
+
+    it('takes a deviation outside the band as one, whatever the frame says', () => {
+      const tracker = createOctaveNoticeTracker();
+
+      expect(run(0, 600, 50, (offsetMs) => frame(offsetMs, 'A3', 0)).map((pitch) => tracker.observe(pitch, -1_251)).at(-1)).toBeNull();
+    });
+
+    it('restarts at a frame whose given deviation is null', () => {
+      const tracker = createOctaveNoticeTracker();
+      run(0, 400, 100, (offsetMs) => frame(offsetMs, 'A3', 0)).forEach((pitch) => tracker.observe(pitch, -1_200));
+      tracker.observe(frame(450, 'A3', 0), null);
+
+      expect(run(500, 800, 100, (offsetMs) => frame(offsetMs, 'A3', 0)).map((pitch) => tracker.observe(pitch, -1_200))).toEqual(Array(4).fill(null));
+    });
+
+    it('still restarts at an unvoiced or untargeted frame', () => {
+      for (const interruption of [frame(450, 'A3', 0, A4, false), frame(450, 'A3', 0, null)]) {
+        const tracker = createOctaveNoticeTracker();
+        run(0, 400, 100, (offsetMs) => frame(offsetMs, 'A3', 0)).forEach((pitch) => tracker.observe(pitch, -1_200));
+        tracker.observe(interruption, -1_200);
+
+        expect(run(500, 800, 100, (offsetMs) => frame(offsetMs, 'A3', 0)).map((pitch) => tracker.observe(pitch, -1_200)).at(-1)).toBeNull();
+      }
+    });
+  });
+
   it('restarts after reset, as when the pitch monitor starts again or Practice stops', () => {
     const tracker = createOctaveNoticeTracker();
     run(0, 400, 100, (offsetMs) => frame(offsetMs, 'A3', 0)).forEach((pitch) => tracker.observe(pitch));

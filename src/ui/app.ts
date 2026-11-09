@@ -8,7 +8,8 @@ import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isTemplateNotFo
 import type { PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
 import { dropShortReferenceExcursions, heldReferenceMidiAt, normalizeReferencePitchEvents, type ReferencePitchEvent } from '../practice/reference-pitch';
-import { createOctaveNoticeTracker, summarizeTake, targetPitchStatus, type OctaveNotice, type TakeSection, type TakeSummary } from '../practice/target-pitch';
+import { createLiveVerdictTracker, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
+import { createOctaveNoticeTracker, summarizeTake, targetDeviationCents, targetPitchStatus, type OctaveNotice, type OctaveNoticeTracker, type TakeSection, type TakeSummary } from '../practice/target-pitch';
 import {
   advancePitchViewport,
   createFixedPitchViewport,
@@ -67,11 +68,11 @@ import {
   practicePassLabel,
   practiceRestLabel,
   practiceScreenCopy,
+  practiceTargetStatus,
   resolveAppLocale,
   segmentRangeLabel,
   settingsDataCopy,
   takeSummaryCopy,
-  targetPitchStatusMessage,
   uiFeedbackMessage,
   warmupDefaultName,
   warmupIntervalLabel,
@@ -115,6 +116,14 @@ type ResultMediaState = 'verifying' | 'playable' | 'error';
 const PRACTICE_VIEWPORT_HIGHEST_MIDIS = [48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84] as const;
 // The result review chart's plotting area inside its 400 x 180 view box.
 const RESULT_PITCH_CHART_FRAME: LaneFrame = { width: 342, height: 150, left: 48, top: 14 };
+// Redesign §5-3 R1-2: the Practice lane curve by class, its line width and the radius of a
+// single-frame dot (the untargeted ones keep the current 4 px line and 3.5 px dot).
+const LIVE_CURVE_ON_CENTS = 30;
+const LIVE_CURVE_STROKE: Readonly<Record<LiveCurveClass, { width: string; radius: string }>> = {
+  on: { width: '5', radius: '4' },
+  off: { width: '3', radius: '3' },
+  untargeted: { width: '4', radius: '3.5' }
+};
 const TEMPO_PERCENT_MIN = 50;
 const TEMPO_PERCENT_MAX = 100;
 const TEMPO_PERCENT_STEP = 5;
@@ -246,6 +255,15 @@ export interface LivePitchView {
 }
 
 type TimestampedLivePitchView = LivePitchView & Required<Pick<LivePitchView, 'timestampMs'>>;
+
+/**
+ * How the Practice lane draws a frame (redesign §5-3 R1-2): a targeted frame whose 0.2 s average is
+ * within ±30 cents is 'on' (green, 5 px), any other targeted frame 'off' (amber, 3 px); a frame without a target
+ * keeps the current line ('untargeted', 4 px).
+ */
+type LiveCurveClass = 'on' | 'off' | 'untargeted';
+
+type LaneSample = TimestampedLivePitchView & { curveClass: LiveCurveClass };
 
 export interface RenderAppOptions {
   theme?: ThemePreference;
@@ -425,12 +443,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let laneSize: LaneSize = DEFAULT_LANE_SIZE;
   // A render replaces the page: a blur of a control it removes is no edit of the student.
   let replacingPage = false;
-  const pitchHistory: TimestampedLivePitchView[] = [];
+  const pitchHistory: LaneSample[] = [];
   // The latest microphone frame, restored after a re-render of Practice.
   let latestPitch: LivePitchView | null = null;
   // The octave notice of the latest frame (Target-note feedback 2), counted from the frames since the pitch display was cleared.
   const octaveNotices = createOctaveNoticeTracker();
   let latestOctaveNotice: OctaveNotice | null = null;
+  // The held verdict of the latest frame (redesign §5-3 R1-2), judged from the frames since the pitch display was cleared.
+  const liveVerdicts = createLiveVerdictTracker();
+  let latestVerdict: LiveVerdict | null = null;
   let practicePitchRange: PracticePitchRange = { lowMidi: null, highMidi: null };
   let pitchViewport: PitchViewport = createPitchViewport();
   let fixedPitchHighestMidi: number | null = null;
@@ -571,7 +592,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     updateLivePitchChart();
     if (latestPitch) {
-      updateLivePitch(root, latestPitch, locale, latestOctaveNotice, noteNotation);
+      updateLivePitch(root, latestPitch, locale, { verdict: latestVerdict, octaveNotice: latestOctaveNotice }, noteNotation);
     }
     updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange, locale, noteNotation));
   };
@@ -804,12 +825,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   // Clears the live curve and latest note so the empty state shows until the
   // next frame. Entering Practice, a replay and a microphone retry clear it, so
-  // the octave notice restarts whenever the pitch monitor starts again.
+  // the octave notice and the verdict restart whenever the pitch monitor starts again.
   const clearLivePitch = () => {
     pitchHistory.splice(0);
     latestPitch = null;
     octaveNotices.reset();
     latestOctaveNotice = null;
+    liveVerdicts.reset();
+    latestVerdict = null;
   };
 
   const resetPracticePitchState = () => {
@@ -2520,8 +2543,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     },
     setLivePitch: (pitch) => {
       const timestampedPitch: TimestampedLivePitchView = { ...pitch, timestampMs: pitch.timestampMs ?? performance.now() };
+      const judgement = judgeLiveFrame(liveVerdicts, octaveNotices, timestampedPitch, latestOctaveNotice);
       latestPitch = pitch;
-      pitchHistory.push(timestampedPitch);
+      latestVerdict = judgement.verdict;
+      latestOctaveNotice = judgement.octaveNotice;
+      pitchHistory.push({ ...timestampedPitch, curveClass: judgement.curveClass });
       practicePitchRange = extendPracticePitchRange(practicePitchRange, timestampedPitch);
       // The media playhead follows the source position; a frame without one (a rest) leaves it in place.
       if (typeof pitch.sourceTimeSec === 'number' && Number.isFinite(pitch.sourceTimeSec)) {
@@ -2536,8 +2562,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         pitchViewport = advancePitchViewport(pitchViewport, pitchHistory);
         pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.practiceReferencePitches ?? [], activeReferenceSemitoneShift);
       }
-      latestOctaveNotice = octaveNotices.observe(timestampedPitch);
-      updateLivePitch(root, pitch, locale, latestOctaveNotice, noteNotation);
+      updateLivePitch(root, pitch, locale, judgement, noteNotation);
       updateLivePitchChart();
       updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange, locale, noteNotation));
     },
@@ -3363,7 +3388,54 @@ function revokeSourcePreviewObjectUrl(objectUrl: string | null): void {
   }
 }
 
-function updateLivePitch(root: HTMLElement, pitch: LivePitchView, locale: AppLocale, octaveNotice: OctaveNotice | null, notation: NoteNotation): void {
+interface LiveJudgement {
+  verdict: LiveVerdict | null;
+  octaveNotice: OctaveNotice | null;
+  curveClass: LiveCurveClass;
+}
+
+/** The voiced frame's valid target when its sung note can be read; null otherwise. */
+function judgedTarget(pitch: LivePitchView): PitchTarget | null {
+  return targetPitchStatus(pitch) !== null && pitch.target ? pitch.target : null;
+}
+
+// Judges a Practice live frame (redesign §5-3 R1-2): the verdict tracker averages the deviation over
+// 0.2 s, and the octave notice and the curve class read that average.
+function judgeLiveFrame(
+  verdicts: LiveVerdictTracker,
+  octaves: OctaveNoticeTracker,
+  pitch: TimestampedLivePitchView,
+  previousOctaveNotice: OctaveNotice | null
+): LiveJudgement {
+  const target = judgedTarget(pitch);
+  const deviationCents = target ? targetDeviationCents(pitch, target.midi) : null;
+  const state = verdicts.push({
+    timeMs: pitch.timestampMs,
+    voiced: pitch.voiced,
+    deviationCents,
+    targetKey: target ? `${target.kind}:${target.midi}` : null
+  });
+  // A targeted frame without an average is one the verdict left out (its time is not after the previous
+  // frame's), so it leaves the octave notice as it was.
+  const leftOut = deviationCents !== null && state.smoothedCents === null;
+  const octaveNotice = leftOut ? previousOctaveNotice : octaves.observe(pitch, state.smoothedCents);
+  const curveClass: LiveCurveClass = target === null || state.smoothedCents === null
+    ? 'untargeted'
+    : Math.abs(state.smoothedCents) <= LIVE_CURVE_ON_CENTS ? 'on' : 'off';
+  return { verdict: state.verdict, octaveNotice, curveClass };
+}
+
+/**
+ * Writes the note and the verdict pill (redesign §5-3 R1-2): the waiting or analysing state for an
+ * unvoiced frame; with a target, the target and the held verdict or octave notice; without one, no status.
+ */
+function updateLivePitch(
+  root: HTMLElement,
+  pitch: LivePitchView,
+  locale: AppLocale,
+  judgement: Pick<LiveJudgement, 'verdict' | 'octaveNotice'>,
+  notation: NoteNotation
+): void {
   const note = root.querySelector<HTMLElement>('[data-live-note]');
   const status = root.querySelector<HTMLElement>('[data-live-status]');
   if (!note || !status) {
@@ -3375,14 +3447,13 @@ function updateLivePitch(root: HTMLElement, pitch: LivePitchView, locale: AppLoc
     return;
   }
   note.textContent = noteLabelInNotation(pitch.note, locale, notation);
-  const targetStatus = targetPitchStatus(pitch);
-  if (targetStatus && pitch.target) {
-    const targetNote = formatNoteName(pitch.target.midi, { locale, notation });
-    status.textContent = targetPitchStatusMessage(locale, { ...targetStatus, targetNote }, octaveNotice);
-    return;
-  }
-  const pitchStatus = Math.abs(pitch.cents) <= 10 ? S.nearlyInTune : pitch.cents > 0 ? S.slightlySharp : S.slightlyFlat;
-  status.textContent = localizeAppCopy(locale, pitchStatus);
+  const target = judgedTarget(pitch);
+  status.textContent = target === null ? '' : practiceTargetStatus(locale, {
+    targetName: formatNoteName(target.midi, { locale, notation }),
+    estimate: target.kind === 'estimate',
+    verdict: judgement.verdict,
+    octave: judgement.octaveNotice
+  });
 }
 
 // The target note is projected like a live sample at the chart's current
@@ -3689,7 +3760,7 @@ interface LaneDrawing {
  * over the last LANE_PAST_MS, right of it the reference notes of the next seconds as blocks, at the key and
  * tempo the song plays at now.
  */
-function updatePitchCurve(root: HTMLElement, pitches: readonly TimestampedLivePitchView[], drawing: LaneDrawing): void {
+function updatePitchCurve(root: HTMLElement, pitches: readonly LaneSample[], drawing: LaneDrawing): void {
   const curve = root.querySelector<SVGGElement>('[data-live-curve]');
   const referenceCurve = root.querySelector<SVGGElement>('[data-reference-curve]');
   const referenceBlocks = root.querySelector<SVGGElement>('[data-reference-blocks]');
@@ -3722,7 +3793,7 @@ function updatePitchCurve(root: HTMLElement, pitches: readonly TimestampedLivePi
   const latest = pitches.at(-1);
   const nowMs = latest?.timestampMs ?? 0;
   const past = { viewport, nowMs, windowMs: LANE_PAST_MS, left: frame.left, top: frame.top, width: laneNowX(frame) - frame.left, height: frame.height };
-  curve.innerHTML = pitchPathMarkup(projectPitchWindow(pitches, past).segments);
+  curve.innerHTML = livePitchPathMarkup(projectPitchWindow(pitches, past).segments, pitches);
   if (referenceCurve) {
     const sourceTimedPitches = pitches.map((pitch) => ({ ...pitch, sourceTimeSec: pitch.sourceTimeSec ?? null }));
     referenceCurve.innerHTML = steppedPitchPathMarkup(projectReferencePitchLine(sourceTimedPitches, drawing.referencePitches, drawing.referenceSemitoneShift, past).segments);
@@ -3873,6 +3944,51 @@ function pitchPathMarkup(
       .join(' ');
     return `<path d="${path}" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`;
   }).join('');
+}
+
+/**
+ * The Practice lane curve (redesign §5-3 R1-2): each projected segment is split into runs of one
+ * curve class, a run after the first starting at the last point of the run before it so the line has no gap.
+ * A lone point is a dot of its class; an out-of-window triangle keeps the current colour.
+ */
+function livePitchPathMarkup(
+  segments: readonly { points: readonly { x: number; y: number; timestampMs: number; edge?: 'above' | 'below' }[] }[],
+  samples: readonly LaneSample[]
+): string {
+  // A frame repeated at one time is drawn at the first one's class.
+  const classAt = new Map<number, LiveCurveClass>();
+  for (const sample of samples) {
+    if (!classAt.has(sample.timestampMs)) {
+      classAt.set(sample.timestampMs, sample.curveClass);
+    }
+  }
+  return segments.map((segment) => {
+    const [first] = segment.points;
+    if (first?.edge) {
+      return `<polygon data-pitch-edge="${first.edge}" points="${edgeMarkerPoints(first.x, first.y, first.edge)}" fill="currentColor"/>`;
+    }
+    const runs: { curveClass: LiveCurveClass; points: { x: number; y: number }[] }[] = [];
+    for (const point of segment.points) {
+      const curveClass = classAt.get(point.timestampMs) ?? 'untargeted';
+      const run = runs.at(-1);
+      if (run?.curveClass === curveClass) {
+        run.points.push(point);
+      } else {
+        runs.push({ curveClass, points: run ? [run.points[run.points.length - 1], point] : [point] });
+      }
+    }
+    return runs.map(liveCurveRunMarkup).join('');
+  }).join('');
+}
+
+function liveCurveRunMarkup(run: { curveClass: LiveCurveClass; points: readonly { x: number; y: number }[] }): string {
+  const stroke = LIVE_CURVE_STROKE[run.curveClass];
+  if (run.points.length === 1) {
+    const [point] = run.points;
+    return `<circle data-curve-class="${run.curveClass}" cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="${stroke.radius}" fill="currentColor"/>`;
+  }
+  const path = run.points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ');
+  return `<path data-curve-class="${run.curveClass}" d="${path}" fill="none" stroke="currentColor" stroke-width="${stroke.width}" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
 
 // A small triangle pointing out of the chart at an out-of-window note.

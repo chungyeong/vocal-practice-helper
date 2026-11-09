@@ -3,11 +3,12 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { PitchTarget } from '../../src/audio/pitch';
 import type { AppLocale } from '../../src/i18n/catalog';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
 import { recordedPitchReview, renderApp as renderProductionApp, type LivePitchView } from '../../src/ui/app';
-import { advancePitchViewport, createPitchViewport, type PitchViewport } from '../../src/ui/pitch-chart';
+import { advancePitchViewport, createPitchViewport, midiToNote, type PitchViewport } from '../../src/ui/pitch-chart';
 
 interface GoldenFixture {
   samples: LivePitchView[];
@@ -61,6 +62,28 @@ function voiced(timestampMs: number, note: string, extra: Partial<LivePitchView>
 
 function unvoiced(timestampMs: number, extra: Partial<LivePitchView> = {}): LivePitchView {
   return { timestampMs, note: '—', cents: 0, confidence: 0, voiced: false, ...extra };
+}
+
+/** Reports voiced frames of one note every `stepMs` from `fromMs` to `toMs` (both inclusive). */
+function hold(
+  app: { setLivePitch(pitch: LivePitchView): void },
+  fromMs: number,
+  toMs: number,
+  note: string,
+  cents: number,
+  target?: PitchTarget | null,
+  extra: Partial<LivePitchView> = {},
+  stepMs = 50
+): void {
+  for (let timestampMs = fromMs; timestampMs <= toMs; timestampMs += stepMs) {
+    app.setLivePitch(voiced(timestampMs, note, { cents, target, ...extra }));
+  }
+}
+
+/** A voiced frame at a fractional MIDI pitch, spelled as the detector does: the nearest note and its cents. */
+function voicedAt(timestampMs: number, midi: number, target: PitchTarget): LivePitchView {
+  const nearest = Math.round(midi);
+  return voiced(timestampMs, midiToNote(nearest), { cents: (midi - nearest) * 100, target });
 }
 
 function axisLabels(root: ParentNode, axisSelector: string): string[] {
@@ -344,7 +367,8 @@ describe('practice pitch display', () => {
       feedVoicedFrames(app);
       const before = snapshot(root);
       expect(before.note).toBe('2옥 솔 · G4');
-      expect(before.status).toBe('조금 높음');
+      // Redesign §5-3 R1-2: a voiced frame without a target shows no status, unlike the empty state's waiting one.
+      expect(before.status).toBe('');
       expect(before.reference).toContain('<path');
 
       click(root, '[data-action="toggle-recording"]');
@@ -437,7 +461,7 @@ describe('practice pitch display', () => {
       expect(snapshot(root)).toMatchObject({ note: '감지 전', status: '입력 대기', curve: '', reference: '', low: '—', high: '—' });
       app.setLivePitch(voiced(5_000, 'A4', { sourceTimeSec: 0.1 }));
       expect(snapshot(root).note).toBe('2옥 라 · A4');
-      expect(snapshot(root).status).toBe('거의 맞음');
+      expect(snapshot(root).status).toBe('');
       expect(root.querySelector('[data-live-curve] circle')).not.toBeNull();
     });
 
@@ -476,108 +500,218 @@ describe('practice pitch display', () => {
     });
   });
 
-  describe('live status against the target note (Target-note feedback 2, Practice feedback 4 and 11)', () => {
+  // Redesign 2026-11 §5-3 "R1-2 구현 기준": with a target the pill names it and, once a stable 0.25 s gave one,
+  // the four-step verdict held for 0.25 s; without a target it shows no status; the waiting and analysing
+  // states stay (Practice feedback 4 and Target-note feedback 2 as amended).
+  describe('the live verdict in the status pill (redesign §5-3 R1-2)', () => {
     const A4_WARMUP = { midi: 69, kind: 'warmup' } as const;
+    const B4_WARMUP = { midi: 71, kind: 'warmup' } as const;
 
-    it.each([
-      ['A4', 20, '2옥 라 · A4', '목표 2옥 라 · A4 · 맞음'],
-      ['A4', 25, '2옥 라 · A4', '목표 2옥 라 · A4 · 맞음'],
-      ['A4', -25, '2옥 라 · A4', '목표 2옥 라 · A4 · 맞음'],
-      ['A4', 26, '2옥 라 · A4', '목표 2옥 라 · A4 · 높음'],
-      ['A4', 30, '2옥 라 · A4', '목표 2옥 라 · A4 · 높음'],
-      ['A4', -26, '2옥 라 · A4', '목표 2옥 라 · A4 · 낮음'],
-      ['A4', -30, '2옥 라 · A4', '목표 2옥 라 · A4 · 낮음'],
-      ['A3', 0, '1옥 라 · A3', '목표 2옥 라 · A4 · 낮음'],
-      ['A5', 0, '3옥 라 · A5', '목표 2옥 라 · A4 · 높음'],
-      ['A#4', -10, '2옥 라♯ · A♯4', '목표 2옥 라 · A4 · 높음']
-    ] as const)('says %s %i cents against target A4 is "%s" / "%s"', (note, cents, shownNote, expected) => {
+    function status(): string | null | undefined {
+      return root.querySelector('[data-live-status]')?.textContent;
+    }
+
+    function practice() {
       const app = renderApp(root);
       app.navigate('practice');
+      return app;
+    }
 
-      app.setLivePitch(voiced(0, note, { cents, target: A4_WARMUP }));
+    it.each([
+      ['A4', 20, '2옥 라 · A4', '목표 2옥 라 · A4 · 맞아요'],
+      ['A4', -20, '2옥 라 · A4', '목표 2옥 라 · A4 · 맞아요'],
+      ['A4', 30, '2옥 라 · A4', '목표 2옥 라 · A4 · 살짝 높아요'],
+      ['A4', -50, '2옥 라 · A4', '목표 2옥 라 · A4 · 살짝 낮아요'],
+      ['A#4', -40, '2옥 라♯ · A♯4', '목표 2옥 라 · A4 · 반음쯤 높아요'],
+      ['G#4', 0, '2옥 솔♯ · G♯4', '목표 2옥 라 · A4 · 반음쯤 낮아요'],
+      ['B4', 0, '2옥 시 · B4', '목표 2옥 라 · A4 · 다른 음이에요'],
+      ['A3', 0, '1옥 라 · A3', '목표 2옥 라 · A4 · 다른 음이에요']
+    ] as const)('names the target alone until %s %i cents against A4 held 0.25 s, then says "%s" / "%s"', (note, cents, shownNote, expected) => {
+      const app = practice();
 
+      hold(app, 0, 200, note, cents, A4_WARMUP);
       expect(root.querySelector('[data-live-note]')?.textContent).toBe(shownNote);
-      expect(root.querySelector('[data-live-status]')?.textContent).toBe(expected);
+      expect(status()).toBe('목표 2옥 라 · A4');
+      hold(app, 250, 250, note, cents, A4_WARMUP);
+      expect(status()).toBe(expected);
     });
 
     it('labels a song estimate target as the estimated reference', async () => {
       const app = await openReferencePractice();
 
-      app.setLivePitch(voiced(0, 'E4', { sourceTimeSec: 0, cents: 30, target: { midi: 64, kind: 'estimate' } }));
+      hold(app, 0, 250, 'E4', 30, { midi: 64, kind: 'estimate' }, { sourceTimeSec: 0 });
 
-      expect(root.querySelector('[data-live-status]')?.textContent).toBe('추정 기준 2옥 미 · E4 · 높음');
+      expect(status()).toBe('추정 기준 2옥 미 · E4 · 살짝 높아요');
     });
 
-    it('keeps the nearest-semitone ±10 cents status for a frame without a target', () => {
-      const app = renderApp(root);
-      app.navigate('practice');
+    it('shows the note and an empty status for a voiced frame without a target, never a nearest-semitone word', () => {
+      const app = practice();
 
-      app.setLivePitch(voiced(0, 'A4', { cents: 20, target: null }));
-      expect(root.querySelector('[data-live-status]')?.textContent).toBe('조금 높음');
-      app.setLivePitch(voiced(100, 'A4', { cents: 20 }));
-      expect(root.querySelector('[data-live-status]')?.textContent).toBe('조금 높음');
-      app.setLivePitch(voiced(200, 'A4', { cents: 20, target: A4_WARMUP }));
-      expect(root.querySelector('[data-live-status]')?.textContent).toBe('목표 2옥 라 · A4 · 맞음');
+      for (const [timestampMs, cents] of [[0, 0], [100, 20], [200, -20], [300, 5], [400, 30]] as const) {
+        app.setLivePitch(voiced(timestampMs, 'A4', { cents, target: null }));
+        expect(root.querySelector('[data-live-note]')?.textContent).toBe('2옥 라 · A4');
+        expect(status()).toBe('');
+      }
+      app.setLivePitch(voiced(500, 'A4', { cents: 20 }));
+      expect(status()).toBe('');
+      expect(root.querySelector('[data-live-status]')).not.toBeNull();
     });
 
-    it('keeps the waiting and analysing statuses for an unvoiced frame that has a target', () => {
-      const app = renderApp(root);
-      app.navigate('practice');
+    it('keeps the waiting and analysing statuses for an unvoiced frame with or without a target', () => {
+      const app = practice();
 
       app.setLivePitch(unvoiced(0, { target: A4_WARMUP }));
-      expect(root.querySelector('[data-live-status]')?.textContent).toBe('입력 대기');
+      expect(status()).toBe('입력 대기');
       app.setLivePitch(unvoiced(100, { target: A4_WARMUP, inputLevel: 0.2 }));
-      expect(root.querySelector('[data-live-status]')?.textContent).toBe('음높이 분석 중');
+      expect(status()).toBe('음높이 분석 중');
+      app.setLivePitch(unvoiced(200, { inputLevel: 0.2 }));
+      expect(status()).toBe('음높이 분석 중');
     });
 
-    it('keeps the targeted status through a re-render and words it in a language chosen meanwhile', async () => {
+    it('clears the verdict at an unvoiced frame, so the next voiced frame names the target alone', () => {
+      const app = practice();
+      hold(app, 0, 300, 'A4', 0, A4_WARMUP);
+      expect(status()).toBe('목표 2옥 라 · A4 · 맞아요');
+
+      app.setLivePitch(unvoiced(350, { target: A4_WARMUP }));
+      expect(status()).toBe('입력 대기');
+      hold(app, 400, 400, 'A4', 0, A4_WARMUP);
+
+      expect(status()).toBe('목표 2옥 라 · A4');
+    });
+
+    it('keeps the shown verdict while a different one has not held 0.25 s', () => {
+      const app = practice();
+      hold(app, 0, 300, 'A4', 0, A4_WARMUP);
+
+      // 210 ms on, the new frames alone make the 0.2 s average: a semitone high from 510 ms.
+      hold(app, 510, 1_000, 'A#4', 0, A4_WARMUP, {}, 10);
+      expect(status()).toBe('목표 2옥 라 · A4 · 맞아요');
+      hold(app, 1_010, 1_010, 'A#4', 0, A4_WARMUP);
+
+      expect(status()).toBe('목표 2옥 라 · A4 · 반음쯤 높아요');
+    });
+
+    it('rewrites the held verdict on a re-render and in a language chosen meanwhile without judging the latest frame again', async () => {
       const app = await openWarmupPractice();
-      app.setLivePitch(voiced(0, 'A4', { cents: -30, target: A4_WARMUP }));
+      hold(app, 0, 300, 'A4', -30, A4_WARMUP);
+      // A jump whose new verdict has not held yet: judged alone, this latest frame would be a semitone high.
+      hold(app, 510, 600, 'A#4', 0, A4_WARMUP);
       const before = snapshot(root);
-      expect(before.status).toBe('목표 2옥 라 · A4 · 낮음');
+      expect(before.status).toBe('목표 2옥 라 · A4 · 살짝 낮아요');
 
       click(root, '[data-action="set-recording-mode"][data-recording-mode="camera"]');
       expect(snapshot(root)).toEqual(before);
 
       app.setLanguagePreference('en');
-      expect(root.querySelector('[data-live-status]')?.textContent).toBe('Target A4 · low');
+      expect(status()).toBe('Target A4 · a bit low');
+    });
+
+    it('clears the verdict at once when a new note becomes the target', () => {
+      const app = practice();
+      hold(app, 0, 300, 'B4', 0, A4_WARMUP);
+      expect(status()).toBe('목표 2옥 라 · A4 · 다른 음이에요');
+
+      hold(app, 350, 350, 'B4', 0, B4_WARMUP);
+      expect(status()).toBe('목표 2옥 시 · B4');
+      hold(app, 400, 600, 'B4', 0, B4_WARMUP);
+
+      expect(status()).toBe('목표 2옥 시 · B4 · 맞아요');
+    });
+
+    it('keeps the verdict across a new pass at the same target note', async () => {
+      const app = await openReferencePractice();
+      const E4_ESTIMATE = { midi: 64, kind: 'estimate' } as const;
+      hold(app, 0, 300, 'E4', 0, E4_ESTIMATE, { sourceTimeSec: 0 });
+      expect(status()).toBe('추정 기준 2옥 미 · E4 · 맞아요');
+
+      app.setPracticePass(2, 3);
+      app.setReferenceSemitoneShift(0, 1);
+      hold(app, 350, 350, 'E4', 0, E4_ESTIMATE, { sourceTimeSec: 0 });
+
+      expect(status()).toBe('추정 기준 2옥 미 · E4 · 맞아요');
+    });
+
+    it('starts the verdict over when the pitch monitor starts again after a failure', () => {
+      let reportFailure: ((error: unknown) => void) | undefined;
+      const app = renderApp(root, { onStartPitchMonitor: (onFailure) => { reportFailure = onFailure; } });
+      app.navigate('practice');
+      hold(app, 0, 300, 'A4', 0, A4_WARMUP);
+
+      reportFailure?.(new Error('runtime analysis failed'));
+      click(root, '[data-action="retry-microphone"]');
+      hold(app, 350, 550, 'A4', 0, A4_WARMUP);
+
+      expect(status()).toBe('목표 2옥 라 · A4');
+    });
+
+    it('starts the verdict over when Practice stops and opens again', () => {
+      const app = practice();
+      hold(app, 0, 300, 'A4', 0, A4_WARMUP);
+
+      app.navigate('home');
+      app.navigate('practice');
+      hold(app, 350, 550, 'A4', 0, A4_WARMUP);
+
+      expect(status()).toBe('목표 2옥 라 · A4');
+    });
+
+    it('leaves a frame with the same or an earlier time out of the verdict', () => {
+      const app = practice();
+      hold(app, 0, 300, 'A4', 0, A4_WARMUP);
+
+      app.setLivePitch(voiced(300, 'C5', { target: A4_WARMUP }));
+      app.setLivePitch(unvoiced(250, { target: A4_WARMUP }));
+      hold(app, 350, 350, 'A4', 0, A4_WARMUP);
+
+      expect(status()).toBe('목표 2옥 라 · A4 · 맞아요');
     });
   });
 
-  describe('the octave notice in the live status (Target-note feedback 2, redesign §9.5)', () => {
+  describe('the octave notice in the live status (Target-note feedback 2, redesign §9.5 and §5-3 R1-2)', () => {
     const A4_WARMUP = { midi: 69, kind: 'warmup' } as const;
     const BELOW = '목표 2옥 라 · A4 · 한 옥타브 아래로 부르고 있어요';
+    const OTHER = '목표 2옥 라 · A4 · 다른 음이에요';
 
     function feedOctaveBelow(app: ReturnType<typeof renderApp>, fromMs: number, toMs: number): void {
-      for (let timestampMs = fromMs; timestampMs <= toMs; timestampMs += 50) {
-        app.setLivePitch(voiced(timestampMs, 'A3', { target: A4_WARMUP }));
-      }
+      hold(app, fromMs, toMs, 'A3', 0, A4_WARMUP);
     }
 
     function status(): string | null | undefined {
       return root.querySelector('[data-live-status]')?.textContent;
     }
 
-    it('says low until a pitch an octave below has lasted 0.5 s, then the octave notice until a frame leaves the band', () => {
+    it('says "other" until a pitch an octave below has lasted 0.5 s, then the octave notice until the average leaves the band', () => {
       const app = renderApp(root);
       app.navigate('practice');
 
       feedOctaveBelow(app, 0, 450);
-      expect(status()).toBe('목표 2옥 라 · A4 · 낮음');
+      expect(status()).toBe(OTHER);
       feedOctaveBelow(app, 500, 500);
       expect(status()).toBe(BELOW);
+      // The 0.2 s average of 350–550 ms is −960 cents: out of the band, and only a new segment for the verdict.
       app.setLivePitch(voiced(550, 'A4', { target: A4_WARMUP }));
-      expect(status()).toBe('목표 2옥 라 · A4 · 맞음');
-      feedOctaveBelow(app, 600, 600);
-      expect(status()).toBe('목표 2옥 라 · A4 · 낮음');
+      expect(status()).toBe(OTHER);
+      hold(app, 600, 1_500, 'A4', 0, A4_WARMUP);
+      expect(status()).toBe('목표 2옥 라 · A4 · 맞아요');
     });
 
     it('shows the octave-above notice for a pitch held an octave above the target', () => {
       const app = renderApp(root);
       app.navigate('practice');
 
-      for (let timestampMs = 0; timestampMs <= 500; timestampMs += 50) {
-        app.setLivePitch(voiced(timestampMs, 'A5', { cents: 40, target: A4_WARMUP }));
+      hold(app, 0, 500, 'A5', 40, A4_WARMUP);
+
+      expect(status()).toBe('목표 2옥 라 · A4 · 한 옥타브 위로 부르고 있어요');
+    });
+
+    it('shows the octave notice for a ±60 cents vibrato around an octave above, measured on the 0.2 s average', () => {
+      const app = renderApp(root);
+      app.navigate('practice');
+
+      for (let timestampMs = 0; timestampMs <= 800; timestampMs += 10) {
+        // Frame by frame the deviation leaves the ±50 cents band around +1200; its 0.2 s average does not.
+        app.setLivePitch(voicedAt(timestampMs, 69 + 12 + 0.6 * Math.sin((2 * Math.PI * 6 * timestampMs) / 1_000), A4_WARMUP));
       }
 
       expect(status()).toBe('목표 2옥 라 · A4 · 한 옥타브 위로 부르고 있어요');
@@ -600,11 +734,9 @@ describe('practice pitch display', () => {
       app.navigate('practice');
       feedOctaveBelow(app, 0, 400);
 
-      for (let timestampMs = 450; timestampMs <= 800; timestampMs += 50) {
-        app.setLivePitch(voiced(timestampMs, 'A2', { target: { midi: 57, kind: 'warmup' } }));
-      }
+      hold(app, 450, 800, 'A2', 0, { midi: 57, kind: 'warmup' });
 
-      expect(status()).toBe('목표 1옥 라 · A3 · 낮음');
+      expect(status()).toBe('목표 1옥 라 · A3 · 다른 음이에요');
     });
 
     it('restarts the 0.5 s when the pitch monitor starts again after a failure', () => {
@@ -617,7 +749,7 @@ describe('practice pitch display', () => {
       click(root, '[data-action="retry-microphone"]');
       feedOctaveBelow(app, 450, 800);
 
-      expect(status()).toBe('목표 2옥 라 · A4 · 낮음');
+      expect(status()).toBe(OTHER);
     });
 
     it('restarts the 0.5 s when Practice stops and opens again', () => {
@@ -629,7 +761,114 @@ describe('practice pitch display', () => {
       app.navigate('practice');
       feedOctaveBelow(app, 450, 800);
 
-      expect(status()).toBe('목표 2옥 라 · A4 · 낮음');
+      expect(status()).toBe(OTHER);
+    });
+  });
+
+  // Redesign 2026-11 §5-3 "R1-2 구현 기준": in the Practice lane a targeted frame within ±30 cents (0.2 s
+  // average) is a green 5 px line, any other targeted frame an amber 3 px one, an untargeted frame keeps the
+  // 4 px line; a run of another class starts at the last point of the run before it.
+  describe('the live curve class by the smoothed deviation (redesign §5-3 R1-2)', () => {
+    const A4_WARMUP = { midi: 69, kind: 'warmup' } as const;
+
+    function curveElements(): { tag: string; curveClass: string | null; width: string | null; radius: string | null; d: string | null }[] {
+      return Array.from(root.querySelectorAll('[data-live-curve] > *')).map((element) => ({
+        tag: element.tagName.toLowerCase(),
+        curveClass: element.getAttribute('data-curve-class'),
+        width: element.getAttribute('stroke-width'),
+        radius: element.getAttribute('r'),
+        d: element.getAttribute('d')
+      }));
+    }
+
+    function practice() {
+      const app = renderApp(root);
+      app.navigate('practice');
+      return app;
+    }
+
+    it.each([
+      [30, 'on', '5'], [-30, 'on', '5'], [0, 'on', '5'],
+      [30.1, 'off', '3'], [-30.1, 'off', '3'], [45, 'off', '3']
+    ] as const)('draws a held %f cents against the target as the %s class, %s px', (cents, curveClass, width) => {
+      const app = practice();
+
+      hold(app, 0, 300, 'A4', cents, A4_WARMUP);
+
+      expect(curveElements()).toEqual([{ tag: 'path', curveClass, width, radius: null, d: expect.any(String) }]);
+    });
+
+    it('keeps the 4 px line for frames without a target', () => {
+      const app = practice();
+
+      [0, 50, 100].forEach((timestampMs) => app.setLivePitch(voiced(timestampMs, 'A4', { cents: 45 })));
+
+      expect(curveElements()).toEqual([{ tag: 'path', curveClass: 'untargeted', width: '4', radius: null, d: expect.any(String) }]);
+    });
+
+    it('classes a frame by its 0.2 s average, not by its own deviation', () => {
+      const app = practice();
+
+      // +45 then −45 cents: each frame alone is amber; from the second frame their 0.2 s average is within 30.
+      [0, 50, 100, 150].forEach((timestampMs, index) => app.setLivePitch(voiced(timestampMs, 'A4', { cents: index % 2 === 0 ? 45 : -45, target: A4_WARMUP })));
+
+      expect(curveElements().map((element) => element.curveClass)).toEqual(['off', 'on']);
+    });
+
+    it('starts the run of another class at the last point of the run before it', () => {
+      const app = practice();
+      hold(app, 0, 300, 'A4', 0, A4_WARMUP);
+      hold(app, 350, 700, 'A4', 45, A4_WARMUP);
+      hold(app, 750, 900, 'A4', 45);
+
+      const [on, off, untargeted] = curveElements();
+      expect([on?.curveClass, off?.curveClass, untargeted?.curveClass]).toEqual(['on', 'off', 'untargeted']);
+      const lastPoint = (d: string | null | undefined) => /([\d.]+ [\d.]+)$/.exec(d ?? '')?.[1];
+      const firstPoint = (d: string | null | undefined) => /^M ([\d.]+ [\d.]+)/.exec(d ?? '')?.[1];
+      expect(firstPoint(off?.d)).toBe(lastPoint(on?.d));
+      expect(firstPoint(untargeted?.d)).toBe(lastPoint(off?.d));
+    });
+
+    it.each([
+      [0, A4_WARMUP, 'on', '4'],
+      [45, A4_WARMUP, 'off', '3'],
+      [0, null, 'untargeted', '3.5']
+    ] as const)('draws a single-frame %f cents segment as a dot of its class', (cents, target, curveClass, radius) => {
+      const app = practice();
+
+      app.setLivePitch(voiced(0, 'A4', { cents, target }));
+
+      expect(curveElements()).toEqual([{ tag: 'circle', curveClass, width: null, radius, d: null }]);
+    });
+
+    it('draws a lone first frame of a class as its dot and the next run from that point', () => {
+      const app = practice();
+      app.setLivePitch(voiced(0, 'A4', { cents: 45 }));
+
+      hold(app, 210, 400, 'A4', 0, A4_WARMUP);
+
+      const [dot, line] = curveElements();
+      expect([dot?.tag, dot?.curveClass, line?.tag, line?.curveClass]).toEqual(['circle', 'untargeted', 'path', 'on']);
+      const circle = root.querySelector('[data-live-curve] circle');
+      expect(/^M ([\d.]+ [\d.]+)/.exec(line?.d ?? '')?.[1]).toBe(`${circle?.getAttribute('cx')} ${circle?.getAttribute('cy')}`);
+    });
+
+    it('keeps the out-of-window triangles in the current colour, without a class', () => {
+      const app = practice();
+      selectFixedHighest(root, '72');
+
+      hold(app, 0, 300, 'A5', 0, { midi: 81, kind: 'warmup' });
+
+      const marker = root.querySelector('[data-live-curve] polygon[data-pitch-edge]');
+      expect(marker?.getAttribute('fill')).toBe('currentColor');
+      expect(root.querySelector('[data-live-curve] [data-curve-class]')).toBeNull();
+    });
+
+    it('leaves the result-page review curve without the Practice classes', () => {
+      const review = recordedPitchReview([voiced(0, 'A4', { target: A4_WARMUP }), voiced(100, 'A4', { target: A4_WARMUP })]);
+
+      expect(review.curveMarkup).not.toContain('data-curve-class');
+      expect(review.curveMarkup).toContain('stroke-width="4"');
     });
   });
 

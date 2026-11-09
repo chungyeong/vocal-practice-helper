@@ -114,8 +114,12 @@ export function targetPitchStatus(pitch: Pick<DetectedPitch, 'voiced' | 'note' |
 export type OctaveNoticeFrame = Pick<DetectedPitch, 'timestampMs' | 'voiced' | 'note' | 'cents' | 'target'>;
 
 export interface OctaveNoticeTracker {
-  /** Takes the next Practice live frame and returns the octave notice to show for it, if any. */
-  observe(frame: OctaveNoticeFrame): OctaveNotice | null;
+  /**
+   * Takes the next Practice live frame and returns the octave notice to show for it, if any. A given deviation
+   * (Practice passes the 0.2 s average, redesign §5-3 R1-2) is compared in place of the frame's own; null is a
+   * frame without one.
+   */
+  observe(frame: OctaveNoticeFrame, deviationCents?: number | null): OctaveNotice | null;
   /** Restarts the count, when the pitch monitor starts again or Practice stops. */
   reset(): void;
 }
@@ -130,9 +134,10 @@ export interface OctaveNoticeTracker {
 export function createOctaveNoticeTracker(): OctaveNoticeTracker {
   let run: { side: OctaveNotice; target: PitchTarget; startMs: number; lastMs: number } | null = null;
   return {
-    observe: (frame) => {
+    observe: (frame, deviationCents) => {
       const target = validTarget(frame.target);
-      const side = frame.voiced && target && Number.isFinite(frame.timestampMs) ? octaveSide(frame, target.midi) : null;
+      const deviation = !target ? null : deviationCents === undefined ? targetDeviationCents(frame, target.midi) : deviationCents;
+      const side = frame.voiced && target && Number.isFinite(frame.timestampMs) ? octaveSide(deviation) : null;
       if (!side || !target) {
         run = null;
         return null;
@@ -151,9 +156,8 @@ export function createOctaveNoticeTracker(): OctaveNoticeTracker {
   };
 }
 
-function octaveSide(pitch: Pick<DetectedPitch, 'note' | 'cents'>, targetMidi: number): OctaveNotice | null {
-  const deviation = targetDeviationCents(pitch, targetMidi);
-  if (deviation === null) {
+function octaveSide(deviation: number | null): OctaveNotice | null {
+  if (deviation === null || !Number.isFinite(deviation)) {
     return null;
   }
   if (Math.abs(deviation - OCTAVE_CENTS) <= OCTAVE_BAND_CENTS) {

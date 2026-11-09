@@ -44,6 +44,94 @@ describe('responsive style contract', () => {
     expect(css).toMatch(/prefers-reduced-motion:\s*reduce[\s\S]*data-analysis-busy="true"[\s\S]*animation:\s*none/);
   });
 
+  // Redesign 2026-11 §5-3 "R1-2 구현 기준": the Practice lane draws a targeted frame within ±30 cents green and
+  // any other targeted frame amber, both at least 3:1 against the lane in the light and both dark themes, and
+  // the reference line in a grey dashed line that the curve colours are not mistaken for.
+  describe('the Practice lane curve and reference colours', () => {
+    const TOKENS = ['--color-focus-curve-on', '--color-focus-curve-off', '--color-focus-reference', '--color-focus-surface', '--color-focus-graph'] as const;
+    type Token = (typeof TOKENS)[number];
+
+    /** The tokens of the light (:root), the dark and the system-dark theme blocks. */
+    async function themeTokens(): Promise<Record<'light' | 'dark' | 'system-dark', Record<Token, string>>> {
+      const css = (await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
+      const bodies = {
+        light: /(?:^|\})\s*:root\s*\{([^}]*--color-focus-surface[^}]*)\}/.exec(css)?.[1] ?? '',
+        dark: /\.app-shell\[data-theme="dark"\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? '',
+        'system-dark': /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*\.app-shell\[data-theme="system"\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+      };
+      const read = (body: string) => Object.fromEntries(TOKENS.map((token) => [token, new RegExp(`${token}:\\s*(#[0-9a-f]{6});`).exec(body)?.[1] ?? ''])) as Record<Token, string>;
+      return { light: read(bodies.light), dark: read(bodies.dark), 'system-dark': read(bodies['system-dark']) };
+    }
+
+    function channels(hex: string): [number, number, number] {
+      return [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16)) as [number, number, number];
+    }
+
+    // WCAG 2 relative luminance and contrast ratio.
+    function contrast(left: string, right: string): number {
+      const luminance = (hex: string) => {
+        const [red, green, blue] = channels(hex).map((value) => {
+          const channel = value / 255;
+          return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      };
+      const [lighter, darker] = [luminance(left), luminance(right)].sort((a, b) => b - a);
+      return (lighter + 0.05) / (darker + 0.05);
+    }
+
+    it('checks the contrast ratio the WCAG way', () => {
+      expect(contrast('#ffffff', '#000000')).toBeCloseTo(21, 5);
+      expect(contrast('#777777', '#ffffff')).toBeCloseTo(4.48, 2);
+    });
+
+    it('defines every curve and reference token in all three theme blocks', async () => {
+      for (const [theme, tokens] of Object.entries(await themeTokens())) {
+        for (const token of TOKENS) {
+          expect(tokens[token], `${theme} ${token}`).toMatch(/^#[0-9a-f]{6}$/);
+        }
+      }
+    });
+
+    it('keeps the green and the amber curve at least 3:1 against the lane in every theme', async () => {
+      for (const [theme, tokens] of Object.entries(await themeTokens())) {
+        expect(contrast(tokens['--color-focus-curve-on'], tokens['--color-focus-surface']), `${theme} on`).toBeGreaterThanOrEqual(3);
+        expect(contrast(tokens['--color-focus-curve-off'], tokens['--color-focus-surface']), `${theme} off`).toBeGreaterThanOrEqual(3);
+      }
+    });
+
+    it('makes the on curve green, the off curve amber and the reference grey, each distinct from the others', async () => {
+      for (const [theme, tokens] of Object.entries(await themeTokens())) {
+        const [onRed, onGreen, onBlue] = channels(tokens['--color-focus-curve-on']);
+        const [offRed, offGreen, offBlue] = channels(tokens['--color-focus-curve-off']);
+        const reference = channels(tokens['--color-focus-reference']);
+        expect(onGreen > onRed && onGreen > onBlue, `${theme} on is green`).toBe(true);
+        expect(offRed > offGreen && offGreen > offBlue, `${theme} off is amber`).toBe(true);
+        expect(Math.max(...reference) - Math.min(...reference), `${theme} reference is grey`).toBeLessThanOrEqual(32);
+        const colours = [tokens['--color-focus-curve-on'], tokens['--color-focus-curve-off'], tokens['--color-focus-reference'], tokens['--color-focus-graph']];
+        expect(new Set(colours).size, `${theme} colours`).toBe(4);
+      }
+    });
+
+    it('colours the curve classes from the tokens and draws the reference lines grey and dashed', async () => {
+      const css = (await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
+
+      expect(css).toMatch(/\.live-pitch-chart \[data-curve-class="on"\]\s*\{\s*color:\s*var\(--color-focus-curve-on\);\s*\}/);
+      expect(css).toMatch(/\.live-pitch-chart \[data-curve-class="off"\]\s*\{\s*color:\s*var\(--color-focus-curve-off\);\s*\}/);
+      // No rule sets the stroke or fill of the live curve, which would cover the class colours.
+      expect(css).not.toMatch(/\[data-live-curve\][^{]*\{[^}]*\b(stroke|fill)\s*:/);
+      expect(css).toMatch(/\.live-pitch-chart \[data-reference-curve\] path\s*\{[^}]*stroke:\s*var\(--color-focus-reference\);[^}]*stroke-dasharray:/);
+      expect(css).toMatch(/\.live-pitch-chart \[data-target-lane\]\s*\{\s*color:\s*var\(--color-focus-reference\);\s*\}/);
+    });
+
+    it('keeps the height of an empty lane status pill and hides it', async () => {
+      const css = (await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
+
+      expect(/\.lane-heading \.status-pill\s*\{([^}]*)\}/.exec(css)?.[1]).toMatch(/min-block-size:\s*calc\(1\.4em \+ 2 \* var\(--space-2\)\);/);
+      expect(css).toMatch(/\.lane-heading \.status-pill:empty\s*\{\s*visibility:\s*hidden;\s*\}/);
+    });
+  });
+
   // Redesign 2026-11 §9.3: a touch screen has no pointer to move away, so a hover style left on a tapped
   // control stays painted until the next touch. Every :hover rule applies only where the device can hover.
   describe('hover styles on touch screens', () => {

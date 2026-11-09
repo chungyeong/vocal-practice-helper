@@ -562,3 +562,111 @@ test('names the first analysed note in the raised key in the rest after the firs
   // The melody opens on A3 (220 Hz); one semitone up is A♯3.
   expect(shown.note).toBe('1옥 라♯ · A♯3');
 });
+
+// Redesign §5-3 "R1-2 구현 기준": a microphone tone that follows the warm-up target in the media area, on it or
+// window.__toneOffsetCents away; before the warm-up plays (no target) it is a steady A3.
+async function useTargetFollowingMicrophone(page) {
+  await page.addInitScript(() => {
+    window.__toneOffsetCents = 0;
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      configurable: true,
+      value: async () => {
+        const context = new AudioContext();
+        const oscillator = context.createOscillator();
+        oscillator.frequency.value = 220;
+        const destination = context.createMediaStreamDestination();
+        oscillator.connect(destination);
+        oscillator.start();
+        await context.resume();
+        const names = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+        setInterval(() => {
+          // The scientific name ends the target label, for example "1옥 도 · C3".
+          const match = /([A-G]♯?)(\d)$/.exec(document.querySelector('[data-target-note]')?.textContent ?? '');
+          if (match) {
+            const midi = (Number(match[2]) + 1) * 12 + names.indexOf(match[1]);
+            oscillator.frequency.value = 440 * 2 ** ((midi - 69 + window.__toneOffsetCents / 100) / 12);
+          }
+        }, 5);
+        return destination.stream;
+      }
+    });
+  });
+}
+
+/**
+ * The computed stroke, stroke width and dash of the first element matching the selector, and its contrast with
+ * the lane; null while there is none. It is read in one task, since every live frame redraws the curve.
+ */
+function curveStyle(page, selector) {
+  return page.evaluate((elementSelector) => {
+    const element = document.querySelector(elementSelector);
+    if (!element) {
+      return null;
+    }
+    const rgb = (colour) => (/rgba?\((\d+), (\d+), (\d+)/.exec(colour) ?? []).slice(1).map(Number);
+    const luminance = (colour) => {
+      const [red, green, blue] = rgb(colour).map((value) => {
+        const channel = value / 255;
+        return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const style = getComputedStyle(element);
+    const colour = element.tagName.toLowerCase() === 'circle' ? style.fill : style.stroke;
+    const lane = getComputedStyle(document.querySelector('.app-shell')).backgroundColor;
+    const [lighter, darker] = [luminance(colour), luminance(lane)].sort((a, b) => b - a);
+    return { colour, width: style.strokeWidth, dash: style.strokeDasharray, contrast: (lighter + 0.05) / (darker + 0.05) };
+  }, selector);
+}
+
+/** Waits for an element matching the selector and returns its curveStyle. */
+async function curveStyleWhenDrawn(page, selector) {
+  await expect.poll(() => curveStyle(page, selector), { timeout: 10_000 }).not.toBeNull();
+  return curveStyle(page, selector);
+}
+
+// The colour tokens of styles.css for each theme block the Practice lane can be drawn in.
+const LANE_COLOURS = {
+  light: { on: 'rgb(76, 195, 138)', off: 'rgb(240, 177, 62)', untargeted: 'rgb(144, 183, 255)', reference: 'rgb(143, 152, 163)' },
+  dark: { on: 'rgb(92, 207, 142)', off: 'rgb(242, 184, 75)', untargeted: 'rgb(157, 192, 255)', reference: 'rgb(154, 163, 173)' }
+};
+
+for (const [name, colorScheme, themeOption, colours] of [
+  ['the light theme', 'light', null, LANE_COLOURS.light],
+  ['the dark theme', 'light', 'dark', LANE_COLOURS.dark],
+  ['the system dark theme', 'dark', null, LANE_COLOURS.dark]
+]) {
+  test(`draws the live curve green 5 px on the target, amber 3 px off it and 4 px without one, and the target line grey dashed, in ${name}`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.emulateMedia({ colorScheme });
+    await useTargetFollowingMicrophone(page);
+    await page.goto('/');
+    if (themeOption) {
+      await page.locator('[data-action="open-settings"]').click();
+      await page.locator(`[data-theme-option="${themeOption}"]`).click();
+      await page.locator('[data-action="open-library"]').click();
+    }
+    await page.locator('[data-action="new-warmup"]').first().click();
+    await page.locator('[data-action="start-warmup"]').click();
+    await waitForMicrophone(page);
+
+    expect(await curveStyleWhenDrawn(page, '[data-live-curve] path[data-curve-class="untargeted"]')).toMatchObject({ colour: colours.untargeted, width: '4px' });
+
+    await page.locator('[data-action="toggle-playback"]').click();
+    await expect(page.locator('[data-live-status]')).toHaveText(/^목표 .+ · 맞아요$/, { timeout: 10_000 });
+    const onStyle = await curveStyleWhenDrawn(page, '[data-live-curve] path[data-curve-class="on"]');
+    expect(onStyle).toMatchObject({ colour: colours.on, width: '5px' });
+    expect(onStyle.contrast).toBeGreaterThanOrEqual(3);
+    const lane = await curveStyleWhenDrawn(page, '[data-target-lane-slot] path[data-target-lane]');
+    expect(lane.colour).toBe(colours.reference);
+    expect(lane.dash).not.toBe('none');
+
+    await page.evaluate(() => {
+      window.__toneOffsetCents = 300;
+    });
+    await expect(page.locator('[data-live-status]')).toHaveText(/^목표 .+ · 다른 음이에요$/, { timeout: 10_000 });
+    const offStyle = await curveStyleWhenDrawn(page, '[data-live-curve] path[data-curve-class="off"]');
+    expect(offStyle).toMatchObject({ colour: colours.off, width: '3px' });
+    expect(offStyle.contrast).toBeGreaterThanOrEqual(3);
+  });
+}
