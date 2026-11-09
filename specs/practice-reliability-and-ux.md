@@ -378,7 +378,8 @@ single-buffer cache, pending semantics, and failure degradation.
    and octave labels used in Practice. Audio-only recording stores timestamped
    pitch frames and renders the equivalent review chart on the result page.
 9. When a local estimated reference is available, the chart distinguishes it
-   from the student's detected pitch in text and by a dashed orange line. The
+   from the student's detected pitch in text and by a dashed grey line
+   (amended 2026-11-09, `specs/redesign-2026-11.md` §5-3 R1-2: previously orange). The
    estimate is used as a practice target only where it is labelled as an
    estimate (see Target-note feedback and take summary); it is never presented
    as exact. When the playback position is unknown or not finite, no reference
@@ -521,9 +522,9 @@ single-buffer cache, pending semantics, and failure degradation.
    unvoiced or untargeted, follows a gap over 250 ms, when the target changes,
    or when the pitch monitor restarts. The recording overlay shows the status without that notice. An
    `estimate` target is labelled as the estimated reference. Without a
-   target, the nearest-semitone status (±10 cents) is unchanged. Practice and
-   the recording overlay show the same status, except that only Practice shows
-   the octave notice.
+   target, the recording overlay keeps the nearest-semitone status (±10 cents).
+   Practice follows the amendment above (four steps, no status without a
+   target); only Practice shows the octave notice.
 3. A finished recording's result view shows a take summary computed from its
    stored frames, with each frame's deviation measured as in clause 2
    (unfolded cents). A frame counts for the time until the
@@ -579,10 +580,12 @@ single-buffer cache, pending semantics, and failure degradation.
    use the automatic-analysis wording. Re-running analysis
    replaces only `analysis` events; when a `manual` and an `analysis` event
    share a time, the `manual` event wins.
-5. Practice renders these held notes as an orange dashed stepped reference line
-   behind the student's blue live-pitch curve. Gaps remain gaps. When automatic
-   events are present, the concise explanation is: `주황 점선은 자동 분석 기준선,
-   파란 선은 내 목소리입니다.`
+5. Practice renders these held notes as a grey dashed stepped reference line
+   behind the student's live-pitch curve, which is green within 30 cents of the
+   target and amber outside it (amended 2026-11-09, `specs/redesign-2026-11.md`
+   §5-3 R1-2). Gaps remain gaps. When automatic events are present, the lane
+   shows the `추정 기준` badge (§5-1 R1-1), which replaced the earlier colour
+   legend sentence.
 6. The reference sequence is transposed by the same semitone shift as the
    practice source, including a queued next-pass key change. Feedback against
    automatically estimated reference notes is labelled as feedback against an

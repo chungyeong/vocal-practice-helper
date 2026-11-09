@@ -46,8 +46,9 @@ Scope: local song templates only
 9. Any estimated reference is shifted by the same active semitone shift as
    source playback. A queued key change therefore affects the reference on the
    same next pass as the processed source.
-10. The source lane and practice chart identify the orange dashed line as
-   `자동 분석 기준선`; the blue line is always the student's detected pitch.
+10. The practice lane identifies an automatic reference by the `추정 기준`
+   badge; the reference is a grey dashed line and the student's curve is green
+   or amber against it (amended 2026-11-09, `specs/redesign-2026-11.md` §5-3).
 
 ## Non-goals
 
