@@ -2,6 +2,7 @@
 
 import { renderApp as renderProductionApp, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
 import { playbackFailureMessage, practiceRestLabel, uiFeedbackMessage } from '../../src/i18n/catalog';
+import { LocalPracticeSession } from '../../src/app-runtime';
 import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
@@ -738,6 +739,128 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
 
       app.setPlaybackState('idle');
       expect(status()).toBe(saveFailure);
+    });
+
+    it('restores a failure the queued key notice stood in for when playback stops', async () => {
+      const { app } = await playWithPresenter({ onPracticeRepeatSettingsChange: async () => { throw new Error('quota'); } });
+      const saveFailure = uiFeedbackMessage('ko', 'repeat-settings-save-failed');
+      const loopCount = control<HTMLSelectElement>('[name="practice-loop-count"]');
+      loopCount.value = '5';
+      loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+      await vi.waitFor(() => expect(status()).toBe(saveFailure));
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+
+      app.setPlaybackState('idle');
+      expect(status()).toBe(saveFailure);
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe(saveFailure);
+    });
+
+    // A repeat count raised mid-run adds passes to the playing run from the next pass (practice-reliability-and-ux
+    // §6); the transport shows "반복 n/N" with the pass that plays, and a stop withdraws the notices of the added passes.
+    describe('with the real song session after a repeat count raised mid-run', () => {
+      async function playWithSession(overrides: Partial<PracticeTemplate> = {}) {
+        let current = createTemplate({ restSeconds: 0, ...overrides });
+        const ends: Array<() => void> = [];
+        const port = {
+          play: vi.fn(async (request: { onEnded: () => void }) => {
+            ends.push(request.onEnded);
+            return 'started' as const;
+          }),
+          pause: vi.fn(async () => undefined),
+          resume: vi.fn(async () => undefined),
+          stop: vi.fn()
+        };
+        let presenter: ReturnType<typeof createPracticeProgressPresenter> | null = null;
+        const session = new LocalPracticeSession(port, () => undefined, (event) => presenter?.handleSessionEvent(event));
+        session.setTemplate(current);
+        const app = await openPractice(current, {
+          onTogglePlayback: async () => {
+            presenter?.beginSongRun(current.loopCount);
+            await session.start();
+            return session.playbackState;
+          },
+          // As main.ts: a saved repeat change updates the current template and the playing session.
+          onPracticeRepeatSettingsChange: async (settings) => {
+            current = { ...current, ...settings };
+            session.updateRepeatSettings(settings);
+            return current;
+          }
+        });
+        presenter = createPracticeProgressPresenter({
+          view: app,
+          locale: () => 'ko',
+          activeSemitoneShift: () => session.activeSemitoneShift,
+          activeTempoRate: () => session.activeTempoRate,
+          templateLoopCount: () => current.loopCount
+        });
+        control('[data-action="toggle-playback"]').click();
+        await vi.waitFor(() => expect(status()).toBe('1회차 재생 중'));
+        openSettings();
+        const loopCount = control<HTMLSelectElement>('[name="practice-loop-count"]');
+        loopCount.value = '5';
+        loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+        await vi.waitFor(() => expect(loopCount.disabled).toBe(false));
+        // The practice wiring's stop for a microphone failure, a failed background pause or a recording teardown.
+        const stopPractice = () => {
+          session.stop();
+          app.setPlaybackState('idle');
+          app.setRestCountdown(null);
+        };
+        return { app, ends, stopPractice };
+      }
+      const stage = () => control('.practice-stage').textContent;
+      const endPass = async (ends: Array<() => void>) => {
+        const passes = ends.length;
+        ends.at(-1)?.();
+        await vi.waitFor(() => expect(ends.length).toBe(passes + 1));
+      };
+
+      it('keeps the total of the playing pass and shows the new total from the next pass', async () => {
+        const { ends } = await playWithSession();
+        expect(stage()).toBe('1/3회');
+
+        await endPass(ends);
+        expect(stage()).toBe('2/5회');
+        await endPass(ends);
+        await endPass(ends);
+        expect(stage()).toBe('4/5회');
+        expect(status()).toBe('4회차 재생 중');
+      });
+
+      it('withdraws the playing notice of an added pass when playback stops', async () => {
+        const { ends, stopPractice } = await playWithSession();
+        await endPass(ends);
+        await endPass(ends);
+        await endPass(ends);
+        expect(status()).toBe('4회차 재생 중');
+
+        stopPractice();
+        expect(status()).toBe('');
+      });
+
+      it('withdraws the rest notice before an added pass when playback stops', async () => {
+        const { ends, stopPractice } = await playWithSession({ restSeconds: 1 });
+        vi.useFakeTimers();
+        try {
+          for (let pass = 1; pass <= 3; pass += 1) {
+            ends.at(-1)?.();
+            await vi.advanceTimersByTimeAsync(0);
+            expect(status()).toBe(`다음 ${pass + 1}회차 전 휴식`);
+            await vi.advanceTimersByTimeAsync(1_100);
+            expect(status()).toBe(`${pass + 1}회차 재생 중`);
+          }
+          ends.at(-1)?.();
+          await vi.advanceTimersByTimeAsync(0);
+          expect(status()).toBe('다음 5회차 전 휴식');
+
+          stopPractice();
+          expect(status()).toBe('');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
     });
   });
 

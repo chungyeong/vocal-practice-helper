@@ -23,7 +23,10 @@ export interface PracticeProgressPresenterDependencies {
 }
 
 export interface PracticeProgressPresenter {
-  /** Snapshots the total passes of a song run the student just started. */
+  /**
+   * Shows the first pass of a song run the student just started with its total passes. Each later pass shows the
+   * repeat count set when it starts, so a repeat change mid-run counts from the next pass.
+   */
   beginSongRun(totalPasses: number): void;
   endSongRun(): void;
   handleSessionEvent(event: PracticeProgressEvent): void;
@@ -39,13 +42,16 @@ export interface PracticeProgressPresenter {
  * background stop only resets it to idle and shows its message. A warm-up
  * pass start marks its run active and every other warm-up event ends it. The
  * warm-up target note is left to the practice wiring, which judges it and
- * clears it as the run ends (redesign §9.5).
+ * clears it as the run ends (redesign §9.5). Its waiting and progress notices are marked as such, so the
+ * Practice view withdraws them when playback stops (redesign §5-1 S4a); a completion message is no such notice.
  */
 export function createPracticeProgressPresenter(dependencies: PracticeProgressPresenterDependencies): PracticeProgressPresenter {
   const { view } = dependencies;
   let activeSongTotalPasses: number | null = null;
   const message = (key: PracticeRuntimeMessageKey, parameters?: PracticeRuntimeMessageParameters) =>
     view.setPracticeMessage(practiceRuntimeMessage(dependencies.locale(), key, parameters));
+  const progressNotice = (key: PracticeRuntimeMessageKey, parameters?: PracticeRuntimeMessageParameters) =>
+    view.setPracticeMessage(practiceRuntimeMessage(dependencies.locale(), key, parameters), true);
   const returnToFirstPass = () => {
     activeSongTotalPasses = null;
     view.setPracticePass(1);
@@ -64,18 +70,18 @@ export function createPracticeProgressPresenter(dependencies: PracticeProgressPr
         case 'play':
           view.setRestCountdown(null);
           view.setReferenceSemitoneShift(dependencies.activeSemitoneShift(), dependencies.activeTempoRate());
-          view.setPracticePass(event.pass, activeSongTotalPasses ?? dependencies.templateLoopCount() ?? event.pass);
-          message('playing', { pass: event.pass });
+          view.setPracticePass(event.pass, dependencies.templateLoopCount() ?? activeSongTotalPasses ?? event.pass);
+          progressNotice('playing', { pass: event.pass });
           return;
         case 'preparing-shift':
           // Tempo-only renders also emit this event with a zero shift; the
           // catalog message describes a key change, so keep the play message.
           if (event.semitoneShift !== 0) {
-            message('preparing-shift', { semitoneShift: event.semitoneShift });
+            progressNotice('preparing-shift', { semitoneShift: event.semitoneShift });
           }
           return;
         case 'playback-started':
-          message('playing', { pass: event.pass });
+          progressNotice('playing', { pass: event.pass });
           return;
         case 'playback-failed':
           view.setRestCountdown(null);
@@ -84,24 +90,24 @@ export function createPracticeProgressPresenter(dependencies: PracticeProgressPr
           return;
         case 'playback-interrupted':
           view.setPlaybackState('paused');
-          message('interrupted');
+          progressNotice('interrupted');
           return;
         case 'playback-backgrounded':
           view.setPlaybackState('paused');
-          message('backgrounded');
+          progressNotice('backgrounded');
           return;
         case 'rest':
           view.setRestCountdown({ nextPass: event.nextPass, remainingMs: event.durationMs, totalMs: event.durationMs });
-          message('rest', { nextPass: event.nextPass });
+          progressNotice('rest', { nextPass: event.nextPass });
           return;
         case 'rest-resumed':
-          message('rest', { nextPass: event.nextPass });
+          progressNotice('rest', { nextPass: event.nextPass });
           return;
         case 'rest-progress':
           view.setRestCountdown({ nextPass: event.nextPass, remainingMs: event.remainingMs, totalMs: event.totalMs });
           return;
         case 'paused':
-          message('paused');
+          progressNotice('paused');
           return;
         case 'complete':
           view.setRestCountdown(null);
@@ -121,7 +127,7 @@ export function createPracticeProgressPresenter(dependencies: PracticeProgressPr
       view.setPracticePass(1);
       if (event.type === 'interrupted' || event.type === 'backgrounded') {
         view.setPlaybackState('idle');
-        message(event.type);
+        progressNotice(event.type);
       }
     }
   };
