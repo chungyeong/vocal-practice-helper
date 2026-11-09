@@ -61,6 +61,8 @@ function createRecording(): LocalRecording {
 
 describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () => {
   let root: HTMLDivElement;
+  // Every app a test renders; each is destroyed after the test, so Android back reaches only the next test's app.
+  let apps: LocalPracticeApp[] = [];
 
   beforeEach(() => {
     root = document.createElement('div');
@@ -68,12 +70,16 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
   });
 
   afterEach(() => {
+    apps.forEach((app) => app.destroy());
+    apps = [];
     root.remove();
     vi.unstubAllGlobals();
   });
 
   function renderApp(options: RenderAppOptions = {}): LocalPracticeApp {
-    return renderProductionApp(root, { locale: 'ko', languagePreference: 'ko', onStartPitchMonitor: () => undefined, ...options });
+    const app = renderProductionApp(root, { locale: 'ko', languagePreference: 'ko', onStartPitchMonitor: () => undefined, ...options });
+    apps.push(app);
+    return app;
   }
 
   async function openPractice(template: PracticeTemplate = createTemplate(), options: RenderAppOptions = {}): Promise<LocalPracticeApp> {
@@ -352,6 +358,66 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
 
     first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
     expect(document.activeElement).toBe(last);
+  });
+
+  it('brings keyboard focus that is outside an open sheet back into it on Tab', async () => {
+    await openPractice();
+    openSettings();
+    // jsdom does not apply inert, so a control of the screen behind can still hold focus here.
+    const behind = control('[data-practice-screen] [data-action="open-library"]');
+    behind.focus();
+
+    behind.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+
+    expect(sheet('practice-settings')?.contains(document.activeElement)).toBe(true);
+  });
+
+  // Redesign §5-1 R1-1 S4a: the key "applies from the next repetition and shows while it is being prepared".
+  it('shows the key waiting for the next pass in S4a and hides it once that pass plays at it', async () => {
+    const app = await openPractice(createTemplate(), { onSemitoneChange: vi.fn() });
+    openSettings();
+    const pending = () => control<HTMLElement>('[data-sheet="practice-settings"] [data-key-pending]');
+    expect(pending().hidden).toBe(true);
+
+    app.setPlaybackState('playing');
+    control('[data-action="shift-up"]').click();
+    expect(pending().hidden).toBe(false);
+    expect(pending().textContent).toBe('키 +1 반음 준비 중');
+
+    app.setReferenceSemitoneShift(1, 1);
+    expect(pending().hidden).toBe(true);
+    expect(pending().textContent).toBe('');
+  });
+
+  // A title save stores the name only: the key and tempo the student changed before it stay as shown and as requested.
+  it('keeps the key and tempo changed before a title save in S4a and in the session', async () => {
+    const template = createTemplate();
+    const onSemitoneChange = vi.fn();
+    const onTempoRateChange = vi.fn();
+    const onPracticeTitleChange = vi.fn(async (_id: string, name: string) => ({ ...template, name }));
+    await openPractice(template, { onSemitoneChange, onTempoRateChange, onPracticeTitleChange });
+    openSettings();
+    control('[data-action="shift-up"]').click();
+    control('[data-action="shift-up"]').click();
+    control('[data-action="tempo-down"]').click();
+    const title = control<HTMLInputElement>('[name="practice-title"]');
+    title.focus();
+    title.value = 'Verse';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+    control<HTMLElement>('[data-sheet-layer="practice-settings"] .sheet-backdrop').click();
+    await vi.waitFor(() => expect(root.querySelector('[data-practice-title]')?.textContent).toBe('Verse'));
+    await vi.waitFor(() => expect(control<HTMLInputElement>('[name="practice-title"]').disabled).toBe(false));
+
+    openSettings();
+    expect(control('[data-practice-key]').textContent).toBe('+2 반음');
+    control('[data-action="shift-up"]').click();
+    control('[data-action="tempo-down"]').click();
+
+    expect(control('[data-practice-key]').textContent).toBe('+3 반음');
+    // The session takes key steps: it was asked for +1 three times.
+    expect(onSemitoneChange.mock.calls.map(([step]) => step)).toEqual([1, 1, 1]);
+    expect(control('[data-practice-tempo]').textContent).toBe('90%');
+    expect(onTempoRateChange).toHaveBeenLastCalledWith(0.9);
   });
 
   it('disables key and tempo with the reason on a low-memory device and keeps the other settings usable', async () => {

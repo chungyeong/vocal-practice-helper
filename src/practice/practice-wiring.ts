@@ -1,6 +1,6 @@
 import type { LocalPracticeSession } from '../app-runtime';
 import type { PitchTarget } from '../audio/pitch';
-import { createWarmupSchedule, type WarmupAudioEngine } from '../audio/warmup-engine';
+import { createWarmupSchedule, type WarmupAudioEngine, type WarmupScheduleNote } from '../audio/warmup-engine';
 import type { Segment } from '../domain/models';
 import type { RuntimeLocale } from '../i18n/runtime-locale';
 import type { LocalPracticeStore, PracticeTemplate } from '../storage/local-store';
@@ -176,13 +176,13 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     const play = ++warmupPlays;
     const totalPasses = template.loopCount;
     const options = { ...template.warmup, passes: totalPasses, restSeconds: template.restSeconds };
-    // The first target note of each pass, for the rest display before it.
-    const firstNotes = new Map<number, string>();
-    for (const note of createWarmupSchedule(options)) {
-      if (!firstNotes.has(note.pass)) {
-        firstNotes.set(note.pass, note.targetNote);
-      }
-    }
+    // The first target note of each pass, for the rest display before it. It is read at the first rest, once the
+    // engine has stopped any earlier run and accepted the options; options it rejects fail the play below.
+    let firstNotes: Map<number, string> | null = null;
+    const firstNoteOf = (pass: number): string | null => {
+      firstNotes ??= firstTargetNotes(createWarmupSchedule(options));
+      return firstNotes.get(pass) ?? null;
+    };
     let currentPass = 1;
     setWarmupTarget(null);
     endWarmupRest();
@@ -204,7 +204,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
         () => {
           setWarmupTarget(null);
           if (play === warmupPlays) {
-            beginWarmupRest(currentPass + 1, template.restSeconds * 1_000, firstNotes.get(currentPass + 1) ?? null);
+            beginWarmupRest(currentPass + 1, template.restSeconds * 1_000, firstNoteOf(currentPass + 1));
           }
         }
       );
@@ -394,4 +394,15 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       });
     }
   };
+}
+
+/** The first target note of each pass of a warm-up schedule. */
+function firstTargetNotes(schedule: readonly WarmupScheduleNote[]): Map<number, string> {
+  const firstNotes = new Map<number, string>();
+  for (const note of schedule) {
+    if (!firstNotes.has(note.pass)) {
+      firstNotes.set(note.pass, note.targetNote);
+    }
+  }
+  return firstNotes;
 }

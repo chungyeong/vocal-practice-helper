@@ -93,6 +93,15 @@ function laneGeometry(root: HTMLElement): { x1: number; y: number; x2: number } 
   return { x1: Number(matched[1]), y: Number(matched[2]), x2: Number(matched[3]) };
 }
 
+// The lane box before layout is 360×320 px (jsdom has none). Its plotting area leaves 66 px at the left for the
+// Korean axis names with the scientific name ("2옥 도 · C4"), 8 px at the right and 12 px above and below.
+const KOREAN_BOTH_PLOT = { x1: 66, x2: 352, top: 12, bottom: 308 };
+
+/** The height of a note in that plot for a one-octave viewport from lowMidi. */
+function plotY(midi: number, lowMidi: number): number {
+  return KOREAN_BOTH_PLOT.bottom - ((KOREAN_BOTH_PLOT.bottom - KOREAN_BOTH_PLOT.top) * (midi - lowMidi)) / 12;
+}
+
 // The lane's plotting area spans the semitone lines of its axis; a note sits on its own line.
 function plotEdges(root: HTMLElement): { x1: number; x2: number } {
   const tick = root.querySelector('[data-pitch-axis] [data-pitch-semitone-tick]');
@@ -234,10 +243,13 @@ describe('practice pitch display', () => {
 
       expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: latestCurvePointY(root) });
       expect(laneGeometry(root).y).toBe(noteLineY(root, 64));
+      expect(plotEdges(root)).toEqual({ x1: KOREAN_BOTH_PLOT.x1, x2: KOREAN_BOTH_PLOT.x2 });
+      expect(laneGeometry(root).y).toBeCloseTo(plotY(64, 60), 1);
 
       [100, 200, 300, 400].forEach((timestampMs) => app.setLivePitch(voiced(timestampMs, 'C5')));
       expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis('ko', D4_TO_D5));
       expect(laneGeometry(root).y).toBe(noteLineY(root, 64));
+      expect(laneGeometry(root).y).toBeCloseTo(plotY(64, 62), 1);
       app.setLivePitch(voiced(500, 'E4'));
 
       expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: latestCurvePointY(root) });
@@ -294,11 +306,13 @@ describe('practice pitch display', () => {
       app.setLivePitch(voiced(0, 'C4'));
       expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: latestCurvePointY(root) });
       expect(laneGeometry(root).y).toBe(noteLineY(root, 60));
+      expect(laneGeometry(root)).toEqual({ x1: KOREAN_BOTH_PLOT.x1, y: KOREAN_BOTH_PLOT.bottom, x2: KOREAN_BOTH_PLOT.x2 });
 
       app.setWarmupTargetNote('C5');
       app.setLivePitch(voiced(1_000, 'C5'));
       expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: latestCurvePointY(root) });
       expect(laneGeometry(root).y).toBe(noteLineY(root, 72));
+      expect(laneGeometry(root)).toEqual({ x1: KOREAN_BOTH_PLOT.x1, y: KOREAN_BOTH_PLOT.top, x2: KOREAN_BOTH_PLOT.x2 });
 
       app.setWarmupTargetNote('B3');
       expect(root.querySelector('[data-target-lane]')?.getAttribute('data-target-edge')).toBe('below');

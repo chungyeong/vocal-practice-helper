@@ -107,7 +107,7 @@ a { display: inline-flex; align-items: center; min-block-size: var(--control-hei
   align-content: center;
   gap: var(--space-3);
   margin-inline: auto;
-  padding: var(--space-8) var(--space-5);
+  padding: max(var(--space-8), env(safe-area-inset-top, 0px)) max(var(--space-5), env(safe-area-inset-right, 0px)) max(var(--space-8), env(safe-area-inset-bottom, 0px)) max(var(--space-5), env(safe-area-inset-left, 0px));
 }
 
 .boot-screen p, .boot-screen h1 { margin: 0; }
@@ -130,11 +130,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 :root { --native-ad-reserved: 0px; }
 :root[data-native-ad-visible] { --native-ad-reserved: calc(var(--native-ad-inset, 0px) + env(safe-area-inset-bottom, 0px)); }
 
+/* Redesign 2026-11 §5-1 R1-1: the page draws under the system bars (viewport-fit=cover, Android 15+ edge to edge),
+   so every screen keeps its first and last rows and its sides inside the safe area. Without a banner the bottom
+   inset is kept below the page; the banner reserve already holds it. */
 .app-shell {
   inline-size: min(100%, var(--page-width));
   min-block-size: 100vh;
   margin-inline: auto;
-  padding: var(--space-6) var(--space-5) calc(var(--space-12) + var(--native-ad-reserved));
+  padding: max(var(--space-6), env(safe-area-inset-top, 0px)) max(var(--space-5), env(safe-area-inset-right, 0px)) calc(var(--space-12) + max(var(--native-ad-reserved), env(safe-area-inset-bottom, 0px))) max(var(--space-5), env(safe-area-inset-left, 0px));
   background: var(--color-page);
   color: var(--color-ink);
 }
@@ -416,7 +419,7 @@ input, select {
 .waveform-ranges { display: grid; gap: var(--space-3); }
 .waveform-ranges label { color: var(--color-ink-muted); font-size: var(--text-xs); }
 .waveform-ranges input[type="range"] { min-block-size: var(--control-height); padding: 0; accent-color: var(--color-primary); }
-.confirm-dialog { position: fixed; inset-inline: 50%; inset-block-end: calc(var(--space-6) + var(--native-ad-reserved)); z-index: 2; inline-size: min(calc(100% - var(--space-10)), 34rem); transform: translateX(-50%); padding: var(--space-6); border: var(--border-hairline) solid var(--color-line-strong); border-radius: var(--radius-xl); background: var(--color-surface-raised); box-shadow: var(--shadow-raised); }
+.confirm-dialog { position: fixed; inset-inline: 50%; inset-block-end: calc(var(--space-6) + max(var(--native-ad-reserved), env(safe-area-inset-bottom, 0px))); z-index: 2; inline-size: min(calc(100% - var(--space-10)), 34rem); transform: translateX(-50%); padding: var(--space-6); border: var(--border-hairline) solid var(--color-line-strong); border-radius: var(--radius-xl); background: var(--color-surface-raised); box-shadow: var(--shadow-raised); }
 .confirm-dialog h2 { margin-block: var(--space-2); }
 .confirm-dialog p:not(.kicker) { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 .confirm-dialog p.dialog-message { margin-block-start: var(--space-3); color: var(--color-danger); }
@@ -500,7 +503,8 @@ input, select {
 .lane-gate > p:not(.kicker) { color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 .practice-screen > .practice-message { min-block-size: 1.25rem; margin: 0; color: var(--color-focus-record); font-size: var(--text-xs); line-height: 1.6; }
 
-/* The transport: the section, play, record and settings in one row; 4.5rem plus the bottom inset at most. */
+/* The transport: the section, play, record and settings in one row; 4.5625rem high, or the bottom inset in place of
+   its 0.5rem bottom padding when that is larger. */
 .practice-transport { position: sticky; inset-block-end: 0; z-index: 2; display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr) minmax(0, 1fr); align-items: center; justify-items: center; gap: var(--space-1); margin-inline: calc(var(--space-4) * -1); padding-block-start: var(--space-2); padding-block-end: max(var(--space-2), env(safe-area-inset-bottom, 0px)); padding-inline: var(--space-2); border-block-start: var(--border-hairline) solid var(--color-line); background: var(--color-page); }
 .transport-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem; inline-size: 100%; min-inline-size: var(--control-height); min-block-size: var(--control-height); padding: var(--space-1); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--color-ink); font-size: var(--text-xs); font-weight: 750; line-height: 1.3; }
 @media (hover: hover) { .transport-button:not(:disabled):hover { background: var(--color-secondary); } }
@@ -610,7 +614,7 @@ input, select {
 .launch-ad-frame iframe { display: block; inline-size: 100%; block-size: 15rem; border: 0; background: var(--color-surface); }
 
 @media (min-width: 44rem) {
-  .app-shell { padding: var(--space-8) var(--space-10) calc(var(--space-16) + var(--native-ad-reserved)); }
+  .app-shell { padding: max(var(--space-8), env(safe-area-inset-top, 0px)) max(var(--space-10), env(safe-area-inset-right, 0px)) calc(var(--space-16) + max(var(--native-ad-reserved), env(safe-area-inset-bottom, 0px))) max(var(--space-10), env(safe-area-inset-left, 0px)); }
   .home-intro { padding-block: var(--space-16); }
   .warmup-note { flex-direction: row; align-items: center; justify-content: space-between; }
   .warmup-note > div { min-inline-size: 0; }
@@ -620,7 +624,7 @@ input, select {
 }
 
 @media (max-width: 25rem) {
-  .app-shell { padding-inline: var(--space-4); }
+  .app-shell { padding-inline: max(var(--space-4), env(safe-area-inset-left, 0px)) max(var(--space-4), env(safe-area-inset-right, 0px)); }
   .setting-grid { grid-template-columns: 1fr; }
   .waveform-actions { grid-template-columns: 1fr; }
   .reference-analysis { grid-template-columns: 1fr; }

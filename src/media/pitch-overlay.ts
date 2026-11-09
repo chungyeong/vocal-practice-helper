@@ -2,12 +2,13 @@ import type { DetectedPitch } from '../audio/pitch';
 import { recordingOverlayCopy, type AppLocale } from '../i18n/catalog';
 import { targetPitchStatus } from '../practice/target-pitch';
 import { drawPitchSegments } from '../ui/pitch-canvas';
-import { advancePitchViewport, createPitchViewport, localizedPitchAxisLabels, projectPitchWindow } from '../ui/pitch-chart';
+import { advancePitchViewport, createPitchViewport, pitchAxisLabels, projectPitchWindow } from '../ui/pitch-chart';
 
 /**
  * Draws the recording overlay: current note, status (against the latest
- * frame's target when it has one), cents and the recent pitch chart with axis
- * labels in the current locale's note names.
+ * frame's target when it has one), cents and the recent pitch chart. The words
+ * follow the locale; every note name burned into the video is scientific
+ * ("C4") in every locale (redesign §5-2).
  */
 export function drawPitchOverlay(
   context: CanvasRenderingContext2D,
@@ -58,7 +59,7 @@ export function drawPitchOverlay(
   }
 
   context.font = '600 10px system-ui';
-  localizedPitchAxisLabels(viewport, locale).forEach((label) => {
+  pitchAxisLabels(viewport).forEach((label) => {
     const y = chartTop + chartHeight - ((label.midi - viewport.lowMidi) / 12) * chartHeight;
     context.strokeStyle = 'rgba(197, 213, 236, 0.28)';
     context.lineWidth = 1;
@@ -67,7 +68,7 @@ export function drawPitchOverlay(
     context.lineTo(chartLeft + chartWidth, y);
     context.stroke();
     context.fillStyle = '#c5d5ec';
-    context.fillText(`${label.text} ${label.note}`, panelX + 10, y + 3);
+    context.fillText(label.note, panelX + 10, y + 3);
   });
 
   context.strokeStyle = '#91b8ff';

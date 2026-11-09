@@ -252,7 +252,7 @@ export interface LaneFrame {
 const LANE_NOW_RATIO = 2 / 3;
 /** The wall-clock time the lane shows left of the now line. */
 export const LANE_PAST_MS = 6_000;
-/** The wall-clock time the lane shows right of the now line: the next 3 s (redesign §5-1, "앞으로 2–3초"). */
+/** The wall-clock time the lane shows right of the now line: the next 3 s (redesign §5-1, "the next 2–3 s"). */
 export const LANE_FUTURE_MS = 3_000;
 
 export function laneNowX(frame: LaneFrame): number {

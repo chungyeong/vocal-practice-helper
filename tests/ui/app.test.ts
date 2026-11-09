@@ -2410,6 +2410,41 @@ describe('local practice app views', () => {
     expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
   });
 
+  // The song path of the run snapshot: a repeat count changed in S4a mid-run shows from the next run start only,
+  // also after a re-render of Practice.
+  it('keeps a song run total through a mid-run repeat change and a re-render until the next run start', async () => {
+    const saved = createTemplate({ loopCount: 3, restSeconds: 2 });
+    const onPracticeRepeatSettingsChange = vi.fn(async (settings: { loopCount: number; restSeconds: number }) => ({ ...saved, ...settings }));
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onOpenTemplate: async () => saved,
+      onPracticeRepeatSettingsChange
+    } as Parameters<typeof renderApp>[1]);
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3'));
+    app.setPracticePass(1, 3);
+
+    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+    if (!loopCount) {
+      throw new Error('Practice repeat control is unavailable.');
+    }
+    loopCount.value = '5';
+    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledWith({ loopCount: 5, restSeconds: 2 }));
+    await vi.waitFor(() => expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.disabled).toBe(false));
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
+
+    app.setPitchShiftCapability({ enabled: false, reason: 'render-failed', standardPlaybackEnabled: true });
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
+    app.setPracticePass(2, 3);
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/3');
+
+    app.setPracticePass(1, 5);
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/5');
+  });
+
   it.each(['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)(
     'renders a complete typed pitch-shift capability explanation without Korean leakage for %s',
     (locale) => {
@@ -2665,7 +2700,7 @@ describe('local practice app views', () => {
 
     root.querySelector<HTMLButtonElement>('[data-action="shift-up"]')?.click();
 
-    expect(root.querySelector('.practice-message')?.textContent).toContain('다음 반복에 적용');
+    expect(root.querySelector('.practice-message')?.textContent).toBe('키 +1 준비 중 · 다음 반복부터 적용');
   });
 
   it('shows the remaining rest countdown and hides it when playback resumes', () => {
@@ -3223,6 +3258,28 @@ describe('local practice app views', () => {
     expect(root.querySelectorAll('[data-result-pitch-curve] circle')).toHaveLength(2);
     expect(root.querySelector('[data-result-pitch-low]')?.textContent).toBe('2옥 도 · C4');
     expect(root.querySelector('[data-result-pitch-high]')?.textContent).toBe('2옥 미 · E4');
+  });
+
+  // Redesign §5-2: the result screen names notes in the notation set in Settings, like Practice.
+  it.each([
+    ['korean', '2옥 도', '2옥 미', '2옥 도'],
+    ['scientific', 'C4', 'E4', 'C4']
+  ] as const)('names the recorded range and pitch axis in the %s notation', (noteNotation, low, high, axisC4) => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:pitch-review'), revokeObjectURL: vi.fn() });
+    const app = renderApp(root, { noteNotation });
+    app.showRecording({
+      id: 'recording-pitch-review', templateId: 'template-1', mimeType: 'audio/webm;codecs=opus', hasVideo: false,
+      width: null, height: null, frameRate: null, audioBitrate: 128_000, durationMs: 2_000, createdAt: 1,
+      isFinal: true, blob: new Blob(['local'], { type: 'audio/webm;codecs=opus' }),
+      pitchSamples: [
+        { timestampMs: 0, frequencyHz: 261.63, note: 'C4', cents: 0, confidence: 0.9, voiced: true },
+        { timestampMs: 200, frequencyHz: 329.63, note: 'E4', cents: 0, confidence: 0.9, voiced: true }
+      ]
+    });
+
+    expect(root.querySelector('[data-result-pitch-low]')?.textContent).toBe(low);
+    expect(root.querySelector('[data-result-pitch-high]')?.textContent).toBe(high);
+    expect(root.querySelector('[data-result-pitch-axis] [data-pitch-octave-label="C4"]')?.textContent).toBe(axisC4);
   });
 
   it('hands a retained local recording to the export action instead of relying on a download link', async () => {

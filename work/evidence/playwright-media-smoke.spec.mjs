@@ -317,6 +317,32 @@ test('advances an English two-pass warm-up header only at the next first-note cl
   await expect(page.locator('.practice-stage')).toHaveText('Rep 1/2');
 });
 
+// The song path of the run total (a warm-up has no repeat change in Practice): a repeat count changed in S4a during
+// a run shows from the next run start only, also after Practice re-renders for the recording notice.
+test('keeps a song run at its repeat total through a mid-run repeat change and a re-render', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('[data-action="new-template"]').first().click();
+  await page.locator('input[type="file"]').setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: createToneWav(10) });
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+  await page.locator('[data-action="start-practice"]').click();
+  await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
+  const stage = page.locator('[data-action="open-range-sheet"] .practice-stage');
+  await expect(stage).toHaveText('1/3회');
+  await page.locator('[data-action="toggle-playback"]').click();
+  await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
+
+  await openPracticeSettings(page);
+  await page.locator('select[name="practice-loop-count"]').selectOption('5');
+  await expect(page.locator('select[name="practice-loop-count"]')).toBeEnabled();
+  await closeSheet(page);
+  await expect(stage).toHaveText('1/3회');
+
+  await page.locator('[data-action="toggle-recording"]').click();
+  await page.locator('[data-action="cancel-recording-preflight"]').click();
+  await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
+  await expect(stage).toHaveText('1/3회');
+});
+
 test('keeps the repeats and rest set for a piano scale and offers no repeat change in its practice', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '스케일 만들기' }).click();

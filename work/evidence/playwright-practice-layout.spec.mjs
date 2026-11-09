@@ -118,6 +118,31 @@ function practiceLayoutProblems(page) {
     if (lane && (lane.top < 0 || lane.bottom > transport.top + 0.5)) {
       problems.push(`the lane spans ${lane.top.toFixed(1)}–${lane.bottom.toFixed(1)} px, not fully above the transport at ${transport.top.toFixed(1)} px`);
     }
+    // The status line is one visible line between the lane and the transport.
+    const statusLine = document.querySelector('.practice-screen > .practice-message');
+    const status = statusLine?.getBoundingClientRect();
+    if (!statusLine || !status || status.height < 1 || getComputedStyle(statusLine).visibility === 'hidden') {
+      problems.push('the status line is not shown');
+    } else if (lane && (status.top < lane.bottom - 0.5 || status.bottom > transport.top + 0.5)) {
+      problems.push(`the status line spans ${status.top.toFixed(1)}–${status.bottom.toFixed(1)} px, not between the lane end ${lane.bottom.toFixed(1)} px and the transport at ${transport.top.toFixed(1)} px`);
+    }
+    // The microphone gate and the rest display stay inside the lane.
+    for (const selector of ['[data-microphone-gate]', '[data-rest-countdown]:not([hidden])']) {
+      const overlay = box(selector);
+      if (overlay && lane && (overlay.top < lane.top - 0.5 || overlay.bottom > lane.bottom + 0.5 || overlay.left < lane.left - 0.5 || overlay.right > lane.right + 0.5)) {
+        problems.push(`${selector} [${overlay.left.toFixed(1)}, ${overlay.top.toFixed(1)}, ${overlay.right.toFixed(1)}, ${overlay.bottom.toFixed(1)}] leaves the lane [${lane.left.toFixed(1)}, ${lane.top.toFixed(1)}, ${lane.right.toFixed(1)}, ${lane.bottom.toFixed(1)}]`);
+      }
+    }
+    // Without an open sheet nothing covers the transport: a tap at the centre of each control reaches it.
+    if (!document.querySelector('[data-sheet-layer]:not([hidden])')) {
+      for (const control of document.querySelectorAll('[data-practice-transport] button')) {
+        const { left, top, width, height } = control.getBoundingClientRect();
+        const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+        if (hit?.closest('button') !== control) {
+          problems.push(`a tap on ${control.dataset.action} reaches ${hit ? `${hit.tagName.toLowerCase()}.${hit.className}` : 'nothing'}`);
+        }
+      }
+    }
     for (const control of document.querySelectorAll('[data-practice-transport] button')) {
       const { width, height } = control.getBoundingClientRect();
       if (Math.round(width * 64) / 64 < 44 || Math.round(height * 64) / 64 < 44) {
@@ -147,7 +172,14 @@ test('fits a song with a reference, its S4a and its range sheet in every viewpor
   await waitForMicrophone(page);
   await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible();
   await page.locator('[data-action="toggle-playback"]').click();
-  await expect(page.locator('[data-reference-blocks] [data-reference-block]').first()).toBeAttached({ timeout: 10_000 });
+  const block = page.locator('[data-reference-blocks] [data-reference-block]').first();
+  await expect(block).toBeAttached({ timeout: 10_000 });
+  await expect(block).toBeVisible();
+  // A painted block: not transparent and filled.
+  expect(await block.evaluate((rect) => {
+    const style = getComputedStyle(rect);
+    return { opacity: Number(style.opacity) > 0.2, filled: style.fill !== 'none' && Number(style.fillOpacity) > 0.2 };
+  })).toEqual({ opacity: true, filled: true });
   const problems = await problemsAtEveryViewport(page, 'song with reference');
 
   await openSheet(page, 'open-practice-settings', 'practice-settings');
@@ -296,6 +328,14 @@ test('fits the longest copy of every locale in the transport and S4a at 320 px, 
         problems.push(`${locale} axis name "${name}" is not in the screen's notation`);
       }
     }
+    // The axis names fit the margin left of the plot.
+    problems.push(...(await page.evaluate((shownLocale) => {
+      const plotLeft = document.querySelector('[data-pitch-axis] [data-pitch-semitone-tick]')?.getBoundingClientRect().left ?? 0;
+      return Array.from(document.querySelectorAll('[data-pitch-axis] [data-pitch-octave-label]'))
+        .map((label) => ({ name: label.textContent, right: label.getBoundingClientRect().right }))
+        .filter((label) => label.right > plotLeft + 0.5)
+        .map((label) => `${shownLocale} axis name "${label.name}" ends at ${label.right.toFixed(1)} px, inside the plot from ${plotLeft.toFixed(1)} px`);
+    }, locale)));
     // The song name is the user's own text and keeps the language it was typed in.
     const appCopy = await page.locator('[data-practice-screen]').evaluate((screen) => {
       const copy = screen.cloneNode(true);
@@ -319,4 +359,203 @@ test('fits the longest copy of every locale in the transport and S4a at 320 px, 
     await closeSheet(page);
   }
   expect(problems).toEqual([]);
+});
+
+// Redesign §5-1 R1-1: below 700 px the lane shrinks to 200 px, and when that is still too tall the page scrolls
+// with the transport kept at the bottom of the screen.
+test('keeps the lane at 200 px and the transport on screen when a short screen has to scroll', async ({ page }) => {
+  await createSongPractice(page, { analyse: false });
+  await waitForMicrophone(page);
+  // The top line, media area, status line and transport take about 220 px, so the 200 px lane does not fit in 400.
+  await page.setViewportSize({ width: 360, height: 400 });
+  await settle(page);
+
+  const measure = () => page.evaluate(() => {
+    const lane = document.querySelector('[data-practice-lane]').getBoundingClientRect();
+    const transport = document.querySelector('[data-practice-transport]').getBoundingClientRect();
+    return { scrolls: document.scrollingElement.scrollHeight > innerHeight, lane: lane.height, transportTop: transport.top, transportBottom: transport.bottom, screen: innerHeight };
+  });
+  const top = await measure();
+  expect(top.scrolls).toBe(true);
+  expect(top.lane).toBeGreaterThanOrEqual(200);
+  expect(top.transportTop).toBeGreaterThanOrEqual(0);
+  expect(Math.abs(top.transportBottom - top.screen)).toBeLessThanOrEqual(0.5);
+
+  await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+  const bottom = await measure();
+  expect(bottom.lane).toBeGreaterThanOrEqual(200);
+  expect(Math.abs(bottom.transportBottom - bottom.screen)).toBeLessThanOrEqual(0.5);
+});
+
+// Redesign §5-1 R1-1 top line: the end button and the song name on one line, however long the name.
+test('keeps a long song name on the top line in one line', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/');
+  await page.locator('[data-action="new-template"]').first().click();
+  await page.locator('input[type="file"]').setInputFiles(MELODY);
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+  await page.locator('[name="template-name"]').fill('A very long song name that would never fit on one line of a narrow phone screen');
+  await page.locator('[data-action="start-practice"]').click();
+  await expect(page.locator('[data-practice-screen]')).toBeVisible();
+
+  const lines = await page.locator('[data-practice-title]').evaluate((title) => {
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+  });
+  expect(lines).toBe(1);
+  const header = await page.locator('.practice-header').boundingBox();
+  const back = await page.locator('.practice-header [data-action="open-library"]').boundingBox();
+  expect(Math.abs(header.y + header.height / 2 - (back.y + back.height / 2))).toBeLessThanOrEqual(8);
+});
+
+// Redesign §5-1 R1-1 S4a: the song name is saved when the sheet closes. A re-render of Practice while the student
+// types (here the microphone turning ready) neither saves the half-typed name nor moves the caret.
+test('keeps typing the song name in S4a through a re-render and saves it only when the sheet closes', async ({ page }) => {
+  await page.addInitScript(() => {
+    const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      configurable: true,
+      value: (constraints) => new Promise((resolve, reject) => {
+        window.__releaseMicrophone = () => getUserMedia(constraints).then(resolve, reject);
+      })
+    });
+  });
+  await createWarmupPractice(page);
+  await expect(page.locator('[data-microphone-gate]')).toBeVisible();
+  await openSheet(page, 'open-practice-settings', 'practice-settings');
+  const input = page.locator('[name="practice-title"]');
+  const original = await input.inputValue();
+  await input.click();
+  await input.press('End');
+  await page.keyboard.type(' AB');
+
+  await page.waitForFunction(() => typeof window.__releaseMicrophone === 'function');
+  await page.evaluate(() => window.__releaseMicrophone());
+  await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
+
+  await expect(page.locator('[data-practice-title]')).toHaveText(original);
+  await expect(input).toBeFocused();
+  const typedLength = `${original} AB`.length;
+  expect(await input.evaluate((field) => [field.selectionStart, field.selectionEnd])).toEqual([typedLength, typedLength]);
+  await page.keyboard.type('C');
+  await expect(input).toHaveValue(`${original} ABC`);
+  await expect(page.locator('[data-practice-title]')).toHaveText(original);
+
+  await closeSheet(page);
+  await expect(page.locator('[data-practice-title]')).toHaveText(`${original} ABC`);
+});
+
+// Redesign §5-1 R1-1 bottom sheet: while a sheet is open the screen behind it does not take a tap. A tap where the
+// back or play button is lands on the backdrop, which closes the sheet, or on the sheet itself.
+test('takes no tap on the screen behind an open sheet', async ({ page }) => {
+  await createSongPractice(page, { analyse: false });
+  await waitForMicrophone(page);
+  await page.locator('[data-action="toggle-playback"]').click();
+  await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
+  const centre = async (action) => {
+    const box = await page.locator(`[data-practice-screen] [data-action="${action}"]`).boundingBox();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const points = { 'open-library': await centre('open-library'), 'toggle-playback': await centre('toggle-playback') };
+
+  for (const [opener, sheet] of [['open-practice-settings', 'practice-settings'], ['open-range-sheet', 'range']]) {
+    for (const [action, point] of Object.entries(points)) {
+      await openSheet(page, opener, sheet);
+      const target = await page.evaluate(({ x, y }) => {
+        const hit = document.elementFromPoint(x, y);
+        return hit?.closest('.sheet-backdrop') ? 'backdrop' : hit?.closest('[data-sheet]') ? 'sheet' : hit?.closest('[data-action]')?.dataset.action ?? 'nothing';
+      }, point);
+      expect(['backdrop', 'sheet'], `${sheet}: a tap at ${action} reaches ${target}`).toContain(target);
+
+      await page.mouse.click(point.x, point.y);
+
+      await expect(page.locator('[data-view="practice"]')).toBeVisible();
+      await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
+      if (target === 'backdrop') {
+        await expect(page.locator('[data-sheet-layer]:not([hidden])')).toHaveCount(0);
+      } else {
+        await closeSheet(page);
+      }
+    }
+  }
+});
+
+/** A WAV of one tone, long enough for a key change during its first pass. */
+const TONE = { name: 'tone.wav', mimeType: 'audio/wav', buffer: createMelodyWav([220], 6) };
+
+// Redesign §5-1 R1-1 status line: "키 −2 준비 중 · 다음 반복부터 적용" in one line at 360 px, in every locale.
+test('says on one status line that a key changed during a pass is prepared for the next one, in every locale', async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/');
+  await page.locator('[data-action="new-template"]').first().click();
+  await page.locator('input[type="file"]').setInputFiles(TONE);
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+  await page.locator('[data-action="start-practice"]').click();
+  await expect(page.locator('[data-practice-screen]')).toBeVisible();
+  const expected = {
+    ko: '키 −1 준비 중 · 다음 반복부터 적용',
+    en: 'Preparing key −1 · applies from the next repeat',
+    ja: 'キー−1を準備中 · 次の反復から適用',
+    'zh-CN': '正在准备 −1 调 · 下一次重复起应用',
+    'zh-TW': '正在準備 −1 調 · 下一次重複起套用',
+    es: 'Preparando tono −1 · desde la siguiente repetición'
+  };
+  const problems = [];
+  for (const locale of LOCALES) {
+    if (locale !== 'ko') {
+      await page.locator('[data-action="open-library"]').click();
+      await page.locator('[data-action="open-settings"]').click();
+      await page.locator(`[data-language-option="${locale}"]`).click();
+      await expect(page.locator('html')).toHaveAttribute('lang', locale);
+      await page.locator('[data-action="open-library"]').click();
+      await page.locator('[data-action="open-template"]').first().click();
+    }
+    await waitForMicrophone(page);
+    await page.locator('[data-action="toggle-playback"]').click();
+    await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
+    await openSheet(page, 'open-practice-settings', 'practice-settings');
+    await page.locator('[data-action="shift-down"]').click();
+    await closeSheet(page);
+    const status = page.locator('.practice-screen > .practice-message');
+    await expect(status).toHaveText(expected[locale]);
+    const lines = await status.evaluate((line) => {
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+    });
+    if (lines !== 1) {
+      problems.push(`${locale}: "${expected[locale]}" takes ${lines} lines`);
+    }
+    await page.locator('[data-action="toggle-playback"]').click();
+    await openSheet(page, 'open-practice-settings', 'practice-settings');
+    await page.locator('[data-action="reset-key"]').click();
+    await closeSheet(page);
+  }
+  expect(problems).toEqual([]);
+});
+
+// Redesign §5-1 R1-1 (amended 2026-11-09): after the first pass the rest names the first analysed note from the
+// range start (0:00 here, where the analysis starts 48 ms in) in the key raised during that pass.
+test('names the first analysed note in the raised key in the rest after the first pass', async ({ page }) => {
+  test.setTimeout(90_000);
+  await createSongPractice(page, { analyse: true });
+  await waitForMicrophone(page);
+  await page.locator('[data-action="toggle-playback"]').click();
+  await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
+  await openSheet(page, 'open-practice-settings', 'practice-settings');
+  await page.locator('[data-action="shift-up"]').click();
+  await closeSheet(page);
+
+  const rest = page.locator('[data-practice-lane] [data-rest-countdown]');
+  await expect(rest).toBeVisible({ timeout: 15_000 });
+  // Read once in this first rest: a later rest, after a pass at the raised key, must not stand in for it.
+  const shown = await rest.evaluate((panel) => ({
+    label: panel.querySelector('[data-rest-label]')?.textContent,
+    note: panel.querySelector('[data-rest-first-note]')?.textContent
+  }));
+  expect(shown.label).toMatch(/^2\/3회 · /);
+  // The melody opens on A3 (220 Hz); one semitone up is A♯3.
+  expect(shown.note).toBe('1옥 라♯ · A♯3');
 });

@@ -1,6 +1,6 @@
 import type { PracticeStartInput } from '../../src/app-runtime';
 import type { PitchShiftCapability } from '../../src/audio/pitch-shift';
-import { WarmupAudioEngine } from '../../src/audio/warmup-engine';
+import { createWarmupSchedule, WarmupAudioEngine } from '../../src/audio/warmup-engine';
 import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import { createPracticeWiring, type PracticeWiringDependencies } from '../../src/practice/practice-wiring';
 import type { WarmupTemplateInput } from '../../src/practice/warmup-template';
@@ -401,6 +401,26 @@ describe('the run end the wiring reports itself (§9.2)', () => {
 
     await expect(harness.handlers.onTogglePlayback()).rejects.toBe(failure);
 
+    expect(harness.view.setWarmupRunActive).toHaveBeenLastCalledWith(false);
+  });
+
+  // The engine stops any earlier run before it builds the schedule, so options it rejects still end that run.
+  it('stops the earlier run and ends the run state when the warm-up engine rejects the options', async () => {
+    // 61 BPM is off the 5 BPM grid the warm-up builder accepts.
+    const harness = createWiringHarness([{
+      ...warmupTemplate('w'),
+      warmup: { kind: 'scale', root: 'C3', bpm: 61, passes: 3, startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up' }
+    }]);
+    await harness.handlers.onOpenTemplate('w');
+    harness.warmup.play.mockImplementationOnce(async (options) => {
+      harness.warmup.stop();
+      createWarmupSchedule(options);
+    });
+
+    await expect(harness.handlers.onTogglePlayback()).rejects.toThrow();
+
+    expect(harness.warmup.play).toHaveBeenCalledOnce();
+    expect(harness.warmup.stop).toHaveBeenCalledOnce();
     expect(harness.view.setWarmupRunActive).toHaveBeenLastCalledWith(false);
   });
 

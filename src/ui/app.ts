@@ -408,6 +408,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let activeReferenceSemitoneShift = 0;
   // The tempo the song plays at now (source seconds per second), told at each pass start.
   let activeReferenceTempoRate = 1;
+  // The range end of the song pass that plays now, taken at its start; null before a pass of this visit started.
+  let activeRangeEndSec: number | null = null;
   let practiceTempoPercent = TEMPO_PERCENT_MAX;
   // The practice sheet open over Practice, kept across re-renders (redesign §5-1 R1-1).
   let openSheet: PracticeSheet | null = null;
@@ -532,6 +534,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     document.documentElement.lang = locale;
     document.title = localizedDocumentTitle(locale);
     const focusedSheetControl = openSheet ? focusedSheetControlOf(root) : null;
+    const focusedSelection = openSheet ? focusedTextSelectionOf(root) : null;
     replacingPage = true;
     root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, { draft: warmupDraft, editing: editingWarmup !== null }, resultOrigin === 'settings', {
       openingId: openingSavedRecordingId(),
@@ -553,7 +556,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       updatePracticeRange(root, practiceTemplate, practiceRangeMessage);
       updatePracticeMedia(root, practiceRangeOf(practiceTemplate), playheadSourceSec);
       updatePracticeKeyPending();
-      applySheetState(focusedSheetControl);
+      applySheetState(focusedSheetControl, focusedSelection);
     }
     updateLivePitchChart();
     if (latestPitch) {
@@ -614,7 +617,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       referencePitches: showReference ? practiceTemplate.practiceReferencePitches ?? [] : [],
       referenceSemitoneShift: activeReferenceSemitoneShift,
       referenceTempoRate: activeReferenceTempoRate,
-      rangeEndSec: practiceRangeOf(practiceTemplate)?.endSec ?? Number.POSITIVE_INFINITY,
+      rangeEndSec: activeRangeEndSec ?? practiceRangeOf(practiceTemplate)?.endSec ?? Number.POSITIVE_INFINITY,
       warmupTargetNote: showReference ? warmupTargetNote : null
     });
   };
@@ -678,8 +681,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   /**
-   * The first note of the pass after a rest (redesign §5-1 R1-1): the warm-up names it; a song holds its
-   * reference note at the section start, at the key it plays now, unless it has none or it is hidden.
+   * The first note of the pass after a rest (redesign §5-1 R1-1): the warm-up names it; for a song it is the first
+   * reference note from the range start of the next pass, at the key that pass plays at (a key queued now applies
+   * then), unless that range has none or the reference is hidden.
    */
   const restFirstMidi = (countdown: RestCountdownView): number | null => {
     if (countdown.firstNote) {
@@ -688,21 +692,28 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (practiceTemplate.type !== 'song' || !showReference) {
       return null;
     }
-    const startSec = practiceRangeOf(practiceTemplate)?.startSec ?? practiceTemplate.segment?.startSec ?? 0;
-    return heldReferenceMidiAt(practiceTemplate.practiceReferencePitches ?? [], startSec, activeReferenceSemitoneShift);
+    const range = practiceRangeOf(practiceTemplate);
+    const startSec = range?.startSec ?? practiceTemplate.segment?.startSec ?? 0;
+    const endSec = range?.endSec ?? practiceTemplate.segment?.endSec ?? Number.POSITIVE_INFINITY;
+    return firstReferenceMidiFrom(practiceTemplate.practiceReferencePitches ?? [], startSec, endSec, practiceTemplate.semitoneShift);
   };
 
   /**
    * Shows the open practice sheet, if any, and hides the others; the screen behind an open sheet is inert.
-   * After a re-render the control that had focus in the sheet gets it back.
+   * After a re-render the control that had focus in the sheet gets it back, a text field with its caret.
    */
-  const applySheetState = (focusedControl: string | null = null) => {
+  const applySheetState = (focusedControl: string | null = null, selection: TextSelection | null = null) => {
     for (const layer of root.querySelectorAll<HTMLElement>('[data-sheet-layer]')) {
       layer.hidden = layer.dataset.sheetLayer !== openSheet;
     }
     root.querySelector('[data-practice-screen]')?.toggleAttribute('inert', openSheet !== null);
-    if (openSheet && focusedControl) {
-      root.querySelector<HTMLElement>(`[data-sheet="${openSheet}"] [data-sheet-control="${focusedControl}"]`)?.focus();
+    if (!openSheet || !focusedControl) {
+      return;
+    }
+    const control = root.querySelector<HTMLElement>(`[data-sheet="${openSheet}"] [data-sheet-control="${focusedControl}"]`);
+    control?.focus();
+    if (selection && control instanceof HTMLInputElement) {
+      control.setSelectionRange(selection.start, selection.end, selection.direction);
     }
   };
 
@@ -892,6 +903,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       practiceMicrophoneState = 'idle';
       practiceTempoPercent = clampTempoPercent(Math.round((practiceTemplate.tempoRate ?? 1) * 100));
       activeReferenceTempoRate = practiceTempoPercent / 100;
+      activeRangeEndSec = null;
       playheadSourceSec = null;
       practiceTitleDraft = null;
     }
@@ -1028,9 +1040,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'recording-generic'), locale));
       })
       .finally(() => {
+        // Record waits for the microphone, which may have failed while the toggle settled.
         const current = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
         if (current) {
-          current.disabled = false;
+          current.disabled = practiceMicrophoneState !== 'ready';
         }
       });
   };
@@ -2173,7 +2186,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       .then((updatedTemplate) => {
         // The range moves are saved on their own; a title save never changes the range shown or used.
         const segment = practiceTemplate.id === updatedTemplate.id ? practiceTemplate.segment : updatedTemplate.segment;
-        practiceTemplate = { ...toPracticeViewTemplate(updatedTemplate), segment };
+        // A title save stores the name: the key and tempo changed in this visit stay as they are shown and requested.
+        const { semitoneShift, tempoRate } = practiceTemplate;
+        practiceTemplate = { ...toPracticeViewTemplate(updatedTemplate), segment, semitoneShift, tempoRate };
         // The listed range only changes through a range save or a fresh list, so it never goes back to an older one.
         templates = templates.map((saved) => (saved.id === updatedTemplate.id ? { ...updatedTemplate, segment: saved.segment } : saved));
         updatePracticeTitle(root, updatedTemplate.name);
@@ -2271,8 +2286,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       render();
       return;
     }
+    // A render replaces the field under the caret, and Chromium reports that as a change of the removed field.
     if (input.name === 'practice-title') {
-      commitPracticeTitle(input.value);
+      if (!replacingPage) {
+        commitPracticeTitle(input.value);
+      }
       return;
     }
     if (input.name === 'practice-loop-count' || input.name === 'practice-rest') {
@@ -2451,6 +2469,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     },
     setReferenceSemitoneShift: (semitoneShift, tempoRate) => {
       activeReferenceSemitoneShift = semitoneShift;
+      // A pass starts now and plays the range the session holds now; a range moved during it applies from the next one.
+      activeRangeEndSec = practiceRangeOf(practiceTemplate)?.endSec ?? null;
       if (tempoRate !== undefined && Number.isFinite(tempoRate) && tempoRate > 0) {
         activeReferenceTempoRate = tempoRate;
       }
@@ -3171,6 +3191,21 @@ function recordingPreflightDialog(): string {
   return `<section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="recording-notice-title" aria-describedby="recording-notice-copy"><p class="kicker">${S.recordingNoticeKicker}</p><h2 id="recording-notice-title">${S.headphonesQuestion}</h2><p id="recording-notice-copy">${S.headphonesBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-recording-preflight">${S.cancelAction}</button><button class="button button-record" type="button" data-action="confirm-start-recording">${S.startRecordingAction}</button></div></section>`;
 }
 
+/** The caret or selection of a focused text field, kept across a re-render of its sheet. */
+interface TextSelection {
+  start: number;
+  end: number;
+  direction: 'forward' | 'backward' | 'none';
+}
+
+function focusedTextSelectionOf(root: HTMLElement): TextSelection | null {
+  const active = root.ownerDocument.activeElement;
+  if (!(active instanceof HTMLInputElement) || !root.contains(active) || active.selectionStart === null || active.selectionEnd === null) {
+    return null;
+  }
+  return { start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection ?? 'none' };
+}
+
 /** The `data-sheet-control` name of the focused control inside an open practice sheet, if any. */
 function focusedSheetControlOf(root: HTMLElement): string | null {
   const active = root.ownerDocument.activeElement;
@@ -3821,6 +3856,20 @@ function toPracticeViewTemplate(template: PracticeTemplate): PracticeViewTemplat
     sourceDurationSec: template.source.durationSec,
     waveformPeaks: template.source.waveformPeaks ?? []
   };
+}
+
+/**
+ * The first reference note a pass of a range plays, moved by the shift: the note held at the range start, or else
+ * the first note that starts before the range end; null when the range holds none. Events are in time order with
+ * any non-finite times after the finite ones.
+ */
+function firstReferenceMidiFrom(events: readonly ReferencePitchEvent[], startSec: number, endSec: number, semitoneShift: number): number | null {
+  const held = heldReferenceMidiAt(events, startSec, semitoneShift);
+  if (held !== null) {
+    return held;
+  }
+  const next = events.find((event) => Number.isFinite(event.timeSec) && event.timeSec > startSec && event.timeSec < endSec && event.midi !== null);
+  return next && next.midi !== null ? next.midi + semitoneShift : null;
 }
 
 /** The range a saved song moves in Practice; null for a warm-up or a template Practice cannot move. */
