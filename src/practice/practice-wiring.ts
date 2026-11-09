@@ -164,9 +164,10 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     endWarmupRest();
     const stopping = stopPracticeLifecycle({ session, warmup, pitchMonitor: dependencies.pitchMonitor });
     // The song session and the warm-up engine report no event for a stop they were asked for, so both runs end here,
-    // even when the microphone stop still fails.
+    // even when the microphone stop still fails; a song stopped during its rest shows no rest (redesign §5-1 S4a).
     view().setPlaybackState('idle');
     view().setWarmupRunActive(false);
+    view().setRestCountdown(null);
     return stopping;
   };
   const playWarmup = async (template: PracticeTemplate): Promise<void> => {

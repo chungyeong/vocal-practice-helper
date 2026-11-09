@@ -162,7 +162,11 @@ export interface LocalPracticeApp {
    * absent): the lane draws the upcoming reference with them, not with a queued change (redesign §5-1 R1-1).
    */
   setReferenceSemitoneShift(semitoneShift: number, tempoRate?: number): void;
-  setPracticeMessage(message: string): void;
+  /**
+   * A waiting or progress notice (progressNotice: playing pass, rest, render wait, pause, background or interruption)
+   * is withdrawn from the status line when playback stops (redesign §5-1 S4a); any other message stays.
+   */
+  setPracticeMessage(message: string, progressNotice?: boolean): void;
   setRestCountdown(countdown: RestCountdownView | null): void;
   setTemplates(templates: readonly PracticeTemplate[]): void;
   setRecoverableRecordings(recordings: readonly LocalRecording[]): void;
@@ -461,6 +465,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let statusMessage: { view: View; text: string; recoveryListStale: boolean } | null = null;
   // The practice status line text a queued key notice replaced; an empty text is a line that was blank.
   let queuedKeyReplacedText: string | null = null;
+  // The texts written to the practice status line as waiting or progress notices since playback last stopped, and
+  // the queued key notice written last: a stop withdraws the line by what was written, not by a text rebuilt from
+  // the pass or key shown now.
+  const practiceNoticeTexts = new Set<string>();
+  let queuedKeyNoticeText: string | null = null;
   // Counts navigations, so a late result of an action that did not change the
   // view applies only to the page it was started on (Failure visibility 5).
   let viewGeneration = 0;
@@ -576,7 +585,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     writeStatusLine(root, view, message);
   };
   const setMessage = (message: string) => showViewMessage(['home', 'editor', 'warmup-editor'], message);
-  const setPracticeMessage = (message: string) => showViewMessage(['practice'], message);
+  const setPracticeMessage = (message: string, notice = false) => {
+    if (notice && message) {
+      practiceNoticeTexts.add(message);
+    }
+    showViewMessage(['practice'], message);
+  };
   const setSettingsMessage = (message: string) => showViewMessage(['settings'], message);
   const setResultMessage = (message: string) => showViewMessage(['result-audio', 'result-video'], localizeAppCopy(locale, message));
   const showCurrentViewMessage = (message: string) => showViewMessage(null, message);
@@ -675,12 +689,29 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       if (!showsQueuedKey) {
         queuedKeyReplacedText = statusMessage?.view === 'practice' ? statusMessage.text : '';
       }
-      setPracticeMessage(uiFeedbackMessage(locale, 'queued-key', { semitoneShift: practiceTemplate.semitoneShift }));
+      queuedKeyNoticeText = uiFeedbackMessage(locale, 'queued-key', { semitoneShift: practiceTemplate.semitoneShift });
+      setPracticeMessage(queuedKeyNoticeText, true);
       return;
     }
     if (showsQueuedKey && queuedKeyReplacedText !== null) {
       setPracticeMessage(queuedKeyReplacedText);
     }
+    queuedKeyReplacedText = null;
+  };
+
+  /**
+   * A stopped song waits for no next pass and neither plays, rests nor pauses: the replay starts with the waiting key,
+   * tempo and range, so the status line drops a waiting key, tempo or range notice, the next-pass preparing notice,
+   * the playing pass, rest and pause notices (redesign §5-1 S4a); other messages, such as a failure, stay. A queued key
+   * notice gives back the line it replaced when that line is no such notice.
+   */
+  const withdrawWaitingAndProgressNotices = () => {
+    if (statusMessage?.view === 'practice' && practiceNoticeTexts.has(statusMessage.text)) {
+      const replacedText = statusMessage.text === queuedKeyNoticeText ? queuedKeyReplacedText : null;
+      setPracticeMessage(replacedText !== null && !practiceNoticeTexts.has(replacedText) ? replacedText : '');
+    }
+    practiceNoticeTexts.clear();
+    queuedKeyNoticeText = null;
     queuedKeyReplacedText = null;
   };
 
@@ -791,6 +822,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const applyPlaybackState = (state: PlaybackState) => {
     const startsNewRun = state === 'playing' && playbackState === 'idle';
     playbackState = state;
+    if (state === 'idle') {
+      withdrawWaitingAndProgressNotices();
+    }
     if (startsNewRun) {
       if (hasStartedPracticeRun) {
         resetPracticePitchState();
@@ -1982,7 +2016,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       practiceTempoPercent = nextPercent;
       updatePracticeTempo(root, practiceTempoPercent, pitchShiftEnabled);
       if (playbackState === 'playing') {
-        setPracticeMessage(uiFeedbackMessage(locale, 'queued-tempo', { tempoPercent: practiceTempoPercent }));
+        setPracticeMessage(uiFeedbackMessage(locale, 'queued-tempo', { tempoPercent: practiceTempoPercent }), true);
       }
       options.onTempoRateChange?.(practiceTempoPercent / 100);
       return;
@@ -2170,7 +2204,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     updateRestDisplay();
     showPracticeRangeMessage('');
     if (playbackState !== 'idle') {
-      setPracticeMessage(uiFeedbackMessage(locale, 'queued-range'));
+      setPracticeMessage(uiFeedbackMessage(locale, 'queued-range'), true);
     }
     savePracticeRange(templateId, segment);
   };
@@ -2531,7 +2565,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       updatePracticeStage(root, visibleTotalPasses, currentPracticePass, locale);
     },
     setPlaybackFailure: (reason) => setPracticeMessage(playbackFailureMessage(locale, reason)),
-    setPracticeMessage: (message) => setPracticeMessage(message),
+    setPracticeMessage: (message, progressNotice) => setPracticeMessage(message, progressNotice),
     setRestCountdown: (countdown) => {
       restCountdown = countdown;
       updateRestDisplay();

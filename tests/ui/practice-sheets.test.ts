@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { renderApp as renderProductionApp, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
-import { practiceRestLabel } from '../../src/i18n/catalog';
+import { playbackFailureMessage, practiceRestLabel, practiceRuntimeMessage, uiFeedbackMessage } from '../../src/i18n/catalog';
+import { LocalPracticeSession } from '../../src/app-runtime';
 import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
@@ -551,6 +552,398 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
         rejectSave(new Error('quota'));
         await vi.waitFor(() => expect(control('[data-practice-range-end]').textContent).toBe('01:00.0'));
         expect(status()).toBe('');
+      });
+    });
+  });
+
+  // Redesign §5-1 S4a (amended 2026-11-09): a stop that stays in Practice keeps the waiting key and tempo for the
+  // replay; while stopped the status line keeps no waiting or progress notice and the lane shows no rest. The
+  // session side of the replay is tested in tests/app-runtime.test.ts and tests/practice/practice-wiring.test.ts.
+  describe('status line and S4a when playback stops while a key or tempo waits', () => {
+    const status = () => control('.practice-message').textContent;
+    const pending = () => control<HTMLElement>('[data-sheet="practice-settings"] [data-key-pending]');
+
+    async function playWithPresenter(options: RenderAppOptions = {}) {
+      const template = createTemplate();
+      let activeShift = template.semitoneShift;
+      const app = await openPractice(template, { onSemitoneChange: vi.fn(), onResetSemitone: vi.fn(), onTempoRateChange: vi.fn(), ...options });
+      openSettings();
+      const presenter = createPracticeProgressPresenter({
+        view: app,
+        locale: () => 'ko',
+        activeSemitoneShift: () => activeShift,
+        activeTempoRate: () => 1,
+        templateLoopCount: () => template.loopCount
+      });
+      const startRun = () => {
+        presenter.beginSongRun(template.loopCount);
+        app.setPlaybackState('playing');
+        presenter.handleSessionEvent({ type: 'play', pass: 1 });
+        presenter.handleSessionEvent({ type: 'playback-started', pass: 1 });
+      };
+      startRun();
+      return { app, presenter, startRun, setActiveShift: (shift: number) => { activeShift = shift; } };
+    }
+
+    it('withdraws the queued key notice when a microphone failure stops playback, and S4a shows that key with no pending note', async () => {
+      let failMicrophone: (error: unknown) => void = () => undefined;
+      const { app, startRun, setActiveShift } = await playWithPresenter({
+        onStartPitchMonitor: (onFailure) => {
+          failMicrophone = onFailure;
+        }
+      });
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+
+      // The practice wiring stops practice and puts the transport to idle; then the failure reaches the app.
+      app.setPlaybackState('idle');
+      failMicrophone(new Error('track ended'));
+      expect(status()).toBe('');
+      expect(root.querySelector('[data-microphone-gate]')).not.toBeNull();
+      expect(control('[data-practice-key]').textContent).toBe('+1 반음');
+
+      control('[data-action="retry-microphone"]').click();
+      openSettings();
+      expect(pending().hidden).toBe(true);
+      // The replayed session plays the promoted key.
+      setActiveShift(1);
+      startRun();
+      expect(status()).toBe('1회차 재생 중');
+      expect(control('[data-practice-key]').textContent).toBe('+1 반음');
+      expect(pending().hidden).toBe(true);
+    });
+
+    it('withdraws the queued key notice that replaced a rest message, and brings that message back neither stopped nor replayed', async () => {
+      const { app, presenter, startRun } = await playWithPresenter();
+      presenter.handleSessionEvent({ type: 'rest', nextPass: 2, durationMs: 2_000 });
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+
+      app.setPlaybackState('idle');
+      expect(status()).toBe('');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('');
+
+      startRun();
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('1회차 재생 중');
+    });
+
+    it('withdraws the queued tempo notice when playback stops while the tempo waits', async () => {
+      const { app } = await playWithPresenter();
+      control('[data-action="tempo-down"]').click();
+      expect(status()).toBe('95% 속도는 다음 반복에 적용됩니다.');
+
+      app.setPlaybackState('idle');
+
+      expect(status()).toBe('');
+      expect(control('[data-practice-tempo]').textContent).toContain('95');
+    });
+
+    it('shows the playback failure, not the queued key notice, when a failure stops playback', async () => {
+      const { app, presenter } = await playWithPresenter();
+      control('[data-action="shift-up"]').click();
+
+      presenter.handleSessionEvent({ type: 'playback-failed', reason: 'unknown' });
+      expect(status()).toBe('');
+      app.setPlaybackFailure('unknown');
+
+      expect(status()).toBe(playbackFailureMessage('ko', 'unknown'));
+      expect(pending().hidden).toBe(true);
+    });
+
+    it('withdraws the background pause notice and shows the playback failure when a failed background pause stops playback', async () => {
+      const { app, presenter } = await playWithPresenter();
+      presenter.handleSessionEvent({ type: 'playback-backgrounded' });
+      expect(status()).toBe('앱이 백그라운드로 전환되어 재생을 일시정지했습니다.');
+
+      // main.ts stops the session, reports the failure through the presenter and then shows it.
+      presenter.handleSessionEvent({ type: 'playback-failed', reason: 'unknown' });
+      expect(status()).toBe('');
+      app.setPlaybackFailure('unknown');
+      expect(status()).toBe(playbackFailureMessage('ko', 'unknown'));
+    });
+
+    it('withdraws the rest and the interruption notices when playback stops', async () => {
+      const { app, presenter, startRun } = await playWithPresenter();
+      presenter.handleSessionEvent({ type: 'rest', nextPass: 2, durationMs: 2_000 });
+      expect(status()).toBe('다음 2회차 전 휴식');
+      app.setPlaybackState('idle');
+      expect(status()).toBe('');
+
+      startRun();
+      presenter.handleSessionEvent({ type: 'playback-interrupted' });
+      expect(status()).toBe('다른 앱이나 시스템이 오디오를 가져가 재생이 중단되었습니다.');
+      app.setPlaybackState('idle');
+      expect(status()).toBe('');
+    });
+
+    it('keeps the status line empty when the key moves to another key while stopped', async () => {
+      const { app } = await playWithPresenter();
+      control('[data-action="shift-up"]').click();
+      app.setPlaybackState('idle');
+
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('');
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('');
+      expect(control('[data-practice-key]').textContent).toBe('+3 반음');
+    });
+
+    it('withdraws the next-pass preparing notice when playback stops during the render wait, also after a key change', async () => {
+      const { app, presenter, setActiveShift } = await playWithPresenter();
+      presenter.handleSessionEvent({ type: 'rest', nextPass: 2, durationMs: 2_000 });
+      control('[data-action="shift-up"]').click();
+      setActiveShift(1);
+      presenter.handleSessionEvent({ type: 'play', pass: 2 });
+      presenter.handleSessionEvent({ type: 'preparing-shift', pass: 2, semitoneShift: 1 });
+      expect(status()).toBe('키 +1반음 준비 중');
+
+      app.setPlaybackState('idle');
+      expect(status()).toBe('');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('');
+    });
+
+    it('withdraws the playing notice when playback stops while a tempo-only pass renders', async () => {
+      const { app, presenter } = await playWithPresenter();
+      control('[data-action="tempo-down"]').click();
+      presenter.handleSessionEvent({ type: 'rest', nextPass: 2, durationMs: 2_000 });
+      presenter.handleSessionEvent({ type: 'play', pass: 2 });
+      // A tempo-only render reports a zero shift, so the playing message stays during the render wait.
+      presenter.handleSessionEvent({ type: 'preparing-shift', pass: 2, semitoneShift: 0 });
+      expect(status()).toBe('2회차 재생 중');
+
+      app.setPlaybackState('idle');
+      expect(status()).toBe('');
+    });
+
+    it('withdraws the queued range notice when playback stops while a moved range waits', async () => {
+      const { app } = await playWithPresenter({ onPracticeRangeChange: () => new Promise<never>(() => undefined) });
+      control<HTMLElement>('[data-sheet-layer="practice-settings"] .sheet-backdrop').click();
+      control('[data-action="open-range-sheet"]').click();
+      control('[data-action="range-end-later"]').click();
+      expect(status()).toBe('바꾼 구간은 다음 반복부터 적용됩니다.');
+
+      app.setPlaybackState('idle');
+      expect(status()).toBe('');
+    });
+
+    it('keeps a message that is no waiting or progress notice when playback stops', async () => {
+      const { app } = await playWithPresenter();
+      control('[data-action="shift-up"]').click();
+      const saveFailure = uiFeedbackMessage('ko', 'recording-write-failed');
+      app.setPracticeMessage(saveFailure);
+
+      app.setPlaybackState('idle');
+      expect(status()).toBe(saveFailure);
+    });
+
+    it('restores a failure the queued key notice stood in for when playback stops', async () => {
+      const { app } = await playWithPresenter({ onPracticeRepeatSettingsChange: async () => { throw new Error('quota'); } });
+      const saveFailure = uiFeedbackMessage('ko', 'repeat-settings-save-failed');
+      const loopCount = control<HTMLSelectElement>('[name="practice-loop-count"]');
+      loopCount.value = '5';
+      loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+      await vi.waitFor(() => expect(status()).toBe(saveFailure));
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+
+      app.setPlaybackState('idle');
+      expect(status()).toBe(saveFailure);
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe(saveFailure);
+    });
+
+    // A repeat change mid-run governs the next pass boundary (practice-reliability-and-ux §6, maintenance-hardening
+    // "Practice pass state"): the transport "반복 n/N" and the rest before the next pass show the total the session
+    // plays to, and a stop withdraws the notices of added passes.
+    describe('with the real song session after a repeat count changed mid-run', () => {
+      async function playWithSession(overrides: Partial<PracticeTemplate> = {}, initialLoopCount: number | null = 5) {
+        let current = createTemplate({ restSeconds: 0, ...overrides });
+        const ends: Array<() => void> = [];
+        const port = {
+          play: vi.fn(async (request: { onEnded: () => void }) => {
+            ends.push(request.onEnded);
+            return 'started' as const;
+          }),
+          pause: vi.fn(async () => undefined),
+          resume: vi.fn(async () => undefined),
+          stop: vi.fn()
+        };
+        let presenter: ReturnType<typeof createPracticeProgressPresenter> | null = null;
+        const session = new LocalPracticeSession(port, () => undefined, (event) => presenter?.handleSessionEvent(event));
+        session.setTemplate(current);
+        const app = await openPractice(current, {
+          onTogglePlayback: async () => {
+            presenter?.beginSongRun(current.loopCount);
+            await session.start();
+            return session.playbackState;
+          },
+          // As main.ts: a saved repeat change updates the current template and the playing session.
+          onPracticeRepeatSettingsChange: async (settings) => {
+            current = { ...current, ...settings };
+            session.updateRepeatSettings(settings);
+            return current;
+          }
+        });
+        presenter = createPracticeProgressPresenter({
+          view: app,
+          locale: () => 'ko',
+          activeSemitoneShift: () => session.activeSemitoneShift,
+          activeTempoRate: () => session.activeTempoRate,
+          templateLoopCount: () => current.loopCount
+        });
+        control('[data-action="toggle-playback"]').click();
+        await vi.waitFor(() => expect(status()).toBe('1회차 재생 중'));
+        openSettings();
+        // Settles the save in microtasks only, so it also works under fake timers without moving a rest on.
+        const changeRepeats = async (loopCount: number, restSeconds = current.restSeconds) => {
+          const loopControl = control<HTMLSelectElement>('[name="practice-loop-count"]');
+          loopControl.value = String(loopCount);
+          control<HTMLSelectElement>('[name="practice-rest"]').value = String(restSeconds);
+          loopControl.dispatchEvent(new Event('change', { bubbles: true }));
+          for (let tick = 0; tick < 10; tick += 1) {
+            await Promise.resolve();
+          }
+          expect(loopControl.disabled).toBe(false);
+          expect(current).toMatchObject({ loopCount, restSeconds });
+        };
+        if (initialLoopCount !== null) {
+          await changeRepeats(initialLoopCount);
+        }
+        // The practice wiring's stop for a microphone failure, a failed background pause or a recording teardown.
+        const stopPractice = () => {
+          session.stop();
+          app.setPlaybackState('idle');
+          app.setRestCountdown(null);
+        };
+        return { app, ends, stopPractice, changeRepeats };
+      }
+      const stage = () => control('.practice-stage').textContent;
+      const restLabel = () => control('[data-rest-label]').textContent;
+      const transportState = () => control('[data-action="toggle-playback"]').dataset.playbackState;
+
+      const endPass = async (ends: Array<() => void>) => {
+        const passes = ends.length;
+        ends.at(-1)?.();
+        await vi.waitFor(() => expect(ends.length).toBe(passes + 1));
+      };
+
+      it('keeps the total of the playing pass and shows the new total from the next pass', async () => {
+        const { ends } = await playWithSession();
+        expect(stage()).toBe('1/3회');
+
+        await endPass(ends);
+        expect(stage()).toBe('2/5회');
+        await endPass(ends);
+        await endPass(ends);
+        expect(stage()).toBe('4/5회');
+        expect(status()).toBe('4회차 재생 중');
+      });
+
+      it('withdraws the playing notice of an added pass when playback stops', async () => {
+        const { ends, stopPractice } = await playWithSession();
+        await endPass(ends);
+        await endPass(ends);
+        await endPass(ends);
+        expect(status()).toBe('4회차 재생 중');
+
+        stopPractice();
+        expect(status()).toBe('');
+      });
+
+      it('withdraws the rest notice before an added pass when playback stops', async () => {
+        const { ends, stopPractice } = await playWithSession({ restSeconds: 1 });
+        vi.useFakeTimers();
+        try {
+          for (let pass = 1; pass <= 3; pass += 1) {
+            ends.at(-1)?.();
+            await vi.advanceTimersByTimeAsync(0);
+            expect(status()).toBe(`다음 ${pass + 1}회차 전 휴식`);
+            await vi.advanceTimersByTimeAsync(1_100);
+            expect(status()).toBe(`${pass + 1}회차 재생 중`);
+          }
+          ends.at(-1)?.();
+          await vi.advanceTimersByTimeAsync(0);
+          expect(status()).toBe('다음 5회차 전 휴식');
+
+          stopPractice();
+          expect(status()).toBe('');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('shows a total raised during the last pass in the rest after it and in the pass it leads to', async () => {
+        const { ends, changeRepeats } = await playWithSession({ restSeconds: 0 }, null);
+        await endPass(ends);
+        await endPass(ends);
+        expect(stage()).toBe('3/3회');
+        await changeRepeats(5, 2);
+        expect(stage()).toBe('3/3회');
+
+        vi.useFakeTimers();
+        try {
+          ends.at(-1)?.();
+          await vi.advanceTimersByTimeAsync(0);
+          expect(status()).toBe('다음 4회차 전 휴식');
+          expect(restLabel()).toBe(practiceRestLabel('ko', 4, 5, 2));
+          expect(stage()).toBe('3/5회');
+
+          await vi.advanceTimersByTimeAsync(2_100);
+          expect(status()).toBe('4회차 재생 중');
+          expect(stage()).toBe('4/5회');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('completes after the playing pass when repeats are lowered below the next pass', async () => {
+        const { ends, changeRepeats } = await playWithSession({ loopCount: 5, restSeconds: 0 }, null);
+        await endPass(ends);
+        await endPass(ends);
+        expect(stage()).toBe('3/5회');
+        await changeRepeats(3);
+        expect(stage()).toBe('3/5회');
+
+        const passes = ends.length;
+        ends.at(-1)?.();
+        await vi.waitFor(() => expect(status()).toBe(practiceRuntimeMessage('ko', 'complete')));
+        expect(ends).toHaveLength(passes);
+        expect(stage()).toBe('1/3회');
+        expect(transportState()).toBe('idle');
+      });
+
+      // The session plays the pass a rest already in progress leads to, then completes: that pass is the last one.
+      it('counts the pass a rest in progress leads to as the last one when repeats are lowered during that rest', async () => {
+        const { ends, changeRepeats } = await playWithSession({ loopCount: 5, restSeconds: 2 }, null);
+        vi.useFakeTimers();
+        try {
+          for (let pass = 1; pass <= 2; pass += 1) {
+            ends.at(-1)?.();
+            await vi.advanceTimersByTimeAsync(2_100);
+          }
+          expect(status()).toBe('3회차 재생 중');
+          ends.at(-1)?.();
+          await vi.advanceTimersByTimeAsync(0);
+          expect(restLabel()).toBe(practiceRestLabel('ko', 4, 5, 2));
+          await changeRepeats(3);
+          expect(restLabel()).toBe(practiceRestLabel('ko', 4, 5, 2));
+
+          await vi.advanceTimersByTimeAsync(2_100);
+          expect(status()).toBe('4회차 재생 중');
+          expect(stage()).toBe('4/4회');
+
+          ends.at(-1)?.();
+          await vi.advanceTimersByTimeAsync(0);
+          expect(status()).toBe(practiceRuntimeMessage('ko', 'complete'));
+          expect(stage()).toBe('1/3회');
+        } finally {
+          vi.useRealTimers();
+        }
       });
     });
   });

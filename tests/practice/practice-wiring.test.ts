@@ -1,6 +1,7 @@
-import type { PracticeStartInput } from '../../src/app-runtime';
+import { LocalPracticeSession, type PracticeStartInput } from '../../src/app-runtime';
 import type { PitchShiftCapability } from '../../src/audio/pitch-shift';
 import { createWarmupSchedule, WarmupAudioEngine } from '../../src/audio/warmup-engine';
+import { handlePracticeRuntimeFailure } from '../../src/practice/lifecycle';
 import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import { createPracticeWiring, type PracticeWiringDependencies } from '../../src/practice/practice-wiring';
 import type { WarmupTemplateInput } from '../../src/practice/warmup-template';
@@ -44,6 +45,8 @@ interface WiringHarnessOptions {
   withActiveShift?: boolean;
   updateTemplateSegment?: PracticeWiringDependencies['store']['updateTemplateSegment'];
   listTemplates?: () => Promise<PracticeTemplate[]>;
+  /** A real song session for the wiring instead of the recording fake; the fake is still returned. */
+  session?: PracticeWiringDependencies['session'];
 }
 
 function createWiringHarness(templates: readonly PracticeTemplate[], options: WiringHarnessOptions = {}) {
@@ -118,7 +121,7 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
       })
     },
     audio,
-    session,
+    session: options.session ?? session,
     warmup,
     pitchMonitor,
     startPractice,
@@ -355,6 +358,88 @@ describe('practice wiring shared by main.ts and the Practice flow tests', () => 
   });
 });
 
+// Redesign §5-1 S4a and specs/slow-practice-playback.md edge cases (amended 2026-11-09): a stop that stays in
+// Practice keeps the key and tempo waiting for the next pass for the replay; leaving Practice and opening the song
+// again starts from its saved key and tempo.
+describe('a key or tempo waiting for the next pass when practice stops, with the real song session', () => {
+  function createSessionHarness(templates: readonly PracticeTemplate[]) {
+    const plays: Array<{ semitoneShift: number; tempoRate: number; onEnded: () => void }> = [];
+    const playback = {
+      play: vi.fn(async (request: { semitoneShift: number; tempoRate: number; onEnded: () => void }) => {
+        plays.push(request);
+        return 'started' as const;
+      }),
+      stop: vi.fn()
+    };
+    const session = new LocalPracticeSession(playback);
+    return { ...createWiringHarness(templates, { session }), realSession: session, plays };
+  }
+
+  it('replays the queued key and tempo after a runtime microphone failure stopped practice', async () => {
+    const harness = createSessionHarness([songTemplate('a', { restSeconds: 0, tempoRate: 0.9 })]);
+    await harness.handlers.onOpenTemplate('a');
+    await harness.handlers.onTogglePlayback();
+    await vi.waitFor(() => expect(harness.plays).toHaveLength(1));
+    harness.handlers.onSemitoneChange(1);
+    // main.ts hands a tempo change straight to the session.
+    harness.realSession.changeTempo(0.75);
+    const reportFailure = vi.fn();
+
+    // main.ts wires a pitch monitor runtime failure without a recording this way.
+    await handlePracticeRuntimeFailure(harness.wiring.stopPractice, reportFailure, new Error('track ended'));
+    expect(reportFailure).toHaveBeenCalledOnce();
+    expect(harness.realSession.playbackState).toBe('idle');
+
+    await expect(harness.handlers.onTogglePlayback()).resolves.toBe('playing');
+    await vi.waitFor(() => expect(harness.plays).toHaveLength(2));
+    expect(harness.plays[1]).toMatchObject({ semitoneShift: 1, tempoRate: 0.75 });
+
+    // The requested key goes on from the key that plays.
+    harness.handlers.onSemitoneChange(1);
+    harness.plays[1]?.onEnded();
+    await vi.waitFor(() => expect(harness.plays).toHaveLength(3));
+    expect(harness.plays[2]).toMatchObject({ semitoneShift: 2, tempoRate: 0.75 });
+  });
+
+  it('starts from the saved key and tempo when the student leaves Practice and opens the song again', async () => {
+    const harness = createSessionHarness([songTemplate('a', { restSeconds: 0, semitoneShift: -1, tempoRate: 0.9 })]);
+    await harness.handlers.onOpenTemplate('a');
+    await harness.handlers.onTogglePlayback();
+    await vi.waitFor(() => expect(harness.plays).toHaveLength(1));
+    harness.handlers.onSemitoneChange(1);
+    harness.realSession.changeTempo(0.75);
+
+    await expect(harness.handlers.onLeavePractice()).resolves.toBe(true);
+    await harness.handlers.onOpenTemplate('a');
+    await harness.handlers.onTogglePlayback();
+    await vi.waitFor(() => expect(harness.plays).toHaveLength(2));
+
+    expect(harness.plays[1]).toMatchObject({ semitoneShift: -1, tempoRate: 0.9 });
+    harness.handlers.onSemitoneChange(1);
+    expect(harness.realSession.activeSemitoneShift).toBe(-1);
+    harness.plays[1]?.onEnded();
+    await vi.waitFor(() => expect(harness.plays).toHaveLength(3));
+    expect(harness.plays[2]).toMatchObject({ semitoneShift: 0 });
+  });
+
+  it('plays a warm-up opened after a song key was queued and practice stopped as the warm-up alone', async () => {
+    const harness = createSessionHarness([songTemplate('a'), warmupTemplate('w')]);
+    await harness.handlers.onOpenTemplate('a');
+    await harness.handlers.onTogglePlayback();
+    await vi.waitFor(() => expect(harness.plays).toHaveLength(1));
+    harness.handlers.onSemitoneChange(1);
+    harness.handlers.onSemitoneChange(1);
+    await harness.wiring.stopPractice();
+
+    await harness.handlers.onOpenTemplate('w');
+    await expect(harness.handlers.onTogglePlayback()).resolves.toBe('idle');
+
+    expect(harness.plays).toHaveLength(1);
+    expect(harness.warmup.play).toHaveBeenCalledOnce();
+    expect(harness.warmup.play.mock.calls[0]?.[0]).toEqual({ ...warmupTemplate('w').warmup, passes: 4, restSeconds: 5 });
+  });
+});
+
 // Redesign 2026-11 §9.2: the session and the warm-up engine report no event for a stop they were asked for, nor the
 // engine for a replay that failed to load.
 describe('the run end the wiring reports itself (§9.2)', () => {
@@ -379,6 +464,17 @@ describe('the run end the wiring reports itself (§9.2)', () => {
 
     expect(harness.session.stop).toHaveBeenCalledOnce();
     expect(harness.view.setPlaybackState.mock.calls).toEqual([['idle']]);
+  });
+
+  // Redesign §5-1 S4a (amended 2026-11-09): while stopped the lane shows no rest.
+  it('clears the song rest display when it stops practice, since the session reports no event for it', async () => {
+    const harness = createWiringHarness([songTemplate('a')]);
+    await harness.handlers.onOpenTemplate('a');
+    await harness.handlers.onTogglePlayback();
+
+    await harness.wiring.stopPractice();
+
+    expect(harness.view.setRestCountdown).toHaveBeenLastCalledWith(null);
   });
 
   it('puts the song transport to idle even when the microphone stop rejects', async () => {
