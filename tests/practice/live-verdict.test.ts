@@ -48,6 +48,11 @@ function verdicts(frames: readonly LiveVerdictFrame[], tracker = createLiveVerdi
   return frames.map((frame) => tracker.push(frame).verdict);
 }
 
+/** Pushes voiced frames 210 ms apart, so each frame is its own 0.2 s average, and returns the verdict after each. */
+function every210(cents: readonly number[]): (LiveVerdict | null)[] {
+  return verdicts(cents.map((value, index) => voiced(index * 210, value)));
+}
+
 /**
  * Pushes frames every 10 ms that alternate between +1000 and −1000 cents. Their 0.2 s averages differ by at
  * least 47 cents from one frame to the next, so every frame starts a new stable segment and none lasts 0.25 s.
@@ -115,6 +120,24 @@ describe('the stable segment', () => {
   it('keeps a smoothed deviation exactly 40 cents from the segment median inside the segment', () => {
     // Frames 210 ms apart are each their own 0.2 s average; the frame at 250 ms averages 210 and 250.
     expect(verdicts([voiced(0, 0), voiced(210, 40), voiced(250, 40)]).at(-1)).toEqual(SLIGHTLY_HIGH);
+  });
+
+  it('measures the band from the median of every smoothed deviation so far, not from the first one', () => {
+    // [−10, 30] has the median 10, so 50 is within 40 cents of it; the candidate of [−10, 30, 50] is 30.
+    expect(every210([-10, 30, 50]).at(-1)).toEqual(SLIGHTLY_HIGH);
+  });
+
+  it('centres the band on the median, not on the mean', () => {
+    // [0, 0, 40] has the median 0, so 45 starts a new segment whose candidate (slightly high) first exists at
+    // 1050 ms and has not held 0.25 s; around the mean (13.3) 45 would stay in the segment and replace "on" by then.
+    expect(every210([0, 0, 40, 45, 45, 45])).toEqual([null, null, ON, ON, ON, ON]);
+  });
+
+  it('takes the median of the sorted values, not of the time order', () => {
+    // Sorted, [0, 40, −5] is [−5, 0, 40] with the median 0, so 45 starts a new segment at 630 ms whose
+    // candidate (slightly high) first exists at 1050 ms. In time order the middle value would be 40: 45 would
+    // stay in the segment, its slightly-high candidate from 630 ms would replace "on" at 1050 ms.
+    expect(every210([0, 40, -5, 45, 45, 30])).toEqual([null, null, ON, ON, ON, ON]);
   });
 
   it('starts a new segment at a smoothed deviation 40.1 cents from the segment median', () => {
@@ -197,6 +220,20 @@ describe('the verdict candidate', () => {
   });
 
   it.each([
+    // Sorted, [0, 40, 10] has the median 10; the middle one in time order would be 40.
+    [[0, 40, 10], ON],
+    // The median of [0, 25, 30] is 25; the mean would be 18.3.
+    [[0, 25, 30], SLIGHTLY_HIGH],
+    // The last 0.5 s holds all three frames, median 10; the last 0.3 s would hold only 10 and 35 (22.5).
+    [[0, 10, 35], ON],
+    // At 1260 ms the last 0.5 s holds only +30 frames; a 1 s window would still hold a 0 at 840 ms (median 0)
+    // and at 1050 ms (median 30), so the change would not have held 0.25 s yet.
+    [[0, 0, 0, 30, 30, 30, 30], SLIGHTLY_HIGH]
+  ] as const)('takes the median of the segment\'s smoothed deviations of the last 0.5 s: %j is %j', (cents, expected) => {
+    expect(every210(cents).at(-1)).toEqual(expected);
+  });
+
+  it.each([
     // The mean of the middle two of [0, 40] is 20 (on pitch); the upper one alone would be 40.
     [0, 40, ON],
     // The mean of [10, 50] is 30 (slightly high); the lower one alone would be 10.
@@ -244,6 +281,17 @@ describe('showing and holding the verdict', () => {
     const shown = verdicts(frames, tracker);
 
     expect(shown.slice(2)).toEqual(Array(16).fill(ON));
+  });
+
+  it('counts the hold again for a candidate that comes back after a frame without one', () => {
+    // On pitch from 420 ms. 60 starts a new segment at 630 ms whose candidate (a semitone high) exists at
+    // 1050 ms; 110 starts another at 1260 ms with no candidate until 1680 ms, when the same step is the
+    // candidate again. Counted from 1680 ms it has not held 0.25 s at 1890 ms and has at 2100 ms; counted
+    // from 1050 ms it would have replaced "on" at 1680 ms.
+    const shown = every210([0, 0, 0, 60, 60, 60, 110, 110, 110, 110, 110]);
+
+    expect(shown.slice(2, -1)).toEqual(Array(8).fill(ON));
+    expect(shown.at(-1)).toEqual(SEMITONE_HIGH);
   });
 
   it('changes to a different candidate held exactly 0.25 s and not one held 0.24 s', () => {

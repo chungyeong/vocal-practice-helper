@@ -119,3 +119,60 @@ describe('recording pitch overlay status (Target-note feedback 2)', () => {
     expect(texts).toContain('Slightly sharp');
   });
 });
+
+// Redesign §5-3 R1-2: the green and amber Practice curve classes apply to the Practice lane only; the recording
+// overlay keeps its one curve colour and width for targeted frames on and off the target.
+describe('recording pitch overlay curve', () => {
+  const A4 = { midi: 69, kind: 'warmup' } as const;
+  const AXIS_LINE = 'rgba(197, 213, 236, 0.28)';
+
+  function createPaintContext() {
+    const strokes: { strokeStyle: string; lineWidth: number }[] = [];
+    const dots: string[] = [];
+    let arcs = 0;
+    const context = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      font: '',
+      textAlign: 'left',
+      fillRect: () => undefined,
+      fillText: () => undefined,
+      beginPath: () => undefined,
+      moveTo: () => undefined,
+      lineTo: () => undefined,
+      arc: () => {
+        arcs += 1;
+      },
+      stroke() {
+        if (this.strokeStyle !== AXIS_LINE) {
+          strokes.push({ strokeStyle: this.strokeStyle, lineWidth: this.lineWidth });
+        }
+      },
+      fill() {
+        if (arcs > dots.length) {
+          dots.push(this.fillStyle);
+        }
+      }
+    };
+    return { context: context as unknown as CanvasRenderingContext2D, strokes, dots };
+  }
+
+  it('draws a targeted line on and off the target in the overlay colour at 3 px', () => {
+    const { context, strokes } = createPaintContext();
+    const samples = [0, 50, 100, 150, 200, 250, 300].map((timestampMs, index): DetectedPitch => ({ ...pitch(timestampMs, 'A4', index % 2 === 0 ? 0 : 45), target: A4 }));
+
+    drawPitchOverlay(context, 640, 360, samples.at(-1) ?? null, samples, 'ko');
+
+    expect(strokes).toEqual([{ strokeStyle: '#91b8ff', lineWidth: 3 }]);
+  });
+
+  it('draws a lone targeted frame as a dot in the overlay colour', () => {
+    const { context, dots } = createPaintContext();
+    const latest: DetectedPitch = { ...pitch(0, 'A4'), target: A4 };
+
+    drawPitchOverlay(context, 640, 360, latest, [latest], 'ko');
+
+    expect(dots).toEqual(['#91b8ff']);
+  });
+});

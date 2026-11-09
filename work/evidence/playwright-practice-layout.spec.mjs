@@ -196,6 +196,72 @@ test('fits a song with a reference, its S4a and its range sheet in every viewpor
   expect(problems).toEqual([]);
 });
 
+async function chooseLanguage(page, locale) {
+  await page.goto('/');
+  await page.locator('[data-action="open-settings"]').click();
+  await page.locator(`[data-language-option="${locale}"]`).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', locale);
+}
+
+/**
+ * Every way the estimate badge leaves its place (redesign §5-1 R1-1): it sits in the heading's first row beside
+ * the large note, inside the lane's content box, unclipped, and covers neither the chart nor an axis label.
+ */
+function estimateBadgeProblems(page) {
+  return page.evaluate(() => {
+    const problems = [];
+    const lane = document.querySelector('[data-practice-lane]');
+    const badgeElement = lane.querySelector('[data-reference-estimate-badge]');
+    if (!badgeElement) {
+      return ['there is no estimate badge'];
+    }
+    const badge = badgeElement.getBoundingClientRect();
+    const note = lane.querySelector('[data-live-note]').getBoundingClientRect();
+    const rect = (box) => `[${box.left.toFixed(1)}, ${box.top.toFixed(1)}, ${box.right.toFixed(1)}, ${box.bottom.toFixed(1)}]`;
+    const overlaps = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+    if (badge.top >= note.bottom || badge.bottom <= note.top || badge.left < note.right - 0.5) {
+      problems.push(`the badge ${rect(badge)} is not beside the note ${rect(note)}`);
+    }
+    const laneStyle = getComputedStyle(lane);
+    const laneBox = lane.getBoundingClientRect();
+    const contentLeft = laneBox.left + parseFloat(laneStyle.borderLeftWidth) + parseFloat(laneStyle.paddingLeft);
+    const contentRight = laneBox.right - parseFloat(laneStyle.borderRightWidth) - parseFloat(laneStyle.paddingRight);
+    if (badge.left < contentLeft - 0.5 || badge.right > contentRight + 0.5) {
+      problems.push(`the badge ${rect(badge)} leaves the lane content box [${contentLeft.toFixed(1)}, ${contentRight.toFixed(1)}]`);
+    }
+    if (badgeElement.scrollWidth > badgeElement.clientWidth + 0.5) {
+      problems.push(`the badge text ${badgeElement.scrollWidth} px is clipped in ${badgeElement.clientWidth} px`);
+    }
+    const chart = lane.querySelector('[data-lane-chart-box]').getBoundingClientRect();
+    if (overlaps(badge, chart)) {
+      problems.push(`the badge ${rect(badge)} covers the chart ${rect(chart)}`);
+    }
+    for (const label of lane.querySelectorAll('[data-pitch-axis] text')) {
+      const box = label.getBoundingClientRect();
+      if (overlaps(badge, box)) {
+        problems.push(`the badge ${rect(badge)} covers the axis label "${label.textContent}" ${rect(box)}`);
+      }
+    }
+    return problems;
+  });
+}
+
+test('keeps the estimate badge beside the note and off the chart and its axis at 320, 360 and 412 px in Korean and Spanish', async ({ page }) => {
+  test.setTimeout(90_000);
+  const problems = [];
+  for (const locale of ['ko', 'es']) {
+    await chooseLanguage(page, locale);
+    await createSongPractice(page, { analyse: true });
+    await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible();
+    for (const width of [320, 360, 412]) {
+      await page.setViewportSize({ width, height: 800 });
+      await settle(page);
+      problems.push(...(await estimateBadgeProblems(page)).map((problem) => `${locale} ${width} px: ${problem}`));
+    }
+  }
+  expect(problems).toEqual([]);
+});
+
 test('fits a song without a reference in every viewport', async ({ page }) => {
   await createSongPractice(page, { analyse: false });
   await waitForMicrophone(page);
@@ -564,22 +630,26 @@ test('names the first analysed note in the raised key in the rest after the firs
 });
 
 // Redesign §5-3 "R1-2 구현 기준": a microphone tone that follows the warm-up target in the media area, on it or
-// window.__toneOffsetCents away; before the warm-up plays (no target) it is a steady A3.
+// window.__toneOffsetCents away, and is silent while window.__toneMuted is set; before the warm-up plays (no
+// target) it is a steady A3.
 async function useTargetFollowingMicrophone(page) {
   await page.addInitScript(() => {
     window.__toneOffsetCents = 0;
+    window.__toneMuted = false;
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
       configurable: true,
       value: async () => {
         const context = new AudioContext();
         const oscillator = context.createOscillator();
         oscillator.frequency.value = 220;
+        const volume = context.createGain();
         const destination = context.createMediaStreamDestination();
-        oscillator.connect(destination);
+        oscillator.connect(volume).connect(destination);
         oscillator.start();
         await context.resume();
         const names = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
         setInterval(() => {
+          volume.gain.value = window.__toneMuted ? 0 : 1;
           // The scientific name ends the target label, for example "1옥 도 · C3".
           const match = /([A-G]♯?)(\d)$/.exec(document.querySelector('[data-target-note]')?.textContent ?? '');
           if (match) {
@@ -654,6 +724,7 @@ for (const [name, colorScheme, themeOption, colours] of [
 
     await page.locator('[data-action="toggle-playback"]').click();
     await expect(page.locator('[data-live-status]')).toHaveText(/^목표 .+ · 맞아요$/, { timeout: 10_000 });
+    await expect(page.locator('[data-live-status]')).toBeVisible();
     const onStyle = await curveStyleWhenDrawn(page, '[data-live-curve] path[data-curve-class="on"]');
     expect(onStyle).toMatchObject({ colour: colours.on, width: '5px' });
     expect(onStyle.contrast).toBeGreaterThanOrEqual(3);
@@ -665,8 +736,62 @@ for (const [name, colorScheme, themeOption, colours] of [
       window.__toneOffsetCents = 300;
     });
     await expect(page.locator('[data-live-status]')).toHaveText(/^목표 .+ · 다른 음이에요$/, { timeout: 10_000 });
+    await expect(page.locator('[data-live-status]')).toBeVisible();
     const offStyle = await curveStyleWhenDrawn(page, '[data-live-curve] path[data-curve-class="off"]');
     expect(offStyle).toMatchObject({ colour: colours.off, width: '3px' });
     expect(offStyle.contrast).toBeGreaterThanOrEqual(3);
   });
 }
+
+// Redesign §5-3 R1-2: "프레임 하나짜리 구간은 그 등급의 색과 굵기에 맞는 점으로 그린다". The first voiced frame after a
+// silence is a lone point until the next frame arrives; every class dot is recorded with its computed fill as it
+// is drawn, since the next frame redraws it as a line.
+test('draws a lone live frame as a dot in the colour of its class', async ({ page }) => {
+  test.setTimeout(90_000);
+  await useTargetFollowingMicrophone(page);
+  await page.goto('/');
+  await page.locator('[data-action="new-warmup"]').first().click();
+  await page.locator('[data-action="start-warmup"]').click();
+  await waitForMicrophone(page);
+  await page.evaluate(() => {
+    window.__dotFills = {};
+    new MutationObserver(() => {
+      for (const dot of document.querySelectorAll('[data-live-curve] circle[data-curve-class]')) {
+        const fills = (window.__dotFills[dot.dataset.curveClass] ??= []);
+        const fill = getComputedStyle(dot).fill;
+        if (!fills.includes(fill)) {
+          fills.push(fill);
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  // Silences the tone long enough for unvoiced frames to end the curve, then sounds it again, until a dot of the class was drawn.
+  const drawDot = async (curveClass) => {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await page.evaluate(() => {
+        window.__toneMuted = true;
+      });
+      await page.waitForTimeout(400);
+      await page.evaluate(() => {
+        window.__toneMuted = false;
+      });
+      await page.waitForTimeout(400);
+      if (await page.evaluate((name) => Boolean(window.__dotFills[name]), curveClass)) {
+        return;
+      }
+    }
+  };
+
+  await drawDot('untargeted');
+  await page.locator('[data-action="toggle-playback"]').click();
+  await expect(page.locator('[data-live-status]')).toHaveText(/^목표 .+ · 맞아요$/, { timeout: 10_000 });
+  await drawDot('on');
+  await page.evaluate(() => {
+    window.__toneOffsetCents = 300;
+  });
+  await expect(page.locator('[data-live-status]')).toHaveText(/^목표 .+ · 다른 음이에요$/, { timeout: 10_000 });
+  await drawDot('off');
+
+  const colours = LANE_COLOURS.light;
+  expect(await page.evaluate(() => window.__dotFills)).toEqual({ untargeted: [colours.untargeted], on: [colours.on], off: [colours.off] });
+});

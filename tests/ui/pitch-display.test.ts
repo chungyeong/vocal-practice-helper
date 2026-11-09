@@ -619,6 +619,20 @@ describe('practice pitch display', () => {
       expect(status()).toBe('목표 2옥 시 · B4 · 맞아요');
     });
 
+    it.each([
+      [{ midi: 69, kind: 'warmup' }, { midi: 69, kind: 'estimate' }, '목표 2옥 라 · A4 · 맞아요', '추정 기준 2옥 라 · A4'],
+      [{ midi: 69, kind: 'estimate' }, { midi: 69, kind: 'manual' }, '추정 기준 2옥 라 · A4 · 맞아요', '목표 2옥 라 · A4'],
+      [{ midi: 69, kind: 'manual' }, { midi: 69, kind: 'warmup' }, '목표 2옥 라 · A4 · 맞아요', '목표 2옥 라 · A4']
+    ] as const)('clears the verdict when a %j target becomes a %j one of the same note', (before, after, held, changed) => {
+      const app = practice();
+      hold(app, 0, 300, 'A4', 0, before);
+      expect(status()).toBe(held);
+
+      hold(app, 350, 350, 'A4', 0, after);
+
+      expect(status()).toBe(changed);
+    });
+
     it('keeps the verdict across a new pass at the same target note', async () => {
       const app = await openReferencePractice();
       const E4_ESTIMATE = { midi: 64, kind: 'estimate' } as const;
@@ -729,6 +743,23 @@ describe('practice pitch display', () => {
       expect(status()).toBe('Target A4 · an octave low');
     });
 
+    it('keeps the octave notice and its count through a targeted voiced frame with the same or an earlier time', () => {
+      const app = renderApp(root);
+      app.navigate('practice');
+      feedOctaveBelow(app, 0, 500);
+      expect(status()).toBe(BELOW);
+
+      // Judged, these on-pitch frames would end the octave run; left out, they change nothing.
+      app.setLivePitch(voiced(500, 'A4', { target: A4_WARMUP }));
+      expect(status()).toBe(BELOW);
+      app.setLivePitch(voiced(450, 'A4', { target: A4_WARMUP }));
+      expect(status()).toBe(BELOW);
+      // Still the run that started at 0 ms: a restarted count would need 0.5 s before the notice came back.
+      feedOctaveBelow(app, 550, 550);
+
+      expect(status()).toBe(BELOW);
+    });
+
     it('restarts the 0.5 s when the target changes mid-run', () => {
       const app = renderApp(root);
       app.navigate('practice');
@@ -813,6 +844,16 @@ describe('practice pitch display', () => {
       [0, 50, 100, 150].forEach((timestampMs, index) => app.setLivePitch(voiced(timestampMs, 'A4', { cents: index % 2 === 0 ? 45 : -45, target: A4_WARMUP })));
 
       expect(curveElements().map((element) => element.curveClass)).toEqual(['off', 'on']);
+    });
+
+    it('draws a frame repeated at one time at the class of the first one', () => {
+      const app = practice();
+      hold(app, 0, 300, 'A4', 0, A4_WARMUP);
+
+      // Left out of the verdict, the repeated frame has no average; its own +45 cents would be amber.
+      app.setLivePitch(voiced(300, 'A4', { cents: 45, target: A4_WARMUP }));
+
+      expect(curveElements().map((element) => element.curveClass)).toEqual(['on']);
     });
 
     it('starts the run of another class at the last point of the run before it', () => {

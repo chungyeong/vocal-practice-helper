@@ -1,6 +1,6 @@
 import { appSourceCopy, bootstrapFailureCopy, nativeAdCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
-import { liveVerdictWords, practiceTargetStatus } from '../../src/i18n/catalog';
+import { liveVerdictWords, practiceScreenCopy, practiceTargetStatus } from '../../src/i18n/catalog';
 import type { LiveVerdict } from '../../src/practice/live-verdict';
 import { readFileSync } from 'node:fs';
 
@@ -293,6 +293,15 @@ describe('local interface translations', () => {
           expect(targetPitchStatusMessage?.(locale, { verdict: 'low', targetNote, kind }, 'octave-below')).toBe(`${label} ${targetNote} · ${copy.octaveBelow}`);
         }
       }
+    }
+  });
+
+  it('words the estimate badge the pitch heading fit e2e places beside the note like the estimate label it measures', () => {
+    // The e2e puts a badge of the shared `estimate` text in the heading's first row (redesign §5-1 R1-1).
+    const shared = JSON.parse(readFileSync('tests/i18n/pitch-heading-copy.json', 'utf8')) as { locales: Record<AppLocale, { estimate: string }> };
+
+    for (const [locale, copy] of Object.entries(shared.locales) as [AppLocale, { estimate: string }][]) {
+      expect(practiceScreenCopy(locale).estimateBadge, locale).toBe(copy.estimate);
     }
   });
 

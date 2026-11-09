@@ -1785,7 +1785,8 @@ export function localizeAppCopy(locale: AppLocale, source: string): string {
 
 /**
  * The overlay's note and status. A voiced frame with a target status shows
- * that status, as Practice does (Target-note feedback 2).
+ * that frame's status against its target (Target-note feedback 2); Practice
+ * shows its held verdict instead (practiceTargetStatus).
  */
 export function recordingOverlayCopy(
   locale: AppLocale,
@@ -1806,8 +1807,9 @@ export function recordingOverlayCopy(
 
 /**
  * Names the target and says whether the frame is on it, high or low, or, with
- * an octave notice (Practice only), that it is sung an octave above or below;
- * an estimate is labelled as one.
+ * an octave notice, that it is sung an octave above or below; an estimate is
+ * labelled as one. The recording overlay words each frame with it; Practice
+ * uses practiceTargetStatus.
  */
 export function targetPitchStatusMessage(locale: AppLocale, status: TargetPitchStatus, octaveNotice: OctaveNotice | null = null): string {
   const words = targetPitchStatusWords[locale];

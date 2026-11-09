@@ -182,6 +182,7 @@ test('starts the worklet pitch pipeline by default and follows a 220 Hz tone', a
   // Redesign §5-3 R1-2: a voiced frame without a target (the warm-up is not playing) leaves the pill empty.
   await expect(page.locator('[data-live-status]')).toHaveText('');
   await expect(page.locator('[data-live-status]')).toBeAttached();
+  await expect(page.locator('[data-live-status]')).toBeHidden();
   expect(pageErrors).toEqual([]);
 });
 
@@ -978,28 +979,34 @@ const KOREAN_NOTE_NAMES = { 'A♯4': '2옥 라♯ · A♯4', 'C♯6': '4옥 도�
 // The real empty, voiced and target states (redesign §5-3 R1-2: no status without a target, the target alone
 // before a verdict, the target with one of the four steps or an octave notice), plus one deliberately over-wide
 // status that has to wrap inside its pill. The steady states are the input states, the empty pill and every
-// verdict up to the longest (estimate + target + step): none of them changes the heading height.
+// verdict up to the longest (estimate + target + step): none of them changes the heading height. Beside the note
+// the status never makes the heading taller than the note (Practice feedback 14), so there the octave notices
+// keep the height too; stacked, a notice wider than the column may wrap onto further lines.
 function pitchHeadingStates(copy, notes) {
   const states = [[copy.notDetected, copy.waitingForInput], [copy.notDetected, copy.analysingPitch]];
   const steps = [copy.verdictOn, copy.verdictSlightlyHigh, copy.verdictSlightlyLow, copy.verdictSemitoneHigh, copy.verdictSemitoneLow, copy.verdictOther];
   const steady = [...states];
+  const octaves = [];
   for (const note of notes) {
     steady.push([note, '']);
     for (const label of [copy.target, copy.estimate]) {
       steady.push([note, `${label} ${note}`], ...steps.map((step) => [note, `${label} ${note} · ${step}`]));
-      states.push([note, `${label} ${note} · ${copy.octaveAbove}`], [note, `${label} ${note} · ${copy.octaveBelow}`]);
+      octaves.push([note, `${label} ${note} · ${copy.octaveAbove}`], [note, `${label} ${note} · ${copy.octaveBelow}`]);
     }
   }
-  states.push(...steady.slice(2));
+  states.push(...octaves, ...steady.slice(2));
   const longest = states.map(([, status]) => status).reduce((widest, status) => (status.length > widest.length ? status : widest));
-  return { states, steady, overWide: [notes[0], Array(4).fill(longest).join(' ')] };
+  return { states, steady, besideOnly: octaves, overWide: [notes[0], Array(4).fill(longest).join(' ')] };
 }
 
 // Injects each note/status pair into the lane heading and measures it in one synchronous pass, so the live pitch
 // updater cannot interleave. The heading lies over the chart (redesign §5-1 R1-1): the note stays on one unclipped
-// line, the status wraps inside its pill, both stay inside the lane, and no text moves or resizes the chart.
-async function laneHeadingLayout(page, { states, steady, overWide }) {
-  return page.evaluate(async ({ pairs, steadyPairs, wide }) => {
+// line, the status wraps inside its pill and shows unless it is empty (§5-3 R1-2), both stay inside the lane, and
+// no text moves or resizes the chart. Every pair is measured again with the estimate badge beside the note in the
+// heading's first row, as an automatic-analysis song shows it: the badge stays unclipped beside the note, inside
+// the lane, and the heading keeps the height it has without the badge.
+async function laneHeadingLayout(page, { states, steady, besideOnly, overWide }, badgeText) {
+  return page.evaluate(async ({ pairs, steadyPairs, besidePairs, wide, badgeLabel }) => {
     await document.fonts.ready;
     const problems = [];
     const lane = document.querySelector('[data-practice-lane]');
@@ -1018,52 +1025,83 @@ async function laneHeadingLayout(page, { states, steady, overWide }) {
       problems.push(`unmeasurable note line height ${lineHeight}`);
     }
     let overWideWrapped = false;
-    for (const [noteText, statusText] of [...pairs, wide]) {
-      note.textContent = noteText;
-      status.textContent = statusText;
-      const label = `"${noteText}" + "${statusText}"`;
-      for (const [name, element] of [['heading', heading], ['note', note], ['status', status]]) {
-        const box = element.getBoundingClientRect();
-        if (box.left < columnLeft - 0.5 || box.right > columnRight + 0.5) {
-          problems.push(`${label}: ${name} [${box.left.toFixed(1)}, ${box.right.toFixed(1)}] leaves the lane content box [${columnLeft.toFixed(1)}, ${columnRight.toFixed(1)}]`);
+    const measure = (badge) => {
+      const suffix = badge ? ' with the estimate badge' : '';
+      for (const [noteText, statusText] of [...pairs, wide]) {
+        note.textContent = noteText;
+        status.textContent = statusText;
+        const label = `"${noteText}" + "${statusText}"${suffix}`;
+        const elements = [['heading', heading], ['note', note], ['status', status], ...(badge ? [['badge', badge]] : [])];
+        for (const [name, element] of elements) {
+          const box = element.getBoundingClientRect();
+          if (box.left < columnLeft - 0.5 || box.right > columnRight + 0.5) {
+            problems.push(`${label}: ${name} [${box.left.toFixed(1)}, ${box.right.toFixed(1)}] leaves the lane content box [${columnLeft.toFixed(1)}, ${columnRight.toFixed(1)}]`);
+          }
+        }
+        if (document.documentElement.scrollWidth > document.documentElement.clientWidth) {
+          problems.push(`${label}: document is ${document.documentElement.scrollWidth} px wide in ${document.documentElement.clientWidth} px`);
+        }
+        const noteBox = note.getBoundingClientRect();
+        if (noteBox.height > lineHeight * 1.2) {
+          problems.push(`${label}: note is ${noteBox.height.toFixed(1)} px high for a ${lineHeight.toFixed(1)} px line`);
+        }
+        if (note.scrollWidth > note.clientWidth + 0.5) {
+          problems.push(`${label}: note text ${note.scrollWidth} px is clipped in its ${note.clientWidth} px box`);
+        }
+        if (status.scrollWidth > status.clientWidth + 0.5) {
+          problems.push(`${label}: status text ${status.scrollWidth} px is clipped in its ${status.clientWidth} px pill`);
+        }
+        const visibility = getComputedStyle(status).visibility;
+        if (visibility !== (statusText === '' ? 'hidden' : 'visible')) {
+          problems.push(`${label}: the status pill is ${visibility}`);
+        }
+        if (badge) {
+          const badgeBox = badge.getBoundingClientRect();
+          if (badgeBox.top >= noteBox.bottom || badgeBox.bottom <= noteBox.top || badgeBox.left < noteBox.right - 0.5) {
+            problems.push(`${label}: the badge [${badgeBox.left.toFixed(1)}, ${badgeBox.top.toFixed(1)}, ${badgeBox.right.toFixed(1)}, ${badgeBox.bottom.toFixed(1)}] is not beside the note`);
+          }
+          if (badge.scrollWidth > badge.clientWidth + 0.5) {
+            problems.push(`${label}: badge text ${badge.scrollWidth} px is clipped in its ${badge.clientWidth} px box`);
+          }
+        }
+        const box = chart.getBoundingClientRect();
+        if (['top', 'left', 'width', 'height'].some((side) => Math.abs(box[side] - chartBox[side]) > 0.5)) {
+          problems.push(`${label}: the chart moved to ${box.width.toFixed(1)}×${box.height.toFixed(1)} at (${box.left.toFixed(1)}, ${box.top.toFixed(1)})`);
+        }
+        const statusLine = parseFloat(getComputedStyle(status).lineHeight);
+        if (noteText === wide[0] && statusText === wide[1] && status.getBoundingClientRect().height > statusLine * 1.5) {
+          overWideWrapped = true;
         }
       }
-      if (document.documentElement.scrollWidth > document.documentElement.clientWidth) {
-        problems.push(`${label}: document is ${document.documentElement.scrollWidth} px wide in ${document.documentElement.clientWidth} px`);
-      }
-      const noteBox = note.getBoundingClientRect();
-      if (noteBox.height > lineHeight * 1.2) {
-        problems.push(`${label}: note is ${noteBox.height.toFixed(1)} px high for a ${lineHeight.toFixed(1)} px line`);
-      }
-      if (note.scrollWidth > note.clientWidth + 0.5) {
-        problems.push(`${label}: note text ${note.scrollWidth} px is clipped in its ${note.clientWidth} px box`);
-      }
-      if (status.scrollWidth > status.clientWidth + 0.5) {
-        problems.push(`${label}: status text ${status.scrollWidth} px is clipped in its ${status.clientWidth} px pill`);
-      }
-      const box = chart.getBoundingClientRect();
-      if (['top', 'left', 'width', 'height'].some((side) => Math.abs(box[side] - chartBox[side]) > 0.5)) {
-        problems.push(`${label}: the chart moved to ${box.width.toFixed(1)}×${box.height.toFixed(1)} at (${box.left.toFixed(1)}, ${box.top.toFixed(1)})`);
-      }
-      const statusLine = parseFloat(getComputedStyle(status).lineHeight);
-      if (noteText === wide[0] && statusText === wide[1] && status.getBoundingClientRect().height > statusLine * 1.5) {
-        overWideWrapped = true;
-      }
-    }
-    // The heading is as high for every steady state as for the waiting state at this width.
+    };
+    measure(null);
+    // The heading is as high for every steady state, with the badge or without it, as for the waiting state at
+    // this width; beside the note, for the octave notices too.
     [note.textContent, status.textContent] = steadyPairs[0];
     const steadyHeight = heading.getBoundingClientRect().height;
-    for (const [noteText, statusText] of steadyPairs) {
-      note.textContent = noteText;
-      status.textContent = statusText;
-      const height = heading.getBoundingClientRect().height;
-      if (Math.abs(height - steadyHeight) > 0.5) {
-        problems.push(`"${noteText}" + "${statusText}": the heading is ${height.toFixed(1)} px high, not ${steadyHeight.toFixed(1)} px`);
+    const keptPairs = getComputedStyle(heading).flexDirection === 'row' ? [...steadyPairs, ...besidePairs] : steadyPairs;
+    const measureSteady = (suffix) => {
+      for (const [noteText, statusText] of keptPairs) {
+        note.textContent = noteText;
+        status.textContent = statusText;
+        const height = heading.getBoundingClientRect().height;
+        if (Math.abs(height - steadyHeight) > 0.5) {
+          problems.push(`"${noteText}" + "${statusText}"${suffix}: the heading is ${height.toFixed(1)} px high, not ${steadyHeight.toFixed(1)} px`);
+        }
       }
-    }
+    };
+    measureSteady('');
+    const badge = document.createElement('span');
+    badge.className = 'lane-badge';
+    badge.dataset.referenceEstimateBadge = '';
+    badge.textContent = badgeLabel;
+    note.after(badge);
+    measure(badge);
+    measureSteady(' with the estimate badge');
+    badge.remove();
     [note.textContent, status.textContent] = original;
     return { problems, overWideWrapped };
-  }, { pairs: states, steadyPairs: steady, wide: overWide });
+  }, { pairs: states, steadyPairs: steady, besidePairs: besideOnly, wide: overWide, badgeLabel: badgeText });
 }
 
 test('fits the practice lane heading over the chart from 320 px to desktop in all six locales for every status', async ({ page }) => {
@@ -1111,7 +1149,7 @@ test('fits the practice lane heading over the chart from 320 px to desktop in al
     let overWideWrapped = false;
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
-      const layout = await laneHeadingLayout(page, states);
+      const layout = await laneHeadingLayout(page, states, copy.estimate);
       overWideWrapped ||= layout.overWideWrapped;
       problems.push(...layout.problems.map((problem) => `${locale} ${width} px: ${problem}`));
     }

@@ -35,7 +35,7 @@ export interface FrameTargetInput {
 
 export type TargetVerdict = 'on-target' | 'high' | 'low';
 
-/** Shown in Practice in place of high or low for a pitch held an octave off the target. */
+/** Shown in Practice in place of the live verdict for a pitch held an octave off the target (redesign §5-3 R1-2). */
 export type OctaveNotice = 'octave-above' | 'octave-below';
 
 export interface TargetPitchStatus {
