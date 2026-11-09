@@ -105,6 +105,51 @@ test('moves the focus to the memo by Tab after typing a name, and saves the name
   await expect(chip(page, '짧게2')).toHaveCount(1);
 });
 
+const closeAndReopenSheet = async (page) => {
+  await page.locator('[data-sheet-layer="range"] [data-sheet-control="close"]').click();
+  await expect(page.locator('[data-sheet-layer="range"]')).toBeHidden();
+  await page.locator('[data-action="open-range-sheet"]').click();
+  await expect(page.locator('[data-sheet-layer="range"]')).toBeVisible();
+};
+
+// After an Enter save the field keeps its focus-time value as Chromium's change baseline, so a value typed back to it
+// fires no change when a press moves the focus away; that focus move still ends the input.
+test('saves a name typed back after an Enter save when a chip press moves the focus away', async ({ page }) => {
+  await openSheetWithTwoSections(page);
+  await page.locator('[name="section-name"]').click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('abc');
+  await page.keyboard.press('Enter');
+  await expect(chip(page, 'abc')).toHaveCount(1);
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('짧게');
+
+  await chip(page, '전체').click();
+
+  await expect(page.locator('[data-practice-range-end]')).toHaveText('00:06.0');
+  await expect(chip(page, '전체')).toHaveAttribute('aria-pressed', 'true');
+  await closeAndReopenSheet(page);
+  await expect(chip(page, '짧게')).toHaveCount(1);
+  await expect(chip(page, 'abc')).toHaveCount(0);
+});
+
+test('saves a memo cleared after an Enter save when a chip press moves the focus away', async ({ page }) => {
+  await openSheetWithTwoSections(page);
+  await page.locator('[name="section-memo"]').click();
+  await page.keyboard.type('m1');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.press('Backspace');
+
+  await chip(page, '전체').click();
+
+  await expect(page.locator('[data-practice-range-end]')).toHaveText('00:06.0');
+  await closeAndReopenSheet(page);
+  await chip(page, '짧게').click();
+  await expect(page.locator('[name="section-name"]')).toHaveValue('짧게');
+  await expect(page.locator('[name="section-memo"]')).toHaveValue('');
+});
+
 test('selects a chip held down while the delete question times out', async ({ page }) => {
   await openSheetWithTwoSections(page);
   await page.locator('[data-action="delete-section"]').click();

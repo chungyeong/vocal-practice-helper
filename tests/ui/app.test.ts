@@ -3956,6 +3956,55 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
       expect(onPracticeSectionsChange).toHaveBeenCalledWith('template-1', [{ ...CHORUS, name: '후렴 2' }, VERSE]);
     });
 
+    // After an Enter save the field keeps its focus-time value as a browser's change baseline, so a value typed back
+    // to it reports no change when the focus leaves; the focus moving away is the end of the input.
+    it('saves a name typed back after an Enter save when a press moves the focus away, and the press still selects', async () => {
+      const { onPracticeSectionsChange, onPracticeRangeChange } = await openSong();
+      field('section-name').focus();
+      type(field('section-name'), '후렴 고음');
+      enter(field('section-name'));
+      type(field('section-name'), '후렴');
+
+      chip('s-2').focus();
+      chip('s-2').click();
+
+      expect(onPracticeSectionsChange.mock.calls.map((call) => call[1][0])).toEqual([{ ...CHORUS, name: '후렴 고음' }, CHORUS]);
+      expect(onPracticeRangeChange).toHaveBeenLastCalledWith('template-1', expect.objectContaining({ startSec: 10, endSec: 40 }));
+      expect(root.ownerDocument.activeElement).toBe(chip('s-2'));
+    });
+
+    it('saves a memo cleared after an Enter save when a press moves the focus away', async () => {
+      const { onPracticeSectionsChange } = await openSong();
+      field('section-memo').focus();
+      type(field('section-memo'), '숨 나중');
+      enter(field('section-memo'));
+      type(field('section-memo'), '');
+
+      chip('s-2').focus();
+      chip('s-2').click();
+      button('close-sheet').click();
+
+      expect(onPracticeSectionsChange.mock.calls.map((call) => call[1][0])).toEqual([{ ...CHORUS, memo: '숨 나중' }, { ...CHORUS, memo: '' }]);
+    });
+
+    it('saves nothing for the focus loss a redraw causes when it removes the field typed in, and keeps the typed memo', async () => {
+      const { app, onPracticeSectionsChange } = await openSong();
+      field('section-memo').focus();
+      type(field('section-memo'), '숨 나중');
+      const typing = field('section-memo');
+      const replaceChildren = root.replaceChildren.bind(root);
+      // A browser may report the removed field losing its focus.
+      vi.spyOn(root, 'replaceChildren').mockImplementation((...nodes: Array<Node | string>) => {
+        typing.dispatchEvent(new FocusEvent('blur'));
+        replaceChildren(...nodes);
+      });
+
+      app.setNoteNotation('korean');
+
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+      expect(field('section-memo').value).toBe('숨 나중');
+    });
+
     it('restores the name instead of saving an empty one', async () => {
       const { onPracticeSectionsChange } = await openSong();
       type(field('section-name'), '   ');

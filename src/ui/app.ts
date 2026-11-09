@@ -3021,6 +3021,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (input.name === 'practice-title' && !replacingPage) {
       commitPracticeTitle(input.value);
     }
+    // The focus moving away ends a section name or memo input; after an Enter save a browser reports no change for a
+    // value typed back to the one the field had when it took the focus.
+    if ((input.name === 'section-name' || input.name === 'section-memo') && !replacingPage) {
+      commitSectionField(input.name === 'section-name' ? 'name' : 'memo', input.value);
+    }
   };
 
   const onResultMediaEvent = (event: Event) => {
