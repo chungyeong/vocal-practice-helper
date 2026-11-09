@@ -2540,7 +2540,14 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Analysing');
     app.setLivePitch({ note: 'C4', cents: 5, confidence: 0.9, voiced: true });
     expect(root.querySelector('[data-live-note]')?.textContent).toBe('C4');
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Nearly in tune');
+    // Redesign §5-3 R1-2: without a target Practice shows the note and no status.
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('');
+    // Frames without a time are stamped with performance.now(), so these come after them; 0.25 s gives a verdict.
+    const startMs = performance.now() + 1_000;
+    for (const offsetMs of [0, 100, 200, 250]) {
+      app.setLivePitch({ timestampMs: startMs + offsetMs, note: 'C4', cents: 5, confidence: 0.9, voiced: true, target: { midi: 60, kind: 'warmup' } });
+    }
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Target C4 · on pitch');
 
     // Redesign §5-1 R1-1: the record button shows its running state and names its action in aria-label.
     app.setRecordingActive(true);
@@ -2783,7 +2790,9 @@ describe('local practice app views', () => {
     app.setLivePitch({ note: 'A4', cents: 4, confidence: 0.92, voiced: true });
 
     expect(root.querySelector('[data-live-note]')?.textContent).toBe('2옥 라 · A4');
-    expect(root.textContent).toContain('거의 맞음');
+    // Redesign §5-3 R1-2: no nearest-semitone status without a target; the pill stays, empty.
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('');
+    expect(root.textContent).not.toContain('거의 맞음');
   });
 
   it('states that input is waiting when there is no voiced microphone frame', () => {

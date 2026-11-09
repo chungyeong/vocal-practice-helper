@@ -1,5 +1,6 @@
 import type { PlaybackFailureReason } from '../app-runtime';
 import type { PitchShiftFailureReason } from '../audio/pitch-shift';
+import type { LiveVerdict } from '../practice/live-verdict';
 import type { OctaveNotice, TakeSection, TargetPitchStatus } from '../practice/target-pitch';
 
 export const APP_LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
@@ -435,6 +436,30 @@ const targetPitchStatusWords: Record<AppLocale, { target: string; estimate: stri
   'zh-TW': { target: '目標', estimate: '估計參考', 'on-target': '準確', high: '偏高', low: '偏低', 'octave-above': '唱高了一個八度', 'octave-below': '唱低了一個八度' },
   es: { target: 'Objetivo', estimate: 'Referencia estimada', 'on-target': 'afinado', high: 'alto', low: 'bajo', 'octave-above': 'una octava arriba', 'octave-below': 'una octava abajo' }
 };
+
+// The four Practice verdict steps (redesign §5-3 "R1-2 구현 기준"), the same in all six languages; "other" has
+// one word for both directions. English and Spanish name the steps by size, so the longest pill (estimate,
+// target and step) stays on one line at 320 px.
+type LiveVerdictWordKey = 'on' | 'slightly-high' | 'slightly-low' | 'semitone-high' | 'semitone-low' | 'other';
+const liveVerdictWordTable: Record<AppLocale, Record<LiveVerdictWordKey, string>> = {
+  ko: { on: '맞아요', 'slightly-high': '살짝 높아요', 'slightly-low': '살짝 낮아요', 'semitone-high': '반음쯤 높아요', 'semitone-low': '반음쯤 낮아요', other: '다른 음이에요' },
+  en: { on: 'on pitch', 'slightly-high': 'a bit high', 'slightly-low': 'a bit low', 'semitone-high': 'quite high', 'semitone-low': 'quite low', other: 'other note' },
+  ja: { on: '合っています', 'slightly-high': '少し高いです', 'slightly-low': '少し低いです', 'semitone-high': '半音ほど高いです', 'semitone-low': '半音ほど低いです', other: '違う音です' },
+  'zh-CN': { on: '准确', 'slightly-high': '略高', 'slightly-low': '略低', 'semitone-high': '高了约半音', 'semitone-low': '低了约半音', other: '是另一个音' },
+  'zh-TW': { on: '準確', 'slightly-high': '略高', 'slightly-low': '略低', 'semitone-high': '高了約半音', 'semitone-low': '低了約半音', other: '是另一個音' },
+  es: { on: 'afinado', 'slightly-high': 'algo alto', 'slightly-low': 'algo bajo', 'semitone-high': 'muy alto', 'semitone-low': 'muy bajo', other: 'otra nota' }
+};
+
+export interface PracticeTargetStatusInput {
+  /** The target note in the notation of the screen. */
+  targetName: string;
+  /** The target is an automatic-analysis estimate. */
+  estimate: boolean;
+  /** The held verdict; null before the first one. */
+  verdict: LiveVerdict | null;
+  /** Shown in place of the verdict while it lasts. */
+  octave: OctaveNotice | null;
+}
 
 export interface TakeSummaryCopy {
   title: string;
@@ -1760,7 +1785,8 @@ export function localizeAppCopy(locale: AppLocale, source: string): string {
 
 /**
  * The overlay's note and status. A voiced frame with a target status shows
- * that status, as Practice does (Target-note feedback 2).
+ * that frame's status against its target (Target-note feedback 2); Practice
+ * shows its held verdict instead (practiceTargetStatus).
  */
 export function recordingOverlayCopy(
   locale: AppLocale,
@@ -1781,12 +1807,35 @@ export function recordingOverlayCopy(
 
 /**
  * Names the target and says whether the frame is on it, high or low, or, with
- * an octave notice (Practice only), that it is sung an octave above or below;
- * an estimate is labelled as one.
+ * an octave notice, that it is sung an octave above or below; an estimate is
+ * labelled as one. The recording overlay words each frame with it; Practice
+ * uses practiceTargetStatus.
  */
 export function targetPitchStatusMessage(locale: AppLocale, status: TargetPitchStatus, octaveNotice: OctaveNotice | null = null): string {
   const words = targetPitchStatusWords[locale];
   return `${status.kind === 'estimate' ? words.estimate : words.target} ${status.targetNote} · ${words[octaveNotice ?? status.verdict]}`;
+}
+
+/** The words of a Practice verdict step. */
+export function liveVerdictWords(locale: AppLocale, verdict: LiveVerdict): string {
+  if (verdict.step === 'on' || verdict.step === 'other') {
+    return liveVerdictWordTable[locale][verdict.step];
+  }
+  const key: LiveVerdictWordKey = verdict.direction === 'low' ? `${verdict.step}-low` : `${verdict.step}-high`;
+  return liveVerdictWordTable[locale][key];
+}
+
+/**
+ * The Practice verdict pill with a target (redesign §5-3 "R1-2 구현 기준"): the target alone before a verdict,
+ * then the target and the step, or the octave notice in place of the step; an estimate is labelled as one.
+ */
+export function practiceTargetStatus(locale: AppLocale, status: PracticeTargetStatusInput): string {
+  const words = targetPitchStatusWords[locale];
+  const target = `${status.estimate ? words.estimate : words.target} ${status.targetName}`;
+  if (status.octave !== null) {
+    return `${target} · ${words[status.octave]}`;
+  }
+  return status.verdict === null ? target : `${target} · ${liveVerdictWords(locale, status.verdict)}`;
 }
 
 export function takeSummaryCopy(locale: AppLocale): TakeSummaryCopy {

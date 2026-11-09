@@ -333,7 +333,10 @@ single-buffer cache, pending semantics, and failure degradation.
    they never connect to an in-range curve or to another edge marker. Returning
    to automatic mode restores the existing adaptive viewport. This display
    preference is not saved into a template.
-4. Each live frame reports its local RMS input level. Status is `입력 대기` for
+4. (Amended 2026-11-09 by `specs/redesign-2026-11.md` §5-3 "R1-2 구현 기준": without a
+   target, Practice shows the note name and `입력 대기` / `음높이 분석 중` only;
+   the nearest-semitone `거의 맞음`/`조금 높음`/`조금 낮음` words remain for the
+   recording overlay.) Each live frame reports its local RMS input level. Status is `입력 대기` for
    silence, `음높이 분석 중` for audible input without a confident periodic
    estimate, or `거의 맞음`, `조금 높음`, or `조금 낮음` for a voiced estimate
    without a target (with a target, see Target-note feedback and take summary
@@ -375,7 +378,8 @@ single-buffer cache, pending semantics, and failure degradation.
    and octave labels used in Practice. Audio-only recording stores timestamped
    pitch frames and renders the equivalent review chart on the result page.
 9. When a local estimated reference is available, the chart distinguishes it
-   from the student's detected pitch in text and by a dashed orange line. The
+   from the student's detected pitch in text and by a dashed grey line
+   (amended 2026-11-09, `specs/redesign-2026-11.md` §5-3 R1-2: previously orange). The
    estimate is used as a practice target only where it is labelled as an
    estimate (see Target-note feedback and take summary); it is never presented
    as exact. When the playback position is unknown or not finite, no reference
@@ -505,7 +509,10 @@ single-buffer cache, pending semantics, and failure degradation.
    MIDI note and kind: `warmup`, `estimate` (automatic analysis), or `manual`
    (a legacy manual reference). The same target is attached to the live frame
    shown in Practice, the recording overlay, and the stored recording frame.
-2. With a target, the status compares the frame's calibrated pitch (its note
+2. (Amended 2026-11-09 by `specs/redesign-2026-11.md` §5-3 "R1-2 구현 기준":
+   Practice shows a four-step verdict from a stable, period-averaged median with
+   a 0.25 s hold, and no nearest-semitone status without a target; the
+   recording overlay and the take summary keep the rules below.) With a target, the status compares the frame's calibrated pitch (its note
    and cents, not the raw frequency) with the target itself, without octave
    folding (specs/redesign-2026-11.md §9.5): a deviation of at most 25 cents is
    on target, above is high, below is low, and the target note is named. In
@@ -515,9 +522,9 @@ single-buffer cache, pending semantics, and failure degradation.
    unvoiced or untargeted, follows a gap over 250 ms, when the target changes,
    or when the pitch monitor restarts. The recording overlay shows the status without that notice. An
    `estimate` target is labelled as the estimated reference. Without a
-   target, the nearest-semitone status (±10 cents) is unchanged. Practice and
-   the recording overlay show the same status, except that only Practice shows
-   the octave notice.
+   target, the recording overlay keeps the nearest-semitone status (±10 cents).
+   Practice follows the amendment above (four steps, no status without a
+   target); only Practice shows the octave notice.
 3. A finished recording's result view shows a take summary computed from its
    stored frames, with each frame's deviation measured as in clause 2
    (unfolded cents). A frame counts for the time until the
@@ -570,13 +577,17 @@ single-buffer cache, pending semantics, and failure degradation.
    contains only `manual` events is titled manual in the editor lane, and
    Practice shows the generic reference legend for it; as soon as the sequence
    contains any `analysis` event, both the lane title and the Practice legend
-   use the automatic-analysis wording. Re-running analysis
+   use the automatic-analysis wording. (Amended 2026-11-09: Practice shows the
+   `추정 기준` badge instead of a legend, `specs/redesign-2026-11.md` §5-1; the
+   unused legend copy is removed with the editor in R1-4.) Re-running analysis
    replaces only `analysis` events; when a `manual` and an `analysis` event
    share a time, the `manual` event wins.
-5. Practice renders these held notes as an orange dashed stepped reference line
-   behind the student's blue live-pitch curve. Gaps remain gaps. When automatic
-   events are present, the concise explanation is: `주황 점선은 자동 분석 기준선,
-   파란 선은 내 목소리입니다.`
+5. Practice renders these held notes as a grey dashed stepped reference line
+   behind the student's live-pitch curve, which is green within 30 cents of the
+   target and amber outside it (amended 2026-11-09, `specs/redesign-2026-11.md`
+   §5-3 R1-2). Gaps remain gaps. When automatic events are present, the lane
+   shows the `추정 기준` badge (§5-1 R1-1), which replaced the earlier colour
+   legend sentence.
 6. The reference sequence is transposed by the same semitone shift as the
    practice source, including a queued next-pass key change. Feedback against
    automatically estimated reference notes is labelled as feedback against an

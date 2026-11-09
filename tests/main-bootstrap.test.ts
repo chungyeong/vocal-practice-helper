@@ -978,7 +978,9 @@ describe('main.ts: one target per frame for Practice, the overlay and the stored
     report?.({ timestampMs: 1_000, frequencyHz: 452.4, note: 'A4', cents: 48, confidence: 0.9, voiced: true });
 
     expect(harness.frameTargetCalls - resolvedBefore).toBe(1);
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4 · high');
+    // Practice names the same target at once and gives its verdict after a stable 0.25 s (redesign §5-3
+    // R1-2); the overlay keeps judging each frame.
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4');
     const overlayTexts: string[] = [];
     const context = {
       fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: 'left',
@@ -1019,6 +1021,13 @@ describe('main.ts: one target per frame for Practice, the overlay and the stored
     return { timestampMs, frequencyHz: 440, note, cents: 0, confidence: 0.9, voiced: true };
   }
 
+  /** Reports a note every 50 ms for 0.25 s, so Practice has a stable verdict (redesign §5-3 R1-2). */
+  function reportHeld(report: (pitch: DetectedPitch) => void, fromMs: number, note: string): void {
+    for (let offsetMs = 0; offsetMs <= 250; offsetMs += 50) {
+      report(voicedFrame(fromMs + offsetMs, note));
+    }
+  }
+
   async function openSong(root: HTMLElement): Promise<(pitch: DetectedPitch) => void> {
     click(root, '[data-action="open-template"][data-template-id="s1"]');
     await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
@@ -1039,16 +1048,21 @@ describe('main.ts: one target per frame for Practice, the overlay and the stored
     const report = await openSong(root);
 
     songAudio().playbackPositionSec = 0.2;
-    report(voicedFrame(5_000, 'A4'));
+    reportHeld(report, 5_000, 'A4');
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4 · on pitch');
 
     songAudio().playbackPositionSec = 1.5;
-    report(voicedFrame(5_100, 'A4'));
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4 · low');
+    report(voicedFrame(5_300, 'A4'));
+    // A new target clears the verdict at once.
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4');
+    reportHeld(report, 5_350, 'A4');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4 · other note');
 
     songAudio().playbackPositionSec = null;
-    report(voicedFrame(5_200, 'A4'));
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Nearly in tune');
+    report(voicedFrame(5_650, 'A4'));
+    // Without a target Practice shows the note and no status.
+    expect(root.querySelector('[data-live-note]')?.textContent).toBe('A4');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('');
   });
 
   // Redesign §5-1 R1-1: the upcoming reference blocks move at the tempo the session plays at, told at each pass start.
@@ -1085,7 +1099,7 @@ describe('main.ts: one target per frame for Practice, the overlay and the stored
     await settle();
 
     songAudio().playbackPositionSec = 0.2;
-    report(voicedFrame(6_000, 'B4'));
+    reportHeld(report, 6_000, 'B4');
 
     // Active +2 on A4 is B4; the queued +3 (C5) applies only from the next pass.
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4 · on pitch');
@@ -1256,11 +1270,18 @@ describe('main.ts: the practice range fine-tune (Practice range fine-tune 3, 4, 
     await settle();
     const report = startedMonitor().onPitch;
 
+    // Each position is held for 0.25 s of frames, so Practice has a verdict (redesign §5-3 R1-2).
+    const reportHeld = (fromMs: number, frequencyHz: number, note: string) => {
+      for (let offsetMs = 0; offsetMs <= 250; offsetMs += 50) {
+        report?.({ timestampMs: fromMs + offsetMs, frequencyHz, note, cents: 0, confidence: 0.9, voiced: true });
+      }
+    };
+
     harness.audioEngines[0].playbackPositionSec = 1.05;
-    report?.({ timestampMs: 9_000, frequencyHz: 494, note: 'B4', cents: 0, confidence: 0.9, voiced: true });
+    reportHeld(9_000, 494, 'B4');
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4 · on pitch');
     harness.audioEngines[0].playbackPositionSec = 0.95;
-    report?.({ timestampMs: 9_100, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
+    reportHeld(9_300, 440, 'A4');
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4 · on pitch');
   });
 
@@ -1277,15 +1298,21 @@ describe('main.ts: the practice range fine-tune (Practice range fine-tune 3, 4, 
 
     click(root, '[data-action="range-start-later"]');
     await settle();
+    // Each position is held for 0.25 s of frames, so Practice has a verdict (redesign §5-3 R1-2).
+    const reportHeld = (onPitch: typeof report, fromMs: number, frequencyHz: number, note: string) => {
+      for (let offsetMs = 0; offsetMs <= 250; offsetMs += 50) {
+        onPitch?.({ timestampMs: fromMs + offsetMs, frequencyHz, note, cents: 0, confidence: 0.9, voiced: true });
+      }
+    };
     harness.audioEngines[0].playbackPositionSec = 1.5;
-    report?.({ timestampMs: 7_000, frequencyHz: 494, note: 'B4', cents: 0, confidence: 0.9, voiced: true });
+    reportHeld(report, 7_000, 494, 'B4');
 
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4 · on pitch');
     await goHome(root);
     await openSongPractice(root);
     await vi.waitFor(() => expect(startedMonitor().onPitch).not.toBeNull());
     harness.audioEngines[0].playbackPositionSec = 0.7;
-    startedMonitor().onPitch?.({ timestampMs: 8_000, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
+    reportHeld(startedMonitor().onPitch, 8_000, 440, 'A4');
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4 · on pitch');
   });
 });

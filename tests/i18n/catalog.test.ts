@@ -1,5 +1,7 @@
 import { appSourceCopy, bootstrapFailureCopy, nativeAdCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
+import { liveVerdictWords, practiceScreenCopy, practiceTargetStatus } from '../../src/i18n/catalog';
+import type { LiveVerdict } from '../../src/practice/live-verdict';
 import { readFileSync } from 'node:fs';
 
 type RecordingOverlayCopy = (
@@ -291,6 +293,15 @@ describe('local interface translations', () => {
           expect(targetPitchStatusMessage?.(locale, { verdict: 'low', targetNote, kind }, 'octave-below')).toBe(`${label} ${targetNote} · ${copy.octaveBelow}`);
         }
       }
+    }
+  });
+
+  it('words the estimate badge the pitch heading fit e2e places beside the note like the estimate label it measures', () => {
+    // The e2e puts a badge of the shared `estimate` text in the heading's first row (redesign §5-1 R1-1).
+    const shared = JSON.parse(readFileSync('tests/i18n/pitch-heading-copy.json', 'utf8')) as { locales: Record<AppLocale, { estimate: string }> };
+
+    for (const [locale, copy] of Object.entries(shared.locales) as [AppLocale, { estimate: string }][]) {
+      expect(practiceScreenCopy(locale).estimateBadge, locale).toBe(copy.estimate);
     }
   });
 
@@ -798,6 +809,88 @@ describe('practice range fine-tune copy (Practice range fine-tune 1, 3, 4)', () 
       const translated = localizeAppCopy(locale, source);
       expect(translated).not.toMatch(KOREAN);
       expect(translated).not.toBe(english);
+    }
+  });
+});
+
+// Redesign 2026-11 §5-3 "R1-2 구현 기준": the Practice verdict pill names the target in every step, words
+// the four steps the same way in all six languages and labels an automatic-analysis estimate as one.
+describe('the Practice live verdict copy', () => {
+  const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const satisfies readonly AppLocale[];
+  const VERDICTS = {
+    on: { step: 'on', direction: null },
+    slightlyHigh: { step: 'slightly', direction: 'high' },
+    slightlyLow: { step: 'slightly', direction: 'low' },
+    semitoneHigh: { step: 'semitone', direction: 'high' },
+    semitoneLow: { step: 'semitone', direction: 'low' },
+    otherHigh: { step: 'other', direction: 'high' },
+    otherLow: { step: 'other', direction: 'low' }
+  } as const satisfies Record<string, LiveVerdict>;
+  const WORDS: Record<AppLocale, [string, string, string, string, string, string]> = {
+    ko: ['맞아요', '살짝 높아요', '살짝 낮아요', '반음쯤 높아요', '반음쯤 낮아요', '다른 음이에요'],
+    en: ['on pitch', 'a bit high', 'a bit low', 'quite high', 'quite low', 'other note'],
+    ja: ['合っています', '少し高いです', '少し低いです', '半音ほど高いです', '半音ほど低いです', '違う音です'],
+    'zh-CN': ['准确', '略高', '略低', '高了约半音', '低了约半音', '是另一个音'],
+    'zh-TW': ['準確', '略高', '略低', '高了約半音', '低了約半音', '是另一個音'],
+    es: ['afinado', 'algo alto', 'algo bajo', 'muy alto', 'muy bajo', 'otra nota']
+  };
+
+  it.each(LOCALES)('words the four steps in %s, "other" without its direction', (locale) => {
+    const [on, slightlyHigh, slightlyLow, semitoneHigh, semitoneLow, other] = WORDS[locale];
+
+    expect(liveVerdictWords(locale, VERDICTS.on)).toBe(on);
+    expect(liveVerdictWords(locale, VERDICTS.slightlyHigh)).toBe(slightlyHigh);
+    expect(liveVerdictWords(locale, VERDICTS.slightlyLow)).toBe(slightlyLow);
+    expect(liveVerdictWords(locale, VERDICTS.semitoneHigh)).toBe(semitoneHigh);
+    expect(liveVerdictWords(locale, VERDICTS.semitoneLow)).toBe(semitoneLow);
+    expect(liveVerdictWords(locale, VERDICTS.otherHigh)).toBe(other);
+    expect(liveVerdictWords(locale, VERDICTS.otherLow)).toBe(other);
+    expect(new Set(WORDS[locale]).size).toBe(6);
+  });
+
+  it('says the target alone before a verdict, and the target with the step after one', () => {
+    const status = (verdict: LiveVerdict | null) => practiceTargetStatus('ko', { targetName: '2옥 레 · D4', estimate: false, verdict, octave: null });
+
+    expect(status(null)).toBe('목표 2옥 레 · D4');
+    expect(status(VERDICTS.slightlyHigh)).toBe('목표 2옥 레 · D4 · 살짝 높아요');
+    expect(status(VERDICTS.otherLow)).toBe('목표 2옥 레 · D4 · 다른 음이에요');
+  });
+
+  it.each(LOCALES)('labels an estimate as the estimated reference in %s, in place of the target label', (locale) => {
+    const [estimateLabel, targetLabel] = {
+      ko: ['추정 기준', '목표'], en: ['Estimated reference', 'Target'], ja: ['推定基準', '目標'],
+      'zh-CN': ['估计参考', '目标'], 'zh-TW': ['估計參考', '目標'], es: ['Referencia estimada', 'Objetivo']
+    }[locale];
+    const [on] = WORDS[locale];
+
+    expect(practiceTargetStatus(locale, { targetName: 'D4', estimate: true, verdict: VERDICTS.on, octave: null })).toBe(`${estimateLabel} D4 · ${on}`);
+    expect(practiceTargetStatus(locale, { targetName: 'D4', estimate: true, verdict: null, octave: null })).toBe(`${estimateLabel} D4`);
+    expect(practiceTargetStatus(locale, { targetName: 'D4', estimate: false, verdict: VERDICTS.on, octave: null })).toBe(`${targetLabel} D4 · ${on}`);
+  });
+
+  it('shows the octave notice in place of the verdict', () => {
+    expect(practiceTargetStatus('ko', { targetName: '2옥 레 · D4', estimate: false, verdict: VERDICTS.otherLow, octave: 'octave-below' }))
+      .toBe('목표 2옥 레 · D4 · 한 옥타브 아래로 부르고 있어요');
+    expect(practiceTargetStatus('en', { targetName: 'D4', estimate: true, verdict: null, octave: 'octave-above' }))
+      .toBe('Estimated reference D4 · an octave high');
+  });
+
+  it('never uses the nearest-semitone words of a frame without a target', () => {
+    const nearest = ['거의 맞음', '조금 높음', '조금 낮음'];
+
+    for (const verdict of Object.values(VERDICTS)) {
+      expect(nearest).not.toContain(liveVerdictWords('ko', verdict));
+    }
+  });
+
+  it('matches the verdict words the pitch heading fit e2e measures (tests/i18n/pitch-heading-copy.json)', () => {
+    const shared = JSON.parse(readFileSync('tests/i18n/pitch-heading-copy.json', 'utf8')) as {
+      locales: Record<AppLocale, Record<string, string>>;
+    };
+    const fields = ['verdictOn', 'verdictSlightlyHigh', 'verdictSlightlyLow', 'verdictSemitoneHigh', 'verdictSemitoneLow', 'verdictOther'];
+
+    for (const locale of LOCALES) {
+      expect(fields.map((field) => shared.locales[locale][field]), locale).toEqual(WORDS[locale]);
     }
   });
 });
