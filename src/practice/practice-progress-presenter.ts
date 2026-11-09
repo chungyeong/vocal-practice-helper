@@ -24,8 +24,8 @@ export interface PracticeProgressPresenterDependencies {
 
 export interface PracticeProgressPresenter {
   /**
-   * Shows the first pass of a song run the student just started with its total passes. Each later pass shows the
-   * repeat count set when it starts, so a repeat change mid-run counts from the next pass.
+   * Shows the first pass of a song run the student just started with its total passes. A repeat change mid-run
+   * counts from the next pass boundary: the rest before the next pass and that pass show the repeat count set then.
    */
   beginSongRun(totalPasses: number): void;
   endSongRun(): void;
@@ -52,6 +52,9 @@ export function createPracticeProgressPresenter(dependencies: PracticeProgressPr
     view.setPracticeMessage(practiceRuntimeMessage(dependencies.locale(), key, parameters));
   const progressNotice = (key: PracticeRuntimeMessageKey, parameters?: PracticeRuntimeMessageParameters) =>
     view.setPracticeMessage(practiceRuntimeMessage(dependencies.locale(), key, parameters), true);
+  // The session plays the pass a rest already in progress leads to even when the repeat count was lowered below it
+  // during that rest, and then completes, so that pass is the last one.
+  const songTotalPasses = (pass: number) => Math.max(pass, dependencies.templateLoopCount() ?? activeSongTotalPasses ?? pass);
   const returnToFirstPass = () => {
     activeSongTotalPasses = null;
     view.setPracticePass(1);
@@ -70,7 +73,7 @@ export function createPracticeProgressPresenter(dependencies: PracticeProgressPr
         case 'play':
           view.setRestCountdown(null);
           view.setReferenceSemitoneShift(dependencies.activeSemitoneShift(), dependencies.activeTempoRate());
-          view.setPracticePass(event.pass, dependencies.templateLoopCount() ?? activeSongTotalPasses ?? event.pass);
+          view.setPracticePass(event.pass, songTotalPasses(event.pass));
           progressNotice('playing', { pass: event.pass });
           return;
         case 'preparing-shift':
@@ -97,6 +100,8 @@ export function createPracticeProgressPresenter(dependencies: PracticeProgressPr
           progressNotice('backgrounded');
           return;
         case 'rest':
+          // The rest follows the pass before the next one and begins the next pass boundary.
+          view.setPracticePass(event.nextPass - 1, songTotalPasses(event.nextPass));
           view.setRestCountdown({ nextPass: event.nextPass, remainingMs: event.durationMs, totalMs: event.durationMs });
           progressNotice('rest', { nextPass: event.nextPass });
           return;

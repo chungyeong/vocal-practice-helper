@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { renderApp as renderProductionApp, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
-import { playbackFailureMessage, practiceRestLabel, uiFeedbackMessage } from '../../src/i18n/catalog';
+import { playbackFailureMessage, practiceRestLabel, practiceRuntimeMessage, uiFeedbackMessage } from '../../src/i18n/catalog';
 import { LocalPracticeSession } from '../../src/app-runtime';
 import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
@@ -757,10 +757,11 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       expect(status()).toBe(saveFailure);
     });
 
-    // A repeat count raised mid-run adds passes to the playing run from the next pass (practice-reliability-and-ux
-    // §6); the transport shows "반복 n/N" with the pass that plays, and a stop withdraws the notices of the added passes.
-    describe('with the real song session after a repeat count raised mid-run', () => {
-      async function playWithSession(overrides: Partial<PracticeTemplate> = {}) {
+    // A repeat change mid-run governs the next pass boundary (practice-reliability-and-ux §6, maintenance-hardening
+    // "Practice pass state"): the transport "반복 n/N" and the rest before the next pass show the total the session
+    // plays to, and a stop withdraws the notices of added passes.
+    describe('with the real song session after a repeat count changed mid-run', () => {
+      async function playWithSession(overrides: Partial<PracticeTemplate> = {}, initialLoopCount: number | null = 5) {
         let current = createTemplate({ restSeconds: 0, ...overrides });
         const ends: Array<() => void> = [];
         const port = {
@@ -798,19 +799,33 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
         control('[data-action="toggle-playback"]').click();
         await vi.waitFor(() => expect(status()).toBe('1회차 재생 중'));
         openSettings();
-        const loopCount = control<HTMLSelectElement>('[name="practice-loop-count"]');
-        loopCount.value = '5';
-        loopCount.dispatchEvent(new Event('change', { bubbles: true }));
-        await vi.waitFor(() => expect(loopCount.disabled).toBe(false));
+        // Settles the save in microtasks only, so it also works under fake timers without moving a rest on.
+        const changeRepeats = async (loopCount: number, restSeconds = current.restSeconds) => {
+          const loopControl = control<HTMLSelectElement>('[name="practice-loop-count"]');
+          loopControl.value = String(loopCount);
+          control<HTMLSelectElement>('[name="practice-rest"]').value = String(restSeconds);
+          loopControl.dispatchEvent(new Event('change', { bubbles: true }));
+          for (let tick = 0; tick < 10; tick += 1) {
+            await Promise.resolve();
+          }
+          expect(loopControl.disabled).toBe(false);
+          expect(current).toMatchObject({ loopCount, restSeconds });
+        };
+        if (initialLoopCount !== null) {
+          await changeRepeats(initialLoopCount);
+        }
         // The practice wiring's stop for a microphone failure, a failed background pause or a recording teardown.
         const stopPractice = () => {
           session.stop();
           app.setPlaybackState('idle');
           app.setRestCountdown(null);
         };
-        return { app, ends, stopPractice };
+        return { app, ends, stopPractice, changeRepeats };
       }
       const stage = () => control('.practice-stage').textContent;
+      const restLabel = () => control('[data-rest-label]').textContent;
+      const transportState = () => control('[data-action="toggle-playback"]').dataset.playbackState;
+
       const endPass = async (ends: Array<() => void>) => {
         const passes = ends.length;
         ends.at(-1)?.();
@@ -857,6 +872,75 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
 
           stopPractice();
           expect(status()).toBe('');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('shows a total raised during the last pass in the rest after it and in the pass it leads to', async () => {
+        const { ends, changeRepeats } = await playWithSession({ restSeconds: 0 }, null);
+        await endPass(ends);
+        await endPass(ends);
+        expect(stage()).toBe('3/3회');
+        await changeRepeats(5, 2);
+        expect(stage()).toBe('3/3회');
+
+        vi.useFakeTimers();
+        try {
+          ends.at(-1)?.();
+          await vi.advanceTimersByTimeAsync(0);
+          expect(status()).toBe('다음 4회차 전 휴식');
+          expect(restLabel()).toBe(practiceRestLabel('ko', 4, 5, 2));
+          expect(stage()).toBe('3/5회');
+
+          await vi.advanceTimersByTimeAsync(2_100);
+          expect(status()).toBe('4회차 재생 중');
+          expect(stage()).toBe('4/5회');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('completes after the playing pass when repeats are lowered below the next pass', async () => {
+        const { ends, changeRepeats } = await playWithSession({ loopCount: 5, restSeconds: 0 }, null);
+        await endPass(ends);
+        await endPass(ends);
+        expect(stage()).toBe('3/5회');
+        await changeRepeats(3);
+        expect(stage()).toBe('3/5회');
+
+        const passes = ends.length;
+        ends.at(-1)?.();
+        await vi.waitFor(() => expect(status()).toBe(practiceRuntimeMessage('ko', 'complete')));
+        expect(ends).toHaveLength(passes);
+        expect(stage()).toBe('1/3회');
+        expect(transportState()).toBe('idle');
+      });
+
+      // The session plays the pass a rest already in progress leads to, then completes: that pass is the last one.
+      it('counts the pass a rest in progress leads to as the last one when repeats are lowered during that rest', async () => {
+        const { ends, changeRepeats } = await playWithSession({ loopCount: 5, restSeconds: 2 }, null);
+        vi.useFakeTimers();
+        try {
+          for (let pass = 1; pass <= 2; pass += 1) {
+            ends.at(-1)?.();
+            await vi.advanceTimersByTimeAsync(2_100);
+          }
+          expect(status()).toBe('3회차 재생 중');
+          ends.at(-1)?.();
+          await vi.advanceTimersByTimeAsync(0);
+          expect(restLabel()).toBe(practiceRestLabel('ko', 4, 5, 2));
+          await changeRepeats(3);
+          expect(restLabel()).toBe(practiceRestLabel('ko', 4, 5, 2));
+
+          await vi.advanceTimersByTimeAsync(2_100);
+          expect(status()).toBe('4회차 재생 중');
+          expect(stage()).toBe('4/4회');
+
+          ends.at(-1)?.();
+          await vi.advanceTimersByTimeAsync(0);
+          expect(status()).toBe(practiceRuntimeMessage('ko', 'complete'));
+          expect(stage()).toBe('1/3회');
         } finally {
           vi.useRealTimers();
         }
