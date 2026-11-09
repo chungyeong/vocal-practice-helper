@@ -1,4 +1,4 @@
-import { appSourceCopy, bootstrapFailureCopy, nativeAdCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, type AppLocale } from '../../src/i18n/catalog';
+import { appSourceCopy, bootstrapFailureCopy, nativeAdCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, newSongName, builtinWarmupName, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
 import { liveVerdictWords, practiceScreenCopy, practiceTargetStatus, sectionCopy } from '../../src/i18n/catalog';
 import type { LiveVerdict } from '../../src/practice/live-verdict';
@@ -1026,6 +1026,71 @@ describe('saved section and resume copy (redesign §5-5 R1-3)', () => {
   it('names the default section with the word the range sheet uses for a section in each locale', () => {
     for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
       expect(sectionCopy(locale).defaultName(1), locale).toContain(practiceScreenCopy(locale).rangeSheetTitle);
+    }
+  });
+});
+
+// Redesign 2026-11 §4 "R1-4 구현 기준": the failure lines and the progress of the automatic reference and the recent
+// practice time, and the names a song added from a file and the built-in warm-up get, in all six languages.
+describe('automatic reference, recent practice time and library name copy (redesign §4 R1-4)', () => {
+  const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+  const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
+  const OTHER_LOCALES = ['ja', 'zh-CN', 'zh-TW', 'es'] as const;
+  const FAILURE_KEYS = ['last-practiced-save-failed', 'reference-save-failed', 'reference-analysis-failed'] as const;
+  const feedback = uiFeedbackMessage as (locale: AppLocale, key: string, parameters?: { percent?: number }) => string;
+
+  it.each(FAILURE_KEYS)('words the %s failure in every locale without Hangul or pasted English outside Korean', (key) => {
+    const english = feedback('en', key);
+    expect(feedback('ko', key)).toMatch(KOREAN);
+    expect(english.length).toBeGreaterThan(0);
+    expect(english).not.toMatch(KOREAN);
+    for (const locale of OTHER_LOCALES) {
+      expect(feedback(locale, key).length, locale).toBeGreaterThan(0);
+      expect(feedback(locale, key), locale).not.toMatch(KOREAN);
+      expect(feedback(locale, key), locale).not.toBe(english);
+    }
+  });
+
+  it('keeps the new failures apart from each other and from the last practice failure in every locale', () => {
+    for (const locale of LOCALES) {
+      const texts = [...FAILURE_KEYS, 'last-practice-save-failed'].map((key) => feedback(locale, key));
+      expect(new Set(texts).size, locale).toBe(texts.length);
+    }
+  });
+
+  it('uses the Korean wording of the SDD', () => {
+    expect(feedback('ko', 'last-practiced-save-failed')).toBe('최근 연습 시각을 저장하지 못했어요');
+    expect(feedback('ko', 'reference-save-failed')).toBe('기준을 저장하지 못했어요');
+    expect(feedback('ko', 'reference-analysis-failed')).toBe('기준을 만들지 못했어요');
+    expect(feedback('ko', 'reference-analysis-progress', { percent: 42 })).toBe('기준 만드는 중 42%');
+    expect(newSongName('ko')).toBe('새 곡');
+    expect(builtinWarmupName('ko')).toBe('기본 목 풀기');
+  });
+
+  it.each(LOCALES)('writes the analysis progress with its whole percent in %s', (locale) => {
+    const at7 = feedback(locale, 'reference-analysis-progress', { percent: 7 });
+    expect(at7).toContain('7%');
+    expect(at7).not.toBe(feedback(locale, 'reference-analysis-progress', { percent: 8 }));
+    if (locale !== 'ko') {
+      expect(at7).not.toMatch(KOREAN);
+    }
+    if (locale !== 'en') {
+      expect(at7).not.toBe(feedback('en', 'reference-analysis-progress', { percent: 7 }));
+    }
+  });
+
+  it('names a new song and the built-in warm-up in every locale without Hangul or pasted English outside Korean', () => {
+    for (const name of [newSongName, builtinWarmupName]) {
+      expect(name('ko')).toMatch(KOREAN);
+      expect(name('en')).not.toMatch(KOREAN);
+      for (const locale of OTHER_LOCALES) {
+        expect(name(locale).length, locale).toBeGreaterThan(0);
+        expect(name(locale), locale).not.toMatch(KOREAN);
+        expect(name(locale), locale).not.toBe(name('en'));
+      }
+    }
+    for (const locale of LOCALES) {
+      expect(newSongName(locale), locale).not.toBe(builtinWarmupName(locale));
     }
   });
 });

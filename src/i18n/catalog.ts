@@ -99,12 +99,18 @@ export type UiFeedbackMessageKey =
   | 'key-save-failed'
   | 'tempo-save-failed'
   | 'last-practice-save-failed'
-  | 'last-practice-read-failed';
+  | 'last-practice-read-failed'
+  | 'last-practiced-save-failed'
+  | 'reference-save-failed'
+  | 'reference-analysis-failed'
+  | 'reference-analysis-progress';
 
 export interface UiFeedbackMessageParameters {
   sourceName?: string;
   semitoneShift?: number;
   tempoPercent?: number;
+  /** The whole percent of an automatic reference analysis done so far. */
+  percent?: number;
 }
 
 const bootstrapFailureMessages: Record<AppLocale, { title: string; body: string; retry: string }> = {
@@ -2013,6 +2019,7 @@ export function uiFeedbackMessage(
   const semitoneShift = parameters.semitoneShift ?? 0;
   const shift = `${semitoneShift > 0 ? '+' : semitoneShift < 0 ? '−' : ''}${Math.abs(semitoneShift)}`;
   const tempo = `${parameters.tempoPercent ?? 100}%`;
+  const percent = `${parameters.percent ?? 0}%`;
   const messages: Record<AppLocale, Record<UiFeedbackMessageKey, string>> = {
     ko: {
       'microphone-recording': '마이크 권한을 허용하면 녹음할 수 있습니다.',
@@ -2075,7 +2082,11 @@ export function uiFeedbackMessage(
       'key-save-failed': '키를 저장하지 못해 이전 키로 되돌렸어요',
       'tempo-save-failed': '속도를 저장하지 못해 이전 속도로 되돌렸어요',
       'last-practice-save-failed': '이어서 연습 정보를 저장하지 못했어요',
-      'last-practice-read-failed': '이어서 연습 정보를 읽지 못했어요'
+      'last-practice-read-failed': '이어서 연습 정보를 읽지 못했어요',
+      'last-practiced-save-failed': '최근 연습 시각을 저장하지 못했어요',
+      'reference-save-failed': '기준을 저장하지 못했어요',
+      'reference-analysis-failed': '기준을 만들지 못했어요',
+      'reference-analysis-progress': `기준 만드는 중 ${percent}`
     },
     en: {
       'microphone-recording': 'Allow microphone access to record.',
@@ -2138,7 +2149,11 @@ export function uiFeedbackMessage(
       'key-save-failed': 'Could not save the key, so it went back',
       'tempo-save-failed': 'Could not save the tempo, so it went back',
       'last-practice-save-failed': 'Could not save where to resume practice',
-      'last-practice-read-failed': 'Could not read where to resume practice'
+      'last-practice-read-failed': 'Could not read where to resume practice',
+      'last-practiced-save-failed': 'Could not save when you last practiced',
+      'reference-save-failed': 'Could not save the reference',
+      'reference-analysis-failed': 'Could not build the reference',
+      'reference-analysis-progress': `Building the reference ${percent}`
     },
     ja: {
       'microphone-recording': '録音するにはマイクの権限を許可してください。',
@@ -2201,7 +2216,11 @@ export function uiFeedbackMessage(
       'key-save-failed': 'キーを保存できず、前のキーに戻しました',
       'tempo-save-failed': '速度を保存できず、前の速度に戻しました',
       'last-practice-save-failed': '続きから練習の情報を保存できませんでした',
-      'last-practice-read-failed': '続きから練習の情報を読み込めませんでした'
+      'last-practice-read-failed': '続きから練習の情報を読み込めませんでした',
+      'last-practiced-save-failed': '最近の練習日時を保存できませんでした',
+      'reference-save-failed': '基準を保存できませんでした',
+      'reference-analysis-failed': '基準を作成できませんでした',
+      'reference-analysis-progress': `基準を作成中 ${percent}`
     },
     'zh-CN': {
       'microphone-recording': '允许麦克风权限后即可录音。',
@@ -2264,7 +2283,11 @@ export function uiFeedbackMessage(
       'key-save-failed': '无法保存调，已恢复为之前的调',
       'tempo-save-failed': '无法保存速度，已恢复为之前的速度',
       'last-practice-save-failed': '无法保存继续练习的信息',
-      'last-practice-read-failed': '无法读取继续练习的信息'
+      'last-practice-read-failed': '无法读取继续练习的信息',
+      'last-practiced-save-failed': '无法保存最近练习时间',
+      'reference-save-failed': '无法保存参考',
+      'reference-analysis-failed': '无法生成参考',
+      'reference-analysis-progress': `正在生成参考 ${percent}`
     },
     'zh-TW': {
       'microphone-recording': '允許麥克風權限後即可錄音。',
@@ -2327,7 +2350,11 @@ export function uiFeedbackMessage(
       'key-save-failed': '無法儲存調，已恢復為先前的調',
       'tempo-save-failed': '無法儲存速度，已恢復為先前的速度',
       'last-practice-save-failed': '無法儲存繼續練習的資訊',
-      'last-practice-read-failed': '無法讀取繼續練習的資訊'
+      'last-practice-read-failed': '無法讀取繼續練習的資訊',
+      'last-practiced-save-failed': '無法儲存最近練習時間',
+      'reference-save-failed': '無法儲存參考',
+      'reference-analysis-failed': '無法產生參考',
+      'reference-analysis-progress': `正在產生參考 ${percent}`
     },
     es: {
       'microphone-recording': 'Permite el acceso al micrófono para grabar.',
@@ -2390,7 +2417,11 @@ export function uiFeedbackMessage(
       'key-save-failed': 'No se pudo guardar el tono; volvió al anterior',
       'tempo-save-failed': 'No se pudo guardar la velocidad; volvió a la anterior',
       'last-practice-save-failed': 'No se pudo guardar dónde seguir practicando',
-      'last-practice-read-failed': 'No se pudo leer dónde seguir practicando'
+      'last-practice-read-failed': 'No se pudo leer dónde seguir practicando',
+      'last-practiced-save-failed': 'No se pudo guardar cuándo practicaste por última vez',
+      'reference-save-failed': 'No se pudo guardar la referencia',
+      'reference-analysis-failed': 'No se pudo crear la referencia',
+      'reference-analysis-progress': `Creando la referencia ${percent}`
     }
   };
   return messages[locale][key];
@@ -2677,6 +2708,32 @@ export function warmupDefaultName(locale: AppLocale, parts: WarmupNameParts): st
   };
   const copy = words[locale];
   return `${copy.scale} · ${range} · ${copy.step} · ${copy.direction[parts.direction]}`;
+}
+
+/** The name of a song added from a file whose name leaves nothing (redesign §4 R1-4 곡 추가). */
+export function newSongName(locale: AppLocale): string {
+  const names: Record<AppLocale, string> = {
+    ko: '새 곡',
+    en: 'New song',
+    ja: '新しい曲',
+    'zh-CN': '新歌曲',
+    'zh-TW': '新歌曲',
+    es: 'Canción nueva'
+  };
+  return names[locale];
+}
+
+/** The name of the built-in warm-up (redesign §4 R1-4 목 풀기 시작). */
+export function builtinWarmupName(locale: AppLocale): string {
+  const names: Record<AppLocale, string> = {
+    ko: '기본 목 풀기',
+    en: 'Basic warm-up',
+    ja: '基本のウォームアップ',
+    'zh-CN': '基础热身',
+    'zh-TW': '基礎暖身',
+    es: 'Calentamiento básico'
+  };
+  return names[locale];
 }
 
 const KOREAN_SOLFEGE_BY_PITCH_CLASS = ['도', '도♯', '레', '레♯', '미', '파', '파♯', '솔', '솔♯', '라', '라♯', '시'] as const;
