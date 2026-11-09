@@ -140,7 +140,8 @@ video with their pitch movement for later review.
 
 - `Template`: id, name, type (`song` or `warmup`), source metadata, optional
   locally stored Blob key, segment range, semitone shift, loop count, rest
-  duration, warm-up note sequence, and timestamps. Source metadata includes
+  duration, warm-up note sequence, saved named sections (up to 20: id, name,
+  start, end, memo; see redesign-2026-11.md §5-5), and timestamps. Source metadata includes
   detected MIME type, duration, file size, and decode status; it does not rely
   on the file extension alone.
 - `Recording`: id, template id, local Blob key, MIME type, `hasVideo`, width,
@@ -153,7 +154,8 @@ video with their pitch movement for later review.
   target (MIDI note and kind) as defined in practice-reliability-and-ux.md
   "Target-note feedback and take summary".
 - `AppSettings`: ad-consent status, selected theme (`system`, `light`, or
-  `dark`), microphone calibration, and local launch-gate session state. The
+  `dark`), microphone calibration, the last practised song id (for "이어서
+  연습", redesign-2026-11.md §5-5), and local launch-gate session state. The
   one-per-session state is session-scoped and is not reused after the browser
   app session ends.
 
