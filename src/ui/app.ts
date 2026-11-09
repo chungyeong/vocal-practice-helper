@@ -231,6 +231,15 @@ export interface LocalPracticeApp {
   /** The song just opened in Practice was not stored as the last practice song; Practice says so on its failure line. */
   showLastPracticeSaveFailure(): void;
   /**
+   * The whole percent of the automatic reference analysis of the song in Practice, or null when none runs (redesign
+   * §4 R1-4). The status line shows it only while it shows no other message; a running analysis disables the rerun.
+   */
+  setReferenceAnalysisProgress(percent: number | null): void;
+  /** The song in Practice uses this reference from now on: its lane, estimate badge and rest note (redesign §4 R1-4). */
+  setPracticeReference(templateId: string, pitches: readonly ReferencePitchEvent[]): void;
+  /** A save or the analysis of the Practice visit failed; the visit says so on its failure line (redesign §4 R1-4). */
+  showPracticeVisitFailure(failure: PracticeVisitFailure): void;
+  /**
    * The app's back action (Redesign 2026-11 §4, §9.1): closes an open dialog
    * like its cancel control, or does what the view's back control does.
    * 'exit' means the app has nothing left to go back to (Home, the ad choice,
@@ -242,6 +251,9 @@ export interface LocalPracticeApp {
 
 /** A deletion or discard that succeeded but whose list could not be reloaded. */
 export type ListRefreshResult = 'list-refresh-failed';
+
+/** A failure of a Practice visit's own work: its recent practice time, its reference save or its analysis. */
+export type PracticeVisitFailure = Extract<UiFeedbackMessageKey, 'last-practiced-save-failed' | 'reference-save-failed' | 'reference-analysis-failed'>;
 
 /** A saved edit whose list could not be reloaded. */
 export interface SavedWithStaleList {
@@ -354,6 +366,29 @@ export interface RenderAppOptions {
    * a warm-up, a failed open and a superseded one report nothing.
    */
   onPracticeSongOpened?: (templateId: string) => void;
+  /**
+   * Practice now shows this template, a song or a warm-up, from any entry (redesign §4 R1-4): its visit starts, with
+   * the recent practice time and the automatic reference. A failed or superseded open reports nothing.
+   */
+  onPracticeTemplateOpened?: (templateId: string) => void;
+  /** The student left Practice, by any path; the visit's analysis stops and saves nothing (redesign §4 R1-4). */
+  onPracticeVisitEnded?: () => void;
+  /**
+   * Adds a song from a picked file and makes it current (redesign §4 R1-4, adding a song); null means a newer open
+   * superseded it. A rejection means nothing was saved.
+   */
+  onAddSongFile?: (file: File) => Promise<PracticeTemplate | null>;
+  /** Practice without a song or reference (redesign §4 R1-4, free sing); no template is current any more. */
+  onStartFreeSing?: () => void;
+  /** Opens the built-in warm-up, creating it once (redesign §4 R1-4, the built-in warm-up); null means superseded. */
+  onStartBuiltinWarmup?: () => Promise<PracticeTemplate | null>;
+  /**
+   * Saves a range (null: the whole song) as the song's current range and then opens the song (redesign §4 R1-4, My songs);
+   * a rejection means the range was not saved and nothing opened, null that a newer open superseded it.
+   */
+  onOpenTemplateWithRange?: (templateId: string, segment: Segment | null) => Promise<PracticeTemplate | null>;
+  /** Makes the reference of the song in Practice again (S4a, make the reference again); ignored while an analysis runs. */
+  onRerunReferenceAnalysis?: () => void;
   /** The last practice song stored on the device; Home's resume row opens it (redesign §5-5 R1-3). */
   lastPracticeTemplateId?: string | null;
   /** The last practice song could not be read at startup: Home says so in place of the resume row. */
@@ -491,6 +526,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let lastPracticeReadFailed = options.lastPracticeReadFailed ?? false;
   // The Practice visit that last reported its song as opened; only that visit says the song was not stored.
   let lastPracticeOpenedPage: number | null = null;
+  // The Practice visit that last reported its template, a song or a warm-up, as opened; only that visit shows the
+  // failures of its own work (redesign §4 R1-4).
+  let practiceVisitPage: number | null = null;
+  // The whole percent of the automatic reference analysis of the song in Practice, null when none runs, and every
+  // progress text written for one: the status line shows the progress only where it shows no other message.
+  let referenceAnalysisPercent: number | null = null;
+  const referenceProgressTexts = new Set<string>();
   let activeReferenceSemitoneShift = 0;
   // The tempo the song plays at now (source seconds per second), told at each pass start.
   let activeReferenceTempoRate = 1;
@@ -663,20 +705,32 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange, locale, noteNotation));
   };
 
+  /** The status line text of the running reference analysis, or '' when none runs (redesign §4 R1-4). */
+  const referenceProgressText = (): string => {
+    if (referenceAnalysisPercent === null) {
+      return '';
+    }
+    const text = uiFeedbackMessage(locale, 'reference-analysis-progress', { percent: referenceAnalysisPercent });
+    referenceProgressTexts.add(text);
+    return text;
+  };
   /** Shows a message on the status line of the current view when it is one of the given views. */
   const showViewMessage = (views: readonly View[] | null, message: string, recoveryListStale = false) => {
     if ((views && !views.includes(view)) || !STATUS_LINE_SELECTORS[view]) {
       return;
     }
-    statusMessage = message ? { view, text: message, recoveryListStale } : null;
-    writeStatusLine(root, view, message);
+    // A practice line left without a message shows the progress of a running reference analysis.
+    const text = message || (view === 'practice' ? referenceProgressText() : '');
+    statusMessage = text ? { view, text, recoveryListStale } : null;
+    writeStatusLine(root, view, text);
   };
   const setMessage = (message: string) => showViewMessage(['home', 'editor', 'warmup-editor'], message);
   const setPracticeMessage = (message: string, notice = false) => {
     if (notice && message) {
       practiceNoticeTexts.add(message);
     }
-    showViewMessage(['practice'], message);
+    // An earlier progress text given back by a withdrawn notice is the progress now.
+    showViewMessage(['practice'], referenceProgressTexts.has(message) ? '' : message);
   };
   const setSettingsMessage = (message: string) => showViewMessage(['settings'], message);
   const setResultMessage = (message: string) => showViewMessage(['result-audio', 'result-video'], localizeAppCopy(locale, message));
@@ -1027,6 +1081,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   const navigate = (nextView: View) => {
     const changesView = nextView !== view;
+    const leavesPractice = view === 'practice' && nextView !== 'practice';
     if (changesView) {
       options.onBeforeViewChange?.(nextView);
     }
@@ -1081,6 +1136,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       restCountdown = null;
     }
     view = nextView;
+    if (leavesPractice) {
+      // Every way out of Practice ends its visit: End practice, back, a recording's result (redesign §4 R1-4).
+      options.onPracticeVisitEnded?.();
+    }
     render();
     if (changesView) {
       options.onViewChange?.(view);
@@ -2024,7 +2083,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           }
           navigate('practice');
           if (template) {
-            reportPracticeSongOpened(template.id);
+            reportPracticeOpened(template);
           }
         })
         .catch((error: unknown) => {
@@ -2062,6 +2121,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             setPracticeTemplate(template);
           }
           navigate('practice');
+          if (template) {
+            reportPracticeOpened(template);
+          }
         })
         .catch((error: unknown) => {
           if (isLatestIntent()) {
@@ -2292,9 +2354,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         setPracticeTemplate(template);
         activeReferenceSemitoneShift = template.semitoneShift;
         navigate('practice');
-        if (template.type === 'song') {
-          reportPracticeSongOpened(template.id);
-        }
+        reportPracticeOpened(template);
       })
       .catch((error: unknown) => {
         if (isLatestIntent()) {
@@ -2303,10 +2363,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       });
   };
 
-  // Tells the wiring that this Practice visit shows the song, so it is stored as the last practice song.
-  const reportPracticeSongOpened = (templateId: string) => {
-    lastPracticeOpenedPage = viewGeneration;
-    options.onPracticeSongOpened?.(templateId);
+  // Tells the wiring that this Practice visit shows the template, so its visit starts; a song is also stored as the
+  // last practice song.
+  const reportPracticeOpened = (template: PracticeTemplate) => {
+    practiceVisitPage = viewGeneration;
+    options.onPracticeTemplateOpened?.(template.id);
+    if (template.type === 'song') {
+      lastPracticeOpenedPage = viewGeneration;
+      options.onPracticeSongOpened?.(template.id);
+    }
   };
 
   // The practice failure line (redesign §5-5 R1-3): a save failure or the A/B notice, until the next range change or visit.
@@ -2815,9 +2880,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       .then((updatedTemplate) => {
         // The range moves are saved on their own; a title save never changes the range shown or used.
         const segment = practiceTemplate.id === updatedTemplate.id ? practiceTemplate.segment : updatedTemplate.segment;
-        // A title save stores the name: the key and tempo changed in this visit stay as they are shown and requested.
-        const { semitoneShift, tempoRate } = practiceTemplate;
-        practiceTemplate = { ...toPracticeViewTemplate(updatedTemplate), segment, semitoneShift, tempoRate };
+        // A title save stores the name: the key and tempo changed in this visit stay as they are shown and requested,
+        // and so does the reference in use, even one whose save is pending or failed (redesign §4 R1-4).
+        const { semitoneShift, tempoRate, referencePitches, practiceReferencePitches } = practiceTemplate;
+        practiceTemplate = { ...toPracticeViewTemplate(updatedTemplate), segment, semitoneShift, tempoRate, referencePitches, practiceReferencePitches };
         // The listed range, sections, key and tempo only change through their own saves or a fresh list, so they never
         // go back to older ones.
         templates = templates.map((saved) => (saved.id === updatedTemplate.id
@@ -3259,6 +3325,32 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         showPracticeFailure(uiFeedbackMessage(locale, 'last-practice-save-failed'));
       }
     },
+    setReferenceAnalysisProgress: (percent) => {
+      if (percent === referenceAnalysisPercent) {
+        return;
+      }
+      referenceAnalysisPercent = percent;
+      // Any other practice message wins: the progress replaces only no message or an earlier progress.
+      const shown = statusMessage?.view === 'practice' ? statusMessage.text : '';
+      if (view === 'practice' && (shown === '' || referenceProgressTexts.has(shown))) {
+        setPracticeMessage('');
+      }
+    },
+    setPracticeReference: (templateId, pitches) => {
+      if (practiceTemplate.id !== templateId) {
+        return;
+      }
+      practiceTemplate = { ...practiceTemplate, referencePitches: [...pitches], practiceReferencePitches: dropShortReferenceExcursions(pitches) };
+      if (view === 'practice') {
+        render();
+      }
+    },
+    showPracticeVisitFailure: (failure) => {
+      // Only the Practice visit whose work failed says so (Failure visibility 5).
+      if (view === 'practice' && viewGeneration === practiceVisitPage) {
+        showPracticeFailure(uiFeedbackMessage(locale, failure));
+      }
+    },
     setWarmupTargetNote: (note) => {
       warmupTargetNote = note;
       updateWarmupTarget(root, note, locale, noteNotation);
@@ -3521,8 +3613,9 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
   const { locale, template, display } = options;
   const isSong = template.type === 'song';
   const range = practiceRangeOf(template);
-  const hasReference = (template.referencePitches?.length ?? 0) > 0;
-  const hasAnalysisReference = template.referencePitches?.some((event) => event.origin === 'analysis') ?? false;
+  // Gaps alone hold no note: such a song shows no reference and no badge (redesign §4 R1-4, automatic reference).
+  const hasReference = template.referencePitches?.some((event) => event.midi !== null) ?? false;
+  const hasAnalysisReference = hasReference && (template.referencePitches?.some((event) => event.origin === 'analysis') ?? false);
   const frame = laneFrameOf(display.laneSize, locale, display.notation);
   const noteName = (midi: number) => formatNoteName(midi, { locale, notation: display.notation });
   const lane = practiceLaneMarkup({

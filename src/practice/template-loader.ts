@@ -1,15 +1,17 @@
 import { inspectLocalSource, type PracticeStartInput } from '../app-runtime';
 import type { LocalAudioEngine } from '../audio/engine';
 import type { PitchShiftCapability } from '../audio/pitch-shift';
-import { CatalogCopyError, uiFeedbackMessage, type AppLocale } from '../i18n/catalog';
+import { builtinWarmupName, CatalogCopyError, uiFeedbackMessage, type AppLocale } from '../i18n/catalog';
 import type { PracticeTemplate } from '../storage/local-store';
-import { createWarmupTemplate, type WarmupTemplateInput } from './warmup-template';
+import { BUILTIN_WARMUP_ID, builtinWarmupTemplate, createWarmupTemplate, type WarmupTemplateInput } from './warmup-template';
 
 export interface TemplateLoaderDependencies {
   store: {
     getTemplate(templateId: string): Promise<PracticeTemplate | null>;
     getSourceBlob(templateId: string): Promise<Blob | null>;
     saveTemplate(template: PracticeTemplate): Promise<void>;
+    /** Returns the stored template with this id, creating it from the given one when none is stored. */
+    ensureTemplate(template: PracticeTemplate): Promise<PracticeTemplate>;
   };
   audio: Pick<LocalAudioEngine, 'load' | 'unload' | 'getWaveformPeaks' | 'preflightPitchShift'>;
   /** Decodes, validates and saves a new song template (createStartPracticeHandler). */
@@ -17,7 +19,7 @@ export interface TemplateLoaderDependencies {
   /** Makes a song template current: its decoded source and key/tempo capability are already loaded. */
   activateSong(template: PracticeTemplate, capability: PitchShiftCapability): void;
   activateWarmup(template: PracticeTemplate): void;
-  /** The current interface locale; a warm-up started without a name gets its default name in it. */
+  /** The current interface locale; a warm-up started without a name and a new built-in warm-up get their name in it. */
   locale(): AppLocale;
 }
 
@@ -25,7 +27,9 @@ export interface TemplateLoadOptions {
   /**
    * Settles before the template is read, such as its pending range saves
    * (Practice range fine-tune 4). The operation is the latest one from the
-   * call on, so a newer operation meanwhile still wins. It must not reject.
+   * call on, so a newer operation meanwhile still wins. A rejection fails an
+   * open with its error, such as a range save it must not open without
+   * (redesign §4 R1-4 내 곡); the pending saves of a template never reject.
    */
   awaitBefore?: Promise<unknown>;
 }
@@ -34,6 +38,11 @@ export interface TemplateLoader {
   openTemplate(templateId: string, options?: TemplateLoadOptions): Promise<PracticeTemplate | null>;
   startPractice(input: PracticeStartInput): Promise<PracticeTemplate | null>;
   startWarmup(input: WarmupTemplateInput): Promise<PracticeTemplate | null>;
+  /**
+   * Opens the built-in warm-up (redesign §4 R1-4 목 풀기 시작), creating it under its fixed id the first time;
+   * a stored one is opened as stored.
+   */
+  startBuiltinWarmup(options?: TemplateLoadOptions): Promise<PracticeTemplate | null>;
   inspectSource(source: File): Promise<{ durationSec: number; waveformPeaks: number[] } | null>;
   /** Reads the template to edit; null when it is missing. */
   editTemplate(templateId: string, options?: TemplateLoadOptions): Promise<PracticeTemplate | null | 'superseded'>;
@@ -134,6 +143,20 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
     startWarmup: (input) => runLatest(null, null, async (isCurrent) => {
       const template = createWarmupTemplate(input, { locale: dependencies.locale() });
       await dependencies.store.saveTemplate(template);
+      if (!isCurrent()) {
+        return null;
+      }
+      activateWarmup(template);
+      return template;
+    }),
+    startBuiltinWarmup: (options) => runLatest(null, BUILTIN_WARMUP_ID, async (isCurrent) => {
+      if (options?.awaitBefore) {
+        await options.awaitBefore;
+        if (!isCurrent()) {
+          return null;
+        }
+      }
+      const template = await dependencies.store.ensureTemplate(builtinWarmupTemplate(Date.now(), builtinWarmupName(dependencies.locale())));
       if (!isCurrent()) {
         return null;
       }

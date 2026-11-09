@@ -342,10 +342,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         await stopActiveRecording(currentRecordingToken);
         return false;
       }
-      const currentTemplate = practice.currentTemplate();
-      if (!currentTemplate) {
-        throw new Error('먼저 원곡 파일을 선택해 연습 템플릿을 만드세요.');
-      }
+      // Free sing has no current template: its take is saved without a song (redesign §4 R1-4 그냥 불러 보기).
+      const templateId = practice.currentTemplate()?.id ?? null;
       const token = recordingCoordinator.begin();
       if (!token) {
         return false;
@@ -360,7 +358,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         recordingPitchSamples = [];
         const startedRecording = await startLocalRecording({
           recordingId: crypto.randomUUID(),
-          templateId: currentTemplate.id,
+          templateId,
           sink: store,
           drawPitchOverlay: (context, width, height) => drawPitchOverlay(context, width, height, latestPitch, recordingPitchSamples, runtimeLocale.current()),
           getPitchSamples: () => recordingPitchSamples,

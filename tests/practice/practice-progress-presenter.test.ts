@@ -123,13 +123,18 @@ async function openWarmupThroughWiring(root: HTMLElement) {
       updateTemplateSegment: async () => template,
       updateTemplateSections: async () => template,
       updateTemplatePlayback: async () => template,
-      setLastPracticeTemplateId: async () => undefined
+      setLastPracticeTemplateId: async () => undefined,
+      updateTemplateLastPracticedAt: async () => template,
+      updateTemplateReferencePitches: async () => template,
+      ensureTemplate: async () => template
     },
     audio: {
       load: vi.fn(async () => 0),
       unload: vi.fn(),
       getWaveformPeaks: vi.fn(() => []),
-      preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true }))
+      preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })),
+      // The warm-up this test opens starts no analysis.
+      analyzeReferencePitches: vi.fn(async () => [])
     },
     session: {
       playbackState: 'idle',

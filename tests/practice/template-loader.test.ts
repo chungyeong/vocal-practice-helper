@@ -2,7 +2,8 @@ import { createTemplateLoader, type TemplateLoaderDependencies } from '../../src
 import type { PitchShiftCapability } from '../../src/audio/pitch-shift';
 import type { PracticeStartInput } from '../../src/app-runtime';
 import type { PracticeTemplate } from '../../src/storage/local-store';
-import { CatalogCopyError } from '../../src/i18n/catalog';
+import { builtinWarmupName, CatalogCopyError } from '../../src/i18n/catalog';
+import { BUILTIN_WARMUP_ID } from '../../src/practice/warmup-template';
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -64,7 +65,13 @@ function createLoaderHarness() {
     store: {
       getTemplate: vi.fn(async (id: string) => templates.get(id) ?? null),
       getSourceBlob: vi.fn(async (id: string) => (templates.has(id) ? blobFor(id) : null)),
-      saveTemplate: vi.fn(async () => undefined)
+      saveTemplate: vi.fn(async () => undefined),
+      // Gets or creates like the real store: a stored template is returned as stored.
+      ensureTemplate: vi.fn(async (template: PracticeTemplate) => {
+        const stored = templates.get(template.id) ?? template;
+        templates.set(template.id, stored);
+        return stored;
+      })
     },
     audio: {
       load: vi.fn(async (blob: Blob) => {
@@ -84,7 +91,7 @@ function createLoaderHarness() {
     activateWarmup: vi.fn(),
     locale: () => 'en' as const
   };
-  return { loader: createTemplateLoader(dependencies), dependencies, loadDeferred, preflights, startPractice };
+  return { loader: createTemplateLoader(dependencies), dependencies, loadDeferred, preflights, startPractice, templates };
 }
 
 async function flush(): Promise<void> {
@@ -585,5 +592,80 @@ describe('an open or edit that waits for pending saves first (Practice range fin
     later.resolve(undefined);
     await expect(editAgain).resolves.toBe('superseded');
     expect(harness.dependencies.store.getTemplate).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('an open whose awaited work fails (redesign §4 R1-4 내 곡 구간 열기)', () => {
+  it('fails with that error and never reads, loads or activates the template', async () => {
+    const harness = createLoaderHarness();
+    const saved = createDeferred<void>();
+
+    const openA = harness.loader.openTemplate('a', { awaitBefore: saved.promise });
+    saved.reject(new Error('range not saved'));
+
+    await expect(openA).rejects.toThrow('range not saved');
+    expect(harness.dependencies.store.getTemplate).not.toHaveBeenCalled();
+    expect(harness.dependencies.audio.load).not.toHaveBeenCalled();
+    expect(harness.dependencies.activateSong).not.toHaveBeenCalled();
+  });
+
+  it('resolves null without the failure once a newer open won meanwhile', async () => {
+    const harness = createLoaderHarness();
+    const saved = createDeferred<void>();
+
+    const openA = harness.loader.openTemplate('a', { awaitBefore: saved.promise });
+    void harness.loader.openTemplate('b');
+    saved.reject(new Error('range not saved'));
+
+    await expect(openA).resolves.toBeNull();
+  });
+});
+
+describe('the built-in warm-up start (redesign §4 R1-4 목 풀기 시작)', () => {
+  it('creates the built-in warm-up under its fixed id with the localized name and opens it as a warm-up', async () => {
+    const harness = createLoaderHarness();
+
+    const started = await harness.loader.startBuiltinWarmup();
+
+    expect(started).toMatchObject({ id: BUILTIN_WARMUP_ID, type: 'warmup', name: builtinWarmupName('en') });
+    expect(harness.dependencies.store.ensureTemplate).toHaveBeenCalledWith(expect.objectContaining({ id: BUILTIN_WARMUP_ID, name: builtinWarmupName('en') }));
+    expect(harness.dependencies.store.saveTemplate).not.toHaveBeenCalled();
+    expect(harness.dependencies.audio.unload).toHaveBeenCalled();
+    expect(harness.dependencies.activateWarmup).toHaveBeenCalledWith(started);
+  });
+
+  it('opens the stored built-in warm-up as stored instead of the one it would create', async () => {
+    const harness = createLoaderHarness();
+    const stored: PracticeTemplate = { ...songTemplate(BUILTIN_WARMUP_ID), type: 'warmup', name: 'stored name', loopCount: 5, lastPracticedAt: 99 };
+    harness.templates.set(BUILTIN_WARMUP_ID, stored);
+
+    await expect(harness.loader.startBuiltinWarmup()).resolves.toBe(stored);
+    expect(harness.dependencies.activateWarmup).toHaveBeenCalledWith(stored);
+  });
+
+  it('waits for the awaited saves before it reads the built-in warm-up', async () => {
+    const harness = createLoaderHarness();
+    const saves = createDeferred<void>();
+
+    const started = harness.loader.startBuiltinWarmup({ awaitBefore: saves.promise });
+    await flush();
+    expect(harness.dependencies.store.ensureTemplate).not.toHaveBeenCalled();
+    saves.resolve(undefined);
+
+    await expect(started).resolves.toMatchObject({ id: BUILTIN_WARMUP_ID });
+  });
+
+  it('activates nothing when a newer open supersedes it', async () => {
+    const harness = createLoaderHarness();
+    const ensured = createDeferred<PracticeTemplate>();
+    vi.mocked(harness.dependencies.store.ensureTemplate).mockReturnValueOnce(ensured.promise);
+
+    const started = harness.loader.startBuiltinWarmup();
+    await flush();
+    harness.loader.cancelPending();
+    ensured.resolve({ ...songTemplate(BUILTIN_WARMUP_ID), type: 'warmup' });
+
+    await expect(started).resolves.toBeNull();
+    expect(harness.dependencies.activateWarmup).not.toHaveBeenCalled();
   });
 });

@@ -1,30 +1,37 @@
-import type { LocalPracticeSession } from '../app-runtime';
+import type { LocalPracticeSession, PracticeStartInput } from '../app-runtime';
+import type { LocalAudioEngine } from '../audio/engine';
 import type { PitchTarget } from '../audio/pitch';
 import { createWarmupSchedule, type WarmupAudioEngine, type WarmupScheduleNote } from '../audio/warmup-engine';
+import { songNameFromFileName } from '../domain/library';
 import type { Segment } from '../domain/models';
 import type { SavedSection } from '../domain/sections';
+import { newSongName } from '../i18n/catalog';
 import type { RuntimeLocale } from '../i18n/runtime-locale';
 import type { LocalPracticeStore, PracticeTemplate } from '../storage/local-store';
 import type { LocalPracticeApp, RenderAppOptions, SavedWithStaleList } from '../ui/app';
 import { stopPracticeLifecycle } from './lifecycle';
 import type { PracticeProgressPresenter } from './practice-progress-presenter';
+import { startReferenceAnalysis, withAnalysisEvents, type ReferenceAnalysisRun } from './reference-analysis-controller';
 import { dropShortReferenceExcursions, type ReferencePitchEvent } from './reference-pitch';
 import { resolveFrameTarget } from './target-pitch';
 import { createTemplateLoader, type TemplateLoaderDependencies } from './template-loader';
-import { reviseWarmupTemplate } from './warmup-template';
+import { BUILTIN_WARMUP_ID, reviseWarmupTemplate } from './warmup-template';
 
 export type PracticeWiringView = Pick<
   LocalPracticeApp,
   | 'setPitchShiftCapability' | 'setPlaybackFailure' | 'setPlaybackState' | 'setPracticePass' | 'setRestCountdown' | 'setTemplates' | 'setWarmupTargetNote'
   | 'setWarmupRunActive' | 'setLastPracticeTemplateId' | 'showLastPracticeSaveFailure'
+  | 'setReferenceAnalysisProgress' | 'setPracticeReference' | 'showPracticeVisitFailure'
 >;
 
 export interface PracticeWiringDependencies {
   store: TemplateLoaderDependencies['store'] & Pick<
     LocalPracticeStore,
-    'listTemplates' | 'deleteTemplate' | 'updateWarmupTemplate' | 'updateTemplateSegment' | 'updateTemplateSections' | 'updateTemplatePlayback' | 'setLastPracticeTemplateId'
+    | 'listTemplates' | 'deleteTemplate' | 'updateWarmupTemplate' | 'updateTemplateSegment' | 'updateTemplateSections' | 'updateTemplatePlayback'
+    | 'setLastPracticeTemplateId' | 'updateTemplateLastPracticedAt' | 'updateTemplateReferencePitches'
   >;
-  audio: TemplateLoaderDependencies['audio'];
+  /** The song engine; it also analyses the decoded song for its automatic reference (redesign §4 R1-4). */
+  audio: TemplateLoaderDependencies['audio'] & Pick<LocalAudioEngine, 'analyzeReferencePitches'>;
   session: Pick<
     LocalPracticeSession,
     'playbackState' | 'setTemplate' | 'start' | 'pause' | 'resume' | 'pauseForBackground' | 'stop' | 'changeSemitone' | 'changeTempo' | 'updateSegment'
@@ -66,6 +73,13 @@ export type PracticeWiringHandlers = Required<Pick<
   | 'onPracticeRangeChange'
   | 'onPracticeSectionsChange'
   | 'onPracticeSongOpened'
+  | 'onAddSongFile'
+  | 'onStartFreeSing'
+  | 'onStartBuiltinWarmup'
+  | 'onOpenTemplateWithRange'
+  | 'onRerunReferenceAnalysis'
+  | 'onPracticeTemplateOpened'
+  | 'onPracticeVisitEnded'
 >>;
 
 export interface PracticeWiring {
@@ -87,13 +101,16 @@ export interface PracticeWiring {
   frameTarget(sourceTimeSec: number | null): PitchTarget | null;
 }
 
-/** What a change saves to its song: the range, the saved sections, the key or the tempo (redesign §5-5 R1-3). */
-type SaveKind = 'range' | 'sections' | 'key' | 'tempo';
+/**
+ * What a change saves to its template: the range, the saved sections, the key or the tempo (redesign §5-5 R1-3), the
+ * recent practice time or the reference (redesign §4 R1-4).
+ */
+type SaveKind = 'range' | 'sections' | 'key' | 'tempo' | 'last-practiced' | 'reference';
 
 type SaveResult = PracticeTemplate | SavedWithStaleList | 'superseded';
 
 /**
- * The saves of one song template (Practice range fine-tune 4, redesign §5-5 R1-3). They run one after another
+ * The saves of one template (Practice range fine-tune 4, redesign §5-5 R1-3, §4 R1-4). They run one after another
  * in the order they were asked for; each kind writes only its own field, so no kind supersedes another.
  */
 interface TemplateSaves {
@@ -109,12 +126,24 @@ interface TemplateSaves {
   settled: Promise<void>;
 }
 
+/**
+ * A Practice visit of a template, from the moment Practice shows it until the student leaves Practice or opens
+ * another template or free sing (redesign §4 R1-4). Its failures are shown only while it lasts (Failure visibility 5).
+ */
+interface PracticeVisit {
+  templateId: string;
+  /** The automatic reference analysis running in this visit, aborted when the visit ends. */
+  analysis: ReferenceAnalysisRun | null;
+  /** The reference this visit's analysis applied; a save of another field of the song never drops it. */
+  reference: ReferencePitchEvent[] | null;
+}
+
 function templateSavesOf(template: PracticeTemplate): TemplateSaves {
   return {
     storedSegment: template.segment,
     storedSemitoneShift: template.semitoneShift,
     storedTempoRate: template.tempoRate ?? 1,
-    latest: { range: 0, sections: 0, key: 0, tempo: 0 },
+    latest: { range: 0, sections: 0, key: 0, tempo: 0, 'last-practiced': 0, reference: 0 },
     pending: 0,
     settled: Promise.resolve()
   };
@@ -170,6 +199,16 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
   const pendingSaves = (templateId: string) => {
     const saves = templateSaves.get(templateId);
     return saves && saves.pending > 0 ? { awaitBefore: saves.settled } : undefined;
+  };
+  // The saves of a template, created on demand for a song never opened since start and for a warm-up.
+  const savesOf = (template: PracticeTemplate): TemplateSaves => {
+    const existing = templateSaves.get(template.id);
+    if (existing) {
+      return existing;
+    }
+    const created = templateSavesOf(template);
+    templateSaves.set(template.id, created);
+    return created;
   };
   const loader = createTemplateLoader({
     store,
@@ -367,14 +406,110 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     );
   };
 
+  let visit: PracticeVisit | null = null;
+  /** Ends the current Practice visit, if any: its analysis stops at its next batch boundary and saves nothing. */
+  const endVisit = () => {
+    const ended = visit;
+    visit = null;
+    if (ended?.analysis) {
+      ended.analysis.abort();
+      ended.analysis = null;
+      view().setReferenceAnalysisProgress(null);
+    }
+  };
+  /** Saves when the template of a visit was opened, writing only that field (redesign §4 R1-4 최근 연습 시각). */
+  const saveLastPracticedAt = (template: PracticeTemplate, opened: PracticeVisit) => {
+    const at = Date.now();
+    void queueSave(template.id, savesOf(template), 'last-practiced', () => store.updateTemplateLastPracticedAt(template.id, at), () => undefined, () => undefined)
+      .catch(() => {
+        if (visit === opened) {
+          view().showPracticeVisitFailure('last-practiced-save-failed');
+        }
+      });
+  };
+  /**
+   * Uses an analysis result in the visit at once, for the lane, the badge and the targets of the pass playing now,
+   * and saves it through the song's saves; a failed save keeps it in the visit and says so (redesign §4 R1-4).
+   */
+  const applyReference = (song: PracticeTemplate, target: PracticeVisit, reference: ReferencePitchEvent[]) => {
+    target.reference = reference;
+    makeCurrent({ ...song, referencePitches: reference });
+    view().setPracticeReference(song.id, reference);
+    void queueSave(song.id, savesOf(song), 'reference', () => store.updateTemplateReferencePitches(song.id, reference, Date.now()), () => undefined, () => undefined)
+      .catch(() => {
+        if (visit === target) {
+          view().showPracticeVisitFailure('reference-save-failed');
+        }
+      });
+  };
+  /**
+   * Analyses the song of a visit on the device (redesign §4 R1-4 자동 기준 분석). Its result replaces the analysis
+   * events of the reference the visit uses and keeps the manual ones; a result without events changes nothing. A
+   * visit that ended meanwhile gets nothing; a failure is said once and not retried in the visit.
+   */
+  const analyse = (target: PracticeVisit) => {
+    const run = startReferenceAnalysis(
+      (options) => dependencies.audio.analyzeReferencePitches(options),
+      (percent) => view().setReferenceAnalysisProgress(percent)
+    );
+    target.analysis = run;
+    const settle = () => {
+      target.analysis = null;
+      view().setReferenceAnalysisProgress(null);
+    };
+    void run.result.then(
+      (events) => {
+        if (events === null || visit !== target) {
+          return;
+        }
+        settle();
+        const song = currentTemplate;
+        if (events.length === 0 || song?.id !== target.templateId) {
+          return;
+        }
+        applyReference(song, target, withAnalysisEvents(song.referencePitches ?? [], events, song.source.durationSec));
+      },
+      () => {
+        if (visit !== target) {
+          return;
+        }
+        settle();
+        view().showPracticeVisitFailure('reference-analysis-failed');
+      }
+    );
+  };
+  /** The song a file adds (redesign §4 R1-4 곡 추가): named after the file, at the original key and tempo, whole, without a reference. */
+  const addedSongInput = (file: File): PracticeStartInput => ({
+    source: file,
+    name: songNameFromFileName(file.name, newSongName(dependencies.runtimeLocale.current())),
+    semitoneShift: 0,
+    tempoRate: 1,
+    loopCount: 3,
+    restSeconds: 2,
+    segmentStartSec: null,
+    segmentEndSec: null,
+    referencePitches: []
+  });
+  const storedTemplate = async (templateId: string): Promise<PracticeTemplate> => {
+    const template = await store.getTemplate(templateId);
+    if (!template) {
+      throw new Error('저장된 템플릿을 찾을 수 없습니다.');
+    }
+    return template;
+  };
+
   const handlers: PracticeWiringHandlers = {
     onInspectSource: (source) => loader.inspectSource(source),
     onStartPractice: async (input) => {
+      endVisit();
       const template = await loader.startPractice(input);
       view().setTemplates(await store.listTemplates());
       return template;
     },
-    onOpenTemplate: (templateId) => loader.openTemplate(templateId, pendingSaves(templateId)),
+    onOpenTemplate: (templateId) => {
+      endVisit();
+      return loader.openTemplate(templateId, pendingSaves(templateId));
+    },
     onEditTemplate: (templateId) => loader.editTemplate(templateId, pendingSaves(templateId)),
     onLoadTemplateSource: (templateId) => loader.loadSourceForEditing(templateId),
     onCancelPendingTemplateLoad: (templateId) => loader.cancelPending(templateId),
@@ -400,6 +535,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       return session.playbackState;
     },
     onStartWarmup: async (input) => {
+      endVisit();
       const template = await loader.startWarmup(input);
       view().setTemplates(await store.listTemplates());
       return template;
@@ -469,6 +605,66 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
         rememberLastPractice(templateId);
       }
     },
+    onAddSongFile: async (file) => {
+      endVisit();
+      const template = await loader.startPractice(addedSongInput(file));
+      view().setTemplates(await store.listTemplates());
+      return template;
+    },
+    // Free sing has no song (redesign §4 R1-4 그냥 불러 보기): no frame gets a target and a take is saved without a song.
+    onStartFreeSing: () => {
+      endVisit();
+      loader.cancelPending();
+      currentTemplate = null;
+      judgedReferences = [];
+      setWarmupTarget(null);
+    },
+    onStartBuiltinWarmup: () => {
+      endVisit();
+      return loader.startBuiltinWarmup(pendingSaves(BUILTIN_WARMUP_ID));
+    },
+    // A section or the whole song picked in 내 곡 is saved as the current range first; the open waits for it and for
+    // the song's other pending saves, and a failed save opens nothing (redesign §4 R1-4 내 곡).
+    onOpenTemplateWithRange: (templateId, segment) => {
+      endVisit();
+      const rangeSaved = (async () => {
+        const saves = templateSaves.get(templateId) ?? savesOf(await storedTemplate(templateId));
+        await queueSave(
+          templateId,
+          saves,
+          'range',
+          () => store.updateTemplateSegment(templateId, segment, Date.now()),
+          (updated) => {
+            saves.storedSegment = updated.segment;
+          },
+          () => session.updateSegment(saves.storedSegment)
+        );
+        await saves.settled;
+      })();
+      return loader.openTemplate(templateId, { awaitBefore: rangeSaved });
+    },
+    onRerunReferenceAnalysis: () => {
+      const song = currentTemplate;
+      if (visit && !visit.analysis && song?.type === 'song' && song.id === visit.templateId) {
+        analyse(visit);
+      }
+    },
+    // Practice shows the template now: a visit starts with its recent practice time and, for a song without any
+    // reference event, its automatic reference (redesign §4 R1-4). A template that is not current is no visit.
+    onPracticeTemplateOpened: (templateId) => {
+      const template = currentTemplate;
+      if (template?.id !== templateId) {
+        return;
+      }
+      endVisit();
+      const opened: PracticeVisit = { templateId, analysis: null, reference: null };
+      visit = opened;
+      saveLastPracticedAt(template, opened);
+      if (template.type === 'song' && (template.referencePitches?.length ?? 0) === 0) {
+        analyse(opened);
+      }
+    },
+    onPracticeVisitEnded: endVisit,
     onSemitoneChange: (delta) => changeKey(Math.max(-12, Math.min(12, requestedSemitone + delta))),
     onResetSemitone: () => changeKey(0),
     onTempoRateChange: (tempoRate) => {
@@ -493,7 +689,9 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       if (currentTemplate?.id !== template.id) {
         return false;
       }
-      makeCurrent(template);
+      // A save of another field returns the stored song: the reference this visit applied stays (redesign §4 R1-4).
+      const applied = visit?.templateId === template.id ? visit.reference : null;
+      makeCurrent(applied ? { ...template, referencePitches: applied } : template);
       return true;
     },
     stopPractice,

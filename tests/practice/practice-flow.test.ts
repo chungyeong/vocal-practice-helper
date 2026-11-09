@@ -5,6 +5,7 @@ import { LocalAudioEngine } from '../../src/audio/engine';
 import { playbackFailureMessage } from '../../src/i18n/catalog';
 import { createPracticeProgressPresenter, type PracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import { createPracticeWiring } from '../../src/practice/practice-wiring';
+import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
 import { renderApp, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
 
@@ -189,7 +190,11 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
     // Key, tempo and section saves succeed; this store's reads keep returning the templates it was given.
     updateTemplateSections: async (templateId: string, sections: NonNullable<PracticeTemplate['sections']>, updatedAt: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), sections, updatedAt }),
     updateTemplatePlayback: async (templateId: string, playback: { semitoneShift?: number; tempoRate?: number }, updatedAt: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), ...playback, updatedAt }),
-    setLastPracticeTemplateId: async () => undefined
+    setLastPracticeTemplateId: async () => undefined,
+    // The recent practice time and reference saves succeed the same way (redesign §4 R1-4).
+    updateTemplateLastPracticedAt: async (templateId: string, at: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), lastPracticedAt: at }),
+    updateTemplateReferencePitches: async (templateId: string, referencePitches: ReferencePitchEvent[], updatedAt: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), referencePitches, updatedAt }),
+    ensureTemplate: async (template: PracticeTemplate): Promise<PracticeTemplate> => byId.get(template.id) ?? template
   };
   const audio = new LocalAudioEngine();
   let createdTemplates = 0;

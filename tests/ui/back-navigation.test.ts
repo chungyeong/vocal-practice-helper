@@ -672,9 +672,19 @@ describe('the practice activity signal (§9.2)', () => {
           updateTemplateSegment: async () => template,
           updateTemplateSections: async () => template,
           updateTemplatePlayback: async () => template,
-          setLastPracticeTemplateId: async () => undefined
+          setLastPracticeTemplateId: async () => undefined,
+          updateTemplateLastPracticedAt: async () => template,
+          updateTemplateReferencePitches: async () => template,
+          ensureTemplate: async () => template
         },
-        audio: { load: vi.fn(async () => 0), unload: vi.fn(), getWaveformPeaks: vi.fn(() => []), preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })) },
+        audio: {
+          load: vi.fn(async () => 0),
+          unload: vi.fn(),
+          getWaveformPeaks: vi.fn(() => []),
+          preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })),
+          // No analysis result: an opened song without a reference stays without one (redesign §4 R1-4).
+          analyzeReferencePitches: vi.fn(async () => [])
+        },
         session: {
           playbackState: 'idle',
           setTemplate: vi.fn(),
@@ -799,9 +809,19 @@ describe('the practice activity signal (§9.2)', () => {
           updateTemplateSegment: async () => template,
           updateTemplateSections: async () => template,
           updateTemplatePlayback: async () => template,
-          setLastPracticeTemplateId: async () => undefined
+          setLastPracticeTemplateId: async () => undefined,
+          updateTemplateLastPracticedAt: async () => template,
+          updateTemplateReferencePitches: async () => template,
+          ensureTemplate: async () => template
         },
-        audio: { load: vi.fn(async () => 180), unload: vi.fn(), getWaveformPeaks: vi.fn(() => []), preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })) },
+        audio: {
+          load: vi.fn(async () => 180),
+          unload: vi.fn(),
+          getWaveformPeaks: vi.fn(() => []),
+          preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })),
+          // No analysis result: an opened song without a reference stays without one (redesign §4 R1-4).
+          analyzeReferencePitches: vi.fn(async () => [])
+        },
         session,
         warmup: { play: vi.fn(async () => undefined), stop: vi.fn(), stopForBackground: vi.fn() },
         pitchMonitor: { stop: overrides.pitchMonitorStop ?? (async () => undefined) },
