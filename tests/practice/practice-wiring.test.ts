@@ -1779,6 +1779,21 @@ describe('saved sections, key and tempo saves and the last practice song (redesi
       await vi.waitFor(() => expect(harness.view.setLastPracticeTemplateId).toHaveBeenCalledWith('b'));
       expect(harness.view.showLastPracticeSaveFailure).not.toHaveBeenCalled();
     });
+
+    it('never tells the app an older last practice song whose write settles after the newer one', async () => {
+      const harness = createHarness([songTemplate('a'), songTemplate('b')]);
+      await harness.handlers.onOpenTemplate('a');
+      harness.handlers.onPracticeSongOpened('a');
+      await harness.handlers.onOpenTemplate('b');
+      harness.handlers.onPracticeSongOpened('b');
+
+      harness.writesOf('last-practice')[1]?.resolve();
+      await vi.waitFor(() => expect(harness.view.setLastPracticeTemplateId).toHaveBeenCalledWith('b'));
+      harness.writesOf('last-practice')[0]?.resolve();
+      await ticks();
+
+      expect(harness.view.setLastPracticeTemplateId.mock.calls).toEqual([['b']]);
+    });
   });
 
   describe('key and tempo saved to the song (w6, w7)', () => {
@@ -1863,6 +1878,55 @@ describe('saved sections, key and tempo saves and the last practice song (redesi
       harness.plays[0]?.onEnded();
       await vi.waitFor(() => expect(harness.plays).toHaveLength(2));
       expect(harness.plays[1]).toMatchObject({ tempoRate: 0.9 });
+    });
+
+    it('reverts a failed key or tempo save to the value the last successful save stored, not the one the song opened with', async () => {
+      const harness = createHarness([songTemplate('a', { semitoneShift: 0, tempoRate: 1, restSeconds: 0 })], { realSession: true });
+      await harness.handlers.onOpenTemplate('a');
+      await harness.handlers.onTogglePlayback();
+      await vi.waitFor(() => expect(harness.plays).toHaveLength(1));
+      harness.writes.splice(0);
+
+      const storedKey = harness.handlers.onSemitoneChange(1);
+      harness.writes[0]?.resolve();
+      await expect(storedKey).resolves.toMatchObject({ semitoneShift: 1 });
+      const storedTempo = harness.handlers.onTempoRateChange(0.8);
+      harness.writes[1]?.resolve();
+      await expect(storedTempo).resolves.toMatchObject({ tempoRate: 0.8 });
+      const failedKey = harness.handlers.onSemitoneChange(1);
+      harness.writes[2]?.reject(new Error('quota exceeded'));
+      await expect(failedKey).rejects.toThrow('quota exceeded');
+      const failedTempo = harness.handlers.onTempoRateChange(0.6);
+      harness.writes[3]?.reject(new Error('quota exceeded'));
+      await expect(failedTempo).rejects.toThrow('quota exceeded');
+
+      harness.plays[0]?.onEnded();
+      await vi.waitFor(() => expect(harness.plays).toHaveLength(2));
+      expect(harness.plays[1]).toMatchObject({ semitoneShift: 1, tempoRate: 0.8 });
+    });
+
+    it('saves no key when a change leaves it where it is, at the +12 limit', async () => {
+      const harness = createHarness([songTemplate('a', { semitoneShift: 12 })]);
+      await harness.handlers.onOpenTemplate('a');
+      harness.writes.splice(0);
+
+      const unchanged = harness.handlers.onSemitoneChange(1);
+
+      await expect(Promise.resolve(unchanged)).resolves.toBeUndefined();
+      expect(harness.writesOf('playback')).toHaveLength(0);
+    });
+
+    it('keeps a tempo within 50–100 % before it plays and is saved', async () => {
+      const harness = createHarness([songTemplate('a', { tempoRate: 0.9 })]);
+      await harness.handlers.onOpenTemplate('a');
+      harness.writes.splice(0);
+
+      void harness.handlers.onTempoRateChange(1.5);
+      harness.writes[0]?.resolve();
+      void harness.handlers.onTempoRateChange(0.2);
+      await vi.waitFor(() => expect(harness.writesOf('playback')).toHaveLength(2));
+
+      expect(harness.writesOf('playback').map((pending) => pending.payload)).toEqual([{ tempoRate: 1 }, { tempoRate: 0.5 }]);
     });
 
     it('starts a reopened song at the key and tempo chosen last, once their saves settled', async () => {

@@ -871,6 +871,16 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
       expect(root.querySelector('[data-transport-range]')?.textContent).toBe('0:40.0–1:00.0');
     });
 
+    it('rounds the play position to whole milliseconds before tenths, so 41.1496 s sets 41.2 s', async () => {
+      const { app, onPracticeRangeChange } = await openSong();
+      app.setPlaybackState('playing');
+      position = 41.1496;
+
+      abButton('start').click();
+
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 41.2, endSec: 60, sourceDurationSec: 120 });
+    });
+
     it('sets the end with B and stores the whole song as no range', async () => {
       const { app, onPracticeRangeChange } = await openSong(createTemplate({ segment: { startSec: 0, endSec: 60, sourceDurationSec: 120 } }));
       app.setPlaybackState('playing');
@@ -907,6 +917,21 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
       // A status update never writes over it.
       app.setPracticeMessage('Playing pass 2', true);
       expect(failureLine().textContent).toBe('구간은 0.5초 이상이어야 해요');
+    });
+
+    it('takes the 0.5 s notice off the failure line once the student changes the range', async () => {
+      const { app, onPracticeRangeChange } = await openSong();
+      app.setPlaybackState('playing');
+      position = 30.3;
+      abButton('end').click();
+      expect(failureLine().hidden).toBe(false);
+
+      position = 45;
+      abButton('start').click();
+
+      expect(onPracticeRangeChange).toHaveBeenCalledOnce();
+      expect(failureLine().hidden).toBe(true);
+      expect(failureLine().textContent).toBe('');
     });
 
     it('does nothing for a tap the app handles while the engine reports no position, even if the button looked enabled', async () => {
@@ -974,6 +999,17 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
       pointer(handle('start'), 'pointerup', 200);
 
       expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 59.5, endSec: 60, sourceDurationSec: 120 });
+    });
+
+    it('stores the start limit 0.5 s before an end of 0.7 s as exactly 0.2 s', async () => {
+      const { onPracticeRangeChange } = await openSong(createTemplate({ segment: { startSec: 0, endSec: 0.7, sourceDurationSec: 120 } }));
+      layOutTrack();
+
+      pointer(handle('start'), 'pointerdown', 0);
+      pointer(handle('start'), 'pointermove', 200);
+      pointer(handle('start'), 'pointerup', 200);
+
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 0.2, endSec: 0.7, sourceDurationSec: 120 });
     });
 
     it('goes back to the range it started from when the drag is cancelled, and saves nothing', async () => {

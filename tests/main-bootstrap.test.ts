@@ -1505,6 +1505,23 @@ describe('main.ts: the last practice song and the key and tempo saved to the son
     await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(1));
     expect(harness.playedKeys[0]).toMatchObject({ semitoneShift: 0 });
   });
+
+  it('sets the range start with A at the play position the song engine reports and saves it to the song', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate()];
+    const root = await boot();
+    await openSong(root);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.dataset.playbackState).toBe('playing'));
+
+    harness.audioEngines[0].playbackPositionSec = 4.26;
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="tap-range-start"]')?.disabled).toBe(false));
+    click(root, '[data-action="tap-range-start"]');
+
+    await vi.waitFor(async () => expect((await harness.realStore?.getTemplate('s1'))?.segment).toEqual({ startSec: 4.3, endSec: 30, sourceDurationSec: 30 }));
+    expect(textOf(root, '[data-action="tap-range-start"]')).toBe('A 0:04.3');
+  });
 });
 
 describe('main.ts: Practice playback in the background (Playback lifecycle 13)', () => {

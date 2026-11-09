@@ -3871,6 +3871,33 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
       expect(onPracticeSectionsChange.mock.calls[0]?.[1]?.[0]?.name).toBe(microphones);
     });
 
+    it('cuts a typed name longer than 30 code points to 30 when it is saved', async () => {
+      const { onPracticeSectionsChange } = await openSong(createTemplate({ sections: [] }));
+
+      type(field('section-new-name'), `${'가'.repeat(29)}🎤🎤`);
+      button('save-section').click();
+
+      expect(onPracticeSectionsChange.mock.calls[0]?.[1]?.[0]?.name).toBe(`${'가'.repeat(29)}🎤`);
+    });
+
+    it('names a section saved without a name by the smallest default number not used yet', async () => {
+      const { onPracticeSectionsChange } = await openSong(createTemplate({ sections: [{ ...VERSE, name: '구간 2' }] }));
+      expect(field('section-new-name').placeholder).toBe('구간 1');
+
+      button('save-section').click();
+
+      expect(onPracticeSectionsChange.mock.calls[0]?.[1]?.map((saved) => saved.name)).toEqual(['구간 2', '구간 1']);
+    });
+
+    it('refuses to save the current range again when it already is a saved section', async () => {
+      const { onPracticeSectionsChange } = await openSong();
+      expect(saveRow().hidden).toBe(true);
+
+      button('save-section').click();
+
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+    });
+
     it('turns save off and says why when 20 sections are saved', async () => {
       const twenty = Array.from({ length: 20 }, (_, index) => ({ ...VERSE, id: `full-${index}`, name: `n${index}`, startSec: index, endSec: index + 1 }));
       const { onPracticeSectionsChange } = await openSong(createTemplate({ sections: twenty }));
@@ -3948,6 +3975,44 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
       commit(field('section-name'));
 
       expect(onPracticeSectionsChange.mock.calls[0]?.[1]?.[0]?.name).toBe(`${'가'.repeat(29)}🎤`);
+    });
+
+    it('takes no Enter with key code 229, which WebKit sends while a composition is open, as the end of the input', async () => {
+      const { onPracticeSectionsChange } = await openSong();
+      type(field('section-name'), '후렴 고음');
+      const composing = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      Object.defineProperty(composing, 'keyCode', { value: 229 });
+
+      field('section-name').dispatchEvent(composing);
+
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+      expect(field('section-name').value).toBe('후렴 고음');
+    });
+
+    it('saves nothing for the change a browser reports when a redraw removes the field typed in, and keeps the typed name', async () => {
+      const { app, onPracticeSectionsChange } = await openSong();
+      type(field('section-name'), '후렴 2');
+      const typing = field('section-name');
+      const replaceChildren = root.replaceChildren.bind(root);
+      // Chromium fires change on an edited field that a redraw removes.
+      vi.spyOn(root, 'replaceChildren').mockImplementation((...nodes: Array<Node | string>) => {
+        typing.dispatchEvent(new Event('change', { bubbles: true }));
+        replaceChildren(...nodes);
+      });
+
+      app.setNoteNotation('korean');
+
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+      expect(field('section-name').value).toBe('후렴 2');
+    });
+
+    it('cuts a memo longer than 60 code points to 60 when it is saved', async () => {
+      const { onPracticeSectionsChange } = await openSong();
+
+      type(field('section-memo'), `${'나'.repeat(59)}🎤🎤`);
+      commit(field('section-memo'));
+
+      expect(onPracticeSectionsChange.mock.calls[0]?.[1]?.[0]?.memo).toBe(`${'나'.repeat(59)}🎤`);
     });
 
     it('asks once before deleting, deletes on the second press and leaves the current range as it is', async () => {
@@ -4071,6 +4136,70 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
 
       expect(chips().map((element) => element.dataset.sectionId)).toEqual([saves[0]?.sections[0]?.id]);
       expect(saveRow().hidden).toBe(true);
+    });
+
+    it('keeps a newer range listed on Home when an older section save settles with the range it was saved with', async () => {
+      const { saves } = await openSong(createTemplate({ sections: [] }), { lastPracticeTemplateId: 'template-1' });
+      button('save-section').click();
+      button('range-end-earlier').click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      saves[0]?.resolve(createTemplate({ sections: saves[0]?.sections }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      button('close-sheet').click();
+      button('open-library').click();
+
+      await vi.waitFor(() => expect(root.querySelector('[data-view="home"]')).not.toBeNull());
+      expect(root.querySelector('[data-resume-range]')?.textContent).toBe('1:35.0–1:51.9');
+    });
+
+    it('keeps the saved sections listed on Home when a title save resolves with an older list', async () => {
+      await openSong(createTemplate({ sections: [CHORUS] }), {
+        lastPracticeTemplateId: 'template-1',
+        onPracticeTitleChange: async (templateId, name) => createTemplate({ id: templateId, name, sections: [] })
+      });
+      const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+      if (!title) {
+        throw new Error('no title field');
+      }
+      title.value = '새 이름';
+      title.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      button('close-sheet').click();
+      button('open-library').click();
+
+      await vi.waitFor(() => expect(root.querySelector('[data-view="home"]')).not.toBeNull());
+      expect(root.querySelector('[data-resume-range]')?.textContent).toBe('후렴');
+    });
+
+    it('shows no section or key failure of a song the student left on the Practice page of the song opened next', async () => {
+      const first = createTemplate({ sections: [CHORUS] });
+      const second = createTemplate({ id: 'template-2', name: '두 번째 곡', sections: [VERSE], segment: { startSec: 10, endSec: 40, sourceDurationSec: 180 } });
+      const keySave = createDeferredValue<SaveResult>();
+      const { app, saves } = await openSong(first, {
+        onOpenTemplate: async (templateId) => (templateId === 'template-2' ? second : first),
+        onSemitoneChange: () => keySave.promise
+      });
+      button('delete-section').click();
+      button('delete-section').click();
+      button('close-sheet').click();
+      button('shift-up').click();
+      button('open-library').click();
+      await vi.waitFor(() => expect(root.querySelector('[data-view="home"]')).not.toBeNull());
+      app.setTemplates([first, second]);
+      root.querySelector<HTMLButtonElement>('[data-action="open-template"][data-template-id="template-2"]')?.click();
+      await vi.waitFor(() => expect(root.querySelector('[data-practice-title]')?.textContent).toBe('두 번째 곡'));
+
+      saves[0]?.reject(new Error('quota'));
+      keySave.reject(new Error('quota'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(failureLine()?.hidden).toBe(true);
+      expect(root.textContent).not.toContain('구간을 저장하지 못했어요');
+      expect(root.textContent).not.toContain(uiFeedbackMessage('ko', 'key-save-failed'));
+      expect(root.querySelector('[data-practice-key]')?.textContent).toBe('-2 반음');
+      button('open-range-sheet').click();
+      expect(chips().map((element) => element.dataset.sectionId)).toEqual(['s-2']);
     });
 
     it('lists the saved sections on Home when a save settles after the student left, and shows no message there', async () => {
@@ -4238,6 +4367,24 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
     });
   });
 
+  describe('the last practice failure on a later Practice visit', () => {
+    it('says nothing on the Practice page of a warm-up opened after the song when the song was not stored', async () => {
+      const warmup = createTemplate({ id: 'w', type: 'warmup', segment: null });
+      const { app } = await openSong(createTemplate(), { onOpenTemplate: async (templateId) => (templateId === 'w' ? warmup : createTemplate()) });
+      button('close-sheet').click();
+      button('open-library').click();
+      await vi.waitFor(() => expect(root.querySelector('[data-view="home"]')).not.toBeNull());
+      app.setTemplates([createTemplate(), warmup]);
+      root.querySelector<HTMLButtonElement>('[data-action="open-template"][data-template-id="w"]')?.click();
+      await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+
+      app.showLastPracticeSaveFailure();
+
+      expect(failureLine()?.hidden).toBe(true);
+      expect(root.textContent).not.toContain('이어서 연습 정보를 저장하지 못했어요');
+    });
+  });
+
   describe('key and tempo saved to the song', () => {
     it('shows the last stored key again and says so when a key save fails', async () => {
       const keySaves: Array<DeferredValue<SaveResult>> = [];
@@ -4273,6 +4420,19 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
       await vi.waitFor(() => expect(failureLine()?.textContent).toBe(uiFeedbackMessage('ko', 'tempo-save-failed')));
       expect(root.querySelector('[data-practice-tempo]')?.textContent).toBe('90%');
       expect(onTempoRateChange).toHaveBeenCalledWith(0.85);
+    });
+
+    it('lists the saved key on Home when its save settles after the student left', async () => {
+      const keySave = createDeferredValue<SaveResult>();
+      await openSong(createTemplate({ semitoneShift: -2 }), { onSemitoneChange: () => keySave.promise });
+      button('close-sheet').click();
+      button('shift-up').click();
+      button('open-library').click();
+      await vi.waitFor(() => expect(root.querySelector('[data-view="home"]')).not.toBeNull());
+
+      keySave.resolve(createTemplate({ semitoneShift: -1 }));
+
+      await vi.waitFor(() => expect(root.querySelector('[data-template-id="template-1"] .row-meta')?.textContent).toContain('-1 반음'));
     });
 
     it('shows the key failure in S4a while it is open', async () => {

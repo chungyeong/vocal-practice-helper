@@ -489,6 +489,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let rangeDragPreview: Segment | null = null;
   let lastPracticeTemplateId: string | null = options.lastPracticeTemplateId ?? null;
   let lastPracticeReadFailed = options.lastPracticeReadFailed ?? false;
+  // The Practice visit that last reported its song as opened; only that visit says the song was not stored.
+  let lastPracticeOpenedPage: number | null = null;
   let activeReferenceSemitoneShift = 0;
   // The tempo the song plays at now (source seconds per second), told at each pass start.
   let activeReferenceTempoRate = 1;
@@ -2021,7 +2023,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           }
           navigate('practice');
           if (template) {
-            options.onPracticeSongOpened?.(template.id);
+            reportPracticeSongOpened(template.id);
           }
         })
         .catch((error: unknown) => {
@@ -2290,7 +2292,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         activeReferenceSemitoneShift = template.semitoneShift;
         navigate('practice');
         if (template.type === 'song') {
-          options.onPracticeSongOpened?.(template.id);
+          reportPracticeSongOpened(template.id);
         }
       })
       .catch((error: unknown) => {
@@ -2298,6 +2300,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           setMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
         }
       });
+  };
+
+  // Tells the wiring that this Practice visit shows the song, so it is stored as the last practice song.
+  const reportPracticeSongOpened = (templateId: string) => {
+    lastPracticeOpenedPage = viewGeneration;
+    options.onPracticeSongOpened?.(templateId);
   };
 
   // The practice failure line (redesign §5-5 R1-3): a save failure or the A/B notice, until the next range change or visit.
@@ -3183,7 +3191,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     },
     showLastPracticeSaveFailure: () => {
       // Only the Practice visit the song was opened in says so (Failure visibility 5).
-      if (view === 'practice') {
+      if (view === 'practice' && viewGeneration === lastPracticeOpenedPage) {
         showPracticeFailure(uiFeedbackMessage(locale, 'last-practice-save-failed'));
       }
     },
