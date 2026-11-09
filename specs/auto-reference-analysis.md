@@ -49,6 +49,8 @@ Scope: local song templates only
 10. The practice lane identifies an automatic reference by the `추정 기준`
    badge; the reference is a grey dashed line and the student's curve is green
    or amber against it (amended 2026-11-09, `specs/redesign-2026-11.md` §5-3).
+   The editor's source lane keeps its orange dashed line until the editor is
+   removed in R1-4.
 
 ## Non-goals
 
