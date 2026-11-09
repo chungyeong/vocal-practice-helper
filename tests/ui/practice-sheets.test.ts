@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { renderApp as renderProductionApp, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
-import { playbackFailureMessage, practiceRestLabel } from '../../src/i18n/catalog';
+import { playbackFailureMessage, practiceRestLabel, uiFeedbackMessage } from '../../src/i18n/catalog';
 import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
@@ -556,7 +556,8 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
   });
 
   // Redesign §5-1 S4a (amended 2026-11-09): a stop that stays in Practice keeps the waiting key and tempo for the
-  // replay, and while stopped the status line keeps no waiting notice; the lane gate shows why playback stopped.
+  // replay; while stopped the status line keeps no waiting or progress notice and the lane shows no rest. The
+  // session side of the replay is tested in tests/app-runtime.test.ts and tests/practice/practice-wiring.test.ts.
   describe('status line and S4a when playback stops while a key or tempo waits', () => {
     const status = () => control('.practice-message').textContent;
     const pending = () => control<HTMLElement>('[data-sheet="practice-settings"] [data-key-pending]');
@@ -583,7 +584,7 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       return { app, presenter, startRun, setActiveShift: (shift: number) => { activeShift = shift; } };
     }
 
-    it('withdraws the queued key notice when a microphone failure stops playback, and the replay plays that key', async () => {
+    it('withdraws the queued key notice when a microphone failure stops playback, and S4a shows that key with no pending note', async () => {
       let failMicrophone: (error: unknown) => void = () => undefined;
       const { app, startRun, setActiveShift } = await playWithPresenter({
         onStartPitchMonitor: (onFailure) => {
@@ -603,6 +604,7 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       control('[data-action="retry-microphone"]').click();
       openSettings();
       expect(pending().hidden).toBe(true);
+      // The replayed session plays the promoted key.
       setActiveShift(1);
       startRun();
       expect(status()).toBe('1회차 재생 중');
@@ -644,10 +646,72 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       control('[data-action="shift-up"]').click();
 
       presenter.handleSessionEvent({ type: 'playback-failed', reason: 'unknown' });
+      expect(status()).toBe('');
       app.setPlaybackFailure('unknown');
 
       expect(status()).toBe(playbackFailureMessage('ko', 'unknown'));
       expect(pending().hidden).toBe(true);
+    });
+
+    it('keeps the status line empty when the key moves to another key while stopped', async () => {
+      const { app } = await playWithPresenter();
+      control('[data-action="shift-up"]').click();
+      app.setPlaybackState('idle');
+
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('');
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('');
+      expect(control('[data-practice-key]').textContent).toBe('+3 반음');
+    });
+
+    it('withdraws the next-pass preparing notice when playback stops during the render wait, also after a key change', async () => {
+      const { app, presenter, setActiveShift } = await playWithPresenter();
+      presenter.handleSessionEvent({ type: 'rest', nextPass: 2, durationMs: 2_000 });
+      control('[data-action="shift-up"]').click();
+      setActiveShift(1);
+      presenter.handleSessionEvent({ type: 'play', pass: 2 });
+      presenter.handleSessionEvent({ type: 'preparing-shift', pass: 2, semitoneShift: 1 });
+      expect(status()).toBe('키 +1반음 준비 중');
+
+      app.setPlaybackState('idle');
+      expect(status()).toBe('');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('');
+    });
+
+    it('withdraws the playing notice when playback stops while a tempo-only pass renders', async () => {
+      const { app, presenter } = await playWithPresenter();
+      control('[data-action="tempo-down"]').click();
+      presenter.handleSessionEvent({ type: 'rest', nextPass: 2, durationMs: 2_000 });
+      presenter.handleSessionEvent({ type: 'play', pass: 2 });
+      // A tempo-only render reports a zero shift, so the playing message stays during the render wait.
+      presenter.handleSessionEvent({ type: 'preparing-shift', pass: 2, semitoneShift: 0 });
+      expect(status()).toBe('2회차 재생 중');
+
+      app.setPlaybackState('idle');
+      expect(status()).toBe('');
+    });
+
+    it('withdraws the queued range notice when playback stops while a moved range waits', async () => {
+      const { app } = await playWithPresenter({ onPracticeRangeChange: () => new Promise<never>(() => undefined) });
+      control<HTMLElement>('[data-sheet-layer="practice-settings"] .sheet-backdrop').click();
+      control('[data-action="open-range-sheet"]').click();
+      control('[data-action="range-end-later"]').click();
+      expect(status()).toBe('바꾼 구간은 다음 반복부터 적용됩니다.');
+
+      app.setPlaybackState('idle');
+      expect(status()).toBe('');
+    });
+
+    it('keeps a message that is no waiting or progress notice when playback stops', async () => {
+      const { app } = await playWithPresenter();
+      control('[data-action="shift-up"]').click();
+      const saveFailure = uiFeedbackMessage('ko', 'recording-write-failed');
+      app.setPracticeMessage(saveFailure);
+
+      app.setPlaybackState('idle');
+      expect(status()).toBe(saveFailure);
     });
   });
 

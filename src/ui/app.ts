@@ -66,6 +66,7 @@ import {
   playbackFailureMessage,
   practicePassLabel,
   practiceRestLabel,
+  practiceRuntimeMessage,
   practiceScreenCopy,
   resolveAppLocale,
   segmentRangeLabel,
@@ -685,15 +686,19 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   /**
-   * A stopped song waits for no next pass: the replay starts with the waiting key and tempo, so the status line drops
-   * a waiting key or tempo notice and the line a key notice replaced (redesign §5-1 S4a); other messages stay.
+   * A stopped song waits for no next pass and plays none: the replay starts with the waiting key, tempo and range, so
+   * the status line drops a waiting key, tempo or range notice, the next-pass preparing notice, the playing pass
+   * notice and the line a key notice replaced (redesign §5-1 S4a); other messages stay.
    */
-  const withdrawWaitingNotices = () => {
-    const waitingNotices = [
+  const withdrawWaitingAndProgressNotices = () => {
+    const withdrawnNotices = [
       uiFeedbackMessage(locale, 'queued-key', { semitoneShift: practiceTemplate.semitoneShift }),
-      uiFeedbackMessage(locale, 'queued-tempo', { tempoPercent: practiceTempoPercent })
+      uiFeedbackMessage(locale, 'queued-tempo', { tempoPercent: practiceTempoPercent }),
+      uiFeedbackMessage(locale, 'queued-range'),
+      practiceRuntimeMessage(locale, 'preparing-shift', { semitoneShift: activeReferenceSemitoneShift }),
+      practiceRuntimeMessage(locale, 'playing', { pass: currentPracticePass })
     ];
-    if (statusMessage?.view === 'practice' && waitingNotices.includes(statusMessage.text)) {
+    if (statusMessage?.view === 'practice' && withdrawnNotices.includes(statusMessage.text)) {
       setPracticeMessage('');
     }
     queuedKeyReplacedText = null;
@@ -807,7 +812,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const startsNewRun = state === 'playing' && playbackState === 'idle';
     playbackState = state;
     if (state === 'idle') {
-      withdrawWaitingNotices();
+      withdrawWaitingAndProgressNotices();
     }
     if (startsNewRun) {
       if (hasStartedPracticeRun) {

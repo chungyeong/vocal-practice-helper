@@ -1056,6 +1056,36 @@ describe('a key or tempo waiting for the next pass across a stop', () => {
     expect(playedAt(plays, 2)).toMatchObject({ semitoneShift: 2 });
   });
 
+  // main.ts stops the session when its background pause fails (Playback lifecycle 13).
+  it('replays a queued key and tempo after a failed background pause stopped the paused session', async () => {
+    const { port, plays, session } = await playFirstPass();
+    port.pause.mockRejectedValueOnce(new Error('pause failed'));
+    session.changeSemitone(1);
+    session.changeTempo(0.75);
+
+    await expect(session.pauseForBackground()).rejects.toThrow('pause failed');
+    expect(session.playbackState).toBe('paused');
+    session.stop();
+
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(2));
+    expect(playedAt(plays, 1)).toMatchObject({ semitoneShift: 1, tempoRate: 0.75 });
+  });
+
+  it('replays a key and tempo queued during a rest after a stop in that rest', async () => {
+    const { plays, session } = await playFirstPass({ restSeconds: 5 });
+    plays[0]?.request.onEnded();
+    await flushPromises();
+    session.changeSemitone(-1);
+    session.changeTempo(0.8);
+    expect(plays).toHaveLength(1);
+
+    session.stop();
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(2));
+    expect(playedAt(plays, 1)).toMatchObject({ semitoneShift: -1, tempoRate: 0.8 });
+  });
+
   it('keeps the promoted key and tempo through a second stop', async () => {
     const { plays, session } = await playFirstPass();
     session.changeSemitone(3);

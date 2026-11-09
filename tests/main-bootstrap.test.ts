@@ -50,6 +50,8 @@ const harness = vi.hoisted(() => ({
   audioEngines: [] as Array<{ playbackPositionSec: number | null }>,
   /** The range of every song pass main.ts asked the audio engine to play. */
   playedSegments: [] as unknown[],
+  /** The key and tempo of every song pass main.ts asked the audio engine to play. */
+  playedKeys: [] as Array<{ semitoneShift: number; tempoRate: number }>,
   failSegmentSaves: false,
   /** While set, a practice range save waits for it before it reaches the store. */
   segmentSaveGate: null as Promise<void> | null,
@@ -157,8 +159,9 @@ vi.mock('../src/audio/engine', () => ({
       return undefined;
     }
     // A started pass keeps playing until the test ends; it never reports its end.
-    async play(request: { segment: unknown; onEnded: () => void }) {
+    async play(request: { segment: unknown; semitoneShift: number; tempoRate: number; onEnded: () => void }) {
       harness.playedSegments.push(request.segment);
+      harness.playedKeys.push({ semitoneShift: request.semitoneShift, tempoRate: request.tempoRate });
       harness.songPassEnds.push(request.onEnded);
       return undefined;
     }
@@ -531,6 +534,7 @@ beforeEach(() => {
   harness.frameTargetCalls = 0;
   harness.audioEngines = [];
   harness.playedSegments = [];
+  harness.playedKeys = [];
   harness.failSegmentSaves = false;
   harness.segmentSaveGate = null;
   harness.warmupStops = 0;
@@ -1388,6 +1392,30 @@ describe('main.ts: Practice playback in the background (Playback lifecycle 13)',
     expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
     expect(practiceMessage(root)).toBe(playbackFailureMessage('en', 'unknown'));
     expect(startedMonitor().stops).toBe(monitorStopsBeforeHidden);
+  });
+
+  // Redesign §5-1 S4a (amended 2026-11-09): the stop stays in Practice, so the replay plays the waiting key and tempo.
+  it('replays the key and tempo waiting for the next pass after a failed background pause stopped the song', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 0 })];
+    harness.failSongPause = true;
+    const root = await boot();
+    await playSong(root);
+    click(root, '[data-action="open-practice-settings"]');
+    click(root, '[data-action="shift-up"]');
+    click(root, '[data-action="tempo-down"]');
+    click(root, '[data-sheet-layer="practice-settings"] .sheet-backdrop');
+
+    setVisibility('hidden');
+    await settle();
+    expect(transportState(root)).toBe('idle');
+    expect(practiceMessage(root)).toBe(playbackFailureMessage('en', 'unknown'));
+
+    setVisibility('visible');
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(2));
+    expect(harness.playedKeys[0]).toEqual({ semitoneShift: 0, tempoRate: 1 });
+    expect(harness.playedKeys[1]).toEqual({ semitoneShift: 1, tempoRate: 0.95 });
   });
 
   it('changes nothing on Home before any template is opened', async () => {

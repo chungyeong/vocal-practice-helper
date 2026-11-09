@@ -358,8 +358,6 @@ describe('practice wiring shared by main.ts and the Practice flow tests', () => 
   });
 });
 
-// Redesign 2026-11 §9.2: the session and the warm-up engine report no event for a stop they were asked for, nor the
-// engine for a replay that failed to load.
 // Redesign §5-1 S4a and specs/slow-practice-playback.md edge cases (amended 2026-11-09): a stop that stays in
 // Practice keeps the key and tempo waiting for the next pass for the replay; leaving Practice and opening the song
 // again starts from its saved key and tempo.
@@ -442,6 +440,8 @@ describe('a key or tempo waiting for the next pass when practice stops, with the
   });
 });
 
+// Redesign 2026-11 §9.2: the session and the warm-up engine report no event for a stop they were asked for, nor the
+// engine for a replay that failed to load.
 describe('the run end the wiring reports itself (§9.2)', () => {
   it('ends the warm-up run when it stops practice', async () => {
     const harness = createWiringHarness([warmupTemplate('w')]);
@@ -464,6 +464,17 @@ describe('the run end the wiring reports itself (§9.2)', () => {
 
     expect(harness.session.stop).toHaveBeenCalledOnce();
     expect(harness.view.setPlaybackState.mock.calls).toEqual([['idle']]);
+  });
+
+  // Redesign §5-1 S4a (amended 2026-11-09): while stopped the lane shows no rest.
+  it('clears the song rest display when it stops practice, since the session reports no event for it', async () => {
+    const harness = createWiringHarness([songTemplate('a')]);
+    await harness.handlers.onOpenTemplate('a');
+    await harness.handlers.onTogglePlayback();
+
+    await harness.wiring.stopPractice();
+
+    expect(harness.view.setRestCountdown).toHaveBeenLastCalledWith(null);
   });
 
   it('puts the song transport to idle even when the microphone stop rejects', async () => {
