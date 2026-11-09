@@ -465,6 +465,15 @@ single-buffer cache, pending semantics, and failure degradation.
    and 96 kHz when every frame reaches the detector; when the detector keeps
    only every second or third frame, a leap still needs no more delivered
    frames than at the full rate, and the noise and burst limits still hold.
+   Known limitations accepted by the owner on 2026-11-09, pinned as measured
+   values in the sequence benchmark (`knownLimitations`) rather than gates:
+   noise at the voice pitch that reads clear in runs of three right after
+   singing (for example the reference track leaking from a speaker) can be
+   reported as voice (about 30–43% of those frames; the earphone guard of
+   specs/redesign-2026-11.md §5-4 addresses this case); a leap after a very
+   short middle note (64–93 ms) can take up to about 102 ms; and a breathy
+   voice whose frames read clear only 70–80% of the time keeps less recall
+   than a steady voice.
 9. Superseded by the 2026-11 redesign decision (specs/redesign-2026-11.md §9.4):
    the AudioWorklet capture with the Pitchy detector Worker and its sequence
    filter is the default pipeline, and the YIN `LivePitchMonitor` is the

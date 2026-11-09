@@ -97,6 +97,26 @@ than duplicating those formulas. Since the 2026-11 redesign (specs/redesign-2026
 §9.4) the Worklet pipeline is the default and YIN is the fallback; a passing
 result does not stand in for the owner's real-device checks.
 
+Known limitations (accepted 2026-11-09). The owner shipped the current filter
+with three limitations. The report's `knownLimitations` section measures them
+apart from the gated sequences, so they are neither gates nor part of the
+aggregate metrics; the baseline locks the measured values exactly, so any
+change, better or worse, fails until it is reviewed and re-pinned.
+
+- L1, same-pitch clear bursts after a voice: 0.05 RMS noise straight after a
+  0.14 RMS A3 voice, reading clear at 220 Hz in runs of three in every seven
+  frames, is 42.86% false-voiced at 48 and 96 kHz when every frame is detected
+  (0.24% at 44.1 kHz); clear on three alternate frames in every ten, it is 30%
+  false-voiced at every rate when every second frame is delivered.
+- L2, a short middle note before a second leap: in three-note sequences whose
+  middle note lasts 6 to 8 hops, the worst causal latency to the third note
+  when every frame is detected is 101.6 ms at 44.1 kHz and 93.3 ms at 48 and
+  96 kHz (63, 30, and 29 of 360 cases over 80 ms).
+- L3, a breathy voice: a 0.1 RMS voice whose readings are clear with seeded
+  independent probability 0.8 keeps 89.9% recall of its clear readings when
+  every frame is detected, 83.0-84.1% at every second frame, and 78.4% at every
+  third; at 0.7 it keeps 66.0-66.7%, 60.0-61.4%, and 58.2%.
+
 The Worklet pipeline bundles `pitchy@4.1.0` and its `fft.js@4.0.4` transitive dependency.
 Both packages declare the MIT license. The AudioWorklet only assembles and
 transfers overlapping frames; Pitchy runs in the dedicated detector Worker.

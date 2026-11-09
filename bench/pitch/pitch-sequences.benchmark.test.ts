@@ -19,6 +19,13 @@ function sequenceReport(): PitchSequenceBenchmarkReport {
   return cachedReport;
 }
 
+function readSequenceBaseline(): Record<string, unknown> {
+  return JSON.parse(readFileSync(
+    new URL('./sequence-quality-baseline.json', import.meta.url),
+    'utf8'
+  )) as Record<string, unknown>;
+}
+
 describe('Pitchy temporal sequence quality gate', () => {
   it('passes every sequence gate with deterministic evidence', () => {
     const report = sequenceReport();
@@ -108,13 +115,19 @@ describe('Pitchy temporal sequence quality gate', () => {
     expect(report.decision.sequenceEligible).toBe(true);
     expect(Object.values(report.decision.gates).every(Boolean)).toBe(true);
 
-    const baseline = JSON.parse(readFileSync(
-      new URL('./sequence-quality-baseline.json', import.meta.url),
-      'utf8'
-    )) as unknown;
-    expect(createDeterministicSequenceProjection(report)).toEqual(baseline);
+    // The accepted known limitations are locked by their own test below, not by this gate.
+    const { knownLimitations: _knownLimitations, ...gatedBaseline } = readSequenceBaseline();
+    expect(createDeterministicSequenceProjection(report)).toEqual(gatedBaseline);
 
     console.log(`PITCH_SEQUENCE_BENCHMARK_RESULT ${JSON.stringify(report)}`);
+  }, 120_000);
+
+  it('locks the accepted known limitations to their measured baseline values without gating them', () => {
+    const { knownLimitations } = sequenceReport();
+
+    expect(Object.values(knownLimitations).map(({ id }) => id)).toEqual(['L1', 'L2', 'L3']);
+    // Measured values, not limits: any change, better or worse, must be reviewed and re-pinned.
+    expect(knownLimitations).toEqual(readSequenceBaseline().knownLimitations);
   }, 120_000);
 
   it('fails sequence eligibility for every violated retained raw quality metric', () => {

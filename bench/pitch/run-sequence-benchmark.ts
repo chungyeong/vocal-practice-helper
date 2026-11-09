@@ -58,6 +58,51 @@ const NOISE_AFTER_VOICE_PATTERNS = [
   { id: 'five-clear-in-12-same-pitch', noiseHz: 220, readsClear: (frame: number) => frame % 12 >= 7 }
 ] as const;
 
+// Known limitations the owner accepted on 2026-11-09. They are measured and locked by the baseline
+// so a change in either direction shows, but they are not gates and stay out of the aggregate metrics.
+const KNOWN_LIMITATION_NOISE_AFTER_VOICE_PATTERNS = [
+  { id: 'three-clear-in-7-same-pitch', noiseHz: 220, readsClear: (frame: number) => (frame + 1) % 7 >= 4 },
+  {
+    id: 'three-alternate-clear-in-10-same-pitch',
+    noiseHz: 220,
+    readsClear: (frame: number) => [5, 7, 9].includes((frame + 3) % 10)
+  }
+] as const;
+const SHORT_MIDDLE_NOTE_TRIPLES_HZ = [
+  [220, 440, 220],
+  [220, 330, 440],
+  [196, 392, 262],
+  [262, 523, 262],
+  [440, 220, 330]
+] as const;
+const SHORT_MIDDLE_NOTE_LEVELS = [0.1, 0.3, 1] as const;
+const SHORT_MIDDLE_NOTE_HOPS = [6, 7, 8] as const;
+const SHORT_MIDDLE_NOTE_FIRST_LEAP_FRAME = 36;
+const SHORT_MIDDLE_NOTE_SUB_HOP_STEPS = 8;
+const SHORT_MIDDLE_NOTE_FRAMES = 80;
+const SHORT_MIDDLE_NOTE_MATCH_CENTS = 50;
+const BREATHY_CLEAR_PROBABILITIES = [0.8, 0.7] as const;
+const BREATHY_SEEDS = 50;
+const BREATHY_FRAMES = 300;
+const BREATHY_CLEAR_LEAD_FRAMES = 30;
+const KNOWN_LIMITATION_DESCRIPTIONS = {
+  sameClearBurstNoiseAfterVoice:
+    'Stationary 0.05 RMS noise straight after a sustained 0.14 RMS A3 voice, reading clear (220 Hz, '
+      + 'clarity 0.95) in runs of three in every seven frames, or on three alternate frames in every ten, '
+      + 'which every-second-frame delivery sees as runs of three. Clear runs at the voice pitch are '
+      + 'accepted as voice. False-voiced output counts from the first all-noise frame.',
+  shortMiddleNoteSecondLeap:
+    'Three-note sequences (five note triples, levels 0.1/0.3/1) whose middle note lasts 6 to 8 hops, '
+      + 'with the first leap at hop 36 plus each eighth of a hop. Latency runs causally from the second '
+      + 'leap to the first fully available frame accepted within 50 cents of the third note, and can '
+      + 'exceed 80 ms even when every frame is detected.',
+  breathyVoiceRecall:
+    'A steady 0.1 RMS A3 voice whose readings after 30 clear frames are clear (clarity 0.95) with a '
+      + 'seeded independent probability and otherwise just below the clarity threshold (0.85); 50 seeds '
+      + 'of 300 frames at every stride and phase. Recall is the share of delivered clear readings after '
+      + 'the lead that the filter accepts.'
+} as const;
+
 type SequenceCategory =
   | 'burst-recovery'
   | 'changing-noise'
@@ -108,6 +153,12 @@ interface SweptCase {
   transitionSampleIndex: number;
 }
 
+interface NoiseAfterVoicePattern {
+  id: string;
+  noiseHz: number;
+  readsClear: (frame: number) => boolean;
+}
+
 /** The worst result of one swept or replayed case family at one sample rate and delivery stride. */
 export interface DeliverySweepRow {
   sampleRate: number;
@@ -139,6 +190,29 @@ export interface DeliveryNoiseAfterVoiceRow extends DeliveryNoiseRow {
   sequence: string;
   sampleRate: number;
   allClearPhasesSkipped: number;
+}
+
+/** Recall of the delivered clear readings of a breathy voice at one clear probability and stride. */
+export interface BreathyVoiceRecallRow {
+  sampleRate: number;
+  clearProbability: number;
+  everyNthFrame: number;
+  clearFrames: number;
+  acceptedClearFrames: number;
+  recall: number;
+}
+
+/** An accepted limitation: measured and locked by the baseline, but not a gate. */
+export interface KnownLimitation<Row> {
+  id: string;
+  description: string;
+  rows: Row[];
+}
+
+export interface PitchSequenceKnownLimitations {
+  sameClearBurstNoiseAfterVoice: KnownLimitation<DeliveryNoiseAfterVoiceRow>;
+  shortMiddleNoteSecondLeap: KnownLimitation<DeliverySweepRow>;
+  breathyVoiceRecall: KnownLimitation<BreathyVoiceRecallRow>;
 }
 
 interface EvaluatedFrame {
@@ -173,6 +247,7 @@ export interface PitchSequenceBenchmarkReport {
     sweptOnsets: DeliverySweepRow[];
   };
   decision: PitchSequenceDecision;
+  knownLimitations: PitchSequenceKnownLimitations;
 }
 
 export interface PitchSequenceMetrics {
@@ -240,11 +315,7 @@ export function runPitchSequenceBenchmark(): PitchSequenceBenchmarkReport {
   };
   const candidatesBySequence = new Map(sequences.map((sequence) => [
     sequence,
-    sequence.frames.map((frame, frameIndex): RawPitchCandidate => ({
-      timestampMs: frameIndex * hopMs(sequence.config),
-      ...(frame.forcedDetection
-        ?? detectPitch(detectorFor(sequence.config), frame.samples, sequence.config.sampleRate))
-    }))
+    detectSequence(sequence, detectorFor(sequence.config))
   ]));
   const evaluated: EvaluatedFrame[] = sequences.flatMap((sequence) =>
     filterDelivered(candidatesBySequence.get(sequence)!, 1, 0).map((output, frameIndex) => ({
@@ -441,7 +512,124 @@ export function runPitchSequenceBenchmark(): PitchSequenceBenchmarkReport {
       sweptLeaps: leapsByDelivery.map(roundSweepRow),
       sweptOnsets: onsetsByDelivery.map(roundSweepRow)
     },
-    decision
+    decision,
+    knownLimitations: measureKnownLimitations(detectorFor)
+  };
+}
+
+/** Measures the accepted known limitations apart from the gated sequences and their aggregate metrics. */
+function measureKnownLimitations(
+  detectorFor: (config: CaptureConfig) => ReturnType<typeof PitchDetector.forFloat32Array>
+): PitchSequenceKnownLimitations {
+  const noiseAfterVoiceRows = CAPTURE_CONFIGS
+    .flatMap((config) => KNOWN_LIMITATION_NOISE_AFTER_VOICE_PATTERNS.map((pattern) => createSequence(
+      `voice-then-noise-${pattern.id}`,
+      'noise-after-voice',
+      voiceThenNoiseFrames(config, pattern),
+      config
+    )))
+    .flatMap((sequence) => {
+      const candidates = detectSequence(sequence, detectorFor(sequence.config));
+      return DELIVERY_STRIDES.map((stride) => deliveryNoiseAfterVoiceRow(sequence, candidates, stride));
+    });
+  const secondLeapRows = deliverySweepRows(
+    CAPTURE_CONFIGS.flatMap((config) => shortMiddleNoteCases(config, detectorFor(config))),
+    (sweptCase, outputs) => firstAcceptedLatencyMs(
+      sweptCase,
+      outputs,
+      (output) => output !== null
+        && Math.abs(centsBetween(sweptCase.thirdNoteHz, output.frequencyHz)) < SHORT_MIDDLE_NOTE_MATCH_CENTS
+    )
+  );
+  return {
+    sameClearBurstNoiseAfterVoice: {
+      id: 'L1',
+      description: KNOWN_LIMITATION_DESCRIPTIONS.sameClearBurstNoiseAfterVoice,
+      rows: noiseAfterVoiceRows.map((row) => ({ ...row, falseVoicedRate: round(row.falseVoicedRate) }))
+    },
+    shortMiddleNoteSecondLeap: {
+      id: 'L2',
+      description: KNOWN_LIMITATION_DESCRIPTIONS.shortMiddleNoteSecondLeap,
+      rows: secondLeapRows.map(roundSweepRow)
+    },
+    breathyVoiceRecall: {
+      id: 'L3',
+      description: KNOWN_LIMITATION_DESCRIPTIONS.breathyVoiceRecall,
+      rows: CAPTURE_CONFIGS.flatMap((config) => BREATHY_CLEAR_PROBABILITIES.flatMap((clearProbability) =>
+        DELIVERY_STRIDES.map((stride) => breathyVoiceRecallRow(config, clearProbability, stride))))
+    }
+  };
+}
+
+/** Three notes whose middle one lasts only a few hops; the swept transition is the second leap. */
+function shortMiddleNoteCases(
+  config: CaptureConfig,
+  detector: ReturnType<typeof PitchDetector.forFloat32Array>
+): Array<SweptCase & { thirdNoteHz: number }> {
+  const subHopOffsets = Array.from(
+    { length: SHORT_MIDDLE_NOTE_SUB_HOP_STEPS },
+    (_, step) => step * config.hopSize / SHORT_MIDDLE_NOTE_SUB_HOP_STEPS
+  );
+  return SHORT_MIDDLE_NOTE_TRIPLES_HZ.flatMap(([firstHz, middleHz, thirdHz]) =>
+    SHORT_MIDDLE_NOTE_LEVELS.flatMap((level) => SHORT_MIDDLE_NOTE_HOPS.flatMap((middleHops) =>
+      subHopOffsets.map((offset) => {
+        const firstLeap = SHORT_MIDDLE_NOTE_FIRST_LEAP_FRAME * config.hopSize + offset;
+        const secondLeap = firstLeap + middleHops * config.hopSize;
+        const signal = toneSignal(
+          SHORT_MIDDLE_NOTE_FRAMES,
+          (position) => position * config.hopSize < firstLeap
+            ? firstHz
+            : position * config.hopSize < secondLeap ? middleHz : thirdHz,
+          config,
+          level
+        );
+        return {
+          ...sweptCase(config, detector, signal, SHORT_MIDDLE_NOTE_FRAMES, secondLeap),
+          thirdNoteHz: thirdHz
+        };
+      }))));
+}
+
+function breathyVoiceRecallRow(
+  config: CaptureConfig,
+  clearProbability: number,
+  stride: number
+): BreathyVoiceRecallRow {
+  let clearFrames = 0;
+  let acceptedClearFrames = 0;
+  for (let seed = 1; seed <= BREATHY_SEEDS; seed += 1) {
+    let state = Math.imul(seed, 2_654_435_761) >>> 0;
+    const readsClear = Array.from({ length: BREATHY_FRAMES }, (_, frameIndex) => {
+      if (frameIndex < BREATHY_CLEAR_LEAD_FRAMES) {
+        return true;
+      }
+      state = nextNoiseState(state);
+      return state / 0x1_0000_0000 < clearProbability;
+    });
+    const candidates = readsClear.map((clear, frameIndex): RawPitchCandidate => ({
+      timestampMs: frameIndex * hopMs(config),
+      frequencyHz: 220,
+      clarity: clear ? 0.95 : 0.85,
+      rms: 0.1
+    }));
+    for (const phase of deliveryPhases(stride)) {
+      const outputs = filterDelivered(candidates, stride, phase);
+      readsClear.forEach((clear, frameIndex) => {
+        if (!clear || frameIndex < BREATHY_CLEAR_LEAD_FRAMES || frameIndex % stride !== phase) {
+          return;
+        }
+        clearFrames += 1;
+        acceptedClearFrames += outputs[frameIndex] === null ? 0 : 1;
+      });
+    }
+  }
+  return {
+    sampleRate: config.sampleRate,
+    clearProbability,
+    everyNthFrame: stride,
+    clearFrames,
+    acceptedClearFrames,
+    recall: round(ratio(acceptedClearFrames, clearFrames))
   };
 }
 
@@ -909,7 +1097,7 @@ function clearReadingNoiseFrames(config: CaptureConfig): SequenceFrame[] {
  */
 function voiceThenNoiseFrames(
   config: CaptureConfig,
-  pattern: (typeof NOISE_AFTER_VOICE_PATTERNS)[number]
+  pattern: NoiseAfterVoicePattern
 ): SequenceFrame[] {
   const count = NOISE_AFTER_VOICE_HOPS + NOISE_AFTER_VOICE_NOISE_FRAMES;
   const voiceSamples = NOISE_AFTER_VOICE_HOPS * config.hopSize;
@@ -1023,6 +1211,17 @@ function markForcedTransient(
     },
     ...metadata
   };
+}
+
+/** Detects every frame of a sequence, or takes its forced reading, at the frame's hop timestamp. */
+function detectSequence(
+  sequence: PitchSequence,
+  detector: ReturnType<typeof PitchDetector.forFloat32Array>
+): RawPitchCandidate[] {
+  return sequence.frames.map((frame, frameIndex) => ({
+    timestampMs: frameIndex * hopMs(sequence.config),
+    ...(frame.forcedDetection ?? detectPitch(detector, frame.samples, sequence.config.sampleRate))
+  }));
 }
 
 function detectPitch(
