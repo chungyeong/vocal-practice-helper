@@ -175,8 +175,11 @@ test('fits a song with a reference, its S4a and its range sheet in every viewpor
   const block = page.locator('[data-reference-blocks] [data-reference-block]').first();
   await expect(block).toBeAttached({ timeout: 10_000 });
   await expect(block).toBeVisible();
-  // A painted block: not transparent and filled.
-  expect(await block.evaluate((rect) => {
+  // A painted block: not transparent and filled. Blocks are redrawn every frame, so the
+  // style is read from the block that is attached at that moment, not a resolved handle.
+  await expect.poll(() => page.evaluate(() => {
+    const rect = document.querySelector('[data-reference-blocks] [data-reference-block]');
+    if (!rect) return null;
     const style = getComputedStyle(rect);
     return { opacity: Number(style.opacity) > 0.2, filled: style.fill !== 'none' && Number(style.fillOpacity) > 0.2 };
   })).toEqual({ opacity: true, filled: true });
