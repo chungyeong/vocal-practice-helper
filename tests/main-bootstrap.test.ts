@@ -73,7 +73,17 @@ const harness = vi.hoisted(() => ({
   /** While set, deleting the database fails as blocked by another open connection. */
   blockDeleteDatabase: false,
   /** How often main.ts asked the store to delete the database. */
-  deleteDatabaseCalls: 0
+  deleteDatabaseCalls: 0,
+  /** The last practice song stored before the app boots (redesign §5-5 R1-3). */
+  lastPractice: null as string | null,
+  /** While set, reading the last practice song at startup fails. */
+  failLastPracticeRead: false,
+  /** While set, storing the last practice song fails. */
+  failLastPracticeWrite: false,
+  /** While set, a key or tempo save fails. */
+  failPlaybackSaves: false,
+  /** The real store under the one main.ts opened, for a test to read back what was saved. */
+  realStore: null as LocalPracticeStore | null
 }));
 
 // The Android ads controller main.ts creates (Native app ads); its own behaviour is tested in tests/ads.
@@ -268,11 +278,15 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
     LocalPracticeStore: {
       open: async (): Promise<LocalPracticeStore> => {
         const real = await original.LocalPracticeStore.open(`main-bootstrap-${crypto.randomUUID()}`);
+        harness.realStore = real;
         if (harness.stored) {
           await real.saveAppSettings(harness.stored);
         }
         for (const template of harness.templates) {
           await real.saveTemplate(template, template.type === 'song' ? new Blob(['song'], { type: 'audio/mpeg' }) : undefined);
+        }
+        if (harness.lastPractice) {
+          await real.setLastPracticeTemplateId(harness.lastPractice);
         }
         for (const id of harness.drafts) {
           await real.startRecordingDraft({ id, templateId: 'w1', mimeType: 'audio/webm', hasVideo: false, width: null, height: null, frameRate: null, audioBitrate: 128_000, durationMs: 1_000, createdAt: 1 });
@@ -324,6 +338,24 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
               throw new Error(INTERNAL_ERROR_TEXT);
             }
             return real.updateTemplateSegment(...args);
+          },
+          getLastPracticeTemplateId: async () => {
+            if (harness.failLastPracticeRead) {
+              throw new Error(INTERNAL_ERROR_TEXT);
+            }
+            return real.getLastPracticeTemplateId();
+          },
+          setLastPracticeTemplateId: async (templateId: string) => {
+            if (harness.failLastPracticeWrite) {
+              throw new Error(INTERNAL_ERROR_TEXT);
+            }
+            return real.setLastPracticeTemplateId(templateId);
+          },
+          updateTemplatePlayback: async (...args: Parameters<LocalPracticeStore['updateTemplatePlayback']>) => {
+            if (harness.failPlaybackSaves) {
+              throw new Error(INTERNAL_ERROR_TEXT);
+            }
+            return real.updateTemplatePlayback(...args);
           }
         });
       }
@@ -550,6 +582,11 @@ beforeEach(() => {
   harness.failDeleteDatabase = false;
   harness.blockDeleteDatabase = false;
   harness.deleteDatabaseCalls = 0;
+  harness.lastPractice = null;
+  harness.failLastPracticeRead = false;
+  harness.failLastPracticeWrite = false;
+  harness.failPlaybackSaves = false;
+  harness.realStore = null;
   document.documentElement.removeAttribute('lang');
   document.documentElement.removeAttribute('data-pitch-pipeline');
   visibilityListeners = [];
@@ -1314,6 +1351,176 @@ describe('main.ts: the practice range fine-tune (Practice range fine-tune 3, 4, 
     harness.audioEngines[0].playbackPositionSec = 0.7;
     reportHeld(startedMonitor().onPitch, 8_000, 440, 'A4');
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4 · on pitch');
+  });
+});
+
+// Redesign 2026-11 §5-5 "R1-3 구현 기준": main.ts reads the last practice song at startup for the resume row on
+// Home, the wiring stores every song opened in Practice as it, a deletion clears it with the song, and the key
+// and tempo chosen in Practice are saved to the song.
+describe('main.ts: the last practice song and the key and tempo saved to the song (redesign §5-5 R1-3)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function openSong(root: HTMLElement): Promise<void> {
+    click(root, '[data-action="open-template"][data-template-id="s1"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-action="range-end-earlier"]')).not.toBeNull());
+  }
+
+  async function goHome(root: HTMLElement): Promise<void> {
+    click(root, '[data-action="open-library"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+  }
+
+  /** The text of the element the selector names; a missing element fails the test. */
+  function textOf(root: HTMLElement, selector: string): string {
+    const element = root.querySelector(selector);
+    if (!element) {
+      throw new Error(`nothing matches ${selector}`);
+    }
+    return element.textContent ?? '';
+  }
+
+  function storedLastPractice(): Promise<string | null> {
+    if (!harness.realStore) {
+      throw new Error('main.ts opened no store');
+    }
+    return harness.realStore.getLastPracticeTemplateId();
+  }
+
+  it('stores a song opened in Practice as the last practice song and shows it on the resume row on Home', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate()];
+    const root = await boot();
+    expect(root.querySelector('[data-action="resume-practice"]')).toBeNull();
+
+    await openSong(root);
+    await vi.waitFor(async () => expect(await storedLastPractice()).toBe('s1'));
+    await goHome(root);
+
+    const resume = root.querySelector<HTMLElement>('[data-action="resume-practice"]');
+    expect(resume?.dataset.resumeTemplateId).toBe('s1');
+    expect(resume?.textContent).toContain('Chorus');
+  });
+
+  it('stores no warm-up as the last practice song', async () => {
+    const root = await boot();
+
+    await openPractice(root);
+    await settle();
+
+    expect(await storedLastPractice()).toBeNull();
+    await goHome(root);
+    expect(root.querySelector('[data-action="resume-practice"]')).toBeNull();
+  });
+
+  it('opens the stored last practice song from the resume row after a restart, with its saved key', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ semitoneShift: -2 })];
+    harness.lastPractice = 's1';
+    const root = await boot();
+
+    click(root, '[data-action="resume-practice"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    click(root, '[data-action="toggle-playback"]');
+
+    await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(1));
+    expect(harness.playedKeys[0]).toMatchObject({ semitoneShift: -2 });
+  });
+
+  it('clears the last practice song with its deletion, on Home and in the store', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate()];
+    harness.lastPractice = 's1';
+    const root = await boot();
+    expect(root.querySelector('[data-action="resume-practice"]')).not.toBeNull();
+
+    click(root, '[data-action="request-delete-template"][data-template-id="s1"]');
+    click(root, '[data-action="confirm-delete-template"]');
+
+    await vi.waitFor(() => expect(root.querySelector('[data-template-id="s1"]')).toBeNull());
+    expect(root.querySelector('[data-action="resume-practice"]')).toBeNull();
+    expect(await storedLastPractice()).toBeNull();
+  });
+
+  it('opens Home with the read failure in place of the resume row when the last practice song cannot be read (w8)', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate()];
+    harness.failLastPracticeRead = true;
+    const root = await boot();
+
+    expect(currentView(root)).toBe('home');
+    expect(textOf(root, '[data-resume-read-failure]')).toBe(uiFeedbackMessage('en', 'last-practice-read-failed'));
+    expect(root.querySelector('[data-action="resume-practice"]')).toBeNull();
+    expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
+    expect(root.querySelector('[data-template-id="s1"]')).not.toBeNull();
+  });
+
+  it('says on the practice failure line that the last practice song was not stored', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate()];
+    harness.failLastPracticeWrite = true;
+    const root = await boot();
+
+    await openSong(root);
+
+    await vi.waitFor(() => expect(textOf(root, '[data-practice-failure]')).toBe(uiFeedbackMessage('en', 'last-practice-save-failed')));
+    expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
+  });
+
+  it('saves the key and tempo chosen in Practice to the song and starts the reopened song with them', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ semitoneShift: 0, tempoRate: 1 })];
+    const root = await boot();
+    await openSong(root);
+
+    click(root, '[data-action="shift-up"]');
+    click(root, '[data-action="tempo-down"]');
+    await settle();
+    await goHome(root);
+    expect(await harness.realStore?.getTemplate('s1')).toMatchObject({ semitoneShift: 1, tempoRate: 0.95 });
+    await openSong(root);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    click(root, '[data-action="toggle-playback"]');
+
+    await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(1));
+    expect(harness.playedKeys[0]).toEqual({ semitoneShift: 1, tempoRate: 0.95 });
+  });
+
+  it('reverts a key whose save fails and says so on the practice failure line', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ semitoneShift: 0 })];
+    harness.failPlaybackSaves = true;
+    const root = await boot();
+    await openSong(root);
+
+    click(root, '[data-action="shift-up"]');
+
+    await vi.waitFor(() => expect(textOf(root, '[data-practice-failure]')).toBe(uiFeedbackMessage('en', 'key-save-failed')));
+    expect(root.querySelector('[data-practice-key]')?.textContent).toBe('Original key');
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(1));
+    expect(harness.playedKeys[0]).toMatchObject({ semitoneShift: 0 });
+  });
+
+  it('sets the range start with A at the play position the song engine reports and saves it to the song', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate()];
+    const root = await boot();
+    await openSong(root);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.dataset.playbackState).toBe('playing'));
+
+    harness.audioEngines[0].playbackPositionSec = 4.26;
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="tap-range-start"]')?.disabled).toBe(false));
+    click(root, '[data-action="tap-range-start"]');
+
+    await vi.waitFor(async () => expect((await harness.realStore?.getTemplate('s1'))?.segment).toEqual({ startSec: 4.3, endSec: 30, sourceDurationSec: 30 }));
+    expect(textOf(root, '[data-action="tap-range-start"]')).toBe('A 0:04.3');
   });
 });
 

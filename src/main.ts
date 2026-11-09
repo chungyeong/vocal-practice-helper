@@ -122,6 +122,15 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   void registerPwa();
   const store = await LocalPracticeStore.open();
   const appSettings = await store.getAppSettings();
+  // The resume row's song (redesign §5-5 R1-3): the app opens without it when it cannot be read, and says so on Home.
+  let lastPracticeTemplateId: string | null = null;
+  let lastPracticeReadFailed = false;
+  try {
+    lastPracticeTemplateId = await store.getLastPracticeTemplateId();
+  } catch (error) {
+    lastPracticeReadFailed = true;
+    console.warn('Vocal Drill: the last practice song could not be read', error);
+  }
   const initialLocale = resolveAppLocale(appSettings.language, navigator.languages);
   const runtimeLocale = createRuntimeLocale(appSettings.language, navigator.languages);
   const launchState = deriveAppLaunchState(
@@ -261,6 +270,9 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     showReference: appSettings.showReference,
     pitchShiftEnabled: pitchShiftCapability.enabled,
     pitchShiftReason: pitchShiftCapability.reason,
+    lastPracticeTemplateId,
+    lastPracticeReadFailed,
+    playbackSourceSec: () => audio.playbackPositionSec,
     showLaunchGate: launchState.showLaunchGate,
     launchAdFrame: launchState.launchAdFrame,
     onDismissLaunchGate: () => markLaunchGateSeen(window.sessionStorage),
@@ -313,9 +325,6 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       }
       app.setTemplates(await store.listTemplates());
       return updated;
-    },
-    onTempoRateChange: (tempoRate) => {
-      session.changeTempo(Math.max(0.5, Math.min(1, tempoRate)));
     },
     onStartPitchMonitor: (onFailure) => {
       return pitchMonitor.start(reportLivePitch, (error) => {

@@ -270,6 +270,98 @@ test('fits a song without a reference in every viewport', async ({ page }) => {
   expect(await problemsAtEveryViewport(page, 'song without reference')).toEqual([]);
 });
 
+// Redesign 2026-11 §5-5 "R1-3 구현 기준": the A/B row keeps the media area within 96 px (checked above in every
+// state), and each range handle has a 44 × 44 px hit area that is not clipped at the song start or end and takes
+// no touch scrolling, so a touch drag is neither scrolled away nor cancelled.
+function rangeHandleProblems(page) {
+  return page.evaluate(() => {
+    const problems = [];
+    const track = document.querySelector('[data-practice-range-track]')?.getBoundingClientRect();
+    const media = document.querySelector('[data-practice-media]')?.getBoundingClientRect();
+    if (!track || !media) {
+      return ['there is no range track'];
+    }
+    for (const edge of ['start', 'end']) {
+      const handle = document.querySelector(`[data-range-handle="${edge}"]`);
+      const box = handle?.getBoundingClientRect();
+      if (!handle || !box) {
+        problems.push(`there is no ${edge} handle`);
+        continue;
+      }
+      if (Math.round(box.width * 64) / 64 < 44 || Math.round(box.height * 64) / 64 < 44) {
+        problems.push(`the ${edge} handle is ${box.width.toFixed(1)}×${box.height.toFixed(1)} px`);
+      }
+      if (box.left < 0 || box.right > innerWidth + 0.5 || box.top < media.top - 0.5 || box.bottom > media.bottom + 0.5) {
+        problems.push(`the ${edge} handle [${box.left.toFixed(1)}, ${box.top.toFixed(1)}, ${box.right.toFixed(1)}, ${box.bottom.toFixed(1)}] leaves the screen or the media area`);
+      }
+      // The whole song: the start handle covers the track's start and the end handle its end.
+      const edgeX = edge === 'start' ? track.left : track.right;
+      if (edgeX < box.left - 0.5 || edgeX > box.right + 0.5) {
+        problems.push(`the ${edge} handle [${box.left.toFixed(1)}, ${box.right.toFixed(1)}] does not cover its edge at ${edgeX.toFixed(1)} px`);
+      }
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      if (hit !== handle) {
+        problems.push(`a press at the centre of the ${edge} handle reaches ${hit ? `${hit.tagName.toLowerCase()}.${hit.className}` : 'nothing'}`);
+      } else if (getComputedStyle(hit).touchAction !== 'none') {
+        problems.push(`the ${edge} handle has touch-action ${getComputedStyle(hit).touchAction}`);
+      }
+    }
+    // The A and B labels stay on one line with room to spare for wider fonts.
+    for (const button of document.querySelectorAll('[data-action="tap-range-start"], [data-action="tap-range-end"]')) {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      const text = range.getBoundingClientRect().width;
+      const style = getComputedStyle(button);
+      const room = button.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+      if (room - text < 12) {
+        problems.push(`${button.dataset.action} "${button.textContent}" has ${(room - text).toFixed(1)} px spare`);
+      }
+      if (button.getBoundingClientRect().height < 44) {
+        problems.push(`${button.dataset.action} is ${button.getBoundingClientRect().height.toFixed(1)} px high`);
+      }
+    }
+    return problems;
+  });
+}
+
+test('gives each range handle a whole 44 px hit area without touch scrolling at the song start and end, and the A/B row room, in every viewport', async ({ page }) => {
+  await createSongPractice(page, { analyse: false });
+  await waitForMicrophone(page);
+  const problems = [];
+  for (const [width, height] of VIEWPORTS) {
+    await page.setViewportSize({ width, height });
+    await settle(page);
+    problems.push(...(await rangeHandleProblems(page)).map((problem) => `${width}×${height}: ${problem}`));
+  }
+  expect(problems).toEqual([]);
+});
+
+test('fits the practice failure line with the A/B notice in every viewport and locale', async ({ page }) => {
+  test.setTimeout(90_000);
+  const problems = [];
+  for (const locale of LOCALES) {
+    await chooseLanguage(page, locale);
+    await page.locator('[data-action="open-library"]').first().click();
+    await page.locator('[data-action="new-template"]').first().click();
+    await page.locator('input[type="file"]').setInputFiles(MELODY);
+    await expect(page.locator('[data-source-preview]')).toBeVisible();
+    await page.locator('[data-action="start-practice"]').click();
+    await waitForMicrophone(page);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.locator('[data-action="toggle-playback"]').click();
+    const tapStart = page.locator('[data-action="tap-range-start"]');
+    await expect(tapStart).toBeEnabled();
+    // A then B at once: B leaves less than 0.5 s after the new start, so the range stays and the notice shows.
+    await tapStart.click();
+    await page.locator('[data-action="tap-range-end"]').click();
+    await expect(page.locator('[data-practice-failure]')).toBeVisible();
+    await page.locator('[data-action="toggle-playback"]').click();
+    problems.push(...await problemsAtEveryViewport(page, `${locale} failure line`));
+    await page.setViewportSize({ width: 360, height: 800 });
+  }
+  expect(problems).toEqual([]);
+});
+
 test('fits the microphone gate in the lane in every viewport', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { configurable: true, value: () => new Promise(() => {}) });

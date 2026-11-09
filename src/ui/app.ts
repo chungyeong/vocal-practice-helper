@@ -1,6 +1,19 @@
 import type { PlaybackFailureReason, PracticeStartInput, PracticeTemplateUpdateInput } from '../app-runtime';
 import { isNativeApp, privacyPolicyHref, type IsolatedAdFrame } from '../privacy';
 import { isRangeLongEnough, moveSegmentEdge, practiceRange, segmentForStorage, type Segment, type SegmentEdge } from '../domain/models';
+import {
+  commitRangeEdge,
+  dragRangeEdge,
+  findMatchingSection,
+  MAX_SAVED_SECTIONS,
+  MAX_SECTION_MEMO_LENGTH,
+  MAX_SECTION_NAME_LENGTH,
+  nextSectionNumber,
+  pickNearerHandle,
+  tapRangeEdge,
+  truncateCodePoints,
+  type SavedSection
+} from '../domain/sections';
 import { MAX_WARMUP_PASSES } from '../domain/music';
 import { warmupEditorValues, type WarmupTemplateInput } from '../practice/warmup-template';
 import type { SettingsField } from '../settings/settings-persistence';
@@ -40,11 +53,16 @@ import {
   practiceHeaderMarkup,
   practiceLaneMarkup,
   practiceSettingsSheetMarkup,
+  practiceFailureLineMarkup,
   practiceTransportMarkup,
   rangeSheetMarkup,
   rangeText,
+  sectionCardMarkup,
+  sectionChipsMarkup,
+  sectionSaveRowMarkup,
   sheetRowMarkup,
   songMediaMarkup,
+  updateAbButtons,
   updateKeyPending,
   updatePracticeMedia,
   updateRecordingControls,
@@ -53,7 +71,8 @@ import {
   type LaneSize,
   type PlaybackState,
   type PracticeMicrophoneState,
-  type PracticeSheet
+  type PracticeSheet,
+  type SectionPanelState
 } from './practice-screen';
 import { formatPracticeTime, parsePracticeTime } from './time';
 import {
@@ -70,6 +89,7 @@ import {
   practiceScreenCopy,
   practiceTargetStatus,
   resolveAppLocale,
+  sectionCopy,
   segmentRangeLabel,
   settingsDataCopy,
   takeSummaryCopy,
@@ -104,8 +124,11 @@ type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'type' | 'semitoneSh
   /** The stored waveform of a song, drawn in the practice media area (redesign §5-1 R1-1). */
   waveformPeaks?: readonly number[];
 };
-/** The outcome of a practice range save; 'superseded' means a newer move saves the latest range instead. */
-type PracticeRangeSaveResult = PracticeTemplate | SavedWithStaleList | 'superseded';
+/**
+ * The outcome of a practice save of the range, the saved sections, the key or the tempo; 'superseded' means a newer
+ * change of the same kind saves the latest value instead.
+ */
+type PracticeSaveResult = PracticeTemplate | SavedWithStaleList | 'superseded';
 type TemplateFilter = 'all' | 'song' | 'warmup' | 'recent';
 type RecordingMode = 'audio' | 'camera';
 // The page a result view returns to: Home after recording or recovery, Settings for a saved recording.
@@ -127,6 +150,8 @@ const LIVE_CURVE_STROKE: Readonly<Record<LiveCurveClass, { width: string; radius
 const TEMPO_PERCENT_MIN = 50;
 const TEMPO_PERCENT_MAX = 100;
 const TEMPO_PERCENT_STEP = 5;
+// How long the delete button of a saved section asks to confirm (redesign §5-5 R1-3).
+const SECTION_DELETE_CONFIRM_MS = 3_000;
 const PRACTICE_RANGE_MOVES = new Map<string, { edge: SegmentEdge; direction: -1 | 1 }>([
   ['range-start-earlier', { edge: 'start', direction: -1 }],
   ['range-start-later', { edge: 'start', direction: 1 }],
@@ -201,6 +226,10 @@ export interface LocalPracticeApp {
   showSettingsSaveFailure(field: SettingsField): void;
   /** Whether Settings offers Google's ad privacy options form (Android only, Native app ads 5). */
   setAdPrivacyOptionsAvailable(available: boolean): void;
+  /** The last practice song was stored (or cleared): Home's resume row opens it (redesign §5-5 R1-3). */
+  setLastPracticeTemplateId(id: string | null): void;
+  /** The song just opened in Practice was not stored as the last practice song; Practice says so on its failure line. */
+  showLastPracticeSaveFailure(): void;
   /**
    * The app's back action (Redesign 2026-11 §4, §9.1): closes an open dialog
    * like its cancel control, or does what the view's back control does.
@@ -315,11 +344,26 @@ export interface RenderAppOptions {
   onPracticeTitleChange?: (templateId: string, name: string) => Promise<PracticeTemplate> | PracticeTemplate;
   onPracticeRepeatSettingsChange?: (settings: Pick<PracticeTemplate, 'loopCount' | 'restSeconds'>) => Promise<PracticeTemplate> | PracticeTemplate;
   // A moved practice range of the song in Practice; a rejection means it was not saved and the range went back to the stored one.
-  onPracticeRangeChange?: (templateId: string, segment: Segment | null) => Promise<PracticeRangeSaveResult> | PracticeRangeSaveResult;
+  onPracticeRangeChange?: (templateId: string, segment: Segment | null) => Promise<PracticeSaveResult> | PracticeSaveResult;
+  /** The whole saved-section list of the song in Practice (redesign §5-5 R1-3); a rejection means it was not saved. */
+  onPracticeSectionsChange?: (templateId: string, sections: SavedSection[]) => Promise<PracticeSaveResult> | PracticeSaveResult;
+  /** The engine's play position in source seconds; null while nothing sounds, a render wait included (redesign §5-5 A/B). */
+  playbackSourceSec?: () => number | null;
+  /**
+   * Practice now shows a song opened from the list, the resume row or a new start (redesign §5-5 R1-3 last practice);
+   * a warm-up, a failed open and a superseded one report nothing.
+   */
+  onPracticeSongOpened?: (templateId: string) => void;
+  /** The last practice song stored on the device; Home's resume row opens it (redesign §5-5 R1-3). */
+  lastPracticeTemplateId?: string | null;
+  /** The last practice song could not be read at startup: Home says so in place of the resume row. */
+  lastPracticeReadFailed?: boolean;
   onStartWarmup?: (input: WarmupTemplateInput) => Promise<PracticeTemplate | null | void> | PracticeTemplate | null | void;
-  onSemitoneChange?: (delta: -1 | 1) => void;
-  onResetSemitone?: () => void;
-  onTempoRateChange?: (tempoRate: number) => void;
+  // A key or tempo chosen in Practice, saved to the song (redesign §5-5 R1-3); a rejection means it was not saved and the
+  // session went back to the stored one.
+  onSemitoneChange?: (delta: -1 | 1) => Promise<PracticeSaveResult> | PracticeSaveResult | void;
+  onResetSemitone?: () => Promise<PracticeSaveResult> | PracticeSaveResult | void;
+  onTempoRateChange?: (tempoRate: number) => Promise<PracticeSaveResult> | PracticeSaveResult | void;
   onStartPitchMonitor?: (onFailure: (error: unknown) => void) => Promise<void> | void;
   onToggleRecording?: (mode: RecordingMode) => Promise<boolean> | boolean;
   onExportRecording?: (recording: LocalRecording) => Promise<'shared' | 'downloaded'> | 'shared' | 'downloaded';
@@ -425,8 +469,28 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
   // The range last stored for the song in Practice; a failed range save shows it again.
   let practiceRangeStored: Segment | null = null;
-  // The range save failure of this Practice visit, on the line of the range controls.
-  let practiceRangeMessage = '';
+  // The save failure of this Practice visit (range, sections, key, tempo, last practice song) or the A/B notice, on the
+  // practice failure line apart from the status line and mirrored in the sheets (redesign §5-5 R1-3).
+  let practiceFailureMessage = '';
+  // The saved sections of the song in Practice as shown, and as last stored; a failed save shows the stored ones again.
+  let practiceSections: SavedSection[] = [];
+  let practiceSectionsStored: SavedSection[] = [];
+  // The key and tempo last stored for the song in Practice; a failed save shows them again.
+  let practiceKeyStored = 0;
+  let practiceTempoStored = 1;
+  // The name and memo typed in the current section card for the section they belong to, and the name typed in the
+  // save row: a redraw keeps them, and only the end of an input saves them.
+  let sectionDrafts: { sectionId: string; name: string | null; memo: string | null } | null = null;
+  let newSectionNameDraft = '';
+  // The section whose delete button asks to confirm, until another press in the sheet or 3 s.
+  let sectionDeleteConfirm: { sectionId: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  // A range handle being dragged, and the range it shows meanwhile; nothing is saved until it is released.
+  let rangeDrag: { pointerId: number; edge: SegmentEdge; startClientX: number; startSec: number; secondsPerPixel: number } | null = null;
+  let rangeDragPreview: Segment | null = null;
+  let lastPracticeTemplateId: string | null = options.lastPracticeTemplateId ?? null;
+  let lastPracticeReadFailed = options.lastPracticeReadFailed ?? false;
+  // The Practice visit that last reported its song as opened; only that visit says the song was not stored.
+  let lastPracticeOpenedPage: number | null = null;
   let activeReferenceSemitoneShift = 0;
   // The tempo the song plays at now (source seconds per second), told at each pass start.
   let activeReferenceTempoRate = 1;
@@ -572,7 +636,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       openingId: openingSavedRecordingId(),
       deletingIds: recordingDeletionsInFlight,
       pendingDeletionId: pendingSavedRecordingDeletion?.id ?? null
-    }, { platform, privacyOptionsAvailable: adPrivacyOptionsAvailable }, practiceDisplay()));
+    }, { platform, privacyOptionsAvailable: adPrivacyOptionsAvailable }, practiceDisplay(), { lastPracticeTemplateId, lastPracticeReadFailed }));
     replacingPage = false;
     localizeRenderedCopy(root, locale);
     if (statusMessage?.view === view) {
@@ -585,8 +649,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       currentPracticePass = normalizePracticePass(currentPracticePass, visibleTotalPasses);
       updatePracticeStage(root, visibleTotalPasses, currentPracticePass, locale);
       updateRestDisplay();
-      updatePracticeRange(root, practiceTemplate, practiceRangeMessage);
-      updatePracticeMedia(root, practiceRangeOf(practiceTemplate), playheadSourceSec);
+      recaptureRangeDrag();
+      refreshPracticeRange();
+      writePracticeFailure(root, practiceFailureMessage);
+      refreshAbButtons();
       updatePracticeKeyPending();
       applySheetState(focusedSheetControl, focusedSelection);
     }
@@ -817,6 +883,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (closing === null) {
       return false;
     }
+    // Closing the range sheet ends the input of a section name or memo typed in it.
+    if (closing === 'range') {
+      commitSectionDrafts();
+    }
     openSheet = null;
     applySheetState();
     root.querySelector<HTMLElement>(`[data-action="${closing === 'range' ? 'open-range-sheet' : 'open-practice-settings'}"]`)?.focus();
@@ -857,6 +927,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     updateTransportPlayback(root, playbackState, locale);
     updatePracticeKeyPending();
+    refreshAbButtons();
     reportPracticeActivity();
   };
 
@@ -959,15 +1030,22 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (changesView) {
       options.onBeforeViewChange?.(nextView);
     }
-    // A practice sheet belongs to the Practice page it was opened on; a song name typed in S4a is still saved.
+    // A practice sheet belongs to the Practice page it was opened on; a song name, section name or memo typed in it is
+    // still saved.
     if (openSheet !== null && view === 'practice') {
       commitPracticeTitleDraft();
+      commitSectionDrafts();
     }
     openSheet = null;
     stopSourcePreview();
     practiceLeavePending = false;
     statusMessage = null;
-    practiceRangeMessage = '';
+    practiceFailureMessage = '';
+    endSectionDeleteConfirm();
+    sectionDrafts = null;
+    newSectionNameDraft = '';
+    rangeDrag = null;
+    rangeDragPreview = null;
     viewGeneration += 1;
     // A template deletion dialog belongs to the Home it was opened on.
     pendingTemplateDeletion = null;
@@ -1401,6 +1479,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   const onClick = (event: Event) => {
     const target = event.target as HTMLElement;
+    // Any other press takes the delete question of a saved section back; the press itself works as usual.
+    if (sectionDeleteConfirm !== null && !target.closest('[data-action="delete-section"]')) {
+      endSectionDeleteConfirm();
+      updateSectionPanel();
+    }
     const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
     if (!action) {
       return;
@@ -1669,22 +1752,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (action === 'open-template') {
       const templateId = target.closest<HTMLElement>('[data-template-id]')?.dataset.templateId;
       if (templateId) {
-        clearViewMessage();
-        const isLatestIntent = beginTemplateLoadIntent();
-        void Promise.resolve(options.onOpenTemplate?.(templateId))
-          .then((template) => {
-            if (!template || !isLatestIntent()) {
-              return;
-            }
-            setPracticeTemplate(template);
-            activeReferenceSemitoneShift = template.semitoneShift;
-            navigate('practice');
-          })
-          .catch((error: unknown) => {
-            if (isLatestIntent()) {
-              setMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
-            }
-          });
+        openTemplateInPractice(templateId);
+      }
+      return;
+    }
+    // The resume row opens the last practice song exactly as its row in the list does (redesign §5-5 R1-3).
+    if (action === 'resume-practice') {
+      const templateId = target.closest<HTMLElement>('[data-resume-template-id]')?.dataset.resumeTemplateId;
+      if (templateId) {
+        openTemplateInPractice(templateId);
       }
       return;
     }
@@ -1798,6 +1874,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           templates = templates.filter((template) => template.id !== deleting.id);
           if (editingTemplate?.id === deleting.id) {
             editingTemplate = null;
+          }
+          // The store clears the last practice song with its deletion.
+          if (lastPracticeTemplateId === deleting.id) {
+            lastPracticeTemplateId = null;
           }
           if (pendingTemplateDeletion === deleting) {
             pendingTemplateDeletion = null;
@@ -1943,6 +2023,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             activeReferenceSemitoneShift = template.semitoneShift;
           }
           navigate('practice');
+          if (template) {
+            reportPracticeSongOpened(template.id);
+          }
         })
         .catch((error: unknown) => {
           if (isLatestIntent()) {
@@ -2009,6 +2092,36 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       movePracticeRange(rangeMove.edge, rangeMove.direction);
       return;
     }
+    if (action === 'tap-range-start' || action === 'tap-range-end') {
+      tapPracticeRange(action === 'tap-range-start' ? 'start' : 'end');
+      return;
+    }
+    if (action === 'select-section') {
+      const section = practiceSections.find((saved) => saved.id === target.closest<HTMLElement>('[data-section-id]')?.dataset.sectionId);
+      const range = practiceRangeOf(practiceTemplate);
+      if (section && range) {
+        changePracticeRange(segmentForStorage({ startSec: section.startSec, endSec: section.endSec, sourceDurationSec: range.sourceDurationSec }));
+      }
+      return;
+    }
+    if (action === 'save-section') {
+      saveCurrentRangeAsSection();
+      return;
+    }
+    if (action === 'delete-section') {
+      const matched = currentSection();
+      if (!matched) {
+        return;
+      }
+      if (sectionDeleteConfirm?.sectionId !== matched.id) {
+        askSectionDeleteConfirm(matched.id);
+        return;
+      }
+      endSectionDeleteConfirm();
+      // Deleting a saved section leaves the current range as it is.
+      savePracticeSections(practiceSections.filter((saved) => saved.id !== matched.id));
+      return;
+    }
     if (action === 'shift-down' || action === 'shift-up' || action === 'reset-key') {
       const semitoneShift = action === 'reset-key'
         ? 0
@@ -2019,11 +2132,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       updatePracticeKeyPending();
       updateRestDisplay();
       updateQueuedKeyMessage(previousShift);
-      if (action === 'reset-key') {
-        options.onResetSemitone?.();
-        return;
-      }
-      options.onSemitoneChange?.(action === 'shift-down' ? -1 : 1);
+      savePracticePlayback('key', action === 'reset-key' ? options.onResetSemitone?.() : options.onSemitoneChange?.(action === 'shift-down' ? -1 : 1));
       return;
     }
     if (action === 'tempo-down' || action === 'tempo-up' || action === 'reset-tempo') {
@@ -2041,7 +2150,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       if (playbackState === 'playing') {
         setPracticeMessage(uiFeedbackMessage(locale, 'queued-tempo', { tempoPercent: practiceTempoPercent }), true);
       }
-      options.onTempoRateChange?.(practiceTempoPercent / 100);
+      savePracticePlayback('tempo', options.onTempoRateChange?.(practiceTempoPercent / 100));
       return;
     }
     if (action === 'retry-microphone') {
@@ -2155,16 +2264,73 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
   };
 
-  // Every template Practice may show; the stored range is the one a failed range save goes back to.
+  // Every template Practice may show; the stored range, sections, key and tempo are the ones a failed save goes back to.
   const setPracticeTemplate = (template: PracticeTemplate) => {
     practiceTemplate = toPracticeViewTemplate(template);
     practiceRangeStored = template.segment;
+    practiceSections = template.sections ?? [];
+    practiceSectionsStored = practiceSections;
+    practiceKeyStored = template.semitoneShift;
+    practiceTempoStored = template.tempoRate ?? 1;
+    sectionDrafts = null;
+    newSectionNameDraft = '';
+    endSectionDeleteConfirm();
   };
 
-  const showPracticeRangeMessage = (message: string) => {
-    practiceRangeMessage = message;
-    updatePracticeRange(root, practiceTemplate, practiceRangeMessage);
+  /**
+   * Opens a saved template in Practice, from its row in the list or from the resume row; a newer view intent
+   * supersedes it.
+   */
+  const openTemplateInPractice = (templateId: string) => {
+    clearViewMessage();
+    const isLatestIntent = beginTemplateLoadIntent();
+    void Promise.resolve(options.onOpenTemplate?.(templateId))
+      .then((template) => {
+        if (!template || !isLatestIntent()) {
+          return;
+        }
+        setPracticeTemplate(template);
+        activeReferenceSemitoneShift = template.semitoneShift;
+        navigate('practice');
+        if (template.type === 'song') {
+          reportPracticeSongOpened(template.id);
+        }
+      })
+      .catch((error: unknown) => {
+        if (isLatestIntent()) {
+          setMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
+        }
+      });
   };
+
+  // Tells the wiring that this Practice visit shows the song, so it is stored as the last practice song.
+  const reportPracticeSongOpened = (templateId: string) => {
+    lastPracticeOpenedPage = viewGeneration;
+    options.onPracticeSongOpened?.(templateId);
+  };
+
+  // The practice failure line (redesign §5-5 R1-3): a save failure or the A/B notice, until the next range change or visit.
+  const showPracticeFailure = (message: string) => {
+    practiceFailureMessage = message;
+    writePracticeFailure(root, practiceFailureMessage);
+  };
+
+  /** Shows the current range everywhere Practice shows it: the media area (or a drag preview), the sheet and the transport. */
+  const refreshPracticeRange = () => {
+    updatePracticeRange(root, practiceTemplate);
+    updatePracticeMedia(root, rangeDragPreview ?? practiceRangeOf(practiceTemplate), playheadSourceSec);
+    updateSectionPanel();
+  };
+
+  /** The play position an A/B tap uses: only while the song sounds, not resting, paused, stopped or waiting for a render. */
+  const soundingPositionSec = (): number | null => {
+    if (view !== 'practice' || playbackState !== 'playing' || restCountdown !== null) {
+      return null;
+    }
+    const positionSec = options.playbackSourceSec?.() ?? null;
+    return positionSec !== null && Number.isFinite(positionSec) ? positionSec : null;
+  };
+  const refreshAbButtons = () => updateAbButtons(root, soundingPositionSec() !== null);
 
   /**
    * Saves a moved range for this Practice visit. A result that settles after
@@ -2173,7 +2339,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
    */
   const savePracticeRange = (templateId: string, segment: Segment | null) => {
     const page = viewGeneration;
-    void new Promise<PracticeRangeSaveResult | undefined>((resolve) => {
+    void new Promise<PracticeSaveResult | undefined>((resolve) => {
       resolve(options.onPracticeRangeChange?.(templateId, segment));
     })
       .then((saved) => {
@@ -2192,7 +2358,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         // A newer move may be pending: the shown range stays the latest move.
         practiceRangeStored = template.segment;
         if (staleList) {
-          showPracticeRangeMessage(uiFeedbackMessage(locale, 'practice-range-list-stale'));
+          showPracticeFailure(uiFeedbackMessage(locale, 'practice-range-list-stale'));
         }
       })
       .catch((error: unknown) => {
@@ -2201,6 +2367,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         }
         practiceTemplate = { ...practiceTemplate, segment: practiceRangeStored };
         updateRestDisplay();
+        refreshPracticeRange();
         // The reverted move no longer applies from the next pass, also when a queued key notice hides it and would
         // show it again; a newer playback status stays.
         const queuedRange = uiFeedbackMessage(locale, 'queued-range');
@@ -2210,26 +2377,391 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         if (queuedKeyReplacedText === queuedRange) {
           queuedKeyReplacedText = '';
         }
-        showPracticeRangeMessage(messageFromError(error, uiFeedbackMessage(locale, 'practice-range-save-failed'), locale));
+        showPracticeFailure(messageFromError(error, uiFeedbackMessage(locale, 'practice-range-save-failed'), locale));
       });
   };
 
-  /** Moves a range edge 0.1 s; the session plays it from the next pass (Practice range fine-tune 2, 3). */
-  const movePracticeRange = (edge: SegmentEdge, direction: -1 | 1) => {
+  /**
+   * Makes a range the current one: a nudge, an A/B tap, a handle release and a chosen section all take this path,
+   * so the session plays it from the next pass and it is saved to the song (Practice range fine-tune 2-4, redesign
+   * §5-5 R1-3). A range equal to the current one changes and saves nothing.
+   */
+  const changePracticeRange = (segment: Segment | null) => {
     const templateId = practiceTemplate.id;
     const range = practiceRangeOf(practiceTemplate);
-    const moved = range ? moveSegmentEdge(range, edge, direction) : null;
-    if (!templateId || !moved) {
+    if (!templateId || !range || sameRange(range, practiceRange(segment, range.sourceDurationSec))) {
+      refreshPracticeRange();
       return;
     }
-    const segment = segmentForStorage(moved);
     practiceTemplate = { ...practiceTemplate, segment };
     updateRestDisplay();
-    showPracticeRangeMessage('');
+    showPracticeFailure('');
+    refreshPracticeRange();
     if (playbackState !== 'idle') {
       setPracticeMessage(uiFeedbackMessage(locale, 'queued-range'), true);
     }
     savePracticeRange(templateId, segment);
+  };
+
+  /** Moves a range edge 0.1 s; the session plays it from the next pass (Practice range fine-tune 2, 3). */
+  const movePracticeRange = (edge: SegmentEdge, direction: -1 | 1) => {
+    const range = practiceRangeOf(practiceTemplate);
+    const moved = range ? moveSegmentEdge(range, edge, direction) : null;
+    if (moved) {
+      changePracticeRange(segmentForStorage(moved));
+    }
+  };
+
+  /**
+   * Sets an edge at the play position the engine reports now (redesign §5-5 R1-3, A/B taps); a tap while nothing
+   * sounds does nothing, and one that would leave less than 0.5 s says so on the failure line.
+   */
+  const tapPracticeRange = (edge: SegmentEdge) => {
+    const positionSec = soundingPositionSec();
+    const range = practiceRangeOf(practiceTemplate);
+    if (positionSec === null || !range) {
+      refreshAbButtons();
+      return;
+    }
+    const tapped = tapRangeEdge(range, edge, positionSec);
+    if (!tapped.ok) {
+      showPracticeFailure(uiFeedbackMessage(locale, 'section-too-short'));
+      return;
+    }
+    changePracticeRange(tapped.segment);
+  };
+
+  // A drag that lost its handle or a release the page never saw goes back to the range it started from, as a cancel
+  // does, so no later press saves its edge.
+  const abandonRangeDrag = () => {
+    rangeDrag = null;
+    rangeDragPreview = null;
+    refreshPracticeRange();
+  };
+
+  /**
+   * A redraw of Practice replaced the handle being dragged: the new one takes the pointer, so the drag goes on while
+   * playing or not and its release still saves once. The drag ends without saving when its handle is gone or the
+   * browser no longer has its pointer; the caller draws the range after this.
+   */
+  const recaptureRangeDrag = () => {
+    if (rangeDrag === null) {
+      return;
+    }
+    const handle = root.querySelector<HTMLElement>(`[data-range-handle="${rangeDrag.edge}"]`);
+    if (!handle) {
+      rangeDrag = null;
+      rangeDragPreview = null;
+      return;
+    }
+    // jsdom and old WebViews lack capture; there the drag goes on as it started.
+    if (typeof handle.setPointerCapture !== 'function') {
+      return;
+    }
+    try {
+      handle.setPointerCapture(rangeDrag.pointerId);
+    } catch (error) {
+      if (!(error instanceof DOMException)) {
+        throw error;
+      }
+      rangeDrag = null;
+      rangeDragPreview = null;
+    }
+  };
+
+  /** Starts dragging the handle pressed, or the nearer one when the press is in both hit areas (redesign §5-5 R1-3). */
+  const onPointerDown = (event: PointerEvent) => {
+    // A pointer pressed again while it drags was released where the page could not see it.
+    if (rangeDrag !== null && event.pointerId === rangeDrag.pointerId) {
+      abandonRangeDrag();
+    }
+    const pressed = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-range-handle]') : null;
+    const track = root.querySelector<HTMLElement>('[data-practice-range-track]');
+    const range = practiceRangeOf(practiceTemplate);
+    if (!pressed || !track || !range || rangeDrag !== null || openSheet !== null || event.button !== 0) {
+      return;
+    }
+    const trackBox = track.getBoundingClientRect();
+    if (trackBox.width <= 0) {
+      return;
+    }
+    const secondsPerPixel = range.sourceDurationSec / trackBox.width;
+    const pressedSec = Math.max(0, Math.min(range.sourceDurationSec, (event.clientX - trackBox.left) * secondsPerPixel));
+    const inBoth = Array.from(root.querySelectorAll<HTMLElement>('[data-range-handle]')).every((handle) => {
+      const box = handle.getBoundingClientRect();
+      return event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+    });
+    const edge: SegmentEdge = inBoth ? pickNearerHandle(range, pressedSec) : pressed.dataset.rangeHandle === 'end' ? 'end' : 'start';
+    event.preventDefault();
+    // A captured pointer keeps reaching the handle when the finger leaves it; jsdom and old WebViews lack capture.
+    if (typeof pressed.setPointerCapture === 'function') {
+      pressed.setPointerCapture(event.pointerId);
+    }
+    rangeDrag = { pointerId: event.pointerId, edge, startClientX: event.clientX, startSec: edge === 'start' ? range.startSec : range.endSec, secondsPerPixel };
+  };
+
+  // The edge a drag points at now, before it is limited; a failed save that reverts the range meanwhile limits it anew.
+  const draggedSec = (event: PointerEvent): number | null => (rangeDrag && event.pointerId === rangeDrag.pointerId
+    ? rangeDrag.startSec + (event.clientX - rangeDrag.startClientX) * rangeDrag.secondsPerPixel
+    : null);
+
+  const onPointerMove = (event: PointerEvent) => {
+    const valueSec = draggedSec(event);
+    const range = practiceRangeOf(practiceTemplate);
+    if (valueSec === null || !rangeDrag || !range) {
+      return;
+    }
+    // A mouse that moves with its main button up was released outside the page.
+    if (event.pointerType === 'mouse' && (event.buttons & 1) === 0) {
+      abandonRangeDrag();
+      return;
+    }
+    event.preventDefault();
+    rangeDragPreview = dragRangeEdge(range, rangeDrag.edge, valueSec);
+    updatePracticeMedia(root, rangeDragPreview, playheadSourceSec);
+  };
+
+  // A release saves the dragged edge once, rounded to 0.1 s; a cancel goes back to the range the drag started from.
+  const onPointerEnd = (event: PointerEvent) => {
+    const valueSec = draggedSec(event);
+    const drag = rangeDrag;
+    if (valueSec === null || !drag) {
+      return;
+    }
+    rangeDrag = null;
+    rangeDragPreview = null;
+    const range = practiceRangeOf(practiceTemplate);
+    if (event.type === 'pointercancel' || !range) {
+      refreshPracticeRange();
+      return;
+    }
+    changePracticeRange(commitRangeEdge(range, drag.edge, valueSec));
+  };
+
+  // A browser takes the capture back after a release (the drag has ended then) or when it loses the pointer.
+  const onLostPointerCapture = (event: PointerEvent) => {
+    if (rangeDrag !== null && event.pointerId === rangeDrag.pointerId) {
+      abandonRangeDrag();
+    }
+  };
+
+  // The first saved section equal to the current range, at millisecond precision; none for a warm-up.
+  const currentSection = (): SavedSection | null => {
+    const range = practiceRangeOf(practiceTemplate);
+    return range ? findMatchingSection(practiceSections, practiceTemplate.segment ?? null, range.sourceDurationSec) : null;
+  };
+
+  /**
+   * Shows the saved sections in the range sheet: the chips, the current section card and the save row. Controls that
+   * stay are changed in place: a field input ends when a press or Tab moves the focus, before that press clicks or the
+   * focus lands, so a replaced control would lose both. The typed values come from the drafts, and a focused control
+   * that went away gives its focus to the one that took its place.
+   */
+  const updateSectionPanel = () => {
+    const range = practiceRangeOf(practiceTemplate);
+    const chipsBox = root.querySelector<HTMLElement>('[data-section-chips]');
+    const card = root.querySelector<HTMLElement>('[data-section-card]');
+    const saveRow = root.querySelector<HTMLElement>('[data-section-save]');
+    if (!range || !chipsBox || !card || !saveRow) {
+      return;
+    }
+    const matched = currentSection();
+    const drafts = matched && sectionDrafts?.sectionId === matched.id ? sectionDrafts : null;
+    const copy = sectionCopy(locale);
+    const state: SectionPanelState = {
+      locale,
+      sections: practiceSections,
+      range,
+      matched,
+      nameDraft: drafts?.name ?? null,
+      memoDraft: drafts?.memo ?? null,
+      newNameDraft: newSectionNameDraft,
+      defaultName: copy.defaultName(nextSectionNumber(practiceSections, copy.defaultName)),
+      confirmingDelete: matched !== null && sectionDeleteConfirm?.sectionId === matched.id
+    };
+    const focusedControl = focusedSheetControlOf(root);
+    const selection = focusedTextSelectionOf(root);
+    const focused = root.ownerDocument.activeElement;
+    const panelHadFocus = [chipsBox, card, saveRow].some((box) => box.contains(focused));
+    replacingPage = true;
+    patchChildren(chipsBox, parseMarkup(sectionChipsMarkup(state)));
+    chipsBox.hidden = practiceSections.length === 0;
+    patchChildren(card, parseMarkup(sectionCardMarkup(state)));
+    patchChildren(saveRow, parseMarkup(sectionSaveRowMarkup(state)));
+    saveRow.hidden = matched !== null;
+    replacingPage = false;
+    if (!panelHadFocus || !focusedControl || focused?.isConnected) {
+      return;
+    }
+    const sheet = root.querySelector<HTMLElement>('[data-sheet="range"]');
+    const control = sheet?.querySelector<HTMLElement>(`[data-sheet-control="${focusedControl}"]`) ?? (sheet ? sheetFocusables(sheet)[0] : undefined);
+    control?.focus();
+    if (selection && control instanceof HTMLInputElement) {
+      control.setSelectionRange(selection.start, selection.end, selection.direction);
+    }
+  };
+
+  /**
+   * Saves the whole saved-section list of the song in Practice in the background; the sheet shows it at once. A
+   * result that settles after the student left only lists it (Failure visibility 5); a failure shows the stored list
+   * again and says it was not saved.
+   */
+  const savePracticeSections = (sections: SavedSection[]) => {
+    const templateId = practiceTemplate.id;
+    if (!templateId) {
+      return;
+    }
+    practiceSections = sections;
+    updateSectionPanel();
+    const page = viewGeneration;
+    void new Promise<PracticeSaveResult | undefined>((resolve) => {
+      resolve(options.onPracticeSectionsChange?.(templateId, sections));
+    })
+      .then((saved) => {
+        if (!saved || saved === 'superseded') {
+          return;
+        }
+        const template = 'listRefresh' in saved ? saved.template : saved;
+        const storedSections = template.sections ?? [];
+        // The list takes only the stored sections, so it never goes back to an older range, key or tempo.
+        templates = templates.map((listed) => (listed.id === template.id ? { ...listed, sections: storedSections } : listed));
+        if (page !== viewGeneration) {
+          if (view === 'home') {
+            render();
+          }
+          return;
+        }
+        practiceSectionsStored = storedSections;
+      })
+      .catch(() => {
+        if (page !== viewGeneration) {
+          return;
+        }
+        practiceSections = practiceSectionsStored;
+        updateSectionPanel();
+        showPracticeFailure(uiFeedbackMessage(locale, 'section-save-failed'));
+      });
+  };
+
+  /** Saves the current range as a new section, under the typed name or the next default one (redesign §5-5 R1-3). */
+  const saveCurrentRangeAsSection = () => {
+    const range = practiceRangeOf(practiceTemplate);
+    if (!range || practiceSections.length >= MAX_SAVED_SECTIONS || currentSection()) {
+      return;
+    }
+    const copy = sectionCopy(locale);
+    const typed = truncateCodePoints((root.querySelector<HTMLInputElement>('[name="section-new-name"]')?.value ?? newSectionNameDraft).trim(), MAX_SECTION_NAME_LENGTH);
+    const name = typed || copy.defaultName(nextSectionNumber(practiceSections, copy.defaultName));
+    newSectionNameDraft = '';
+    savePracticeSections([...practiceSections, { id: crypto.randomUUID(), name, startSec: range.startSec, endSec: range.endSec, memo: '' }]);
+  };
+
+  /**
+   * Ends the input of the current section's name or memo: a changed value is saved, cut to its length in code
+   * points; an empty name is not saved and the name shown again.
+   */
+  const commitSectionField = (field: 'name' | 'memo', value: string) => {
+    const matched = currentSection();
+    if (!matched) {
+      return;
+    }
+    if (sectionDrafts?.sectionId === matched.id) {
+      sectionDrafts = { ...sectionDrafts, [field]: null };
+    }
+    const committed = truncateCodePoints(value.trim(), field === 'name' ? MAX_SECTION_NAME_LENGTH : MAX_SECTION_MEMO_LENGTH);
+    if ((field === 'name' && committed === '') || committed === matched[field]) {
+      updateSectionPanel();
+      return;
+    }
+    savePracticeSections(practiceSections.map((saved) => (saved.id === matched.id ? { ...saved, [field]: committed } : saved)));
+  };
+
+  // Closing the range sheet, or leaving Practice with it open, ends the input of a typed section name or memo.
+  const commitSectionDrafts = () => {
+    const drafts = sectionDrafts;
+    sectionDrafts = null;
+    if (!drafts || currentSection()?.id !== drafts.sectionId) {
+      return;
+    }
+    if (drafts.name !== null) {
+      commitSectionField('name', drafts.name);
+    }
+    if (drafts.memo !== null) {
+      commitSectionField('memo', drafts.memo);
+    }
+  };
+
+  const askSectionDeleteConfirm = (sectionId: string) => {
+    endSectionDeleteConfirm();
+    sectionDeleteConfirm = {
+      sectionId,
+      timer: setTimeout(() => {
+        sectionDeleteConfirm = null;
+        updateSectionPanel();
+      }, SECTION_DELETE_CONFIRM_MS)
+    };
+    updateSectionPanel();
+  };
+
+  const endSectionDeleteConfirm = () => {
+    if (sectionDeleteConfirm) {
+      clearTimeout(sectionDeleteConfirm.timer);
+      sectionDeleteConfirm = null;
+    }
+  };
+
+  /**
+   * Follows the save of a key or tempo chosen in Practice (redesign §5-5 R1-3, key and tempo saves). A result that settles
+   * after the student left only lists it; a failure shows the stored value again and says it was not saved.
+   */
+  const savePracticePlayback = (kind: 'key' | 'tempo', saving: Promise<PracticeSaveResult> | PracticeSaveResult | void) => {
+    if (saving === undefined) {
+      return;
+    }
+    const page = viewGeneration;
+    void Promise.resolve(saving)
+      .then((saved) => {
+        if (saved === 'superseded') {
+          return;
+        }
+        const template = 'listRefresh' in saved ? saved.template : saved;
+        templates = templates.map((listed) => (listed.id !== template.id
+          ? listed
+          : kind === 'key' ? { ...listed, semitoneShift: template.semitoneShift } : { ...listed, tempoRate: template.tempoRate }));
+        if (page !== viewGeneration) {
+          if (view === 'home') {
+            render();
+          }
+          return;
+        }
+        if (kind === 'key') {
+          practiceKeyStored = template.semitoneShift;
+        } else {
+          practiceTempoStored = template.tempoRate ?? 1;
+        }
+      })
+      .catch(() => {
+        if (page !== viewGeneration) {
+          return;
+        }
+        if (kind === 'key') {
+          const previousShift = practiceTemplate.semitoneShift;
+          practiceTemplate = { ...practiceTemplate, semitoneShift: practiceKeyStored };
+          updatePracticeKey(root, practiceTemplate.semitoneShift, locale);
+          updatePracticeKeyPending();
+          updateRestDisplay();
+          updateQueuedKeyMessage(previousShift);
+        } else {
+          // The failed tempo no longer waits for the next pass.
+          const failedNotice = uiFeedbackMessage(locale, 'queued-tempo', { tempoPercent: practiceTempoPercent });
+          if (statusMessage?.view === 'practice' && statusMessage.text === failedNotice) {
+            setPracticeMessage('');
+          }
+          practiceTempoPercent = clampTempoPercent(Math.round(practiceTempoStored * 100));
+          updatePracticeTempo(root, practiceTempoPercent, pitchShiftEnabled);
+        }
+        showPracticeFailure(uiFeedbackMessage(locale, kind === 'key' ? 'key-save-failed' : 'tempo-save-failed'));
+      });
   };
 
   /**
@@ -2286,8 +2818,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         // A title save stores the name: the key and tempo changed in this visit stay as they are shown and requested.
         const { semitoneShift, tempoRate } = practiceTemplate;
         practiceTemplate = { ...toPracticeViewTemplate(updatedTemplate), segment, semitoneShift, tempoRate };
-        // The listed range only changes through a range save or a fresh list, so it never goes back to an older one.
-        templates = templates.map((saved) => (saved.id === updatedTemplate.id ? { ...updatedTemplate, segment: saved.segment } : saved));
+        // The listed range, sections, key and tempo only change through their own saves or a fresh list, so they never
+        // go back to older ones.
+        templates = templates.map((saved) => (saved.id === updatedTemplate.id
+          ? { ...updatedTemplate, segment: saved.segment, sections: saved.sections, semitoneShift: saved.semitoneShift, tempoRate: saved.tempoRate }
+          : saved));
         updatePracticeTitle(root, updatedTemplate.name);
       })
       .catch((error: unknown) => {
@@ -2390,6 +2925,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       return;
     }
+    if (input.name === 'section-name' || input.name === 'section-memo') {
+      if (!replacingPage) {
+        commitSectionField(input.name === 'section-name' ? 'name' : 'memo', input.value);
+      }
+      return;
+    }
     if (input.name === 'practice-loop-count' || input.name === 'practice-rest') {
       const previousTemplate = practiceTemplate;
       const loopCount = Number(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.value);
@@ -2433,6 +2974,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       practiceTitleDraft = input.value;
       return;
     }
+    if (input.name === 'section-name' || input.name === 'section-memo') {
+      const matched = currentSection();
+      if (matched) {
+        const drafts = sectionDrafts?.sectionId === matched.id ? sectionDrafts : { sectionId: matched.id, name: null, memo: null };
+        sectionDrafts = input.name === 'section-name' ? { ...drafts, name: input.value } : { ...drafts, memo: input.value };
+      }
+      return;
+    }
+    if (input.name === 'section-new-name') {
+      newSectionNameDraft = input.value;
+      return;
+    }
     if (input.name === 'template-name') {
       editorDraft = updateSongEditorDraft(editorDraft, { name: input.value });
       return;
@@ -2472,7 +3025,19 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     const input = event.target as HTMLInputElement;
-    if (event.key !== 'Enter' || input.name !== 'practice-title') {
+    if (event.key !== 'Enter') {
+      return;
+    }
+    if (input.name === 'section-name' || input.name === 'section-memo') {
+      // An Enter that picks a Korean composition's syllable is no end of the input (keyCode 229 on WebKit).
+      if (event.isComposing || event.keyCode === 229) {
+        return;
+      }
+      event.preventDefault();
+      commitSectionField(input.name === 'section-name' ? 'name' : 'memo', input.value);
+      return;
+    }
+    if (input.name !== 'practice-title') {
       return;
     }
     event.preventDefault();
@@ -2483,6 +3048,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const input = event.target as HTMLInputElement;
     if (input.name === 'practice-title' && !replacingPage) {
       commitPracticeTitle(input.value);
+    }
+    // The focus moving away ends a section name or memo input; after an Enter save a browser reports no change for a
+    // value typed back to the one the field had when it took the focus.
+    if ((input.name === 'section-name' || input.name === 'section-memo') && !replacingPage) {
+      commitSectionField(input.name === 'section-name' ? 'name' : 'memo', input.value);
     }
   };
 
@@ -2532,6 +3102,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   root.addEventListener('loadedmetadata', onResultMediaEvent, true);
   root.addEventListener('error', onResultMediaEvent, true);
   root.addEventListener('timeupdate', onSourcePreviewTimeUpdate, true);
+  root.addEventListener('pointerdown', onPointerDown);
+  root.addEventListener('pointermove', onPointerMove);
+  root.addEventListener('pointerup', onPointerEnd);
+  root.addEventListener('pointercancel', onPointerEnd);
+  root.addEventListener('lostpointercapture', onLostPointerCapture);
   window.addEventListener('vocaldrill:back', onBackEvent);
   render();
   options.onViewChange?.(view);
@@ -2552,8 +3127,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       // The media playhead follows the source position; a frame without one (a rest) leaves it in place.
       if (typeof pitch.sourceTimeSec === 'number' && Number.isFinite(pitch.sourceTimeSec)) {
         playheadSourceSec = pitch.sourceTimeSec;
-        updatePracticeMedia(root, practiceRangeOf(practiceTemplate), playheadSourceSec);
+        updatePracticeMedia(root, rangeDragPreview ?? practiceRangeOf(practiceTemplate), playheadSourceSec);
       }
+      // A frame follows the engine into and out of a render wait, which no other event reports.
+      refreshAbButtons();
       const windowStart = timestampedPitch.timestampMs - LANE_PAST_MS;
       while (pitchHistory.length > 0 && pitchHistory[0].timestampMs < windowStart) {
         pitchHistory.shift();
@@ -2578,6 +3155,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       updatePracticeKeyPending();
       updateLivePitchChart();
+      refreshAbButtons();
     },
     setPlaybackState: (state) => {
       playbackStateEvents += 1;
@@ -2594,6 +3172,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     setRestCountdown: (countdown) => {
       restCountdown = countdown;
       updateRestDisplay();
+      refreshAbButtons();
     },
     setTemplates: (nextTemplates) => {
       templates = [...nextTemplates];
@@ -2667,6 +3246,19 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         render();
       }
     },
+    setLastPracticeTemplateId: (id) => {
+      lastPracticeTemplateId = id;
+      lastPracticeReadFailed = false;
+      if (view === 'home') {
+        render();
+      }
+    },
+    showLastPracticeSaveFailure: () => {
+      // Only the Practice visit the song was opened in says so (Failure visibility 5).
+      if (view === 'practice' && viewGeneration === lastPracticeOpenedPage) {
+        showPracticeFailure(uiFeedbackMessage(locale, 'last-practice-save-failed'));
+      }
+    },
     setWarmupTargetNote: (note) => {
       warmupTargetNote = note;
       updateWarmupTarget(root, note, locale, noteNotation);
@@ -2715,7 +3307,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       root.removeEventListener('loadedmetadata', onResultMediaEvent, true);
       root.removeEventListener('error', onResultMediaEvent, true);
       root.removeEventListener('timeupdate', onSourcePreviewTimeUpdate, true);
+      root.removeEventListener('pointerdown', onPointerDown);
+      root.removeEventListener('pointermove', onPointerMove);
+      root.removeEventListener('pointerup', onPointerEnd);
+      root.removeEventListener('pointercancel', onPointerEnd);
+      root.removeEventListener('lostpointercapture', onLostPointerCapture);
       window.removeEventListener('vocaldrill:back', onBackEvent);
+      endSectionDeleteConfirm();
       laneObserver?.disconnect();
       cancelReferenceAnalysis();
       stopSourcePreview();
@@ -2766,7 +3364,8 @@ function renderView(
   resultBackToSettings: boolean,
   savedRecordingControls: SavedRecordingControls,
   nativeAds: NativeAdsViewState,
-  practiceDisplay: PracticeDisplayState
+  practiceDisplay: PracticeDisplayState,
+  lastPractice: { lastPracticeTemplateId: string | null; lastPracticeReadFailed: boolean }
 ): HTMLElement {
   const container = document.createElement('main');
   container.className = 'app-shell';
@@ -2793,7 +3392,7 @@ function renderView(
     const visibleTemplates = filterTemplates(templates, templateFilter);
     container.innerHTML = `
       <header class="notebook-header"><span class="wordmark">Vocal Drill</span><button class="button button-quiet" type="button" data-action="open-settings">${S.settings}</button></header>
-      <section class="home-intro" aria-labelledby="home-title"><p class="kicker">${S.todaysPractice}</p><h1 id="home-title">${S.homeTitleFirstLine}<br>${S.homeTitleSecondLine}</h1><p class="page-copy">${S.homeIntro}</p><button class="button button-primary" type="button" data-action="new-template">${S.newPracticeAction}</button><p class="home-message" role="status"></p></section>
+      ${resumeRowMarkup(templates, lastPractice, locale)}<section class="home-intro" aria-labelledby="home-title"><p class="kicker">${S.todaysPractice}</p><h1 id="home-title">${S.homeTitleFirstLine}<br>${S.homeTitleSecondLine}</h1><p class="page-copy">${S.homeIntro}</p><button class="button button-primary" type="button" data-action="new-template">${S.newPracticeAction}</button><p class="home-message" role="status"></p></section>
       ${recoveryListUnavailable ? recoveryUnavailableSection(locale) : recoverableRecordings.length > 0 ? recoverySection(recoverableRecordings, locale) : ''}<section class="library-section" aria-labelledby="template-heading"><div class="section-heading"><div><p class="kicker">${S.practiceNotes}</p><h2 id="template-heading">${S.savedPractices}</h2></div><span class="section-count">${visibleTemplates.length}${S.unitItems}</span></div><div class="library-filters" role="group" aria-label="${S.practiceTypeFilter}">${templateFilterButton('all', S.filterAll, templateFilter)}${templateFilterButton('song', S.filterSong, templateFilter)}${templateFilterButton('warmup', S.filterWarmup, templateFilter)}${templateFilterButton('recent', S.filterRecent, templateFilter)}</div><div class="template-index">${visibleTemplates.length > 0 ? visibleTemplates.map((template) => templateRow(template, locale)).join('') : `<p class="empty-state">${S.emptyFilteredPractices}</p>`}</div></section>
       <section class="warmup-note" aria-labelledby="warmup-heading"><div><p class="kicker">${S.pianoReference}</p><h2 id="warmup-heading">${S.scalePractice}</h2><p>${S.scalePracticeIntro}</p></div><button class="button button-secondary" type="button" data-action="new-warmup">${S.createScaleAction}</button></section>${pendingTemplateDeletion ? templateDeletionDialog(pendingTemplateDeletion, templateDeletionFailure) : ''}
     `;
@@ -2937,7 +3536,7 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
     estimateBadge: hasAnalysisReference && display.showReference,
     microphone: options.microphone
   });
-  const screen = `<div class="practice-screen" data-practice-screen>${practiceHeaderMarkup(template.name)}${isSong ? songMediaMarkup(locale, template.waveformPeaks ?? []) : warmupMediaMarkup(locale)}${lane}<p class="practice-message" role="status"></p>${practiceTransportMarkup({
+  const screen = `<div class="practice-screen" data-practice-screen>${practiceHeaderMarkup(template.name)}${isSong ? songMediaMarkup(locale, template.waveformPeaks ?? [], range) : warmupMediaMarkup(locale)}${lane}<p class="practice-message" role="status"></p>${practiceFailureLineMarkup('screen')}${practiceTransportMarkup({
     locale,
     kind: template.type,
     range,
@@ -2986,6 +3585,30 @@ function noteNotationSettings(notation: NoteNotation, locale: AppLocale): string
 
 function subpageHeader(label: string, backAction = 'open-library', backLabel: string = S.practiceNotes): string {
   return `<header class="notebook-header"><button class="button button-quiet" type="button" data-action="${backAction}">${backLabel}</button><span class="page-label">${label}</span></header>`;
+}
+
+/**
+ * Home's resume row (redesign §5-5 R1-3, resume): the last practice song with its current range, named by the saved
+ * section equal to it, as the whole song, or by its times; nothing when that song is gone. A last practice song that
+ * could not be read is said in its place.
+ */
+function resumeRowMarkup(
+  templates: readonly PracticeTemplate[],
+  lastPractice: { lastPracticeTemplateId: string | null; lastPracticeReadFailed: boolean },
+  locale: AppLocale
+): string {
+  if (lastPractice.lastPracticeReadFailed) {
+    return `<p class="resume-row resume-row-failure" data-resume-read-failure role="status">${escapeHtml(uiFeedbackMessage(locale, 'last-practice-read-failed'))}</p>`;
+  }
+  const template = templates.find((listed) => listed.id === lastPractice.lastPracticeTemplateId && listed.type === 'song');
+  if (!template) {
+    return '';
+  }
+  const copy = sectionCopy(locale);
+  const durationSec = template.source.durationSec;
+  const section = findMatchingSection(template.sections ?? [], template.segment, durationSec);
+  const label = section ? section.name : template.segment === null ? copy.wholeSong : rangeText(practiceRange(template.segment, durationSec));
+  return `<section class="resume-row"><button class="resume-practice" type="button" data-action="resume-practice" data-resume-template-id="${escapeAttribute(template.id)}"><span class="resume-label">${escapeHtml(copy.resumeLabel)}</span><strong data-user-copy>${escapeHtml(template.name)}</strong><small data-resume-range data-user-copy>${escapeHtml(label)}</small></button></section>`;
 }
 
 function templateRow(template: PracticeTemplate, locale: AppLocale): string {
@@ -3308,6 +3931,61 @@ function focusedTextSelectionOf(root: HTMLElement): TextSelection | null {
     return null;
   }
   return { start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection ?? 'none' };
+}
+
+function parseMarkup(markup: string): DocumentFragment {
+  const template = document.createElement('template');
+  template.innerHTML = markup;
+  return template.content;
+}
+
+/**
+ * Makes the children of `current` those of `next`, keeping each node that stays (an element with the same tag and the
+ * same section id or field name, or a text node) and changing only its attributes, typed value and text, so a
+ * control being pressed or getting the focus stays in the page.
+ */
+function patchChildren(current: Element, next: DocumentFragment | Element): void {
+  const previous = Array.from(current.childNodes);
+  const kept = new Set<ChildNode>();
+  Array.from(next.childNodes).forEach((wanted, index) => {
+    const reused = previous.find((node) => !kept.has(node) && patchKey(node) === patchKey(wanted));
+    if (reused) {
+      kept.add(reused);
+      patchNode(reused, wanted);
+    }
+    const node = reused ?? wanted;
+    if (current.childNodes[index] !== node) {
+      current.insertBefore(node, current.childNodes[index] ?? null);
+    }
+  });
+  previous.filter((node) => !kept.has(node)).forEach((node) => node.remove());
+}
+
+function patchKey(node: ChildNode): string {
+  if (!(node instanceof Element)) {
+    return `#${node.nodeType}`;
+  }
+  return `${node.tagName}|${node.getAttribute('data-section-id') ?? node.getAttribute('name') ?? ''}`;
+}
+
+function patchNode(node: ChildNode, wanted: ChildNode): void {
+  if (!(node instanceof Element) || !(wanted instanceof Element)) {
+    if (node.nodeValue !== wanted.nodeValue) {
+      node.nodeValue = wanted.nodeValue;
+    }
+    return;
+  }
+  Array.from(node.attributes)
+    .filter((attribute) => !wanted.hasAttribute(attribute.name))
+    .forEach((attribute) => node.removeAttribute(attribute.name));
+  Array.from(wanted.attributes)
+    .filter((attribute) => node.getAttribute(attribute.name) !== attribute.value)
+    .forEach((attribute) => node.setAttribute(attribute.name, attribute.value));
+  // A field shows the markup's value, the draft or the saved one; a draft being typed already equals it, so its caret stays.
+  if (node instanceof HTMLInputElement && wanted instanceof HTMLInputElement && node.value !== wanted.value) {
+    node.value = wanted.value;
+  }
+  patchChildren(node, wanted);
 }
 
 /** The `data-sheet-control` name of the focused control inside an open practice sheet, if any. */
@@ -4085,7 +4763,7 @@ function practiceRangeControlsMarkup(template: PracticeViewTemplate): string {
   if (!range) {
     return '';
   }
-  return `<fieldset class="practice-range-controls" data-practice-range><legend class="visually-hidden">${S.practiceRangeLegend}</legend><div>${practiceRangeEdgeMarkup(range, 'start')}${practiceRangeEdgeMarkup(range, 'end')}</div><p class="practice-range-message" data-practice-range-message role="status"></p></fieldset>`;
+  return `<fieldset class="practice-range-controls" data-practice-range><legend class="visually-hidden">${S.practiceRangeLegend}</legend><div>${practiceRangeEdgeMarkup(range, 'start')}${practiceRangeEdgeMarkup(range, 'end')}</div><p class="practice-range-message" data-practice-range-message data-failure-line role="status" hidden></p></fieldset>`;
 }
 
 function practiceRangeEdgeMarkup(range: Segment, edge: SegmentEdge): string {
@@ -4096,11 +4774,11 @@ function practiceRangeEdgeMarkup(range: Segment, edge: SegmentEdge): string {
 }
 
 /**
- * Shows the range, the moves it allows and the range save message. A focused
- * button that becomes disabled at a limit hands focus to the other button of
- * its pair (Practice range fine-tune 1).
+ * Shows the range and the moves it allows. A focused button that becomes
+ * disabled at a limit hands focus to the other button of its pair (Practice
+ * range fine-tune 1).
  */
-function updatePracticeRange(root: HTMLElement, template: PracticeViewTemplate, message: string): void {
+function updatePracticeRange(root: HTMLElement, template: PracticeViewTemplate): void {
   const range = practiceRangeOf(template);
   if (!range || !root.querySelector('[data-practice-range]')) {
     return;
@@ -4128,10 +4806,20 @@ function updatePracticeRange(root: HTMLElement, template: PracticeViewTemplate, 
       other.focus();
     }
   }
-  const line = root.querySelector<HTMLElement>('[data-practice-range-message]');
-  if (line) {
+}
+
+/** Writes the practice failure on its line on the screen and in the sheets; an empty line is hidden. */
+function writePracticeFailure(root: HTMLElement, message: string): void {
+  for (const line of root.querySelectorAll<HTMLElement>('[data-failure-line]')) {
     line.textContent = message;
+    line.hidden = message === '';
   }
+}
+
+/** Whether two ranges are the same at millisecond precision (redesign §5-5 R1-3). */
+function sameRange(left: Segment, right: Segment): boolean {
+  const toMs = (seconds: number) => Math.round(seconds * 1000);
+  return toMs(left.startSec) === toMs(right.startSec) && toMs(left.endSec) === toMs(right.endSec);
 }
 
 function updatePracticeTempo(root: HTMLElement, percent: number, enabled: boolean): void {

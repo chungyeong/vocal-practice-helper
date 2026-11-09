@@ -93,7 +93,13 @@ export type UiFeedbackMessageKey =
   | 'recording-format-unsupported'
   | 'recording-open-missing'
   | 'recording-open-unreadable'
-  | 'recording-open-failed';
+  | 'recording-open-failed'
+  | 'section-too-short'
+  | 'section-save-failed'
+  | 'key-save-failed'
+  | 'tempo-save-failed'
+  | 'last-practice-save-failed'
+  | 'last-practice-read-failed';
 
 export interface UiFeedbackMessageParameters {
   sourceName?: string;
@@ -2063,7 +2069,13 @@ export function uiFeedbackMessage(
       'recording-format-unsupported': '이 브라우저는 재생 가능한 오디오 전용 로컬 녹화를 지원하지 않습니다.',
       'recording-open-missing': '이 녹음을 찾을 수 없습니다. 다른 탭에서 삭제되었을 수 있어 목록에서 뺐습니다.',
       'recording-open-unreadable': '이 녹음은 이 기기에서 재생할 수 없습니다. 목록에서 삭제할 수 있습니다.',
-      'recording-open-failed': '녹음을 열지 못했습니다. 다시 시도하세요.'
+      'recording-open-failed': '녹음을 열지 못했습니다. 다시 시도하세요.',
+      'section-too-short': '구간은 0.5초 이상이어야 해요',
+      'section-save-failed': '구간을 저장하지 못했어요',
+      'key-save-failed': '키를 저장하지 못해 이전 키로 되돌렸어요',
+      'tempo-save-failed': '속도를 저장하지 못해 이전 속도로 되돌렸어요',
+      'last-practice-save-failed': '이어서 연습 정보를 저장하지 못했어요',
+      'last-practice-read-failed': '이어서 연습 정보를 읽지 못했어요'
     },
     en: {
       'microphone-recording': 'Allow microphone access to record.',
@@ -2120,7 +2132,13 @@ export function uiFeedbackMessage(
       'recording-format-unsupported': 'This browser cannot make a playable audio-only local recording.',
       'recording-open-missing': 'This recording could not be found. It may have been deleted in another tab, so it was removed from the list.',
       'recording-open-unreadable': 'This recording cannot be played on this device. You can delete it from the list.',
-      'recording-open-failed': 'Could not open the recording. Try again.'
+      'recording-open-failed': 'Could not open the recording. Try again.',
+      'section-too-short': 'A section must be at least 0.5 s long',
+      'section-save-failed': 'Could not save the sections',
+      'key-save-failed': 'Could not save the key, so it went back',
+      'tempo-save-failed': 'Could not save the tempo, so it went back',
+      'last-practice-save-failed': 'Could not save where to resume practice',
+      'last-practice-read-failed': 'Could not read where to resume practice'
     },
     ja: {
       'microphone-recording': '録音するにはマイクの権限を許可してください。',
@@ -2177,7 +2195,13 @@ export function uiFeedbackMessage(
       'recording-format-unsupported': 'このブラウザは再生可能な音声のみのローカル録音に対応していません。',
       'recording-open-missing': 'この録音が見つかりません。別のタブで削除された可能性があるため、一覧から外しました。',
       'recording-open-unreadable': 'この録音はこのデバイスでは再生できません。一覧から削除できます。',
-      'recording-open-failed': '録音を開けませんでした。もう一度お試しください。'
+      'recording-open-failed': '録音を開けませんでした。もう一度お試しください。',
+      'section-too-short': '区間は0.5秒以上にしてください',
+      'section-save-failed': '区間を保存できませんでした',
+      'key-save-failed': 'キーを保存できず、前のキーに戻しました',
+      'tempo-save-failed': '速度を保存できず、前の速度に戻しました',
+      'last-practice-save-failed': '続きから練習の情報を保存できませんでした',
+      'last-practice-read-failed': '続きから練習の情報を読み込めませんでした'
     },
     'zh-CN': {
       'microphone-recording': '允许麦克风权限后即可录音。',
@@ -2234,7 +2258,13 @@ export function uiFeedbackMessage(
       'recording-format-unsupported': '此浏览器不支持可播放的纯音频本地录音。',
       'recording-open-missing': '找不到此录音。它可能已在其他标签页中删除，因此已从列表中移除。',
       'recording-open-unreadable': '此录音无法在此设备上播放。你可以从列表中删除它。',
-      'recording-open-failed': '无法打开录音。请重试。'
+      'recording-open-failed': '无法打开录音。请重试。',
+      'section-too-short': '片段需至少 0.5 秒',
+      'section-save-failed': '无法保存片段',
+      'key-save-failed': '无法保存调，已恢复为之前的调',
+      'tempo-save-failed': '无法保存速度，已恢复为之前的速度',
+      'last-practice-save-failed': '无法保存继续练习的信息',
+      'last-practice-read-failed': '无法读取继续练习的信息'
     },
     'zh-TW': {
       'microphone-recording': '允許麥克風權限後即可錄音。',
@@ -2291,7 +2321,13 @@ export function uiFeedbackMessage(
       'recording-format-unsupported': '此瀏覽器不支援可播放的純音訊本機錄音。',
       'recording-open-missing': '找不到此錄音。它可能已在其他分頁中刪除，因此已從清單中移除。',
       'recording-open-unreadable': '此錄音無法在此裝置上播放。你可以從清單中刪除它。',
-      'recording-open-failed': '無法開啟錄音。請再試一次。'
+      'recording-open-failed': '無法開啟錄音。請再試一次。',
+      'section-too-short': '片段需至少 0.5 秒',
+      'section-save-failed': '無法儲存片段',
+      'key-save-failed': '無法儲存調，已恢復為先前的調',
+      'tempo-save-failed': '無法儲存速度，已恢復為先前的速度',
+      'last-practice-save-failed': '無法儲存繼續練習的資訊',
+      'last-practice-read-failed': '無法讀取繼續練習的資訊'
     },
     es: {
       'microphone-recording': 'Permite el acceso al micrófono para grabar.',
@@ -2348,7 +2384,13 @@ export function uiFeedbackMessage(
       'recording-format-unsupported': 'Este navegador no puede hacer una grabación local solo de audio que se pueda reproducir.',
       'recording-open-missing': 'No se encontró esta grabación. Es posible que se haya eliminado en otra pestaña, así que se quitó de la lista.',
       'recording-open-unreadable': 'Esta grabación no se puede reproducir en este dispositivo. Puedes eliminarla de la lista.',
-      'recording-open-failed': 'No se pudo abrir la grabación. Inténtalo de nuevo.'
+      'recording-open-failed': 'No se pudo abrir la grabación. Inténtalo de nuevo.',
+      'section-too-short': 'El tramo debe durar al menos 0,5 s',
+      'section-save-failed': 'No se pudieron guardar los tramos',
+      'key-save-failed': 'No se pudo guardar el tono; volvió al anterior',
+      'tempo-save-failed': 'No se pudo guardar la velocidad; volvió a la anterior',
+      'last-practice-save-failed': 'No se pudo guardar dónde seguir practicando',
+      'last-practice-read-failed': 'No se pudo leer dónde seguir practicando'
     }
   };
   return messages[locale][key];
@@ -2818,4 +2860,135 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
 
 export function practiceScreenCopy(locale: AppLocale): PracticeScreenCopy {
   return practiceScreenMessages[locale];
+}
+
+/** The copy of the A/B row, the saved sections in the range sheet and the resume row (redesign §5-5 R1-3). */
+export interface SectionCopy {
+  /** The spoken labels of the A and B buttons, which set an edge at the play position now. */
+  tapStartLabel: string;
+  tapEndLabel: string;
+  chipsLabel: string;
+  unsavedRange: string;
+  nameLabel: string;
+  memoLabel: string;
+  deleteAction: string;
+  deleteConfirm: string;
+  tapHint: string;
+  saveAction: string;
+  /** The name a section saved without one gets; the n is the smallest one no saved name uses. */
+  defaultName(n: number): string;
+  limitReached: string;
+  /** A range length, given in seconds with one decimal. */
+  length(seconds: string): string;
+  resumeLabel: string;
+  wholeSong: string;
+}
+
+const sectionMessages: Record<AppLocale, SectionCopy> = {
+  ko: {
+    tapStartLabel: '지금 위치를 구간 시작(A)으로',
+    tapEndLabel: '지금 위치를 구간 끝(B)으로',
+    chipsLabel: '저장된 구간',
+    unsavedRange: '저장 안 된 구간',
+    nameLabel: '구간 이름',
+    memoLabel: '메모',
+    deleteAction: '지우기',
+    deleteConfirm: '지울까요?',
+    tapHint: '재생 중에 A·B를 눌러도 바로 지정돼요',
+    saveAction: '저장',
+    defaultName: (n) => `구간 ${n}`,
+    limitReached: '구간은 20개까지 저장할 수 있어요',
+    length: (seconds) => `${seconds}초`,
+    resumeLabel: '이어서 연습',
+    wholeSong: '곡 전체'
+  },
+  en: {
+    tapStartLabel: 'Set the start (A) here',
+    tapEndLabel: 'Set the end (B) here',
+    chipsLabel: 'Saved sections',
+    unsavedRange: 'Unsaved section',
+    nameLabel: 'Section name',
+    memoLabel: 'Memo',
+    deleteAction: 'Delete',
+    deleteConfirm: 'Delete?',
+    tapHint: 'Tap A or B while playing to set them right away',
+    saveAction: 'Save',
+    defaultName: (n) => `Section ${n}`,
+    limitReached: 'You can save up to 20 sections',
+    length: (seconds) => `${seconds} s`,
+    resumeLabel: 'Continue practice',
+    wholeSong: 'Whole song'
+  },
+  ja: {
+    tapStartLabel: '今の位置を区間の開始(A)に',
+    tapEndLabel: '今の位置を区間の終わり(B)に',
+    chipsLabel: '保存した区間',
+    unsavedRange: '未保存の区間',
+    nameLabel: '区間の名前',
+    memoLabel: 'メモ',
+    deleteAction: '削除',
+    deleteConfirm: '削除しますか？',
+    tapHint: '再生中にA・Bを押してもすぐ設定できます',
+    saveAction: '保存',
+    defaultName: (n) => `区間 ${n}`,
+    limitReached: '区間は20個まで保存できます',
+    length: (seconds) => `${seconds}秒`,
+    resumeLabel: '続きから練習',
+    wholeSong: '曲全体'
+  },
+  'zh-CN': {
+    tapStartLabel: '把当前位置设为片段开始 (A)',
+    tapEndLabel: '把当前位置设为片段结束 (B)',
+    chipsLabel: '已保存的片段',
+    unsavedRange: '未保存的片段',
+    nameLabel: '片段名称',
+    memoLabel: '备注',
+    deleteAction: '删除',
+    deleteConfirm: '要删除吗？',
+    tapHint: '播放时按 A·B 也能立即设定',
+    saveAction: '保存',
+    defaultName: (n) => `片段 ${n}`,
+    limitReached: '最多可保存 20 个片段',
+    length: (seconds) => `${seconds} 秒`,
+    resumeLabel: '继续练习',
+    wholeSong: '整首歌'
+  },
+  'zh-TW': {
+    tapStartLabel: '把目前位置設為片段開始 (A)',
+    tapEndLabel: '把目前位置設為片段結束 (B)',
+    chipsLabel: '已儲存的片段',
+    unsavedRange: '未儲存的片段',
+    nameLabel: '片段名稱',
+    memoLabel: '備註',
+    deleteAction: '刪除',
+    deleteConfirm: '要刪除嗎？',
+    tapHint: '播放時按 A·B 也能立即設定',
+    saveAction: '儲存',
+    defaultName: (n) => `片段 ${n}`,
+    limitReached: '最多可儲存 20 個片段',
+    length: (seconds) => `${seconds} 秒`,
+    resumeLabel: '繼續練習',
+    wholeSong: '整首歌曲'
+  },
+  es: {
+    tapStartLabel: 'Fijar el inicio (A) aquí',
+    tapEndLabel: 'Fijar el final (B) aquí',
+    chipsLabel: 'Tramos guardados',
+    unsavedRange: 'Tramo sin guardar',
+    nameLabel: 'Nombre del tramo',
+    memoLabel: 'Nota',
+    deleteAction: 'Eliminar',
+    deleteConfirm: '¿Eliminar?',
+    tapHint: 'Pulsa A o B mientras suena para fijarlos al momento',
+    saveAction: 'Guardar',
+    defaultName: (n) => `Tramo ${n}`,
+    limitReached: 'Puedes guardar hasta 20 tramos',
+    length: (seconds) => `${seconds} s`,
+    resumeLabel: 'Seguir practicando',
+    wholeSong: 'Canción entera'
+  }
+};
+
+export function sectionCopy(locale: AppLocale): SectionCopy {
+  return sectionMessages[locale];
 }

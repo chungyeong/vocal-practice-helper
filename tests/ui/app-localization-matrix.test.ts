@@ -408,6 +408,64 @@ describe('non-Korean locale coverage for editor, dialogs, result, and recovery v
     expectNoKoreanInterface(root);
   });
 
+  // Redesign 2026-11 §5-5 R1-3: the resume row, the A/B row, the saved section chips, the current section card,
+  // the save row, its 20 limit and the failure line carry no Korean in another locale.
+  it.each(NON_KOREAN_LOCALES)('localizes the resume row, the A/B row and the saved sections in the range sheet for %s', async (locale) => {
+    const sections = [
+      { id: 'a', name: 'Chorus', startSec: 95, endSec: 112, memo: 'breathe' },
+      { id: 'b', name: 'Verse', startSec: 10, endSec: 40, memo: '' }
+    ];
+    const template = createTemplate({ sections });
+    const app = renderApp(root, {
+      locale,
+      languagePreference: locale,
+      lastPracticeTemplateId: 'template-1',
+      onOpenTemplate: async () => template,
+      onPracticeRangeChange: async () => {
+        throw new Error('quota');
+      }
+    });
+    app.setTemplates([template]);
+    const resume = root.querySelector<HTMLElement>('[data-action="resume-practice"]');
+    expect(resume?.textContent).toContain('Chorus');
+    expectNoKoreanInterface(root);
+
+    resume?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+    expect(root.querySelector('[data-action="tap-range-start"]')).not.toBeNull();
+    root.querySelector<HTMLButtonElement>('[data-action="open-range-sheet"]')?.click();
+    expect(root.querySelector('[data-section-card] input[name="section-name"]')).not.toBeNull();
+    root.querySelector<HTMLButtonElement>('[data-action="delete-section"]')?.click();
+    expectNoKoreanInterface(root);
+
+    // An unsaved range shows the save row; the failed save of the move shows the failure line.
+    root.querySelector<HTMLButtonElement>('[data-action="range-end-earlier"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector<HTMLElement>('[data-practice-failure]')?.hidden).toBe(false));
+    root.querySelector<HTMLButtonElement>('[data-action="range-end-earlier"]')?.click();
+    expect(root.querySelector<HTMLElement>('[data-section-save]')?.hidden).toBe(false);
+    expectNoKoreanInterface(root);
+
+    app.destroy();
+    // A second app on its own root: the saves of the first one may still settle on theirs.
+    const fullRoot = document.createElement('div');
+    document.body.append(fullRoot);
+    const full = Array.from({ length: 20 }, (_, index) => ({ id: `s${index}`, name: `S${index}`, startSec: index, endSec: index + 1, memo: '' }));
+    const fullApp = renderApp(fullRoot, { locale, languagePreference: locale, lastPracticeReadFailed: true, onOpenTemplate: async () => createTemplate({ sections: full }) });
+    try {
+      fullApp.setTemplates([createTemplate({ sections: full })]);
+      expect(fullRoot.querySelector('[data-resume-read-failure]')).not.toBeNull();
+      expectNoKoreanInterface(fullRoot);
+      fullRoot.querySelector<HTMLButtonElement>('[data-action="open-template"]')?.click();
+      await vi.waitFor(() => expect(fullRoot.querySelector('[data-view="practice"]')).not.toBeNull());
+      fullRoot.querySelector<HTMLButtonElement>('[data-action="open-range-sheet"]')?.click();
+      expect(fullRoot.querySelector('[data-section-limit]')).not.toBeNull();
+      expectNoKoreanInterface(fullRoot);
+    } finally {
+      fullApp.destroy();
+      fullRoot.remove();
+    }
+  });
+
   it.each(NON_KOREAN_LOCALES)('localizes the warm-up practice screen and its sheet for %s', async (locale) => {
     const warmup = createTemplate({
       id: 'warmup-1',

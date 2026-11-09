@@ -120,7 +120,10 @@ async function openWarmupThroughWiring(root: HTMLElement) {
       listTemplates: async () => [template],
       deleteTemplate: async () => undefined,
       updateWarmupTemplate: async () => template,
-      updateTemplateSegment: async () => template
+      updateTemplateSegment: async () => template,
+      updateTemplateSections: async () => template,
+      updateTemplatePlayback: async () => template,
+      setLastPracticeTemplateId: async () => undefined
     },
     audio: {
       load: vi.fn(async () => 0),
@@ -137,6 +140,7 @@ async function openWarmupThroughWiring(root: HTMLElement) {
       pauseForBackground: vi.fn(async () => undefined),
       stop: vi.fn(),
       changeSemitone: vi.fn(),
+      changeTempo: vi.fn(),
       updateSegment: vi.fn()
     },
     warmup,

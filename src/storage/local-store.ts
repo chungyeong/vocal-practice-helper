@@ -1,4 +1,5 @@
 import type { Segment } from '../domain/models';
+import { normalizeSavedSections, type SavedSection } from '../domain/sections';
 import type { DetectedPitch } from '../audio/pitch';
 import type { WarmupDirection, WarmupKind } from '../domain/music';
 import type { ReferencePitchEvent } from '../practice/reference-pitch';
@@ -13,6 +14,8 @@ const RECORDING_CHUNK_STORE = 'recordingChunks';
 const ACTIVE_RECORDING_STORE = 'activeRecordings';
 const APP_SETTINGS_STORE = 'appSettings';
 const APP_SETTINGS_ID = 'app-settings';
+// The last practice song is its own row so an app settings save never overwrites it.
+const LAST_PRACTICE_ID = 'last-practice';
 
 export type TemplateKind = 'song' | 'warmup';
 export type DecodeStatus = 'ready' | 'needs-selection';
@@ -62,6 +65,8 @@ export interface PracticeTemplate {
     stepDegrees?: number;
     direction?: WarmupDirection;
   };
+  /** Named ranges of a song (redesign §5-5); absent on songs that never saved one. */
+  sections?: SavedSection[];
   createdAt: number;
   updatedAt: number;
 }
@@ -100,6 +105,11 @@ interface BlobEntry {
   blob?: Blob;
   bytes?: ArrayBuffer;
   mimeType?: string;
+}
+
+interface LastPracticeEntry {
+  id: typeof LAST_PRACTICE_ID;
+  templateId: string;
 }
 
 interface RecordingChunk {
@@ -248,10 +258,12 @@ export class LocalPracticeStore {
         }
       : null;
     const transaction = this.database.transaction([TEMPLATE_STORE, BLOB_STORE], 'readwrite');
+    const templateStore = transaction.objectStore(TEMPLATE_STORE);
+    const stored = (await requestAsPromise(templateStore.get(template.id))) as PracticeTemplate | undefined;
     // Always persist the tempoRate key (structured clone keeps an explicit
     // undefined) so only records saved before the slow-practice feature lack
     // it and fall back to the original tempo on load.
-    transaction.objectStore(TEMPLATE_STORE).put({ ...template, tempoRate: template.tempoRate });
+    templateStore.put(withStoredSections({ ...template, tempoRate: template.tempoRate }, stored));
     if (sourceEntry) {
       transaction.objectStore(BLOB_STORE).put(sourceEntry);
     }
@@ -286,7 +298,7 @@ export class LocalPracticeStore {
     const updatedTemplate = { ...template, name, updatedAt };
     templateStore.put(updatedTemplate);
     await transactionAsPromise(transaction);
-    return withReferencePitchesInTimeOrder(updatedTemplate);
+    return normalizeTemplate(updatedTemplate);
   }
 
   async updateTemplateRepeatSettings(
@@ -304,7 +316,7 @@ export class LocalPracticeStore {
     const updatedTemplate = { ...template, ...settings, updatedAt };
     templateStore.put(updatedTemplate);
     await transactionAsPromise(transaction);
-    return withReferencePitchesInTimeOrder(updatedTemplate);
+    return normalizeTemplate(updatedTemplate);
   }
 
   /**
@@ -323,7 +335,59 @@ export class LocalPracticeStore {
     const updatedTemplate = { ...template, segment, updatedAt };
     templateStore.put(updatedTemplate);
     await transactionAsPromise(transaction);
-    return withReferencePitchesInTimeOrder(updatedTemplate);
+    return normalizeTemplate(updatedTemplate);
+  }
+
+  /**
+   * Replaces the saved sections of a stored song in one transaction, keeping
+   * every other field; the list is normalized against the song's source as on
+   * read. A missing song or a warm-up is rejected (TemplateNotFoundError).
+   */
+  async updateTemplateSections(templateId: string, sections: SavedSection[], updatedAt: number): Promise<PracticeTemplate> {
+    const transaction = this.database.transaction(TEMPLATE_STORE, 'readwrite');
+    const templateStore = transaction.objectStore(TEMPLATE_STORE);
+    const template = (await requestAsPromise(templateStore.get(templateId))) as PracticeTemplate | undefined;
+    if (template?.type !== 'song') {
+      transaction.abort();
+      throw createTemplateNotFoundError();
+    }
+    const updatedTemplate = { ...template, sections: normalizeSavedSections(sections, template.source.durationSec), updatedAt };
+    templateStore.put(updatedTemplate);
+    await transactionAsPromise(transaction);
+    return normalizeTemplate(updatedTemplate);
+  }
+
+  /**
+   * Saves the key, the tempo, or both of a stored template in one transaction,
+   * writing only the fields given so a key save never writes an old tempo back
+   * (and the reverse). A missing template is rejected (TemplateNotFoundError).
+   */
+  async updateTemplatePlayback(
+    templateId: string,
+    playback: { semitoneShift?: number; tempoRate?: number },
+    updatedAt: number
+  ): Promise<PracticeTemplate> {
+    const changes: Partial<Pick<PracticeTemplate, 'semitoneShift' | 'tempoRate'>> = {};
+    if (playback.semitoneShift !== undefined) {
+      changes.semitoneShift = playback.semitoneShift;
+    }
+    if (playback.tempoRate !== undefined) {
+      changes.tempoRate = playback.tempoRate;
+    }
+    if (Object.keys(changes).length === 0) {
+      throw new Error('저장할 키나 속도가 없습니다.');
+    }
+    const transaction = this.database.transaction(TEMPLATE_STORE, 'readwrite');
+    const templateStore = transaction.objectStore(TEMPLATE_STORE);
+    const template = (await requestAsPromise(templateStore.get(templateId))) as PracticeTemplate | undefined;
+    if (!template) {
+      transaction.abort();
+      throw createTemplateNotFoundError();
+    }
+    const updatedTemplate = { ...template, ...changes, updatedAt };
+    templateStore.put(updatedTemplate);
+    await transactionAsPromise(transaction);
+    return normalizeTemplate(updatedTemplate);
   }
 
   /**
@@ -350,17 +414,23 @@ export class LocalPracticeStore {
     }
     templateStore.put(revised);
     await transactionAsPromise(transaction);
-    return withReferencePitchesInTimeOrder(revised);
+    return normalizeTemplate(revised);
   }
 
+  /** Deletes a template with its source Blob, and clears the last practice song in the same transaction when it is this one. */
   async deleteTemplate(templateId: string): Promise<void> {
-    const transaction = this.database.transaction([TEMPLATE_STORE, BLOB_STORE], 'readwrite');
+    const transaction = this.database.transaction([TEMPLATE_STORE, BLOB_STORE, APP_SETTINGS_STORE], 'readwrite');
     const templateStore = transaction.objectStore(TEMPLATE_STORE);
+    const settingsStore = transaction.objectStore(APP_SETTINGS_STORE);
     const template = (await requestAsPromise(templateStore.get(templateId))) as PracticeTemplate | undefined;
     if (template?.source.blobKey) {
       transaction.objectStore(BLOB_STORE).delete(template.source.blobKey);
     }
     templateStore.delete(templateId);
+    const lastPractice = (await requestAsPromise(settingsStore.get(LAST_PRACTICE_ID))) as Partial<LastPracticeEntry> | undefined;
+    if (lastPractice?.templateId === templateId) {
+      settingsStore.delete(LAST_PRACTICE_ID);
+    }
     await transactionAsPromise(transaction);
   }
 
@@ -384,6 +454,22 @@ export class LocalPracticeStore {
   async saveAppSettings(settings: AppSettings): Promise<void> {
     const transaction = this.database.transaction(APP_SETTINGS_STORE, 'readwrite');
     transaction.objectStore(APP_SETTINGS_STORE).put(settings);
+    await transactionAsPromise(transaction);
+  }
+
+  /** The id of the last song opened in Practice (redesign §5-5 이어서 연습), or null when none or unreadable is stored. */
+  async getLastPracticeTemplateId(): Promise<string | null> {
+    const transaction = this.database.transaction(APP_SETTINGS_STORE, 'readonly');
+    const entry = await requestAsPromise(transaction.objectStore(APP_SETTINGS_STORE).get(LAST_PRACTICE_ID));
+    await transactionAsPromise(transaction);
+    const templateId = (entry as Partial<LastPracticeEntry> | undefined)?.templateId;
+    return typeof templateId === 'string' ? templateId : null;
+  }
+
+  async setLastPracticeTemplateId(templateId: string): Promise<void> {
+    const transaction = this.database.transaction(APP_SETTINGS_STORE, 'readwrite');
+    const entry: LastPracticeEntry = { id: LAST_PRACTICE_ID, templateId };
+    transaction.objectStore(APP_SETTINGS_STORE).put(entry);
     await transactionAsPromise(transaction);
   }
 
@@ -598,12 +684,24 @@ function normalizeRecording(recording: LocalRecording): LocalRecording {
 
 function normalizeTemplate(template: PracticeTemplate): PracticeTemplate {
   const sorted = withReferencePitchesInTimeOrder(template);
-  if ('tempoRate' in sorted) {
-    return sorted;
+  // Records saved before sections lack the key and keep lacking it (readers use `?? []`).
+  const withSections = sorted.sections === undefined
+    ? sorted
+    : { ...sorted, sections: normalizeSavedSections(sorted.sections, sorted.source.durationSec) };
+  if ('tempoRate' in withSections) {
+    return withSections;
   }
   // Records saved before the slow-practice feature lack the tempoRate key
   // entirely and must keep playing at the original tempo.
-  return { ...sorted, tempoRate: 1 };
+  return { ...withSections, tempoRate: 1 };
+}
+
+// A save of the other fields never changes the stored sections: the record
+// keeps the ones already stored, and a new template starts without any.
+function withStoredSections(template: PracticeTemplate, stored: PracticeTemplate | undefined): PracticeTemplate {
+  const record = { ...template };
+  delete record.sections;
+  return stored?.sections === undefined ? record : { ...record, sections: stored.sections };
 }
 
 // Reference lookups rely on time order, so every returned template lists its

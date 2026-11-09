@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { renderApp as renderProductionApp, type LivePitchView, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
-import { playbackFailureMessage } from '../../src/i18n/catalog';
+import { playbackFailureMessage, uiFeedbackMessage } from '../../src/i18n/catalog';
+import type { Segment } from '../../src/domain/models';
 import type { PracticeTemplate } from '../../src/storage/local-store';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 
@@ -90,10 +91,13 @@ describe('the practice screen (redesign §5-1 R1-1)', () => {
       if (child.matches('[data-practice-media]')) return 'media';
       if (child.matches('[data-practice-lane]')) return 'lane';
       if (child.matches('.practice-message')) return 'status';
+      if (child.matches('[data-practice-failure]')) return 'failure';
       if (child.matches('[data-practice-transport]')) return 'transport';
       return child.tagName.toLowerCase();
     });
-    expect(regions).toEqual(['header', 'media', 'lane', 'status', 'transport']);
+    // Redesign §5-5 R1-3: the save failures have their own line next to the status line, hidden while empty.
+    expect(regions).toEqual(['header', 'media', 'lane', 'status', 'failure', 'transport']);
+    expect(root.querySelector<HTMLElement>('[data-practice-failure]')?.hidden).toBe(true);
   });
 
   it('shows an end-practice back button and the song name on the top line', async () => {
@@ -717,6 +721,517 @@ describe('the practice screen (redesign §5-1 R1-1)', () => {
       app.setWarmupTargetNote('C3');
 
       expect(text('[data-target-note]')).toBe('1옥 도');
+    });
+  });
+});
+
+// Redesign 2026-11 §5-5 "R1-3 구현 기준": the media area's A/B row sets the range edges at the engine's play
+// position while the song sounds, and its handles drag the edges; both move the current range through the
+// common range rules, and a refusal or a failed save shows on the practice failure line.
+describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () => {
+  let root: HTMLDivElement;
+  let apps: LocalPracticeApp[] = [];
+  // The engine's source position the app reads at a tap; null while nothing sounds.
+  let position: number | null = 40;
+
+  interface PendingRangeSave {
+    segment: Segment | null;
+    resolve(): void;
+    reject(error: unknown): void;
+  }
+
+  beforeEach(() => {
+    root = document.createElement('div');
+    document.body.append(root);
+    position = 40;
+  });
+
+  afterEach(() => {
+    apps.forEach((app) => app.destroy());
+    apps = [];
+    root.remove();
+    vi.useRealTimers();
+  });
+
+  async function openSong(template: PracticeTemplate = createTemplate(), options: RenderAppOptions = {}) {
+    const saves: PendingRangeSave[] = [];
+    const onPracticeRangeChange = vi.fn((templateId: string, segment: Segment | null) => new Promise<PracticeTemplate>((resolve, reject) => {
+      saves.push({ segment, resolve: () => resolve(createTemplate({ id: templateId, segment })), reject });
+    }));
+    const app = renderProductionApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onStartPitchMonitor: () => undefined,
+      onOpenTemplate: async () => template,
+      onPracticeRangeChange,
+      playbackSourceSec: () => position,
+      ...options
+    });
+    apps.push(app);
+    app.setTemplates([template]);
+    root.querySelector<HTMLButtonElement>(`[data-action="open-template"][data-template-id="${template.id}"]`)?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+    return { app, saves, onPracticeRangeChange };
+  }
+
+  const abButton = (edge: 'start' | 'end') => {
+    const button = root.querySelector<HTMLButtonElement>(`[data-practice-media] [data-action="tap-range-${edge}"]`);
+    if (!button) {
+      throw new Error(`no ${edge} tap button`);
+    }
+    return button;
+  };
+  const failureLine = () => {
+    const line = root.querySelector<HTMLElement>('[data-practice-failure]');
+    if (!line) {
+      throw new Error('no practice failure line');
+    }
+    return line;
+  };
+  const windowBox = () => root.querySelector<HTMLElement>('[data-practice-range-window]');
+  const handle = (edge: 'start' | 'end') => {
+    const element = root.querySelector<HTMLElement>(`[data-practice-media] [data-range-handle="${edge}"]`);
+    if (!element) {
+      throw new Error(`no ${edge} handle`);
+    }
+    return element;
+  };
+  const rect = (left: number, width: number, top = 0, height = 44): DOMRect => ({
+    left, width, top, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({})
+  } as DOMRect);
+  /** Lays the range track out at 240 px from x = 0, so a pixel is 0.5 s of the 120 s song. */
+  function layOutTrack(handles?: { start: [number, number]; end: [number, number] }) {
+    const track = root.querySelector<HTMLElement>('[data-practice-range-track]');
+    if (!track) {
+      throw new Error('no range track');
+    }
+    track.getBoundingClientRect = () => rect(0, 240);
+    if (handles) {
+      handle('start').getBoundingClientRect = () => rect(handles.start[0], handles.start[1] - handles.start[0]);
+      handle('end').getBoundingClientRect = () => rect(handles.end[0], handles.end[1] - handles.end[0]);
+    }
+  }
+  function pointer(target: Element, type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel' | 'lostpointercapture', clientX: number, pointerId = 1, init: PointerEventInit = {}) {
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX, clientY: 22, pointerId, isPrimary: true, ...init }));
+  }
+  const frame = (app: LocalPracticeApp, timestampMs: number) => app.setLivePitch(voiced(timestampMs, 'E4', position));
+
+  describe('the A/B row', () => {
+    it('puts an A and a B button of at least the control height under the range bar, labelled with the current edges', async () => {
+      await openSong();
+
+      const media = root.querySelector<HTMLElement>('[data-practice-media]');
+      const track = media?.querySelector('[data-practice-range-track]');
+      const row = abButton('start').parentElement;
+      expect(track?.compareDocumentPosition(row as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(abButton('start').textContent).toBe('A 0:30.0');
+      expect(abButton('end').textContent).toBe('B 1:00.0');
+      expect(abButton('start').getAttribute('aria-label')).not.toBe('');
+      expect(abButton('start').getAttribute('aria-label')).not.toBe(abButton('end').getAttribute('aria-label'));
+    });
+
+    it('enables A and B only while the song sounds: not stopped, paused, resting or waiting for a render', async () => {
+      const { app } = await openSong();
+      expect([abButton('start').disabled, abButton('end').disabled]).toEqual([true, true]);
+
+      app.setPlaybackState('playing');
+      expect([abButton('start').disabled, abButton('end').disabled]).toEqual([false, false]);
+
+      app.setRestCountdown({ nextPass: 2, remainingMs: 1_500, totalMs: 2_000 });
+      expect(abButton('start').disabled).toBe(true);
+      app.setRestCountdown(null);
+      expect(abButton('start').disabled).toBe(false);
+
+      // A render wait: the session plays, but the engine reports no position; the next frame shows it.
+      position = null;
+      frame(app, 1_000);
+      expect(abButton('start').disabled).toBe(true);
+      position = 41;
+      frame(app, 1_100);
+      expect(abButton('start').disabled).toBe(false);
+
+      app.setPlaybackState('paused');
+      expect(abButton('start').disabled).toBe(true);
+      app.setPlaybackState('playing');
+      app.setPlaybackState('idle');
+      expect(abButton('end').disabled).toBe(true);
+    });
+
+    it('sets the start at the play position rounded to 0.1 s, saves it, says it applies next pass and relabels A', async () => {
+      const { app, onPracticeRangeChange } = await openSong();
+      app.setPlaybackState('playing');
+      position = 40.04;
+
+      abButton('start').click();
+
+      expect(onPracticeRangeChange).toHaveBeenCalledOnce();
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 40, endSec: 60, sourceDurationSec: 120 });
+      expect(abButton('start').textContent).toBe('A 0:40.0');
+      expect(root.querySelector('.practice-message')?.textContent).toBe(uiFeedbackMessage('en', 'queued-range'));
+      expect(root.querySelector('[data-transport-range]')?.textContent).toBe('0:40.0–1:00.0');
+    });
+
+    it('rounds the play position to whole milliseconds before tenths, so 41.1496 s sets 41.2 s', async () => {
+      const { app, onPracticeRangeChange } = await openSong();
+      app.setPlaybackState('playing');
+      position = 41.1496;
+
+      abButton('start').click();
+
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 41.2, endSec: 60, sourceDurationSec: 120 });
+    });
+
+    it('sets the end with B and stores the whole song as no range', async () => {
+      const { app, onPracticeRangeChange } = await openSong(createTemplate({ segment: { startSec: 0, endSec: 60, sourceDurationSec: 120 } }));
+      app.setPlaybackState('playing');
+      position = 119.98;
+
+      abButton('end').click();
+
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', null);
+      expect(abButton('end').textContent).toBe('B 2:00.0');
+    });
+
+    it('moves the end to the song end when an A tap leaves less than 0.5 s before the end', async () => {
+      const { app, onPracticeRangeChange } = await openSong();
+      app.setPlaybackState('playing');
+      position = 59.8;
+
+      abButton('start').click();
+
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 59.8, endSec: 120, sourceDurationSec: 120 });
+    });
+
+    it('refuses a B tap that leaves less than 0.5 s and says so on the failure line, also with the sheet closed', async () => {
+      const { app, onPracticeRangeChange } = await openSong(createTemplate(), { locale: 'ko', languagePreference: 'ko' });
+      app.setPlaybackState('playing');
+      position = 30.3;
+
+      abButton('end').click();
+
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+      expect(failureLine().hidden).toBe(false);
+      expect(failureLine().textContent).toBe('구간은 0.5초 이상이어야 해요');
+      expect(failureLine().closest('[data-sheet]')).toBeNull();
+      expect(root.querySelector<HTMLElement>('[data-sheet-layer="range"]')?.hidden).toBe(true);
+      // A status update never writes over it.
+      app.setPracticeMessage('Playing pass 2', true);
+      expect(failureLine().textContent).toBe('구간은 0.5초 이상이어야 해요');
+    });
+
+    it('takes the 0.5 s notice off the failure line once the student changes the range', async () => {
+      const { app, onPracticeRangeChange } = await openSong();
+      app.setPlaybackState('playing');
+      position = 30.3;
+      abButton('end').click();
+      expect(failureLine().hidden).toBe(false);
+
+      position = 45;
+      abButton('start').click();
+
+      expect(onPracticeRangeChange).toHaveBeenCalledOnce();
+      expect(failureLine().hidden).toBe(true);
+      expect(failureLine().textContent).toBe('');
+    });
+
+    it('does nothing for a tap the app handles while the engine reports no position, even if the button looked enabled', async () => {
+      const { app, onPracticeRangeChange } = await openSong();
+      app.setPlaybackState('playing');
+      expect(abButton('start').disabled).toBe(false);
+
+      position = null;
+      abButton('start').click();
+      app.setRestCountdown({ nextPass: 2, remainingMs: 1_000, totalMs: 2_000 });
+      abButton('end').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+      expect(abButton('start').textContent).toBe('A 0:30.0');
+    });
+
+    it('relabels A and B after a nudge and after a failed save reverts the range', async () => {
+      const { app, saves } = await openSong();
+      app.setPlaybackState('playing');
+      position = 45;
+      abButton('start').click();
+      expect(abButton('start').textContent).toBe('A 0:45.0');
+
+      saves[0]?.reject(new Error('quota'));
+      await vi.waitFor(() => expect(abButton('start').textContent).toBe('A 0:30.0'));
+      expect(failureLine().textContent).toBe(uiFeedbackMessage('en', 'practice-range-save-failed'));
+
+      root.querySelector<HTMLButtonElement>('[data-action="range-end-earlier"]')?.click();
+      expect(abButton('end').textContent).toBe('B 0:59.9');
+    });
+  });
+
+  describe('the range handles', () => {
+    it('places a start and an end handle at the range edges as shares of the song', async () => {
+      await openSong();
+
+      expect(handle('start').style.getPropertyValue('--handle-at')).toBe('25%');
+      expect(handle('end').style.getPropertyValue('--handle-at')).toBe('50%');
+      expect(handle('start').closest('.practice-media-track')).toBeNull();
+    });
+
+    it('previews the dragged end while it moves and saves it once, rounded to 0.1 s, when released', async () => {
+      const { onPracticeRangeChange } = await openSong();
+      layOutTrack();
+
+      pointer(handle('end'), 'pointerdown', 120);
+      pointer(handle('end'), 'pointermove', 130);
+      pointer(handle('end'), 'pointermove', 140.3);
+      expect(windowBox()?.style.width).toBe('33.458%');
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+      pointer(handle('end'), 'pointerup', 140.3);
+
+      expect(onPracticeRangeChange).toHaveBeenCalledOnce();
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 30, endSec: 70.2, sourceDurationSec: 120 });
+      expect(abButton('end').textContent).toBe('B 1:10.2');
+      expect(handle('end').style.getPropertyValue('--handle-at')).toBe('58.5%');
+    });
+
+    it('drags while the song is stopped and keeps the start at least 0.5 s before the end', async () => {
+      const { onPracticeRangeChange } = await openSong();
+      layOutTrack();
+
+      pointer(handle('start'), 'pointerdown', 60);
+      pointer(handle('start'), 'pointermove', 200);
+      pointer(handle('start'), 'pointerup', 200);
+
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 59.5, endSec: 60, sourceDurationSec: 120 });
+    });
+
+    it('stores the start limit 0.5 s before an end of 0.7 s as exactly 0.2 s', async () => {
+      const { onPracticeRangeChange } = await openSong(createTemplate({ segment: { startSec: 0, endSec: 0.7, sourceDurationSec: 120 } }));
+      layOutTrack();
+
+      pointer(handle('start'), 'pointerdown', 0);
+      pointer(handle('start'), 'pointermove', 200);
+      pointer(handle('start'), 'pointerup', 200);
+
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 0.2, endSec: 0.7, sourceDurationSec: 120 });
+    });
+
+    it('goes back to the range it started from when the drag is cancelled, and saves nothing', async () => {
+      const { onPracticeRangeChange } = await openSong();
+      layOutTrack();
+
+      pointer(handle('end'), 'pointerdown', 120);
+      pointer(handle('end'), 'pointermove', 160);
+      expect(windowBox()?.style.width).toBe('41.667%');
+      pointer(handle('end'), 'pointercancel', 160);
+
+      expect(windowBox()?.style.width).toBe('25%');
+      expect(handle('end').style.getPropertyValue('--handle-at')).toBe('50%');
+      pointer(handle('end'), 'pointerup', 160);
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+    });
+
+    it('ignores the moves of another pointer and saves nothing for a release where it was pressed', async () => {
+      const { onPracticeRangeChange } = await openSong();
+      layOutTrack();
+
+      pointer(handle('end'), 'pointerdown', 120, 1);
+      pointer(handle('end'), 'pointermove', 160, 2);
+      expect(windowBox()?.style.width).toBe('25%');
+      pointer(handle('end'), 'pointerup', 120, 1);
+
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+    });
+
+    it('grabs the handle nearer to the press where the two hit areas overlap', async () => {
+      const short = createTemplate({ segment: { startSec: 30, endSec: 33, sourceDurationSec: 120 } });
+      const { onPracticeRangeChange } = await openSong(short);
+      // The start edge is at 60 px and the end edge at 66 px; each hit area is 44 px wide around its edge.
+      layOutTrack({ start: [38, 82], end: [44, 88] });
+
+      // A press at 65 px (32.5 s) on the start handle, which is on top, is nearer to the end.
+      pointer(handle('start'), 'pointerdown', 65);
+      pointer(handle('start'), 'pointermove', 69);
+      pointer(handle('start'), 'pointerup', 69);
+      expect(onPracticeRangeChange).toHaveBeenLastCalledWith('song-1', { startSec: 30, endSec: 35, sourceDurationSec: 120 });
+
+      // A press at 63 px (31.5 s) on the end handle is nearer to the start (now 30 s against 35 s).
+      pointer(handle('end'), 'pointerdown', 63);
+      pointer(handle('end'), 'pointermove', 61);
+      pointer(handle('end'), 'pointerup', 61);
+      expect(onPracticeRangeChange).toHaveBeenLastCalledWith('song-1', { startSec: 29, endSec: 35, sourceDurationSec: 120 });
+    });
+
+    it('keeps the preview of a drag when a failed save reverts the range, and commits it against the reverted range', async () => {
+      const { saves, onPracticeRangeChange } = await openSong();
+      layOutTrack();
+      root.querySelector<HTMLButtonElement>('[data-action="range-end-earlier"]')?.click();
+
+      pointer(handle('start'), 'pointerdown', 60);
+      pointer(handle('start'), 'pointermove', 80);
+      saves[0]?.reject(new Error('quota'));
+      await vi.waitFor(() => expect(failureLine().hidden).toBe(false));
+      expect(windowBox()?.style.left).toBe('33.333%');
+      pointer(handle('start'), 'pointerup', 80);
+
+      expect(onPracticeRangeChange).toHaveBeenLastCalledWith('song-1', { startSec: 40, endSec: 60, sourceDurationSec: 120 });
+    });
+
+    it('drags while the song plays, keeps the preview through pitch frames and saves once, for the next pass', async () => {
+      const { app, onPracticeRangeChange } = await openSong();
+      app.setPlaybackState('playing');
+      layOutTrack();
+
+      pointer(handle('end'), 'pointerdown', 120);
+      pointer(handle('end'), 'pointermove', 140.3);
+      frame(app, 1_000);
+      frame(app, 1_100);
+      expect(windowBox()?.style.width).toBe('33.458%');
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+      pointer(handle('end'), 'pointerup', 140.3);
+
+      expect(onPracticeRangeChange).toHaveBeenCalledOnce();
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 30, endSec: 70.2, sourceDurationSec: 120 });
+      expect(root.querySelector('.practice-message')?.textContent).toBe(uiFeedbackMessage('en', 'queued-range'));
+    });
+
+    it('ends a drag whose pointer capture is lost, going back without saving, and saves nothing for a later press', async () => {
+      const { onPracticeRangeChange } = await openSong();
+      layOutTrack();
+
+      pointer(handle('end'), 'pointerdown', 120);
+      pointer(handle('end'), 'pointermove', 160);
+      pointer(handle('end'), 'lostpointercapture', 160);
+
+      expect(windowBox()?.style.width).toBe('25%');
+      expect(abButton('end').textContent).toBe('B 1:00.0');
+      pointer(root, 'pointerdown', 200);
+      pointer(root, 'pointerup', 200);
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+    });
+
+    // jsdom has no pointer capture; these tests give the handles one that records the element and the pointer.
+    function withPointerCapture(capture: (element: HTMLElement, pointerId: number) => void, run: () => Promise<void>) {
+      Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', {
+        configurable: true,
+        writable: true,
+        value(this: HTMLElement, pointerId: number) { capture(this, pointerId); }
+      });
+      return run().finally(() => {
+        Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture');
+      });
+    }
+
+    it('keeps a drag across a redraw of the screen, drawing its preview, and saves it once on release', async () => {
+      const { app, onPracticeRangeChange } = await openSong();
+      layOutTrack();
+      const dragged = handle('end');
+
+      pointer(dragged, 'pointerdown', 120);
+      pointer(dragged, 'pointermove', 160);
+      app.setNoteNotation('korean');
+      expect(handle('end')).not.toBe(dragged);
+      expect(windowBox()?.style.width).toBe('41.667%');
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+      layOutTrack();
+      pointer(handle('end'), 'pointermove', 170);
+      pointer(handle('end'), 'pointerup', 170);
+
+      expect(onPracticeRangeChange).toHaveBeenCalledOnce();
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 30, endSec: 85, sourceDurationSec: 120 });
+    });
+
+    it('gives the pointer of a drag to the new handle after a redraw, so the old handle losing it ends nothing', async () => {
+      const captures: Array<[HTMLElement, number]> = [];
+      await withPointerCapture((element, pointerId) => captures.push([element, pointerId]), async () => {
+        const { app, onPracticeRangeChange } = await openSong();
+        layOutTrack();
+        const dragged = handle('end');
+
+        pointer(dragged, 'pointerdown', 120, 7);
+        pointer(dragged, 'pointermove', 160, 7);
+        app.setNoteNotation('korean');
+        pointer(dragged, 'lostpointercapture', 160, 7);
+
+        expect(captures).toEqual([[dragged, 7], [handle('end'), 7]]);
+        expect(windowBox()?.style.width).toBe('41.667%');
+        pointer(handle('end'), 'pointerup', 160, 7);
+        expect(onPracticeRangeChange).toHaveBeenCalledOnce();
+        expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 30, endSec: 80, sourceDurationSec: 120 });
+      });
+    });
+
+    it('ends a drag without saving when the new handle cannot take its pointer after a redraw', async () => {
+      // The browser no longer has the pointer, as after a release the page never saw.
+      let captureRefused = false;
+      await withPointerCapture(() => {
+        if (captureRefused) {
+          throw new DOMException('No active pointer with the given id is found.', 'NotFoundError');
+        }
+      }, async () => {
+        const { app, onPracticeRangeChange } = await openSong();
+        layOutTrack();
+
+        pointer(handle('end'), 'pointerdown', 120);
+        pointer(handle('end'), 'pointermove', 160);
+        captureRefused = true;
+        app.setNoteNotation('korean');
+
+        expect(windowBox()?.style.width).toBe('25%');
+        pointer(handle('end'), 'pointermove', 170);
+        pointer(handle('end'), 'pointerup', 170);
+        expect(onPracticeRangeChange).not.toHaveBeenCalled();
+      });
+    });
+
+    it('ends a drag without saving when Practice is left during it', async () => {
+      const { onPracticeRangeChange } = await openSong();
+      layOutTrack();
+
+      pointer(handle('end'), 'pointerdown', 120);
+      pointer(handle('end'), 'pointermove', 160);
+      root.querySelector<HTMLButtonElement>('[data-action="open-library"]')?.click();
+      await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).toBeNull());
+      pointer(root, 'pointerup', 170);
+
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+    });
+
+    it('ends a mouse drag when a move arrives with no button pressed, a release the page never saw', async () => {
+      const { onPracticeRangeChange } = await openSong();
+      layOutTrack();
+
+      pointer(handle('end'), 'pointerdown', 120, 1, { pointerType: 'mouse', buttons: 1 });
+      pointer(handle('end'), 'pointermove', 160, 1, { pointerType: 'mouse', buttons: 1 });
+      expect(windowBox()?.style.width).toBe('41.667%');
+      pointer(root, 'pointermove', 180, 1, { pointerType: 'mouse', buttons: 0 });
+
+      expect(windowBox()?.style.width).toBe('25%');
+      pointer(root, 'pointerdown', 200, 1, { pointerType: 'mouse', buttons: 1 });
+      pointer(root, 'pointerup', 200, 1, { pointerType: 'mouse', buttons: 0 });
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+    });
+
+    it('ends a drag when its pointer is pressed again elsewhere, and saves nothing for that press', async () => {
+      const { onPracticeRangeChange } = await openSong();
+      layOutTrack();
+
+      pointer(handle('end'), 'pointerdown', 120);
+      pointer(handle('end'), 'pointermove', 160);
+      pointer(root, 'pointerdown', 200);
+
+      expect(windowBox()?.style.width).toBe('25%');
+      pointer(root, 'pointerup', 200);
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+    });
+
+    it('lets the handles take no touch scrolling and gives them a 44 px hit area that stays inside the media area', async () => {
+      const { readFile } = await import('node:fs/promises');
+      // Node's URL: jsdom's URL is no file URL for readFile.
+      const { URL: NodeURL } = await import('node:url');
+      const css = await readFile(new NodeURL('../../src/styles.css', import.meta.url), 'utf8');
+      const rule = /\.practice-range-handle\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+
+      expect(rule).toMatch(/touch-action:\s*none/);
+      expect(rule).toMatch(/inline-size:\s*2\.75rem/);
+      expect(rule).toMatch(/block-size:\s*2\.75rem/);
+      expect(rule).toMatch(/clamp\(/);
     });
   });
 });

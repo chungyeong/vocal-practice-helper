@@ -8,6 +8,7 @@ import {
   type PracticeTemplate,
   type RecordingDraft
 } from '../../src/storage/local-store';
+import type { SavedSection } from '../../src/domain/sections';
 
 function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
   return {
@@ -794,6 +795,367 @@ describe('LocalPracticeStore', () => {
       const stored = await readStoredRecord('unsorted-reference');
       expect(stored?.loopCount).toBe(6);
       expect(stored?.referencePitches).toEqual(storedEvents);
+    });
+  });
+
+  // Redesign 2026-11 §5-5 "R1-3 구현 기준" (저장된 구간) and local-vocal-practice-pwa.md "Local data model".
+  describe('saved sections', () => {
+    const chorus: SavedSection = { id: 'chorus', name: '후렴', startSec: 40, endSec: 50, memo: '−2키로 부르기' };
+    const verse: SavedSection = { id: 'verse', name: '1절', startSec: 10, endSec: 20.5, memo: '' };
+
+    async function putRawTemplate(record: Record<string, unknown>): Promise<void> {
+      const database = (store as unknown as { database: IDBDatabase }).database;
+      const transaction = database.transaction('templates', 'readwrite');
+      transaction.objectStore('templates').put(record);
+      await new Promise<void>((resolve, reject) => {
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error);
+      });
+    }
+
+    async function readStoredRecord(id: string): Promise<Record<string, unknown> | undefined> {
+      const database = (store as unknown as { database: IDBDatabase }).database;
+      const transaction = database.transaction('templates', 'readonly');
+      return new Promise((resolve, reject) => {
+        const request = transaction.objectStore('templates').get(id);
+        request.onsuccess = () => resolve(request.result as Record<string, unknown> | undefined);
+        request.onerror = () => reject(request.error);
+      });
+    }
+
+    // A record saved before sections and before tempoRate, written directly so no default can mask its shape.
+    function legacyRecord(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+      return {
+        id: 'legacy-song',
+        name: '구간 이전 곡',
+        type: 'song',
+        source: { name: 'practice.m4a', mimeType: 'audio/mp4', durationSec: 180, sizeBytes: 4_000, decodeStatus: 'ready', blobKey: null },
+        segment: { startSec: 40, endSec: 50, sourceDurationSec: 180 },
+        semitoneShift: -2,
+        loopCount: 3,
+        restSeconds: 2,
+        createdAt: 1,
+        updatedAt: 1,
+        ...overrides
+      };
+    }
+
+    const twentyOne = Array.from({ length: 21 }, (_, index) => ({ ...chorus, id: `s${index + 1}`, name: `구간 ${index + 1}` }));
+
+    it('round-trips a section list saved to a song, keeping its other fields, id and creation time', async () => {
+      await store.saveTemplate(createTemplate({ createdAt: 5, updatedAt: 5 }));
+
+      const updated = await store.updateTemplateSections('song-template', [chorus, verse], 9);
+
+      expect(updated).toEqual({ ...createTemplate({ createdAt: 5 }), sections: [chorus, verse], updatedAt: 9 });
+      await expect(store.getTemplate('song-template')).resolves.toEqual(updated);
+      await expect(store.listTemplates()).resolves.toEqual([updated]);
+    });
+
+    it('replaces the whole list on each save, so an emptied list reads back empty', async () => {
+      await store.saveTemplate(createTemplate());
+      await store.updateTemplateSections('song-template', [chorus, verse], 2);
+
+      await store.updateTemplateSections('song-template', [verse], 3);
+      await expect(store.getTemplate('song-template')).resolves.toMatchObject({ sections: [verse], updatedAt: 3 });
+
+      await store.updateTemplateSections('song-template', [], 4);
+      await expect(store.getTemplate('song-template')).resolves.toMatchObject({ sections: [], updatedAt: 4 });
+    });
+
+    it('reads a song saved before sections as one without sections', async () => {
+      await putRawTemplate(legacyRecord());
+
+      const loaded = await store.getTemplate('legacy-song');
+
+      expect(loaded?.sections ?? []).toEqual([]);
+      expect(loaded).toEqual({ ...legacyRecord(), tempoRate: 1 });
+    });
+
+    it('drops malformed, duplicate and rule-breaking stored sections on read and clamps an end past the source', async () => {
+      await putRawTemplate(legacyRecord({
+        source: { name: 'practice.m4a', mimeType: 'audio/mp4', durationSec: 60.03, sizeBytes: 4_000, decodeStatus: 'ready', blobKey: null },
+        sections: [
+          chorus,
+          { id: 'broken', name: '고음' },
+          { ...verse, id: 'chorus', name: '중복' },
+          { ...verse, id: 'past-end', startSec: 59, endSec: 61 },
+          { ...verse, id: 'short-after-clamp', startSec: 59.6, endSec: 70 },
+          verse
+        ]
+      }));
+
+      const expected = [chorus, { ...verse, id: 'past-end', startSec: 59, endSec: 60.03 }, verse];
+      await expect(store.getTemplate('legacy-song')).resolves.toMatchObject({ sections: expected });
+      expect((await store.listTemplates())[0].sections).toEqual(expected);
+    });
+
+    it('reads a stored sections value that is not a list as no sections', async () => {
+      await putRawTemplate(legacyRecord({ sections: { chorus } }));
+
+      await expect(store.getTemplate('legacy-song')).resolves.toMatchObject({ sections: [] });
+    });
+
+    it('keeps only the first 20 sections, on read and on save', async () => {
+      await putRawTemplate(legacyRecord({ sections: twentyOne }));
+
+      const loaded = await store.getTemplate('legacy-song');
+      expect(loaded?.sections).toHaveLength(20);
+      expect(loaded?.sections?.[19].id).toBe('s20');
+
+      const saved = await store.updateTemplateSections('legacy-song', twentyOne, 2);
+      expect(saved.sections?.map((entry) => entry.id)).toEqual(twentyOne.slice(0, 20).map((entry) => entry.id));
+      expect((await readStoredRecord('legacy-song'))?.sections).toHaveLength(20);
+    });
+
+    it('keeps exactly 20 sections', async () => {
+      await store.saveTemplate(createTemplate());
+
+      const saved = await store.updateTemplateSections('song-template', twentyOne.slice(0, 20), 2);
+
+      expect(saved.sections).toEqual(twentyOne.slice(0, 20));
+    });
+
+    it('returns normalized sections and the original tempo from every update of a legacy record', async () => {
+      await putRawTemplate(legacyRecord({ sections: [{ id: 'broken' }, ...twentyOne] }));
+      const first20 = twentyOne.slice(0, 20);
+
+      const results = [
+        await store.updateTemplateTitle('legacy-song', '새 제목', 2),
+        await store.updateTemplateRepeatSettings('legacy-song', { loopCount: 4, restSeconds: 1 }, 3),
+        await store.updateTemplateSegment('legacy-song', { startSec: 41, endSec: 50, sourceDurationSec: 180 }, 4),
+        await store.updateTemplatePlayback('legacy-song', { semitoneShift: 1 }, 5),
+        await store.updateTemplateSections('legacy-song', [{ ...chorus, name: '  후렴  ' }], 6)
+      ];
+
+      for (const result of results.slice(0, 4)) {
+        expect(result.sections).toEqual(first20);
+        expect(result.tempoRate).toBe(1);
+      }
+      expect(results[4].sections).toEqual([chorus]);
+      expect(results[4].tempoRate).toBe(1);
+    });
+
+    it('keeps the stored sections when the editor saves the song object without them', async () => {
+      await store.saveTemplate(createTemplate());
+      await store.updateTemplateSections('song-template', [chorus], 2);
+
+      await store.saveTemplate(createTemplate({ name: '편집한 이름', segment: null, updatedAt: 3 }));
+
+      await expect(store.getTemplate('song-template')).resolves.toEqual({
+        ...createTemplate({ name: '편집한 이름', segment: null, updatedAt: 3 }),
+        sections: [chorus]
+      });
+    });
+
+    it('never changes the stored sections through a song save, even one carrying a different list', async () => {
+      await store.saveTemplate(createTemplate());
+      await store.updateTemplateSections('song-template', [chorus], 2);
+
+      await store.saveTemplate(createTemplate({ sections: [verse], updatedAt: 3 }));
+
+      await expect(store.getTemplate('song-template')).resolves.toMatchObject({ sections: [chorus], updatedAt: 3 });
+    });
+
+    it('stores a new song without sections', async () => {
+      await store.saveTemplate(createTemplate({ sections: [chorus] }));
+
+      expect((await store.getTemplate('song-template'))?.sections ?? []).toEqual([]);
+      expect(await readStoredRecord('song-template')).not.toHaveProperty('sections');
+    });
+
+    it('keeps every field when range, section, key and tempo saves of one song interleave', async () => {
+      await store.saveTemplate({ ...createTemplate(), tempoRate: 1 });
+
+      const results = await Promise.all([
+        store.updateTemplateSections('song-template', [chorus], 2),
+        store.updateTemplateSegment('song-template', { startSec: 41, endSec: 50, sourceDurationSec: 180 }, 3),
+        store.updateTemplatePlayback('song-template', { tempoRate: 0.75 }, 4),
+        store.updateTemplateSections('song-template', [chorus, verse], 5),
+        store.updateTemplatePlayback('song-template', { semitoneShift: 3 }, 6),
+        store.updateTemplateTitle('song-template', '겹친 저장', 7)
+      ]);
+
+      const expected = {
+        ...createTemplate(),
+        name: '겹친 저장',
+        segment: { startSec: 41, endSec: 50, sourceDurationSec: 180 },
+        semitoneShift: 3,
+        tempoRate: 0.75,
+        sections: [chorus, verse],
+        updatedAt: 7
+      };
+      expect(results[5]).toEqual(expected);
+      await expect(store.getTemplate('song-template')).resolves.toEqual(expected);
+    });
+
+    it('writes only the section list and update time', async () => {
+      await store.saveTemplate({ ...createTemplate({ createdAt: 5, updatedAt: 5 }), tempoRate: 0.8 });
+
+      await store.updateTemplateSections('song-template', [chorus], 9);
+
+      expect(await readStoredRecord('song-template')).toEqual({
+        ...createTemplate({ createdAt: 5 }),
+        tempoRate: 0.8,
+        sections: [chorus],
+        updatedAt: 9
+      });
+    });
+
+    it('rejects a section save for a missing song without creating it', async () => {
+      await expect(store.updateTemplateSections('missing-song', [chorus], 2)).rejects.toSatisfy(isTemplateNotFoundError);
+      await expect(store.getTemplate('missing-song')).resolves.toBeNull();
+    });
+
+    it('rejects a section save for a song deleted just before it', async () => {
+      await store.saveTemplate(createTemplate());
+
+      const [, update] = await Promise.allSettled([
+        store.deleteTemplate('song-template'),
+        store.updateTemplateSections('song-template', [chorus], 2)
+      ]);
+
+      expect(update.status).toBe('rejected');
+      await expect(store.getTemplate('song-template')).resolves.toBeNull();
+    });
+
+    it('rejects a section save for a warm-up and leaves it unchanged', async () => {
+      const warmup = createTemplate({ id: 'warmup-template', type: 'warmup', segment: null });
+      await store.saveTemplate(warmup);
+
+      await expect(store.updateTemplateSections('warmup-template', [chorus], 2)).rejects.toThrow();
+      await expect(store.getTemplate('warmup-template')).resolves.toEqual(warmup);
+    });
+
+    it('deletes the sections with their song', async () => {
+      await store.saveTemplate(createTemplate());
+      await store.updateTemplateSections('song-template', [chorus], 2);
+
+      await store.deleteTemplate('song-template');
+
+      expect(await readStoredRecord('song-template')).toBeUndefined();
+    });
+  });
+
+  // Redesign 2026-11 §5-5 "R1-3 구현 기준" (키·속도 저장): key and tempo are saved apart.
+  describe('playback update in place', () => {
+    it('writes only the key, leaving the stored tempo and update time as given', async () => {
+      await store.saveTemplate({ ...createTemplate({ createdAt: 5, updatedAt: 5 }), tempoRate: 0.75 });
+
+      const updated = await store.updateTemplatePlayback('song-template', { semitoneShift: 4 }, 9);
+
+      expect(updated).toEqual({ ...createTemplate({ createdAt: 5 }), tempoRate: 0.75, semitoneShift: 4, updatedAt: 9 });
+      await expect(store.getTemplate('song-template')).resolves.toEqual(updated);
+    });
+
+    it('writes only the tempo, leaving the stored key', async () => {
+      await store.saveTemplate({ ...createTemplate(), tempoRate: 1 });
+
+      const updated = await store.updateTemplatePlayback('song-template', { tempoRate: 0.6 }, 2);
+
+      expect(updated).toMatchObject({ semitoneShift: -2, tempoRate: 0.6, updatedAt: 2 });
+    });
+
+    it('treats an explicitly undefined field as not given', async () => {
+      await store.saveTemplate({ ...createTemplate(), tempoRate: 0.9 });
+
+      await store.updateTemplatePlayback('song-template', { semitoneShift: 1, tempoRate: undefined }, 2);
+
+      await expect(store.getTemplate('song-template')).resolves.toMatchObject({ semitoneShift: 1, tempoRate: 0.9 });
+    });
+
+    it('writes both when both are given', async () => {
+      await store.saveTemplate({ ...createTemplate(), tempoRate: 1 });
+
+      await store.updateTemplatePlayback('song-template', { semitoneShift: 0, tempoRate: 0.5 }, 2);
+
+      await expect(store.getTemplate('song-template')).resolves.toMatchObject({ semitoneShift: 0, tempoRate: 0.5 });
+    });
+
+    it('rejects a save that names neither the key nor the tempo, leaving the song unchanged', async () => {
+      await store.saveTemplate(createTemplate());
+
+      await expect(store.updateTemplatePlayback('song-template', {}, 2)).rejects.toThrow();
+      await expect(store.getTemplate('song-template')).resolves.toEqual(createTemplate());
+    });
+
+    it('rejects a save for a missing song without creating it', async () => {
+      await expect(store.updateTemplatePlayback('missing-song', { semitoneShift: 1 }, 2)).rejects.toSatisfy(isTemplateNotFoundError);
+      await expect(store.getTemplate('missing-song')).resolves.toBeNull();
+    });
+  });
+
+  // Redesign 2026-11 §5-5 "R1-3 구현 기준" (마지막 연습) and local-vocal-practice-pwa.md "Local data model".
+  describe('last practice', () => {
+    const defaultSettings: AppSettings = {
+      id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true
+    };
+
+    it('reads no last practice song before one is stored', async () => {
+      await expect(store.getLastPracticeTemplateId()).resolves.toBeNull();
+    });
+
+    it('round-trips the last practice song and replaces it with the next one', async () => {
+      await store.setLastPracticeTemplateId('song-a');
+      await expect(store.getLastPracticeTemplateId()).resolves.toBe('song-a');
+
+      await store.setLastPracticeTemplateId('song-b');
+      await expect(store.getLastPracticeTemplateId()).resolves.toBe('song-b');
+    });
+
+    it('survives an app settings save', async () => {
+      await store.setLastPracticeTemplateId('song-a');
+
+      await store.saveAppSettings({ ...defaultSettings, theme: 'dark' });
+
+      await expect(store.getLastPracticeTemplateId()).resolves.toBe('song-a');
+    });
+
+    it('does not show up in or change the app settings', async () => {
+      const settings: AppSettings = { ...defaultSettings, theme: 'light', language: 'ko' };
+      await store.saveAppSettings(settings);
+
+      await store.setLastPracticeTemplateId('song-a');
+
+      await expect(store.getAppSettings()).resolves.toEqual(settings);
+    });
+
+    it('reads a stored value that is not a song id as none', async () => {
+      const database = (store as unknown as { database: IDBDatabase }).database;
+      const transaction = database.transaction('appSettings', 'readwrite');
+      transaction.objectStore('appSettings').put({ id: 'last-practice', templateId: 42 });
+      await new Promise<void>((resolve, reject) => {
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+      });
+
+      await expect(store.getLastPracticeTemplateId()).resolves.toBeNull();
+    });
+
+    it('is cleared in the same transaction that deletes that song', async () => {
+      await store.saveTemplate(createTemplate());
+      await store.setLastPracticeTemplateId('song-template');
+
+      // A read issued in the same tick runs after the deletion only if both live in one transaction.
+      const deleting = store.deleteTemplate('song-template');
+      const reading = store.getLastPracticeTemplateId();
+      await deleting;
+
+      await expect(reading).resolves.toBeNull();
+      await expect(store.getLastPracticeTemplateId()).resolves.toBeNull();
+      await expect(store.getTemplate('song-template')).resolves.toBeNull();
+    });
+
+    it('is kept when another song is deleted', async () => {
+      await store.saveTemplate(createTemplate());
+      await store.saveTemplate(createTemplate({ id: 'other-song' }));
+      await store.setLastPracticeTemplateId('song-template');
+
+      await store.deleteTemplate('other-song');
+
+      await expect(store.getLastPracticeTemplateId()).resolves.toBe('song-template');
+      await expect(store.getTemplate('other-song')).resolves.toBeNull();
     });
   });
 });

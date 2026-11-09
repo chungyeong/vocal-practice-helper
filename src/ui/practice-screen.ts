@@ -1,11 +1,13 @@
 import type { PitchShiftFailureReason } from '../audio/pitch-shift';
-import type { Segment } from '../domain/models';
+import type { Segment, SegmentEdge } from '../domain/models';
+import { MAX_SAVED_SECTIONS, type SavedSection } from '../domain/sections';
 import {
   appSourceCopy as S,
   localizeAppCopy,
   microphoneGateCopy,
   pitchShiftCapabilityMessage,
   practiceScreenCopy,
+  sectionCopy,
   type AppLocale
 } from '../i18n/catalog';
 import { bottomSheetMarkup } from './bottom-sheet';
@@ -64,10 +66,12 @@ export function practiceHeaderMarkup(name: string): string {
 
 /**
  * The song media area: the stored waveform when the song has peaks, the range window (A–B) and the playhead
- * over a range bar. Positions are set by updatePracticeMedia, since the content security policy allows no
- * inline style.
+ * over a range bar, the start and end handles over it, and below it the A and B buttons that set an edge at the
+ * play position (redesign §5-5 R1-3). The handles sit outside the clipped track, so their hit areas are whole at
+ * the song start and end too. Positions are set by updatePracticeMedia, since the content security policy allows
+ * no inline style.
  */
-export function songMediaMarkup(locale: AppLocale, waveformPeaks: readonly number[]): string {
+export function songMediaMarkup(locale: AppLocale, waveformPeaks: readonly number[], range: Segment | null): string {
   const copy = practiceScreenCopy(locale);
   const peaks = waveformPeaks.length > 0
     ? `<svg class="practice-waveform" data-practice-waveform viewBox="0 0 ${waveformPeaks.length * 4} 48" preserveAspectRatio="none" aria-hidden="true">${waveformPeaks.map((peak, index) => {
@@ -75,7 +79,26 @@ export function songMediaMarkup(locale: AppLocale, waveformPeaks: readonly numbe
       return `<rect data-waveform-peak x="${index * 4 + 1}" y="${(24 - height / 2).toFixed(1)}" width="2" height="${height.toFixed(1)}" rx="1"/>`;
     }).join('')}</svg>`
     : '';
-  return `<section class="practice-media" data-practice-media aria-label="${escapeAttribute(copy.mediaAria)}"><div class="practice-media-track">${peaks}<span class="practice-range-bar" aria-hidden="true"></span><span class="practice-range-window" data-practice-range-window aria-hidden="true"></span><span class="practice-playhead" data-practice-playhead aria-hidden="true"></span></div></section>`;
+  const track = `<div class="practice-media-track">${peaks}<span class="practice-range-bar" aria-hidden="true"></span><span class="practice-range-window" data-practice-range-window aria-hidden="true"></span><span class="practice-playhead" data-practice-playhead aria-hidden="true"></span></div>`;
+  if (!range) {
+    return `<section class="practice-media" data-practice-media aria-label="${escapeAttribute(copy.mediaAria)}"><div class="practice-range-track" data-practice-range-track>${track}</div></section>`;
+  }
+  const handles = '<span class="practice-range-handle" data-range-handle="start" aria-hidden="true"></span><span class="practice-range-handle" data-range-handle="end" aria-hidden="true"></span>';
+  const sections = sectionCopy(locale);
+  const tap = (edge: SegmentEdge, label: string) => `<button class="button button-secondary practice-ab" type="button" data-action="tap-range-${edge}" aria-label="${escapeAttribute(label)}" disabled>${abLabel(range, edge)}</button>`;
+  return `<section class="practice-media" data-practice-media aria-label="${escapeAttribute(copy.mediaAria)}"><div class="practice-range-track" data-practice-range-track>${track}${handles}</div><div class="practice-ab-row">${tap('start', sections.tapStartLabel)}${tap('end', sections.tapEndLabel)}</div></section>`;
+}
+
+/** The text of the A or B button: the letter and the edge time, without a leading zero minute digit. */
+function abLabel(range: Segment, edge: SegmentEdge): string {
+  return `${edge === 'start' ? 'A' : 'B'} ${compactTime(edge === 'start' ? range.startSec : range.endSec)}`;
+}
+
+/** Whether the A and B buttons can be tapped: only while the song sounds (redesign §5-5 R1-3). */
+export function updateAbButtons(root: HTMLElement, enabled: boolean): void {
+  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-action="tap-range-start"], [data-action="tap-range-end"]')) {
+    button.disabled = !enabled;
+  }
 }
 
 /** The warm-up media area: the pass and the target note now, no waveform (redesign §5-1 R1-1). */
@@ -84,7 +107,10 @@ export function warmupMediaMarkup(locale: AppLocale): string {
   return `<section class="practice-media practice-media-warmup" data-practice-media><span class="practice-stage"></span><p class="warmup-target"><span>${escapeHtml(copy.warmupTargetLabel)}</span> <strong data-target-note>${S.waiting}</strong></p></section>`;
 }
 
-/** Places the range window and the playhead as shares of the source length. */
+/**
+ * Places the range window, the handles and the playhead as shares of the source length, and writes the edges on
+ * the A and B buttons.
+ */
 export function updatePracticeMedia(root: HTMLElement, range: Segment | null, playheadSec: number | null): void {
   const windowBox = root.querySelector<HTMLElement>('[data-practice-range-window]');
   const playhead = root.querySelector<HTMLElement>('[data-practice-playhead]');
@@ -98,6 +124,13 @@ export function updatePracticeMedia(root: HTMLElement, range: Segment | null, pl
   }
   if (playhead) {
     playhead.style.left = share(playheadSec ?? range.startSec);
+  }
+  for (const edge of ['start', 'end'] as const) {
+    root.querySelector<HTMLElement>(`[data-range-handle="${edge}"]`)?.style.setProperty('--handle-at', share(edge === 'start' ? range.startSec : range.endSec));
+    const tap = root.querySelector<HTMLElement>(`[data-action="tap-range-${edge}"]`);
+    if (tap) {
+      tap.textContent = abLabel(range, edge);
+    }
   }
 }
 
@@ -193,9 +226,12 @@ export function practiceTransportMarkup(options: PracticeTransportOptions): stri
 }
 
 /** The A–B times of a range as the section button shows them, without a leading zero minute digit ("0:48.2"). */
-export function rangeText(range: Segment): string {
-  const compact = (sec: number) => formatPracticeTime(sec).replace(/^0(?=\d:)/, '');
-  return `${compact(range.startSec)}–${compact(range.endSec)}`;
+export function rangeText(range: Pick<Segment, 'startSec' | 'endSec'>): string {
+  return `${compactTime(range.startSec)}–${compactTime(range.endSec)}`;
+}
+
+function compactTime(sec: number): string {
+  return formatPracticeTime(sec).replace(/^0(?=\d:)/, '');
 }
 
 function playbackLabel(kind: 'song' | 'warmup', state: PlaybackState): string {
@@ -275,7 +311,7 @@ export function practiceSettingsSheetMarkup(options: PracticeSettingsSheetOption
     id: 'practice-settings',
     title: escapeHtml(copy.settingsSheetTitle),
     closeLabel: escapeAttribute(copy.closeSheet),
-    body: `${options.kind === 'song' ? options.songRows : ''}${reference}${graph}${recording}${title}`
+    body: `${practiceFailureLineMarkup('sheet')}${options.kind === 'song' ? options.songRows : ''}${reference}${graph}${recording}${title}`
   });
 }
 
@@ -310,13 +346,72 @@ export function sheetRowMarkup(row: string, title: string, controls: string): st
   return `<div class="sheet-row" data-sheet-row="${row}"><span class="sheet-row-title">${title}</span>${controls}</div>`;
 }
 
-/** The range sheet (R1-1 scope): only the ±0.1 s fine-tune of the start and the end. */
+/**
+ * The range sheet S4b (redesign §5-5 R1-3): from the top the saved section chips, the current section card, the
+ * ±0.1 s fine-tune of the start and the end, the A/B hint and the row that saves the current range. The chips,
+ * the card and the save row are filled in by the app.
+ */
 export function rangeSheetMarkup(locale: AppLocale, rangeControls: string): string {
   const copy = practiceScreenCopy(locale);
+  const sections = sectionCopy(locale);
   return bottomSheetMarkup({
     id: 'range',
     title: escapeHtml(copy.rangeSheetTitle),
     closeLabel: escapeAttribute(copy.closeSheet),
-    body: rangeControls
+    body: `<div class="section-chips" data-section-chips role="group" aria-label="${escapeAttribute(sections.chipsLabel)}"></div><div class="section-card" data-section-card></div>${rangeControls}<p class="sheet-hint" data-section-tap-hint>${escapeHtml(sections.tapHint)}</p><div class="section-save" data-section-save hidden></div>`
   });
+}
+
+/** A failure line of Practice: on the screen, apart from the status line, and mirrored in each open sheet. */
+export function practiceFailureLineMarkup(placement: 'screen' | 'sheet'): string {
+  return placement === 'screen'
+    ? '<p class="practice-failure" data-practice-failure data-failure-line role="status" hidden></p>'
+    : '<p class="practice-range-message" data-failure-line role="status" hidden></p>';
+}
+
+/** What the range sheet shows of the saved sections for the current range. */
+export interface SectionPanelState {
+  locale: AppLocale;
+  sections: readonly SavedSection[];
+  /** The current range, compared with the sections at millisecond precision. */
+  range: Segment;
+  /** The first saved section equal to the current range, if any. */
+  matched: SavedSection | null;
+  /** The name and memo typed in the card and not saved yet, and the name typed in the save row. */
+  nameDraft: string | null;
+  memoDraft: string | null;
+  newNameDraft: string;
+  /** The name a section saved without one gets now. */
+  defaultName: string;
+  /** Whether the delete button asks to confirm. */
+  confirmingDelete: boolean;
+}
+
+/** The saved section chips: name and times, the one equal to the current range pressed. */
+export function sectionChipsMarkup(state: SectionPanelState): string {
+  return state.sections.map((section, index) => `<button class="section-chip" type="button" data-action="select-section" data-section-id="${escapeAttribute(section.id)}" data-sheet-control="section-chip-${index}" aria-pressed="${section === state.matched}"><span class="section-chip-name" data-user-copy>${escapeHtml(section.name)}</span><small>${rangeText(section)}</small></button>`).join('');
+}
+
+/**
+ * The current section card: a matching section's name and memo fields and its delete button, or that the range is
+ * unsaved; both with the range times and length. The fields count no length themselves: a browser's maxlength
+ * counts UTF-16 units, and names are counted in code points when they are saved.
+ */
+export function sectionCardMarkup(state: SectionPanelState): string {
+  const copy = sectionCopy(state.locale);
+  const times = `<p class="section-times" data-section-times>${rangeText(state.range)} · ${escapeHtml(copy.length((state.range.endSec - state.range.startSec).toFixed(1)))}</p>`;
+  if (!state.matched) {
+    return `<strong class="section-card-title">${escapeHtml(copy.unsavedRange)}</strong>${times}`;
+  }
+  const name = state.nameDraft ?? state.matched.name;
+  const memo = state.memoDraft ?? state.matched.memo;
+  return `<input class="sheet-title-input section-name-input" name="section-name" data-sheet-control="section-name" aria-label="${escapeAttribute(copy.nameLabel)}" value="${escapeAttribute(name)}">${times}<input class="sheet-title-input" name="section-memo" data-sheet-control="section-memo" aria-label="${escapeAttribute(copy.memoLabel)}" placeholder="${escapeAttribute(copy.memoLabel)}" value="${escapeAttribute(memo)}"><button class="button button-quiet section-delete" type="button" data-action="delete-section" data-sheet-control="section-delete" data-confirming="${state.confirmingDelete}">${escapeHtml(state.confirmingDelete ? copy.deleteConfirm : copy.deleteAction)}</button>`;
+}
+
+/** The row that saves the current range: a name field with the default name and save, off when 20 are saved. */
+export function sectionSaveRowMarkup(state: SectionPanelState): string {
+  const copy = sectionCopy(state.locale);
+  const full = state.sections.length >= MAX_SAVED_SECTIONS;
+  const limit = full ? `<p class="sheet-hint" data-section-limit>${escapeHtml(copy.limitReached)}</p>` : '';
+  return `<div class="section-save-fields"><input class="sheet-title-input" name="section-new-name" data-sheet-control="section-new-name" aria-label="${escapeAttribute(copy.nameLabel)}" placeholder="${escapeAttribute(state.defaultName)}" value="${escapeAttribute(state.newNameDraft)}"><button class="button button-primary" type="button" data-action="save-section" data-sheet-control="section-save"${full ? ' disabled' : ''}>${escapeHtml(copy.saveAction)}</button></div>${limit}`;
 }

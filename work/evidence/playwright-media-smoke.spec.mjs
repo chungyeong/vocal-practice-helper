@@ -583,7 +583,8 @@ test('saves an in-place practice title and restores it when the template is reop
   await expect(page.locator('[data-practice-title]')).toHaveText('이별 택시 후렴');
 
   await page.getByRole('button', { name: '연습 끝내기' }).click();
-  await page.getByRole('button', { name: /이별 택시 후렴/ }).click();
+  // The list row, not the resume row above it that names the same song (redesign §5-5 R1-3).
+  await page.locator('.template-index').getByRole('button', { name: /이별 택시 후렴/ }).click();
   await expect(page.locator('[data-practice-title]')).toHaveText('이별 택시 후렴');
   await expect(page.locator('input[name="practice-title"]')).toHaveValue('이별 택시 후렴');
 });
@@ -1292,4 +1293,112 @@ test('starts the lane chart and everything it draws below the heading from 320 p
     }
   }
   expect(problems).toEqual([]);
+});
+
+// Redesign 2026-11 §5-5 "R1-3 구현 기준": A/B taps while the song sounds, handle drags, named sections and the resume row.
+async function createTonePractice(page, durationSec) {
+  await page.goto('/');
+  await page.getByRole('button', { name: '새 연습 만들기' }).click();
+  await page.locator('input[type="file"]').setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: createToneWav(durationSec) });
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+  await page.getByRole('button', { name: '저장하고 연습 시작' }).click();
+  await expect(page.locator('[data-practice-range-start]')).toHaveText('00:00.0');
+  await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('[data-action="toggle-playback"]')).toBeEnabled();
+}
+
+/** The playhead position in the media area as a percentage of the song. */
+function playheadShare(page) {
+  return page.locator('[data-practice-playhead]').evaluate((playhead) => Number.parseFloat(playhead.style.left || '0'));
+}
+
+/** The seconds of an A or B label such as "B 0:02.1". */
+function labelSeconds(label) {
+  const [, minutes, seconds] = /^[AB] (\d+):(\d+(?:\.\d)?)$/.exec(label.trim()) ?? [];
+  return Number(minutes) * 60 + Number(seconds);
+}
+
+test('sets the range end with B while the song plays, keeps the playing pass and plays the new range from the next pass', async ({ page }) => {
+  test.setTimeout(90_000);
+  await createTonePractice(page, 6);
+  const tapEnd = page.locator('[data-action="tap-range-end"]');
+  await expect(tapEnd).toBeDisabled();
+  await expect(tapEnd).toHaveText('B 0:06.0');
+
+  await page.locator('[data-action="toggle-playback"]').click();
+  await expect(tapEnd).toBeEnabled();
+  await expect.poll(() => playheadShare(page), { timeout: 10_000 }).toBeGreaterThan(30);
+  await tapEnd.click();
+
+  const endSec = labelSeconds((await tapEnd.textContent()) ?? '');
+  expect(endSec).toBeGreaterThan(1.7);
+  expect(endSec).toBeLessThan(4);
+  await expect(page.locator('[data-transport-range]')).toHaveText(`0:00.0–${((await tapEnd.textContent()) ?? '').slice(2)}`);
+  await expect(page.locator('.practice-message')).toHaveText('바꾼 구간은 다음 반복부터 적용됩니다.');
+  // The pass that plays keeps its range and goes on past the new end.
+  await expect.poll(() => playheadShare(page), { timeout: 10_000 }).toBeGreaterThan((endSec / 6) * 100 + 15);
+  const rest = page.locator('[data-rest-countdown]');
+  await expect(rest).toBeVisible({ timeout: 10_000 });
+  await expect(rest).toBeHidden({ timeout: 10_000 });
+  const secondPassStart = Date.now();
+  // The next pass plays only up to the new end before its rest.
+  await expect(rest).toBeVisible({ timeout: (endSec + 4) * 1_000 });
+  expect(Date.now() - secondPassStart).toBeLessThan((endSec + 1.5) * 1_000);
+});
+
+test('drags a range handle, saves and picks named sections, and resumes the song with its range and key after a reload', async ({ page }) => {
+  test.setTimeout(60_000);
+  await createTonePractice(page, 6);
+  const track = await page.locator('[data-practice-range-track]').boundingBox();
+  const handle = await page.locator('[data-range-handle="end"]').boundingBox();
+  if (!track || !handle) {
+    throw new Error('the range track or its end handle is not laid out');
+  }
+  // The end handle is dragged half the track to the left: the end moves from 6 s to 3 s, saved once on release.
+  const pressX = handle.x + handle.width / 2;
+  const pressY = handle.y + handle.height / 2;
+  await page.mouse.move(pressX, pressY);
+  await page.mouse.down();
+  await page.mouse.move(pressX - track.width / 2, pressY, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('[data-action="tap-range-end"]')).toHaveText('B 0:03.0');
+  await expect(page.locator('[data-transport-range]')).toHaveText('0:00.0–0:03.0');
+
+  await openRangeSheet(page);
+  await expect(page.locator('[data-section-card]')).toContainText('저장 안 된 구간');
+  await page.locator('[name="section-new-name"]').fill('후렴');
+  await page.locator('[data-action="save-section"]').click();
+  await expect(page.locator('[name="section-name"]')).toHaveValue('후렴');
+  await expect(page.locator('[data-section-save]')).toBeHidden();
+  await page.locator('[data-action="range-end-later"]').click();
+  await expect(page.locator('[data-practice-range-end]')).toHaveText('00:03.1');
+  await expect(page.locator('[name="section-new-name"]')).toHaveAttribute('placeholder', '구간 1');
+  await page.locator('[data-action="save-section"]').click();
+  const chips = page.locator('[data-section-chips] [data-action="select-section"]');
+  await expect(chips).toHaveCount(2);
+  await expect(chips.nth(1)).toHaveAttribute('aria-pressed', 'true');
+
+  await chips.first().click();
+  await expect(page.locator('[data-practice-range-end]')).toHaveText('00:03.0');
+  await expect(chips.first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-sheet-layer="range"]')).toBeVisible();
+  await closeSheet(page);
+
+  await openPracticeSettings(page);
+  await page.locator('[data-action="shift-up"]').click();
+  await expect(page.locator('[data-practice-key]')).toHaveText('+1 반음');
+  await closeSheet(page);
+  await page.getByRole('button', { name: '연습 끝내기' }).click();
+  // The list shows the stored key, so every save has landed before the reload.
+  await expect(page.locator('.template-row').first()).toContainText('+1 반음');
+
+  await page.reload();
+  const resume = page.locator('[data-action="resume-practice"]');
+  await expect(resume).toContainText('이어서 연습');
+  await expect(resume).toContainText('후렴');
+  await resume.click();
+  await expect(page.locator('[data-practice-range-end]')).toHaveText('00:03.0');
+  await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'idle');
+  await openPracticeSettings(page);
+  await expect(page.locator('[data-practice-key]')).toHaveText('+1 반음');
 });

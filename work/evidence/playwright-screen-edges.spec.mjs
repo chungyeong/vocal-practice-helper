@@ -96,3 +96,17 @@ test('keeps the practice header and transport inside the top and bottom safe are
 
   expect(await edgeProblems(page, { sides: false })).toEqual([]);
 });
+
+// Redesign 2026-11 §5-5 R1-3: the resume row at the top of Home stays below the top safe area.
+test('keeps the resume row at the top of Home inside the safe area', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('[data-action="new-template"]').first().click();
+  await page.locator('input[type="file"]').setInputFiles({ name: 'silence.wav', mimeType: 'audio/wav', buffer: createSilentWav() });
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+  await page.locator('[data-action="start-practice"]').click();
+  await expect(page.locator('[data-practice-screen]')).toBeVisible();
+  await page.locator('[data-action="open-library"]').first().click();
+  await expect(page.locator('[data-action="resume-practice"]')).toBeVisible();
+
+  expect(await edgeProblems(page)).toEqual([]);
+});
