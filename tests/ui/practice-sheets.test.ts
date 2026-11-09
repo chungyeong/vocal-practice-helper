@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
 import { renderApp as renderProductionApp, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
+import { practiceRestLabel } from '../../src/i18n/catalog';
+import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 
@@ -416,6 +418,100 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
     control('[data-action="reset-key"]').click();
     expect(status()).toBe('2회차 재생 중');
     expect(pending().hidden).toBe(true);
+  });
+
+  // Redesign §5-1 R1-1 status line: the queued key notice stands in for the line it replaced, so a key back at the
+  // playing pass's key shows that line again; playback stays 'playing' through a rest and a render wait.
+  describe('status line when a queued key returns to the playing pass key', () => {
+    const status = () => control('.practice-message').textContent;
+
+    async function openWithPresenter(template: PracticeTemplate = createTemplate()) {
+      const app = await openPractice(template, { onSemitoneChange: vi.fn(), onResetSemitone: vi.fn(), onTempoRateChange: vi.fn() });
+      openSettings();
+      const presenter = createPracticeProgressPresenter({
+        view: app,
+        locale: () => 'ko',
+        activeSemitoneShift: () => template.semitoneShift,
+        activeTempoRate: () => 1,
+        templateLoopCount: () => template.loopCount
+      });
+      presenter.beginSongRun(template.loopCount);
+      app.setPlaybackState('playing');
+      presenter.handleSessionEvent({ type: 'play', pass: 1 });
+      return presenter;
+    }
+
+    it('shows the rest message again after a key changed and returned during a rest', async () => {
+      const presenter = await openWithPresenter();
+      presenter.handleSessionEvent({ type: 'playback-started', pass: 1 });
+      presenter.handleSessionEvent({ type: 'rest', nextPass: 2, durationMs: 2_000 });
+      expect(status()).toBe('다음 2회차 전 휴식');
+
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('다음 2회차 전 휴식');
+
+      presenter.handleSessionEvent({ type: 'rest-progress', nextPass: 2, remainingMs: 900, totalMs: 2_000 });
+      control('[data-action="shift-up"]').click();
+      control('[data-action="reset-key"]').click();
+      expect(status()).toBe('다음 2회차 전 휴식');
+      expect(control<HTMLElement>('[data-rest-label]').textContent).toBe(practiceRestLabel('ko', 2, 3, 1));
+    });
+
+    it('shows the render wait message again after a key changed and returned while the pass renders', async () => {
+      const presenter = await openWithPresenter(createTemplate({ semitoneShift: 2 }));
+      presenter.handleSessionEvent({ type: 'preparing-shift', pass: 1, semitoneShift: 2 });
+      expect(status()).toBe('키 +2반음 준비 중');
+
+      control('[data-action="shift-up"]').click();
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +4 준비 중 · 다음 반복부터 적용');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('키 +3 준비 중 · 다음 반복부터 적용');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('키 +2반음 준비 중');
+    });
+
+    it('shows a pending tempo notice again after a key changed and returned', async () => {
+      const presenter = await openWithPresenter();
+      presenter.handleSessionEvent({ type: 'playback-started', pass: 1 });
+      control('[data-action="tempo-down"]').click();
+      expect(status()).toBe('95% 속도는 다음 반복에 적용됩니다.');
+
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('95% 속도는 다음 반복에 적용됩니다.');
+    });
+
+    it('leaves a newer presenter message in place when the key returns', async () => {
+      const presenter = await openWithPresenter();
+      presenter.handleSessionEvent({ type: 'rest', nextPass: 2, durationMs: 2_000 });
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+
+      presenter.handleSessionEvent({ type: 'play', pass: 2 });
+      expect(status()).toBe('2회차 재생 중');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('2회차 재생 중');
+
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+      control('[data-action="reset-key"]').click();
+      expect(status()).toBe('2회차 재생 중');
+    });
+
+    it('shows the playing message again when that is what the queued key replaced', async () => {
+      const presenter = await openWithPresenter();
+      presenter.handleSessionEvent({ type: 'playback-started', pass: 1 });
+      expect(status()).toBe('1회차 재생 중');
+
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('키 −1 준비 중 · 다음 반복부터 적용');
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('1회차 재생 중');
+    });
   });
 
   // A title save stores the name only: the key and tempo the student changed before it stay as shown and as requested.

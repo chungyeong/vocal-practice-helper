@@ -66,7 +66,6 @@ import {
   playbackFailureMessage,
   practicePassLabel,
   practiceRestLabel,
-  practiceRuntimeMessage,
   practiceScreenCopy,
   resolveAppLocale,
   segmentRangeLabel,
@@ -460,6 +459,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // re-renders of that view until the student navigates or starts another action;
   // a stale recovery list notice also ends when the list loads.
   let statusMessage: { view: View; text: string; recoveryListStale: boolean } | null = null;
+  // The practice status line text a queued key notice replaced; an empty text is a line that was blank.
+  let queuedKeyReplacedText: string | null = null;
   // Counts navigations, so a late result of an action that did not change the
   // view applies only to the page it was started on (Failure visibility 5).
   let viewGeneration = 0;
@@ -660,17 +661,27 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   /**
    * While a song plays, the status line says a key waits for the next pass only when it differs from the key the
-   * playing pass plays at; a key back at that one waits for nothing and the line shows the playing pass again.
+   * playing pass plays at. The notice stands in for the line it replaced (a rest, a render wait, a pending tempo),
+   * so a key back at the playing pass's key waits for nothing and shows that line again, unless a newer message
+   * already replaced the notice.
    */
   const updateQueuedKeyMessage = (previousShift: number) => {
     if (playbackState !== 'playing') {
       return;
     }
+    const showsQueuedKey = statusMessage?.view === 'practice'
+      && statusMessage.text === uiFeedbackMessage(locale, 'queued-key', { semitoneShift: previousShift });
     if (practiceTemplate.semitoneShift !== activeReferenceSemitoneShift) {
+      if (!showsQueuedKey) {
+        queuedKeyReplacedText = statusMessage?.view === 'practice' ? statusMessage.text : '';
+      }
       setPracticeMessage(uiFeedbackMessage(locale, 'queued-key', { semitoneShift: practiceTemplate.semitoneShift }));
-    } else if (statusMessage?.view === 'practice' && statusMessage.text === uiFeedbackMessage(locale, 'queued-key', { semitoneShift: previousShift })) {
-      setPracticeMessage(practiceRuntimeMessage(locale, 'playing', { pass: currentPracticePass }));
+      return;
     }
+    if (showsQueuedKey && queuedKeyReplacedText !== null) {
+      setPracticeMessage(queuedKeyReplacedText);
+    }
+    queuedKeyReplacedText = null;
   };
 
   // The rest display in the lane centre: the next repetition, the whole seconds left and its first note.
