@@ -655,7 +655,7 @@ describe('local interface translations', () => {
     it('words the octave notice in place of high or low in all six locales', () => {
       const expected: Record<AppLocale, readonly [string, string]> = {
         ko: ['목표 A4 · 한 옥타브 위로 부르고 있어요', '목표 A4 · 한 옥타브 아래로 부르고 있어요'],
-        en: ['Target A4 · singing an octave above', 'Target A4 · singing an octave below'],
+        en: ['Target A4 · an octave high', 'Target A4 · an octave low'],
         ja: ['目標 A4 · 1オクターブ上で歌っています', '目標 A4 · 1オクターブ下で歌っています'],
         'zh-CN': ['目标 A4 · 唱高了一个八度', '目标 A4 · 唱低了一个八度'],
         'zh-TW': ['目標 A4 · 唱高了一個八度', '目標 A4 · 唱低了一個八度'],

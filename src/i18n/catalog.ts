@@ -427,7 +427,7 @@ const referenceLegendMessages: Record<AppLocale, Record<'manual' | 'automatic', 
 // labelled as one.
 const targetPitchStatusWords: Record<AppLocale, { target: string; estimate: string } & Record<TargetPitchStatus['verdict'] | OctaveNotice, string>> = {
   ko: { target: '목표', estimate: '추정 기준', 'on-target': '맞음', high: '높음', low: '낮음', 'octave-above': '한 옥타브 위로 부르고 있어요', 'octave-below': '한 옥타브 아래로 부르고 있어요' },
-  en: { target: 'Target', estimate: 'Estimated reference', 'on-target': 'on pitch', high: 'high', low: 'low', 'octave-above': 'singing an octave above', 'octave-below': 'singing an octave below' },
+  en: { target: 'Target', estimate: 'Estimated reference', 'on-target': 'on pitch', high: 'high', low: 'low', 'octave-above': 'an octave high', 'octave-below': 'an octave low' },
   ja: { target: '目標', estimate: '推定基準', 'on-target': '合っています', high: '高め', low: '低め', 'octave-above': '1オクターブ上で歌っています', 'octave-below': '1オクターブ下で歌っています' },
   'zh-CN': { target: '目标', estimate: '估计参考', 'on-target': '准确', high: '偏高', low: '偏低', 'octave-above': '唱高了一个八度', 'octave-below': '唱低了一个八度' },
   'zh-TW': { target: '目標', estimate: '估計參考', 'on-target': '準確', high: '偏高', low: '偏低', 'octave-above': '唱高了一個八度', 'octave-below': '唱低了一個八度' },

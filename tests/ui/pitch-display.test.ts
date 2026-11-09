@@ -570,7 +570,7 @@ describe('practice pitch display', () => {
       expect(status()).toBe(BELOW);
 
       app.setLanguagePreference('en');
-      expect(status()).toBe('Target A4 · singing an octave below');
+      expect(status()).toBe('Target A4 · an octave low');
     });
 
     it('restarts the 0.5 s when the target changes mid-run', () => {
