@@ -1,6 +1,6 @@
 import type { AppSettings, LocalPracticeStore } from '../storage/local-store';
 
-export type SettingsField = 'theme' | 'language' | 'adConsent' | 'microphoneCalibrationCents';
+export type SettingsField = 'theme' | 'language' | 'adConsent' | 'microphoneCalibrationCents' | 'noteNotation' | 'showReference';
 
 export interface SettingsPersistenceDependencies {
   store: Pick<LocalPracticeStore, 'saveAppSettings'>;

@@ -17,6 +17,8 @@ export interface PracticeProgressPresenterDependencies {
   view: PracticeProgressView;
   locale: () => AppLocale;
   activeSemitoneShift: () => number;
+  /** The tempo the song session plays at now (not a queued one), for the lane's upcoming reference. */
+  activeTempoRate: () => number;
   templateLoopCount: () => number | null;
 }
 
@@ -61,7 +63,7 @@ export function createPracticeProgressPresenter(dependencies: PracticeProgressPr
       switch (event.type) {
         case 'play':
           view.setRestCountdown(null);
-          view.setReferenceSemitoneShift(dependencies.activeSemitoneShift());
+          view.setReferenceSemitoneShift(dependencies.activeSemitoneShift(), dependencies.activeTempoRate());
           view.setPracticePass(event.pass, activeSongTotalPasses ?? dependencies.templateLoopCount() ?? event.pass);
           message('playing', { pass: event.pass });
           return;

@@ -185,6 +185,18 @@ describe('local interface translations', () => {
     }
   });
 
+  // Redesign §5-1 R1-1 status line: "키 −2 준비 중 · 다음 반복부터 적용" while a key changed during a pass waits for the next one.
+  it.each<[AppLocale, string]>([
+    ['ko', '키 −2 준비 중 · 다음 반복부터 적용'],
+    ['en', 'Preparing key −2 · applies from the next repeat'],
+    ['ja', 'キー−2を準備中 · 次の反復から適用'],
+    ['zh-CN', '正在准备 −2 调 · 下一次重复起应用'],
+    ['zh-TW', '正在準備 −2 調 · 下一次重複起套用'],
+    ['es', 'Preparando tono −2 · desde la siguiente repetición']
+  ])('says in %s that a queued key is being prepared and applies from the next repeat', (locale, message) => {
+    expect(uiFeedbackMessage(locale, 'queued-key', { semitoneShift: -2 })).toBe(message);
+  });
+
   it('formats typed editor and practice feedback while preserving a user file name', () => {
     expect(uiFeedbackMessage('en', 'source-selected', { sourceName: 'my-song.mp3' })).toContain('my-song.mp3');
     expect(uiFeedbackMessage('en', 'queued-key', { semitoneShift: -2 })).toContain('−2');

@@ -257,6 +257,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     languagePreference: appSettings.language,
     calibrationCents: appSettings.microphoneCalibrationCents,
     adConsent: appSettings.adConsent,
+    noteNotation: appSettings.noteNotation,
+    showReference: appSettings.showReference,
     pitchShiftEnabled: pitchShiftCapability.enabled,
     pitchShiftReason: pitchShiftCapability.reason,
     showLaunchGate: launchState.showLaunchGate,
@@ -452,6 +454,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     view: app,
     locale: () => runtimeLocale.current(),
     activeSemitoneShift: () => session.activeSemitoneShift,
+    activeTempoRate: () => session.activeTempoRate,
     templateLoopCount: () => practice.currentTemplate()?.loopCount ?? null
   });
   // A pause that fails in the background stops the song and the warm-up so nothing keeps sounding (Playback lifecycle 13).

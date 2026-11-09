@@ -3,8 +3,9 @@ import {
   createFixedPitchViewport,
   createPitchViewport,
   fitPitchViewportToMidi,
-  localizedPitchAxisLabels,
+  laneNowX,
   pitchAxisLabels,
+  projectUpcomingReferenceBlocks,
   projectReferencePitchLine,
   projectPitchWindow,
   replayPitchViewports,
@@ -12,7 +13,6 @@ import {
   type PitchChartSample,
   type PitchViewport
 } from '../../src/ui/pitch-chart';
-import type { AppLocale } from '../../src/i18n/catalog';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 
 function sample(overrides: Partial<PitchChartSample> = {}): PitchChartSample {
@@ -233,28 +233,6 @@ describe('pitch chart projection', () => {
     ])).toEqual({ lowNote: 'G3', highNote: 'D5' });
   });
 
-  // C4 to C5 as each locale's catalog names the natural notes, always with the
-  // letter-octave note beside it.
-  const EXPECTED_C4_C5_AXIS: Readonly<Record<AppLocale, readonly string[]>> = {
-    ko: ['도', '레', '미', '파', '솔', '라', '시', '도'],
-    en: ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'],
-    ja: ['ド', 'レ', 'ミ', 'ファ', 'ソ', 'ラ', 'シ', 'ド'],
-    'zh-CN': ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'],
-    'zh-TW': ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'],
-    es: ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si', 'Do']
-  };
-
-  it.each(Object.entries(EXPECTED_C4_C5_AXIS) as [AppLocale, readonly string[]][])(
-    'names the C4-C5 axis in %s with the letter-octave note',
-    (locale, expectedNames) => {
-      const labels = localizedPitchAxisLabels(createPitchViewport(60), locale);
-
-      expect(labels.map((label) => label.text)).toEqual(expectedNames);
-      expect(labels.map((label) => label.note)).toEqual(['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5']);
-      expect(labels.map((label) => label.midi)).toEqual([60, 62, 64, 65, 67, 69, 71, 72]);
-    }
-  );
-
   it('replays the viewport after every sample exactly like the base code advancing over each growing prefix', () => {
     const notes = ['C4', 'C5', 'C5', 'C5', 'C5', 'D5', 'D5', 'D5', 'D5', '—', 'E5', 'E5', 'E5', 'C3', 'C3', 'C3', 'C3', 'C3', 'A2', 'A2', 'A2', 'A2'];
     const samples = notes.map((note, index) => sample({ timestampMs: index * 50, note, voiced: note !== '—' }));
@@ -291,5 +269,98 @@ describe('pitch chart projection', () => {
 
     expect(projection.segments.flatMap((segment) => segment.points)).toHaveLength(samples.length);
     expect(reads).toBeLessThanOrEqual(samples.length * (Math.ceil(Math.log2(events.length)) + 4));
+  });
+});
+
+// Redesign 2026-11 §5-1 R1-1 lane: the now line sits at two thirds of the lane width; on its right the next
+// 3 s of the transport's time show the reference notes as blocks, at the applied tempo and key, stopping at
+// the section end.
+describe('the lane future window', () => {
+  const frame = { left: 0, top: 0, width: 300, height: 120 };
+  const viewport: PitchViewport = { lowMidi: 60, highMidi: 72 };
+  const events: ReferencePitchEvent[] = [
+    { timeSec: 0, midi: 60 },
+    { timeSec: 1, midi: 62 },
+    { timeSec: 2.5, midi: 64 },
+    { timeSec: 4, midi: null },
+    { timeSec: 5, midi: 65 }
+  ];
+  const project = (overrides: Partial<Parameters<typeof projectUpcomingReferenceBlocks>[1]> = {}) => projectUpcomingReferenceBlocks(events, {
+    sourceTimeSec: 0.5,
+    rangeEndSec: 10,
+    semitoneShift: 0,
+    tempoRate: 1,
+    viewport,
+    frame,
+    ...overrides
+  });
+  const rounded = (blocks: ReturnType<typeof projectUpcomingReferenceBlocks>) => blocks.map((block) => ({
+    midi: block.midi,
+    x: Number(block.x.toFixed(3)),
+    width: Number(block.width.toFixed(3)),
+    y: Number(block.y.toFixed(3))
+  }));
+
+  it('puts the now line at two thirds of the width', () => {
+    expect(laneNowX(frame)).toBe(200);
+    expect(laneNowX({ left: 60, top: 8, width: 288, height: 300 })).toBe(252);
+  });
+
+  it('draws one block per held note for the next 3 s at tempo 100%', () => {
+    expect(rounded(project())).toEqual([
+      { midi: 60, x: 200, width: 16.667, y: 120 },
+      { midi: 62, x: 216.667, width: 50, y: 100 },
+      { midi: 64, x: 266.667, width: 33.333, y: 80 }
+    ]);
+  });
+
+  it('covers only 1.5 s of the source in the same 3 s at tempo 50%, each note twice as wide', () => {
+    expect(rounded(project({ tempoRate: 0.5 }))).toEqual([
+      { midi: 60, x: 200, width: 33.333, y: 120 },
+      { midi: 62, x: 233.333, width: 66.667, y: 100 }
+    ]);
+  });
+
+  it('stops at the section end instead of wrapping to its start', () => {
+    expect(rounded(project({ rangeEndSec: 1.2 }))).toEqual([
+      { midi: 60, x: 200, width: 16.667, y: 120 },
+      { midi: 62, x: 216.667, width: 6.667, y: 100 }
+    ]);
+    expect(project({ sourceTimeSec: 10, rangeEndSec: 10 })).toEqual([]);
+  });
+
+  it('shifts the blocks by the applied key and marks a note outside the chart at its edge', () => {
+    expect(rounded(project({ semitoneShift: 2 })).map((block) => block.midi)).toEqual([62, 64, 66]);
+    const high = project({ semitoneShift: 12 });
+    expect(high.map((block) => [block.midi, block.y, block.edge])).toEqual([[72, 0, undefined], [74, 0, 'above'], [76, 0, 'above']]);
+  });
+
+  it('draws nothing in a gap and resumes after it', () => {
+    expect(rounded(project({ sourceTimeSec: 3.9 })).map((block) => block.midi)).toEqual([64, 65]);
+    expect(project({ sourceTimeSec: 4.2 })[0]?.x).toBeCloseTo(200 + (0.8 * 100) / 3, 3);
+  });
+
+  // Redesign §5-1 R1-1: one block per note, so an analysis reference that repeats a note at every frame is one block.
+  it('joins consecutive events of the same note into one block, but not across a gap or another note', () => {
+    const frames: ReferencePitchEvent[] = [
+      { timeSec: 0, midi: 60, origin: 'analysis' },
+      { timeSec: 0.05, midi: 60, origin: 'analysis' },
+      { timeSec: 0.1, midi: 60, origin: 'analysis' },
+      { timeSec: 0.6, midi: 62, origin: 'analysis' },
+      { timeSec: 0.65, midi: 62, origin: 'analysis' },
+      { timeSec: 1, midi: null, origin: 'analysis' },
+      { timeSec: 1.2, midi: 62, origin: 'analysis' },
+      { timeSec: 1.5, midi: 60, origin: 'analysis' },
+      { timeSec: 1.8, midi: 62, origin: 'analysis' }
+    ];
+    const blocks = projectUpcomingReferenceBlocks(frames, { sourceTimeSec: 0, rangeEndSec: 2, semitoneShift: 0, tempoRate: 1, viewport, frame });
+
+    expect(rounded(blocks)).toEqual([
+      { midi: 60, x: 200, width: 20, y: 120 },
+      { midi: 62, x: 220, width: 13.333, y: 100 },
+      { midi: 62, x: 240, width: 10, y: 100 },
+      { midi: 60, x: 250, width: 10, y: 120 },
+      { midi: 62, x: 260, width: 6.667, y: 100 }
+    ]);
   });
 });

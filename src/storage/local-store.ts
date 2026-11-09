@@ -3,6 +3,7 @@ import type { DetectedPitch } from '../audio/pitch';
 import type { WarmupDirection, WarmupKind } from '../domain/music';
 import type { ReferencePitchEvent } from '../practice/reference-pitch';
 import { normalizeLanguagePreference, type LanguagePreference } from '../i18n/catalog';
+import { isNoteNotation, type NoteNotation } from '../ui/note-notation';
 
 const DATABASE_VERSION = 2;
 const TEMPLATE_STORE = 'templates';
@@ -24,6 +25,10 @@ export interface AppSettings {
   language: LanguagePreference;
   adConsent: AdConsent;
   microphoneCalibrationCents: number;
+  /** How note names are written on a Korean screen (redesign §5-2). */
+  noteNotation: NoteNotation;
+  /** Whether Practice shows the reference notes (redesign §5-1 S4a). */
+  showReference: boolean;
 }
 
 export interface TemplateSource {
@@ -369,7 +374,10 @@ export class LocalPracticeStore {
       theme: saved?.theme ?? 'system',
       language: normalizeLanguagePreference(saved?.language),
       adConsent: saved?.adConsent ?? 'unknown',
-      microphoneCalibrationCents: normalizeCalibration(saved?.microphoneCalibrationCents)
+      microphoneCalibrationCents: normalizeCalibration(saved?.microphoneCalibrationCents),
+      // Settings stored before these fields, or holding a value this version does not know, read as the defaults.
+      noteNotation: isNoteNotation(saved?.noteNotation) ? saved.noteNotation : 'both',
+      showReference: typeof saved?.showReference === 'boolean' ? saved.showReference : true
     };
   }
 

@@ -38,10 +38,42 @@ async function openPractice(root: HTMLElement, template: PracticeTemplate, local
     view: app,
     locale,
     activeSemitoneShift: () => 0,
+    activeTempoRate: () => 1,
     templateLoopCount: () => template.loopCount
   });
   return { app, presenter };
 }
+
+// Redesign 2026-11 §5-1 R1-1 lane: the upcoming reference blocks use the key and tempo the pass plays at.
+describe('the reference transform a song pass plays at', () => {
+  it('hands the applied key and the applied tempo to the view at each pass start', () => {
+    const setReferenceSemitoneShift = vi.fn();
+    let shift = -2;
+    let rate = 0.75;
+    const presenter = createPracticeProgressPresenter({
+      view: {
+        setPlaybackState: vi.fn(),
+        setPracticeMessage: vi.fn(),
+        setPracticePass: vi.fn(),
+        setReferenceSemitoneShift,
+        setRestCountdown: vi.fn(),
+        setWarmupTargetNote: vi.fn(),
+        setWarmupRunActive: vi.fn()
+      },
+      locale: () => 'en',
+      activeSemitoneShift: () => shift,
+      activeTempoRate: () => rate,
+      templateLoopCount: () => 3
+    });
+
+    presenter.handleSessionEvent({ type: 'play', pass: 1 });
+    shift = 1;
+    rate = 1;
+    presenter.handleSessionEvent({ type: 'play', pass: 2 });
+
+    expect(setReferenceSemitoneShift.mock.calls).toEqual([[-2, 0.75], [1, 1]]);
+  });
+});
 
 /**
  * Opens a warm-up with the real practice wiring in front of the presenter, as
@@ -76,6 +108,7 @@ async function openWarmupThroughWiring(root: HTMLElement) {
     },
     locale: () => 'en',
     activeSemitoneShift: () => 0,
+    activeTempoRate: () => 1,
     templateLoopCount: () => template.loopCount
   });
   const warmup = { play: vi.fn<WarmupAudioEngine['play']>(async () => undefined), stop: vi.fn(), stopForBackground: vi.fn() };
@@ -218,7 +251,7 @@ describe('practice progress presenter', () => {
     presenter.handleSessionEvent({ type: 'playback-failed', reason: 'audio-unavailable' });
 
     expect(transport(root)?.textContent).toBe('Play');
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
   });
 
   it('returns the transport to Play when the final repeat completes', async () => {
@@ -241,14 +274,14 @@ describe('practice progress presenter', () => {
     onProgress({ type: 'pass-start', pass: 2, totalPasses: 3 });
     onTargetNote('D3');
     expect(root.querySelector('[data-target-note]')?.textContent).toBe('D3');
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 2 of 3');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/3');
 
     onProgress({ type: 'interrupted' });
 
     expect(message(root)).toBe(INTERRUPTED);
     expect(root.querySelector('[data-target-note]')?.textContent).toBe('Waiting');
     expect(root.querySelector('[data-target-lane]')).toBeNull();
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
     expect(transport(root)?.textContent).toBe('Play reference');
     expect(transport(root)?.disabled).toBe(false);
     expect(presenterTargetWrites).not.toHaveBeenCalled();
@@ -262,7 +295,7 @@ describe('practice progress presenter', () => {
     onProgress({ type: 'complete', pass: 3, totalPasses: 3 });
 
     expect(root.querySelector('[data-target-note]')?.textContent).toBe('Waiting');
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
     expect(message(root)).not.toBe(INTERRUPTED);
     expect(presenterTargetWrites).not.toHaveBeenCalled();
   });
@@ -288,7 +321,7 @@ describe('practice progress presenter', () => {
     expect(message(root)).toBe(BACKGROUNDED);
     expect(transport(root)?.textContent).toBe('Resume');
     expect(transport(root)?.dataset.playbackState).toBe('paused');
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 2 of 3');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/3');
   });
 
   it('keeps the frozen rest countdown with the background message after a background pause during rest', async () => {
@@ -314,7 +347,7 @@ describe('practice progress presenter', () => {
 
     expect(message(root)).toBe(BACKGROUNDED);
     expect(root.querySelector('[data-target-note]')?.textContent).toBe('Waiting');
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
     expect(transport(root)?.textContent).toBe('Play reference');
     expect(transport(root)?.disabled).toBe(false);
     expect(presenterTargetWrites).not.toHaveBeenCalled();

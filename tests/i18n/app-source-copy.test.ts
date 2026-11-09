@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const APP_SOURCE_PATH = fileURLToPath(new URL('../../src/ui/app.ts', import.meta.url));
+// The practice screen, sheet and notation modules that the app view renders through (Redesign 2026-11 R1-1).
+const VIEW_SOURCE_PATHS = ['app.ts', 'practice-screen.ts', 'bottom-sheet.ts', 'note-notation.ts']
+  .map((file) => fileURLToPath(new URL(`../../src/ui/${file}`, import.meta.url)));
 
 describe('app view source localization contract', () => {
   it('keeps src/ui/app.ts free of Korean literals so every user-facing string flows through the i18n catalog', () => {
@@ -9,6 +12,12 @@ describe('app view source localization contract', () => {
     const koreanMatches = source.match(/[ㄱ-ㅎㅏ-ㅣ가-힣]/gu) ?? [];
 
     expect(koreanMatches).toEqual([]);
+  });
+
+  it.each(VIEW_SOURCE_PATHS)('keeps %s free of Korean literals as well', (path) => {
+    const source = readFileSync(path, 'utf8');
+
+    expect(source.match(/[ㄱ-ㅎㅏ-ㅣ가-힣]/gu) ?? []).toEqual([]);
   });
 
   it('keeps Korean detection for user-facing error routing working without Korean literals in app.ts', () => {

@@ -221,16 +221,35 @@ test('the scale editor', async ({ page }) => {
   expect(await appFeelProblems(page)).toEqual([]);
 });
 
-test('Practice for a song and for a scale', async ({ page }) => {
+// Redesign §5-1 R1-1: the practice screen and each of its bottom sheets (S4a and the range sheet).
+async function openPracticeSheet(page, action, sheet) {
+  await page.locator(`[data-action="${action}"]`).click();
+  await expect(page.locator(`[data-sheet-layer="${sheet}"]`)).toBeVisible();
+}
+
+async function closePracticeSheet(page) {
+  await page.locator('[data-sheet-layer]:not([hidden]) .sheet-close').click();
+  await expect(page.locator('[data-sheet-layer]:not([hidden])')).toHaveCount(0);
+}
+
+test('Practice for a song and for a scale, with their sheets open', async ({ page }) => {
   await openSongPractice(page);
+  expect.soft(await appFeelProblems(page)).toEqual([]);
+  await openPracticeSheet(page, 'open-practice-settings', 'practice-settings');
   await expect(page.locator('select[name="pitch-viewport-highest"]')).toBeVisible();
   expect.soft(await appFeelProblems(page)).toEqual([]);
+  await closePracticeSheet(page);
+  await openPracticeSheet(page, 'open-range-sheet', 'range');
+  expect.soft(await appFeelProblems(page)).toEqual([]);
+  await closePracticeSheet(page);
 
   await page.locator('[data-action="open-library"]').click();
   await page.locator('[data-action="new-warmup"]').first().click();
   await page.locator('[data-action="start-warmup"]').click();
   await expect(page.locator('[data-view="practice"]')).toBeVisible();
   await expect(page.locator('[data-action="toggle-playback"]')).toBeVisible();
+  expect.soft(await appFeelProblems(page)).toEqual([]);
+  await openPracticeSheet(page, 'open-practice-settings', 'practice-settings');
 
   expect(await appFeelProblems(page)).toEqual([]);
 });

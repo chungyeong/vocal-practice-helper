@@ -8,6 +8,8 @@ function createSettings(overrides: Partial<AppSettings> = {}): AppSettings {
     language: 'system',
     adConsent: 'unknown',
     microphoneCalibrationCents: 0,
+    noteNotation: 'both',
+    showReference: true,
     ...overrides
   };
 }

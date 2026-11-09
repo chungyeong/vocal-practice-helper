@@ -28,6 +28,22 @@ function createSilentWav(durationSec = 1) {
   return wav;
 }
 
+// Redesign §5-1 R1-1: the practice settings (S4a) and the range fine-tune live in bottom sheets.
+async function openPracticeSettings(page) {
+  await page.locator('[data-action="open-practice-settings"]').click();
+  await expect(page.locator('[data-sheet-layer="practice-settings"]')).toBeVisible();
+}
+
+async function openRangeSheet(page) {
+  await page.locator('[data-action="open-range-sheet"]').click();
+  await expect(page.locator('[data-sheet-layer="range"]')).toBeVisible();
+}
+
+async function closeSheet(page) {
+  await page.locator('[data-sheet-layer]:not([hidden]) .sheet-close').click();
+  await expect(page.locator('[data-sheet-layer]:not([hidden])')).toHaveCount(0);
+}
+
 function createToneWav(durationSec = 1, frequencyHz = 220) {
   const sampleRate = 8_000;
   const wav = createSilentWav(durationSec);
@@ -81,7 +97,7 @@ test('preserves the new-song draft while local source inspection rerenders the e
   await expect(page.locator('select[name="rest"]')).toHaveValue('1.5');
 });
 
-test('shows only the microphone gate until the automatic monitor is ready', async ({ page }) => {
+test('shows the microphone gate in the lane with play and record disabled until the automatic monitor is ready', async ({ page }) => {
   await page.addInitScript(() => {
     const originalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
@@ -101,17 +117,20 @@ test('shows only the microphone gate until the automatic monitor is ready', asyn
   await page.getByRole('button', { name: '스케일 만들기' }).click();
   await page.getByRole('button', { name: '저장하고 스케일 시작' }).click();
 
-  await expect(page.locator('[data-microphone-gate]')).toBeVisible();
-  await expect(page.locator('[data-action="toggle-playback"]')).toHaveCount(0);
-  await expect(page.locator('[data-action="toggle-recording"]')).toHaveCount(0);
+  await expect(page.locator('[data-practice-lane] [data-microphone-gate]')).toBeVisible();
+  await expect(page.locator('[data-practice-transport]')).toBeVisible();
+  await expect(page.locator('[data-action="toggle-playback"]')).toBeDisabled();
+  await expect(page.locator('[data-action="toggle-recording"]')).toBeDisabled();
+  await expect(page.locator('[data-action="open-practice-settings"]')).toBeEnabled();
 
   // The pitch worklet is prepared before the microphone is requested (Redesign 2026-11 §9.4).
   await page.waitForFunction(() => typeof window.__completeMicrophoneRequest === 'function');
   await page.evaluate(() => window.__completeMicrophoneRequest());
 
-  await expect(page.locator('.pitch-canvas')).toBeVisible();
+  await expect(page.locator('[data-microphone-gate]')).toHaveCount(0);
   await expect(page.locator('[data-live-curve]')).toBeAttached();
-  await expect(page.locator('[data-action="toggle-playback"]')).toBeVisible();
+  await expect(page.locator('[data-action="toggle-playback"]')).toBeEnabled();
+  await expect(page.locator('[data-action="toggle-recording"]')).toBeEnabled();
   await expect(page.locator('[data-action="start-pitch-monitor"]')).toHaveCount(0);
 });
 
@@ -143,8 +162,8 @@ async function startWarmupPractice(page) {
 
 /** Practice follows the A3 tone through the pipeline the page marks as running, after one microphone request. */
 async function expectLiveA3(page, pipeline) {
-  await expect(page.locator('.pitch-canvas')).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('[data-live-note]')).toHaveText('A3', { timeout: 15_000 });
+  await expect(page.locator('[data-practice-lane]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-live-note]')).toHaveText('1옥 라 · A3', { timeout: 15_000 });
   await expect(page.locator('html')).toHaveAttribute('data-pitch-pipeline', pipeline);
   await expect(page.locator('[data-microphone-gate]')).toHaveCount(0);
   await expect(page.evaluate(() => window.__microphoneRequests)).resolves.toBe(1);
@@ -239,7 +258,7 @@ test('reloads and starts the default worklet pitch pipeline with worker assets o
 
   await startWarmupPractice(page);
 
-  await expect(page.locator('.pitch-canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-practice-lane]')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('html')).toHaveAttribute('data-pitch-pipeline', 'worklet');
   await expect(page.locator('[data-live-status]')).toBeVisible();
   expect(failedRequests).toEqual([]);
@@ -250,11 +269,13 @@ test('uses the selected Korean high note as the exact practice chart top', async
   await page.getByRole('button', { name: '스케일 만들기' }).click();
   await page.getByRole('button', { name: '저장하고 스케일 시작' }).click();
 
+  await openPracticeSettings(page);
   const highest = page.locator('select[name="pitch-viewport-highest"]');
   await highest.selectOption('72');
 
-  await expect(highest.locator('option:checked')).toHaveText('C5 (3옥 도)');
-  await expect(page.locator('[data-pitch-viewport-status]')).toHaveText('그래프 상단 C5 (3옥 도)에 고정됩니다.');
+  await expect(highest.locator('option:checked')).toHaveText('3옥 도 · C5');
+  await expect(page.locator('[data-pitch-viewport-status]')).toHaveText('그래프 상단 3옥 도 · C5에 고정됩니다.');
+  await closeSheet(page);
   await expect(page.locator('[data-pitch-octave-label="C4"]')).toBeVisible();
   await expect(page.locator('[data-pitch-octave-label="C5"]')).toBeVisible();
   await expect(page.locator('[data-pitch-octave-label="E5"]')).toHaveCount(0);
@@ -272,49 +293,78 @@ test('advances an English two-pass warm-up header only at the next first-note cl
   await page.locator('select[name="warmup-rest"]').selectOption('2');
   await page.locator('[data-action="start-warmup"]').click();
 
-  await expect(page.locator('.practice-stage')).toHaveText('Practice 1 of 2');
+  await expect(page.locator('.practice-stage')).toHaveText('Rep 1/2');
   await page.locator('[data-action="toggle-playback"]').click();
   await expect.poll(async () => {
     await page.clock.fastForward(1);
     return page.locator('[data-target-note]').textContent();
   }, { intervals: [1], timeout: 10_000 }).toBe('C3');
   await page.clock.fastForward(13_249);
-  await expect(page.locator('.practice-stage')).toHaveText('Practice 1 of 2');
+  await expect(page.locator('.practice-stage')).toHaveText('Rep 1/2');
 
   await page.clock.fastForward(1);
-  await expect(page.locator('.practice-stage')).toHaveText('Practice 2 of 2');
+  await expect(page.locator('.practice-stage')).toHaveText('Rep 2/2');
   await expect(page.locator('.practice-stage')).not.toContainText(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
 
-  await page.locator('select[name="practice-loop-count"]').selectOption('5');
-  await expect(page.locator('.practice-stage')).toHaveText('Practice 2 of 2');
+  // Redesign §5-1 R1-1: a warm-up's practice settings have no repeat controls.
+  await openPracticeSettings(page);
+  await expect(page.locator('select[name="practice-loop-count"]')).toHaveCount(0);
+  await closeSheet(page);
 
   await page.clock.fastForward(11_249);
-  await expect(page.locator('.practice-stage')).toHaveText('Practice 2 of 2');
+  await expect(page.locator('.practice-stage')).toHaveText('Rep 2/2');
   await page.clock.fastForward(1);
-  await expect(page.locator('.practice-stage')).toHaveText('Practice 1 of 5');
+  await expect(page.locator('.practice-stage')).toHaveText('Rep 1/2');
 });
 
-test('persists repeat and rest changes made after saving a piano scale', async ({ page }) => {
+// The song path of the run total (a warm-up has no repeat change in Practice): a repeat count changed in S4a during
+// a run shows from the next run start only, also after Practice re-renders for the recording notice.
+test('keeps a song run at its repeat total through a mid-run repeat change and a re-render', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('[data-action="new-template"]').first().click();
+  await page.locator('input[type="file"]').setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: createToneWav(10) });
+  await expect(page.locator('[data-source-preview]')).toBeVisible();
+  await page.locator('[data-action="start-practice"]').click();
+  await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
+  const stage = page.locator('[data-action="open-range-sheet"] .practice-stage');
+  await expect(stage).toHaveText('1/3회');
+  await page.locator('[data-action="toggle-playback"]').click();
+  await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
+
+  await openPracticeSettings(page);
+  await page.locator('select[name="practice-loop-count"]').selectOption('5');
+  await expect(page.locator('select[name="practice-loop-count"]')).toBeEnabled();
+  await closeSheet(page);
+  await expect(stage).toHaveText('1/3회');
+
+  await page.locator('[data-action="toggle-recording"]').click();
+  await page.locator('[data-action="cancel-recording-preflight"]').click();
+  await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
+  await expect(stage).toHaveText('1/3회');
+});
+
+test('keeps the repeats and rest set for a piano scale and offers no repeat change in its practice', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '스케일 만들기' }).click();
   await page.locator('select[name="warmup-start"]').selectOption('C3');
   await page.locator('select[name="warmup-highest"]').selectOption('C5');
   await page.locator('select[name="warmup-interval"]').selectOption('3');
   await page.locator('select[name="warmup-direction"]').selectOption('up');
+  await page.locator('select[name="warmup-passes"]').selectOption('5');
+  await page.locator('select[name="warmup-rest"]').selectOption('4');
   await page.getByRole('button', { name: '저장하고 스케일 시작' }).click();
 
-  await page.locator('select[name="practice-loop-count"]').selectOption('5');
-  await page.locator('select[name="practice-rest"]').selectOption('4');
-  await expect(page.locator('[data-practice-settings]')).toContainText('5회 반복 / 4초 휴식');
+  await expect(page.locator('.practice-stage')).toHaveText('1/5회');
+  await openPracticeSettings(page);
+  await expect(page.locator('select[name="practice-loop-count"], select[name="practice-rest"]')).toHaveCount(0);
+  await closeSheet(page);
 
   await page.getByRole('button', { name: '연습 끝내기' }).click();
   await page.getByRole('button', { name: /피아노 스케일 · C3–C5/ }).click();
-  await expect(page.locator('select[name="practice-loop-count"]')).toHaveValue('5');
-  await expect(page.locator('select[name="practice-rest"]')).toHaveValue('4');
-  await expect(page.locator('.practice-stage')).toHaveText('5회 중 1회');
+  await expect(page.locator('.practice-stage')).toHaveText('1/5회');
 
   await page.getByRole('button', { name: '기준음 재생' }).click();
-  await expect(page.locator('.practice-stage')).toHaveText('5회 중 1회');
+  await expect(page.locator('.practice-stage')).toHaveText('1/5회');
 });
 
 test('records a generated warm-up with fake microphone and camera devices', async ({ page, context }, testInfo) => {
@@ -330,10 +380,12 @@ test('records a generated warm-up with fake microphone and camera devices', asyn
   await page.getByRole('button', { name: '저장하고 스케일 시작' }).click();
   await expect(page.locator('[data-reference-curve]')).toHaveCount(0);
   await page.getByRole('button', { name: '기준음 재생' }).click();
-  await expect(page.locator('[data-target-note]')).toHaveText('C3');
+  await expect(page.locator('[data-target-note]')).toHaveText('1옥 도 · C3');
+  await openPracticeSettings(page);
   const cameraMode = page.getByRole('button', { name: '카메라 포함', exact: true });
   await cameraMode.click();
   await expect(cameraMode).toHaveAttribute('aria-pressed', 'true');
+  await closeSheet(page);
   await page.getByRole('button', { name: '녹음 시작' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '녹음 시작' }).click();
 
@@ -379,7 +431,7 @@ test('records a generated warm-up with fake microphone and camera devices', asyn
   await expect(savedRow).toHaveCount(1);
 });
 
-test('shows the automatic reference legend after explicit local analysis', async ({ page }) => {
+test('shows the estimated-reference badge in the lane after explicit local analysis', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '새 연습 만들기' }).click();
   await page.locator('input[type="file"]').setInputFiles('public/audio/piano/kawai-c4.mp3');
@@ -391,7 +443,7 @@ test('shows the automatic reference legend after explicit local analysis', async
   await expect(analysisButton).toBeEnabled();
   await expect(saveButton).toBeEnabled();
   await expect(page.locator('[data-source-reference-lane]')).toHaveCount(0);
-  await expect(page.locator('[data-pitch-legend]')).toHaveCount(0);
+  await expect(page.locator('[data-reference-estimate-badge]')).toHaveCount(0);
 
   await analysisButton.click();
 
@@ -404,7 +456,7 @@ test('shows the automatic reference legend after explicit local analysis', async
 
   await saveButton.click();
 
-  await expect(page.locator('[data-pitch-legend]')).toHaveText('주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.', { timeout: 15_000 });
+  await expect(page.locator('[data-practice-lane] [data-reference-estimate-badge]')).toHaveText('추정 기준', { timeout: 15_000 });
 });
 
 test('analyzes only the trimmed source range and keeps its absolute timeline position', async ({ page }) => {
@@ -519,14 +571,16 @@ test('saves an in-place practice title and restores it when the template is reop
   await expect(page.locator('[data-source-preview]')).toBeVisible();
   await page.getByRole('button', { name: '저장하고 연습 시작' }).click();
 
+  await openPracticeSettings(page);
   const title = page.locator('input[name="practice-title"]');
   await expect(title).toBeVisible();
   await title.fill('이별 택시 후렴');
-  await title.press('Enter');
-  await expect(title).toHaveValue('이별 택시 후렴');
+  await closeSheet(page);
+  await expect(page.locator('[data-practice-title]')).toHaveText('이별 택시 후렴');
 
   await page.getByRole('button', { name: '연습 끝내기' }).click();
   await page.getByRole('button', { name: /이별 택시 후렴/ }).click();
+  await expect(page.locator('[data-practice-title]')).toHaveText('이별 택시 후렴');
   await expect(page.locator('input[name="practice-title"]')).toHaveValue('이별 택시 후렴');
 });
 
@@ -617,6 +671,7 @@ test('fine-tunes the practice range by 0.1 s with 44 px controls at 320 px in Ko
   await page.locator('input[type="file"]').setInputFiles('public/audio/piano/kawai-c4.mp3');
   await expect(page.locator('[data-source-preview]')).toBeVisible();
   await page.getByRole('button', { name: '저장하고 연습 시작' }).click();
+  await openRangeSheet(page);
 
   const start = page.locator('[data-practice-range-start]');
   const end = page.locator('[data-practice-range-end]');
@@ -630,6 +685,7 @@ test('fine-tunes the practice range by 0.1 s with 44 px controls at 320 px in Ko
   await page.keyboard.press('Enter');
   await expect(end).not.toHaveText(wholeEnd);
   const movedEnd = (await end.textContent()) ?? '';
+  await closeSheet(page);
 
   await page.locator('[data-action="open-library"]').click();
   await expect(page.locator('.template-row').first()).toContainText(`00:00.0부터 ${movedEnd}`);
@@ -643,6 +699,7 @@ test('fine-tunes the practice range by 0.1 s with 44 px controls at 320 px in Ko
   await page.locator('[data-action="open-library"]').click();
   await page.locator('[data-action="open-template"]').first().click();
   await expect(end).toHaveText(movedEnd);
+  await openRangeSheet(page);
   await expect(page.locator('[data-practice-range] legend')).toHaveText('Tramo de práctica');
   await expectPracticeRangeControlsFit(page, { pageFits: true });
 });
@@ -654,6 +711,11 @@ async function createBundledSongPractice(page) {
   await expect(page.locator('[data-source-preview]')).toBeVisible();
   await page.getByRole('button', { name: '저장하고 연습 시작' }).click();
   await expect(page.locator('[data-practice-range-start]')).toHaveText('00:00.0');
+}
+
+async function createBundledSongPracticeWithRangeSheet(page) {
+  await createBundledSongPractice(page);
+  await openRangeSheet(page);
 }
 
 // Every range button and time output stays inside the range group and clear of every other one.
@@ -687,12 +749,13 @@ async function practiceRangeGeometryProblems(page) {
 
 test('keeps the practice range controls 44 px high and clear of each other from 320 px to desktop in Korean, Japanese and Spanish', async ({ page }) => {
   await page.setViewportSize({ width: 414, height: 900 });
-  await createBundledSongPractice(page);
+  await createBundledSongPracticeWithRangeSheet(page);
   // Both buttons of each pair are shown enabled, at their widest copy.
   await page.locator('[data-action="range-start-later"]').click();
   const problems = [];
   for (const locale of ['ko', 'ja', 'es']) {
     if (locale !== 'ko') {
+      await closeSheet(page);
       await page.locator('[data-action="open-library"]').click();
       await page.locator('[data-action="open-settings"]').click();
       await page.locator(`[data-language-option="${locale}"]`).click();
@@ -700,6 +763,7 @@ test('keeps the practice range controls 44 px high and clear of each other from 
       await page.locator('[data-action="open-library"]').click();
       await page.locator('[data-action="open-template"]').first().click();
       await expect(page.locator('[data-practice-range-start]')).toHaveText('00:00.1');
+      await openRangeSheet(page);
     }
     for (const width of [320, 375, 414, 430, 456, 1280]) {
       await page.setViewportSize({ width, height: 900 });
@@ -712,7 +776,7 @@ test('keeps the practice range controls 44 px high and clear of each other from 
 });
 
 test('moves keyboard focus to the other range button when the focused one reaches its limit', async ({ page }) => {
-  await createBundledSongPractice(page);
+  await createBundledSongPracticeWithRangeSheet(page);
   const earlier = page.locator('[data-action="range-start-earlier"]');
   const later = page.locator('[data-action="range-start-later"]');
   await later.focus();
@@ -905,6 +969,9 @@ test('stops a playing warm-up when the page is hidden and plays no further targe
 // Every note and status the Practice pitch heading can show; tests/i18n/catalog.test.ts checks this file against the catalog.
 const pitchHeadingCopy = JSON.parse(readFileSync(new URL('../../tests/i18n/pitch-heading-copy.json', import.meta.url), 'utf8'));
 
+// Redesign §5-2: a Korean screen names a note "2옥 라♯ · A♯4" by default; every other locale uses only "A♯4".
+const KOREAN_NOTE_NAMES = { 'A♯4': '2옥 라♯ · A♯4', 'C♯6': '4옥 도♯ · C♯6', 'D♯4': '2옥 레♯ · D♯4', 'G♯5': '3옥 솔♯ · G♯5' };
+
 // The real empty, voiced and target states, plus one deliberately over-wide status that has to wrap inside its pill.
 function pitchHeadingStates(copy, notes) {
   const states = [[copy.notDetected, copy.waitingForInput], [copy.notDetected, copy.analysingPitch]];
@@ -922,52 +989,38 @@ function pitchHeadingStates(copy, notes) {
   return { states, overWide: [notes[0], Array(4).fill(longest).join(' ')] };
 }
 
-// Injects each note/status pair and measures it in one synchronous pass, so the live pitch updater cannot
-// interleave. Returns the problems, the column width and the layout mode (stacked or beside) shared by every state.
-async function pitchHeadingLayout(page, { states, overWide }) {
+// Injects each note/status pair into the lane heading and measures it in one synchronous pass, so the live pitch
+// updater cannot interleave. The heading lies over the chart (redesign §5-1 R1-1): the note stays on one unclipped
+// line, the status wraps inside its pill, both stay inside the lane, and no text moves or resizes the chart.
+async function laneHeadingLayout(page, { states, overWide }) {
   return page.evaluate(async ({ pairs, wide }) => {
     await document.fonts.ready;
     const problems = [];
-    const card = document.querySelector('.practice-page');
-    const canvas = card.querySelector('.pitch-canvas');
-    const heading = canvas.querySelector('.pitch-heading');
+    const lane = document.querySelector('[data-practice-lane]');
+    const heading = lane.querySelector('.lane-heading');
     const note = heading.querySelector('[data-live-note]');
-    const noteBlock = note.parentElement;
     const status = heading.querySelector('[data-live-status]');
+    const chart = lane.querySelector('[data-lane-chart-box]');
     const original = [note.textContent, status.textContent];
-    const probe = (element, css) => {
-      const clone = element.cloneNode(true);
-      clone.style.cssText = `position: absolute; visibility: hidden; max-inline-size: none; ${css}`;
-      heading.append(clone);
-      const box = clone.getBoundingClientRect();
-      clone.remove();
-      return box;
-    };
-    const cardStyle = getComputedStyle(card);
-    const cardBox = card.getBoundingClientRect();
-    const columnLeft = cardBox.left + parseFloat(cardStyle.borderLeftWidth) + parseFloat(cardStyle.paddingLeft);
-    const columnRight = cardBox.right - parseFloat(cardStyle.borderRightWidth) - parseFloat(cardStyle.paddingRight);
-    const gap = parseFloat(getComputedStyle(heading).columnGap);
+    const laneStyle = getComputedStyle(lane);
+    const laneBox = lane.getBoundingClientRect();
+    const columnLeft = laneBox.left + parseFloat(laneStyle.borderLeftWidth) + parseFloat(laneStyle.paddingLeft);
+    const columnRight = laneBox.right - parseFloat(laneStyle.borderRightWidth) - parseFloat(laneStyle.paddingRight);
+    const chartBox = chart.getBoundingClientRect();
     const lineHeight = parseFloat(getComputedStyle(note).lineHeight);
-    if (!Number.isFinite(gap) || !Number.isFinite(lineHeight)) {
-      problems.push(`unmeasurable heading gap ${gap} or note line height ${lineHeight}`);
+    if (!Number.isFinite(lineHeight)) {
+      problems.push(`unmeasurable note line height ${lineHeight}`);
     }
-    const modes = new Set();
-    const heights = [];
     let overWideWrapped = false;
     for (const [noteText, statusText] of [...pairs, wide]) {
-      const isOverWide = noteText === wide[0] && statusText === wide[1];
       note.textContent = noteText;
       status.textContent = statusText;
       const label = `"${noteText}" + "${statusText}"`;
-      for (const [name, element] of [['canvas', canvas], ['heading', heading], ['note block', noteBlock], ['note', note], ['status', status]]) {
+      for (const [name, element] of [['heading', heading], ['note', note], ['status', status]]) {
         const box = element.getBoundingClientRect();
         if (box.left < columnLeft - 0.5 || box.right > columnRight + 0.5) {
-          problems.push(`${label}: ${name} [${box.left.toFixed(1)}, ${box.right.toFixed(1)}] leaves the card content box [${columnLeft.toFixed(1)}, ${columnRight.toFixed(1)}]`);
+          problems.push(`${label}: ${name} [${box.left.toFixed(1)}, ${box.right.toFixed(1)}] leaves the lane content box [${columnLeft.toFixed(1)}, ${columnRight.toFixed(1)}]`);
         }
-      }
-      if (heading.scrollWidth > heading.clientWidth + 0.5) {
-        problems.push(`${label}: heading scrolls ${heading.scrollWidth} px in ${heading.clientWidth} px`);
       }
       if (document.documentElement.scrollWidth > document.documentElement.clientWidth) {
         problems.push(`${label}: document is ${document.documentElement.scrollWidth} px wide in ${document.documentElement.clientWidth} px`);
@@ -977,47 +1030,26 @@ async function pitchHeadingLayout(page, { states, overWide }) {
         problems.push(`${label}: note is ${noteBox.height.toFixed(1)} px high for a ${lineHeight.toFixed(1)} px line`);
       }
       if (note.scrollWidth > note.clientWidth + 0.5) {
-        problems.push(`${label}: note text ${note.scrollWidth} px overflows its ${note.clientWidth} px box`);
+        problems.push(`${label}: note text ${note.scrollWidth} px is clipped in its ${note.clientWidth} px box`);
       }
       if (status.scrollWidth > status.clientWidth + 0.5) {
         problems.push(`${label}: status text ${status.scrollWidth} px is clipped in its ${status.clientWidth} px pill`);
       }
-      const headingBox = heading.getBoundingClientRect();
-      const blockBox = noteBlock.getBoundingClientRect();
-      const statusBox = status.getBoundingClientRect();
-      const mode = Math.abs(statusBox.top - blockBox.top) <= 1 ? 'beside' : statusBox.top >= blockBox.bottom - 0.5 ? 'stacked' : 'overlapping';
-      modes.add(mode);
-      const oneLine = probe(status, 'inline-size: max-content; white-space: nowrap;');
-      const room = mode === 'beside' ? headingBox.width - blockBox.width - gap : headingBox.width;
-      const wraps = statusBox.height > oneLine.height + 1;
-      if (oneLine.width > room + 0.5 && !wraps) {
-        problems.push(`${label}: a ${oneLine.width.toFixed(1)} px status did not wrap in ${room.toFixed(1)} px`);
+      const box = chart.getBoundingClientRect();
+      if (['top', 'left', 'width', 'height'].some((side) => Math.abs(box[side] - chartBox[side]) > 0.5)) {
+        problems.push(`${label}: the chart moved to ${box.width.toFixed(1)}×${box.height.toFixed(1)} at (${box.left.toFixed(1)}, ${box.top.toFixed(1)})`);
       }
-      if (mode === 'beside' && statusBox.height > blockBox.height + 0.5) {
-        problems.push(`${label}: status beside the note is ${statusBox.height.toFixed(1)} px high, taller than the ${blockBox.height.toFixed(1)} px note`);
-      }
-      if (isOverWide && wraps) {
+      const statusLine = parseFloat(getComputedStyle(status).lineHeight);
+      if (noteText === wide[0] && statusText === wide[1] && status.getBoundingClientRect().height > statusLine * 1.5) {
         overWideWrapped = true;
       }
-      // Only a stacked status wider than the column (or within half a pixel of it) may change the heading height.
-      if (!(mode === 'stacked' && oneLine.width > headingBox.width - 0.5)) {
-        heights.push([label, headingBox.height]);
-      }
-    }
-    if (modes.size !== 1) {
-      problems.push(`the status position depends on the text: ${[...modes].join(', ')}`);
-    }
-    const tallest = heights.reduce((most, entry) => (entry[1] > most[1] ? entry : most), heights[0]);
-    const shortest = heights.reduce((least, entry) => (entry[1] < least[1] ? entry : least), heights[0]);
-    if (tallest && tallest[1] - shortest[1] > 0.5) {
-      problems.push(`the heading height changes with the text: ${shortest[1].toFixed(1)} px for ${shortest[0]}, ${tallest[1].toFixed(1)} px for ${tallest[0]}`);
     }
     [note.textContent, status.textContent] = original;
-    return { problems, column: columnRight - columnLeft, mode: modes.size === 1 ? [...modes][0] : 'mixed', overWideWrapped };
+    return { problems, overWideWrapped };
   }, { pairs: states, wide: overWide });
 }
 
-test('fits the practice pitch heading in its column from 320 px to desktop in all six locales for every status', async ({ page }) => {
+test('fits the practice lane heading over the chart from 320 px to desktop in all six locales for every status', async ({ page }) => {
   test.setTimeout(180_000);
   // A silent microphone keeps the rendered empty state on its waiting label; the request completes on demand.
   await page.addInitScript(() => {
@@ -1034,11 +1066,10 @@ test('fits the practice pitch heading in its column from 320 px to desktop in al
   }
   widths.push(768, 1024, 1280);
   const oneLinePillProblems = () => page.evaluate(() => [...document.querySelectorAll('.section-count, .status-pill, .practice-stage')]
-    .filter((pill) => !pill.closest('.pitch-heading') && getComputedStyle(pill).whiteSpace !== 'nowrap')
+    .filter((pill) => !pill.closest('.lane-heading') && getComputedStyle(pill).whiteSpace !== 'nowrap')
     .map((pill) => `${pill.className} "${pill.textContent}" is ${getComputedStyle(pill).whiteSpace}`));
 
   const problems = [];
-  const thresholds = {};
   for (const [locale, copy] of Object.entries(pitchHeadingCopy.locales)) {
     await page.setViewportSize({ width: 414, height: 900 });
     await page.goto('/');
@@ -1053,35 +1084,23 @@ test('fits the practice pitch heading in its column from 320 px to desktop in al
     problems.push(...(await oneLinePillProblems()).map((problem) => `${locale} microphone gate: ${problem}`));
     await page.waitForFunction(() => typeof window.__completeMicrophoneRequest === 'function');
     await page.evaluate(() => window.__completeMicrophoneRequest());
-    await expect(page.locator('.pitch-canvas')).toBeVisible();
+    await expect(page.locator('[data-microphone-gate]')).toHaveCount(0);
     await expect(page.locator('[data-live-note]')).toHaveText(copy.notDetected);
     await expect(page.locator('[data-live-status]')).toHaveText(copy.waitingForInput);
     problems.push(...(await oneLinePillProblems()).map((problem) => `${locale} practice: ${problem}`));
     await page.mouse.move(0, 0);
-    const states = pitchHeadingStates(copy, pitchHeadingCopy.notes);
-    const layouts = [];
+    const notes = locale === 'ko' ? pitchHeadingCopy.notes.map((note) => KOREAN_NOTE_NAMES[note]) : pitchHeadingCopy.notes;
+    const states = pitchHeadingStates(copy, notes);
+    let overWideWrapped = false;
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
-      const layout = await pitchHeadingLayout(page, states);
-      layouts.push({ width, ...layout });
+      const layout = await laneHeadingLayout(page, states);
+      overWideWrapped ||= layout.overWideWrapped;
       problems.push(...layout.problems.map((problem) => `${locale} ${width} px: ${problem}`));
     }
-    // Stacked below one column width, beside at and above it, the same in every locale.
-    const stacked = layouts.filter((layout) => layout.mode === 'stacked').map((layout) => layout.column);
-    const beside = layouts.filter((layout) => layout.mode === 'beside').map((layout) => layout.column);
-    if (stacked.length > 0 && beside.length > 0 && Math.max(...stacked) >= Math.min(...beside)) {
-      problems.push(`${locale}: stacked at a ${Math.max(...stacked).toFixed(1)} px column but beside at ${Math.min(...beside).toFixed(1)} px`);
-    }
-    thresholds[locale] = [Math.max(...stacked).toFixed(1), Math.min(...beside).toFixed(1)];
-    if (layouts.at(-1).mode !== 'beside') {
-      problems.push(`${locale} 1280 px: the status is ${layouts.at(-1).mode}, not beside the note`);
-    }
-    for (const mode of ['stacked', 'beside']) {
-      if (!layouts.some((layout) => layout.mode === mode && layout.overWideWrapped)) {
-        problems.push(`${locale}: the over-wide status never wrapped inside its pill while ${mode}`);
-      }
+    if (!overWideWrapped) {
+      problems.push(`${locale}: the over-wide status never wrapped inside its pill`);
     }
   }
   expect(problems).toEqual([]);
-  expect(new Set(Object.values(thresholds).map((threshold) => threshold.join(' to '))).size).toBe(1);
 });

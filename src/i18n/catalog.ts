@@ -78,6 +78,8 @@ export type UiFeedbackMessageKey =
   | 'settings-language-save-failed'
   | 'settings-ad-consent-save-failed'
   | 'settings-calibration-save-failed'
+  | 'settings-notation-save-failed'
+  | 'settings-reference-display-save-failed'
   | 'warmup-save-list-stale'
   | 'recording-storage-low'
   | 'template-source-missing'
@@ -821,13 +823,9 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
   en: {
     '연습 제목': 'Practice title',
     '연습 끝내기': 'End practice',
-    '현재 연습': 'Current practice',
-    '현재 음정': 'Current pitch',
     '현재 키 조절': 'Current key controls',
     '키 한 반음 낮춤': 'Lower key by one semitone',
     '키 한 반음 높임': 'Raise key by one semitone',
-    '최근 10초 내 목소리 피치 변화': 'Voice pitch over the last 10 seconds',
-    '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': 'This is your voice over the last 10 seconds, not the original melody. Silent sections are not connected.',
     '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': 'Pitch monitoring and recording are hidden because microphone access is unavailable. Allow access in your browser settings, then reload the page.',
     '로컬 녹음 안내': 'Local recording notice',
     '이어폰을 사용하고 있나요?': 'Are you using headphones?',
@@ -988,13 +986,9 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
   ja: {
     '연습 제목': '練習タイトル',
     '연습 끝내기': '練習を終了',
-    '현재 연습': '現在の練習',
-    '현재 음정': '現在のピッチ',
     '현재 키 조절': '現在のキー調整',
     '키 한 반음 낮춤': 'キーを1半音下げる',
     '키 한 반음 높임': 'キーを1半音上げる',
-    '최근 10초 내 목소리 피치 변화': '直近10秒間の声のピッチ変化',
-    '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': '原曲のメロディーではなく、直近10秒間の声を表示します。無音区間は線でつなぎません。',
     '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': 'マイクを利用できないため、ピッチ表示と録音を非表示にしています。ブラウザ設定でアクセスを許可してから、ページを再読み込みしてください。',
     '로컬 녹음 안내': 'ローカル録音の案内',
     '이어폰을 사용하고 있나요?': 'イヤホンを使用していますか？',
@@ -1155,13 +1149,9 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
   'zh-CN': {
     '연습 제목': '练习标题',
     '연습 끝내기': '结束练习',
-    '현재 연습': '当前练习',
-    '현재 음정': '当前音高',
     '현재 키 조절': '当前移调控制',
     '키 한 반음 낮춤': '降低一个半音',
     '키 한 반음 높임': '升高一个半音',
-    '최근 10초 내 목소리 피치 변화': '最近 10 秒的人声音高变化',
-    '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': '这里显示的是你最近 10 秒的声音，而不是原曲旋律。静音片段不会用线连接。',
     '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': '麦克风不可用，因此已隐藏音高监测和录音。请在浏览器设置中允许访问，然后重新加载页面。',
     '로컬 녹음 안내': '本地录音提示',
     '이어폰을 사용하고 있나요?': '你正在使用耳机吗？',
@@ -1322,13 +1312,9 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
   'zh-TW': {
     '연습 제목': '練習標題',
     '연습 끝내기': '結束練習',
-    '현재 연습': '目前練習',
-    '현재 음정': '目前音高',
     '현재 키 조절': '目前移調控制',
     '키 한 반음 낮춤': '降低一個半音',
     '키 한 반음 높임': '升高一個半音',
-    '최근 10초 내 목소리 피치 변화': '最近 10 秒的人聲音高變化',
-    '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': '這裡顯示的是你最近 10 秒的聲音，而不是原曲旋律。靜音片段不會用線連接。',
     '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': '麥克風無法使用，因此已隱藏音高監測與錄音。請在瀏覽器設定中允許存取，然後重新載入頁面。',
     '로컬 녹음 안내': '本機錄音提示',
     '이어폰을 사용하고 있나요?': '你正在使用耳機嗎？',
@@ -1489,13 +1475,9 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
   es: {
     '연습 제목': 'Título de práctica',
     '연습 끝내기': 'Terminar práctica',
-    '현재 연습': 'Práctica actual',
-    '현재 음정': 'Tono actual',
     '현재 키 조절': 'Controles de tono actuales',
     '키 한 반음 낮춤': 'Bajar el tono un semitono',
     '키 한 반음 높임': 'Subir el tono un semitono',
-    '최근 10초 내 목소리 피치 변화': 'Cambios de tono de la voz durante los últimos 10 segundos',
-    '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.': 'Se muestra tu voz de los últimos 10 segundos, no la melodía original. Las secciones en silencio no se conectan.',
     '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': 'El control de tono y la grabación están ocultos porque el micrófono no está disponible. Permite el acceso en la configuración del navegador y vuelve a cargar la página.',
     '로컬 녹음 안내': 'Aviso de grabación local',
     '이어폰을 사용하고 있나요?': '¿Estás usando auriculares?',
@@ -1918,16 +1900,31 @@ export function practiceRuntimeMessage(
   return messages[locale][key];
 }
 
-export function practiceStageMessage(locale: AppLocale, currentPass: number, totalPasses: number): string {
-  const messages: Record<AppLocale, string> = {
-    ko: `${totalPasses}회 중 ${currentPass}회`,
-    en: `Practice ${currentPass} of ${totalPasses}`,
-    ja: `${totalPasses}回中${currentPass}回目`,
-    'zh-CN': `第 ${currentPass} 次，共 ${totalPasses} 次`,
-    'zh-TW': `第 ${currentPass} 次，共 ${totalPasses} 次`,
-    es: `Repetición ${currentPass} de ${totalPasses}`
+/** The repetition of the pass that plays or comes next, out of the passes of the run ("반복 n/N", redesign §5-1). */
+export function practicePassLabel(locale: AppLocale, pass: number, totalPasses: number): string {
+  const labels: Record<AppLocale, string> = {
+    ko: `${pass}/${totalPasses}회`,
+    en: `Rep ${pass}/${totalPasses}`,
+    ja: `${pass}/${totalPasses}回`,
+    'zh-CN': `${pass}/${totalPasses}次`,
+    'zh-TW': `${pass}/${totalPasses}次`,
+    es: `Rep. ${pass}/${totalPasses}`
   };
-  return messages[locale];
+  return labels[locale];
+}
+
+/** The rest display between passes: the next repetition and the whole seconds until it starts (redesign §5-1). */
+export function practiceRestLabel(locale: AppLocale, nextPass: number, totalPasses: number, seconds: number): string {
+  const pass = practicePassLabel(locale, nextPass, totalPasses);
+  const labels: Record<AppLocale, string> = {
+    ko: `${pass} · 다음 시작까지 ${seconds}`,
+    en: `${pass} · starts in ${seconds}`,
+    ja: `${pass} · 開始まで${seconds}`,
+    'zh-CN': `${pass} · ${seconds} 秒后开始`,
+    'zh-TW': `${pass} · ${seconds} 秒後開始`,
+    es: `${pass} · empieza en ${seconds}`
+  };
+  return labels[locale];
 }
 
 /**
@@ -1988,7 +1985,7 @@ export function uiFeedbackMessage(
       'source-analyze-failed': '원곡 파일을 이 기기에서 분석할 수 없습니다.',
       'source-preview-resume-failed': '이 브라우저에서 원곡 미리듣기를 이어갈 수 없습니다.',
       'leave-recording-failed': '진행 중인 로컬 녹음을 저장하지 못했습니다. 다시 시도하세요.',
-      'queued-key': `${shift}반음은 다음 반복에 적용됩니다.`,
+      'queued-key': `키 ${shift} 준비 중 · 다음 반복부터 적용`,
       'queued-tempo': `${tempo} 속도는 다음 반복에 적용됩니다.`,
       'queued-range': '바꾼 구간은 다음 반복부터 적용됩니다.',
       'practice-range-save-failed': '연습 구간을 저장하지 못해 이전 구간으로 되돌렸습니다. 다시 시도하세요.',
@@ -2003,6 +2000,8 @@ export function uiFeedbackMessage(
       'settings-language-save-failed': '언어를 저장하지 못해 이전 설정으로 되돌렸습니다. 다시 시도하세요.',
       'settings-ad-consent-save-failed': '광고 선택을 저장하지 못해 이전 설정으로 되돌렸습니다. 다시 시도하세요.',
       'settings-calibration-save-failed': '마이크 보정을 저장하지 못해 이전 값으로 되돌렸습니다. 다시 시도하세요.',
+      'settings-notation-save-failed': '음 표기를 저장하지 못해 이전 값으로 되돌렸습니다. 다시 시도하세요.',
+      'settings-reference-display-save-failed': '기준 음 표시를 저장하지 못해 이전 값으로 되돌렸습니다. 다시 시도하세요.',
       'warmup-save-list-stale': '워밍업 변경사항을 저장했지만 목록을 새로 고치지 못했습니다. 앱을 다시 열면 목록이 업데이트됩니다.',
       'recording-storage-low': '녹음을 시작하려면 이 브라우저에 200MB 이상의 여유 공간이 필요합니다.',
       'template-source-missing': '저장된 원곡 파일을 찾을 수 없습니다. 새 파일로 템플릿을 다시 만드세요.',
@@ -2043,7 +2042,7 @@ export function uiFeedbackMessage(
       'source-analyze-failed': 'This device could not analyze the source audio file.',
       'source-preview-resume-failed': 'This browser could not continue the source preview.',
       'leave-recording-failed': 'Could not save the active local recording. Try again.',
-      'queued-key': `${shift} semitones will apply on the next repeat.`,
+      'queued-key': `Preparing key ${shift} · applies from the next repeat`,
       'queued-tempo': `Playback at ${tempo} speed will apply on the next repeat.`,
       'queued-range': 'The changed range will apply from the next repeat.',
       'practice-range-save-failed': 'Could not save the practice range, so it went back to the previous range. Try again.',
@@ -2058,6 +2057,8 @@ export function uiFeedbackMessage(
       'settings-language-save-failed': 'The language was not saved and was set back. Try again.',
       'settings-ad-consent-save-failed': 'The ad choice was not saved and was set back. Try again.',
       'settings-calibration-save-failed': 'The microphone calibration was not saved and was set back. Try again.',
+      'settings-notation-save-failed': 'The note notation was not saved and was set back. Try again.',
+      'settings-reference-display-save-failed': 'The reference note display was not saved and was set back. Try again.',
       'warmup-save-list-stale': 'The warm-up changes were saved, but the list could not be refreshed. It updates when you open the app again.',
       'recording-storage-low': 'Recording needs at least 200 MB of free space in this browser.',
       'template-source-missing': 'The saved song file could not be found. Create the template again with a new file.',
@@ -2098,7 +2099,7 @@ export function uiFeedbackMessage(
       'source-analyze-failed': 'このデバイスで原曲ファイルを解析できません。',
       'source-preview-resume-failed': 'このブラウザでは原曲プレビューを続けられません。',
       'leave-recording-failed': '進行中のローカル録音を保存できません。再試行してください。',
-      'queued-key': `${shift}半音は次の反復から適用されます。`,
+      'queued-key': `キー${shift}を準備中 · 次の反復から適用`,
       'queued-tempo': `${tempo}の速度は次の反復から適用されます。`,
       'queued-range': '変更した区間は次の反復から適用されます。',
       'practice-range-save-failed': '練習区間を保存できなかったため、前の区間に戻しました。もう一度お試しください。',
@@ -2113,6 +2114,8 @@ export function uiFeedbackMessage(
       'settings-language-save-failed': '言語を保存できなかったため、元の設定に戻しました。もう一度お試しください。',
       'settings-ad-consent-save-failed': '広告の選択を保存できなかったため、元の設定に戻しました。もう一度お試しください。',
       'settings-calibration-save-failed': 'マイク補正を保存できなかったため、元の値に戻しました。もう一度お試しください。',
+      'settings-notation-save-failed': '音名の表記を保存できなかったため、元の値に戻しました。もう一度お試しください。',
+      'settings-reference-display-save-failed': '基準音の表示を保存できなかったため、元の値に戻しました。もう一度お試しください。',
       'warmup-save-list-stale': 'ウォームアップの変更は保存しましたが、一覧を更新できませんでした。アプリを開き直すと一覧が更新されます。',
       'recording-storage-low': '録音を開始するには、このブラウザに200MB以上の空き容量が必要です。',
       'template-source-missing': '保存された原曲ファイルが見つかりません。新しいファイルでテンプレートを作り直してください。',
@@ -2153,7 +2156,7 @@ export function uiFeedbackMessage(
       'source-analyze-failed': '此设备无法分析原曲文件。',
       'source-preview-resume-failed': '此浏览器无法继续原曲预览。',
       'leave-recording-failed': '无法保存正在进行的本地录音，请重试。',
-      'queued-key': `${shift} 半音将在下一次重复时应用。`,
+      'queued-key': `正在准备 ${shift} 调 · 下一次重复起应用`,
       'queued-tempo': `${tempo} 速度将在下一次重复时应用。`,
       'queued-range': '更改后的区间将从下一次重复开始应用。',
       'practice-range-save-failed': '无法保存练习区间，已恢复为之前的区间。请重试。',
@@ -2168,6 +2171,8 @@ export function uiFeedbackMessage(
       'settings-language-save-failed': '无法保存语言，已恢复为之前的设置。请重试。',
       'settings-ad-consent-save-failed': '无法保存广告选择，已恢复为之前的设置。请重试。',
       'settings-calibration-save-failed': '无法保存麦克风校准，已恢复为之前的值。请重试。',
+      'settings-notation-save-failed': '无法保存音名记法，已恢复为之前的值。请重试。',
+      'settings-reference-display-save-failed': '无法保存参考音显示设置，已恢复为之前的值。请重试。',
       'warmup-save-list-stale': '热身更改已保存，但无法刷新列表。重新打开应用后列表会更新。',
       'recording-storage-low': '开始录音需要此浏览器至少有 200MB 可用空间。',
       'template-source-missing': '找不到已保存的原曲文件。请使用新文件重新创建模板。',
@@ -2208,7 +2213,7 @@ export function uiFeedbackMessage(
       'source-analyze-failed': '此裝置無法分析原曲檔案。',
       'source-preview-resume-failed': '此瀏覽器無法繼續原曲預覽。',
       'leave-recording-failed': '無法儲存正在進行的本機錄音，請再試一次。',
-      'queued-key': `${shift} 半音將在下一次重複時套用。`,
+      'queued-key': `正在準備 ${shift} 調 · 下一次重複起套用`,
       'queued-tempo': `${tempo} 速度將在下一次重複時套用。`,
       'queued-range': '變更後的區間將從下一次重複開始套用。',
       'practice-range-save-failed': '無法儲存練習區間，已恢復為先前的區間。請再試一次。',
@@ -2223,6 +2228,8 @@ export function uiFeedbackMessage(
       'settings-language-save-failed': '無法儲存語言，已恢復為先前的設定。請再試一次。',
       'settings-ad-consent-save-failed': '無法儲存廣告選擇，已恢復為先前的設定。請再試一次。',
       'settings-calibration-save-failed': '無法儲存麥克風校正，已恢復為先前的值。請再試一次。',
+      'settings-notation-save-failed': '無法儲存音名記法，已恢復為先前的值。請再試一次。',
+      'settings-reference-display-save-failed': '無法儲存參考音顯示設定，已恢復為先前的值。請再試一次。',
       'warmup-save-list-stale': '暖身變更已儲存，但無法重新整理清單。重新開啟應用程式後清單會更新。',
       'recording-storage-low': '開始錄音需要此瀏覽器至少有 200MB 可用空間。',
       'template-source-missing': '找不到已儲存的原曲檔案。請使用新檔案重新建立範本。',
@@ -2263,7 +2270,7 @@ export function uiFeedbackMessage(
       'source-analyze-failed': 'Este dispositivo no pudo analizar el archivo de audio.',
       'source-preview-resume-failed': 'Este navegador no pudo continuar la vista previa de la canción.',
       'leave-recording-failed': 'No se pudo guardar la grabación local activa. Inténtalo de nuevo.',
-      'queued-key': `${shift} semitonos se aplicarán en la siguiente repetición.`,
+      'queued-key': `Preparando tono ${shift} · desde la siguiente repetición`,
       'queued-tempo': `La velocidad de ${tempo} se aplicará en la siguiente repetición.`,
       'queued-range': 'El tramo cambiado se aplicará desde la siguiente repetición.',
       'practice-range-save-failed': 'No se pudo guardar el tramo de práctica, así que volvió al tramo anterior. Inténtalo de nuevo.',
@@ -2278,6 +2285,8 @@ export function uiFeedbackMessage(
       'settings-language-save-failed': 'No se guardó el idioma y se restableció el anterior. Inténtalo de nuevo.',
       'settings-ad-consent-save-failed': 'No se guardó la elección de anuncios y se restableció la anterior. Inténtalo de nuevo.',
       'settings-calibration-save-failed': 'No se guardó la calibración del micrófono y se restableció el valor anterior. Inténtalo de nuevo.',
+      'settings-notation-save-failed': 'No se guardó la notación de las notas y se restableció el valor anterior. Inténtalo de nuevo.',
+      'settings-reference-display-save-failed': 'No se guardó la visualización de la referencia y se restableció el valor anterior. Inténtalo de nuevo.',
       'warmup-save-list-stale': 'Los cambios del calentamiento se guardaron, pero no se pudo actualizar la lista. Se actualizará cuando vuelvas a abrir la aplicación.',
       'recording-storage-low': 'Para grabar, este navegador necesita al menos 200 MB de espacio libre.',
       'template-source-missing': 'No se encontró el archivo de origen guardado. Vuelve a crear la plantilla con un archivo nuevo.',
@@ -2416,9 +2425,7 @@ export const appSourceCopy = {
   currentKeyControls: '현재 키 조절',
   playReferenceAction: '기준음 재생',
   waiting: '대기',
-  currentPractice: '현재 연습',
   practiceTitleLabel: '연습 제목',
-  currentPitch: '현재 음정',
   notDetected: '감지 전',
   waitingForInput: '입력 대기',
   analysingPitch: '음높이 분석 중',
@@ -2427,8 +2434,6 @@ export const appSourceCopy = {
   slightlyFlat: '조금 낮음',
   fullPracticeRange: '이번 연습 전체 음역',
   rangeConnector: '부터',
-  pitchWindowNote: '원곡 멜로디가 아닌 내 목소리의 최근 10초입니다. 무음 구간은 선으로 연결하지 않습니다.',
-  livePitchChartAria: '최근 10초 내 목소리 피치 변화',
   lockChartHeightLegend: '그래프 높이 고정',
   practiceHighNoteSelectLabel: '연습 최고음',
   autoAdjustOption: '자동 조절',
@@ -2534,13 +2539,6 @@ export function loopCountLabel(locale: AppLocale, count: number): string {
   return templates[locale];
 }
 
-export function restCountdownLabel(locale: AppLocale, nextPass: number): string {
-  if (locale === 'ko') {
-    return `다음 ${nextPass}회차까지`;
-  }
-  return practiceRuntimeMessage(locale, 'rest', { nextPass });
-}
-
 export function warmupIntervalLabel(locale: AppLocale, interval: number): string {
   if (locale === 'en') {
     const named: Record<number, string> = { 2: 'By seconds', 3: 'By thirds', 4: 'By fourths', 5: 'By fifths', 8: 'By octaves' };
@@ -2590,20 +2588,185 @@ export function warmupDefaultName(locale: AppLocale, parts: WarmupNameParts): st
   return `${copy.scale} · ${range} · ${copy.step} · ${copy.direction[parts.direction]}`;
 }
 
-const KOREAN_SOLFEGE_BY_PITCH_CLASS: Partial<Record<number, string>> = {
-  0: '도',
-  2: '레',
-  4: '미',
-  5: '파',
-  7: '솔',
-  9: '라',
-  11: '시'
+const KOREAN_SOLFEGE_BY_PITCH_CLASS = ['도', '도♯', '레', '레♯', '미', '파', '파♯', '솔', '솔♯', '라', '라♯', '시'] as const;
+
+/**
+ * The Korean name of a whole MIDI note, "n옥 계이름" with n = scientific octave − 2 (redesign §5-2): E4 is
+ * "2옥 미", F♯4 "2옥 파♯" and B1 "−1옥 시".
+ */
+export function koreanNoteName(midi: number): string {
+  const octave = Math.floor(midi / 12) - 3;
+  const octaveText = octave < 0 ? `−${Math.abs(octave)}` : String(octave);
+  return `${octaveText}옥 ${KOREAN_SOLFEGE_BY_PITCH_CLASS[((midi % 12) + 12) % 12]}`;
+}
+
+export interface NoteNotationCopy {
+  legend: string;
+  hint: string;
+  both: string;
+  korean: string;
+  scientific: string;
+}
+
+// The Settings choice of the note notation. Only a Korean screen shows it (redesign §5-2).
+const noteNotationMessages: Record<AppLocale, NoteNotationCopy> = {
+  ko: { legend: '음 표기', hint: '연습 화면과 결과 화면의 음 이름을 이렇게 씁니다.', both: '함께 (2옥 미 · E4)', korean: '한국식만 (2옥 미)', scientific: '국제식만 (E4)' },
+  en: { legend: 'Note names', hint: 'How practice and result screens write note names.', both: 'Both (2옥 미 · E4)', korean: 'Korean only (2옥 미)', scientific: 'Letter names only (E4)' },
+  ja: { legend: '音名の表記', hint: '練習画面と結果画面の音名をこの表記で表示します。', both: '両方 (2옥 미 · E4)', korean: '韓国式のみ (2옥 미)', scientific: '国際式のみ (E4)' },
+  'zh-CN': { legend: '音名记法', hint: '练习和结果画面按此记法显示音名。', both: '两者 (2옥 미 · E4)', korean: '仅韩式 (2옥 미)', scientific: '仅国际式 (E4)' },
+  'zh-TW': { legend: '音名記法', hint: '練習和結果畫面依此記法顯示音名。', both: '兩者 (2옥 미 · E4)', korean: '僅韓式 (2옥 미)', scientific: '僅國際式 (E4)' },
+  es: { legend: 'Nombres de las notas', hint: 'Cómo se escriben las notas en la práctica y en los resultados.', both: 'Ambos (2옥 미 · E4)', korean: 'Solo coreano (2옥 미)', scientific: 'Solo letras (E4)' }
 };
 
-export function practiceHighNoteDisplayLabel(locale: AppLocale, midi: number, scientificLabel: string): string {
-  if (locale !== 'ko') {
-    return scientificLabel;
+export function noteNotationCopy(locale: AppLocale): NoteNotationCopy {
+  return noteNotationMessages[locale];
+}
+
+/** Copy of the practice screen, its transport and its sheets (redesign §5-1 R1-1), written per locale. */
+export interface PracticeScreenCopy {
+  transportLabel: string;
+  sectionLabel: string;
+  recordLabel: string;
+  recordingLabel: string;
+  settingsLabel: string;
+  settingsSheetTitle: string;
+  rangeSheetTitle: string;
+  closeSheet: string;
+  keyHint: string;
+  keyPending(shift: string): string;
+  referenceDisplayLegend: string;
+  referenceDisplayHint: string;
+  graphRangeLegend: string;
+  titleHint: string;
+  estimateBadge: string;
+  warmupTargetLabel: string;
+  laneAria: string;
+  mediaAria: string;
+}
+
+const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
+  ko: {
+    transportLabel: '연습 조작',
+    sectionLabel: '구간',
+    recordLabel: '녹음',
+    recordingLabel: '녹음 중',
+    settingsLabel: '설정',
+    settingsSheetTitle: '연습 설정',
+    rangeSheetTitle: '구간',
+    closeSheet: '닫기',
+    keyHint: '다음 반복부터 적용돼요. 지금 재생은 끊기지 않아요.',
+    keyPending: (shift) => `키 ${shift} 준비 중`,
+    referenceDisplayLegend: '기준 음 표시',
+    referenceDisplayHint: '다가올 음을 블록으로 보여 줘요.',
+    graphRangeLegend: '그래프 범위',
+    titleHint: '시트를 닫을 때 저장돼요.',
+    estimateBadge: '추정 기준',
+    warmupTargetLabel: '지금 목표음',
+    laneAria: '피치 레인: 지나온 내 목소리와 다가올 기준 음',
+    mediaAria: '구간과 재생 위치'
+  },
+  en: {
+    transportLabel: 'Practice controls',
+    sectionLabel: 'Section',
+    recordLabel: 'Record',
+    recordingLabel: 'Recording',
+    settingsLabel: 'Settings',
+    settingsSheetTitle: 'Practice settings',
+    rangeSheetTitle: 'Section',
+    closeSheet: 'Close',
+    keyHint: 'Applies from the next repetition. Playback keeps going.',
+    keyPending: (shift) => `Preparing key ${shift}`,
+    referenceDisplayLegend: 'Reference notes',
+    referenceDisplayHint: 'Shows the coming notes as blocks.',
+    graphRangeLegend: 'Graph range',
+    titleHint: 'Saved when the sheet closes.',
+    estimateBadge: 'Estimated reference',
+    warmupTargetLabel: 'Target now',
+    laneAria: 'Pitch lane: your voice so far and the coming reference notes',
+    mediaAria: 'Section and playback position'
+  },
+  ja: {
+    transportLabel: '練習の操作',
+    sectionLabel: '区間',
+    recordLabel: '録音',
+    recordingLabel: '録音中',
+    settingsLabel: '設定',
+    settingsSheetTitle: '練習の設定',
+    rangeSheetTitle: '区間',
+    closeSheet: '閉じる',
+    keyHint: '次の反復から適用されます。再生は止まりません。',
+    keyPending: (shift) => `キー${shift}を準備中`,
+    referenceDisplayLegend: '基準音の表示',
+    referenceDisplayHint: 'これから歌う音をブロックで表示します。',
+    graphRangeLegend: 'グラフの範囲',
+    titleHint: 'シートを閉じると保存されます。',
+    estimateBadge: '推定基準',
+    warmupTargetLabel: '今の目標音',
+    laneAria: 'ピッチレーン: これまでの声とこれからの基準音',
+    mediaAria: '区間と再生位置'
+  },
+  'zh-CN': {
+    transportLabel: '练习控制',
+    sectionLabel: '片段',
+    recordLabel: '录音',
+    recordingLabel: '录音中',
+    settingsLabel: '设置',
+    settingsSheetTitle: '练习设置',
+    rangeSheetTitle: '片段',
+    closeSheet: '关闭',
+    keyHint: '从下一次重复开始生效，当前播放不会中断。',
+    keyPending: (shift) => `正在准备 ${shift} 调`,
+    referenceDisplayLegend: '参考音显示',
+    referenceDisplayHint: '用方块显示接下来要唱的音。',
+    graphRangeLegend: '图表范围',
+    titleHint: '关闭面板时保存。',
+    estimateBadge: '估计参考',
+    warmupTargetLabel: '当前目标音',
+    laneAria: '音高轨道：你唱过的音高和接下来的参考音',
+    mediaAria: '片段和播放位置'
+  },
+  'zh-TW': {
+    transportLabel: '練習控制',
+    sectionLabel: '片段',
+    recordLabel: '錄音',
+    recordingLabel: '錄音中',
+    settingsLabel: '設定',
+    settingsSheetTitle: '練習設定',
+    rangeSheetTitle: '片段',
+    closeSheet: '關閉',
+    keyHint: '從下一次重複開始套用，目前播放不會中斷。',
+    keyPending: (shift) => `正在準備 ${shift} 調`,
+    referenceDisplayLegend: '參考音顯示',
+    referenceDisplayHint: '用方塊顯示接下來要唱的音。',
+    graphRangeLegend: '圖表範圍',
+    titleHint: '關閉面板時儲存。',
+    estimateBadge: '估計參考',
+    warmupTargetLabel: '目前目標音',
+    laneAria: '音高軌道：你唱過的音高和接下來的參考音',
+    mediaAria: '片段和播放位置'
+  },
+  es: {
+    transportLabel: 'Controles de práctica',
+    sectionLabel: 'Tramo',
+    recordLabel: 'Grabar',
+    recordingLabel: 'Grabando',
+    settingsLabel: 'Ajustes',
+    settingsSheetTitle: 'Ajustes de práctica',
+    rangeSheetTitle: 'Tramo',
+    closeSheet: 'Cerrar',
+    keyHint: 'Se aplica desde la siguiente repetición. La reproducción sigue.',
+    keyPending: (shift) => `Preparando tono ${shift}`,
+    referenceDisplayLegend: 'Notas de referencia',
+    referenceDisplayHint: 'Muestra las próximas notas como bloques.',
+    graphRangeLegend: 'Rango del gráfico',
+    titleHint: 'Se guarda al cerrar la hoja.',
+    estimateBadge: 'Referencia estimada',
+    warmupTargetLabel: 'Nota objetivo',
+    laneAria: 'Carril de tono: tu voz hasta ahora y las próximas notas de referencia',
+    mediaAria: 'Tramo y posición de reproducción'
   }
-  const syllable = KOREAN_SOLFEGE_BY_PITCH_CLASS[((midi % 12) + 12) % 12];
-  return syllable ? `${scientificLabel} (${Math.floor(midi / 12) - 3}옥 ${syllable})` : scientificLabel;
+};
+
+export function practiceScreenCopy(locale: AppLocale): PracticeScreenCopy {
+  return practiceScreenMessages[locale];
 }

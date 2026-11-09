@@ -1,6 +1,6 @@
 import type { PracticeStartInput } from '../../src/app-runtime';
 import type { PitchShiftCapability } from '../../src/audio/pitch-shift';
-import { WarmupAudioEngine } from '../../src/audio/warmup-engine';
+import { createWarmupSchedule, WarmupAudioEngine } from '../../src/audio/warmup-engine';
 import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import { createPracticeWiring, type PracticeWiringDependencies } from '../../src/practice/practice-wiring';
 import type { WarmupTemplateInput } from '../../src/practice/warmup-template';
@@ -91,7 +91,8 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
     setTemplates: vi.fn(),
     setWarmupTargetNote: vi.fn(),
     setWarmupRunActive: vi.fn(),
-    setPlaybackState: vi.fn()
+    setPlaybackState: vi.fn(),
+    setRestCountdown: vi.fn()
   };
   const progress = { beginSongRun: vi.fn(), endSongRun: vi.fn(), handleWarmupEvent: vi.fn() };
   const stopRecordingIfActive = vi.fn(async () => recordingActive);
@@ -403,6 +404,26 @@ describe('the run end the wiring reports itself (§9.2)', () => {
     expect(harness.view.setWarmupRunActive).toHaveBeenLastCalledWith(false);
   });
 
+  // The engine stops any earlier run before it builds the schedule, so options it rejects still end that run.
+  it('stops the earlier run and ends the run state when the warm-up engine rejects the options', async () => {
+    // 61 BPM is off the 5 BPM grid the warm-up builder accepts.
+    const harness = createWiringHarness([{
+      ...warmupTemplate('w'),
+      warmup: { kind: 'scale', root: 'C3', bpm: 61, passes: 3, startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up' }
+    }]);
+    await harness.handlers.onOpenTemplate('w');
+    harness.warmup.play.mockImplementationOnce(async (options) => {
+      harness.warmup.stop();
+      createWarmupSchedule(options);
+    });
+
+    await expect(harness.handlers.onTogglePlayback()).rejects.toThrow();
+
+    expect(harness.warmup.play).toHaveBeenCalledOnce();
+    expect(harness.warmup.stop).toHaveBeenCalledOnce();
+    expect(harness.view.setWarmupRunActive).toHaveBeenLastCalledWith(false);
+  });
+
   it('leaves the run state to the engine events when a play settles', async () => {
     const harness = createWiringHarness([warmupTemplate('w')]);
     await harness.handlers.onOpenTemplate('w');
@@ -476,7 +497,7 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
       setReferenceSemitoneShift: vi.fn(),
       setRestCountdown: vi.fn()
     };
-    const presenter = createPracticeProgressPresenter({ view, locale: () => 'en', activeSemitoneShift: () => 0, templateLoopCount: () => template.loopCount });
+    const presenter = createPracticeProgressPresenter({ view, locale: () => 'en', activeSemitoneShift: () => 0, activeTempoRate: () => 1, templateLoopCount: () => template.loopCount });
     const wiring = createPracticeWiring({
       store: {
         getTemplate: async () => template,
@@ -597,6 +618,49 @@ describe('practice wiring in the background (Playback lifecycle 13)', () => {
     });
 
     await expect(harness.wiring.pauseForBackground()).rejects.toBe(failure);
+  });
+});
+
+// Redesign 2026-11 §5-1: a rest between warm-up passes shows the next pass, the seconds left and the first
+// target note of that pass in the lane, like a song rest.
+describe('the warm-up rest display', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('counts the rest down with the next pass and its first target note, and clears it when the pass starts', async () => {
+    vi.useFakeTimers();
+    const harness = createWiringHarness([warmupTemplate('w')]);
+    await harness.handlers.onOpenTemplate('w');
+    const { onProgress, onRest } = await playOpenedWarmup(harness);
+    onProgress({ type: 'pass-start', pass: 1, totalPasses: 4 });
+
+    onRest();
+    expect(harness.view.setRestCountdown).toHaveBeenLastCalledWith({ nextPass: 2, remainingMs: 5_000, totalMs: 5_000, firstNote: 'C3' });
+    vi.advanceTimersByTime(1_000);
+    expect(harness.view.setRestCountdown).toHaveBeenLastCalledWith({ nextPass: 2, remainingMs: 4_000, totalMs: 5_000, firstNote: 'C3' });
+
+    onProgress({ type: 'pass-start', pass: 2, totalPasses: 4 });
+    expect(harness.view.setRestCountdown).toHaveBeenLastCalledWith(null);
+    const calls = harness.view.setRestCountdown.mock.calls.length;
+    vi.advanceTimersByTime(2_000);
+    expect(harness.view.setRestCountdown).toHaveBeenCalledTimes(calls);
+  });
+
+  it('clears a running rest countdown when practice stops', async () => {
+    vi.useFakeTimers();
+    const harness = createWiringHarness([warmupTemplate('w')]);
+    await harness.handlers.onOpenTemplate('w');
+    const { onProgress, onRest } = await playOpenedWarmup(harness);
+    onProgress({ type: 'pass-start', pass: 1, totalPasses: 4 });
+    onRest();
+
+    await harness.wiring.stopPractice();
+
+    expect(harness.view.setRestCountdown).toHaveBeenLastCalledWith(null);
+    const calls = harness.view.setRestCountdown.mock.calls.length;
+    vi.advanceTimersByTime(2_000);
+    expect(harness.view.setRestCountdown).toHaveBeenCalledTimes(calls);
   });
 });
 
@@ -838,7 +902,8 @@ describe('practice wiring for warm-up edits and template deletion on the real st
       setTemplates: vi.fn(),
       setWarmupTargetNote: vi.fn(),
       setWarmupRunActive: vi.fn(),
-      setPlaybackState: vi.fn()
+      setPlaybackState: vi.fn(),
+      setRestCountdown: vi.fn()
     };
     const wiring = createPracticeWiring({
       store: overrides.store ?? store,

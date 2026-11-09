@@ -22,20 +22,17 @@ const GOLDEN = JSON.parse(
 
 const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const satisfies readonly AppLocale[];
-const NATURAL_NAMES: Readonly<Record<AppLocale, readonly string[]>> = {
-  ko: ['도', '레', '미', '파', '솔', '라', '시'],
-  en: ['C', 'D', 'E', 'F', 'G', 'A', 'B'],
-  ja: ['ド', 'レ', 'ミ', 'ファ', 'ソ', 'ラ', 'シ'],
-  'zh-CN': ['C', 'D', 'E', 'F', 'G', 'A', 'B'],
-  'zh-TW': ['C', 'D', 'E', 'F', 'G', 'A', 'B'],
-  es: ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si']
-};
+const KOREAN_NATURAL_NAMES = ['도', '레', '미', '파', '솔', '라', '시'];
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 const C4_TO_C5 = ['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5'];
 const D4_TO_D5 = ['D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5', 'D5'];
 
+// Redesign §5-2: a Korean screen names a note "2옥 레 · D4" by default (Korean octave = scientific octave − 2);
+// every other locale uses only the scientific name.
 function expectedAxis(locale: AppLocale, notes: readonly string[]): string[] {
-  return notes.map((note) => `${NATURAL_NAMES[locale][LETTERS.indexOf(note[0])]} ${note}`);
+  return notes.map((note) => (locale === 'ko'
+    ? `${Number(note.slice(1)) - 2}옥 ${KOREAN_NATURAL_NAMES[LETTERS.indexOf(note[0])]} · ${note}`
+    : note));
 }
 
 function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
@@ -67,10 +64,7 @@ function unvoiced(timestampMs: number, extra: Partial<LivePitchView> = {}): Live
 }
 
 function axisLabels(root: ParentNode, axisSelector: string): string[] {
-  return Array.from(root.querySelectorAll(`${axisSelector} [data-pitch-octave-label]`)).map((label) => {
-    const parts = label.querySelectorAll('tspan');
-    return `${parts[0]?.textContent ?? ''} ${parts[1]?.textContent ?? ''}`;
-  });
+  return Array.from(root.querySelectorAll(`${axisSelector} [data-pitch-octave-label]`)).map((label) => label.textContent ?? '');
 }
 
 function selectFixedHighest(root: HTMLElement, value: string): void {
@@ -97,6 +91,29 @@ function laneGeometry(root: HTMLElement): { x1: number; y: number; x2: number } 
     throw new Error(`Target lane is not a horizontal line: "${d}"`);
   }
   return { x1: Number(matched[1]), y: Number(matched[2]), x2: Number(matched[3]) };
+}
+
+// The lane box before layout is 360×320 px (jsdom has none). Its plotting area leaves 66 px at the left for the
+// Korean axis names with the scientific name ("2옥 도 · C4"), 8 px at the right and 12 px above and below.
+const KOREAN_BOTH_PLOT = { x1: 66, x2: 352, top: 12, bottom: 308 };
+
+/** The height of a note in that plot for a one-octave viewport from lowMidi. */
+function plotY(midi: number, lowMidi: number): number {
+  return KOREAN_BOTH_PLOT.bottom - ((KOREAN_BOTH_PLOT.bottom - KOREAN_BOTH_PLOT.top) * (midi - lowMidi)) / 12;
+}
+
+// The lane's plotting area spans the semitone lines of its axis; a note sits on its own line.
+function plotEdges(root: HTMLElement): { x1: number; x2: number } {
+  const tick = root.querySelector('[data-pitch-axis] [data-pitch-semitone-tick]');
+  return { x1: Number(tick?.getAttribute('x1')), x2: Number(tick?.getAttribute('x2')) };
+}
+
+function noteLineY(root: HTMLElement, midi: number): number {
+  const tick = root.querySelector(`[data-pitch-axis] [data-pitch-semitone-tick="${midi}"]`);
+  if (!tick) {
+    throw new Error(`The axis has no line for MIDI ${midi}.`);
+  }
+  return Number(tick.getAttribute('y1'));
 }
 
 function latestCurvePointY(root: HTMLElement): number {
@@ -224,15 +241,18 @@ describe('practice pitch display', () => {
       app.setWarmupTargetNote('E4');
       app.setLivePitch(voiced(0, 'E4'));
 
-      expect(laneGeometry(root)).toEqual({ x1: 48, y: latestCurvePointY(root), x2: 390 });
-      expect(laneGeometry(root).y).toBe(114);
+      expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: latestCurvePointY(root) });
+      expect(laneGeometry(root).y).toBe(noteLineY(root, 64));
+      expect(plotEdges(root)).toEqual({ x1: KOREAN_BOTH_PLOT.x1, x2: KOREAN_BOTH_PLOT.x2 });
+      expect(laneGeometry(root).y).toBeCloseTo(plotY(64, 60), 1);
 
       [100, 200, 300, 400].forEach((timestampMs) => app.setLivePitch(voiced(timestampMs, 'C5')));
       expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis('ko', D4_TO_D5));
-      expect(laneGeometry(root).y).toBe(139);
+      expect(laneGeometry(root).y).toBe(noteLineY(root, 64));
+      expect(laneGeometry(root).y).toBeCloseTo(plotY(64, 62), 1);
       app.setLivePitch(voiced(500, 'E4'));
 
-      expect(laneGeometry(root)).toEqual({ x1: 48, y: latestCurvePointY(root), x2: 390 });
+      expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: latestCurvePointY(root) });
     });
 
     it('follows a fixed-highest switch and becomes a directional edge marker outside the window', async () => {
@@ -241,8 +261,8 @@ describe('practice pitch display', () => {
 
       selectFixedHighest(root, '74');
       app.setLivePitch(voiced(0, 'E4'));
-      expect(laneGeometry(root)).toEqual({ x1: 48, y: latestCurvePointY(root), x2: 390 });
-      expect(laneGeometry(root).y).toBe(139);
+      expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: latestCurvePointY(root) });
+      expect(laneGeometry(root).y).toBe(noteLineY(root, 64));
 
       selectFixedHighest(root, '79');
       const marker = root.querySelector('[data-target-lane]');
@@ -259,10 +279,10 @@ describe('practice pitch display', () => {
       selectFixedHighest(root, '79');
 
       app.setWarmupTargetNote('A4');
-      expect(laneGeometry(root)).toEqual({ x1: 48, y: 139, x2: 390 });
+      expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: noteLineY(root, 69) });
       app.setLivePitch(voiced(0, 'A4'));
 
-      expect(laneGeometry(root)).toEqual({ x1: 48, y: latestCurvePointY(root), x2: 390 });
+      expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: latestCurvePointY(root) });
     });
 
     it('projects a target set after an automatic move with the moved viewport', async () => {
@@ -271,11 +291,11 @@ describe('practice pitch display', () => {
       expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis('ko', D4_TO_D5));
 
       app.setWarmupTargetNote('A4');
-      expect(laneGeometry(root)).toEqual({ x1: 48, y: 76.5, x2: 390 });
+      expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: noteLineY(root, 69) });
       app.setLivePitch(unvoiced(350));
       app.setLivePitch(voiced(400, 'A4'));
 
-      expect(laneGeometry(root)).toEqual({ x1: 48, y: latestCurvePointY(root), x2: 390 });
+      expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: latestCurvePointY(root) });
     });
 
     it('keeps targets exactly at the lowest and highest chart notes inside the window, like the curve', async () => {
@@ -284,13 +304,15 @@ describe('practice pitch display', () => {
 
       app.setWarmupTargetNote('C4');
       app.setLivePitch(voiced(0, 'C4'));
-      expect(laneGeometry(root)).toEqual({ x1: 48, y: latestCurvePointY(root), x2: 390 });
-      expect(laneGeometry(root).y).toBe(164);
+      expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: latestCurvePointY(root) });
+      expect(laneGeometry(root).y).toBe(noteLineY(root, 60));
+      expect(laneGeometry(root)).toEqual({ x1: KOREAN_BOTH_PLOT.x1, y: KOREAN_BOTH_PLOT.bottom, x2: KOREAN_BOTH_PLOT.x2 });
 
       app.setWarmupTargetNote('C5');
       app.setLivePitch(voiced(1_000, 'C5'));
-      expect(laneGeometry(root)).toEqual({ x1: 48, y: latestCurvePointY(root), x2: 390 });
-      expect(laneGeometry(root).y).toBe(14);
+      expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: latestCurvePointY(root) });
+      expect(laneGeometry(root).y).toBe(noteLineY(root, 72));
+      expect(laneGeometry(root)).toEqual({ x1: KOREAN_BOTH_PLOT.x1, y: KOREAN_BOTH_PLOT.top, x2: KOREAN_BOTH_PLOT.x2 });
 
       app.setWarmupTargetNote('B3');
       expect(root.querySelector('[data-target-lane]')?.getAttribute('data-target-edge')).toBe('below');
@@ -321,7 +343,7 @@ describe('practice pitch display', () => {
       const app = await openReferencePractice(REFERENCE, { onToggleRecording: async () => true });
       feedVoicedFrames(app);
       const before = snapshot(root);
-      expect(before.note).toBe('G4');
+      expect(before.note).toBe('2옥 솔 · G4');
       expect(before.status).toBe('조금 높음');
       expect(before.reference).toContain('<path');
 
@@ -407,14 +429,14 @@ describe('practice pitch display', () => {
       const app = await openReferencePractice();
       feedVoicedFrames(app);
       app.setPlaybackState('playing');
-      expect(snapshot(root).note).toBe('G4');
+      expect(snapshot(root).note).toBe('2옥 솔 · G4');
 
       app.setPlaybackState('idle');
       app.setPlaybackState('playing');
 
       expect(snapshot(root)).toMatchObject({ note: '감지 전', status: '입력 대기', curve: '', reference: '', low: '—', high: '—' });
       app.setLivePitch(voiced(5_000, 'A4', { sourceTimeSec: 0.1 }));
-      expect(snapshot(root).note).toBe('A4');
+      expect(snapshot(root).note).toBe('2옥 라 · A4');
       expect(snapshot(root).status).toBe('거의 맞음');
       expect(root.querySelector('[data-live-curve] circle')).not.toBeNull();
     });
@@ -431,10 +453,10 @@ describe('practice pitch display', () => {
       click(root, '[data-action="retry-microphone"]');
 
       expect(root.querySelector('[data-microphone-gate]')).toBeNull();
-      expect(snapshot(root)).toMatchObject({ note: '감지 전', status: '입력 대기', curve: '', low: 'G4', high: 'C5' });
+      expect(snapshot(root)).toMatchObject({ note: '감지 전', status: '입력 대기', curve: '', low: '2옥 솔 · G4', high: '3옥 도 · C5' });
       expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis('ko', D4_TO_D5));
       app.setLivePitch(voiced(500, 'A4'));
-      expect(snapshot(root).note).toBe('A4');
+      expect(snapshot(root).note).toBe('2옥 라 · A4');
       expect(root.querySelectorAll('[data-live-curve] circle')).toHaveLength(1);
     });
 
@@ -458,23 +480,23 @@ describe('practice pitch display', () => {
     const A4_WARMUP = { midi: 69, kind: 'warmup' } as const;
 
     it.each([
-      ['A4', 20, '목표 A4 · 맞음'],
-      ['A4', 25, '목표 A4 · 맞음'],
-      ['A4', -25, '목표 A4 · 맞음'],
-      ['A4', 26, '목표 A4 · 높음'],
-      ['A4', 30, '목표 A4 · 높음'],
-      ['A4', -26, '목표 A4 · 낮음'],
-      ['A4', -30, '목표 A4 · 낮음'],
-      ['A3', 0, '목표 A4 · 낮음'],
-      ['A5', 0, '목표 A4 · 높음'],
-      ['A#4', -10, '목표 A4 · 높음']
-    ] as const)('says %s %i cents against target A4 is "%s"', (note, cents, expected) => {
+      ['A4', 20, '2옥 라 · A4', '목표 2옥 라 · A4 · 맞음'],
+      ['A4', 25, '2옥 라 · A4', '목표 2옥 라 · A4 · 맞음'],
+      ['A4', -25, '2옥 라 · A4', '목표 2옥 라 · A4 · 맞음'],
+      ['A4', 26, '2옥 라 · A4', '목표 2옥 라 · A4 · 높음'],
+      ['A4', 30, '2옥 라 · A4', '목표 2옥 라 · A4 · 높음'],
+      ['A4', -26, '2옥 라 · A4', '목표 2옥 라 · A4 · 낮음'],
+      ['A4', -30, '2옥 라 · A4', '목표 2옥 라 · A4 · 낮음'],
+      ['A3', 0, '1옥 라 · A3', '목표 2옥 라 · A4 · 낮음'],
+      ['A5', 0, '3옥 라 · A5', '목표 2옥 라 · A4 · 높음'],
+      ['A#4', -10, '2옥 라♯ · A♯4', '목표 2옥 라 · A4 · 높음']
+    ] as const)('says %s %i cents against target A4 is "%s" / "%s"', (note, cents, shownNote, expected) => {
       const app = renderApp(root);
       app.navigate('practice');
 
       app.setLivePitch(voiced(0, note, { cents, target: A4_WARMUP }));
 
-      expect(root.querySelector('[data-live-note]')?.textContent).toBe(note);
+      expect(root.querySelector('[data-live-note]')?.textContent).toBe(shownNote);
       expect(root.querySelector('[data-live-status]')?.textContent).toBe(expected);
     });
 
@@ -483,7 +505,7 @@ describe('practice pitch display', () => {
 
       app.setLivePitch(voiced(0, 'E4', { sourceTimeSec: 0, cents: 30, target: { midi: 64, kind: 'estimate' } }));
 
-      expect(root.querySelector('[data-live-status]')?.textContent).toBe('추정 기준 E4 · 높음');
+      expect(root.querySelector('[data-live-status]')?.textContent).toBe('추정 기준 2옥 미 · E4 · 높음');
     });
 
     it('keeps the nearest-semitone ±10 cents status for a frame without a target', () => {
@@ -495,7 +517,7 @@ describe('practice pitch display', () => {
       app.setLivePitch(voiced(100, 'A4', { cents: 20 }));
       expect(root.querySelector('[data-live-status]')?.textContent).toBe('조금 높음');
       app.setLivePitch(voiced(200, 'A4', { cents: 20, target: A4_WARMUP }));
-      expect(root.querySelector('[data-live-status]')?.textContent).toBe('목표 A4 · 맞음');
+      expect(root.querySelector('[data-live-status]')?.textContent).toBe('목표 2옥 라 · A4 · 맞음');
     });
 
     it('keeps the waiting and analysing statuses for an unvoiced frame that has a target', () => {
@@ -512,7 +534,7 @@ describe('practice pitch display', () => {
       const app = await openWarmupPractice();
       app.setLivePitch(voiced(0, 'A4', { cents: -30, target: A4_WARMUP }));
       const before = snapshot(root);
-      expect(before.status).toBe('목표 A4 · 낮음');
+      expect(before.status).toBe('목표 2옥 라 · A4 · 낮음');
 
       click(root, '[data-action="set-recording-mode"][data-recording-mode="camera"]');
       expect(snapshot(root)).toEqual(before);
@@ -524,7 +546,7 @@ describe('practice pitch display', () => {
 
   describe('the octave notice in the live status (Target-note feedback 2, redesign §9.5)', () => {
     const A4_WARMUP = { midi: 69, kind: 'warmup' } as const;
-    const BELOW = '목표 A4 · 한 옥타브 아래로 부르고 있어요';
+    const BELOW = '목표 2옥 라 · A4 · 한 옥타브 아래로 부르고 있어요';
 
     function feedOctaveBelow(app: ReturnType<typeof renderApp>, fromMs: number, toMs: number): void {
       for (let timestampMs = fromMs; timestampMs <= toMs; timestampMs += 50) {
@@ -541,13 +563,13 @@ describe('practice pitch display', () => {
       app.navigate('practice');
 
       feedOctaveBelow(app, 0, 450);
-      expect(status()).toBe('목표 A4 · 낮음');
+      expect(status()).toBe('목표 2옥 라 · A4 · 낮음');
       feedOctaveBelow(app, 500, 500);
       expect(status()).toBe(BELOW);
       app.setLivePitch(voiced(550, 'A4', { target: A4_WARMUP }));
-      expect(status()).toBe('목표 A4 · 맞음');
+      expect(status()).toBe('목표 2옥 라 · A4 · 맞음');
       feedOctaveBelow(app, 600, 600);
-      expect(status()).toBe('목표 A4 · 낮음');
+      expect(status()).toBe('목표 2옥 라 · A4 · 낮음');
     });
 
     it('shows the octave-above notice for a pitch held an octave above the target', () => {
@@ -558,7 +580,7 @@ describe('practice pitch display', () => {
         app.setLivePitch(voiced(timestampMs, 'A5', { cents: 40, target: A4_WARMUP }));
       }
 
-      expect(status()).toBe('목표 A4 · 한 옥타브 위로 부르고 있어요');
+      expect(status()).toBe('목표 2옥 라 · A4 · 한 옥타브 위로 부르고 있어요');
     });
 
     it('keeps the octave notice through a re-render and words it in a language chosen meanwhile', async () => {
@@ -582,7 +604,7 @@ describe('practice pitch display', () => {
         app.setLivePitch(voiced(timestampMs, 'A2', { target: { midi: 57, kind: 'warmup' } }));
       }
 
-      expect(status()).toBe('목표 A3 · 낮음');
+      expect(status()).toBe('목표 1옥 라 · A3 · 낮음');
     });
 
     it('restarts the 0.5 s when the pitch monitor starts again after a failure', () => {
@@ -595,7 +617,7 @@ describe('practice pitch display', () => {
       click(root, '[data-action="retry-microphone"]');
       feedOctaveBelow(app, 450, 800);
 
-      expect(status()).toBe('목표 A4 · 낮음');
+      expect(status()).toBe('목표 2옥 라 · A4 · 낮음');
     });
 
     it('restarts the 0.5 s when Practice stops and opens again', () => {
@@ -607,7 +629,7 @@ describe('practice pitch display', () => {
       app.navigate('practice');
       feedOctaveBelow(app, 450, 800);
 
-      expect(status()).toBe('목표 A4 · 낮음');
+      expect(status()).toBe('목표 2옥 라 · A4 · 낮음');
     });
   });
 

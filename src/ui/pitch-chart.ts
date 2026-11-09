@@ -1,4 +1,3 @@
-import { localizeAppCopy, type AppLocale } from '../i18n/catalog';
 import { heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 
 export interface PitchChartSample {
@@ -134,11 +133,6 @@ export function pitchAxisLabels(viewport: PitchViewport): readonly PitchAxisLabe
   return labels;
 }
 
-/** Axis labels named in the locale's note names, each with its letter-octave note. */
-export function localizedPitchAxisLabels(viewport: PitchViewport, locale: AppLocale): readonly PitchAxisLabel[] {
-  return pitchAxisLabels(viewport).map((label) => ({ ...label, text: localizeAppCopy(locale, label.text) }));
-}
-
 export function projectPitchWindow(
   samples: readonly PitchChartSample[],
   options: PitchChartOptions
@@ -238,6 +232,117 @@ export function projectReferencePitchLine(
     segments.push({ points: current });
   }
   return { segments, windowStartMs, windowEndMs };
+}
+
+/** The plotting area of the practice lane, in the lane's own pixels. */
+export interface LaneFrame {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** The share of the lane width left of the now line, where the voice so far is drawn (redesign §5-1 R1-1). */
+const LANE_NOW_RATIO = 2 / 3;
+/** The wall-clock time the lane shows left of the now line. */
+export const LANE_PAST_MS = 6_000;
+/** The wall-clock time the lane shows right of the now line: the next 3 s (redesign §5-1, "the next 2–3 s"). */
+export const LANE_FUTURE_MS = 3_000;
+
+export function laneNowX(frame: LaneFrame): number {
+  return frame.left + frame.width * LANE_NOW_RATIO;
+}
+
+/** A held reference note drawn right of the now line. */
+export interface UpcomingReferenceBlock {
+  x: number;
+  y: number;
+  width: number;
+  midi: number;
+  edge?: 'above' | 'below';
+}
+
+export interface UpcomingReferenceOptions {
+  /** The source position playing now. */
+  sourceTimeSec: number;
+  /** The section end: the blocks stop there instead of wrapping to the section start. */
+  rangeEndSec: number;
+  /** The key the transport plays at now, not a queued one. */
+  semitoneShift: number;
+  /** The tempo the transport plays at now: source seconds per wall-clock second. */
+  tempoRate: number;
+  viewport: PitchViewport;
+  frame: LaneFrame;
+}
+
+/**
+ * Projects the reference notes held in the next LANE_FUTURE_MS of playback right of the now line, one block
+ * per held note. A note holds from its event until the next event, and consecutive events of the same note
+ * (an analysis reference repeats its note every frame) make one block; a gap event (no MIDI) draws nothing. The
+ * source time covered is the wall-clock window times the tempo, cut at the section end. A note outside the
+ * viewport is drawn at the chart edge and marked with that edge. Events must be in time order with any
+ * non-finite times after the finite ones (the order the store returns); the note held now is found by a
+ * binary search and only the events inside the window are read after it.
+ */
+export function projectUpcomingReferenceBlocks(
+  events: readonly ReferencePitchEvent[],
+  options: UpcomingReferenceOptions
+): UpcomingReferenceBlock[] {
+  const { frame, viewport, sourceTimeSec, tempoRate } = options;
+  if (!Number.isFinite(sourceTimeSec) || !(tempoRate > 0)) {
+    return [];
+  }
+  const nowX = laneNowX(frame);
+  const pixelsPerSourceSec = (frame.left + frame.width - nowX) / (LANE_FUTURE_MS / 1_000) / tempoRate;
+  const windowEndSec = Math.min(sourceTimeSec + (LANE_FUTURE_MS / 1_000) * tempoRate, options.rangeEndSec);
+  const blocks: UpcomingReferenceBlock[] = [];
+  // The note the previous event drew, whose block the next event extends when it holds the same note.
+  let drawnMidi: number | null = null;
+  let index = Math.max(0, lastEventIndexAtOrBefore(events, sourceTimeSec));
+  let timeSec = events[index]?.timeSec ?? Number.NaN;
+  while (index < events.length && Number.isFinite(timeSec) && timeSec < windowEndSec) {
+    const event = events[index];
+    const nextTimeSec = events[index + 1]?.timeSec ?? Number.POSITIVE_INFINITY;
+    const startSec = Math.max(timeSec, sourceTimeSec);
+    const endSec = Math.min(Number.isFinite(nextTimeSec) ? nextTimeSec : Number.POSITIVE_INFINITY, windowEndSec);
+    const midi = event.midi === null ? null : event.midi + options.semitoneShift;
+    const previous = blocks.at(-1);
+    if (midi === null || endSec <= startSec) {
+      drawnMidi = null;
+    } else if (previous && drawnMidi === midi) {
+      previous.width += (endSec - startSec) * pixelsPerSourceSec;
+    } else {
+      const normalized = (midi - viewport.lowMidi) / (viewport.highMidi - viewport.lowMidi);
+      const edge = midi > viewport.highMidi ? 'above' : midi < viewport.lowMidi ? 'below' : undefined;
+      blocks.push({
+        x: nowX + (startSec - sourceTimeSec) * pixelsPerSourceSec,
+        y: clamp(frame.top + frame.height - normalized * frame.height, frame.top, frame.top + frame.height),
+        width: (endSec - startSec) * pixelsPerSourceSec,
+        midi,
+        ...(edge ? { edge } : {})
+      });
+      drawnMidi = midi;
+    }
+    index += 1;
+    timeSec = nextTimeSec;
+  }
+  return blocks;
+}
+
+/** The index of the last finite-time event at or before the time, or -1 when every event is later. */
+function lastEventIndexAtOrBefore(events: readonly ReferencePitchEvent[], timeSec: number): number {
+  let low = 0;
+  let high = events.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const eventTimeSec = events[middle].timeSec;
+    if (Number.isFinite(eventTimeSec) && eventTimeSec <= timeSec) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low - 1;
 }
 
 export function summarizePitchRange(samples: readonly PitchChartSample[]): PitchRangeSummary {

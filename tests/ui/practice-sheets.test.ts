@@ -1,0 +1,616 @@
+// @vitest-environment jsdom
+
+import { renderApp as renderProductionApp, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
+import { practiceRestLabel } from '../../src/i18n/catalog';
+import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
+import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
+import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
+
+// Redesign 2026-11 §5-1 (S4a practice settings sheet, range sheet, bottom sheets) and §4 (a sheet closes first
+// on Android back): the sheets hold the practice settings without stopping playback or a recording.
+
+const REFERENCE: ReferencePitchEvent[] = [
+  { timeSec: 30, midi: 64, origin: 'manual' },
+  { timeSec: 31, midi: 67, origin: 'manual' }
+];
+
+function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
+  return {
+    id: 'song-1',
+    name: 'Chorus',
+    type: 'song',
+    source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 10, decodeStatus: 'ready', blobKey: 'song-1:source', waveformPeaks: [0.3, 0.6] },
+    segment: { startSec: 30, endSec: 60, sourceDurationSec: 120 },
+    semitoneShift: 0,
+    loopCount: 3,
+    restSeconds: 2,
+    referencePitches: REFERENCE,
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides
+  };
+}
+
+function createWarmup(): PracticeTemplate {
+  return createTemplate({
+    id: 'warmup-1',
+    name: 'Scale',
+    type: 'warmup',
+    source: { name: 'app-generated-reference', mimeType: 'application/x-vocal-warmup', durationSec: 30, sizeBytes: 0, decodeStatus: 'ready', blobKey: null },
+    segment: null,
+    referencePitches: undefined,
+    warmup: { kind: 'scale', root: 'C3', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 3 }
+  });
+}
+
+function createRecording(): LocalRecording {
+  return {
+    id: 'recording-1',
+    templateId: 'song-1',
+    mimeType: 'audio/webm',
+    hasVideo: false,
+    width: null,
+    height: null,
+    frameRate: null,
+    audioBitrate: 128_000,
+    durationMs: 1_000,
+    createdAt: 1,
+    isFinal: true,
+    blob: new Blob(['take'], { type: 'audio/webm' }),
+    pitchSamples: []
+  };
+}
+
+describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () => {
+  let root: HTMLDivElement;
+  // Every app a test renders; each is destroyed after the test, so Android back reaches only the next test's app.
+  let apps: LocalPracticeApp[] = [];
+
+  beforeEach(() => {
+    root = document.createElement('div');
+    document.body.append(root);
+  });
+
+  afterEach(() => {
+    apps.forEach((app) => app.destroy());
+    apps = [];
+    root.remove();
+    vi.unstubAllGlobals();
+  });
+
+  function renderApp(options: RenderAppOptions = {}): LocalPracticeApp {
+    const app = renderProductionApp(root, { locale: 'ko', languagePreference: 'ko', onStartPitchMonitor: () => undefined, ...options });
+    apps.push(app);
+    return app;
+  }
+
+  async function openPractice(template: PracticeTemplate = createTemplate(), options: RenderAppOptions = {}): Promise<LocalPracticeApp> {
+    const app = renderApp({ onOpenTemplate: async () => template, ...options });
+    app.setTemplates([template]);
+    root.querySelector<HTMLButtonElement>(`[data-action="open-template"][data-template-id="${template.id}"]`)?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+    return app;
+  }
+
+  const layer = (sheet: 'practice-settings' | 'range') => root.querySelector<HTMLElement>(`[data-sheet-layer="${sheet}"]`);
+  const sheet = (name: 'practice-settings' | 'range') => root.querySelector<HTMLElement>(`[data-sheet="${name}"]`);
+  const isOpen = (name: 'practice-settings' | 'range') => layer(name)?.hidden === false;
+  const control = <T extends HTMLElement = HTMLButtonElement>(selector: string) => {
+    const element = root.querySelector<T>(selector);
+    if (!element) {
+      throw new Error(`nothing matches ${selector}`);
+    }
+    return element;
+  };
+  const openSettings = () => control('[data-action="open-practice-settings"]').click();
+  const focusedControl = () => (document.activeElement as HTMLElement | null)?.dataset.sheetControl ?? null;
+
+  it('opens S4a from the transport with every listed control, focus inside and the screen behind it inert', async () => {
+    await openPractice();
+    expect(isOpen('practice-settings')).toBe(false);
+
+    openSettings();
+
+    expect(isOpen('practice-settings')).toBe(true);
+    const settings = sheet('practice-settings');
+    expect(settings?.getAttribute('role')).toBe('dialog');
+    expect(settings?.getAttribute('aria-modal')).toBe('true');
+    for (const selector of [
+      '[data-action="shift-down"]', '[data-action="shift-up"]', '[data-practice-key]',
+      '[data-action="tempo-down"]', '[data-action="tempo-up"]', '[data-practice-tempo]',
+      '[name="practice-loop-count"]', '[name="practice-rest"]',
+      '[data-action="toggle-reference-display"]',
+      '[name="pitch-viewport-highest"]', '[data-pitch-low]', '[data-pitch-high]',
+      '[data-recording-mode="audio"]', '[data-recording-mode="camera"]',
+      '[name="practice-title"]'
+    ]) {
+      expect(settings?.querySelector(selector), selector).not.toBeNull();
+    }
+    expect(settings?.contains(document.activeElement)).toBe(true);
+    expect(root.querySelector('[data-practice-screen]')?.hasAttribute('inert')).toBe(true);
+  });
+
+  it('applies S4a changes as the old practice panels did', async () => {
+    const onSemitoneChange = vi.fn();
+    const onTempoRateChange = vi.fn();
+    const onPracticeRepeatSettingsChange = vi.fn(async (settings: Pick<PracticeTemplate, 'loopCount' | 'restSeconds'>) => createTemplate(settings));
+    const onShowReferenceChange = vi.fn();
+    await openPractice(createTemplate(), { onSemitoneChange, onTempoRateChange, onPracticeRepeatSettingsChange, onShowReferenceChange });
+    openSettings();
+
+    control('[data-action="shift-up"]').click();
+    expect(onSemitoneChange).toHaveBeenCalledWith(1);
+    expect(control('[data-practice-key]').textContent).toBe('+1 반음');
+
+    control('[data-action="tempo-down"]').click();
+    expect(onTempoRateChange).toHaveBeenCalledWith(0.95);
+    expect(control('[data-practice-tempo]').textContent).toBe('95%');
+
+    const loops = control<HTMLSelectElement>('[name="practice-loop-count"]');
+    loops.value = '5';
+    loops.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledWith({ loopCount: 5, restSeconds: 2 }));
+    await vi.waitFor(() => expect(root.querySelector('[data-action="open-range-sheet"] .practice-stage')?.textContent).toBe('1/5회'));
+
+    expect(root.querySelector('[data-reference-curve]')).not.toBeNull();
+    control('[data-action="toggle-reference-display"]').click();
+    expect(onShowReferenceChange).toHaveBeenCalledWith(false);
+    expect(root.querySelector('[data-reference-curve]')).toBeNull();
+    expect(control('[data-action="toggle-reference-display"]').getAttribute('aria-checked')).toBe('false');
+
+    const highest = control<HTMLSelectElement>('[name="pitch-viewport-highest"]');
+    highest.value = '72';
+    highest.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(root.querySelector('[data-pitch-octave-label="C5"]')).not.toBeNull();
+
+    control('[data-recording-mode="camera"]').click();
+    expect(control('[data-recording-mode="camera"]').getAttribute('aria-pressed')).toBe('true');
+    // No control inside the sheet closes it.
+    expect(isOpen('practice-settings')).toBe(true);
+  });
+
+  it.each([
+    ['the backdrop', (root: HTMLElement) => root.querySelector<HTMLElement>('[data-sheet-layer="practice-settings"] .sheet-backdrop')?.click()],
+    ['the close button', (root: HTMLElement) => root.querySelector<HTMLElement>('[data-sheet="practice-settings"] .sheet-close')?.click()],
+    ['Android back', () => window.dispatchEvent(new CustomEvent('vocaldrill:back'))]
+  ] as const)('closes S4a by %s and returns focus to the settings button', async (_name, close) => {
+    const onTogglePlayback = vi.fn(async () => 'playing' as const);
+    await openPractice(createTemplate(), { onTogglePlayback });
+    openSettings();
+
+    close(root);
+
+    expect(isOpen('practice-settings')).toBe(false);
+    expect(root.querySelector('[data-view="practice"]')).not.toBeNull();
+    expect(root.querySelector('[data-practice-screen]')?.hasAttribute('inert')).toBe(false);
+    expect(document.activeElement).toBe(root.querySelector('[data-action="open-practice-settings"]'));
+    // A backdrop tap does not reach the transport under it.
+    expect(onTogglePlayback).not.toHaveBeenCalled();
+  });
+
+  it('closes S4a on the first back and leaves practice on the second', async () => {
+    const onLeavePractice = vi.fn(async () => true);
+    const app = await openPractice(createTemplate(), { onLeavePractice });
+    openSettings();
+
+    expect(app.handleBack()).toBe('handled');
+    expect(isOpen('practice-settings')).toBe(false);
+    expect(onLeavePractice).not.toHaveBeenCalled();
+
+    expect(app.handleBack()).toBe('handled');
+    await vi.waitFor(() => expect(root.querySelector('[data-view="home"]')).not.toBeNull());
+    expect(onLeavePractice).toHaveBeenCalledOnce();
+  });
+
+  it('opens the range sheet from the section button and nudges the range 0.1 s as before', async () => {
+    const template = createTemplate();
+    const onPracticeRangeChange = vi.fn(async (_id: string, segment: PracticeTemplate['segment']) => ({ ...template, segment }));
+    const app = await openPractice(template, { onPracticeRangeChange });
+
+    control('[data-action="open-range-sheet"]').click();
+    expect(isOpen('range')).toBe(true);
+    expect(sheet('range')?.contains(document.activeElement)).toBe(true);
+    control('[data-action="range-end-later"]').click();
+
+    expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 30, endSec: 60.1, sourceDurationSec: 120 });
+    expect(control('[data-practice-range-end]').textContent).toBe('01:00.1');
+    expect(control('[data-transport-range]').textContent).toBe('0:30.0–1:00.1');
+
+    expect(app.handleBack()).toBe('handled');
+    expect(isOpen('range')).toBe(false);
+    expect(document.activeElement).toBe(root.querySelector('[data-action="open-range-sheet"]'));
+  });
+
+  it('keeps playback going while S4a opens and closes', async () => {
+    const onTogglePlayback = vi.fn(async () => 'playing' as const);
+    const app = await openPractice(createTemplate(), { onTogglePlayback });
+    control('[data-action="toggle-playback"]').click();
+    await vi.waitFor(() => expect(control('[data-action="toggle-playback"]').dataset.playbackState).toBe('playing'));
+
+    openSettings();
+    control('[data-action="tempo-down"]').click();
+    app.handleBack();
+
+    expect(onTogglePlayback).toHaveBeenCalledOnce();
+    expect(control('[data-action="toggle-playback"]').dataset.playbackState).toBe('playing');
+  });
+
+  it('keeps a recording going while S4a opens and closes, with the recording mode locked', async () => {
+    const onToggleRecording = vi.fn(async () => true);
+    const app = await openPractice(createTemplate(), { onToggleRecording });
+    app.setRecordingActive(true);
+
+    openSettings();
+    expect(control('[data-recording-mode="camera"]').disabled).toBe(true);
+    app.handleBack();
+
+    expect(onToggleRecording).not.toHaveBeenCalled();
+    expect(control('[data-action="toggle-recording"]').dataset.recordingActive).toBe('true');
+  });
+
+  it('stays open and focused on the same control through re-renders', async () => {
+    const onTogglePlayback = vi.fn(async () => 'playing' as const);
+    const app = await openPractice(createTemplate(), { onTogglePlayback });
+    openSettings();
+
+    control('[data-recording-mode="camera"]').focus();
+    control('[data-recording-mode="camera"]').click();
+    expect(isOpen('practice-settings')).toBe(true);
+    expect(focusedControl()).toBe('recording-mode-camera');
+
+    app.setRecordingActive(true);
+    app.setRecordingActive(false);
+    expect(isOpen('practice-settings')).toBe(true);
+
+    // A new run after an earlier one re-renders Practice.
+    app.setPlaybackState('playing');
+    app.setPlaybackState('idle');
+    control<HTMLSelectElement>('[name="practice-rest"]').focus();
+    app.setPlaybackState('playing');
+    expect(isOpen('practice-settings')).toBe(true);
+    expect(focusedControl()).toBe('rest');
+    expect(root.querySelectorAll('[data-sheet-layer="practice-settings"]')).toHaveLength(1);
+  });
+
+  it.each([
+    ['back', () => window.dispatchEvent(new CustomEvent('vocaldrill:back'))],
+    ['the backdrop', (root: HTMLElement) => root.querySelector<HTMLElement>('[data-sheet-layer="practice-settings"] .sheet-backdrop')?.click()],
+    ['the close button', (root: HTMLElement) => root.querySelector<HTMLElement>('[data-sheet="practice-settings"] .sheet-close')?.click()]
+  ] as const)('saves a typed title when S4a closes by %s and shows it on the top line', async (_name, close) => {
+    const template = createTemplate();
+    const onPracticeTitleChange = vi.fn(async (_id: string, name: string) => ({ ...template, name }));
+    await openPractice(template, { onPracticeTitleChange });
+    openSettings();
+
+    const title = control<HTMLInputElement>('[name="practice-title"]');
+    title.focus();
+    title.value = 'Second verse';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+    close(root);
+
+    expect(onPracticeTitleChange).toHaveBeenCalledWith('song-1', 'Second verse');
+    await vi.waitFor(() => expect(root.querySelector('[data-practice-title]')?.textContent).toBe('Second verse'));
+  });
+
+  it('keeps a typed title through a re-render before the sheet closes', async () => {
+    const app = await openPractice();
+    openSettings();
+    const title = control<HTMLInputElement>('[name="practice-title"]');
+    title.focus();
+    title.value = 'Draft name';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+
+    app.setPitchShiftCapability({ enabled: true, reason: null, standardPlaybackEnabled: true });
+
+    expect(control<HTMLInputElement>('[name="practice-title"]').value).toBe('Draft name');
+    expect(focusedControl()).toBe('title');
+  });
+
+  // A view change replaces the page under the focused field, so its blur saves nothing; the typed name is still saved.
+  it('saves a title typed in S4a when Practice ends into a result while the sheet is open', async () => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:take'), revokeObjectURL: vi.fn() });
+    const template = createTemplate();
+    const onPracticeTitleChange = vi.fn(async (_id: string, name: string) => ({ ...template, name }));
+    const app = await openPractice(template, { onPracticeTitleChange });
+    openSettings();
+    const title = control<HTMLInputElement>('[name="practice-title"]');
+    title.focus();
+    title.value = 'Bridge';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+
+    app.showRecording(createRecording());
+
+    expect(root.querySelector('[data-view="result-audio"]')).not.toBeNull();
+    expect(onPracticeTitleChange).toHaveBeenCalledOnce();
+    expect(onPracticeTitleChange).toHaveBeenCalledWith('song-1', 'Bridge');
+  });
+
+  it('leaves no sheet behind at a pass boundary or when the view changes', async () => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:take'), revokeObjectURL: vi.fn() });
+    const app = await openPractice();
+    openSettings();
+    control('[data-action="shift-up"]').click();
+
+    app.setPracticePass(2, 3);
+    app.setReferenceSemitoneShift(1, 1);
+    expect(root.querySelectorAll('[data-sheet-layer="practice-settings"]')).toHaveLength(1);
+    expect(isOpen('practice-settings')).toBe(true);
+
+    app.showRecording(createRecording());
+    expect(root.querySelector('[data-view="result-audio"]')).not.toBeNull();
+    expect(root.querySelector('[data-sheet-layer]')).toBeNull();
+
+    app.navigate('practice');
+    expect(isOpen('practice-settings')).toBe(false);
+  });
+
+  it('keeps keyboard focus inside an open sheet', async () => {
+    await openPractice();
+    openSettings();
+    const focusables = Array.from(sheet('practice-settings')?.querySelectorAll<HTMLElement>('button:not([disabled]), select:not([disabled]), input:not([disabled])') ?? []);
+    const first = focusables[0];
+    const last = focusables.at(-1);
+    if (!first || !last) {
+      throw new Error('the sheet has no focusable control');
+    }
+
+    last.focus();
+    last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(first);
+
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(last);
+  });
+
+  it('brings keyboard focus that is outside an open sheet back into it on Tab', async () => {
+    await openPractice();
+    openSettings();
+    // jsdom does not apply inert, so a control of the screen behind can still hold focus here.
+    const behind = control('[data-practice-screen] [data-action="open-library"]');
+    behind.focus();
+
+    behind.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+
+    expect(sheet('practice-settings')?.contains(document.activeElement)).toBe(true);
+  });
+
+  // Redesign §5-1 R1-1 S4a: the key "applies from the next repetition and shows while it is being prepared".
+  it('shows the key waiting for the next pass in S4a and hides it once that pass plays at it', async () => {
+    const app = await openPractice(createTemplate(), { onSemitoneChange: vi.fn() });
+    openSettings();
+    const pending = () => control<HTMLElement>('[data-sheet="practice-settings"] [data-key-pending]');
+    expect(pending().hidden).toBe(true);
+
+    app.setPlaybackState('playing');
+    control('[data-action="shift-up"]').click();
+    expect(pending().hidden).toBe(false);
+    expect(pending().textContent).toBe('키 +1 반음 준비 중');
+
+    app.setReferenceSemitoneShift(1, 1);
+    expect(pending().hidden).toBe(true);
+    expect(pending().textContent).toBe('');
+  });
+
+  // Redesign §5-1 R1-1 status line: "키 −2 준비 중" says a key waits for the next pass, so a key the playing pass
+  // already plays at waits for nothing and the status line shows the playing pass again.
+  it('says a key is being prepared only while it differs from the key the playing pass plays at', async () => {
+    const app = await openPractice(createTemplate(), { onSemitoneChange: vi.fn(), onResetSemitone: vi.fn() });
+    openSettings();
+    const pending = () => control<HTMLElement>('[data-sheet="practice-settings"] [data-key-pending]');
+    const status = () => control('.practice-message').textContent;
+    app.setPlaybackState('playing');
+    app.setReferenceSemitoneShift(0, 1);
+    app.setPracticePass(2, 3);
+    app.setPracticeMessage('2회차 재생 중');
+
+    control('[data-action="shift-down"]').click();
+    expect(status()).toBe('키 −1 준비 중 · 다음 반복부터 적용');
+    expect(pending().textContent).toBe('키 -1 반음 준비 중');
+
+    control('[data-action="shift-up"]').click();
+    expect(status()).toBe('2회차 재생 중');
+    expect(pending().hidden).toBe(true);
+
+    control('[data-action="shift-up"]').click();
+    expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+    expect(pending().textContent).toBe('키 +1 반음 준비 중');
+
+    control('[data-action="reset-key"]').click();
+    expect(status()).toBe('2회차 재생 중');
+    expect(pending().hidden).toBe(true);
+  });
+
+  // Redesign §5-1 R1-1 status line: the queued key notice stands in for the line it replaced, so a key back at the
+  // playing pass's key shows that line again; playback stays 'playing' through a rest and a render wait.
+  describe('status line when a queued key returns to the playing pass key', () => {
+    const status = () => control('.practice-message').textContent;
+
+    async function openWithPresenter(template: PracticeTemplate = createTemplate(), options: RenderAppOptions = {}) {
+      const app = await openPractice(template, { onSemitoneChange: vi.fn(), onResetSemitone: vi.fn(), onTempoRateChange: vi.fn(), ...options });
+      openSettings();
+      const presenter = createPracticeProgressPresenter({
+        view: app,
+        locale: () => 'ko',
+        activeSemitoneShift: () => template.semitoneShift,
+        activeTempoRate: () => 1,
+        templateLoopCount: () => template.loopCount
+      });
+      presenter.beginSongRun(template.loopCount);
+      app.setPlaybackState('playing');
+      presenter.handleSessionEvent({ type: 'play', pass: 1 });
+      return presenter;
+    }
+
+    it('shows the rest message again after a key changed and returned during a rest', async () => {
+      const presenter = await openWithPresenter();
+      presenter.handleSessionEvent({ type: 'playback-started', pass: 1 });
+      presenter.handleSessionEvent({ type: 'rest', nextPass: 2, durationMs: 2_000 });
+      expect(status()).toBe('다음 2회차 전 휴식');
+
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('다음 2회차 전 휴식');
+
+      presenter.handleSessionEvent({ type: 'rest-progress', nextPass: 2, remainingMs: 900, totalMs: 2_000 });
+      control('[data-action="shift-up"]').click();
+      control('[data-action="reset-key"]').click();
+      expect(status()).toBe('다음 2회차 전 휴식');
+      expect(control<HTMLElement>('[data-rest-label]').textContent).toBe(practiceRestLabel('ko', 2, 3, 1));
+    });
+
+    it('shows the render wait message again after a key changed and returned while the pass renders', async () => {
+      const presenter = await openWithPresenter(createTemplate({ semitoneShift: 2 }));
+      presenter.handleSessionEvent({ type: 'preparing-shift', pass: 1, semitoneShift: 2 });
+      expect(status()).toBe('키 +2반음 준비 중');
+
+      control('[data-action="shift-up"]').click();
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +4 준비 중 · 다음 반복부터 적용');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('키 +3 준비 중 · 다음 반복부터 적용');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('키 +2반음 준비 중');
+    });
+
+    it('shows a pending tempo notice again after a key changed and returned', async () => {
+      const presenter = await openWithPresenter();
+      presenter.handleSessionEvent({ type: 'playback-started', pass: 1 });
+      control('[data-action="tempo-down"]').click();
+      expect(status()).toBe('95% 속도는 다음 반복에 적용됩니다.');
+
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('95% 속도는 다음 반복에 적용됩니다.');
+    });
+
+    it('leaves a newer presenter message in place when the key returns', async () => {
+      const presenter = await openWithPresenter();
+      presenter.handleSessionEvent({ type: 'rest', nextPass: 2, durationMs: 2_000 });
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+
+      presenter.handleSessionEvent({ type: 'play', pass: 2 });
+      expect(status()).toBe('2회차 재생 중');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('2회차 재생 중');
+
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+      control('[data-action="reset-key"]').click();
+      expect(status()).toBe('2회차 재생 중');
+    });
+
+    it('shows the playing message again when that is what the queued key replaced', async () => {
+      const presenter = await openWithPresenter();
+      presenter.handleSessionEvent({ type: 'playback-started', pass: 1 });
+      expect(status()).toBe('1회차 재생 중');
+
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('키 −1 준비 중 · 다음 반복부터 적용');
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('1회차 재생 중');
+    });
+
+    // A failed range save reverts the move, so its next-pass note is withdrawn also while the queued key hides it.
+    describe('after a range move the queued key replaced', () => {
+      const queuedRange = '바꾼 구간은 다음 반복부터 적용됩니다.';
+      let rejectSave: (error: Error) => void = () => undefined;
+      const onPracticeRangeChange = () => new Promise<never>((_resolve, reject) => {
+        rejectSave = reject;
+      });
+
+      async function moveRangeWhilePlaying() {
+        const presenter = await openWithPresenter(createTemplate(), { onPracticeRangeChange });
+        presenter.handleSessionEvent({ type: 'playback-started', pass: 1 });
+        control<HTMLElement>('[data-sheet-layer="practice-settings"] .sheet-backdrop').click();
+        control('[data-action="open-range-sheet"]').click();
+        control('[data-action="range-end-later"]').click();
+        expect(status()).toBe(queuedRange);
+        control('[data-action="close-sheet"]').click();
+      }
+
+      it('does not show the reverted move note again when the key returns after the save failed', async () => {
+        await moveRangeWhilePlaying();
+        openSettings();
+        control('[data-action="shift-up"]').click();
+        expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+
+        rejectSave(new Error('quota'));
+        await vi.waitFor(() => expect(control('[data-practice-range-end]').textContent).toBe('01:00.0'));
+        expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+
+        control('[data-action="shift-down"]').click();
+        expect(status()).toBe('');
+      });
+
+      it('withdraws the reverted move note the same way without a key change', async () => {
+        await moveRangeWhilePlaying();
+
+        rejectSave(new Error('quota'));
+        await vi.waitFor(() => expect(control('[data-practice-range-end]').textContent).toBe('01:00.0'));
+        expect(status()).toBe('');
+      });
+    });
+  });
+
+  // A title save stores the name only: the key and tempo the student changed before it stay as shown and as requested.
+  it('keeps the key and tempo changed before a title save in S4a and in the session', async () => {
+    const template = createTemplate();
+    const onSemitoneChange = vi.fn();
+    const onTempoRateChange = vi.fn();
+    const onPracticeTitleChange = vi.fn(async (_id: string, name: string) => ({ ...template, name }));
+    await openPractice(template, { onSemitoneChange, onTempoRateChange, onPracticeTitleChange });
+    openSettings();
+    control('[data-action="shift-up"]').click();
+    control('[data-action="shift-up"]').click();
+    control('[data-action="tempo-down"]').click();
+    const title = control<HTMLInputElement>('[name="practice-title"]');
+    title.focus();
+    title.value = 'Verse';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+    control<HTMLElement>('[data-sheet-layer="practice-settings"] .sheet-backdrop').click();
+    await vi.waitFor(() => expect(root.querySelector('[data-practice-title]')?.textContent).toBe('Verse'));
+    await vi.waitFor(() => expect(control<HTMLInputElement>('[name="practice-title"]').disabled).toBe(false));
+
+    openSettings();
+    expect(control('[data-practice-key]').textContent).toBe('+2 반음');
+    control('[data-action="shift-up"]').click();
+    control('[data-action="tempo-down"]').click();
+
+    expect(control('[data-practice-key]').textContent).toBe('+3 반음');
+    // The session takes key steps: it was asked for +1 three times.
+    expect(onSemitoneChange.mock.calls.map(([step]) => step)).toEqual([1, 1, 1]);
+    expect(control('[data-practice-tempo]').textContent).toBe('90%');
+    expect(onTempoRateChange).toHaveBeenLastCalledWith(0.9);
+  });
+
+  it('disables key and tempo with the reason on a low-memory device and keeps the other settings usable', async () => {
+    await openPractice(createTemplate(), { pitchShiftEnabled: false, pitchShiftReason: 'insufficient-memory' });
+    openSettings();
+    const settings = sheet('practice-settings');
+
+    for (const action of ['shift-down', 'shift-up', 'tempo-down', 'tempo-up', 'reset-tempo']) {
+      expect(settings?.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.disabled, action).toBe(true);
+    }
+    expect(settings?.querySelector('[data-sheet-row="key"] .capability-message')?.textContent).not.toBe('');
+    for (const selector of ['[name="practice-loop-count"]', '[name="practice-rest"]', '[data-action="toggle-reference-display"]', '[name="pitch-viewport-highest"]', '[data-recording-mode="camera"]', '[name="practice-title"]']) {
+      expect(settings?.querySelector<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(selector)?.disabled, selector).toBe(false);
+    }
+  });
+
+  it('offers only the reference display, graph range, recording mode and title for a warm-up', async () => {
+    await openPractice(createWarmup());
+    openSettings();
+    const settings = sheet('practice-settings');
+
+    for (const selector of ['[data-action="shift-up"]', '[data-action="tempo-up"]', '[name="practice-loop-count"]', '[name="practice-rest"]']) {
+      expect(settings?.querySelector(selector), selector).toBeNull();
+    }
+    for (const selector of ['[data-action="toggle-reference-display"]', '[name="pitch-viewport-highest"]', '[data-recording-mode="audio"]', '[name="practice-title"]']) {
+      expect(settings?.querySelector(selector), selector).not.toBeNull();
+    }
+    expect(layer('range')).toBeNull();
+  });
+});

@@ -138,7 +138,55 @@ describe('responsive style contract', () => {
       expect(reserving.map((rule) => rule.selectors)).toEqual([[':root'], [':root[data-native-ad-visible]']]);
       expect(reserving[0]?.body).toMatch(/--native-ad-reserved:\s*0px;/);
       expect(reserving[1]?.body).toMatch(/--native-ad-reserved:\s*calc\(var\(--native-ad-inset, 0px\) \+ env\(safe-area-inset-bottom, 0px\)\);/);
-      expect(all.filter((rule) => rule.body.includes('safe-area-inset-bottom')).map((rule) => rule.selectors)).toEqual([[':root[data-native-ad-visible]']]);
+    });
+
+    // Redesign 2026-11 §5-1 R1-1: the page draws under the system bars, so the practice header keeps the top inset
+    // and the transport the bottom one. An inset is a floor under the padding (max), never a cap on it (min).
+    it('lets the page cover the screen and keeps the practice header and transport inside the safe area', async () => {
+      const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
+      const all = await rules();
+
+      expect(html).toMatch(/<meta name="viewport" content="[^"]*viewport-fit=cover[^"]*"/);
+      expect(all.find((rule) => rule.selectors.includes('.practice-transport') && rule.media === null)?.body).toMatch(/padding-block-end:\s*max\(var\(--space-2\), env\(safe-area-inset-bottom, 0px\)\)/);
+      expect(all.find((rule) => rule.selectors.includes('.practice-header') && rule.media === null && rule.body.includes('safe-area-inset-top'))?.body).toMatch(/padding-block-start:\s*max\(var\(--space-2\), env\(safe-area-inset-top, 0px\)\)/);
+    });
+
+    // Redesign 2026-11 §5-1 R1-1: a bottom sheet rises from the screen edge, so its last row stays above the bottom inset.
+    it('keeps the last row of every bottom sheet above the bottom inset', async () => {
+      const sheetRules = (await rules()).filter((rule) => targets(rule, 'bottom-sheet') && rule.body.includes('padding'));
+
+      expect(sheetRules.map((rule) => rule.media)).toEqual([null]);
+      expect(sheetRules[0]?.body).toMatch(/padding-block-end:\s*env\(safe-area-inset-bottom, 0px\);/);
+      expect(sheetRules[0]?.body).not.toMatch(/min\([^;]*safe-area-inset/);
+    });
+
+    // Redesign 2026-11 §5-1 R1-1 (amended 2026-11-09): every screen, not only Practice, keeps its first and last
+    // rows and its sides inside the safe area.
+    it('keeps every page padding rule of the app shell and the boot screen at least as large as each safe-area inset', async () => {
+      const paddingRules = (await rules()).filter((rule) => (targets(rule, 'app-shell') || targets(rule, 'boot-screen'))
+        && !rule.selectors.some((selector) => selector.includes('[data-view="practice"]'))
+        && /(^|[;{\s])padding(-inline|-block)?\s*:/.test(rule.body));
+      const sides = (rule: Rule) => {
+        const inline = /(^|[;{\s])padding-inline\s*:/.test(rule.body) && !/(^|[;{\s])padding\s*:/.test(rule.body);
+        return inline ? ['left', 'right'] : ['top', 'right', 'bottom', 'left'];
+      };
+
+      expect(paddingRules.length).toBeGreaterThanOrEqual(4);
+      for (const rule of paddingRules) {
+        for (const side of sides(rule)) {
+          expect(rule.body, `${rule.selectors.join(', ')} ${rule.media ?? ''} ${side}`).toMatch(new RegExp(`max\\([^;]*env\\(safe-area-inset-${side}, 0px\\)\\)`));
+        }
+        expect(rule.body).not.toMatch(/min\([^;]*safe-area-inset/);
+      }
+    });
+
+    it('lifts every fixed confirmation dialog rule above the bottom inset when no banner holds it', async () => {
+      const dialogBottom = (await rules()).filter((rule) => targets(rule, 'confirm-dialog') && /(^|[;{\s])(inset-block-end|bottom|inset)\s*:/.test(rule.body));
+
+      expect(dialogBottom.length).toBeGreaterThanOrEqual(1);
+      for (const rule of dialogBottom) {
+        expect(rule.body).toMatch(/inset-block-end:\s*calc\(var\(--space-6\) \+ max\(var\(--native-ad-reserved\), env\(safe-area-inset-bottom, 0px\)\)\)/);
+      }
     });
 
     it('keeps the reserved space under the page in every rule that sets the page\'s bottom padding', async () => {
@@ -148,15 +196,6 @@ describe('responsive style contract', () => {
       expect(shellPadding.length).toBeGreaterThanOrEqual(2);
       for (const rule of shellPadding) {
         expect(rule.body, `${rule.selectors.join(', ')} ${rule.media ?? ''}`).toContain('var(--native-ad-reserved)');
-      }
-    });
-
-    it('lifts every fixed confirmation dialog rule above the reserved space', async () => {
-      const dialogBottom = (await rules()).filter((rule) => targets(rule, 'confirm-dialog') && /(^|[;{\s])(inset-block-end|bottom|inset)\s*:/.test(rule.body));
-
-      expect(dialogBottom.length).toBeGreaterThanOrEqual(1);
-      for (const rule of dialogBottom) {
-        expect(rule.body).toMatch(/inset-block-end:\s*calc\(var\(--space-6\) \+ var\(--native-ad-reserved\)\)/);
       }
     });
 

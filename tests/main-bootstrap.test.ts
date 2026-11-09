@@ -172,7 +172,9 @@ vi.mock('../src/audio/engine', () => ({
     }
   }
 }));
-vi.mock('../src/audio/warmup-engine', () => ({
+// The schedule stays real: the practice wiring reads the first note of each pass from it for the rest display.
+vi.mock('../src/audio/warmup-engine', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/audio/warmup-engine')>()),
   WarmupAudioEngine: class {
     async play() {
       return undefined;
@@ -323,7 +325,7 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
 });
 
 function storedSettings(overrides: Partial<AppSettings> = {}): AppSettings {
-  return { id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, ...overrides };
+  return { id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true, ...overrides };
 }
 
 function warmupTemplate(): PracticeTemplate {
@@ -782,6 +784,21 @@ describe('main.ts: the Settings wiring (Failure visibility 2, Localized interfac
 
     expect(startedMonitor().offsets).toEqual([5, -30]);
   });
+
+  // Redesign §5-2 and §5-1 R1-1: the note notation and the reference display are app settings kept across launches.
+  it('opens with the stored note notation and reference display', async () => {
+    harness.stored = storedSettings({ language: 'ko', noteNotation: 'korean', showReference: false });
+    const root = await boot();
+    await openSettings(root);
+
+    expect(root.querySelector('[data-note-notation="korean"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(root.querySelector('[data-note-notation="both"]')?.getAttribute('aria-pressed')).toBe('false');
+
+    click(root, '[data-action="open-library"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+    await openPractice(root);
+    expect(root.querySelector('[data-action="toggle-reference-display"]')?.getAttribute('aria-checked')).toBe('false');
+  });
 });
 
 describe('main.ts: the pitch pipeline Practice listens with (Redesign 2026-11 §9.4)', () => {
@@ -798,7 +815,7 @@ describe('main.ts: the pitch pipeline Practice listens with (Redesign 2026-11 §
   }
 
   function microphoneGateTitle(root: HTMLElement): string | null | undefined {
-    return root.querySelector('[data-microphone-gate]')?.querySelector('h1')?.textContent;
+    return root.querySelector('[data-microphone-gate]')?.querySelector('h2')?.textContent;
   }
 
   afterEach(() => {
@@ -1024,6 +1041,29 @@ describe('main.ts: one target per frame for Practice, the overlay and the stored
     songAudio().playbackPositionSec = null;
     report(voicedFrame(5_200, 'A4'));
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Nearly in tune');
+  });
+
+  // Redesign §5-1 R1-1: the upcoming reference blocks move at the tempo the session plays at, told at each pass start.
+  it('draws the upcoming reference at the tempo the song session plays at', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({
+      tempoRate: 0.5,
+      referencePitches: [{ timeSec: 0, midi: 69, origin: 'analysis', confidence: 0.9 }, { timeSec: 1, midi: 71, origin: 'analysis', confidence: 0.9 }]
+    })];
+    const root = await boot();
+    const report = await openSong(root);
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-action="toggle-playback"]')?.getAttribute('data-playback-state')).toBe('playing'));
+
+    songAudio().playbackPositionSec = 0.2;
+    report(voicedFrame(6_000, 'A4'));
+
+    const now = Number(root.querySelector('[data-lane-now]')?.getAttribute('x1'));
+    const plotRight = Number(root.querySelector('[data-pitch-axis] [data-pitch-semitone-tick]')?.getAttribute('x2'));
+    const first = root.querySelector('[data-reference-blocks] [data-reference-block]');
+    expect(first?.getAttribute('data-midi')).toBe('69');
+    // A4 holds 0.8 s of source after the now line; the lane shows 3 s, which is 1.5 s of source at half speed.
+    expect(Number(first?.getAttribute('width'))).toBeCloseTo((plotRight - now) * 0.8 / 1.5, 1);
   });
 
   it('judges against the key the song plays now while a different key is queued for the next pass', async () => {
@@ -1335,7 +1375,7 @@ describe('main.ts: Practice playback in the background (Playback lifecycle 13)',
     await playSong(root);
     await vi.waitFor(() => expect(startedMonitor().onPitch).not.toBeNull());
     harness.songPassEnds.at(-1)?.();
-    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 2 of 3'));
+    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/3'));
     const songStopsBeforeHidden = harness.songStops;
     const monitorStopsBeforeHidden = startedMonitor().stops;
 
@@ -1345,7 +1385,7 @@ describe('main.ts: Practice playback in the background (Playback lifecycle 13)',
     expect(harness.songStops).toBe(songStopsBeforeHidden + 1);
     expect(transportState(root)).toBe('idle');
     expect(root.querySelector('[data-action="toggle-playback"]')?.textContent).toBe('Play');
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
     expect(practiceMessage(root)).toBe(playbackFailureMessage('en', 'unknown'));
     expect(startedMonitor().stops).toBe(monitorStopsBeforeHidden);
   });

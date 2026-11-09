@@ -236,6 +236,7 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
     view: renderedApp,
     locale: () => 'en',
     activeSemitoneShift: () => session.activeSemitoneShift,
+    activeTempoRate: () => session.activeTempoRate,
     templateLoopCount: () => practice.currentTemplate()?.loopCount ?? null
   });
   renderedApp.setTemplates(templates);
