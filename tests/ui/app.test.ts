@@ -4114,9 +4114,35 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
       expect(failureLine()?.textContent).toBe('구간을 저장하지 못했어요');
       panelControls().forEach((control, index) => expect(control).toBe(before[index]));
     });
+
+    it('saves the typed name and memo when Practice is left with the sheet open', async () => {
+      const { app, onPracticeSectionsChange } = await openSong();
+      type(field('section-memo'), '숨 나중');
+
+      app.navigate('home');
+
+      expect(onPracticeSectionsChange).toHaveBeenCalledWith('template-1', [{ ...CHORUS, memo: '숨 나중' }, VERSE]);
+    });
   });
 
   describe('section saves', () => {
+    it('neither goes back nor says a failure when an older save is superseded and the newer one is stored', async () => {
+      const { saves } = await openSong();
+      type(field('section-memo'), 'a');
+      commit(field('section-memo'));
+      type(field('section-memo'), 'b');
+      commit(field('section-memo'));
+
+      saves[0]?.resolve('superseded');
+      saves[1]?.resolve(createTemplate({ sections: saves[1]?.sections }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(failureLine()?.hidden).toBe(true);
+      expect(failureLine()?.textContent).toBe('');
+      expect(field('section-memo').value).toBe('b');
+      expect(chips()).toHaveLength(2);
+    });
+
     it('shows the stored list again and says so on the failure line, in and out of the sheet, when a save fails', async () => {
       const { saves } = await openSong();
       button('delete-section').click();
@@ -4281,7 +4307,8 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
     it.each([
       ['the section name when the range is a saved section', createTemplate({ sections: [CHORUS] }), '후렴'],
       ['the whole song when there is no range', createTemplate({ segment: null }), '곡 전체'],
-      ['start–end for an unsaved range', createTemplate(), '1:35.0–1:52.0']
+      ['start–end for an unsaved range', createTemplate(), '1:35.0–1:52.0'],
+      ['the section name, not the whole song, when the whole song is a saved section', createTemplate({ segment: null, sections: [WHOLE] }), '전체']
     ])('names the song and %s', (_case, template, label) => {
       mount({ lastPracticeTemplateId: 'template-1' });
       apps[0]?.setTemplates([template]);
@@ -4465,6 +4492,84 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
       await vi.waitFor(() => expect(failureLine()?.textContent).toBe(uiFeedbackMessage('ko', 'tempo-save-failed')));
       expect(root.querySelector('[data-practice-tempo]')?.textContent).toBe('90%');
       expect(onTempoRateChange).toHaveBeenCalledWith(0.85);
+    });
+
+    it('shows the last stored tempo, not the opened one, when a later tempo save fails', async () => {
+      const tempoSaves: Array<DeferredValue<SaveResult>> = [];
+      const onTempoRateChange = vi.fn((tempoRate: number) => {
+        const deferred = createDeferredValue<SaveResult>();
+        tempoSaves.push(deferred);
+        void tempoRate;
+        return deferred.promise;
+      });
+      await openSong(createTemplate({ tempoRate: 0.9 }), { onTempoRateChange });
+      button('close-sheet').click();
+
+      button('tempo-down').click();
+      tempoSaves[0]?.resolve(createTemplate({ tempoRate: 0.85 }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      button('tempo-down').click();
+      expect(root.querySelector('[data-practice-tempo]')?.textContent).toBe('80%');
+      tempoSaves[1]?.reject(new Error('quota'));
+
+      await vi.waitFor(() => expect(failureLine()?.textContent).toBe(uiFeedbackMessage('ko', 'tempo-save-failed')));
+      expect(root.querySelector('[data-practice-tempo]')?.textContent).toBe('85%');
+      // The next step starts from the stored 85%.
+      button('tempo-down').click();
+      expect(onTempoRateChange).toHaveBeenLastCalledWith(0.8);
+    });
+
+    it('neither goes back nor says a failure when an older key save is superseded and the newer one is stored', async () => {
+      const keySaves: Array<DeferredValue<SaveResult>> = [];
+      const onSemitoneChange = vi.fn(() => {
+        const deferred = createDeferredValue<SaveResult>();
+        keySaves.push(deferred);
+        return deferred.promise;
+      });
+      await openSong(createTemplate({ semitoneShift: -3 }), { onSemitoneChange });
+      button('close-sheet').click();
+      button('shift-up').click();
+      button('shift-up').click();
+      expect(root.querySelector('[data-practice-key]')?.textContent).toBe('-1 반음');
+
+      keySaves[0]?.resolve('superseded');
+      keySaves[1]?.resolve(createTemplate({ semitoneShift: -1 }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(failureLine()?.hidden).toBe(true);
+      expect(root.querySelector('[data-practice-key]')?.textContent).toBe('-1 반음');
+    });
+
+    it('takes the queued key notice back when the key save fails while the song plays', async () => {
+      const { app } = await openSong(createTemplate({ semitoneShift: -2 }), { onSemitoneChange: async () => {
+        throw new Error('quota');
+      } });
+      button('close-sheet').click();
+      app.setPlaybackState('playing');
+      const queuedKey = uiFeedbackMessage('ko', 'queued-key', { semitoneShift: -1 });
+
+      button('shift-up').click();
+      expect(root.querySelector('.practice-message')?.textContent).toBe(queuedKey);
+
+      await vi.waitFor(() => expect(failureLine()?.textContent).toBe(uiFeedbackMessage('ko', 'key-save-failed')));
+      expect(root.querySelector('[data-practice-key]')?.textContent).toBe('-2 반음');
+      expect(root.querySelector('.practice-message')?.textContent).not.toBe(queuedKey);
+    });
+
+    it('takes the queued tempo notice back when the tempo save fails while the song plays', async () => {
+      const { app } = await openSong(createTemplate({ tempoRate: 0.9 }), { onTempoRateChange: async () => {
+        throw new Error('quota');
+      } });
+      button('close-sheet').click();
+      app.setPlaybackState('playing');
+      const queuedTempo = uiFeedbackMessage('ko', 'queued-tempo', { tempoPercent: 85 });
+
+      button('tempo-down').click();
+      expect(root.querySelector('.practice-message')?.textContent).toBe(queuedTempo);
+
+      await vi.waitFor(() => expect(failureLine()?.textContent).toBe(uiFeedbackMessage('ko', 'tempo-save-failed')));
+      expect(root.querySelector('[data-practice-tempo]')?.textContent).toBe('90%');
+      expect(root.querySelector('.practice-message')?.textContent).not.toBe(queuedTempo);
     });
 
     it('lists the saved key on Home when its save settles after the student left', async () => {

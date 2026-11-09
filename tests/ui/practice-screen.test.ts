@@ -1073,6 +1073,24 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
       expect(onPracticeRangeChange).toHaveBeenLastCalledWith('song-1', { startSec: 40, endSec: 60, sourceDurationSec: 120 });
     });
 
+    it('drags while the song plays, keeps the preview through pitch frames and saves once, for the next pass', async () => {
+      const { app, onPracticeRangeChange } = await openSong();
+      app.setPlaybackState('playing');
+      layOutTrack();
+
+      pointer(handle('end'), 'pointerdown', 120);
+      pointer(handle('end'), 'pointermove', 140.3);
+      frame(app, 1_000);
+      frame(app, 1_100);
+      expect(windowBox()?.style.width).toBe('33.458%');
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+      pointer(handle('end'), 'pointerup', 140.3);
+
+      expect(onPracticeRangeChange).toHaveBeenCalledOnce();
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 30, endSec: 70.2, sourceDurationSec: 120 });
+      expect(root.querySelector('.practice-message')?.textContent).toBe(uiFeedbackMessage('en', 'queued-range'));
+    });
+
     it('ends a drag whose pointer capture is lost, going back without saving, and saves nothing for a later press', async () => {
       const { onPracticeRangeChange } = await openSong();
       layOutTrack();
