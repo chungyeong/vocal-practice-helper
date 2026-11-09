@@ -811,8 +811,8 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
       handle('end').getBoundingClientRect = () => rect(handles.end[0], handles.end[1] - handles.end[0]);
     }
   }
-  function pointer(target: Element, type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel', clientX: number, pointerId = 1) {
-    target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX, clientY: 22, pointerId, isPrimary: true }));
+  function pointer(target: Element, type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel' | 'lostpointercapture', clientX: number, pointerId = 1, init: PointerEventInit = {}) {
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX, clientY: 22, pointerId, isPrimary: true, ...init }));
   }
   const frame = (app: LocalPracticeApp, timestampMs: number) => app.setLivePitch(voiced(timestampMs, 'E4', position));
 
@@ -1071,6 +1071,66 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
       pointer(handle('start'), 'pointerup', 80);
 
       expect(onPracticeRangeChange).toHaveBeenLastCalledWith('song-1', { startSec: 40, endSec: 60, sourceDurationSec: 120 });
+    });
+
+    it('ends a drag whose pointer capture is lost, going back without saving, and saves nothing for a later press', async () => {
+      const { onPracticeRangeChange } = await openSong();
+      layOutTrack();
+
+      pointer(handle('end'), 'pointerdown', 120);
+      pointer(handle('end'), 'pointermove', 160);
+      pointer(handle('end'), 'lostpointercapture', 160);
+
+      expect(windowBox()?.style.width).toBe('25%');
+      expect(abButton('end').textContent).toBe('B 1:00.0');
+      pointer(root, 'pointerdown', 200);
+      pointer(root, 'pointerup', 200);
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+    });
+
+    it('ends a drag a redraw of the screen drops, and saves nothing for the release', async () => {
+      const { app, onPracticeRangeChange } = await openSong();
+      layOutTrack();
+      const dragged = handle('end');
+
+      pointer(dragged, 'pointerdown', 120);
+      pointer(dragged, 'pointermove', 160);
+      app.setNoteNotation('korean');
+      expect(handle('end')).not.toBe(dragged);
+      layOutTrack();
+      pointer(handle('end'), 'pointermove', 170);
+      pointer(handle('end'), 'pointerup', 170);
+
+      expect(windowBox()?.style.width).toBe('25%');
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+    });
+
+    it('ends a mouse drag when a move arrives with no button pressed, a release the page never saw', async () => {
+      const { onPracticeRangeChange } = await openSong();
+      layOutTrack();
+
+      pointer(handle('end'), 'pointerdown', 120, 1, { pointerType: 'mouse', buttons: 1 });
+      pointer(handle('end'), 'pointermove', 160, 1, { pointerType: 'mouse', buttons: 1 });
+      expect(windowBox()?.style.width).toBe('41.667%');
+      pointer(root, 'pointermove', 180, 1, { pointerType: 'mouse', buttons: 0 });
+
+      expect(windowBox()?.style.width).toBe('25%');
+      pointer(root, 'pointerdown', 200, 1, { pointerType: 'mouse', buttons: 1 });
+      pointer(root, 'pointerup', 200, 1, { pointerType: 'mouse', buttons: 0 });
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+    });
+
+    it('ends a drag when its pointer is pressed again elsewhere, and saves nothing for that press', async () => {
+      const { onPracticeRangeChange } = await openSong();
+      layOutTrack();
+
+      pointer(handle('end'), 'pointerdown', 120);
+      pointer(handle('end'), 'pointermove', 160);
+      pointer(root, 'pointerdown', 200);
+
+      expect(windowBox()?.style.width).toBe('25%');
+      pointer(root, 'pointerup', 200);
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
     });
 
     it('lets the handles take no touch scrolling and gives them a 44 px hit area that stays inside the media area', async () => {

@@ -631,6 +631,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     document.title = localizedDocumentTitle(locale);
     const focusedSheetControl = openSheet ? focusedSheetControlOf(root) : null;
     const focusedSelection = openSheet ? focusedTextSelectionOf(root) : null;
+    // A redraw replaces the handle being dragged, so that drag ends without saving and the stored range is drawn.
+    rangeDrag = null;
+    rangeDragPreview = null;
     replacingPage = true;
     root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, { draft: warmupDraft, editing: editingWarmup !== null }, resultOrigin === 'settings', {
       openingId: openingSavedRecordingId(),
@@ -2430,8 +2433,20 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     changePracticeRange(tapped.segment);
   };
 
+  // A drag that lost its handle or a release the page never saw goes back to the range it started from, as a cancel
+  // does, so no later press saves its edge.
+  const abandonRangeDrag = () => {
+    rangeDrag = null;
+    rangeDragPreview = null;
+    refreshPracticeRange();
+  };
+
   /** Starts dragging the handle pressed, or the nearer one when the press is in both hit areas (redesign §5-5 R1-3). */
   const onPointerDown = (event: PointerEvent) => {
+    // A pointer pressed again while it drags was released where the page could not see it.
+    if (rangeDrag !== null && event.pointerId === rangeDrag.pointerId) {
+      abandonRangeDrag();
+    }
     const pressed = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-range-handle]') : null;
     const track = root.querySelector<HTMLElement>('[data-practice-range-track]');
     const range = practiceRangeOf(practiceTemplate);
@@ -2468,6 +2483,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (valueSec === null || !rangeDrag || !range) {
       return;
     }
+    // A mouse that moves with its main button up was released outside the page.
+    if (event.pointerType === 'mouse' && (event.buttons & 1) === 0) {
+      abandonRangeDrag();
+      return;
+    }
     event.preventDefault();
     rangeDragPreview = dragRangeEdge(range, rangeDrag.edge, valueSec);
     updatePracticeMedia(root, rangeDragPreview, playheadSourceSec);
@@ -2488,6 +2508,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     changePracticeRange(commitRangeEdge(range, drag.edge, valueSec));
+  };
+
+  // A browser takes the capture back after a release (the drag has ended then) or when it loses the pointer.
+  const onLostPointerCapture = (event: PointerEvent) => {
+    if (rangeDrag !== null && event.pointerId === rangeDrag.pointerId) {
+      abandonRangeDrag();
+    }
   };
 
   // The first saved section equal to the current range, at millisecond precision; none for a warm-up.
@@ -3043,6 +3070,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   root.addEventListener('pointermove', onPointerMove);
   root.addEventListener('pointerup', onPointerEnd);
   root.addEventListener('pointercancel', onPointerEnd);
+  root.addEventListener('lostpointercapture', onLostPointerCapture);
   window.addEventListener('vocaldrill:back', onBackEvent);
   render();
   options.onViewChange?.(view);
@@ -3247,6 +3275,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       root.removeEventListener('pointermove', onPointerMove);
       root.removeEventListener('pointerup', onPointerEnd);
       root.removeEventListener('pointercancel', onPointerEnd);
+      root.removeEventListener('lostpointercapture', onLostPointerCapture);
       window.removeEventListener('vocaldrill:back', onBackEvent);
       endSectionDeleteConfirm();
       laneObserver?.disconnect();
