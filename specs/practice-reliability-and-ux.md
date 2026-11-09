@@ -333,7 +333,10 @@ single-buffer cache, pending semantics, and failure degradation.
    they never connect to an in-range curve or to another edge marker. Returning
    to automatic mode restores the existing adaptive viewport. This display
    preference is not saved into a template.
-4. Each live frame reports its local RMS input level. Status is `입력 대기` for
+4. (Amended 2026-11-09 by `specs/redesign-2026-11.md` §5-3 "R1-2 구현 기준": without a
+   target, Practice shows the note name and `입력 대기` / `음높이 분석 중` only;
+   the nearest-semitone `거의 맞음`/`조금 높음`/`조금 낮음` words remain for the
+   recording overlay.) Each live frame reports its local RMS input level. Status is `입력 대기` for
    silence, `음높이 분석 중` for audible input without a confident periodic
    estimate, or `거의 맞음`, `조금 높음`, or `조금 낮음` for a voiced estimate
    without a target (with a target, see Target-note feedback and take summary
