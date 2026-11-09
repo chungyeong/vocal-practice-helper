@@ -3,8 +3,10 @@ import {
   createFixedPitchViewport,
   createPitchViewport,
   fitPitchViewportToMidi,
+  laneNowX,
   localizedPitchAxisLabels,
   pitchAxisLabels,
+  projectUpcomingReferenceBlocks,
   projectReferencePitchLine,
   projectPitchWindow,
   replayPitchViewports,
@@ -291,5 +293,98 @@ describe('pitch chart projection', () => {
 
     expect(projection.segments.flatMap((segment) => segment.points)).toHaveLength(samples.length);
     expect(reads).toBeLessThanOrEqual(samples.length * (Math.ceil(Math.log2(events.length)) + 4));
+  });
+});
+
+// Redesign 2026-11 §5-1 R1-1 lane: the now line sits at two thirds of the lane width; on its right the next
+// 3 s of the transport's time show the reference notes as blocks, at the applied tempo and key, stopping at
+// the section end.
+describe('the lane future window', () => {
+  const frame = { left: 0, top: 0, width: 300, height: 120 };
+  const viewport: PitchViewport = { lowMidi: 60, highMidi: 72 };
+  const events: ReferencePitchEvent[] = [
+    { timeSec: 0, midi: 60 },
+    { timeSec: 1, midi: 62 },
+    { timeSec: 2.5, midi: 64 },
+    { timeSec: 4, midi: null },
+    { timeSec: 5, midi: 65 }
+  ];
+  const project = (overrides: Partial<Parameters<typeof projectUpcomingReferenceBlocks>[1]> = {}) => projectUpcomingReferenceBlocks(events, {
+    sourceTimeSec: 0.5,
+    rangeEndSec: 10,
+    semitoneShift: 0,
+    tempoRate: 1,
+    viewport,
+    frame,
+    ...overrides
+  });
+  const rounded = (blocks: ReturnType<typeof projectUpcomingReferenceBlocks>) => blocks.map((block) => ({
+    midi: block.midi,
+    x: Number(block.x.toFixed(3)),
+    width: Number(block.width.toFixed(3)),
+    y: Number(block.y.toFixed(3))
+  }));
+
+  it('puts the now line at two thirds of the width', () => {
+    expect(laneNowX(frame)).toBe(200);
+    expect(laneNowX({ left: 60, top: 8, width: 288, height: 300 })).toBe(252);
+  });
+
+  it('draws one block per held note for the next 3 s at tempo 100%', () => {
+    expect(rounded(project())).toEqual([
+      { midi: 60, x: 200, width: 16.667, y: 120 },
+      { midi: 62, x: 216.667, width: 50, y: 100 },
+      { midi: 64, x: 266.667, width: 33.333, y: 80 }
+    ]);
+  });
+
+  it('covers only 1.5 s of the source in the same 3 s at tempo 50%, each note twice as wide', () => {
+    expect(rounded(project({ tempoRate: 0.5 }))).toEqual([
+      { midi: 60, x: 200, width: 33.333, y: 120 },
+      { midi: 62, x: 233.333, width: 66.667, y: 100 }
+    ]);
+  });
+
+  it('stops at the section end instead of wrapping to its start', () => {
+    expect(rounded(project({ rangeEndSec: 1.2 }))).toEqual([
+      { midi: 60, x: 200, width: 16.667, y: 120 },
+      { midi: 62, x: 216.667, width: 6.667, y: 100 }
+    ]);
+    expect(project({ sourceTimeSec: 10, rangeEndSec: 10 })).toEqual([]);
+  });
+
+  it('shifts the blocks by the applied key and marks a note outside the chart at its edge', () => {
+    expect(rounded(project({ semitoneShift: 2 })).map((block) => block.midi)).toEqual([62, 64, 66]);
+    const high = project({ semitoneShift: 12 });
+    expect(high.map((block) => [block.midi, block.y, block.edge])).toEqual([[72, 0, undefined], [74, 0, 'above'], [76, 0, 'above']]);
+  });
+
+  it('draws nothing in a gap and resumes after it', () => {
+    expect(rounded(project({ sourceTimeSec: 3.9 })).map((block) => block.midi)).toEqual([64, 65]);
+    expect(project({ sourceTimeSec: 4.2 })[0]?.x).toBeCloseTo(200 + (0.8 * 100) / 3, 3);
+  });
+
+  // Redesign §5-1 R1-1: one block per note, so an analysis reference that repeats a note at every frame is one block.
+  it('joins consecutive events of the same note into one block, but not across a gap or another note', () => {
+    const frames: ReferencePitchEvent[] = [
+      { timeSec: 0, midi: 60, origin: 'analysis' },
+      { timeSec: 0.05, midi: 60, origin: 'analysis' },
+      { timeSec: 0.1, midi: 60, origin: 'analysis' },
+      { timeSec: 0.6, midi: 62, origin: 'analysis' },
+      { timeSec: 0.65, midi: 62, origin: 'analysis' },
+      { timeSec: 1, midi: null, origin: 'analysis' },
+      { timeSec: 1.2, midi: 62, origin: 'analysis' },
+      { timeSec: 1.5, midi: 60, origin: 'analysis' },
+      { timeSec: 1.8, midi: 62, origin: 'analysis' }
+    ];
+    const blocks = projectUpcomingReferenceBlocks(frames, { sourceTimeSec: 0, rangeEndSec: 2, semitoneShift: 0, tempoRate: 1, viewport, frame });
+
+    expect(rounded(blocks)).toEqual([
+      { midi: 60, x: 200, width: 20, y: 120 },
+      { midi: 62, x: 220, width: 13.333, y: 100 },
+      { midi: 62, x: 240, width: 10, y: 100 },
+      { midi: 60, x: 250, width: 10, y: 120 },
+      { midi: 62, x: 260, width: 6.667, y: 100 }
+    ]);
   });
 });

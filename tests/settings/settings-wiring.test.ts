@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { uiFeedbackMessage, type LanguagePreference } from '../../src/i18n/catalog';
+import { uiFeedbackMessage, type AppLocale, type LanguagePreference } from '../../src/i18n/catalog';
 import { createRuntimeLocale } from '../../src/i18n/runtime-locale';
 import { createPracticeWiring } from '../../src/practice/practice-wiring';
 import { createSettingsWiring } from '../../src/settings/settings-wiring';
@@ -30,12 +30,13 @@ function createDeferred<T>(): Deferred<T> {
 }
 
 const INTERNAL_ERROR_TEXT = 'IndexedDB internal detail';
-const STORED: AppSettings = { id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0 };
+const STORED: AppSettings = { id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true };
 
 function mountSettings(
   stored: AppSettings = STORED,
   listRecordings: () => Promise<never[]> | never[] = () => [],
-  ads?: { setConsent(consent: AdConsent): void }
+  ads?: { setConsent(consent: AdConsent): void },
+  locale: AppLocale = 'en'
 ) {
   const saves: Array<{ payload: AppSettings; result: Deferred<void> }> = [];
   const store = {
@@ -72,8 +73,10 @@ function mountSettings(
   document.body.append(root);
   app = renderApp(root, {
     theme: stored.theme,
-    locale: 'en',
+    locale,
     languagePreference: stored.language,
+    noteNotation: stored.noteNotation,
+    showReference: stored.showReference,
     adConsent: stored.adConsent,
     calibrationCents: stored.microphoneCalibrationCents,
     onStartPitchMonitor: () => undefined,
@@ -407,5 +410,81 @@ describe('the ad choice the native ads follow', () => {
     await settle();
 
     expect(consents).toEqual([]);
+  });
+});
+
+// Redesign 2026-11 §5-2 (the notation is a setting shown only on a Korean screen) and §5-1 S4a (the reference
+// display is an app setting, on by default): a failed save reverts and is reported like every other setting.
+describe('the note notation and reference display settings', () => {
+  const STORED_KO: AppSettings = { ...STORED, language: 'ko' };
+
+  it('offers the notation only on a Korean Settings screen, with both selected by default', () => {
+    const korean = mountSettings(STORED_KO, () => [], undefined, 'ko');
+    expect(pressed(korean.root, '[data-note-notation="both"]')).toBe('true');
+    expect(pressed(korean.root, '[data-note-notation="korean"]')).toBe('false');
+    expect(pressed(korean.root, '[data-note-notation="scientific"]')).toBe('false');
+    korean.root.remove();
+
+    const english = mountSettings();
+    expect(english.root.querySelector('[data-action="set-note-notation"]')).toBeNull();
+  });
+
+  it('saves a chosen notation with the other stored settings', async () => {
+    const { root, saves } = mountSettings(STORED_KO, () => [], undefined, 'ko');
+    click(root, '[data-note-notation="korean"]');
+
+    expect(pressed(root, '[data-note-notation="korean"]')).toBe('true');
+    saves[0]?.result.resolve(undefined);
+    await settle();
+
+    expect(saves[0]?.payload).toEqual({ ...STORED_KO, noteNotation: 'korean' });
+    expect(settingsMessage(root)).toBe('');
+  });
+
+  it('reverts a notation whose save fails and says it was not saved', async () => {
+    const { root, saves } = mountSettings(STORED_KO, () => [], undefined, 'ko');
+    click(root, '[data-note-notation="scientific"]');
+
+    saves[0]?.result.reject(new Error(INTERNAL_ERROR_TEXT));
+    await settle();
+
+    expect(pressed(root, '[data-note-notation="both"]')).toBe('true');
+    expect(pressed(root, '[data-note-notation="scientific"]')).toBe('false');
+    expect(settingsMessage(root)).toBe(uiFeedbackMessage('ko', 'settings-notation-save-failed'));
+    expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
+  });
+
+  it('reverts a reference display whose save fails in the app and reports it', async () => {
+    const saves: Array<Deferred<void>> = [];
+    const view = {
+      setTheme: vi.fn(),
+      setLanguagePreference: vi.fn(),
+      setAdConsent: vi.fn(),
+      setCalibrationCents: vi.fn(),
+      setNoteNotation: vi.fn(),
+      setShowReference: vi.fn(),
+      showSettingsSaveFailure: vi.fn()
+    };
+    const settings = createSettingsWiring({
+      store: {
+        saveAppSettings: vi.fn(() => {
+          const result = createDeferred<void>();
+          saves.push(result);
+          return result.promise;
+        })
+      },
+      stored: STORED,
+      view: () => view,
+      runtimeLocale: { update: vi.fn() },
+      pitchMonitor: { setTuningOffsetCents: vi.fn() }
+    });
+
+    const saving = settings.handlers.onShowReferenceChange(false);
+    saves[0]?.reject(new Error(INTERNAL_ERROR_TEXT));
+    await saving;
+
+    expect(view.setShowReference).toHaveBeenCalledWith(true);
+    expect(view.showSettingsSaveFailure).toHaveBeenCalledWith('showReference');
+    expect(view.setNoteNotation).not.toHaveBeenCalled();
   });
 });

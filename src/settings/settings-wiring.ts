@@ -5,7 +5,7 @@ import { createSettingsPersistence, type SettingsPersistenceDependencies } from 
 
 export type SettingsWiringView = Pick<
   LocalPracticeApp,
-  'setTheme' | 'setLanguagePreference' | 'setAdConsent' | 'setCalibrationCents' | 'showSettingsSaveFailure'
+  'setTheme' | 'setLanguagePreference' | 'setAdConsent' | 'setCalibrationCents' | 'setNoteNotation' | 'setShowReference' | 'showSettingsSaveFailure'
 >;
 
 export interface SettingsWiringDependencies {
@@ -23,7 +23,7 @@ export interface SettingsWiringDependencies {
 
 export type SettingsWiringHandlers = Required<Pick<
   RenderAppOptions,
-  'onThemeChange' | 'onLanguageChange' | 'onCalibrationChange' | 'onAdConsentChange'
+  'onThemeChange' | 'onLanguageChange' | 'onCalibrationChange' | 'onAdConsentChange' | 'onNoteNotationChange' | 'onShowReferenceChange'
 >>;
 
 /**
@@ -53,6 +53,12 @@ export function createSettingsWiring(dependencies: SettingsWiringDependencies): 
           dependencies.pitchMonitor.setTuningOffsetCents(stored.microphoneCalibrationCents);
           view().setCalibrationCents(stored.microphoneCalibrationCents);
           return;
+        case 'noteNotation':
+          view().setNoteNotation(stored.noteNotation);
+          return;
+        case 'showReference':
+          view().setShowReference(stored.showReference);
+          return;
       }
     },
     reportFailure: (field) => view().showSettingsSaveFailure(field)
@@ -71,7 +77,9 @@ export function createSettingsWiring(dependencies: SettingsWiringDependencies): 
       onAdConsentChange: (consent) => {
         dependencies.ads?.setConsent(consent);
         return persistence.change('adConsent', consent);
-      }
+      },
+      onNoteNotationChange: (notation) => persistence.change('noteNotation', notation),
+      onShowReferenceChange: (show) => persistence.change('showReference', show)
     }
   };
 }

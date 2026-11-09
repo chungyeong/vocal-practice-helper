@@ -138,7 +138,20 @@ describe('responsive style contract', () => {
       expect(reserving.map((rule) => rule.selectors)).toEqual([[':root'], [':root[data-native-ad-visible]']]);
       expect(reserving[0]?.body).toMatch(/--native-ad-reserved:\s*0px;/);
       expect(reserving[1]?.body).toMatch(/--native-ad-reserved:\s*calc\(var\(--native-ad-inset, 0px\) \+ env\(safe-area-inset-bottom, 0px\)\);/);
-      expect(all.filter((rule) => rule.body.includes('safe-area-inset-bottom')).map((rule) => rule.selectors)).toEqual([[':root[data-native-ad-visible]']]);
+      // Besides the banner reserve, only the practice transport and its bottom sheets, a view without a banner
+      // (redesign §5-1, §8), clear the bottom inset.
+      expect(all.filter((rule) => rule.body.includes('safe-area-inset-bottom')).map((rule) => rule.selectors)).toEqual([[':root[data-native-ad-visible]'], ['.practice-transport'], ['.bottom-sheet']]);
+    });
+
+    // Redesign 2026-11 §5-1 R1-1: the page draws under the system bars, so the practice header keeps the top inset
+    // and the transport the bottom one.
+    it('lets the page cover the screen and keeps the practice header and transport inside the safe area', async () => {
+      const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
+      const all = await rules();
+
+      expect(html).toMatch(/<meta name="viewport" content="[^"]*viewport-fit=cover[^"]*"/);
+      expect(all.find((rule) => rule.selectors.includes('.practice-transport') && rule.media === null)?.body).toMatch(/padding-block-end:[^;]*env\(safe-area-inset-bottom, 0px\)/);
+      expect(all.find((rule) => rule.selectors.includes('.practice-header') && rule.media === null && rule.body.includes('safe-area-inset-top'))).toBeDefined();
     });
 
     it('keeps the reserved space under the page in every rule that sets the page\'s bottom padding', async () => {

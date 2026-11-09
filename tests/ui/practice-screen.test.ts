@@ -1,0 +1,413 @@
+// @vitest-environment jsdom
+
+import { renderApp as renderProductionApp, type LivePitchView, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
+import { playbackFailureMessage } from '../../src/i18n/catalog';
+import type { PracticeTemplate } from '../../src/storage/local-store';
+import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
+
+// Redesign 2026-11 §5-1 "R1-1 구현 기준" and §5-2: the practice screen is a top line, the media area, the
+// pitch lane with its overlays, one status line and the transport; every note it shows follows the notation.
+
+const REFERENCE: ReferencePitchEvent[] = [
+  { timeSec: 30, midi: 64, origin: 'manual' },
+  { timeSec: 31, midi: 67, origin: 'manual' },
+  { timeSec: 32, midi: null, origin: 'manual' }
+];
+
+function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
+  return {
+    id: 'song-1',
+    name: 'Chorus',
+    type: 'song',
+    source: {
+      name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 10, decodeStatus: 'ready', blobKey: 'song-1:source',
+      waveformPeaks: [0.2, 0.9, 0.4, 0.6]
+    },
+    segment: { startSec: 30, endSec: 60, sourceDurationSec: 120 },
+    semitoneShift: 0,
+    loopCount: 3,
+    restSeconds: 2,
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides
+  };
+}
+
+function createWarmup(): PracticeTemplate {
+  return createTemplate({
+    id: 'warmup-1',
+    name: 'Scale',
+    type: 'warmup',
+    source: { name: 'app-generated-reference', mimeType: 'application/x-vocal-warmup', durationSec: 30, sizeBytes: 0, decodeStatus: 'ready', blobKey: null },
+    segment: null,
+    warmup: { kind: 'scale', root: 'C3', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 3 }
+  });
+}
+
+function voiced(timestampMs: number, note: string, sourceTimeSec: number | null = null, extra: Partial<LivePitchView> = {}): LivePitchView {
+  return { timestampMs, sourceTimeSec, note, cents: 0, confidence: 0.95, voiced: true, inputLevel: 0.2, ...extra };
+}
+
+describe('the practice screen (redesign §5-1 R1-1)', () => {
+  let root: HTMLDivElement;
+
+  beforeEach(() => {
+    root = document.createElement('div');
+    document.body.append(root);
+  });
+
+  afterEach(() => {
+    root.remove();
+  });
+
+  function renderApp(options: RenderAppOptions = {}): LocalPracticeApp {
+    return renderProductionApp(root, { locale: 'ko', languagePreference: 'ko', onStartPitchMonitor: () => undefined, ...options });
+  }
+
+  async function openPractice(template: PracticeTemplate, options: RenderAppOptions = {}): Promise<LocalPracticeApp> {
+    const app = renderApp({ onOpenTemplate: async () => template, ...options });
+    app.setTemplates([template]);
+    root.querySelector<HTMLButtonElement>(`[data-action="open-template"][data-template-id="${template.id}"]`)?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+    return app;
+  }
+
+  const lane = () => root.querySelector<HTMLElement>('[data-practice-lane]');
+  const text = (selector: string) => root.querySelector(selector)?.textContent ?? null;
+
+  it('stacks the top line, media area, lane, status line and transport in that order', async () => {
+    await openPractice(createTemplate());
+
+    const screen = root.querySelector<HTMLElement>('[data-practice-screen]');
+    const regions = Array.from(screen?.children ?? []).map((child) => {
+      if (child.matches('.practice-header')) return 'header';
+      if (child.matches('[data-practice-media]')) return 'media';
+      if (child.matches('[data-practice-lane]')) return 'lane';
+      if (child.matches('.practice-message')) return 'status';
+      if (child.matches('[data-practice-transport]')) return 'transport';
+      return child.tagName.toLowerCase();
+    });
+    expect(regions).toEqual(['header', 'media', 'lane', 'status', 'transport']);
+  });
+
+  it('shows an end-practice back button and the song name on the top line', async () => {
+    await openPractice(createTemplate({ name: 'Chorus take' }));
+
+    const header = root.querySelector<HTMLElement>('.practice-header');
+    const back = header?.querySelector<HTMLButtonElement>('[data-action="open-library"]');
+    expect(back?.getAttribute('aria-label')).toBe('연습 끝내기');
+    expect(header?.querySelector('[data-practice-title]')?.textContent).toBe('Chorus take');
+    // The name is edited in S4a, not on the top line.
+    expect(header?.querySelector('input')).toBeNull();
+  });
+
+  it('removes the old panels: settings summary, legend, pitch-window note, and keeps the range summary and capability in S4a', async () => {
+    await openPractice(createTemplate({ referencePitches: REFERENCE }), { pitchShiftEnabled: false, pitchShiftReason: 'insufficient-memory' });
+
+    expect(root.querySelector('[data-practice-settings]')).toBeNull();
+    expect(root.querySelector('[data-pitch-legend]')).toBeNull();
+    expect(root.querySelector('[data-pitch-window]')).toBeNull();
+    const sheet = root.querySelector<HTMLElement>('[data-sheet="practice-settings"]');
+    expect(sheet?.querySelector('[data-pitch-low]')).not.toBeNull();
+    expect(sheet?.querySelector('[data-pitch-high]')).not.toBeNull();
+    expect(sheet?.querySelector('.capability-message')).not.toBeNull();
+  });
+
+  describe('media area', () => {
+    it('draws the stored waveform from its peaks with the range window over it', async () => {
+      await openPractice(createTemplate());
+
+      const media = root.querySelector<HTMLElement>('[data-practice-media]');
+      expect(media?.querySelectorAll('[data-practice-waveform] [data-waveform-peak]')).toHaveLength(4);
+      const windowBox = media?.querySelector<HTMLElement>('[data-practice-range-window]');
+      expect(windowBox?.style.left).toBe('25%');
+      expect(windowBox?.style.width).toBe('25%');
+    });
+
+    it('shows only the range bar for a song without waveform peaks', async () => {
+      const template = createTemplate();
+      await openPractice({ ...template, source: { ...template.source, waveformPeaks: undefined } });
+
+      const media = root.querySelector<HTMLElement>('[data-practice-media]');
+      expect(media?.querySelector('[data-practice-waveform]')).toBeNull();
+      expect(media?.querySelector('[data-practice-range-window]')).not.toBeNull();
+      expect(media?.querySelector('[data-practice-playhead]')).not.toBeNull();
+    });
+
+    it('moves the playhead with the source time and keeps it while paused or resting', async () => {
+      const app = await openPractice(createTemplate());
+      const playhead = () => root.querySelector<HTMLElement>('[data-practice-playhead]')?.style.left;
+
+      app.setLivePitch(voiced(1_000, 'E4', 60));
+      expect(playhead()).toBe('50%');
+      app.setLivePitch(voiced(1_100, 'E4', 90));
+      expect(playhead()).toBe('75%');
+
+      app.setPlaybackState('paused');
+      app.setLivePitch(voiced(1_200, 'E4', 90));
+      expect(playhead()).toBe('75%');
+
+      app.setRestCountdown({ nextPass: 2, remainingMs: 1_500, totalMs: 2_000 });
+      app.setLivePitch(voiced(1_300, 'E4', null));
+      expect(playhead()).toBe('75%');
+    });
+
+    it('shows the warm-up pass and the current target note instead of a waveform', async () => {
+      const app = await openPractice(createWarmup());
+      app.setPracticePass(2, 3);
+      app.setWarmupTargetNote('E4');
+
+      const media = root.querySelector<HTMLElement>('[data-practice-media]');
+      expect(media?.querySelector('[data-practice-waveform]')).toBeNull();
+      expect(media?.querySelector('.practice-stage')?.textContent).toBe('2/3회');
+      expect(media?.querySelector('[data-target-note]')?.textContent).toBe('2옥 미 · E4');
+    });
+  });
+
+  describe('lane', () => {
+    it('puts the big note and the verdict inside the lane, above the chart', async () => {
+      const app = await openPractice(createTemplate({ referencePitches: REFERENCE }));
+      app.setLivePitch(voiced(1_000, 'E4', 30.5, { target: { midi: 64, kind: 'manual' } }));
+
+      const heading = lane()?.firstElementChild;
+      expect(heading?.querySelector('[data-live-note]')?.textContent).toBe('2옥 미 · E4');
+      expect(heading?.querySelector('[data-live-status]')?.textContent).toContain('2옥 미 · E4');
+      expect(heading?.compareDocumentPosition(lane()?.querySelector('svg') as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it('shows the estimated-reference badge in the lane only for an analysed reference that is shown', async () => {
+      const analysed = REFERENCE.map((event) => ({ ...event, origin: 'analysis' as const }));
+      const app = await openPractice(createTemplate({ referencePitches: analysed }));
+
+      expect(lane()?.querySelector('[data-reference-estimate-badge]')?.textContent).toBe('추정 기준');
+      app.setShowReference(false);
+      expect(lane()?.querySelector('[data-reference-estimate-badge]')).toBeNull();
+    });
+
+    it('shows no estimated badge for a manual reference', async () => {
+      await openPractice(createTemplate({ referencePitches: REFERENCE }));
+
+      expect(lane()?.querySelector('[data-reference-estimate-badge]')).toBeNull();
+    });
+
+    it('shows the microphone gate inside the lane with the transport visible but play and record disabled', async () => {
+      let finishMicrophone: () => void = () => undefined;
+      await openPractice(createTemplate(), {
+        onStartPitchMonitor: () => new Promise<void>((resolve) => {
+          finishMicrophone = resolve;
+        })
+      });
+
+      expect(lane()?.querySelector('[data-microphone-gate]')).not.toBeNull();
+      expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(true);
+      expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.disabled).toBe(true);
+      expect(root.querySelector<HTMLButtonElement>('[data-action="open-practice-settings"]')?.disabled).toBe(false);
+
+      finishMicrophone();
+      await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')).toBeNull());
+      expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false);
+      expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.disabled).toBe(false);
+    });
+
+    it('keeps play and record disabled while the microphone is denied', async () => {
+      await openPractice(createTemplate(), {
+        onStartPitchMonitor: () => Promise.reject(new DOMException('denied', 'NotAllowedError'))
+      });
+
+      await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate] [data-action="retry-microphone"]')).not.toBeNull());
+      expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(true);
+      expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.disabled).toBe(true);
+    });
+  });
+
+  it('shows practice messages and failures on the status line below the lane', async () => {
+    const app = await openPractice(createTemplate());
+
+    app.setPracticeMessage('키 −2반음 준비 중');
+    expect(text('.practice-message')).toBe('키 −2반음 준비 중');
+    app.setPlaybackFailure('audio-unavailable');
+    expect(text('.practice-message')).toBe(playbackFailureMessage('ko', 'audio-unavailable'));
+    expect(lane()?.nextElementSibling?.matches('.practice-message')).toBe(true);
+  });
+
+  describe('transport', () => {
+    it('shows the range and the repetition on the section button and follows the pass', async () => {
+      const app = await openPractice(createTemplate());
+      const section = () => root.querySelector<HTMLButtonElement>('[data-practice-transport] [data-action="open-range-sheet"]');
+
+      expect(section()?.querySelector('[data-transport-range]')?.textContent).toBe('0:30.0–1:00.0');
+      expect(section()?.querySelector('.practice-stage')?.textContent).toBe('1/3회');
+      app.setPracticePass(2, 3);
+      expect(section()?.querySelector('.practice-stage')?.textContent).toBe('2/3회');
+    });
+
+    it('has no section button for a warm-up', async () => {
+      await openPractice(createWarmup());
+
+      expect(root.querySelector('[data-action="open-range-sheet"]')).toBeNull();
+      expect(root.querySelector('[data-practice-transport] [data-action="toggle-playback"]')).not.toBeNull();
+      expect(root.querySelector('[data-practice-transport] [data-action="toggle-recording"]')).not.toBeNull();
+      expect(root.querySelector('[data-practice-transport] [data-action="open-practice-settings"]')).not.toBeNull();
+    });
+
+    it('marks the record button while a recording runs', async () => {
+      const app = await openPractice(createTemplate());
+      const record = () => root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
+
+      expect(record()?.dataset.recordingActive).toBe('false');
+      expect(record()?.getAttribute('aria-label')).toBe('녹음 시작');
+      app.setRecordingActive(true);
+      expect(record()?.dataset.recordingActive).toBe('true');
+      expect(record()?.getAttribute('aria-label')).toBe('녹음 저장');
+      expect(record()?.querySelector('.transport-label')?.textContent).toBe('녹음 중');
+    });
+  });
+
+  describe('rest display', () => {
+    it('shows the repetition, the seconds left and the reference note held at the section start in the lane centre', async () => {
+      const app = await openPractice(createTemplate({ referencePitches: REFERENCE }));
+      app.setRestCountdown({ nextPass: 2, remainingMs: 2_400, totalMs: 3_000 });
+
+      const rest = lane()?.querySelector<HTMLElement>('[data-rest-countdown]');
+      expect(rest?.hidden).toBe(false);
+      expect(rest?.querySelector('[data-rest-label]')?.textContent).toBe('2/3회 · 다음 시작까지 3');
+      expect(rest?.querySelector('[data-rest-first-note]')?.textContent).toBe('2옥 미 · E4');
+
+      app.setRestCountdown({ nextPass: 2, remainingMs: 800, totalMs: 3_000 });
+      expect(rest?.querySelector('[data-rest-label]')?.textContent).toBe('2/3회 · 다음 시작까지 1');
+      app.setRestCountdown(null);
+      expect(lane()?.querySelector<HTMLElement>('[data-rest-countdown]')?.hidden).toBe(true);
+    });
+
+    it('omits the first note without a reference or with the reference hidden', async () => {
+      const app = await openPractice(createTemplate({ referencePitches: REFERENCE }));
+      app.setShowReference(false);
+      app.setRestCountdown({ nextPass: 2, remainingMs: 1_000, totalMs: 2_000 });
+      expect(lane()?.querySelector<HTMLElement>('[data-rest-first-note]')?.hidden).toBe(true);
+      root.remove();
+
+      root = document.createElement('div');
+      document.body.append(root);
+      const plain = await openPractice(createTemplate());
+      plain.setRestCountdown({ nextPass: 2, remainingMs: 1_000, totalMs: 2_000 });
+      expect(lane()?.querySelector<HTMLElement>('[data-rest-first-note]')?.hidden).toBe(true);
+    });
+
+    it('shows the first target note of the next warm-up pass', async () => {
+      const app = await openPractice(createWarmup());
+      app.setRestCountdown({ nextPass: 3, remainingMs: 1_200, totalMs: 2_000, firstNote: 'D3' });
+
+      expect(lane()?.querySelector('[data-rest-label]')?.textContent).toBe('3/3회 · 다음 시작까지 2');
+      expect(lane()?.querySelector('[data-rest-first-note]')?.textContent).toBe('1옥 레 · D3');
+    });
+  });
+
+  describe('lane future window', () => {
+    const blocks = () => Array.from(root.querySelectorAll<SVGRectElement>('[data-reference-blocks] [data-reference-block]'));
+    const blockMidis = () => blocks().map((block) => Number(block.dataset.midi));
+    const plot = () => {
+      const tick = root.querySelector<SVGLineElement>('[data-pitch-semitone-tick]');
+      const left = Number(tick?.getAttribute('x1'));
+      return { left, width: Number(tick?.getAttribute('x2')) - left };
+    };
+
+    it('draws the now line at two thirds of the lane width', async () => {
+      await openPractice(createTemplate({ referencePitches: REFERENCE }));
+      const now = Number(root.querySelector('[data-lane-now]')?.getAttribute('x1'));
+
+      expect((now - plot().left) / plot().width).toBeCloseTo(2 / 3, 3);
+    });
+
+    it('draws the upcoming reference notes as blocks right of the now line, following the applied key only', async () => {
+      const app = await openPractice(createTemplate({ referencePitches: REFERENCE }), { onSemitoneChange: vi.fn() });
+      app.setLivePitch(voiced(1_000, 'E4', 30.5));
+      const now = Number(root.querySelector('[data-lane-now]')?.getAttribute('x1'));
+
+      expect(blockMidis()).toEqual([64, 67]);
+      expect(Number(blocks()[0]?.getAttribute('x'))).toBeCloseTo(now, 3);
+
+      // A queued key does not move the blocks; the applied one does.
+      app.setPlaybackState('playing');
+      root.querySelector<HTMLButtonElement>('[data-action="shift-up"]')?.click();
+      app.setLivePitch(voiced(1_100, 'E4', 30.6));
+      expect(blockMidis()).toEqual([64, 67]);
+      app.setReferenceSemitoneShift(1, 1);
+      app.setLivePitch(voiced(1_200, 'E4', 30.7));
+      expect(blockMidis()).toEqual([65, 68]);
+    });
+
+    it('stretches the blocks at the applied tempo', async () => {
+      const app = await openPractice(createTemplate({ referencePitches: REFERENCE }));
+      app.setLivePitch(voiced(1_000, 'E4', 30.5));
+      const fullTempoWidth = Number(blocks()[0]?.getAttribute('width'));
+
+      app.setReferenceSemitoneShift(0, 0.5);
+      app.setLivePitch(voiced(1_100, 'E4', 30.5));
+      expect(Number(blocks()[0]?.getAttribute('width'))).toBeCloseTo(fullTempoWidth * 2, 3);
+    });
+
+    it('draws neither blocks nor the reference line with the reference hidden', async () => {
+      const app = await openPractice(createTemplate({ referencePitches: REFERENCE }));
+      app.setShowReference(false);
+      app.setLivePitch(voiced(1_000, 'E4', 30.5));
+
+      expect(blocks()).toHaveLength(0);
+      expect(root.querySelector('[data-reference-curve] path')).toBeNull();
+    });
+  });
+
+  describe('note notation on the practice screen (redesign §5-2)', () => {
+    async function showEveryNote(app: LocalPracticeApp) {
+      app.setLivePitch(voiced(1_000, 'E4', 30.5, { target: { midi: 64, kind: 'manual' } }));
+      app.setRestCountdown({ nextPass: 2, remainingMs: 1_000, totalMs: 2_000 });
+    }
+
+    function practiceText(): string {
+      return root.querySelector('[data-view="practice"]')?.textContent ?? '';
+    }
+
+    it('writes every note in Korean both notation by default', async () => {
+      const app = await openPractice(createTemplate({ referencePitches: REFERENCE }));
+      await showEveryNote(app);
+
+      expect(text('[data-live-note]')).toBe('2옥 미 · E4');
+      expect(text('[data-live-status]')).toContain('2옥 미 · E4');
+      expect(text('[data-rest-first-note]')).toBe('2옥 미 · E4');
+      expect(text('[data-pitch-low]')).toBe('2옥 미 · E4');
+      expect(text('[data-pitch-octave-label="C4"]')).toBe('2옥 도 · C4');
+      const options = Array.from(root.querySelectorAll<HTMLOptionElement>('[name="pitch-viewport-highest"] option')).map((option) => option.textContent);
+      expect(options).toContain('3옥 도 · C5');
+    });
+
+    it('follows a notation set while practising', async () => {
+      const app = await openPractice(createTemplate({ referencePitches: REFERENCE }), { noteNotation: 'korean' });
+      await showEveryNote(app);
+
+      expect(text('[data-live-note]')).toBe('2옥 미');
+      expect(practiceText()).not.toMatch(/[A-G]♯?-?\d/);
+
+      app.setNoteNotation('scientific');
+      await showEveryNote(app);
+      expect(text('[data-live-note]')).toBe('E4');
+      expect(text('[data-rest-first-note]')).toBe('E4');
+      expect(text('[data-pitch-octave-label="C4"]')).toBe('C4');
+      expect(practiceText()).not.toContain('옥');
+    });
+
+    it('never mixes notations in Spanish: only scientific names whatever the setting', async () => {
+      const app = await openPractice(createTemplate({ referencePitches: REFERENCE }), { locale: 'es', languagePreference: 'es', noteNotation: 'korean' });
+      await showEveryNote(app);
+
+      expect(text('[data-live-note]')).toBe('E4');
+      expect(text('[data-rest-first-note]')).toBe('E4');
+      expect(practiceText()).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+    });
+
+    it('writes the warm-up target in the notation', async () => {
+      const app = await openPractice(createWarmup(), { noteNotation: 'korean' });
+      app.setWarmupTargetNote('C3');
+
+      expect(text('[data-target-note]')).toBe('1옥 도');
+    });
+  });
+});

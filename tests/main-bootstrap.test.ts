@@ -172,7 +172,9 @@ vi.mock('../src/audio/engine', () => ({
     }
   }
 }));
-vi.mock('../src/audio/warmup-engine', () => ({
+// The schedule stays real: the practice wiring reads the first note of each pass from it for the rest display.
+vi.mock('../src/audio/warmup-engine', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/audio/warmup-engine')>()),
   WarmupAudioEngine: class {
     async play() {
       return undefined;
@@ -323,7 +325,7 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
 });
 
 function storedSettings(overrides: Partial<AppSettings> = {}): AppSettings {
-  return { id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, ...overrides };
+  return { id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true, ...overrides };
 }
 
 function warmupTemplate(): PracticeTemplate {
@@ -798,7 +800,7 @@ describe('main.ts: the pitch pipeline Practice listens with (Redesign 2026-11 §
   }
 
   function microphoneGateTitle(root: HTMLElement): string | null | undefined {
-    return root.querySelector('[data-microphone-gate]')?.querySelector('h1')?.textContent;
+    return root.querySelector('[data-microphone-gate]')?.querySelector('h2')?.textContent;
   }
 
   afterEach(() => {
@@ -1335,7 +1337,7 @@ describe('main.ts: Practice playback in the background (Playback lifecycle 13)',
     await playSong(root);
     await vi.waitFor(() => expect(startedMonitor().onPitch).not.toBeNull());
     harness.songPassEnds.at(-1)?.();
-    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 2 of 3'));
+    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/3'));
     const songStopsBeforeHidden = harness.songStops;
     const monitorStopsBeforeHidden = startedMonitor().stops;
 
@@ -1345,7 +1347,7 @@ describe('main.ts: Practice playback in the background (Playback lifecycle 13)',
     expect(harness.songStops).toBe(songStopsBeforeHidden + 1);
     expect(transportState(root)).toBe('idle');
     expect(root.querySelector('[data-action="toggle-playback"]')?.textContent).toBe('Play');
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
     expect(practiceMessage(root)).toBe(playbackFailureMessage('en', 'unknown'));
     expect(startedMonitor().stops).toBe(monitorStopsBeforeHidden);
   });

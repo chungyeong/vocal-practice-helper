@@ -23,7 +23,7 @@ function createDeferred<T>(): Deferred<T> {
   return { promise, resolve: (value) => handlers.resolve(value), reject: (error) => handlers.reject(error) };
 }
 
-const STORED: AppSettings = { id: 'app-settings', theme: 'light', language: 'en', adConsent: 'unknown', microphoneCalibrationCents: 0 };
+const STORED: AppSettings = { id: 'app-settings', theme: 'light', language: 'en', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true };
 
 function createHarness() {
   const saves: Array<{ payload: AppSettings; result: Deferred<void> }> = [];

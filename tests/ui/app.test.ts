@@ -478,9 +478,11 @@ describe('local practice app views', () => {
     }
     setWarmupTargetNote('C3');
 
-    expect(root.querySelector('[data-target-note]')?.textContent).toBe('C3');
+    expect(root.querySelector('[data-target-note]')?.textContent).toBe('1옥 도 · C3');
     expect(root.querySelector('[data-target-lane]')).not.toBeNull();
-    expect(root.textContent).toContain('원곡 멜로디가 아닌');
+    // A warm-up draws its target, never a song reference line or the estimated-reference badge.
+    expect(root.querySelector('[data-reference-curve]')).toBeNull();
+    expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
   });
 
   it('shows a missing-file message before a song template can start', () => {
@@ -1083,7 +1085,7 @@ describe('local practice app views', () => {
   it.each([
     ['explicit manual', [{ timeSec: 1, midi: 62, origin: 'manual' }, { timeSec: 2, midi: 65, origin: 'manual' }]],
     ['origin-less legacy', [{ timeSec: 1, midi: 62 }, { timeSec: 2, midi: 65 }]]
-  ] as const)('draws %s reference notes in Practice with the generic reference legend', async (_label, events) => {
+  ] as const)('draws %s reference notes in Practice without the estimated-reference badge', async (_label, events) => {
     const saved = createLaneTemplate([...events]);
     const app = renderApp(root, { onOpenTemplate: async () => saved });
     app.setTemplates([saved]);
@@ -1103,7 +1105,8 @@ describe('local practice app views', () => {
     expect(referenceYs).toHaveLength(2);
     expectNear(referenceYs[0], tickY(60));
     expectNear(referenceYs[1], tickY(63));
-    expect(root.querySelector('[data-pitch-legend]')?.textContent).toBe('주황 점선은 기준음, 파란 선은 내 목소리입니다.');
+    // Redesign §5-1 R1-1: only an automatic-analysis reference carries the "추정 기준" badge.
+    expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
   });
 
   it('re-running analysis replaces only analysis notes and keeps a legacy manual note at a shared time', async () => {
@@ -1450,7 +1453,7 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-source-reference-chart]')?.getAttribute('aria-label')).toBe('자동 분석 기준선과 옥타브');
   });
 
-  it.each(MIXED_REFERENCE_SEQUENCES)('shows the automatic legend in Practice for a mixed sequence (%s)', async (_label, mixed) => {
+  it.each(MIXED_REFERENCE_SEQUENCES)('shows the estimated-reference badge in Practice for a mixed sequence (%s)', async (_label, mixed) => {
     const saved = createLaneTemplate([...mixed]);
     const app = renderApp(root, { onOpenTemplate: async () => saved });
     app.setTemplates([saved]);
@@ -1458,7 +1461,7 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
     await vi.waitFor(() => expect(root.querySelector('[data-reference-curve]')).not.toBeNull());
 
-    expect(root.querySelector('[data-pitch-legend]')?.textContent).toBe('주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.');
+    expect(root.querySelector('[data-practice-lane] [data-reference-estimate-badge]')?.textContent).toBe('추정 기준');
   });
 
   it('labels each natural note in the reference lane with solfège and letter-octave names', async () => {
@@ -1501,7 +1504,7 @@ describe('local practice app views', () => {
 
     expect(root.querySelector('[data-live-curve]')).not.toBeNull();
     expect(root.querySelector('[data-reference-curve]')).toBeNull();
-    expect(root.querySelector('[data-pitch-legend]')).toBeNull();
+    expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
   });
 
   it.each([
@@ -1827,7 +1830,7 @@ describe('local practice app views', () => {
     app.navigate('practice');
 
     expect(root.querySelector('[data-ad-slot]')).toBeNull();
-    expect(root.textContent).toContain('현재 음정');
+    expect(root.querySelector('[data-practice-screen] [data-practice-lane]')).not.toBeNull();
   });
 
   it('forwards practice transport actions to the local runtime handlers', () => {
@@ -1856,12 +1859,15 @@ describe('local practice app views', () => {
 
     expect(onStartPitchMonitor).toHaveBeenCalledOnce();
     expect(root.querySelector('[data-microphone-gate]')).not.toBeNull();
-    expect(root.querySelector('[data-action="toggle-playback"]')).toBeNull();
-    expect(root.querySelector('[data-action="toggle-recording"]')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(true);
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.disabled).toBe(true);
 
     resolveStart?.();
-    await vi.waitFor(() => expect(root.querySelector('[data-live-curve]')).not.toBeNull());
+    await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')).toBeNull());
+    expect(root.querySelector('[data-live-curve]')).not.toBeNull();
     expect(root.querySelector('[data-action="start-pitch-monitor"]')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false);
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.disabled).toBe(false);
   });
 
   it('keeps practice blocked after microphone denial and opens it after retry succeeds', async () => {
@@ -1873,13 +1879,14 @@ describe('local practice app views', () => {
     app.navigate('practice');
 
     await vi.waitFor(() => expect(root.querySelector('[data-action="retry-microphone"]')).not.toBeNull());
-    expect(root.querySelector('[data-action="toggle-playback"]')).toBeNull();
-    expect(root.querySelector('[data-action="toggle-recording"]')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(true);
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.disabled).toBe(true);
 
     root.querySelector<HTMLButtonElement>('[data-action="retry-microphone"]')?.click();
 
-    await vi.waitFor(() => expect(root.querySelector('[data-live-curve]')).not.toBeNull());
+    await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')).toBeNull());
     expect(onStartPitchMonitor).toHaveBeenCalledTimes(2);
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false);
   });
 
   it('keeps a generic microphone startup failure behind the retry gate', async () => {
@@ -1891,7 +1898,7 @@ describe('local practice app views', () => {
 
     await vi.waitFor(() => expect(root.textContent).toContain('마이크를 시작하지 못했습니다'));
     expect(root.querySelector('[data-action="retry-microphone"]')).not.toBeNull();
-    expect(root.querySelector('[data-action="toggle-playback"]')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(true);
   });
 
   it('returns to the retry-only gate after a runtime microphone failure', async () => {
@@ -1907,8 +1914,8 @@ describe('local practice app views', () => {
     reportRuntimeFailure?.(new Error('runtime analysis failed'));
 
     await vi.waitFor(() => expect(root.querySelector('[data-action="retry-microphone"]')).not.toBeNull());
-    expect(root.querySelector('[data-action="toggle-playback"]')).toBeNull();
-    expect(root.querySelector('[data-action="toggle-recording"]')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(true);
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.disabled).toBe(true);
   });
 
   it('ignores a late microphone success after Practice has been left', async () => {
@@ -1935,7 +1942,7 @@ describe('local practice app views', () => {
 
     expect(root.textContent).toContain('마이크를 시작하지 못했습니다');
     expect(root.querySelector('[data-action="retry-microphone"]')).not.toBeNull();
-    expect(root.querySelector('[data-action="toggle-playback"]')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(true);
   });
 
   it('changes and persists repeat settings from an opened song template', async () => {
@@ -1957,7 +1964,8 @@ describe('local practice app views', () => {
     loopCount.dispatchEvent(new Event('change', { bubbles: true }));
 
     await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledWith({ loopCount: 5, restSeconds: 2 }));
-    expect(root.querySelector('[data-practice-settings]')?.textContent).toContain('5회 반복 / 2초 휴식');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('1/5회');
+    expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.value).toBe('5');
     root.querySelector<HTMLButtonElement>('[data-action="shift-up"]')?.click();
     expect(root.querySelector<HTMLOutputElement>('[data-practice-key]')?.textContent).toBe('+2 반음');
 
@@ -1970,7 +1978,8 @@ describe('local practice app views', () => {
     rest.dispatchEvent(new Event('change', { bubbles: true }));
 
     await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenLastCalledWith({ loopCount: 5, restSeconds: 4 }));
-    expect(root.querySelector('[data-practice-settings]')?.textContent).toContain('5회 반복 / 4초 휴식');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('1/5회');
+    expect(root.querySelector<HTMLSelectElement>('[name="practice-rest"]')?.value).toBe('4');
   });
 
   it('edits an opened practice title in place and persists it without interrupting playback', async () => {
@@ -2243,7 +2252,7 @@ describe('local practice app views', () => {
     expect(title.disabled).toBe(false);
   });
 
-  it('changes and persists repeat settings from an opened piano-scale template', async () => {
+  it('keeps the repeat settings of an opened piano-scale template out of Practice', async () => {
     const saved = createTemplate({ type: 'warmup', loopCount: 3, restSeconds: 2, name: '피아노 스케일 · C3–C4' });
     const onPracticeRepeatSettingsChange = vi.fn(async (settings: { loopCount: number; restSeconds: number }) => ({ ...saved, ...settings }));
     const app = renderApp(root, {
@@ -2253,17 +2262,16 @@ describe('local practice app views', () => {
 
     app.setTemplates([saved]);
     root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
-    await vi.waitFor(() => expect(root.querySelector('[data-practice-settings]')?.textContent).toContain('피아노 스케일'));
-    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    expect(loopCount).not.toBeNull();
-    if (!loopCount) {
-      return;
-    }
-    loopCount.value = '5';
-    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
-
-    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledWith({ loopCount: 5, restSeconds: 2 }));
-    expect(root.querySelector('[data-practice-settings]')?.textContent).toContain('5회 반복 / 2초 휴식');
+    await vi.waitFor(() => expect(root.querySelector('[data-practice-title]')?.textContent).toBe('피아노 스케일 · C3–C4'));
+    // Redesign §5-1 R1-1: a warm-up's S4a has no key, tempo or repeats; the warm-up editor sets them.
+    root.querySelector<HTMLButtonElement>('[data-action="open-practice-settings"]')?.click();
+    const sheet = root.querySelector('[data-sheet="practice-settings"]');
+    expect(sheet?.closest<HTMLElement>('[data-sheet-layer]')?.hidden).toBe(false);
+    expect(sheet?.querySelector('[name="practice-loop-count"]')).toBeNull();
+    expect(sheet?.querySelector('[name="practice-rest"]')).toBeNull();
+    expect(root.querySelector('[name="practice-loop-count"], [name="practice-rest"]')).toBeNull();
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('1/3회');
+    expect(onPracticeRepeatSettingsChange).not.toHaveBeenCalled();
   });
 
   it('localizes in-practice repeat controls without changing their saved numeric values', () => {
@@ -2271,15 +2279,20 @@ describe('local practice app views', () => {
 
     app.navigate('practice');
 
-    const summary = root.querySelector('[data-practice-settings]')?.textContent ?? '';
-    expect(summary).toContain('Key Original key');
-    expect(summary).toContain('3 repetitions');
-    expect(summary).toContain('2 seconds rest');
-    expect(summary).not.toMatch(/키|회 반복|초 휴식/);
-    expect(root.querySelector('.practice-repeat-controls legend')?.textContent).toBe('Repeat settings');
-    expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.value).toBe('3');
-    expect(root.querySelector<HTMLSelectElement>('[name="practice-rest"]')?.value).toBe('2');
-    expect(root.textContent).toContain('Changes while playing apply from the next repeat.');
+    const sheet = root.querySelector<HTMLElement>('[data-sheet="practice-settings"]');
+    const key = sheet?.querySelector('[data-sheet-row="key"]');
+    expect(key?.querySelector('.sheet-row-title')?.textContent).toBe('Key');
+    expect(key?.querySelector('[data-practice-key]')?.textContent).toBe('Original key');
+    const repeat = sheet?.querySelector('[data-sheet-row="repeat"]');
+    expect(repeat?.querySelector('.sheet-row-title')?.textContent).toBe('Repeat settings');
+    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+    const rest = root.querySelector<HTMLSelectElement>('[name="practice-rest"]');
+    expect(loopCount?.value).toBe('3');
+    expect(rest?.value).toBe('2');
+    expect(loopCount?.selectedOptions[0]?.textContent).toMatch(/^3\D/);
+    expect(rest?.selectedOptions[0]?.textContent).toMatch(/^2\D/);
+    expect(repeat?.textContent).toContain('Changes while playing apply from the next repeat.');
+    expect(sheet?.textContent).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
   });
 
   it('localizes core English Practice labels on the initial render', () => {
@@ -2287,17 +2300,18 @@ describe('local practice app views', () => {
 
     app.navigate('practice');
 
-    const endPractice = root.querySelector('[data-action="open-library"]')?.textContent ?? '';
-    const currentPractice = root.querySelector('.practice-meta .kicker')?.textContent ?? '';
-    const startRecording = root.querySelector('[data-action="toggle-recording"]')?.textContent ?? '';
+    // Redesign §5-1 R1-1: the back button and the record button name their action to assistive technology.
+    const endPractice = root.querySelector('[data-action="open-library"]')?.getAttribute('aria-label') ?? '';
+    const transport = root.querySelector('[data-practice-transport]')?.getAttribute('aria-label') ?? '';
+    const startRecording = root.querySelector('[data-action="toggle-recording"]')?.getAttribute('aria-label') ?? '';
     expect(endPractice).toBe('End practice');
-    expect(currentPractice).toBe('Current practice');
+    expect(transport).toBe('Practice controls');
     expect(startRecording).toBe('Start recording');
     expect(root.querySelector('[data-action="start-pitch-monitor"]')).toBeNull();
-    expect(`${endPractice} ${currentPractice} ${startRecording}`).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+    expect(root.querySelector('[data-practice-screen]')?.textContent).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
   });
 
-  it('localizes English Practice key controls, live chart accessibility, and recent-pitch explanation', () => {
+  it('localizes English Practice key controls and live chart accessibility', () => {
     const app = renderApp(root, { locale: 'en', languagePreference: 'en' } as Parameters<typeof renderApp>[1]);
 
     app.navigate('practice');
@@ -2306,19 +2320,15 @@ describe('local practice app views', () => {
     const lowerKey = root.querySelector<HTMLElement>('[data-action="shift-down"]');
     const raiseKey = root.querySelector<HTMLElement>('[data-action="shift-up"]');
     const liveChart = root.querySelector<HTMLElement>('.live-pitch-chart');
-    const pitchWindow = root.querySelector<HTMLElement>('[data-pitch-window]');
     expect(keyGroup?.getAttribute('aria-label')).toBe('Current key controls');
     expect(lowerKey?.getAttribute('aria-label')).toBe('Lower key by one semitone');
     expect(raiseKey?.getAttribute('aria-label')).toBe('Raise key by one semitone');
-    expect(liveChart?.getAttribute('aria-label')).toBe('Voice pitch over the last 10 seconds');
-    expect(pitchWindow?.textContent).toContain('your voice over the last 10 seconds');
-    expect(pitchWindow?.textContent).toContain('Silent sections are not connected.');
+    expect(liveChart?.getAttribute('aria-label')).toBe('Pitch lane: your voice so far and the coming reference notes');
     expect([
       keyGroup?.getAttribute('aria-label'),
       lowerKey?.getAttribute('aria-label'),
       raiseKey?.getAttribute('aria-label'),
-      liveChart?.getAttribute('aria-label'),
-      pitchWindow?.textContent
+      liveChart?.getAttribute('aria-label')
     ].join(' ')).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
   });
 
@@ -2338,9 +2348,9 @@ describe('local practice app views', () => {
     if (!passAwareApp.setPracticePass) {
       return;
     }
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
     passAwareApp.setPracticePass(2);
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 2 of 3');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/3');
 
     const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
     if (!loopCount) {
@@ -2349,14 +2359,14 @@ describe('local practice app views', () => {
     loopCount.value = '5';
     loopCount.dispatchEvent(new Event('change', { bubbles: true }));
     await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledOnce());
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 2 of 5');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/5');
 
     app.setPitchShiftCapability({ enabled: false, reason: 'render-failed', standardPlaybackEnabled: true });
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 2 of 5');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/5');
 
     app.navigate('home');
     app.navigate('practice');
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 5');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/5');
   });
 
   it('keeps an active run pass and total snapshot stable until the next structured run start', async () => {
@@ -2376,33 +2386,28 @@ describe('local practice app views', () => {
     };
     app.setTemplates([saved]);
     root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
-    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3'));
+    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3'));
 
     progressAwareApp.setPracticePass(1, 3);
     app.setRestCountdown({ nextPass: 2, remainingMs: 1_000, totalMs: 2_000 });
     app.setPitchShiftCapability({ enabled: false, reason: 'audio-worklet-unavailable', standardPlaybackEnabled: true });
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
-
-    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    if (!loopCount) {
-      throw new Error('Practice repeat control is unavailable.');
-    }
-    loopCount.value = '5';
-    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
-    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledWith({ loopCount: 5, restSeconds: 2 }));
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 3');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
+    // Redesign §5-1 R1-1: a warm-up offers no repeat change in Practice, so a run's total changes only at a run start.
+    expect(root.querySelector('[name="practice-loop-count"]')).toBeNull();
+    expect(onPracticeRepeatSettingsChange).not.toHaveBeenCalled();
 
     progressAwareApp.setPracticePass(2, 3);
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 2 of 3');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/3');
 
     progressAwareApp.setPracticePass(99, 3);
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 3 of 3');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 3/3');
     progressAwareApp.setPracticePass(1, 5);
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 5');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/5');
 
+    // A new entry starts at the first pass of the saved template, not the last run's snapshot.
     app.navigate('home');
     app.navigate('practice');
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Practice 1 of 5');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
   });
 
   it.each(['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)(
@@ -2446,7 +2451,7 @@ describe('local practice app views', () => {
   );
 
   it.each(['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)(
-    'localizes typed manual and automatic reference legends while preserving user and musical values for %s',
+    'localizes the estimated-reference badge of an automatic reference, none for a manual one, while preserving user and musical values for %s',
     async (locale) => {
       const manual = createTemplate({
         id: 'manual-reference',
@@ -2466,9 +2471,8 @@ describe('local practice app views', () => {
       app.setTemplates([manual, automatic]);
 
       root.querySelector<HTMLButtonElement>('[data-template-id="manual-reference"]')?.click();
-      await vi.waitFor(() => expect(root.querySelector('[data-pitch-legend]')).not.toBeNull());
-      const manualLegend = root.querySelector('[data-pitch-legend]')?.textContent ?? '';
-      expect(manualLegend).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+      await vi.waitFor(() => expect(root.querySelector('[data-reference-curve]')).not.toBeNull());
+      expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
       expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.value).toBe('Student-owned title — C4');
       app.setLivePitch({ note: 'C4', cents: 7, confidence: 0.9, voiced: true });
       expect(root.querySelector('[data-live-note]')?.textContent).toBe('C4');
@@ -2476,9 +2480,9 @@ describe('local practice app views', () => {
       app.navigate('home');
       root.querySelector<HTMLButtonElement>('[data-template-id="automatic-reference"]')?.click();
       await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.value).toBe('Automatic title — F♯4'));
-      const automaticLegend = root.querySelector('[data-pitch-legend]')?.textContent ?? '';
-      expect(automaticLegend).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
-      expect(automaticLegend).not.toBe(manualLegend);
+      const badge = root.querySelector('[data-reference-estimate-badge]')?.textContent ?? '';
+      expect(badge).not.toBe('');
+      expect(badge).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
       expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.value).toBe('Automatic title — F♯4');
     }
   );
@@ -2503,10 +2507,13 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-live-note]')?.textContent).toBe('C4');
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Nearly in tune');
 
+    // Redesign §5-1 R1-1: the record button shows its running state and names its action in aria-label.
     app.setRecordingActive(true);
-    expect(root.querySelector('[data-action="toggle-recording"]')?.textContent).toBe('Save recording');
+    expect(root.querySelector('[data-action="toggle-recording"]')?.getAttribute('aria-label')).toBe('Save recording');
+    expect(root.querySelector('[data-action="toggle-recording"]')?.textContent).toBe('Recording');
     app.setRecordingActive(false);
-    expect(root.querySelector('[data-action="toggle-recording"]')?.textContent).toBe('Start recording');
+    expect(root.querySelector('[data-action="toggle-recording"]')?.getAttribute('aria-label')).toBe('Start recording');
+    expect(root.querySelector('[data-action="toggle-recording"]')?.textContent).toBe('Record');
   });
 
   it('shows the short Spanish empty-state pitch heading labels', () => {
@@ -2539,7 +2546,7 @@ describe('local practice app views', () => {
     expect(root.textContent).not.toMatch(/(?:원키|반음)/);
   });
 
-  it('keeps the English practice summary after repeat settings mutate', async () => {
+  it('keeps the English pass label and repeat controls after repeat settings mutate', async () => {
     const onPracticeRepeatSettingsChange = vi.fn(async (settings: { loopCount: number; restSeconds: number }) => (
       createTemplate({ ...settings })
     ));
@@ -2558,8 +2565,9 @@ describe('local practice app views', () => {
     loopCount.dispatchEvent(new Event('change', { bubbles: true }));
 
     await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledOnce());
-    expect(root.querySelector('[data-practice-settings]')?.textContent).toContain('5 repetitions');
-    expect(root.querySelector('[data-practice-settings]')?.textContent).not.toContain('회 반복');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/5');
+    expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.selectedOptions[0]?.textContent).toMatch(/^5\D/);
+    expect(root.querySelector('[data-sheet="practice-settings"]')?.textContent).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
   });
 
   it('uses typed English fallback copy for a non-Error repeat-settings rejection', async () => {
@@ -2666,9 +2674,9 @@ describe('local practice app views', () => {
 
     app.setRestCountdown({ nextPass: 2, remainingMs: 1_800, totalMs: 2_000 });
 
-    expect(root.querySelector<HTMLElement>('[data-rest-countdown]')?.hidden).toBe(false);
-    expect(root.querySelector<HTMLElement>('[data-rest-remaining]')?.textContent).toBe('00:01.8');
-    expect(root.textContent).toContain('다음 2회차까지');
+    // Redesign §5-1: "2/3회 · 다음 시작까지 n" in the lane, whole seconds rounded up.
+    expect(root.querySelector<HTMLElement>('[data-practice-lane] [data-rest-countdown]')?.hidden).toBe(false);
+    expect(root.querySelector('[data-rest-label]')?.textContent).toBe('2/3회 · 다음 시작까지 2');
 
     app.setRestCountdown(null);
 
@@ -2683,11 +2691,8 @@ describe('local practice app views', () => {
 
     const countdown = root.querySelector<HTMLElement>('[data-rest-countdown]');
     expect(countdown?.hidden).toBe(false);
-    expect(countdown?.textContent).toContain('Rest before pass 2.');
-    expect(countdown?.textContent).toContain('00:01.8');
-    expect(countdown?.textContent).not.toMatch(/다음|회차|까지/);
-    expect(countdown?.querySelector<HTMLProgressElement>('[data-rest-progress]')?.max).toBe(2_000);
-    expect(countdown?.querySelector<HTMLProgressElement>('[data-rest-progress]')?.value).toBe(200);
+    expect(countdown?.querySelector('[data-rest-label]')?.textContent).toBe('Rep 2/3 · starts in 2');
+    expect(countdown?.textContent).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
   });
 
   it('keeps normal playback available but disables key controls when the browser cannot pitch-shift safely', () => {
@@ -2742,7 +2747,7 @@ describe('local practice app views', () => {
     app.navigate('practice');
     app.setLivePitch({ note: 'A4', cents: 4, confidence: 0.92, voiced: true });
 
-    expect(root.querySelector('[data-live-note]')?.textContent).toBe('A4');
+    expect(root.querySelector('[data-live-note]')?.textContent).toBe('2옥 라 · A4');
     expect(root.textContent).toContain('거의 맞음');
   });
 
@@ -2784,8 +2789,8 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-pitch-octave-label="C4"]')).not.toBeNull();
     expect(root.querySelector('[data-pitch-octave-label="C5"]')).not.toBeNull();
     expect(root.querySelectorAll('[data-live-curve] circle')).toHaveLength(2);
-    expect(root.querySelector('[data-pitch-low]')?.textContent).toBe('C4');
-    expect(root.querySelector('[data-pitch-high]')?.textContent).toBe('E4');
+    expect(root.querySelector('[data-pitch-low]')?.textContent).toBe('2옥 도 · C4');
+    expect(root.querySelector('[data-pitch-high]')?.textContent).toBe('2옥 미 · E4');
   });
 
   it('keeps the full practice low and high notes after the live chart has scrolled past them', () => {
@@ -2795,8 +2800,8 @@ describe('local practice app views', () => {
     app.setLivePitch({ timestampMs: 0, note: 'C4', cents: 0, confidence: 0.92, voiced: true });
     app.setLivePitch({ timestampMs: 11_000, note: 'G4', cents: 0, confidence: 0.92, voiced: true });
 
-    expect(root.querySelector('[data-pitch-low]')?.textContent).toBe('C4');
-    expect(root.querySelector('[data-pitch-high]')?.textContent).toBe('G4');
+    expect(root.querySelector('[data-pitch-low]')?.textContent).toBe('2옥 도 · C4');
+    expect(root.querySelector('[data-pitch-high]')?.textContent).toBe('2옥 솔 · G4');
   });
 
   it('resets a completed run before replay while pause and resume preserve the current pitch state', () => {
@@ -2808,7 +2813,7 @@ describe('local practice app views', () => {
     });
 
     expect(root.querySelector('[data-pitch-octave-label="D4"]')).not.toBeNull();
-    expect(root.querySelector('[data-pitch-low]')?.textContent).toBe('C5');
+    expect(root.querySelector('[data-pitch-low]')?.textContent).toBe('3옥 도 · C5');
 
     app.setPlaybackState('idle');
     app.setPlaybackState('playing');
@@ -2823,11 +2828,11 @@ describe('local practice app views', () => {
     app.setPlaybackState('paused');
     app.setPlaybackState('playing');
 
-    expect(root.querySelector('[data-pitch-low]')?.textContent).toBe('D4');
+    expect(root.querySelector('[data-pitch-low]')?.textContent).toBe('2옥 레 · D4');
     expect(root.querySelector<SVGPathElement>('[data-live-curve] path')?.getAttribute('d')).toBe(replayPath);
   });
 
-  it('renders a transposed stepped reference behind the live curve and explains both lines', async () => {
+  it('renders a transposed stepped reference behind the live curve without the estimate badge', async () => {
     const saved = createTemplate({ semitoneShift: 0, referencePitches: [{ timeSec: 0, midi: 64 }, { timeSec: 2, midi: 67 }] });
     const app = renderApp(root, { onOpenTemplate: async () => saved });
     app.setTemplates([saved]);
@@ -2839,7 +2844,8 @@ describe('local practice app views', () => {
     const initialPath = root.querySelector<SVGPathElement>('[data-reference-curve] path')?.getAttribute('d');
     const setReferenceSemitoneShift = (app as unknown as { setReferenceSemitoneShift?: (shift: number) => void }).setReferenceSemitoneShift;
 
-    expect(root.textContent).toContain('주황 점선은 기준음, 파란 선은 내 목소리입니다.');
+    // Redesign §5-1 R1-1: a manual reference is drawn without the estimated-reference badge.
+    expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
     expect(initialPath).toContain('M');
     expect(typeof setReferenceSemitoneShift).toBe('function');
     if (!setReferenceSemitoneShift) {
@@ -2864,7 +2870,7 @@ describe('local practice app views', () => {
     await vi.waitFor(() => expect(root.querySelector('[data-reference-curve]')).not.toBeNull());
     app.setLivePitch({ timestampMs: 0, sourceTimeSec: 0, note: 'D4', cents: 0, confidence: 0.92, voiced: true });
 
-    expect(root.textContent).toContain('주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.');
+    expect(root.querySelector('[data-practice-lane] [data-reference-estimate-badge]')?.textContent).toBe('추정 기준');
     expect(root.querySelector('[data-reference-curve] path')).not.toBeNull();
   });
 
@@ -2893,10 +2899,10 @@ describe('local practice app views', () => {
     highest.value = '72';
     highest.dispatchEvent(new Event('change', { bubbles: true }));
 
-    expect(highest.selectedOptions[0]?.textContent).toBe('C5 (3옥 도)');
-    expect(Array.from(highest.options).find((option) => option.value === '71')?.textContent).toBe('B4 (2옥 시)');
-    expect(Array.from(highest.options).find((option) => option.value === '74')?.textContent).toBe('D5 (3옥 레)');
-    expect(root.textContent).toContain('그래프 상단 C5 (3옥 도)에 고정됩니다.');
+    expect(highest.selectedOptions[0]?.textContent).toBe('3옥 도 · C5');
+    expect(Array.from(highest.options).find((option) => option.value === '71')?.textContent).toBe('2옥 시 · B4');
+    expect(Array.from(highest.options).find((option) => option.value === '74')?.textContent).toBe('3옥 레 · D5');
+    expect(root.querySelector('[data-pitch-viewport-status]')?.textContent).toBe('그래프 상단 3옥 도 · C5에 고정됩니다.');
     [0, 100, 200, 300].forEach((timestampMs) => {
       app.setLivePitch({ timestampMs, note: 'C6', cents: 0, confidence: 0.92, voiced: true });
     });
@@ -2977,9 +2983,9 @@ describe('local practice app views', () => {
     app.navigate('practice');
 
     await vi.waitFor(() => expect(root.textContent).toContain('마이크 권한이 필요합니다'));
-    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(true);
     expect(root.querySelector('[data-action="start-pitch-monitor"]')).toBeNull();
-    expect(root.querySelector('[data-action="toggle-recording"]')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.disabled).toBe(true);
     expect(root.querySelector('[data-action="retry-microphone"]')).not.toBeNull();
   });
 
@@ -3007,7 +3013,8 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.click();
 
     expect(onToggleRecording).not.toHaveBeenCalled();
-    expect(root.querySelector('[role="dialog"]')?.textContent).toContain('이어폰');
+    // The practice sheets are dialogs too, rendered hidden; the notice is the confirmation dialog.
+    expect(root.querySelector('.confirm-dialog[role="dialog"]')?.textContent).toContain('이어폰');
     root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
 
     await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledWith('audio'));
@@ -3019,7 +3026,7 @@ describe('local practice app views', () => {
 
     root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.click();
 
-    const dialog = root.querySelector<HTMLElement>('[role="dialog"]');
+    const dialog = root.querySelector<HTMLElement>('.confirm-dialog[role="dialog"]');
     expect(dialog?.textContent).toContain('Local recording notice');
     expect(dialog?.textContent).toContain('Are you using headphones?');
     expect(dialog?.textContent).toContain('source audio from your speakers');
@@ -3214,8 +3221,8 @@ describe('local practice app views', () => {
 
     expect(root.querySelector('[data-result-pitch-axis] [data-pitch-octave-label="C4"]')).not.toBeNull();
     expect(root.querySelectorAll('[data-result-pitch-curve] circle')).toHaveLength(2);
-    expect(root.querySelector('[data-result-pitch-low]')?.textContent).toBe('C4');
-    expect(root.querySelector('[data-result-pitch-high]')?.textContent).toBe('E4');
+    expect(root.querySelector('[data-result-pitch-low]')?.textContent).toBe('2옥 도 · C4');
+    expect(root.querySelector('[data-result-pitch-high]')?.textContent).toBe('2옥 미 · E4');
   });
 
   it('hands a retained local recording to the export action instead of relying on a download link', async () => {

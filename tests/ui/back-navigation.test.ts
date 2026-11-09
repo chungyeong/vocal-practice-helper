@@ -582,7 +582,7 @@ describe('the practice activity signal (§9.2)', () => {
   it('is active while a warm-up run plays with the transport idle, and inactive when it completes, is interrupted or backgrounded', async () => {
     const template = createWarmupTemplate();
     const { app, onPracticeActivityChange } = await openPractice({}, template);
-    const presenter = createPracticeProgressPresenter({ view: app, locale: () => 'en', activeSemitoneShift: () => 0, templateLoopCount: () => 2 });
+    const presenter = createPracticeProgressPresenter({ view: app, locale: () => 'en', activeSemitoneShift: () => 0, activeTempoRate: () => 1, templateLoopCount: () => 2 });
 
     for (const end of [
       { type: 'complete', pass: 2, totalPasses: 2 },
@@ -660,7 +660,7 @@ describe('the practice activity signal (§9.2)', () => {
         setRestCountdown: (countdown) => view().setRestCountdown(countdown),
         setWarmupTargetNote: (note) => view().setWarmupTargetNote(note),
         setWarmupRunActive: (active) => view().setWarmupRunActive(active)
-      }, locale: () => 'en', activeSemitoneShift: () => 0, templateLoopCount: () => template.loopCount });
+      }, locale: () => 'en', activeSemitoneShift: () => 0, activeTempoRate: () => 1, templateLoopCount: () => template.loopCount });
       const wiring = createPracticeWiring({
         store: {
           getTemplate: async () => template,
@@ -813,7 +813,7 @@ describe('the practice activity signal (§9.2)', () => {
         onPracticeActivityChange,
         ...overrides.options?.(wiring)
       });
-      presenter = createPracticeProgressPresenter({ view: app, locale: () => 'en', activeSemitoneShift: () => 0, templateLoopCount: () => template.loopCount });
+      presenter = createPracticeProgressPresenter({ view: app, locale: () => 'en', activeSemitoneShift: () => 0, activeTempoRate: () => 1, templateLoopCount: () => template.loopCount });
       app.setTemplates([template]);
       click(`[data-action="open-template"][data-template-id="${template.id}"]`);
       await vi.waitFor(() => expect(currentView()).toBe('practice'));

@@ -1,6 +1,6 @@
 import type { LocalPracticeSession } from '../app-runtime';
 import type { PitchTarget } from '../audio/pitch';
-import type { WarmupAudioEngine } from '../audio/warmup-engine';
+import { createWarmupSchedule, type WarmupAudioEngine } from '../audio/warmup-engine';
 import type { Segment } from '../domain/models';
 import type { RuntimeLocale } from '../i18n/runtime-locale';
 import type { LocalPracticeStore, PracticeTemplate } from '../storage/local-store';
@@ -14,7 +14,7 @@ import { reviseWarmupTemplate } from './warmup-template';
 
 export type PracticeWiringView = Pick<
   LocalPracticeApp,
-  'setPitchShiftCapability' | 'setPlaybackFailure' | 'setPlaybackState' | 'setPracticePass' | 'setTemplates' | 'setWarmupTargetNote' | 'setWarmupRunActive'
+  'setPitchShiftCapability' | 'setPlaybackFailure' | 'setPlaybackState' | 'setPracticePass' | 'setRestCountdown' | 'setTemplates' | 'setWarmupTargetNote' | 'setWarmupRunActive'
 >;
 
 export interface PracticeWiringDependencies {
@@ -115,6 +115,23 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
   };
   // Counts the warm-up plays; a failure of a play a newer one superseded leaves the newer run alone.
   let warmupPlays = 0;
+  // The countdown of the rest between warm-up passes, shown in the lane like a song rest (redesign §5-1).
+  let warmupRestTimer: ReturnType<typeof setInterval> | null = null;
+  const endWarmupRest = () => {
+    if (warmupRestTimer === null) {
+      return;
+    }
+    clearInterval(warmupRestTimer);
+    warmupRestTimer = null;
+    view().setRestCountdown(null);
+  };
+  const beginWarmupRest = (nextPass: number, totalMs: number, firstNote: string | null) => {
+    endWarmupRest();
+    const deadline = Date.now() + totalMs;
+    const show = () => view().setRestCountdown({ nextPass, remainingMs: Math.max(0, deadline - Date.now()), totalMs, firstNote });
+    show();
+    warmupRestTimer = setInterval(show, 100);
+  };
   const rangeSaves = new Map<string, RangeSaves>();
   // An open or edit of a template waits for its pending range saves, so it reads the saved range.
   const pendingRangeSaves = (templateId: string) => {
@@ -144,6 +161,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
   });
   const stopPractice = () => {
     setWarmupTarget(null);
+    endWarmupRest();
     const stopping = stopPracticeLifecycle({ session, warmup, pitchMonitor: dependencies.pitchMonitor });
     // The song session and the warm-up engine report no event for a stop they were asked for, so both runs end here,
     // even when the microphone stop still fails.
@@ -157,20 +175,38 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     }
     const play = ++warmupPlays;
     const totalPasses = template.loopCount;
+    const options = { ...template.warmup, passes: totalPasses, restSeconds: template.restSeconds };
+    // The first target note of each pass, for the rest display before it.
+    const firstNotes = new Map<number, string>();
+    for (const note of createWarmupSchedule(options)) {
+      if (!firstNotes.has(note.pass)) {
+        firstNotes.set(note.pass, note.targetNote);
+      }
+    }
+    let currentPass = 1;
     setWarmupTarget(null);
+    endWarmupRest();
     view().setPracticePass(1, totalPasses);
     try {
       await warmup.play(
-        { ...template.warmup, passes: totalPasses, restSeconds: template.restSeconds },
+        options,
         setWarmupTarget,
         (event) => {
-          // Every warm-up event but a pass start ends the run and its target.
-          if (event.type !== 'pass-start') {
+          // Every warm-up event ends a rest; every one but a pass start ends the run and its target.
+          endWarmupRest();
+          if (event.type === 'pass-start') {
+            currentPass = event.pass;
+          } else {
             setWarmupTarget(null);
           }
           progress().handleWarmupEvent(event);
         },
-        () => setWarmupTarget(null)
+        () => {
+          setWarmupTarget(null);
+          if (play === warmupPlays) {
+            beginWarmupRest(currentPass + 1, template.restSeconds * 1_000, firstNotes.get(currentPass + 1) ?? null);
+          }
+        }
       );
     } catch (error) {
       // A play first stops any earlier run without an event, and a failed one starts none.

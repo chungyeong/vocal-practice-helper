@@ -369,6 +369,66 @@ describe('non-Korean locale coverage for editor, dialogs, result, and recovery v
     expectNoKoreanInterface(root);
   });
 
+  // Redesign 2026-11 §5-1 R1-1 and §10 R1 "6개 언어 문구": the new practice screen, its rest display, the
+  // microphone gate in the lane and both sheets carry no Korean in another locale.
+  it.each(NON_KOREAN_LOCALES)('localizes the practice screen, its rest display and both sheets for %s', async (locale) => {
+    const template = createTemplate({
+      source: { ...createTemplate().source, waveformPeaks: [0.2, 0.8, 0.4] },
+      referencePitches: [{ timeSec: 95, midi: 64, origin: 'analysis' }, { timeSec: 100, midi: 67, origin: 'analysis' }]
+    });
+    let finishMicrophone: () => void = () => undefined;
+    const app = renderApp(root, {
+      locale,
+      languagePreference: locale,
+      pitchShiftEnabled: false,
+      pitchShiftReason: 'insufficient-memory',
+      onOpenTemplate: async () => template,
+      onStartPitchMonitor: () => new Promise<void>((resolve) => {
+        finishMicrophone = resolve;
+      })
+    });
+    app.setTemplates([template]);
+    root.querySelector<HTMLButtonElement>('[data-action="open-template"]')?.click();
+
+    await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')).not.toBeNull());
+    expectNoKoreanInterface(root);
+
+    finishMicrophone();
+    await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')).toBeNull());
+    app.setLivePitch({ timestampMs: 1_000, sourceTimeSec: 96, note: 'E4', cents: 4, confidence: 0.9, voiced: true, target: { midi: 64, kind: 'estimate' } });
+    app.setRestCountdown({ nextPass: 2, remainingMs: 1_500, totalMs: 2_000 });
+    app.setRecordingActive(true);
+    root.querySelector<HTMLButtonElement>('[data-action="open-practice-settings"]')?.click();
+    expect(root.querySelector<HTMLElement>('[data-sheet-layer="practice-settings"]')?.hidden).toBe(false);
+    expectNoKoreanInterface(root);
+
+    window.dispatchEvent(new CustomEvent('vocaldrill:back'));
+    root.querySelector<HTMLButtonElement>('[data-action="open-range-sheet"]')?.click();
+    expect(root.querySelector<HTMLElement>('[data-sheet-layer="range"]')?.hidden).toBe(false);
+    expectNoKoreanInterface(root);
+  });
+
+  it.each(NON_KOREAN_LOCALES)('localizes the warm-up practice screen and its sheet for %s', async (locale) => {
+    const warmup = createTemplate({
+      id: 'warmup-1',
+      name: 'Morning scale',
+      type: 'warmup',
+      source: { name: 'app-generated-reference', mimeType: 'application/x-vocal-warmup', durationSec: 30, sizeBytes: 0, decodeStatus: 'ready', blobKey: null },
+      segment: null,
+      warmup: { kind: 'scale', root: 'C3', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 3 }
+    });
+    const app = renderApp(root, { locale, languagePreference: locale, onOpenTemplate: async () => warmup });
+    app.setTemplates([warmup]);
+    root.querySelector<HTMLButtonElement>('[data-action="open-template"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+
+    app.setPracticePass(1, 3);
+    app.setWarmupTargetNote('D3');
+    app.setRestCountdown({ nextPass: 2, remainingMs: 900, totalMs: 2_000, firstNote: 'C3' });
+    root.querySelector<HTMLButtonElement>('[data-action="open-practice-settings"]')?.click();
+    expectNoKoreanInterface(root);
+  });
+
   it('keeps the Korean source rendering unchanged for ko', () => {
     const app = renderApp(root, { locale: 'ko', languagePreference: 'ko' });
     app.setTemplates([createTemplate()]);

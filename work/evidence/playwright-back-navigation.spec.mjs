@@ -30,7 +30,8 @@ async function startWarmupPractice(page) {
   await page.locator('[data-action="new-warmup"]').click();
   await page.locator('[data-action="start-warmup"]').click();
   await expect(currentView(page)).toHaveAttribute('data-view', 'practice');
-  await expect(page.locator('[data-action="toggle-recording"]')).toBeVisible({ timeout: 15_000 });
+  // Redesign §5-1 R1-1: the transport shows at once and its record button opens once the microphone is ready.
+  await expect(page.locator('[data-action="toggle-recording"]')).toBeEnabled({ timeout: 15_000 });
 }
 
 async function grantMicrophone(context, testInfo) {
@@ -111,7 +112,28 @@ test('closes the recording preflight, stays in Practice and starts no recording'
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(currentView(page)).toHaveAttribute('data-view', 'practice');
   await page.waitForTimeout(300);
-  await expect(page.locator('[data-action="toggle-recording"]')).toHaveText('Start recording');
+  await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('aria-label', 'Start recording');
+});
+
+// Redesign §4 and §5-1 R1-1: an open practice sheet takes the first back, Practice the second.
+test('closes an open practice sheet on the first back and leaves Practice on the second', async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto('/');
+  await startWarmupPractice(page);
+  const opener = page.locator('[data-action="open-practice-settings"]');
+  await opener.click();
+  await expect(page.locator('[data-sheet-layer="practice-settings"]')).toBeVisible();
+
+  await pressBack(page);
+
+  await expect(page.locator('[data-sheet-layer="practice-settings"]')).toBeHidden();
+  await expect(currentView(page)).toHaveAttribute('data-view', 'practice');
+  await expect(opener).toBeFocused();
+
+  await pressBack(page);
+
+  await expect(currentView(page)).toHaveAttribute('data-view', 'home');
+  expect(errors).toEqual([]);
 });
 
 test('stops an active recording into its result, closes its deletion confirm, then goes Home', async ({ page, context }, testInfo) => {
@@ -121,7 +143,7 @@ test('stops an active recording into its result, closes its deletion confirm, th
   await startWarmupPractice(page);
   await page.locator('[data-action="toggle-recording"]').click();
   await page.locator('[data-action="confirm-start-recording"]').click();
-  await expect(page.locator('[data-action="toggle-recording"]')).toHaveText('Save recording', { timeout: 10_000 });
+  await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('aria-label', 'Save recording', { timeout: 10_000 });
   await page.waitForTimeout(500);
 
   await pressBack(page);
@@ -147,7 +169,7 @@ test('returns to Settings from a result opened from Settings', async ({ page, co
   await startWarmupPractice(page);
   await page.locator('[data-action="toggle-recording"]').click();
   await page.locator('[data-action="confirm-start-recording"]').click();
-  await expect(page.locator('[data-action="toggle-recording"]')).toHaveText('Save recording', { timeout: 10_000 });
+  await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('aria-label', 'Save recording', { timeout: 10_000 });
   await page.waitForTimeout(500);
   await page.locator('[data-action="toggle-recording"]').click();
   await expect(currentView(page)).toHaveAttribute('data-view', 'result-audio', { timeout: 10_000 });

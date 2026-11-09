@@ -240,17 +240,38 @@ describe('LocalPracticeStore', () => {
   });
 
   it('persists the local theme, language, and advertising-consent settings without a network request', async () => {
-    const settings: AppSettings = { id: 'app-settings', theme: 'dark', language: 'zh-TW', adConsent: 'accepted', microphoneCalibrationCents: 12 };
+    const settings: AppSettings = { id: 'app-settings', theme: 'dark', language: 'zh-TW', adConsent: 'accepted', microphoneCalibrationCents: 12, noteNotation: 'korean', showReference: false };
 
     await store.saveAppSettings(settings);
 
     await expect(store.getAppSettings()).resolves.toEqual(settings);
   });
 
-  it('defaults language and microphone calibration for existing local settings', async () => {
+  it('defaults language, microphone calibration, note notation and the reference display for existing local settings', async () => {
     await expect(store.getAppSettings()).resolves.toEqual({
-      id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0
+      id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true
     });
+  });
+
+  // Redesign 2026-11 §5-2 and §5-1 (S4a): the notation and the reference display are app settings; settings
+  // stored before them, or holding a value the app does not know, read as the defaults.
+  it('reads an unknown stored note notation as both and a non-boolean reference display as shown', async () => {
+    await store.saveAppSettings({
+      id: 'app-settings', theme: 'dark', language: 'ko', adConsent: 'declined', microphoneCalibrationCents: 0,
+      noteNotation: 'solfege', showReference: 'no'
+    } as unknown as AppSettings);
+
+    await expect(store.getAppSettings()).resolves.toMatchObject({ theme: 'dark', noteNotation: 'both', showReference: true });
+  });
+
+  it('keeps each stored note notation and a hidden reference display', async () => {
+    for (const noteNotation of ['both', 'korean', 'scientific'] as const) {
+      await store.saveAppSettings({
+        id: 'app-settings', theme: 'system', language: 'ko', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation, showReference: false
+      });
+
+      await expect(store.getAppSettings()).resolves.toMatchObject({ noteNotation, showReference: false });
+    }
   });
 
   it('lists templates newest first so a student can reopen local practice settings', async () => {
