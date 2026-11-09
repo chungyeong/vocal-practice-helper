@@ -684,6 +684,21 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     queuedKeyReplacedText = null;
   };
 
+  /**
+   * A stopped song waits for no next pass: the replay starts with the waiting key and tempo, so the status line drops
+   * a waiting key or tempo notice and the line a key notice replaced (redesign §5-1 S4a); other messages stay.
+   */
+  const withdrawWaitingNotices = () => {
+    const waitingNotices = [
+      uiFeedbackMessage(locale, 'queued-key', { semitoneShift: practiceTemplate.semitoneShift }),
+      uiFeedbackMessage(locale, 'queued-tempo', { tempoPercent: practiceTempoPercent })
+    ];
+    if (statusMessage?.view === 'practice' && waitingNotices.includes(statusMessage.text)) {
+      setPracticeMessage('');
+    }
+    queuedKeyReplacedText = null;
+  };
+
   // The rest display in the lane centre: the next repetition, the whole seconds left and its first note.
   const updateRestDisplay = () => {
     const panel = root.querySelector<HTMLElement>('[data-rest-countdown]');
@@ -791,6 +806,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const applyPlaybackState = (state: PlaybackState) => {
     const startsNewRun = state === 'playing' && playbackState === 'idle';
     playbackState = state;
+    if (state === 'idle') {
+      withdrawWaitingNotices();
+    }
     if (startsNewRun) {
       if (hasStartedPracticeRun) {
         resetPracticePitchState();

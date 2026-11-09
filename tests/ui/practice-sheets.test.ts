@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { renderApp as renderProductionApp, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
-import { practiceRestLabel } from '../../src/i18n/catalog';
+import { playbackFailureMessage, practiceRestLabel } from '../../src/i18n/catalog';
 import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
@@ -552,6 +552,102 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
         await vi.waitFor(() => expect(control('[data-practice-range-end]').textContent).toBe('01:00.0'));
         expect(status()).toBe('');
       });
+    });
+  });
+
+  // Redesign §5-1 S4a (amended 2026-11-09): a stop that stays in Practice keeps the waiting key and tempo for the
+  // replay, and while stopped the status line keeps no waiting notice; the lane gate shows why playback stopped.
+  describe('status line and S4a when playback stops while a key or tempo waits', () => {
+    const status = () => control('.practice-message').textContent;
+    const pending = () => control<HTMLElement>('[data-sheet="practice-settings"] [data-key-pending]');
+
+    async function playWithPresenter(options: RenderAppOptions = {}) {
+      const template = createTemplate();
+      let activeShift = template.semitoneShift;
+      const app = await openPractice(template, { onSemitoneChange: vi.fn(), onResetSemitone: vi.fn(), onTempoRateChange: vi.fn(), ...options });
+      openSettings();
+      const presenter = createPracticeProgressPresenter({
+        view: app,
+        locale: () => 'ko',
+        activeSemitoneShift: () => activeShift,
+        activeTempoRate: () => 1,
+        templateLoopCount: () => template.loopCount
+      });
+      const startRun = () => {
+        presenter.beginSongRun(template.loopCount);
+        app.setPlaybackState('playing');
+        presenter.handleSessionEvent({ type: 'play', pass: 1 });
+        presenter.handleSessionEvent({ type: 'playback-started', pass: 1 });
+      };
+      startRun();
+      return { app, presenter, startRun, setActiveShift: (shift: number) => { activeShift = shift; } };
+    }
+
+    it('withdraws the queued key notice when a microphone failure stops playback, and the replay plays that key', async () => {
+      let failMicrophone: (error: unknown) => void = () => undefined;
+      const { app, startRun, setActiveShift } = await playWithPresenter({
+        onStartPitchMonitor: (onFailure) => {
+          failMicrophone = onFailure;
+        }
+      });
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+
+      // The practice wiring stops practice and puts the transport to idle; then the failure reaches the app.
+      app.setPlaybackState('idle');
+      failMicrophone(new Error('track ended'));
+      expect(status()).toBe('');
+      expect(root.querySelector('[data-microphone-gate]')).not.toBeNull();
+      expect(control('[data-practice-key]').textContent).toBe('+1 반음');
+
+      control('[data-action="retry-microphone"]').click();
+      openSettings();
+      expect(pending().hidden).toBe(true);
+      setActiveShift(1);
+      startRun();
+      expect(status()).toBe('1회차 재생 중');
+      expect(control('[data-practice-key]').textContent).toBe('+1 반음');
+      expect(pending().hidden).toBe(true);
+    });
+
+    it('withdraws the queued key notice that replaced a rest message, and brings that message back neither stopped nor replayed', async () => {
+      const { app, presenter, startRun } = await playWithPresenter();
+      presenter.handleSessionEvent({ type: 'rest', nextPass: 2, durationMs: 2_000 });
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+
+      app.setPlaybackState('idle');
+      expect(status()).toBe('');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('');
+
+      startRun();
+      control('[data-action="shift-up"]').click();
+      expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+      control('[data-action="shift-down"]').click();
+      expect(status()).toBe('1회차 재생 중');
+    });
+
+    it('withdraws the queued tempo notice when playback stops while the tempo waits', async () => {
+      const { app } = await playWithPresenter();
+      control('[data-action="tempo-down"]').click();
+      expect(status()).toBe('95% 속도는 다음 반복에 적용됩니다.');
+
+      app.setPlaybackState('idle');
+
+      expect(status()).toBe('');
+      expect(control('[data-practice-tempo]').textContent).toContain('95');
+    });
+
+    it('shows the playback failure, not the queued key notice, when a failure stops playback', async () => {
+      const { app, presenter } = await playWithPresenter();
+      control('[data-action="shift-up"]').click();
+
+      presenter.handleSessionEvent({ type: 'playback-failed', reason: 'unknown' });
+      app.setPlaybackFailure('unknown');
+
+      expect(status()).toBe(playbackFailureMessage('ko', 'unknown'));
+      expect(pending().hidden).toBe(true);
     });
   });
 

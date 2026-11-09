@@ -471,19 +471,23 @@ describe('local practice runtime', () => {
     expect(tempoSession.activeTempoRate).toBe(0.75);
   });
 
-  it('discards a queued tempo change when the practice session ends', async () => {
+  // specs/slow-practice-playback.md edge cases (amended 2026-11-09) and redesign §5-1 S4a: a stop that stays in
+  // Practice promotes the queued tempo to the current one, so the replay plays it; leaving Practice and coming back
+  // opens the template again, which starts from its saved tempo.
+  it('replays a queued tempo after a stop and starts from the saved tempo once the template is opened again', async () => {
     const play = vi.fn(async (_request: { onEnded: () => void }) => undefined);
     const session = new LocalPracticeSession({ play, stop: vi.fn() });
     const tempoSession = session as LocalPracticeSession & {
       changeTempo(requestedRate: number): void;
       activeTempoRate: number;
     };
-    session.setTemplate({
+    const template = {
       id: 'template-tempo-discard', name: '연습', type: 'song',
       source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 1, decodeStatus: 'ready', blobKey: 'template-tempo-discard:source' },
       segment: null, semitoneShift: 0, loopCount: 3, restSeconds: 0, createdAt: 1, updatedAt: 1,
       tempoRate: 0.9
-    } as PracticeTemplate);
+    } as PracticeTemplate;
+    session.setTemplate(template);
 
     await session.start();
     await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(1));
@@ -493,11 +497,21 @@ describe('local practice runtime', () => {
     session.stop();
 
     expect(session.playbackState).toBe('idle');
-    expect(tempoSession.activeTempoRate).toBe(0.9);
+    expect(tempoSession.activeTempoRate).toBe(0.75);
 
     await session.start();
     await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(2));
-    expect(play.mock.calls[1][0]).toMatchObject({ tempoRate: 0.9 });
+    expect(play.mock.calls[1][0]).toMatchObject({ tempoRate: 0.75 });
+
+    tempoSession.changeTempo(0.5);
+    session.setTemplate(template);
+
+    expect(session.playbackState).toBe('idle');
+    expect(tempoSession.activeTempoRate).toBe(0.9);
+
+    await session.start();
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(3));
+    expect(play.mock.calls[2][0]).toMatchObject({ tempoRate: 0.9 });
   });
 
   it('demotes a failed slow render to the original tempo and reports the control-disabling reason', async () => {
@@ -969,6 +983,144 @@ describe('practice run identity (Playback lifecycle 11)', () => {
     expect(eventTypes(events)).not.toContain('playback-failed');
     expect(onError).not.toHaveBeenCalled();
     expect(session.playbackState).toBe('playing');
+  });
+});
+
+// Redesign §5-1 S4a and specs/slow-practice-playback.md edge cases (amended 2026-11-09): a stop that stays in
+// Practice (microphone failure, a failed background pause) promotes a key or tempo waiting for the next pass, so the
+// replay starts with it; opening the template again starts from its saved key and tempo.
+describe('a key or tempo waiting for the next pass across a stop', () => {
+  async function playFirstPass(template: Partial<PracticeTemplate> = {}) {
+    const { port, plays } = createDeferredPort();
+    const onError = vi.fn();
+    const session = new LocalPracticeSession(port, onError);
+    session.setTemplate(songTemplate({ restSeconds: 0, ...template }));
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(1));
+    plays[0]?.result.resolve('started');
+    await flushPromises();
+    return { port, plays, session, onError };
+  }
+  const playedAt = (plays: ReadonlyArray<{ request: unknown }>, index: number) => plays[index]?.request as { semitoneShift: number; tempoRate: number };
+
+  it('replays a queued key after a stop', async () => {
+    const { plays, session } = await playFirstPass();
+    session.changeSemitone(1);
+    expect(session.activeSemitoneShift).toBe(0);
+
+    session.stop();
+    expect(session.activeSemitoneShift).toBe(1);
+
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(2));
+    expect(playedAt(plays, 1)).toMatchObject({ semitoneShift: 1, tempoRate: 1 });
+  });
+
+  it('replays a queued tempo after a stop', async () => {
+    const { plays, session } = await playFirstPass();
+    session.changeTempo(0.75);
+    expect(session.activeTempoRate).toBe(1);
+
+    session.stop();
+    expect(session.activeTempoRate).toBe(0.75);
+
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(2));
+    expect(playedAt(plays, 1)).toMatchObject({ semitoneShift: 0, tempoRate: 0.75 });
+  });
+
+  it('replays the playing key and tempo when the queued ones were set back to them before the stop', async () => {
+    const { plays, session } = await playFirstPass({ semitoneShift: -2, tempoRate: 0.9 });
+    session.changeSemitone(1);
+    session.changeTempo(0.75);
+    session.changeSemitone(-2);
+    session.changeTempo(0.9);
+
+    session.stop();
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(2));
+    expect(playedAt(plays, 1)).toMatchObject({ semitoneShift: -2, tempoRate: 0.9 });
+  });
+
+  it('replays the key the next pass was rendering at when the stop came during its render', async () => {
+    const { plays, session } = await playFirstPass();
+    session.changeSemitone(2);
+    plays[0]?.request.onEnded();
+    await vi.waitFor(() => expect(plays).toHaveLength(2));
+    expect(playedAt(plays, 1)).toMatchObject({ semitoneShift: 2 });
+
+    session.stop();
+    plays[1]?.result.resolve('cancelled');
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(3));
+    expect(playedAt(plays, 2)).toMatchObject({ semitoneShift: 2 });
+  });
+
+  it('keeps the promoted key and tempo through a second stop', async () => {
+    const { plays, session } = await playFirstPass();
+    session.changeSemitone(3);
+    session.changeTempo(0.8);
+
+    session.stop();
+    session.stop();
+    expect(session.activeSemitoneShift).toBe(3);
+    expect(session.activeTempoRate).toBe(0.8);
+
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(2));
+    expect(playedAt(plays, 1)).toMatchObject({ semitoneShift: 3, tempoRate: 0.8 });
+  });
+
+  it('starts from the saved key and tempo when the template is opened again after the stop', async () => {
+    const template = songTemplate({ restSeconds: 0, semitoneShift: -1, tempoRate: 0.9 });
+    const { plays, session } = await playFirstPass(template);
+    session.changeSemitone(4);
+    session.changeTempo(0.6);
+
+    session.stop();
+    session.setTemplate(template);
+    expect(session.activeSemitoneShift).toBe(-1);
+    expect(session.activeTempoRate).toBe(0.9);
+
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(2));
+    expect(playedAt(plays, 1)).toMatchObject({ semitoneShift: -1, tempoRate: 0.9 });
+  });
+
+  // B8: a failed render demotes playback to the original tempo; a later stop brings no slower tempo back.
+  it('keeps a render failure demotion of a promoted tempo through a later stop', async () => {
+    const { plays, session, onError } = await playFirstPass({ semitoneShift: 1 });
+    session.changeTempo(0.75);
+    plays[0]?.request.onEnded();
+    await vi.waitFor(() => expect(plays).toHaveLength(2));
+    expect(playedAt(plays, 1)).toMatchObject({ semitoneShift: 1, tempoRate: 0.75 });
+    plays[1]?.result.reject(renderFailure());
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('render-failed'));
+    expect(session.activeTempoRate).toBe(1);
+
+    session.stop();
+    expect(session.activeTempoRate).toBe(1);
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(3));
+    expect(playedAt(plays, 2)).toMatchObject({ semitoneShift: 1, tempoRate: 1 });
+  });
+
+  it('keeps a render failure demotion of a tempo queued during the failed render through a later stop', async () => {
+    const { port, plays } = createDeferredPort();
+    const onError = vi.fn();
+    const session = new LocalPracticeSession(port, onError);
+    session.setTemplate(songTemplate({ restSeconds: 0, tempoRate: 0.9 }));
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(1));
+    session.changeTempo(0.6);
+    plays[0]?.result.reject(renderFailure());
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('render-failed'));
+
+    session.stop();
+    expect(session.activeTempoRate).toBe(1);
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(2));
+    expect(playedAt(plays, 1)).toMatchObject({ tempoRate: 1 });
   });
 });
 

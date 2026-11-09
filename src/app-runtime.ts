@@ -485,10 +485,21 @@ export class LocalPracticeSession {
     }
   }
 
+  /**
+   * Ends the run. A key or tempo waiting for the next pass becomes the current
+   * one, as a change made while stopped does, so a replay starts with it
+   * (redesign §5-1 S4a); opening a template again starts from its saved values.
+   */
   stop(): void {
     this.endRun();
-    this.queuedShift = null;
-    this.queuedTempo = null;
+    if (this.queuedShift !== null) {
+      this.currentShift = this.queuedShift;
+      this.queuedShift = null;
+    }
+    if (this.queuedTempo !== null) {
+      this.currentTempo = this.queuedTempo;
+      this.queuedTempo = null;
+    }
     this.audio.stop();
   }
 }
