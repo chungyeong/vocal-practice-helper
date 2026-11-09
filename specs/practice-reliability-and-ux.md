@@ -577,7 +577,9 @@ single-buffer cache, pending semantics, and failure degradation.
    contains only `manual` events is titled manual in the editor lane, and
    Practice shows the generic reference legend for it; as soon as the sequence
    contains any `analysis` event, both the lane title and the Practice legend
-   use the automatic-analysis wording. Re-running analysis
+   use the automatic-analysis wording. (Amended 2026-11-09: Practice shows the
+   `추정 기준` badge instead of a legend, `specs/redesign-2026-11.md` §5-1; the
+   unused legend copy is removed with the editor in R1-4.) Re-running analysis
    replaces only `analysis` events; when a `manual` and an `analysis` event
    share a time, the `manual` event wins.
 5. Practice renders these held notes as a grey dashed stepped reference line
