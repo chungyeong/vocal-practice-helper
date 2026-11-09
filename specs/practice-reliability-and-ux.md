@@ -73,7 +73,10 @@ paths as production-ready.
    playback-failure event. Practice returns to `Play`, stops the scheduler, and
    keeps the actionable error visible. A failure must never leave the UI
    implying that audio is playing.
-8. The Practice title is a directly editable field, without a separate edit
+8. (Superseded 2026-11-09 by `specs/redesign-2026-11.md` §5-1: the title is a
+   one-line header label; it is edited in the S4a practice settings sheet and
+   saved when the sheet closes. The save, revert, and runtime-update rules below
+   still apply to that field.) The Practice title is a directly editable field, without a separate edit
    action. Keyboard and pointer users can focus it in place; a non-empty changed
    value saves on Enter or focus loss. The saved template, the active runtime
    template, and the visible title update together without interrupting a
@@ -299,7 +302,10 @@ single-buffer cache, pending semantics, and failure degradation.
 
 ## Practice feedback and recorded review
 
-1. Practice is microphone-first. Entering it requests microphone access and
+1. (Amended 2026-11-09 by `specs/redesign-2026-11.md` §5-1: the practice
+   layout and transport stay visible during startup; play and record are
+   disabled until the microphone is ready, the gate message sits inside the
+   lane, and the S4a sheet can open.) Practice is microphone-first. Entering it requests microphone access and
    starts live pitch monitoring once. Until startup succeeds, the screen shows
    only a microphone-required gate; playback, key, repeat, pitch, and recording
    controls are absent. Permission denial or another startup failure leaves the
@@ -308,7 +314,10 @@ single-buffer cache, pending semantics, and failure degradation.
 2. The live chart has a fixed-width time window that advances even when no voice
    is detected. Unvoiced frames create gaps rather than freezing or connecting
    unrelated pitches.
-3. The vertical chart shows one octave at a time: natural-note labels
+3. (Amended 2026-11-09 by `specs/redesign-2026-11.md` §5-2: axis labels,
+   range choices, and the fixed status use the note-notation setting, e.g.
+   `3옥 도 · C5` by default in Korean; the recorded-video overlay uses
+   scientific names only.) The vertical chart shows one octave at a time: natural-note labels
    `도, 레, 미, 파, 솔, 라, 시, 도` and semitone tick marks. When the current
    pitch remains at an edge, the eight-note window moves by one adjacent natural
    note, never by a full octave jump; hysteresis prevents jitter. A separate
