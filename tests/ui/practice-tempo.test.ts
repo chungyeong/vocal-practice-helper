@@ -174,7 +174,7 @@ describe('slow practice tempo controls', () => {
 
     root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
 
-    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.value).toBe('후렴 고음 반복'));
+    await vi.waitFor(() => expect(root.querySelector('[data-practice-title]')?.textContent).toBe('후렴 고음 반복'));
     expect(practiceTempoText(root)).toBe('80%');
     expect(tempoButton(root, 'tempo-down')?.disabled).toBe(false);
     expect(tempoButton(root, 'tempo-up')?.disabled).toBe(false);
@@ -199,39 +199,6 @@ describe('slow practice tempo controls', () => {
     root.querySelector<HTMLButtonElement>('[data-action="editor-tempo-up"]')?.click();
     expect(root.querySelector<HTMLInputElement>('[name="tempo-rate"]')?.value).toBe('0.95');
     expect(root.querySelector<HTMLOutputElement>('[data-editor-tempo]')?.textContent).toBe('95%');
-  });
-
-  it('keeps the drafted tempo across the editor re-render after choosing a source file', async () => {
-    const onInspectSource = vi.fn(async () => ({ durationSec: 120, waveformPeaks: [0.2, 0.8] }));
-    renderApp(root, { onInspectSource } as Parameters<typeof renderApp>[1] & { onInspectSource: typeof onInspectSource });
-    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
-
-    root.querySelector<HTMLButtonElement>('[data-action="editor-tempo-down"]')?.click();
-    root.querySelector<HTMLButtonElement>('[data-action="editor-tempo-down"]')?.click();
-
-    const file = root.querySelector<HTMLInputElement>('input[type="file"]');
-    if (!file) {
-      throw new Error('Editor file input is unavailable.');
-    }
-    Object.defineProperty(file, 'files', { value: [new File(['audio'], 'song.mp3', { type: 'audio/mpeg' })] });
-    file.dispatchEvent(new Event('change', { bubbles: true }));
-
-    await vi.waitFor(() => expect(root.querySelector('svg[data-waveform]')).not.toBeNull());
-    expect(root.querySelector<HTMLInputElement>('[name="tempo-rate"]')?.value).toBe('0.9');
-    expect(root.querySelector<HTMLOutputElement>('[data-editor-tempo]')?.textContent).toBe('90%');
-  });
-
-  it('seeds the editor tempo stepper from a saved template', async () => {
-    const saved = createTemplate({ tempoRate: 0.75 });
-    const onEditTemplate = vi.fn(async () => saved);
-    const app = renderApp(root, { onEditTemplate } as Parameters<typeof renderApp>[1] & { onEditTemplate: typeof onEditTemplate });
-    app.setTemplates([saved]);
-
-    root.querySelector<HTMLButtonElement>('[data-action="edit-template"][data-template-id="template-1"]')?.click();
-
-    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="template-name"]')?.value).toBe('후렴 고음 반복'));
-    expect(root.querySelector<HTMLInputElement>('[name="tempo-rate"]')?.value).toBe('0.75');
-    expect(root.querySelector<HTMLOutputElement>('[data-editor-tempo]')?.textContent).toBe('75%');
   });
 
   it.each(NON_KOREAN_LOCALES)('renders practice and editor tempo controls through the catalog without Korean leakage for %s', (locale) => {

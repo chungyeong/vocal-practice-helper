@@ -26,7 +26,7 @@ import {
 } from './practice/recording-lifecycle';
 import { markLaunchGateSeen, nativePlatform } from './privacy';
 import { createSettingsWiring } from './settings/settings-wiring';
-import { isDeleteDatabaseBlockedError, LocalPracticeStore, type LocalRecording } from './storage/local-store';
+import { isDeleteDatabaseBlockedError, LocalPracticeStore, type LocalRecording, type PracticeTemplate } from './storage/local-store';
 import { renderApp, type AppPlatform, type LocalPracticeApp, type RenderAppOptions } from './ui/app';
 import { renderBootstrapFailure } from './ui/bootstrap-error';
 import { registerPwa } from './pwa';
@@ -304,10 +304,18 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       app.setTemplates(await store.listTemplates());
       return updated;
     },
-    onPracticeTitleChange: async (templateId, name) => {
+    // A name typed in My songs writes only the name (redesign §4 R1-4, renaming); a list that could not be reloaded
+    // is no rename failure.
+    onRenameTemplate: async (templateId, name) => {
       const updated = await store.updateTemplateTitle(templateId, name, Date.now());
       practice.updateCurrentTemplate(updated);
-      app.setTemplates(await store.listTemplates());
+      let templates: PracticeTemplate[];
+      try {
+        templates = await store.listTemplates();
+      } catch {
+        return { template: updated, listRefresh: 'list-refresh-failed' };
+      }
+      app.setTemplates(templates);
       return updated;
     },
     onPracticeRepeatSettingsChange: async ({ loopCount, restSeconds }) => {
@@ -342,7 +350,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         await stopActiveRecording(currentRecordingToken);
         return false;
       }
-      // Free sing has no current template: its take is saved without a song (redesign §4 R1-4 그냥 불러 보기).
+      // Free sing has no current template: its take is saved without a song (redesign §4 R1-4, free sing).
       const templateId = practice.currentTemplate()?.id ?? null;
       const token = recordingCoordinator.begin();
       if (!token) {

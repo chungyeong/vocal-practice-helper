@@ -2024,6 +2024,8 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
     startPractice?: PracticeWiringDependencies['startPractice'];
     /** The kinds of write that settle at once; every other write waits until the test settles it. Default: the recent practice time. */
     autoResolve?: readonly WriteKind[];
+    /** The template list cannot be read after a save. */
+    failListTemplates?: boolean;
   }
 
   function createR14Harness(templates: readonly PracticeTemplate[], options: R14HarnessOptions = {}) {
@@ -2059,7 +2061,12 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
         records.set(template.id, stored);
         return stored;
       },
-      listTemplates: async () => [...records.values()],
+      listTemplates: async () => {
+        if (options.failListTemplates) {
+          throw new Error('list failed');
+        }
+        return [...records.values()];
+      },
       deleteTemplate: async (templateId) => {
         records.delete(templateId);
       },
@@ -2225,6 +2232,33 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       expect(harness.analyses).toHaveLength(0);
       harness.handlers.onPracticeTemplateOpened('added');
 
+      expect(harness.analyses).toHaveLength(1);
+    });
+
+    // Redesign §4 R1-4 곡 추가: "저장되면 바로 그 곡의 연습 화면을 연다" — a list that could not be reloaded is no add failure.
+    it('still makes the saved song current and says only that the list is stale when the list refresh fails', async () => {
+      const saved: PracticeTemplate[] = [];
+      const harness = createR14Harness([], {
+        failListTemplates: true,
+        startPractice: createStartPracticeHandler({
+          audio: { load: async () => 90, getWaveformPeaks: () => [0.2] },
+          store: {
+            saveTemplate: async (template) => {
+              saved.push(template);
+            }
+          },
+          now: () => 5,
+          createId: () => 'added'
+        })
+      });
+
+      const added = await harness.handlers.onAddSongFile(audioFile('Song.mp3'));
+
+      expect(added).toEqual({ template: expect.objectContaining({ id: 'added', name: 'Song' }), listRefresh: 'list-refresh-failed' });
+      expect(saved.map((template) => template.id)).toEqual(['added']);
+      expect(harness.view.setTemplates).not.toHaveBeenCalled();
+      expect(harness.wiring.currentTemplate()).toMatchObject({ id: 'added' });
+      harness.handlers.onPracticeTemplateOpened('added');
       expect(harness.analyses).toHaveLength(1);
     });
   });
@@ -2428,9 +2462,11 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
 
       const opening = harness.handlers.onOpenTemplateWithRange('a', RANGE);
       await vi.waitFor(() => expect(harness.writesOf('segment')).toHaveLength(1));
-      harness.writesOf('segment')[0]?.reject(new Error('quota exceeded'));
+      const cause = new Error('quota exceeded');
+      harness.writesOf('segment')[0]?.reject(cause);
 
-      await expect(opening).rejects.toThrow('quota exceeded');
+      // The app says why on My songs: the range was not saved, so nothing opened.
+      await expect(opening).rejects.toMatchObject({ key: 'range-open-save-failed', cause });
       expect(harness.audio.load).not.toHaveBeenCalled();
       expect(harness.session.setTemplate).not.toHaveBeenCalled();
       expect(harness.wiring.currentTemplate()).toMatchObject({ id: 'b' });

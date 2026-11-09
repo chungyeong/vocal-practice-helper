@@ -241,10 +241,10 @@ describe('practice pitch display', () => {
     vi.unstubAllGlobals();
   });
 
+  // Home's warm-up tile opens the built-in warm-up (redesign §4 R1-4).
   async function openWarmupPractice() {
-    const app = renderApp(root, { onStartWarmup: async () => createTemplate({ type: 'warmup', name: 'Scale' }) });
-    click(root, '[data-action="new-warmup"]');
-    click(root, '[data-action="start-warmup"]');
+    const app = renderApp(root, { onStartBuiltinWarmup: async () => createTemplate({ type: 'warmup', name: 'Scale' }) });
+    click(root, '[data-action="start-builtin-warmup"]');
     await vi.waitFor(() => expect(root.querySelector('[data-target-note]')).not.toBeNull());
     return app;
   }
@@ -991,47 +991,18 @@ describe('practice pitch display', () => {
       expect(filtered.axis).toEqual(blipFree.axis);
     });
 
-    it('saves the stored events, blip included, from the title-save fallback and keeps the lane filtered after it', async () => {
-      const saved = createTemplate({ referencePitches: WITH_BLIP });
-      const onSaveTemplateEdit = vi.fn(async (_templateId: string, input: { name: string }) => ({ ...saved, name: input.name }));
-      const app = renderApp(root, { onOpenTemplate: async () => saved, onSaveTemplateEdit } as Parameters<typeof renderApp>[1]);
+    // Redesign §4 R1-4: the automatic reference of a visit arrives with its stored events, blip included; the lane drops it.
+    it('keeps the lane filtered when the automatic reference arrives with the blip', async () => {
+      const saved = createTemplate({ referencePitches: WITHOUT_BLIP.slice(0, 1) });
+      const app = renderApp(root, { onOpenTemplate: async () => saved });
       app.setTemplates([saved]);
       click(root, '[data-template-id="template-1"]');
-      await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')).not.toBeNull());
-      const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
-      if (!title) {
-        throw new Error('The practice title input is missing.');
-      }
+      await vi.waitFor(() => expect(root.querySelector('[data-reference-curve]')).not.toBeNull());
 
-      title.value = 'Chorus high';
-      title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-
-      await vi.waitFor(() => expect(onSaveTemplateEdit).toHaveBeenCalledOnce());
-      expect(onSaveTemplateEdit.mock.calls[0]?.[1]).toMatchObject({ name: 'Chorus high', referencePitches: WITH_BLIP });
-      await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.disabled).toBe(false));
+      app.setPracticeReference('template-1', WITH_BLIP);
       singAcrossBlip(app);
+
       expect(root.querySelector('[data-reference-curve]')?.innerHTML).toBe((await practiceView(WITHOUT_BLIP)).reference);
-    });
-
-    it('keeps the blip in the editor reference lane', async () => {
-      vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:editor-source'), revokeObjectURL: vi.fn() });
-      const editorLane = async (events: readonly ReferencePitchEvent[]) => {
-        const target = document.createElement('div');
-        document.body.append(target);
-        const template = createTemplate({ referencePitches: [...events] });
-        const app = renderApp(target, {
-          onEditTemplate: async () => template,
-          onLoadTemplateSource: async () => new File(['local source'], template.source.name, { type: template.source.mimeType })
-        });
-        app.setTemplates([template]);
-        click(target, '[data-action="edit-template"][data-template-id="template-1"]');
-        await vi.waitFor(() => expect(target.querySelector('[data-source-reference-curve]')).not.toBeNull());
-        const markup = target.querySelector('[data-source-reference-curve]')?.innerHTML;
-        target.remove();
-        return markup;
-      };
-
-      expect(await editorLane(WITH_BLIP)).not.toBe(await editorLane(WITHOUT_BLIP));
     });
   });
 

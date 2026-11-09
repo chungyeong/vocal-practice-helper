@@ -983,7 +983,8 @@ describe('native Capacitor delivery', () => {
     expect(iosPlist).toContain('<string>Vocal Drill</string>');
     expect(androidStrings).toContain('<string name="app_name">Vocal Drill</string>');
     expect(androidStrings).toContain('<string name="title_activity_main">Vocal Drill</string>');
-    expect(appUi).toContain('<span class="wordmark">Vocal Drill</span>');
+    // Home's title line is "Today's practice" since redesign §4 R1-4; the ad choice still names the product.
+    expect(appUi).toContain('<p class="kicker">Vocal Drill</p>');
     expect(launchScreen).not.toContain('image="Splash"');
     expect(bridgeViewController).toContain('backgroundColor');
     expect(bridgeViewController).toContain('isOpaque = false');

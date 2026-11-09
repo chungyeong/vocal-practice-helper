@@ -1,0 +1,131 @@
+import { recentOrder, relativeDayLabel } from '../domain/library';
+import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
+import { libraryCopy, practiceScreenCopy, type AppLocale, type LibraryCopy } from '../i18n/catalog';
+import type { PracticeTemplate, RecordingSummary } from '../storage/local-store';
+import { bottomSheetMarkup } from './bottom-sheet';
+import { songFileInputMarkup } from './home-screen';
+import { escapeAttribute, escapeHtml, rangeText } from './practice-screen';
+
+/**
+ * Markup of My songs (S7) and the add-song sheet (S3) (redesign §4 R1-4): the title line with the add button, the
+ * songs in recent practice order, one of them open with its sections, the whole song, its takes and its menu, and
+ * the warm-ups made earlier. Rows carry `data-patch-key`, so a redraw of the list keeps the row and the name being
+ * typed in place.
+ */
+
+/** The takes of every song: the list read, null while it is read, or 'failed' when it could not be read. */
+export type SongTakes = readonly RecordingSummary[] | null | 'failed';
+
+export interface MySongsScreenState {
+  locale: AppLocale;
+  templates: readonly PracticeTemplate[];
+  takes: SongTakes;
+  /** The song row that is open; one at a time. */
+  expandedTemplateId: string | null;
+  /** The song whose name is being typed in its row, and the name typed so far. */
+  renaming: { templateId: string; draft: string } | null;
+  /** The time the recent practice days count from. */
+  now: number;
+}
+
+const ICONS = {
+  add: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  chevron: '<svg class="song-row-chevron" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
+} as const;
+
+export function mySongsScreenMarkup(state: MySongsScreenState): string {
+  const copy = libraryCopy(state.locale);
+  const songs = recentOrder(state.templates.filter((template) => template.type === 'song'));
+  const header = `<header class="tab-header"><h1 id="my-songs-title" class="tab-title">${escapeHtml(copy.mySongsHeading(songs.length))}</h1><button class="button button-quiet icon-button" type="button" data-action="open-add-song-sheet" aria-haspopup="dialog" aria-label="${escapeAttribute(copy.addSong)}">${ICONS.add}</button></header>`;
+  const message = '<p class="my-songs-message" role="status"></p>';
+  // Without songs only the empty hint shows where the songs are; warm-ups made earlier stay reachable below it.
+  const songsPart = songs.length === 0
+    ? `<p class="empty-state" data-my-songs-empty>${escapeHtml(copy.mySongsEmpty)}</p>`
+    : `<ul class="song-list" data-song-list>${songs.map((song) => songRowMarkup(song, state, copy)).join('')}</ul>`;
+  return `<div class="tab-screen my-songs-screen" data-tab-screen data-my-songs-screen>${header}${message}${songsPart}${warmupGroupMarkup(state.templates, copy)}</div>`;
+}
+
+/** The add-song sheet: in R1 only the file row; its line says why a file was not added, or that one is prepared. */
+export function addSongSheetMarkup(locale: AppLocale, message: string): string {
+  const copy = libraryCopy(locale);
+  return bottomSheetMarkup({
+    id: 'add-song',
+    title: escapeHtml(copy.addSong),
+    closeLabel: escapeAttribute(practiceScreenCopy(locale).closeSheet),
+    body: `<p class="sheet-message" data-add-song-message role="status">${escapeHtml(message)}</p><button class="button button-secondary button-wide" type="button" data-action="pick-song-file" data-sheet-control="pick-song-file">${escapeHtml(copy.pickFile)}</button>${songFileInputMarkup()}`
+  });
+}
+
+function songRowMarkup(song: PracticeTemplate, state: MySongsScreenState, copy: LibraryCopy): string {
+  const id = escapeAttribute(song.id);
+  const expanded = state.expandedTemplateId === song.id;
+  const takes = Array.isArray(state.takes) ? state.takes.filter((take) => take.templateId === song.id) : null;
+  const takeCount = takes ? copy.takeCount(takes.length) : copy.takeCountUnknown;
+  const summary = `${copy.sectionCount(song.sections?.length ?? 0)} · ${takeCount} · ${dayLabel(song.lastPracticedAt, state.now, state.locale, copy)}`;
+  const meta = `<span class="song-row-meta"><span class="source-badge" data-source-badge>${escapeHtml(copy.fileBadge)}</span><span data-song-summary>${escapeHtml(summary)}</span></span>`;
+  const head = state.renaming?.templateId === song.id
+    ? `<div class="song-row-head song-row-renaming"><label class="song-rename"><span class="visually-hidden">${escapeHtml(copy.renameLabel)}</span><input name="song-name" value="${escapeAttribute(state.renaming.draft)}" autocomplete="off" enterkeyhint="done"></label>${meta}</div>`
+    : `<button class="song-row-head song-row-toggle" type="button" data-action="toggle-song-row" aria-expanded="${expanded}"><span class="row-main"><strong data-song-name data-user-copy>${escapeHtml(song.name)}</strong>${meta}</span>${ICONS.chevron}</button>`;
+  return `<li class="song-row" data-song-row="${id}" data-patch-key="song-${id}">${head}${expanded ? songDetailMarkup(song, takes, state.locale, copy) : ''}</li>`;
+}
+
+/** The open song: its saved sections, the whole song, its takes newest first and its menu. */
+function songDetailMarkup(song: PracticeTemplate, takes: readonly RecordingSummary[] | null, locale: AppLocale, copy: LibraryCopy): string {
+  const id = escapeAttribute(song.id);
+  const sections = song.sections ?? [];
+  const sectionRows = sections.length === 0
+    ? `<p class="detail-empty" data-no-sections>${escapeHtml(copy.noSections)}</p>`
+    : `<ul class="detail-list">${sections.map((section) => `<li><button class="detail-row" type="button" data-action="open-section" data-template-id="${id}" data-section-id="${escapeAttribute(section.id)}"><span class="detail-row-line"><strong data-section-name data-user-copy>${escapeHtml(section.name)}</strong><span class="detail-time" data-section-times>${rangeText(section)}</span></span>${section.memo ? `<small data-section-memo data-user-copy>${escapeHtml(section.memo)}</small>` : ''}</button></li>`).join('')}</ul>`;
+  return `<div class="song-detail" data-song-detail>`
+    + `<section class="detail-group"><h3>${escapeHtml(copy.sectionsTitle)}</h3>${sectionRows}<button class="button button-secondary button-wide" type="button" data-action="open-whole-song" data-template-id="${id}">${escapeHtml(copy.wholeSongAction)}</button></section>`
+    + `<section class="detail-group"><h3>${escapeHtml(copy.takesTitle)}</h3>${takeRowsMarkup(takes, locale, copy)}</section>`
+    + `<div class="song-menu"><button class="button button-quiet" type="button" data-action="rename-song" data-template-id="${id}">${escapeHtml(copy.renameAction)}</button><button class="button button-quiet" type="button" data-action="request-delete-template" data-template-id="${id}">${escapeHtml(copy.deleteAction)}</button></div>`
+    + '</div>';
+}
+
+// Takes that could not be read show nothing here: My songs says so on its line, never that there are none.
+function takeRowsMarkup(takes: readonly RecordingSummary[] | null, locale: AppLocale, copy: LibraryCopy): string {
+  if (takes === null) {
+    return '';
+  }
+  if (takes.length === 0) {
+    return `<p class="detail-empty" data-take-empty>${escapeHtml(copy.noTakes)}</p>`;
+  }
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+  const rows = [...takes].sort((left, right) => right.createdAt - left.createdAt).map((take) => `<li><button class="detail-row" type="button" data-action="open-take" data-recording-id="${escapeAttribute(take.id)}"><span class="detail-row-line"><span>${escapeHtml(date.format(new Date(take.createdAt)))}</span><span class="detail-time">${takeDuration(take.durationMs)} · ${escapeHtml(take.hasVideo ? copy.takeVideo : copy.takeAudio)}</span></span></button></li>`).join('');
+  return `<ul class="detail-list">${rows}</ul>`;
+}
+
+/** The warm-ups made earlier, to open or delete; the built-in one is not among them. None, no group. */
+function warmupGroupMarkup(templates: readonly PracticeTemplate[], copy: LibraryCopy): string {
+  const warmups = recentOrder(templates.filter((template) => template.type === 'warmup' && template.id !== BUILTIN_WARMUP_ID));
+  if (warmups.length === 0) {
+    return '';
+  }
+  const rows = warmups.map((warmup) => {
+    const id = escapeAttribute(warmup.id);
+    return `<li class="warmup-row" data-warmup-row="${id}" data-patch-key="warmup-${id}"><button class="warmup-row-open" type="button" data-action="open-template" data-template-id="${id}"><strong data-user-copy>${escapeHtml(warmup.name)}</strong></button><button class="button button-quiet" type="button" data-action="request-delete-template" data-template-id="${id}">${escapeHtml(copy.deleteAction)}</button></li>`;
+  }).join('');
+  return `<section class="warmup-group" data-warmup-group aria-labelledby="warmup-group-title"><h2 id="warmup-group-title" class="tab-section-title">${escapeHtml(copy.warmupGroupTitle)}</h2><ul class="song-list">${rows}</ul></section>`;
+}
+
+function dayLabel(at: number | undefined, now: number, locale: AppLocale, copy: LibraryCopy): string {
+  const label = relativeDayLabel(at, now);
+  switch (label.kind) {
+    case 'today':
+      return copy.today;
+    case 'yesterday':
+      return copy.yesterday;
+    case 'never':
+      return copy.neverPractised;
+    case 'days':
+      return copy.daysAgo(label.n);
+    case 'date':
+      return new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(label.year, label.month - 1, label.day));
+  }
+}
+
+function takeDuration(durationMs: number): string {
+  const wholeSeconds = Math.round(Math.max(0, durationMs) / 1_000);
+  return `${Math.floor(wholeSeconds / 60)}:${String(wholeSeconds % 60).padStart(2, '0')}`;
+}

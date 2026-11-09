@@ -57,6 +57,8 @@ describe('the practice screen (redesign §5-1 R1-1)', () => {
   beforeEach(() => {
     root = document.createElement('div');
     document.body.append(root);
+    // A tab switch shows the new tab from its top; jsdom has no scrolling.
+    vi.stubGlobal('scrollTo', vi.fn());
   });
 
   afterEach(() => {
@@ -74,6 +76,10 @@ describe('the practice screen (redesign §5-1 R1-1)', () => {
   async function openPractice(template: PracticeTemplate, options: RenderAppOptions = {}): Promise<LocalPracticeApp> {
     const app = renderApp({ onOpenTemplate: async () => template, ...options });
     app.setTemplates([template]);
+    // A song opens from Home's recent songs, a warm-up made earlier from My songs (redesign §4 R1-4).
+    if (template.type === 'warmup') {
+      root.querySelector<HTMLButtonElement>('[data-action="open-my-songs"]')?.click();
+    }
     root.querySelector<HTMLButtonElement>(`[data-action="open-template"][data-template-id="${template.id}"]`)?.click();
     await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
     return app;
@@ -427,6 +433,8 @@ describe('the practice screen (redesign §5-1 R1-1)', () => {
 
       root = document.createElement('div');
       document.body.append(root);
+      // A tab switch shows the new tab from its top; jsdom has no scrolling.
+      vi.stubGlobal('scrollTo', vi.fn());
       const plain = await openPractice(createTemplate());
       plain.setRestCountdown({ nextPass: 2, remainingMs: 1_000, totalMs: 2_000 });
       expect(lane()?.querySelector<HTMLElement>('[data-rest-first-note]')?.hidden).toBe(true);
@@ -743,6 +751,8 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
   beforeEach(() => {
     root = document.createElement('div');
     document.body.append(root);
+    // A tab switch shows the new tab from its top; jsdom has no scrolling.
+    vi.stubGlobal('scrollTo', vi.fn());
     position = 40;
   });
 
@@ -769,6 +779,10 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
     });
     apps.push(app);
     app.setTemplates([template]);
+    // A song opens from Home's recent songs, a warm-up made earlier from My songs (redesign §4 R1-4).
+    if (template.type === 'warmup') {
+      root.querySelector<HTMLButtonElement>('[data-action="open-my-songs"]')?.click();
+    }
     root.querySelector<HTMLButtonElement>(`[data-action="open-template"][data-template-id="${template.id}"]`)?.click();
     await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
     return { app, saves, onPracticeRangeChange };

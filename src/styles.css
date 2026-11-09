@@ -306,17 +306,97 @@ h2 {
 @media (hover: hover) { .button-danger:hover { background: var(--color-danger-hover); } }
 .button-wide { inline-size: 100%; }
 
-/* Home's resume row (redesign §5-5 R1-3) opens the last practice song; R1-4 moves it into a card. */
-.resume-row { margin: var(--space-4) 0 0; }
-.resume-practice { display: grid; gap: 0.125rem; inline-size: 100%; min-block-size: var(--control-height); padding: var(--space-3) var(--space-4); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-ink); font: inherit; text-align: start; }
-.resume-label { color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 750; }
-.resume-practice strong, .resume-practice small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.resume-practice strong { font-size: var(--text-base); line-height: 1.35; }
-.resume-practice small { color: var(--color-ink-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-.resume-row-failure { color: var(--color-danger); font-size: var(--text-sm); line-height: var(--leading-body); }
+/* Redesign 2026-11 §4 R1-4: Home (S2) and My songs (S7) are tab screens. The tab bar is fixed right above the banner
+   reserve and keeps the bottom inset itself while no banner holds it; the screen leaves room below its last row for
+   the tab bar and the banner reserve. Headings, tabs and tiles stay on one line. */
+.app-shell[data-view="home"], .app-shell[data-view="my-songs"] {
+  --tab-bar-height: 3.75rem;
+  padding-block-end: calc(var(--space-6) + var(--tab-bar-height) + max(var(--native-ad-reserved), env(safe-area-inset-bottom, 0px)));
+}
+/* One column no wider than the page: a long line ellipsizes in its row instead of widening the screen. */
+.tab-screen { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+.tab-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-block-size: var(--control-height); }
+.tab-title { min-inline-size: 0; max-inline-size: none; margin: 0; overflow: hidden; font-size: var(--text-2xl); letter-spacing: -0.02em; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.my-songs-screen .tab-title { font-size: var(--text-sm); letter-spacing: 0; }
+.tab-section-title { margin: 0; font-size: var(--text-base); white-space: nowrap; }
+.tab-section-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.icon-button { flex: 0 0 var(--control-height); inline-size: var(--control-height); min-inline-size: var(--control-height); padding: 0; border-radius: var(--radius-round); }
+
+.resume-card { display: grid; gap: var(--space-2); margin: 0; padding: var(--space-5); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-xl); background: var(--color-surface-raised); color: var(--color-ink); }
+.resume-name { overflow: hidden; font-size: var(--text-xl); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.resume-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0 0 var(--space-2); color: var(--color-ink-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.resume-card-empty { color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
+.resume-card-failure { color: var(--color-danger); font-size: var(--text-sm); line-height: var(--leading-body); }
+
+.new-start { display: grid; gap: var(--space-3); }
+.start-tiles { display: grid; gap: var(--space-2); }
+.start-tile { display: flex; align-items: center; gap: var(--space-3); inline-size: 100%; min-block-size: var(--control-height-lg); padding: var(--space-2) var(--space-4); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-ink); font: inherit; font-size: var(--text-sm); font-weight: 750; text-align: start; white-space: nowrap; }
+.start-tile svg { flex: 0 0 auto; color: var(--color-primary); }
+.start-tile[aria-busy="true"] { opacity: 0.7; }
+.start-tile:disabled { cursor: not-allowed; }
+@media (hover: hover) { .start-tile:not(:disabled):hover { border-color: var(--color-line-strong); } }
+
+.recent-songs { display: grid; gap: var(--space-2); }
+.song-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.recent-song, .warmup-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-block-size: var(--control-height-lg); padding-block: var(--space-2); border-block-start: var(--border-hairline) solid var(--color-line); }
+.recent-song:first-child, .warmup-row:first-child { border-block-start: 0; }
+.recent-song .row-main { gap: 0.125rem; }
+.recent-song strong, .recent-song small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-song small { color: var(--color-ink-muted); font-size: var(--text-xs); }
+.round-play { display: grid; flex: 0 0 var(--control-height); place-items: center; inline-size: var(--control-height); block-size: var(--control-height); padding: 0; border: 0; border-radius: var(--radius-round); background: var(--color-primary); color: var(--color-on-primary); }
+@media (hover: hover) { .round-play:not(:disabled):hover { background: var(--color-primary-hover); } }
+
+.song-row { border-block-start: var(--border-hairline) solid var(--color-line); }
+.song-row:first-child { border-block-start: 0; }
+.song-row-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); inline-size: 100%; min-block-size: var(--control-height-lg); padding: var(--space-3) 0; border: 0; background: transparent; color: var(--color-ink); font: inherit; text-align: start; }
+.song-row-renaming { display: grid; justify-content: stretch; }
+.song-row-head strong { overflow: hidden; font-size: var(--text-base); text-overflow: ellipsis; white-space: nowrap; }
+.song-row-meta { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; color: var(--color-ink-muted); font-size: var(--text-xs); white-space: nowrap; }
+.song-row-meta > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.source-badge { flex: 0 0 auto; padding: 0.125rem var(--space-2); border-radius: var(--radius-round); background: var(--color-secondary); color: var(--color-on-secondary); font-weight: 750; }
+.song-row-chevron { flex: 0 0 auto; color: var(--color-ink-muted); transition: transform var(--duration-fast) var(--easing-standard); }
+.song-row-toggle[aria-expanded="true"] .song-row-chevron { transform: rotate(180deg); }
+.song-rename input { inline-size: 100%; min-block-size: var(--control-height); padding-inline: var(--space-3); border: var(--border-hairline) solid var(--color-line-strong); border-radius: var(--radius-sm); background: var(--color-surface-raised); color: var(--color-ink); font: inherit; font-size: var(--text-base); }
+.song-detail { display: grid; gap: var(--space-4); padding-block-end: var(--space-4); }
+.detail-group { display: grid; gap: var(--space-2); }
+.detail-group h3 { margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 750; letter-spacing: 0.04em; }
+.detail-list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.detail-row { display: grid; gap: 0.125rem; inline-size: 100%; min-block-size: var(--control-height); padding: var(--space-2) var(--space-3); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font: inherit; font-size: var(--text-sm); text-align: start; }
+.detail-row-line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); min-inline-size: 0; }
+.detail-row-line > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail-time { flex: 0 0 auto; color: var(--color-ink-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.detail-row small { overflow: hidden; color: var(--color-ink-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.detail-empty { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); }
+.song-menu { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.song-menu .button { color: var(--color-ink-muted); }
+.warmup-group { display: grid; gap: var(--space-2); margin-block-start: var(--space-4); }
+.warmup-row-open { flex: 1 1 auto; min-inline-size: 0; min-block-size: var(--control-height); padding: 0; border: 0; background: transparent; color: var(--color-ink); font: inherit; text-align: start; }
+.warmup-row-open strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-message { margin: 0; color: var(--color-danger); font-size: var(--text-sm); line-height: var(--leading-body); }
+.dialog-backdrop { position: fixed; inset: 0; z-index: 2; background: var(--color-focus-surface); opacity: 0.4; }
+
+.tab-bar {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: var(--native-ad-reserved);
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  inline-size: min(100%, var(--page-width));
+  min-block-size: var(--tab-bar-height);
+  margin-inline: auto;
+  padding: 0 max(var(--space-3), env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(var(--space-3), env(safe-area-inset-left, 0px));
+  border-block-start: var(--border-hairline) solid var(--color-line);
+  background: var(--color-page);
+}
+:root[data-native-ad-visible] .tab-bar { padding-block-end: 0; }
+.tab-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem; min-block-size: var(--tab-bar-height); padding: var(--space-1); border: 0; background: transparent; color: var(--color-ink-muted); font: inherit; font-size: var(--text-xs); font-weight: 750; white-space: nowrap; }
+.tab-button[aria-current="page"] { color: var(--color-primary); }
+.tab-button:disabled { cursor: not-allowed; opacity: 0.55; }
+
 .home-intro { padding-block: var(--space-16) var(--space-12); }
 .home-intro .button { margin-block-start: var(--space-8); }
-.home-message, .form-message, .practice-message { min-block-size: var(--space-6); margin: var(--space-3) 0 0; color: var(--color-danger); font-size: var(--text-sm); line-height: var(--leading-body); }
+.home-message, .my-songs-message, .form-message, .practice-message { min-block-size: var(--space-6); margin: var(--space-3) 0 0; color: var(--color-danger); font-size: var(--text-sm); line-height: var(--leading-body); }
 
 .library-section { margin-block-start: var(--space-4); }
 .section-heading { padding-block-end: var(--space-4); border-block-end: var(--border-hairline) solid var(--color-line); }
@@ -557,6 +637,8 @@ input, select {
 /* The transport: the section, play, record and settings in one row; 4.5625rem high, or the bottom inset in place of
    its 0.5rem bottom padding when that is larger. */
 .practice-transport { position: sticky; inset-block-end: 0; z-index: 2; display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr) minmax(0, 1fr); align-items: center; justify-items: center; gap: var(--space-1); margin-inline: calc(var(--space-4) * -1); padding-block-start: var(--space-2); padding-block-end: max(var(--space-2), env(safe-area-inset-bottom, 0px)); padding-inline: var(--space-2); border-block-start: var(--border-hairline) solid var(--color-line); background: var(--color-page); }
+/* Free sing (redesign §4 R1-4) has only recording and the settings. */
+.practice-transport-free { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .transport-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem; inline-size: 100%; min-inline-size: var(--control-height); min-block-size: var(--control-height); padding: var(--space-1); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--color-ink); font-size: var(--text-xs); font-weight: 750; line-height: 1.3; }
 @media (hover: hover) { .transport-button:not(:disabled):hover { background: var(--color-secondary); } }
 .transport-button:disabled, .transport-play:disabled { cursor: not-allowed; opacity: 0.45; }
@@ -569,15 +651,16 @@ input, select {
 .transport-record[data-recording-active="true"] { color: var(--color-focus-record); }
 .transport-record[data-recording-active="true"] .record-indicator { border-radius: 0.1875rem; }
 
-/* Bottom sheets: the screen stays visible behind a dimmed backdrop; the sheet scrolls inside itself. */
+/* Bottom sheets: the screen stays visible behind a dimmed backdrop; the sheet scrolls inside itself and keeps its
+   rows inside the side insets (redesign §5-1 R1-1, §4 R1-4). */
 .sheet-layer { position: fixed; inset: 0; z-index: 3; display: flex; flex-direction: column; justify-content: flex-end; }
 .sheet-layer[hidden] { display: none; }
 .sheet-backdrop { position: absolute; inset: 0; background: var(--color-focus-surface); opacity: 0.72; }
 .bottom-sheet { position: relative; display: flex; flex-direction: column; inline-size: min(100%, var(--page-width)); max-block-size: 85%; margin-inline: auto; padding-block-end: env(safe-area-inset-bottom, 0px); border: var(--border-hairline) solid var(--color-line); border-block-end: 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--color-surface-raised); box-shadow: var(--shadow-raised); }
-.sheet-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-3) var(--space-2) var(--space-5); }
+.sheet-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) max(var(--space-3), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-5), env(safe-area-inset-left, 0px)); }
 .sheet-header h2 { margin: 0; font-size: var(--text-xl); font-weight: 800; }
 .sheet-close { flex: 0 0 var(--control-height); min-inline-size: var(--control-height); padding: 0; }
-.sheet-body { display: grid; gap: var(--space-4); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2) var(--space-5) var(--space-6); }
+.sheet-body { display: grid; gap: var(--space-4); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2) max(var(--space-5), env(safe-area-inset-right, 0px)) var(--space-6) max(var(--space-5), env(safe-area-inset-left, 0px)); }
 .sheet-row { display: grid; gap: var(--space-2); min-inline-size: 0; padding-block-start: var(--space-4); border-block-start: var(--border-hairline) solid var(--color-line); }
 .sheet-row:first-child { padding-block-start: 0; border-block-start: 0; }
 .sheet-row-inline { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-4); }

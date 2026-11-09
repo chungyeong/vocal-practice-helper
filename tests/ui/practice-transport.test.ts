@@ -221,87 +221,58 @@ describe('opening and starting templates keeps only the latest one (Playback lif
 
     root.querySelector<HTMLButtonElement>('[data-template-id="template-a"]')?.click();
     root.querySelector<HTMLButtonElement>('[data-template-id="template-b"]')?.click();
-    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.value).toBe('Template B'));
+    await vi.waitFor(() => expect(root.querySelector('[data-practice-title]')?.textContent).toBe('Template B'));
     openA.resolve(null);
     await settle();
 
-    expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.value).toBe('Template B');
+    expect(root.querySelector('[data-practice-title]')?.textContent).toBe('Template B');
   });
 
-  it('does not navigate to Practice when a superseded start resolves null', async () => {
-    const onStartPractice = vi.fn(async () => null);
-    renderApp(root, {
-      onInspectSource: () => ({ durationSec: 180, waveformPeaks: [0.1, 0.2] }),
-      onStartPractice
-    });
-    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
-    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+  it('does not navigate to Practice when a superseded song add resolves null', async () => {
+    const onAddSongFile = vi.fn(async () => null);
+    renderApp(root, { onAddSongFile });
+    const input = root.querySelector<HTMLInputElement>('[data-song-file-input]');
     expect(input).not.toBeNull();
     if (!input) {
       return;
     }
     Object.defineProperty(input, 'files', { value: [new File(['audio'], 'a.mp3', { type: 'audio/mpeg' })] });
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector('[data-action="start-practice"]')).not.toBeNull());
-
-    root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.click();
-    await vi.waitFor(() => expect(onStartPractice).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(onAddSongFile).toHaveBeenCalledOnce());
     await settle();
 
     expect(root.querySelector('.practice-page')).toBeNull();
-    expect(root.querySelector('[data-action="start-practice"]')).not.toBeNull();
-  });
-
-  it('does not navigate to Practice when a superseded warm-up start resolves null', async () => {
-    const onStartWarmup = vi.fn(async () => null);
-    renderApp(root, { onStartWarmup });
-    root.querySelector<HTMLButtonElement>('[data-action="new-warmup"]')?.click();
-
-    root.querySelector<HTMLButtonElement>('[data-action="start-warmup"]')?.click();
-    await vi.waitFor(() => expect(onStartWarmup).toHaveBeenCalledOnce());
-    await settle();
-
-    expect(root.querySelector('.practice-page')).toBeNull();
-  });
-  it('stays on the library without an error when the edit resolves superseded', async () => {
-    const onEditTemplate = vi.fn(async () => 'superseded' as const);
-    const onLoadTemplateSource = vi.fn(async () => null);
-    const app = renderApp(root, { onEditTemplate, onLoadTemplateSource });
-    app.setTemplates([createTemplate()]);
-
-    root.querySelector<HTMLButtonElement>('[data-action="edit-template"][data-template-id="template-a"]')?.click();
-    await vi.waitFor(() => expect(onEditTemplate).toHaveBeenCalledWith('template-a'));
-    await settle();
-
     expect(root.querySelector<HTMLElement>('[data-view]')?.dataset.view).toBe('home');
+    expect(root.querySelector('[data-action="pick-song-file"]')?.getAttribute('aria-busy')).toBeNull();
     expect(root.querySelector('.home-message')?.textContent ?? '').toBe('');
-    expect(onLoadTemplateSource).not.toHaveBeenCalled();
   });
 
-  it('stays on the library when the edited source load resolves superseded', async () => {
-    const onEditTemplate = vi.fn(async () => createTemplate());
-    const onLoadTemplateSource = vi.fn(async () => 'superseded' as const);
-    const app = renderApp(root, { onEditTemplate, onLoadTemplateSource });
-    app.setTemplates([createTemplate()]);
+  it('does not navigate to Practice when a superseded built-in warm-up start resolves null', async () => {
+    const onStartBuiltinWarmup = vi.fn(async () => null);
+    renderApp(root, { onStartBuiltinWarmup });
 
-    root.querySelector<HTMLButtonElement>('[data-action="edit-template"][data-template-id="template-a"]')?.click();
-    await vi.waitFor(() => expect(onLoadTemplateSource).toHaveBeenCalledWith('template-a'));
+    root.querySelector<HTMLButtonElement>('[data-action="start-builtin-warmup"]')?.click();
+    await vi.waitFor(() => expect(onStartBuiltinWarmup).toHaveBeenCalledOnce());
     await settle();
 
-    expect(root.querySelector<HTMLElement>('[data-view]')?.dataset.view).toBe('home');
-    expect(root.querySelector('input[name="template-name"]')).toBeNull();
+    expect(root.querySelector('.practice-page')).toBeNull();
+    expect(root.querySelector('.home-message')?.textContent ?? '').toBe('');
   });
 
-  it('opens the editor without a source when the edited template has no saved source', async () => {
-    const onEditTemplate = vi.fn(async () => createTemplate());
-    const onLoadTemplateSource = vi.fn(async () => null);
-    const app = renderApp(root, { onEditTemplate, onLoadTemplateSource });
+  it('stays on My songs without an error when opening a song at a section resolves superseded', async () => {
+    vi.stubGlobal('scrollTo', vi.fn());
+    const onOpenTemplateWithRange = vi.fn(async () => null);
+    const app = renderApp(root, { onOpenTemplateWithRange });
     app.setTemplates([createTemplate()]);
 
-    root.querySelector<HTMLButtonElement>('[data-action="edit-template"][data-template-id="template-a"]')?.click();
-    await vi.waitFor(() => expect(root.querySelector<HTMLElement>('[data-view]')?.dataset.view).toBe('editor'));
+    root.querySelector<HTMLButtonElement>('[data-action="open-my-songs"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-song-row="template-a"] [data-action="toggle-song-row"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-action="open-whole-song"][data-template-id="template-a"]')?.click();
+    await vi.waitFor(() => expect(onOpenTemplateWithRange).toHaveBeenCalledWith('template-a', null));
+    await settle();
 
-    expect(root.querySelector<HTMLInputElement>('input[name="template-name"]')?.value).toBe('Template A');
-    expect(root.querySelector('[data-source-preview]')).toBeNull();
+    expect(root.querySelector<HTMLElement>('[data-view]')?.dataset.view).toBe('my-songs');
+    expect(root.querySelector('.my-songs-message')?.textContent ?? '').toBe('');
+    vi.unstubAllGlobals();
   });
 });

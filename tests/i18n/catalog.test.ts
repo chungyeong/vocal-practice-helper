@@ -1094,3 +1094,44 @@ describe('automatic reference, recent practice time and library name copy (redes
     }
   });
 });
+
+describe('Home, My songs, add song and free sing copy (redesign §4 R1-4)', () => {
+  const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+  const OTHER_LOCALES = ['ja', 'zh-CN', 'zh-TW', 'es'] as const;
+  const feedback = uiFeedbackMessage as (locale: AppLocale, key: string) => string;
+  const KOREAN_FEEDBACK: Record<string, string> = {
+    'take-list-failed': '테이크 목록을 불러오지 못했어요',
+    'song-add-list-stale': '곡을 추가했지만 목록을 새로 고치지 못했어요',
+    'song-rename-failed': '이름을 바꾸지 못했어요',
+    'song-rename-list-stale': '이름을 바꿨지만 목록을 새로 고치지 못했어요',
+    'range-open-save-failed': '구간을 저장하지 못해 열지 않았어요',
+    'warmup-open-failed': '목 풀기를 열지 못했어요',
+    'song-preparing': '곡 준비 중…'
+  };
+
+  it('writes the Korean failure and busy lines of the new screens as the specification words them', () => {
+    for (const [key, text] of Object.entries(KOREAN_FEEDBACK)) {
+      expect(feedback('ko', key), key).toBe(text);
+    }
+  });
+
+  it('translates them in every other locale without Hangul or pasted English', () => {
+    for (const key of Object.keys(KOREAN_FEEDBACK)) {
+      expect(feedback('en', key), key).not.toMatch(KOREAN);
+      for (const locale of OTHER_LOCALES) {
+        expect(feedback(locale, key).length, `${locale} ${key}`).toBeGreaterThan(0);
+        expect(feedback(locale, key), `${locale} ${key}`).not.toMatch(KOREAN);
+        expect(feedback(locale, key), `${locale} ${key}`).not.toBe(feedback('en', key));
+      }
+    }
+  });
+
+  it('names a take without a song as free sing and a take of a deleted song as a deleted song', () => {
+    expect(settingsDataCopy('ko').recordingFreeSingName).toBe('그냥 불러 보기');
+    expect(settingsDataCopy('ko').recordingNameFallback).toBe('삭제된 곡');
+    for (const locale of ['en', ...OTHER_LOCALES] as const) {
+      expect(settingsDataCopy(locale).recordingFreeSingName, locale).not.toMatch(KOREAN);
+      expect(settingsDataCopy(locale).recordingNameFallback, locale).not.toMatch(KOREAN);
+    }
+  });
+});

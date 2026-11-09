@@ -127,8 +127,38 @@ describe('settings saved recordings and local data controls', () => {
 
     await vi.waitFor(() => expect(root.querySelector('[data-saved-recording-id="recording-1"]')).not.toBeNull());
     const row = root.querySelector('[data-saved-recording-id="recording-1"]');
-    expect(row?.textContent).toContain('삭제된 연습의 녹음');
+    expect(row?.textContent).toContain('삭제된 곡');
     expect(row?.textContent).toContain('영상 녹음');
+  });
+
+  // Redesign 2026-11 §4 R1-4: a take sung without a song shows as free sing, a take of a deleted song as the deleted
+  // song, and a take of the built-in warm-up under the current language's name of it.
+  describe.each([
+    ['ko', '그냥 불러 보기', '삭제된 곡', '기본 목 풀기'],
+    ['en', 'Just sing', 'Deleted song', 'Basic warm-up'],
+    ['ja', '自由に歌う', '削除した曲', '基本のウォームアップ'],
+    ['zh-CN', '自由演唱', '已删除的歌曲', '基础热身'],
+    ['zh-TW', '自由演唱', '已刪除的歌曲', '基礎暖身'],
+    ['es', 'Canto libre', 'Canción eliminada', 'Calentamiento básico']
+  ] as const)('the row names in %s', (locale, freeSing, deletedSong, builtinWarmup) => {
+    async function rowName(summary: RecordingSummary): Promise<string | null | undefined> {
+      renderApp(root, { locale, languagePreference: locale, onListRecordings: async () => [summary] });
+      openSettings(root);
+      await vi.waitFor(() => expect(root.querySelector('[data-saved-recording-id="recording-1"]')).not.toBeNull());
+      return root.querySelector('[data-saved-recording-id="recording-1"] strong')?.textContent;
+    }
+
+    it('names a take sung without a song as free sing', async () => {
+      expect(await rowName(createSummary({ templateId: null, templateName: null }))).toBe(freeSing);
+    });
+
+    it('names a take of a deleted song as a deleted song', async () => {
+      expect(await rowName(createSummary({ templateName: null }))).toBe(deletedSong);
+    });
+
+    it('names a take of the built-in warm-up by its name in the language, not the stored one', async () => {
+      expect(await rowName(createSummary({ templateId: 'builtin-warmup', templateName: 'stored name' }))).toBe(builtinWarmup);
+    });
   });
 
   it('deletes a saved recording only after the confirmation dialog is accepted', async () => {

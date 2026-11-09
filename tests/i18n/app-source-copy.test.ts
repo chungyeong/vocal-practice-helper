@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const APP_SOURCE_PATH = fileURLToPath(new URL('../../src/ui/app.ts', import.meta.url));
-// The practice screen, sheet and notation modules that the app view renders through (Redesign 2026-11 R1-1).
-const VIEW_SOURCE_PATHS = ['app.ts', 'practice-screen.ts', 'bottom-sheet.ts', 'note-notation.ts']
+// The practice screen, sheet and notation modules that the app view renders through (Redesign 2026-11 R1-1), and the
+// Home and My songs screens (R1-4).
+const VIEW_SOURCE_PATHS = ['app.ts', 'practice-screen.ts', 'bottom-sheet.ts', 'note-notation.ts', 'home-screen.ts', 'my-songs-screen.ts']
   .map((file) => fileURLToPath(new URL(`../../src/ui/${file}`, import.meta.url)));
 
 describe('app view source localization contract', () => {

@@ -103,7 +103,14 @@ export type UiFeedbackMessageKey =
   | 'last-practiced-save-failed'
   | 'reference-save-failed'
   | 'reference-analysis-failed'
-  | 'reference-analysis-progress';
+  | 'reference-analysis-progress'
+  | 'take-list-failed'
+  | 'song-add-list-stale'
+  | 'song-rename-failed'
+  | 'song-rename-list-stale'
+  | 'range-open-save-failed'
+  | 'warmup-open-failed'
+  | 'song-preparing';
 
 export interface UiFeedbackMessageParameters {
   sourceName?: string;
@@ -552,6 +559,9 @@ export interface SettingsDataCopy {
   recordingsDescription: string;
   recordingsEmpty: string;
   recordingsLoadFailed: string;
+  /** The name of a take sung without a song (free sing). */
+  recordingFreeSingName: string;
+  /** The name of a take whose song was deleted. */
   recordingNameFallback: string;
   recordingVideoLabel: string;
   recordingAudioLabel: string;
@@ -583,7 +593,8 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingsDescription: '확정한 녹음은 이 브라우저에만 저장됩니다. 필요 없는 녹음은 여기에서 삭제하세요.',
     recordingsEmpty: '저장된 녹음이 없습니다.',
     recordingsLoadFailed: '저장된 녹음 목록을 불러오지 못했습니다.',
-    recordingNameFallback: '삭제된 연습의 녹음',
+    recordingFreeSingName: '그냥 불러 보기',
+    recordingNameFallback: '삭제된 곡',
     recordingVideoLabel: '영상 녹음',
     recordingAudioLabel: '오디오 녹음',
     recordingOpenAction: '열기',
@@ -612,7 +623,8 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingsDescription: 'Confirmed recordings are stored only in this browser. Delete the ones you no longer need here.',
     recordingsEmpty: 'There are no saved recordings.',
     recordingsLoadFailed: 'Could not load the saved recording list.',
-    recordingNameFallback: 'Recording from a deleted practice',
+    recordingFreeSingName: 'Just sing',
+    recordingNameFallback: 'Deleted song',
     recordingVideoLabel: 'Video recording',
     recordingAudioLabel: 'Audio recording',
     recordingOpenAction: 'Open',
@@ -641,7 +653,8 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingsDescription: '確定した録音はこのブラウザにのみ保存されます。不要な録音はここで削除してください。',
     recordingsEmpty: '保存した録音はありません。',
     recordingsLoadFailed: '保存した録音の一覧を読み込めませんでした。',
-    recordingNameFallback: '削除された練習の録音',
+    recordingFreeSingName: '自由に歌う',
+    recordingNameFallback: '削除した曲',
     recordingVideoLabel: '動画録音',
     recordingAudioLabel: '音声録音',
     recordingOpenAction: '開く',
@@ -670,7 +683,8 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingsDescription: '确认保存的录音仅存储在此浏览器中。可以在这里删除不需要的录音。',
     recordingsEmpty: '没有已保存的录音。',
     recordingsLoadFailed: '无法加载已保存的录音列表。',
-    recordingNameFallback: '来自已删除练习的录音',
+    recordingFreeSingName: '自由演唱',
+    recordingNameFallback: '已删除的歌曲',
     recordingVideoLabel: '视频录音',
     recordingAudioLabel: '音频录音',
     recordingOpenAction: '打开',
@@ -699,7 +713,8 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingsDescription: '確認儲存的錄音僅保存在此瀏覽器中。可以在這裡刪除不需要的錄音。',
     recordingsEmpty: '沒有已儲存的錄音。',
     recordingsLoadFailed: '無法載入已儲存的錄音清單。',
-    recordingNameFallback: '來自已刪除練習的錄音',
+    recordingFreeSingName: '自由演唱',
+    recordingNameFallback: '已刪除的歌曲',
     recordingVideoLabel: '影片錄音',
     recordingAudioLabel: '音訊錄音',
     recordingOpenAction: '開啟',
@@ -728,7 +743,8 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingsDescription: 'Las grabaciones confirmadas se guardan solo en este navegador. Elimina aquí las que ya no necesites.',
     recordingsEmpty: 'No hay grabaciones guardadas.',
     recordingsLoadFailed: 'No se pudo cargar la lista de grabaciones guardadas.',
-    recordingNameFallback: 'Grabación de una práctica eliminada',
+    recordingFreeSingName: 'Canto libre',
+    recordingNameFallback: 'Canción eliminada',
     recordingVideoLabel: 'Grabación de vídeo',
     recordingAudioLabel: 'Grabación de audio',
     recordingOpenAction: 'Abrir',
@@ -2086,7 +2102,14 @@ export function uiFeedbackMessage(
       'last-practiced-save-failed': '최근 연습 시각을 저장하지 못했어요',
       'reference-save-failed': '기준을 저장하지 못했어요',
       'reference-analysis-failed': '기준을 만들지 못했어요',
-      'reference-analysis-progress': `기준 만드는 중 ${percent}`
+      'reference-analysis-progress': `기준 만드는 중 ${percent}`,
+      'take-list-failed': '테이크 목록을 불러오지 못했어요',
+      'song-add-list-stale': '곡을 추가했지만 목록을 새로 고치지 못했어요',
+      'song-rename-failed': '이름을 바꾸지 못했어요',
+      'song-rename-list-stale': '이름을 바꿨지만 목록을 새로 고치지 못했어요',
+      'range-open-save-failed': '구간을 저장하지 못해 열지 않았어요',
+      'warmup-open-failed': '목 풀기를 열지 못했어요',
+      'song-preparing': '곡 준비 중…'
     },
     en: {
       'microphone-recording': 'Allow microphone access to record.',
@@ -2153,7 +2176,14 @@ export function uiFeedbackMessage(
       'last-practiced-save-failed': 'Could not save when you last practiced',
       'reference-save-failed': 'Could not save the reference',
       'reference-analysis-failed': 'Could not build the reference',
-      'reference-analysis-progress': `Building the reference ${percent}`
+      'reference-analysis-progress': `Building the reference ${percent}`,
+      'take-list-failed': 'Could not load the takes',
+      'song-add-list-stale': 'The song was added, but the list could not be refreshed',
+      'song-rename-failed': 'Could not rename the song',
+      'song-rename-list-stale': 'The song was renamed, but the list could not be refreshed',
+      'range-open-save-failed': 'Could not save the section, so the song did not open',
+      'warmup-open-failed': 'Could not open the warm-up',
+      'song-preparing': 'Preparing the song…'
     },
     ja: {
       'microphone-recording': '録音するにはマイクの権限を許可してください。',
@@ -2220,7 +2250,14 @@ export function uiFeedbackMessage(
       'last-practiced-save-failed': '最近の練習日時を保存できませんでした',
       'reference-save-failed': '基準を保存できませんでした',
       'reference-analysis-failed': '基準を作成できませんでした',
-      'reference-analysis-progress': `基準を作成中 ${percent}`
+      'reference-analysis-progress': `基準を作成中 ${percent}`,
+      'take-list-failed': 'テイクの一覧を読み込めませんでした',
+      'song-add-list-stale': '曲を追加しましたが、一覧を更新できませんでした',
+      'song-rename-failed': '名前を変更できませんでした',
+      'song-rename-list-stale': '名前を変更しましたが、一覧を更新できませんでした',
+      'range-open-save-failed': '区間を保存できなかったため、開きませんでした',
+      'warmup-open-failed': 'ウォームアップを開けませんでした',
+      'song-preparing': '曲を準備中…'
     },
     'zh-CN': {
       'microphone-recording': '允许麦克风权限后即可录音。',
@@ -2287,7 +2324,14 @@ export function uiFeedbackMessage(
       'last-practiced-save-failed': '无法保存最近练习时间',
       'reference-save-failed': '无法保存参考',
       'reference-analysis-failed': '无法生成参考',
-      'reference-analysis-progress': `正在生成参考 ${percent}`
+      'reference-analysis-progress': `正在生成参考 ${percent}`,
+      'take-list-failed': '无法加载录音列表',
+      'song-add-list-stale': '已添加歌曲，但无法刷新列表',
+      'song-rename-failed': '无法重命名歌曲',
+      'song-rename-list-stale': '已重命名，但无法刷新列表',
+      'range-open-save-failed': '无法保存片段，因此未打开',
+      'warmup-open-failed': '无法打开热身',
+      'song-preparing': '正在准备歌曲…'
     },
     'zh-TW': {
       'microphone-recording': '允許麥克風權限後即可錄音。',
@@ -2354,7 +2398,14 @@ export function uiFeedbackMessage(
       'last-practiced-save-failed': '無法儲存最近練習時間',
       'reference-save-failed': '無法儲存參考',
       'reference-analysis-failed': '無法產生參考',
-      'reference-analysis-progress': `正在產生參考 ${percent}`
+      'reference-analysis-progress': `正在產生參考 ${percent}`,
+      'take-list-failed': '無法載入錄音清單',
+      'song-add-list-stale': '已新增歌曲，但無法重新整理清單',
+      'song-rename-failed': '無法重新命名歌曲',
+      'song-rename-list-stale': '已重新命名，但無法重新整理清單',
+      'range-open-save-failed': '無法儲存片段，因此未開啟',
+      'warmup-open-failed': '無法開啟暖身',
+      'song-preparing': '正在準備歌曲…'
     },
     es: {
       'microphone-recording': 'Permite el acceso al micrófono para grabar.',
@@ -2421,7 +2472,14 @@ export function uiFeedbackMessage(
       'last-practiced-save-failed': 'No se pudo guardar cuándo practicaste por última vez',
       'reference-save-failed': 'No se pudo guardar la referencia',
       'reference-analysis-failed': 'No se pudo crear la referencia',
-      'reference-analysis-progress': `Creando la referencia ${percent}`
+      'reference-analysis-progress': `Creando la referencia ${percent}`,
+      'take-list-failed': 'No se pudieron cargar las tomas',
+      'song-add-list-stale': 'Se añadió la canción, pero no se pudo actualizar la lista',
+      'song-rename-failed': 'No se pudo cambiar el nombre',
+      'song-rename-list-stale': 'Se cambió el nombre, pero no se pudo actualizar la lista',
+      'range-open-save-failed': 'No se pudo guardar el tramo, así que no se abrió',
+      'warmup-open-failed': 'No se pudo abrir el calentamiento',
+      'song-preparing': 'Preparando la canción…'
     }
   };
   return messages[locale][key];
@@ -2734,6 +2792,337 @@ export function builtinWarmupName(locale: AppLocale): string {
     es: 'Calentamiento básico'
   };
   return names[locale];
+}
+
+/** The copy of the tabs, Home (S2), My songs (S7), the add-song sheet (S3) and free sing (redesign §4 R1-4). */
+export interface LibraryCopy {
+  tabBarLabel: string;
+  homeTab: string;
+  mySongsTab: string;
+  homeTitle: string;
+  settingsAction: string;
+  resumeTitle: string;
+  resumeAction: string;
+  resumeEmpty: string;
+  /** The key of a song: the original key, or the shift with its sign. */
+  keySummary(semitoneShift: number): string;
+  tempoSummary(percent: number): string;
+  newStartTitle: string;
+  fileTile: string;
+  warmupTile: string;
+  freeSingTile: string;
+  recentTitle: string;
+  seeAll: string;
+  openSong(name: string): string;
+  fileBadge: string;
+  songCount(count: number): string;
+  sectionCount(count: number): string;
+  takeCount(count: number): string;
+  /** The take count when the takes could not be read: never 0. */
+  takeCountUnknown: string;
+  mySongsHeading(count: number): string;
+  addSong: string;
+  pickFile: string;
+  mySongsEmpty: string;
+  sectionsTitle: string;
+  noSections: string;
+  wholeSongAction: string;
+  takesTitle: string;
+  noTakes: string;
+  takeAudio: string;
+  takeVideo: string;
+  renameAction: string;
+  renameLabel: string;
+  deleteAction: string;
+  warmupGroupTitle: string;
+  today: string;
+  yesterday: string;
+  daysAgo(days: number): string;
+  neverPractised: string;
+  freeSingTitle: string;
+  rerunReference: string;
+}
+
+// The plural category of a count in the languages that inflect it (English, Spanish).
+const pluralOf = (locale: AppLocale, count: number) => new Intl.PluralRules(locale).select(count);
+const signedShift = (semitoneShift: number) => `${semitoneShift > 0 ? '+' : '−'}${Math.abs(semitoneShift)}`;
+
+const libraryMessages: Record<AppLocale, LibraryCopy> = {
+  ko: {
+    tabBarLabel: '주요 화면',
+    homeTab: '홈',
+    mySongsTab: '내 곡',
+    homeTitle: '오늘의 연습',
+    settingsAction: '설정',
+    resumeTitle: '이어서 연습',
+    resumeAction: '이어서 부르기',
+    resumeEmpty: '곡을 추가하거나 그냥 불러 보세요',
+    keySummary: (shift) => (shift === 0 ? '원키' : `키 ${signedShift(shift)}`),
+    tempoSummary: (percent) => `속도 ${percent}%`,
+    newStartTitle: '새로 시작',
+    fileTile: '내 파일',
+    warmupTile: '목 풀기',
+    freeSingTile: '그냥 불러 보기',
+    recentTitle: '최근 곡',
+    seeAll: '전체 보기',
+    openSong: (name) => `${name} 열기`,
+    fileBadge: '파일',
+    songCount: (count) => `${count}곡`,
+    sectionCount: (count) => `구간 ${count}개`,
+    takeCount: (count) => `테이크 ${count}개`,
+    takeCountUnknown: '테이크 —',
+    mySongsHeading: (count) => `내 곡 · ${count}곡 · 최근 연습 순`,
+    addSong: '곡 추가',
+    pickFile: '내 파일 고르기',
+    mySongsEmpty: '아직 곡이 없어요. +를 눌러 곡을 추가하세요.',
+    sectionsTitle: '구간',
+    noSections: '저장한 구간이 없어요',
+    wholeSongAction: '곡 전체로 연습',
+    takesTitle: '테이크',
+    noTakes: '아직 테이크가 없어요',
+    takeAudio: '오디오',
+    takeVideo: '영상',
+    renameAction: '이름 바꾸기',
+    renameLabel: '곡 이름',
+    deleteAction: '지우기',
+    warmupGroupTitle: '목 풀기',
+    today: '오늘',
+    yesterday: '어제',
+    daysAgo: (days) => `${days}일 전`,
+    neverPractised: '연습 전',
+    freeSingTitle: '그냥 불러 보기',
+    rerunReference: '기준 다시 만들기'
+  },
+  en: {
+    tabBarLabel: 'Main screens',
+    homeTab: 'Home',
+    mySongsTab: 'My songs',
+    homeTitle: "Today's practice",
+    settingsAction: 'Settings',
+    resumeTitle: 'Continue practice',
+    resumeAction: 'Keep singing',
+    resumeEmpty: 'Add a song, or just sing.',
+    keySummary: (shift) => (shift === 0 ? 'Original key' : `Key ${signedShift(shift)}`),
+    tempoSummary: (percent) => `Tempo ${percent}%`,
+    newStartTitle: 'Start something new',
+    fileTile: 'My file',
+    warmupTile: 'Warm up',
+    freeSingTile: 'Just sing',
+    recentTitle: 'Recent songs',
+    seeAll: 'See all',
+    openSong: (name) => `Open ${name}`,
+    fileBadge: 'File',
+    songCount: (count) => `${count} ${pluralOf('en', count) === 'one' ? 'song' : 'songs'}`,
+    sectionCount: (count) => `${count} ${pluralOf('en', count) === 'one' ? 'section' : 'sections'}`,
+    takeCount: (count) => `${count} ${pluralOf('en', count) === 'one' ? 'take' : 'takes'}`,
+    takeCountUnknown: '— takes',
+    mySongsHeading: (count) => `My songs · ${count} ${pluralOf('en', count) === 'one' ? 'song' : 'songs'} · recent`,
+    addSong: 'Add song',
+    pickFile: 'Choose my file',
+    mySongsEmpty: 'No songs yet. Tap + to add one.',
+    sectionsTitle: 'Sections',
+    noSections: 'No saved sections',
+    wholeSongAction: 'Practise the whole song',
+    takesTitle: 'Takes',
+    noTakes: 'No takes yet',
+    takeAudio: 'Audio',
+    takeVideo: 'Video',
+    renameAction: 'Rename',
+    renameLabel: 'Song name',
+    deleteAction: 'Delete',
+    warmupGroupTitle: 'Warm-ups',
+    today: 'Today',
+    yesterday: 'Yesterday',
+    daysAgo: (days) => `${days} days ago`,
+    neverPractised: 'Not practised yet',
+    freeSingTitle: 'Just sing',
+    rerunReference: 'Build the reference again'
+  },
+  ja: {
+    tabBarLabel: 'メイン画面',
+    homeTab: 'ホーム',
+    mySongsTab: '自分の曲',
+    homeTitle: '今日の練習',
+    settingsAction: '設定',
+    resumeTitle: '続きから練習',
+    resumeAction: '続きを歌う',
+    resumeEmpty: '曲を追加するか、そのまま歌ってみましょう',
+    keySummary: (shift) => (shift === 0 ? '原曲キー' : `キー ${signedShift(shift)}`),
+    tempoSummary: (percent) => `テンポ ${percent}%`,
+    newStartTitle: '新しく始める',
+    fileTile: '自分のファイル',
+    warmupTile: 'ウォームアップ',
+    freeSingTile: '自由に歌う',
+    recentTitle: '最近の曲',
+    seeAll: 'すべて表示',
+    openSong: (name) => `${name}を開く`,
+    fileBadge: 'ファイル',
+    songCount: (count) => `${count}曲`,
+    sectionCount: (count) => `区間${count}個`,
+    takeCount: (count) => `テイク${count}件`,
+    takeCountUnknown: 'テイク—件',
+    mySongsHeading: (count) => `自分の曲 · ${count}曲 · 最近順`,
+    addSong: '曲を追加',
+    pickFile: '自分のファイルを選ぶ',
+    mySongsEmpty: 'まだ曲がありません。＋を押して曲を追加しましょう。',
+    sectionsTitle: '区間',
+    noSections: '保存した区間はありません',
+    wholeSongAction: '曲全体で練習',
+    takesTitle: 'テイク',
+    noTakes: 'まだテイクはありません',
+    takeAudio: '音声',
+    takeVideo: '動画',
+    renameAction: '名前を変更',
+    renameLabel: '曲名',
+    deleteAction: '削除',
+    warmupGroupTitle: 'ウォームアップ',
+    today: '今日',
+    yesterday: '昨日',
+    daysAgo: (days) => `${days}日前`,
+    neverPractised: '未練習',
+    freeSingTitle: '自由に歌う',
+    rerunReference: '基準を作り直す'
+  },
+  'zh-CN': {
+    tabBarLabel: '主要页面',
+    homeTab: '首页',
+    mySongsTab: '我的歌曲',
+    homeTitle: '今日练习',
+    settingsAction: '设置',
+    resumeTitle: '继续练习',
+    resumeAction: '继续演唱',
+    resumeEmpty: '添加一首歌，或直接开唱',
+    keySummary: (shift) => (shift === 0 ? '原调' : `变调 ${signedShift(shift)}`),
+    tempoSummary: (percent) => `速度 ${percent}%`,
+    newStartTitle: '开始新练习',
+    fileTile: '我的文件',
+    warmupTile: '热身',
+    freeSingTile: '自由演唱',
+    recentTitle: '最近的歌曲',
+    seeAll: '查看全部',
+    openSong: (name) => `打开 ${name}`,
+    fileBadge: '文件',
+    songCount: (count) => `${count} 首`,
+    sectionCount: (count) => `${count} 个片段`,
+    takeCount: (count) => `${count} 条录音`,
+    takeCountUnknown: '— 条录音',
+    mySongsHeading: (count) => `我的歌曲 · ${count} 首 · 最近练习`,
+    addSong: '添加歌曲',
+    pickFile: '选择我的文件',
+    mySongsEmpty: '还没有歌曲。点 + 添加歌曲。',
+    sectionsTitle: '片段',
+    noSections: '没有保存的片段',
+    wholeSongAction: '练习整首歌',
+    takesTitle: '录音',
+    noTakes: '还没有录音',
+    takeAudio: '音频',
+    takeVideo: '视频',
+    renameAction: '重命名',
+    renameLabel: '歌曲名称',
+    deleteAction: '删除',
+    warmupGroupTitle: '热身',
+    today: '今天',
+    yesterday: '昨天',
+    daysAgo: (days) => `${days} 天前`,
+    neverPractised: '未练习',
+    freeSingTitle: '自由演唱',
+    rerunReference: '重新生成参考'
+  },
+  'zh-TW': {
+    tabBarLabel: '主要頁面',
+    homeTab: '首頁',
+    mySongsTab: '我的歌曲',
+    homeTitle: '今日練習',
+    settingsAction: '設定',
+    resumeTitle: '繼續練習',
+    resumeAction: '繼續演唱',
+    resumeEmpty: '新增一首歌，或直接開唱',
+    keySummary: (shift) => (shift === 0 ? '原調' : `變調 ${signedShift(shift)}`),
+    tempoSummary: (percent) => `速度 ${percent}%`,
+    newStartTitle: '開始新練習',
+    fileTile: '我的檔案',
+    warmupTile: '暖身',
+    freeSingTile: '自由演唱',
+    recentTitle: '最近的歌曲',
+    seeAll: '查看全部',
+    openSong: (name) => `開啟 ${name}`,
+    fileBadge: '檔案',
+    songCount: (count) => `${count} 首`,
+    sectionCount: (count) => `${count} 個片段`,
+    takeCount: (count) => `${count} 條錄音`,
+    takeCountUnknown: '— 條錄音',
+    mySongsHeading: (count) => `我的歌曲 · ${count} 首 · 最近練習`,
+    addSong: '新增歌曲',
+    pickFile: '選擇我的檔案',
+    mySongsEmpty: '還沒有歌曲。點 + 新增歌曲。',
+    sectionsTitle: '片段',
+    noSections: '沒有儲存的片段',
+    wholeSongAction: '練習整首歌曲',
+    takesTitle: '錄音',
+    noTakes: '還沒有錄音',
+    takeAudio: '音訊',
+    takeVideo: '影片',
+    renameAction: '重新命名',
+    renameLabel: '歌曲名稱',
+    deleteAction: '刪除',
+    warmupGroupTitle: '暖身',
+    today: '今天',
+    yesterday: '昨天',
+    daysAgo: (days) => `${days} 天前`,
+    neverPractised: '未練習',
+    freeSingTitle: '自由演唱',
+    rerunReference: '重新產生參考'
+  },
+  es: {
+    tabBarLabel: 'Pantallas principales',
+    homeTab: 'Inicio',
+    mySongsTab: 'Mis canciones',
+    homeTitle: 'Práctica de hoy',
+    settingsAction: 'Ajustes',
+    resumeTitle: 'Seguir practicando',
+    resumeAction: 'Seguir cantando',
+    resumeEmpty: 'Añade una canción o canta sin más',
+    keySummary: (shift) => (shift === 0 ? 'Tono original' : `Tono ${signedShift(shift)}`),
+    tempoSummary: (percent) => `Tempo ${percent} %`,
+    newStartTitle: 'Empezar algo nuevo',
+    fileTile: 'Mi archivo',
+    warmupTile: 'Calentar',
+    freeSingTile: 'Canto libre',
+    recentTitle: 'Recientes',
+    seeAll: 'Ver todas',
+    openSong: (name) => `Abrir ${name}`,
+    fileBadge: 'Archivo',
+    songCount: (count) => `${count} ${pluralOf('es', count) === 'one' ? 'canción' : 'canciones'}`,
+    sectionCount: (count) => `${count} ${pluralOf('es', count) === 'one' ? 'tramo' : 'tramos'}`,
+    takeCount: (count) => `${count} ${pluralOf('es', count) === 'one' ? 'toma' : 'tomas'}`,
+    takeCountUnknown: '— tomas',
+    // The count alone: with its noun the line does not fit beside "+" at 320 px.
+    mySongsHeading: (count) => `Mis canciones · ${count} · recientes`,
+    addSong: 'Añadir canción',
+    pickFile: 'Elegir mi archivo',
+    mySongsEmpty: 'Aún no hay canciones. Toca + para añadir una.',
+    sectionsTitle: 'Tramos',
+    noSections: 'No hay tramos guardados',
+    wholeSongAction: 'Practicar la canción entera',
+    takesTitle: 'Tomas',
+    noTakes: 'Aún no hay tomas',
+    takeAudio: 'Audio',
+    takeVideo: 'Vídeo',
+    renameAction: 'Cambiar nombre',
+    renameLabel: 'Nombre de la canción',
+    deleteAction: 'Eliminar',
+    warmupGroupTitle: 'Calentamientos',
+    today: 'Hoy',
+    yesterday: 'Ayer',
+    daysAgo: (days) => `hace ${days} días`,
+    neverPractised: 'Sin practicar',
+    freeSingTitle: 'Canto libre',
+    rerunReference: 'Volver a crear la referencia'
+  }
+};
+
+export function libraryCopy(locale: AppLocale): LibraryCopy {
+  return libraryMessages[locale];
 }
 
 const KOREAN_SOLFEGE_BY_PITCH_CLASS = ['도', '도♯', '레', '레♯', '미', '파', '파♯', '솔', '솔♯', '라', '라♯', '시'] as const;

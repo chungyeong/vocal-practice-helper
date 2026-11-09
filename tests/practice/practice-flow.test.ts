@@ -2,7 +2,7 @@
 
 import { createStartPracticeHandler, LocalPracticeSession } from '../../src/app-runtime';
 import { LocalAudioEngine } from '../../src/audio/engine';
-import { playbackFailureMessage } from '../../src/i18n/catalog';
+import { playbackFailureMessage, uiFeedbackMessage } from '../../src/i18n/catalog';
 import { createPracticeProgressPresenter, type PracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import { createPracticeWiring } from '../../src/practice/practice-wiring';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
@@ -149,8 +149,10 @@ function recoverableRecording(id: string): LocalRecording {
 interface PracticeFlowOptions {
   missingSources?: readonly string[];
   /** App callbacks main.ts provides outside the practice wiring (recovery, deletion, template edits). */
-  appOptions?: Pick<RenderAppOptions, 'onDeleteTemplate' | 'onRecoverRecording' | 'onDeleteRecording' | 'onSaveTemplateEdit'>;
+  appOptions?: Pick<RenderAppOptions, 'onDeleteTemplate' | 'onRecoverRecording' | 'onDeleteRecording' | 'onRenameTemplate'>;
   listTemplates?: () => Promise<PracticeTemplate[]>;
+  /** Stores the built-in warm-up; a test holds it to keep a warm-up start pending. */
+  ensureTemplate?: (template: PracticeTemplate) => Promise<PracticeTemplate>;
   /** Stops the microphone; End practice waits for it. */
   stopPitchMonitor?: () => Promise<void>;
 }
@@ -178,15 +180,17 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
     getSourceBlob: async (templateId: string) => (
       byId.has(templateId) && !missingSources.has(templateId) ? new Blob([templateId], { type: 'audio/mpeg' }) : null
     ),
-    saveTemplate: async () => undefined,
+    // A song added from a file is stored, so its later saves find it.
+    saveTemplate: async (template: PracticeTemplate) => {
+      byId.set(template.id, template);
+    },
     listTemplates: options.listTemplates ?? (async () => [...templates]),
     deleteTemplate: async () => undefined,
     updateWarmupTemplate: async (): Promise<PracticeTemplate> => {
       throw new Error('the practice flow edits no warm-up');
     },
-    updateTemplateSegment: async (): Promise<PracticeTemplate> => {
-      throw new Error('the practice flow moves no range');
-    },
+    // A range picked in My songs is saved before its song opens (redesign §4 R1-4).
+    updateTemplateSegment: async (templateId: string, segment: PracticeTemplate['segment'], updatedAt: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), segment, updatedAt }),
     // Key, tempo and section saves succeed; this store's reads keep returning the templates it was given.
     updateTemplateSections: async (templateId: string, sections: NonNullable<PracticeTemplate['sections']>, updatedAt: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), sections, updatedAt }),
     updateTemplatePlayback: async (templateId: string, playback: { semitoneShift?: number; tempoRate?: number }, updatedAt: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), ...playback, updatedAt }),
@@ -194,7 +198,7 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
     // The recent practice time and reference saves succeed the same way (redesign §4 R1-4).
     updateTemplateLastPracticedAt: async (templateId: string, at: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), lastPracticedAt: at }),
     updateTemplateReferencePitches: async (templateId: string, referencePitches: ReferencePitchEvent[], updatedAt: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), referencePitches, updatedAt }),
-    ensureTemplate: async (template: PracticeTemplate): Promise<PracticeTemplate> => byId.get(template.id) ?? template
+    ensureTemplate: options.ensureTemplate ?? (async (template: PracticeTemplate): Promise<PracticeTemplate> => byId.get(template.id) ?? template)
   };
   const audio = new LocalAudioEngine();
   let createdTemplates = 0;
@@ -240,6 +244,7 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
   const startPitchMonitor = vi.fn<NonNullable<RenderAppOptions['onStartPitchMonitor']>>(() => undefined);
   const root = document.createElement('div');
   document.body.append(root);
+  vi.stubGlobal('scrollTo', vi.fn());
   const renderedApp = renderApp(root, {
     locale: 'en',
     languagePreference: 'en',
@@ -276,12 +281,48 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
   };
 }
 
-function clickTemplateAction(root: HTMLElement, action: 'edit-template' | 'open-template', templateId: string): void {
+function clickTemplateAction(root: HTMLElement, action: 'open-template' | 'open-whole-song' | 'rename-song' | 'request-delete-template', templateId: string): void {
   const button = root.querySelector<HTMLButtonElement>(`[data-action="${action}"][data-template-id="${templateId}"]`);
   if (!button) {
     throw new Error(`no ${action} button for ${templateId}`);
   }
   button.click();
+}
+
+/** Opens My songs, if it is not open, and the row of the song. */
+function openSongRow(root: HTMLElement, templateId: string): void {
+  if (currentView(root) !== 'my-songs') {
+    clickAction(root, 'open-my-songs');
+  }
+  const toggle = root.querySelector<HTMLButtonElement>(`[data-song-row="${templateId}"] [data-action="toggle-song-row"]`);
+  if (!toggle) {
+    throw new Error(`no row for ${templateId}`);
+  }
+  if (toggle.getAttribute('aria-expanded') !== 'true') {
+    toggle.click();
+  }
+}
+
+/** Opens the whole song from its row in My songs (redesign §4 R1-4); its range is saved, then its source loads. */
+function openWholeSong(root: HTMLElement, templateId: string): void {
+  openSongRow(root, templateId);
+  clickTemplateAction(root, 'open-whole-song', templateId);
+}
+
+function songNameField(root: HTMLElement): HTMLInputElement {
+  const input = root.querySelector<HTMLInputElement>('input[name="song-name"]');
+  if (!input) {
+    throw new Error('no song name field');
+  }
+  return input;
+}
+
+function typeSongName(root: HTMLElement, templateId: string, name: string): void {
+  openSongRow(root, templateId);
+  clickTemplateAction(root, 'rename-song', templateId);
+  const input = songNameField(root);
+  input.value = name;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 function transport(root: HTMLElement): HTMLButtonElement {
@@ -296,12 +337,8 @@ function currentView(root: HTMLElement): string | undefined {
   return root.querySelector<HTMLElement>('[data-view]')?.dataset.view;
 }
 
-function editorName(root: HTMLElement): string | null {
-  return root.querySelector<HTMLInputElement>('input[name="template-name"]')?.value ?? null;
-}
-
 function practiceTitle(root: HTMLElement): string | null {
-  return root.querySelector<HTMLInputElement>('input[name="practice-title"]')?.value ?? null;
+  return root.querySelector('[data-practice-title]')?.textContent ?? null;
 }
 
 function practiceMessage(root: HTMLElement): string {
@@ -310,8 +347,7 @@ function practiceMessage(root: HTMLElement): string {
 
 const VIEW_STATUS_LINES: Readonly<Record<string, string>> = {
   home: '.home-message',
-  editor: '.form-message',
-  'warmup-editor': '.form-message',
+  'my-songs': '.my-songs-message',
   practice: '.practice-message',
   settings: '.settings-message'
 };
@@ -339,20 +375,11 @@ function clickAction(root: HTMLElement, action: string): void {
   button.click();
 }
 
-function typeTemplateName(root: HTMLElement, name: string): void {
-  const input = root.querySelector<HTMLInputElement>('input[name="template-name"]');
+/** Picks a local song file on Home or in the add-song sheet; its source decodes under its text. */
+function pickSongFile(root: HTMLElement, text: string): void {
+  const input = root.querySelector<HTMLInputElement>('[data-song-file-input]');
   if (!input) {
-    throw new Error('the editor has no name field');
-  }
-  input.value = name;
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-}
-
-/** Chooses a local song file whose source decodes under its text. */
-function chooseSourceFile(root: HTMLElement, text: string): void {
-  const input = root.querySelector<HTMLInputElement>('input[type="file"]');
-  if (!input) {
-    throw new Error('the editor has no file input');
+    throw new Error('no song file input');
   }
   Object.defineProperty(input, 'files', { value: [new File([text], `${text}.mp3`, { type: 'audio/mpeg' })], configurable: true });
   input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -380,32 +407,35 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('stale template edits never take over the view (Playback lifecycle 4 and 11)', () => {
-  it('keeps the editor on template C when the earlier edit of template B finishes loading last', async () => {
+describe('stale opens from My songs never take over the view (Playback lifecycle 4 and 11)', () => {
+  it('keeps Practice on template C when the earlier whole-song open of template B finishes loading last', async () => {
     const flow = createPracticeFlow([songTemplate('b'), songTemplate('c')]);
 
-    clickTemplateAction(flow.root, 'edit-template', 'b');
+    openWholeSong(flow.root, 'b');
     await settle();
-    clickTemplateAction(flow.root, 'edit-template', 'c');
+    openWholeSong(flow.root, 'c');
     await settle();
     FakeAudioContext.decode('c').resolve(decodedBuffer(120));
-    await settle();
-    expect(currentView(flow.root)).toBe('editor');
-    expect(editorName(flow.root)).toBe('Template c');
+    await settle(10);
+    expect(currentView(flow.root)).toBe('practice');
+    expect(practiceTitle(flow.root)).toBe('Template c');
 
-    FakeAudioContext.decode('b').resolve(decodedBuffer(120));
-    await settle();
+    FakeAudioContext.decode('b').resolve(decodedBuffer(90));
+    await settle(10);
 
-    expect(currentView(flow.root)).toBe('editor');
-    expect(editorName(flow.root)).toBe('Template c');
+    expect(currentView(flow.root)).toBe('practice');
+    expect(practiceTitle(flow.root)).toBe('Template c');
+    expect(flow.practice.currentTemplate()).toMatchObject({ id: 'c' });
+    expect(flow.audio.durationSec).toBe(120);
     expect(viewMessage(flow.root)).toBe('');
   });
 
-  it('keeps Practice A playing when an edit of template B started before opening A finishes loading', async () => {
+  it('keeps Practice A playing when a whole-song open of template B started before opening A finishes loading', async () => {
     const flow = createPracticeFlow([songTemplate('a'), songTemplate('b')]);
 
-    clickTemplateAction(flow.root, 'edit-template', 'b');
+    openWholeSong(flow.root, 'b');
     await settle();
+    clickAction(flow.root, 'open-home');
     clickTemplateAction(flow.root, 'open-template', 'a');
     await settle();
     expect(currentView(flow.root)).toBe('home');
@@ -431,14 +461,14 @@ describe('stale template edits never take over the view (Playback lifecycle 4 an
     expect(flow.audibleSources()).toHaveLength(1);
   });
 
-  it('opens Practice A when Edit B and Open A are clicked in the same tick', async () => {
+  it('opens Practice A when the whole songs of B and A are opened in the same tick', async () => {
     const flow = createPracticeFlow([songTemplate('a'), songTemplate('b')]);
 
-    clickTemplateAction(flow.root, 'edit-template', 'b');
-    clickTemplateAction(flow.root, 'open-template', 'a');
+    openWholeSong(flow.root, 'b');
+    openWholeSong(flow.root, 'a');
     await settle();
-    // The superseded edit of B has settled; A is still decoding, so Home is still shown.
-    expect(currentView(flow.root)).toBe('home');
+    // The superseded open of B has settled; A is still decoding, so My songs is still shown.
+    expect(currentView(flow.root)).toBe('my-songs');
     expect(viewMessage(flow.root)).toBe('');
     FakeAudioContext.decode('a').resolve(decodedBuffer(120));
     FakeAudioContext.decode('b').resolve(decodedBuffer(90));
@@ -449,48 +479,33 @@ describe('stale template edits never take over the view (Playback lifecycle 4 an
     expect(flow.audio.durationSec).toBe(120);
     expect(viewMessage(flow.root)).toBe('');
   });
-
-  it('still opens the editor without a source when the saved source of the edited template is missing', async () => {
-    const flow = createPracticeFlow([songTemplate('b')], { missingSources: ['b'] });
-
-    clickTemplateAction(flow.root, 'edit-template', 'b');
-    await settle(10);
-
-    expect(currentView(flow.root)).toBe('editor');
-    expect(editorName(flow.root)).toBe('Template b');
-    expect(flow.root.querySelector('[data-source-preview]')).toBeNull();
-  });
 });
 
-describe('leaving the template list supersedes a pending edit (Playback lifecycle 11)', () => {
-  it('keeps the new-template editor and its draft when the earlier edit of template B finishes loading', async () => {
-    const flow = createPracticeFlow([songTemplate('b')]);
+describe('leaving the page supersedes a pending open (Playback lifecycle 11)', () => {
+  it('keeps My songs and the name being typed there when the earlier open of template B finishes loading', async () => {
+    const flow = createPracticeFlow([songTemplate('b'), songTemplate('n')]);
 
-    clickTemplateAction(flow.root, 'edit-template', 'b');
+    clickTemplateAction(flow.root, 'open-template', 'b');
     await settle();
-    clickAction(flow.root, 'new-template');
-    await settle();
-    expect(currentView(flow.root)).toBe('editor');
-    const nameInput = flow.root.querySelector<HTMLInputElement>('input[name="template-name"]');
-    if (!nameInput) {
-      throw new Error('the new-template editor has no name field');
-    }
-    nameInput.value = 'My new song';
-    nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+    typeSongName(flow.root, 'n', 'My new song');
+    const field = songNameField(flow.root);
 
     FakeAudioContext.decode('b').resolve(decodedBuffer(120));
     await settle(10);
 
-    expect(currentView(flow.root)).toBe('editor');
-    expect(editorName(flow.root)).toBe('My new song');
+    expect(currentView(flow.root)).toBe('my-songs');
+    expect(songNameField(flow.root)).toBe(field);
+    expect(field.value).toBe('My new song');
+    expect(flow.practice.currentTemplate()).toBeNull();
     expect(viewMessage(flow.root)).toBe('');
   });
 
-  it('stays in Settings when the earlier edit of template B finishes loading', async () => {
+  it('stays in Settings when the earlier whole-song open of template B finishes loading', async () => {
     const flow = createPracticeFlow([songTemplate('b')]);
 
-    clickTemplateAction(flow.root, 'edit-template', 'b');
+    openWholeSong(flow.root, 'b');
     await settle();
+    clickAction(flow.root, 'open-home');
     clickAction(flow.root, 'open-settings');
     await settle();
     expect(currentView(flow.root)).toBe('settings');
@@ -499,22 +514,27 @@ describe('leaving the template list supersedes a pending edit (Playback lifecycl
     await settle(10);
 
     expect(currentView(flow.root)).toBe('settings');
+    expect(flow.practice.currentTemplate()).toBeNull();
     expect(viewMessage(flow.root)).toBe('');
   });
 
-  it('stays in the warm-up editor when the earlier edit of template B finishes loading', async () => {
+  it('stays in free sing without a song when the earlier open of template B finishes loading', async () => {
     const flow = createPracticeFlow([songTemplate('b')]);
 
-    clickTemplateAction(flow.root, 'edit-template', 'b');
+    clickTemplateAction(flow.root, 'open-template', 'b');
     await settle();
-    clickAction(flow.root, 'new-warmup');
+    clickAction(flow.root, 'start-free-sing');
     await settle();
-    expect(currentView(flow.root)).toBe('warmup-editor');
+    expect(flow.root.querySelector('[data-practice-kind="free"]')).not.toBeNull();
 
     FakeAudioContext.decode('b').resolve(decodedBuffer(120));
     await settle(10);
 
-    expect(currentView(flow.root)).toBe('warmup-editor');
+    expect(flow.root.querySelector('[data-practice-kind="free"]')).not.toBeNull();
+    expect(practiceTitle(flow.root)).not.toBe('Template b');
+    expect(flow.practice.currentTemplate()).toBeNull();
+    expect(flow.root.querySelector('[data-action="toggle-playback"]')).toBeNull();
+    expect(flow.startedSources()).toHaveLength(0);
     expect(viewMessage(flow.root)).toBe('');
   });
 });
@@ -527,11 +547,12 @@ describe('leaving Home supersedes a pending open or edit (Playback lifecycle 4 a
     return flow;
   }
 
-  it('stays on the recovered result when the earlier edit of template B finishes loading', async () => {
+  it('stays on the recovered result when the earlier whole-song open of template B finishes loading', async () => {
     const flow = recoveryFlow([songTemplate('b')], async () => recoverableRecording('r1'));
 
-    clickTemplateAction(flow.root, 'edit-template', 'b');
+    openWholeSong(flow.root, 'b');
     await settle();
+    clickAction(flow.root, 'open-home');
     clickAction(flow.root, 'recover-recording');
     await settle();
     expect(currentView(flow.root)).toBe('result-audio');
@@ -581,50 +602,34 @@ describe('leaving Home supersedes a pending open or edit (Playback lifecycle 4 a
   });
 });
 
-describe('deleting a template supersedes its pending open or edit (Playback lifecycle 11)', () => {
+describe('deleting a template supersedes its pending open (Playback lifecycle 11)', () => {
   function deleteTemplate(root: HTMLElement, templateId: string): void {
-    const request = root.querySelector<HTMLButtonElement>(`[data-action="request-delete-template"][data-template-id="${templateId}"]`);
-    if (!request) {
-      throw new Error(`no delete button for ${templateId}`);
-    }
-    request.click();
+    openSongRow(root, templateId);
+    clickTemplateAction(root, 'request-delete-template', templateId);
     clickAction(root, 'confirm-delete-template');
   }
 
-  it('stays Home without Practice when the deleted template A finishes loading', async () => {
+  it('stays on My songs without Practice when the deleted template A finishes loading', async () => {
     const flow = createPracticeFlow([songTemplate('a')], { appOptions: { onDeleteTemplate: async () => undefined } });
 
-    clickTemplateAction(flow.root, 'open-template', 'a');
+    openWholeSong(flow.root, 'a');
     await settle();
     deleteTemplate(flow.root, 'a');
     await settle();
     FakeAudioContext.decode('a').resolve(decodedBuffer(120));
     await settle(10);
 
-    expect(currentView(flow.root)).toBe('home');
-    expect(flow.root.querySelector('[data-action="open-template"][data-template-id="a"]')).toBeNull();
+    expect(currentView(flow.root)).toBe('my-songs');
+    expect(flow.root.querySelector('[data-song-row="a"]')).toBeNull();
     expect(flow.practice.currentTemplate()).toBeNull();
     expect(flow.startPitchMonitor).not.toHaveBeenCalled();
-  });
-
-  it('stays Home without the editor when the deleted template A was being edited', async () => {
-    const flow = createPracticeFlow([songTemplate('a')], { appOptions: { onDeleteTemplate: async () => undefined } });
-
-    clickTemplateAction(flow.root, 'edit-template', 'a');
-    await settle();
-    deleteTemplate(flow.root, 'a');
-    await settle();
-    FakeAudioContext.decode('a').resolve(decodedBuffer(120));
-    await settle(10);
-
-    expect(currentView(flow.root)).toBe('home');
     expect(viewMessage(flow.root)).toBe('');
   });
 
   it('still opens template B when another template is deleted while B loads', async () => {
     const flow = createPracticeFlow([songTemplate('a'), songTemplate('b')], { appOptions: { onDeleteTemplate: async () => undefined } });
 
-    clickTemplateAction(flow.root, 'open-template', 'b');
+    openWholeSong(flow.root, 'b');
     await settle();
     deleteTemplate(flow.root, 'a');
     await settle();
@@ -754,18 +759,13 @@ describe('only the latest view intent of the student changes the view (Playback 
     expectPracticeOnA(flow);
   }
 
-  it.each(STALE_ORDERS)('opens Practice A when the save of template B finishes %s, after the student went Back and opened A', async (order) => {
+  it.each(STALE_ORDERS)('opens Practice A when the rename of template B finishes %s, after the student went Back and opened A', async (order) => {
     const save = createDeferred<PracticeTemplate>();
-    const flow = createPracticeFlow([songTemplate('a'), songTemplate('b')], { appOptions: { onSaveTemplateEdit: () => save.promise } });
-    clickTemplateAction(flow.root, 'edit-template', 'b');
+    const flow = createPracticeFlow([songTemplate('a'), songTemplate('b')], { appOptions: { onRenameTemplate: () => save.promise } });
+    typeSongName(flow.root, 'b', 'Saved b');
+    songNameField(flow.root).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await settle();
-    FakeAudioContext.decode('b').resolve(decodedBuffer(90));
-    await settle(10);
-    expect(currentView(flow.root)).toBe('editor');
-
-    clickAction(flow.root, 'save-template-edit');
-    await settle();
-    clickAction(flow.root, 'open-library');
+    window.dispatchEvent(new CustomEvent('vocaldrill:back'));
     await settle();
     expect(currentView(flow.root)).toBe('home');
     clickTemplateAction(flow.root, 'open-template', 'a');
@@ -829,27 +829,20 @@ describe('only the latest view intent of the student changes the view (Playback 
     expect(flow.audibleSources()).toHaveLength(1);
   });
 
-  it.each(STALE_ORDERS)('opens Practice A, not the warm-up, when a warm-up start finishes %s, after the student went Back and opened A', async (order) => {
-    let heldList: Deferred<PracticeTemplate[]> | null = null;
-    const flow = createPracticeFlow([songTemplate('a')], {
-      listTemplates: () => heldList?.promise ?? Promise.resolve([songTemplate('a')])
-    });
-    clickAction(flow.root, 'new-warmup');
-    await settle();
-    const list = createDeferred<PracticeTemplate[]>();
-    heldList = list;
-    clickAction(flow.root, 'start-warmup');
-    await settle();
-    expect(currentView(flow.root)).toBe('warmup-editor');
-    heldList = null;
-
-    clickAction(flow.root, 'open-library');
+  it.each(STALE_ORDERS)('opens Practice A, not the warm-up, when a built-in warm-up start finishes %s, after the student went to My songs and back and opened A', async (order) => {
+    const stored = createDeferred<PracticeTemplate>();
+    const flow = createPracticeFlow([songTemplate('a')], { ensureTemplate: () => stored.promise });
+    clickAction(flow.root, 'start-builtin-warmup');
     await settle();
     expect(currentView(flow.root)).toBe('home');
+
+    clickAction(flow.root, 'open-my-songs');
+    clickAction(flow.root, 'open-home');
+    await settle();
     clickTemplateAction(flow.root, 'open-template', 'a');
     await settle();
 
-    await finishStaleActionAndOpenA(flow, () => list.resolve([songTemplate('a')]), order);
+    await finishStaleActionAndOpenA(flow, () => stored.resolve({ ...warmupTemplate('builtin-warmup'), id: 'builtin-warmup' }), order);
   });
 
   it('stays Home with the earlier open of A superseded when the clicked recovery finds no recording', async () => {
@@ -895,34 +888,34 @@ describe('End practice leaves nothing running that was tapped while it stopped (
 });
 
 describe('a runtime view change is the latest view intent (Playback lifecycle 4)', () => {
-  async function editorWithPendingSave() {
+  async function mySongsWithPendingRename() {
     const save = createDeferred<PracticeTemplate>();
-    const flow = createPracticeFlow([songTemplate('b')], { appOptions: { onSaveTemplateEdit: () => save.promise } });
-    clickTemplateAction(flow.root, 'edit-template', 'b');
-    await settle();
-    FakeAudioContext.decode('b').resolve(decodedBuffer(90));
-    await settle(10);
-    expect(currentView(flow.root)).toBe('editor');
-    clickAction(flow.root, 'save-template-edit');
+    const flow = createPracticeFlow([songTemplate('b')], { appOptions: { onRenameTemplate: () => save.promise } });
+    typeSongName(flow.root, 'b', 'Saved b');
+    songNameField(flow.root).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await settle();
     return { save, flow };
   }
 
-  it('stays in the warm-up editor the runtime opened when the earlier save of B finishes', async () => {
-    const { save, flow } = await editorWithPendingSave();
-    flow.app.navigate('warmup-editor');
+  it.each(['saved', 'failed'] as const)('stays on the Home the runtime opened, without a message, when the earlier rename of B is %s', async (outcome) => {
+    const { save, flow } = await mySongsWithPendingRename();
+    flow.app.navigate('home');
     await settle();
 
-    save.resolve({ ...songTemplate('b'), name: 'Saved b' });
+    if (outcome === 'saved') {
+      save.resolve({ ...songTemplate('b'), name: 'Saved b' });
+    } else {
+      save.reject(new Error('the disk is full'));
+    }
     await settle(10);
 
-    expect(currentView(flow.root)).toBe('warmup-editor');
+    expect(currentView(flow.root)).toBe('home');
     expect(viewMessage(flow.root)).toBe('');
   });
 
-  it('stays on the result the runtime showed when the earlier save of B finishes', async () => {
+  it('stays on the result the runtime showed when the earlier rename of B finishes', async () => {
     vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:final'), revokeObjectURL: vi.fn() });
-    const { save, flow } = await editorWithPendingSave();
+    const { save, flow } = await mySongsWithPendingRename();
     flow.app.showRecording(finalRecording('r2'));
     await settle();
 
@@ -935,15 +928,19 @@ describe('a runtime view change is the latest view intent (Playback lifecycle 4)
 
 describe('every view change supersedes pending work begun before it (Playback lifecycle 4 and 11)', () => {
   type LeaveHome = readonly [string, (flow: ReturnType<typeof createPracticeFlow>) => void, string];
-  const LEAVE_HOME_BY_CLICK: readonly LeaveHome[] = [
+  const LEAVE_HOME_TO_PAGE: readonly LeaveHome[] = [
     ['Settings', (flow) => clickAction(flow.root, 'open-settings'), 'settings'],
-    ['a new song template', (flow) => clickAction(flow.root, 'new-template'), 'editor'],
-    ['a new warm-up', (flow) => clickAction(flow.root, 'new-warmup'), 'warmup-editor']
+    ['My songs', (flow) => clickAction(flow.root, 'open-my-songs'), 'my-songs']
+  ];
+  // Free sing opens Practice and its microphone, so it is checked with the pending open on its own above.
+  const LEAVE_HOME_BY_CLICK: readonly LeaveHome[] = [
+    ...LEAVE_HOME_TO_PAGE,
+    ['free sing', (flow) => clickAction(flow.root, 'start-free-sing'), 'practice']
   ];
   const LEAVE_HOME: readonly LeaveHome[] = [
-    ...LEAVE_HOME_BY_CLICK,
-    ['the edit of template B', (flow) => clickTemplateAction(flow.root, 'edit-template', 'b'), 'home'],
-    ['the warm-up editor the runtime opened', (flow) => flow.app.navigate('warmup-editor'), 'warmup-editor'],
+    ...LEAVE_HOME_TO_PAGE,
+    ['the whole-song open of template B', (flow) => openWholeSong(flow.root, 'b'), 'my-songs'],
+    ['the My songs the runtime opened', (flow) => flow.app.navigate('my-songs'), 'my-songs'],
     ['the result the runtime showed', (flow) => flow.app.showRecording(finalRecording('r2')), 'result-audio']
   ];
 
@@ -981,104 +978,85 @@ describe('every view change supersedes pending work begun before it (Playback li
     expect(flow.startPitchMonitor).not.toHaveBeenCalled();
   });
 
-  it('stays Home when a warm-up start finishes after the student went Back', async () => {
-    let heldList: Deferred<PracticeTemplate[]> | null = null;
-    const flow = createPracticeFlow([songTemplate('a')], {
-      listTemplates: () => heldList?.promise ?? Promise.resolve([songTemplate('a')])
-    });
-    clickAction(flow.root, 'new-warmup');
+  it('stays on My songs when a built-in warm-up start finishes after the student went there', async () => {
+    const stored = createDeferred<PracticeTemplate>();
+    const flow = createPracticeFlow([songTemplate('a')], { ensureTemplate: () => stored.promise });
+    clickAction(flow.root, 'start-builtin-warmup');
     await settle();
-    const list = createDeferred<PracticeTemplate[]>();
-    heldList = list;
-    clickAction(flow.root, 'start-warmup');
+    clickAction(flow.root, 'open-my-songs');
     await settle();
-    heldList = null;
-    clickAction(flow.root, 'open-library');
-    await settle();
-    expect(currentView(flow.root)).toBe('home');
+    expect(currentView(flow.root)).toBe('my-songs');
 
-    list.resolve([songTemplate('a')]);
+    stored.resolve({ ...warmupTemplate('builtin-warmup'), id: 'builtin-warmup' });
     await settle(10);
 
-    expect(currentView(flow.root)).toBe('home');
+    expect(currentView(flow.root)).toBe('my-songs');
     expect(viewMessage(flow.root)).toBe('');
-    expect(flow.startPitchMonitor).not.toHaveBeenCalled();
-  });
-
-  it('never makes a new song current when its start finishes decoding after the student went Back', async () => {
-    const flow = createPracticeFlow([songTemplate('a')]);
-    clickAction(flow.root, 'new-template');
-    chooseSourceFile(flow.root, 'x');
-    await settle();
-    clickAction(flow.root, 'start-practice');
-    await settle();
-    clickAction(flow.root, 'open-library');
-    await settle();
-    expect(currentView(flow.root)).toBe('home');
-
-    FakeAudioContext.decode('x').resolve(decodedBuffer(60));
-    await settle(10);
-
-    expect(currentView(flow.root)).toBe('home');
     expect(flow.practice.currentTemplate()).toBeNull();
     expect(flow.startPitchMonitor).not.toHaveBeenCalled();
   });
+
+  it('takes no Back and no tab while a picked song file decodes, then opens the new song', async () => {
+    const flow = createPracticeFlow([songTemplate('a')]);
+    pickSongFile(flow.root, 'x');
+    await settle();
+    window.dispatchEvent(new CustomEvent('vocaldrill:back'));
+    clickAction(flow.root, 'open-my-songs');
+    clickTemplateAction(flow.root, 'open-template', 'a');
+    await settle();
+    expect(currentView(flow.root)).toBe('home');
+
+    FakeAudioContext.decode('x').resolve(decodedBuffer(60));
+    await settle(10);
+
+    expect(currentView(flow.root)).toBe('practice');
+    expect(practiceTitle(flow.root)).toBe('x');
+    expect(flow.practice.currentTemplate()).toMatchObject({ id: 'new-1', name: 'x' });
+    expect(flow.audio.durationSec).toBe(60);
+  });
 });
 
-describe('only the latest song start opens Practice (Playback lifecycle 4 and 11)', () => {
-  /** Opens a new song template on source x whose start holds after saving, while the template list reloads. */
-  async function heldStartOfX() {
-    let heldList: Deferred<PracticeTemplate[]> | null = null;
+describe('a song add opens only its own song (Playback lifecycle 4 and 11, redesign §4 R1-4)', () => {
+  /** Picks the song file x on Home; its add holds after saving, while the template list reloads. */
+  async function heldAddOfX() {
+    let heldList: Deferred<PracticeTemplate[]> | null = createDeferred<PracticeTemplate[]>();
+    const list = heldList;
     const flow = createPracticeFlow([songTemplate('a')], {
       listTemplates: () => heldList?.promise ?? Promise.resolve([songTemplate('a')])
     });
-    clickAction(flow.root, 'new-template');
-    typeTemplateName(flow.root, 'Song x');
-    chooseSourceFile(flow.root, 'x');
+    pickSongFile(flow.root, 'x');
     FakeAudioContext.decode('x').resolve(decodedBuffer(60));
-    await settle();
-    const list = createDeferred<PracticeTemplate[]>();
-    heldList = list;
-    clickAction(flow.root, 'start-practice');
     await settle(10);
     heldList = null;
-    expect(currentView(flow.root)).toBe('editor');
+    expect(currentView(flow.root)).toBe('home');
     return { flow, list };
   }
 
-  it('opens Practice on song y when the earlier start of song x in the same editor finishes last', async () => {
-    const { flow, list } = await heldStartOfX();
-    typeTemplateName(flow.root, 'Song y');
-    chooseSourceFile(flow.root, 'y');
-    FakeAudioContext.decode('y').resolve(decodedBuffer(90));
-    await settle();
-    clickAction(flow.root, 'start-practice');
+  it('takes no second song file while the first is added, and opens the first', async () => {
+    const { flow, list } = await heldAddOfX();
+    pickSongFile(flow.root, 'y');
     await settle(10);
-    expect(currentView(flow.root)).toBe('practice');
-    expect(practiceTitle(flow.root)).toBe('Song y');
-    const microphoneRequests = flow.startPitchMonitor.mock.calls.length;
+    expect(currentView(flow.root)).toBe('home');
 
     list.resolve([songTemplate('a')]);
     await settle(10);
 
     expect(currentView(flow.root)).toBe('practice');
-    expect(practiceTitle(flow.root)).toBe('Song y');
-    expect(flow.practice.currentTemplate()).toMatchObject({ id: 'new-2' });
-    expect(flow.startPitchMonitor).toHaveBeenCalledTimes(microphoneRequests);
+    expect(practiceTitle(flow.root)).toBe('x');
+    expect(flow.practice.currentTemplate()).toMatchObject({ id: 'new-1' });
+    expect(FakeAudioContext.decodes.has('y')).toBe(false);
     expect(viewMessage(flow.root)).toBe('');
   });
 
-  it('shows no failure of an earlier start in the new-template editor opened after it', async () => {
-    const { flow, list } = await heldStartOfX();
-    clickAction(flow.root, 'open-library');
-    await settle();
-    clickAction(flow.root, 'new-template');
-    await settle();
+  it('opens the added song and says the list is stale when the list cannot be read after the save', async () => {
+    const { flow, list } = await heldAddOfX();
 
     list.reject(new Error('the template list could not be read'));
     await settle(10);
 
-    expect(currentView(flow.root)).toBe('editor');
-    expect(viewMessage(flow.root)).toBe('');
+    expect(currentView(flow.root)).toBe('practice');
+    expect(practiceTitle(flow.root)).toBe('x');
+    expect(flow.practice.currentTemplate()).toMatchObject({ id: 'new-1' });
+    expect(flow.root.querySelector('[data-practice-failure]')?.textContent).toBe(uiFeedbackMessage('en', 'song-add-list-stale'));
   });
 });

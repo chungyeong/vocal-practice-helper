@@ -5,7 +5,7 @@ import { createWarmupSchedule, type WarmupAudioEngine, type WarmupScheduleNote }
 import { songNameFromFileName } from '../domain/library';
 import type { Segment } from '../domain/models';
 import type { SavedSection } from '../domain/sections';
-import { newSongName } from '../i18n/catalog';
+import { CatalogCopyError, newSongName, uiFeedbackMessage } from '../i18n/catalog';
 import type { RuntimeLocale } from '../i18n/runtime-locale';
 import type { LocalPracticeStore, PracticeTemplate } from '../storage/local-store';
 import type { LocalPracticeApp, RenderAppOptions, SavedWithStaleList } from '../ui/app';
@@ -605,11 +605,16 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
         rememberLastPractice(templateId);
       }
     },
+    // A saved song opens even when the list could not be reloaded; the app then lists it itself (redesign §4 R1-4, adding a song).
     onAddSongFile: async (file) => {
       endVisit();
       const template = await loader.startPractice(addedSongInput(file));
-      view().setTemplates(await store.listTemplates());
-      return template;
+      if (!template) {
+        // A newer open superseded the add; the saved song is listed all the same.
+        view().setTemplates(await store.listTemplates());
+        return null;
+      }
+      return refreshListAfterSave(template);
     },
     // Free sing has no song (redesign §4 R1-4 그냥 불러 보기): no frame gets a target and a take is saved without a song.
     onStartFreeSing: () => {
@@ -629,16 +634,21 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       endVisit();
       const rangeSaved = (async () => {
         const saves = templateSaves.get(templateId) ?? savesOf(await storedTemplate(templateId));
-        await queueSave(
-          templateId,
-          saves,
-          'range',
-          () => store.updateTemplateSegment(templateId, segment, Date.now()),
-          (updated) => {
-            saves.storedSegment = updated.segment;
-          },
-          () => session.updateSegment(saves.storedSegment)
-        );
+        try {
+          await queueSave(
+            templateId,
+            saves,
+            'range',
+            () => store.updateTemplateSegment(templateId, segment, Date.now()),
+            (updated) => {
+              saves.storedSegment = updated.segment;
+            },
+            () => session.updateSegment(saves.storedSegment)
+          );
+        } catch (error) {
+          // My songs says the section was not saved, so nothing opened.
+          throw new CatalogCopyError(uiFeedbackMessage('ko', 'range-open-save-failed'), { key: 'range-open-save-failed', cause: error });
+        }
         await saves.settled;
       })();
       return loader.openTemplate(templateId, { awaitBefore: rangeSaved });

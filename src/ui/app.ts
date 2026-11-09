@@ -15,7 +15,8 @@ import {
   type SavedSection
 } from '../domain/sections';
 import { MAX_WARMUP_PASSES } from '../domain/music';
-import { warmupEditorValues, type WarmupTemplateInput } from '../practice/warmup-template';
+import { MAX_SONG_NAME_LENGTH } from '../domain/library';
+import { BUILTIN_WARMUP_ID, warmupEditorValues, type WarmupTemplateInput } from '../practice/warmup-template';
 import type { SettingsField } from '../settings/settings-persistence';
 import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isTemplateNotFoundError, type AdConsent, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
 import type { PitchTarget } from '../audio/pitch';
@@ -68,20 +69,25 @@ import {
   updateRecordingControls,
   updateTransportPlayback,
   warmupMediaMarkup,
+  updateReferenceRerun,
   type LaneSize,
   type PlaybackState,
+  type PracticeKind,
   type PracticeMicrophoneState,
   type PracticeSheet,
   type SectionPanelState
 } from './practice-screen';
+import { homeScreenMarkup, tabBarMarkup, type TabView } from './home-screen';
+import { addSongSheetMarkup, mySongsScreenMarkup, type SongTakes } from './my-songs-screen';
 import { formatPracticeTime, parsePracticeTime } from './time';
 import {
   appSourceCopy,
+  builtinWarmupName,
   CatalogCopyError,
+  libraryCopy,
   nativeAdCopy,
   localizedDocumentTitle,
   localizeAppCopy,
-  loopCountLabel,
   noteNotationCopy,
   playbackFailureMessage,
   practicePassLabel,
@@ -90,7 +96,6 @@ import {
   practiceTargetStatus,
   resolveAppLocale,
   sectionCopy,
-  segmentRangeLabel,
   settingsDataCopy,
   takeSummaryCopy,
   uiFeedbackMessage,
@@ -107,11 +112,13 @@ import {
   type SongEditorDraft
 } from './editor-draft';
 
-type View = 'launch' | 'ad-choice' | 'home' | 'editor' | 'warmup-editor' | 'practice' | 'result-audio' | 'result-video' | 'settings';
+type View = 'launch' | 'ad-choice' | 'home' | 'my-songs' | 'editor' | 'warmup-editor' | 'practice' | 'result-audio' | 'result-video' | 'settings';
 export type AppViewName = View;
 /** 'android' is the Capacitor Android app, which shows Google AdMob ads (Native app ads); every other build is 'web'. */
 export type AppPlatform = 'web' | 'android';
-type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'type' | 'semitoneShift' | 'tempoRate' | 'loopCount' | 'restSeconds' | 'referencePitches'> & {
+type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'semitoneShift' | 'tempoRate' | 'loopCount' | 'restSeconds' | 'referencePitches'> & {
+  /** A song, a warm-up, or free sing without a song (redesign §4 R1-4). */
+  type: PracticeKind;
   /**
    * The stored references with short excursions dropped, read by the Practice
    * lane and viewport fit only (redesign §9.6); a save writes `referencePitches`.
@@ -129,10 +136,10 @@ type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'type' | 'semitoneSh
  * change of the same kind saves the latest value instead.
  */
 type PracticeSaveResult = PracticeTemplate | SavedWithStaleList | 'superseded';
-type TemplateFilter = 'all' | 'song' | 'warmup' | 'recent';
 type RecordingMode = 'audio' | 'camera';
-// The page a result view returns to: Home after recording or recovery, Settings for a saved recording.
-type ResultOrigin = 'home' | 'settings';
+// The page a result view returns to (redesign §4 R1-4): the tab Practice was opened from after a recording, Home after
+// a recovery, My songs for a take opened there (each the last tab shown), Settings for a saved recording opened there.
+type ResultOrigin = 'tab' | 'settings';
 // The check of a result's local Blob with its media element (truthfulness 3).
 type ResultMediaState = 'verifying' | 'playable' | 'error';
 
@@ -169,6 +176,7 @@ const RESULT_MEDIA_STATUS: Record<ResultMediaState, string> = {
 };
 const STATUS_LINE_SELECTORS: Partial<Record<View, string>> = {
   home: '.home-message',
+  'my-songs': '.my-songs-message',
   editor: '.form-message',
   'warmup-editor': '.form-message',
   practice: '.practice-message',
@@ -353,7 +361,6 @@ export interface RenderAppOptions {
   /** Reloads the recovery list after it could not be loaded; the result arrives through setRecoverableRecordings. */
   onRetryRecoverableRecordings?: () => void;
   onTogglePlayback?: () => Promise<PlaybackState | void> | PlaybackState | void;
-  onPracticeTitleChange?: (templateId: string, name: string) => Promise<PracticeTemplate> | PracticeTemplate;
   onPracticeRepeatSettingsChange?: (settings: Pick<PracticeTemplate, 'loopCount' | 'restSeconds'>) => Promise<PracticeTemplate> | PracticeTemplate;
   // A moved practice range of the song in Practice; a rejection means it was not saved and the range went back to the stored one.
   onPracticeRangeChange?: (templateId: string, segment: Segment | null) => Promise<PracticeSaveResult> | PracticeSaveResult;
@@ -375,9 +382,12 @@ export interface RenderAppOptions {
   onPracticeVisitEnded?: () => void;
   /**
    * Adds a song from a picked file and makes it current (redesign §4 R1-4, adding a song); null means a newer open
-   * superseded it. A rejection means nothing was saved.
+   * superseded it, a stale list result that the song was saved but the list could not be reloaded. A rejection means
+   * nothing was saved.
    */
-  onAddSongFile?: (file: File) => Promise<PracticeTemplate | null>;
+  onAddSongFile?: (file: File) => Promise<PracticeTemplate | SavedWithStaleList | null>;
+  /** Saves a song name typed in My songs (redesign §4 R1-4, renaming); a rejection means it was not saved. */
+  onRenameTemplate?: (templateId: string, name: string) => Promise<PracticeTemplate | SavedWithStaleList>;
   /** Practice without a song or reference (redesign §4 R1-4, free sing); no template is current any more. */
   onStartFreeSing?: () => void;
   /** Opens the built-in warm-up, creating it once (redesign §4 R1-4, the built-in warm-up); null means superseded. */
@@ -415,7 +425,7 @@ export interface RenderAppOptions {
   onBeforeViewChange?: (next: AppViewName) => void;
   /** The initial view, and every view a navigation changed to, has been rendered. */
   onViewChange?: (view: AppViewName) => void;
-  /** A confirmation dialog on Home or Settings opened (true) or the open one closed (false). */
+  /** A confirmation dialog on My songs or Settings opened (true) or the open one closed (false). */
   onDialogOpenChange?: (open: boolean) => void;
   /** The student asked for Google's ad privacy options form in Settings. */
   onOpenAdPrivacyOptions?: () => void;
@@ -474,9 +484,20 @@ interface PracticeDisplayState {
   notation: NoteNotation;
   showReference: boolean;
   laneSize: LaneSize;
-  /** The song name typed in S4a and not saved yet. */
-  titleDraft: string | null;
-  titleSaving: boolean;
+  /** The progress text of the running automatic reference analysis, or null when none runs (redesign §4 R1-4). */
+  referenceProgress: string | null;
+}
+
+/** What Home, My songs and the add-song sheet render beyond the lists renderView already takes (redesign §4 R1-4). */
+interface LibraryViewState {
+  /** The tab shown last: Practice, Settings and a result go back to it, and their back control is named after it. */
+  lastTab: TabView;
+  addingSong: boolean;
+  addSongSheetOpen: boolean;
+  addSongMessage: string;
+  expandedTemplateId: string | null;
+  renaming: { templateId: string; draft: string } | null;
+  songTakes: SongTakes;
 }
 
 export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): LocalPracticeApp {
@@ -541,8 +562,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let practiceTempoPercent = TEMPO_PERCENT_MAX;
   // The practice sheet open over Practice, kept across re-renders (redesign §5-1 R1-1).
   let openSheet: PracticeSheet | null = null;
-  // The song name typed in S4a; it is saved when the sheet closes.
-  let practiceTitleDraft: string | null = null;
+  // The tab shown last, a song being prepared from a picked file, the add-song sheet and its line, the open row of
+  // My songs, the name being typed in it and the takes of every song (redesign §4 R1-4).
+  let lastTab: TabView = 'home';
+  let addingSong = false;
+  let addSongSheetOpen = false;
+  let addSongMessage = '';
+  let expandedTemplateId: string | null = null;
+  let renaming: { templateId: string; draft: string } | null = null;
+  // The latest rename of each song, with the saved name a failure of it lists again; an earlier rename that settles
+  // after it changes neither the name nor the line.
+  const latestRenames = new Map<string, { revertTo: string }>();
+  let songTakes: SongTakes = null;
   // The source position the media area's playhead shows; a frame without one leaves it.
   let playheadSourceSec: number | null = null;
   // The measured lane chart box; the lane is drawn in its pixels.
@@ -562,14 +593,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let pitchViewport: PitchViewport = createPitchViewport();
   let fixedPitchHighestMidi: number | null = null;
   let recording: RecordingViewState | null = null;
-  let resultOrigin: ResultOrigin = 'home';
+  let resultOrigin: ResultOrigin = 'tab';
   // The saved recording being read for its result view, owned by the open's view intent.
   let savedRecordingOpening: { recordingId: string; isLatest: () => boolean } | null = null;
   let recordingActive = false;
   let recordingMode: RecordingMode = 'audio';
   let recordingPreflightVisible = false;
   let templates: PracticeTemplate[] = [];
-  let templateFilter: TemplateFilter = 'all';
   let editingTemplate: PracticeTemplate | null = null;
   let editorDraft = createSongEditorDraft();
   let editingReferencePitches: ReferencePitchEvent[] = [];
@@ -625,7 +655,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let currentPracticePass = 1;
   let activePracticeTotalPasses: number | null = null;
   let hasStartedPracticeRun = false;
-  let titleCommitPromise: Promise<void> | null = null;
   let restCountdown: RestCountdownView | null = null;
   let adPrivacyOptionsAvailable = false;
   // The last state reported through onDialogOpenChange.
@@ -639,9 +668,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // A superseded open shows no busy row; only the latest view intent is loading for the student.
   const openingSavedRecordingId = () => (savedRecordingOpening?.isLatest() ? savedRecordingOpening.recordingId : null);
 
-  // Reports a confirmation dialog on Home or Settings opening or closing, before the page shows the change.
+  // Reports a confirmation dialog on My songs or Settings opening or closing, before the page shows the change.
   const reportDialogOpen = () => {
-    const open = (view === 'home' && pendingTemplateDeletion !== null)
+    const open = (view === 'my-songs' && pendingTemplateDeletion !== null)
       || (view === 'settings' && (pendingSavedRecordingDeletion !== null || allDataDeletionPending));
     if (open !== dialogOpenReported) {
       dialogOpenReported = open;
@@ -662,9 +691,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     notation: noteNotation,
     showReference,
     laneSize,
-    titleDraft: practiceTitleDraft,
-    titleSaving: titleCommitPromise !== null
+    referenceProgress: referenceProgressText() || null
   });
+
+  const libraryView = (): LibraryViewState => ({ lastTab, addingSong, addSongSheetOpen, addSongMessage, expandedTemplateId, renaming, songTakes });
 
   const render = () => {
     reportDialogOpen();
@@ -674,15 +704,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const focusedSheetControl = openSheet ? focusedSheetControlOf(root) : null;
     const focusedSelection = openSheet ? focusedTextSelectionOf(root) : null;
     replacingPage = true;
-    root.replaceChildren(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, templateFilter, editingTemplate, editorDraft, editingReferencePitches, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, { draft: warmupDraft, editing: editingWarmup !== null }, resultOrigin === 'settings', {
+    showView(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, editingTemplate, editorDraft, editingReferencePitches, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, { draft: warmupDraft, editing: editingWarmup !== null }, resultOrigin === 'settings', {
       openingId: openingSavedRecordingId(),
       deletingIds: recordingDeletionsInFlight,
       pendingDeletionId: pendingSavedRecordingDeletion?.id ?? null
-    }, { platform, privacyOptionsAvailable: adPrivacyOptionsAvailable }, practiceDisplay(), { lastPracticeTemplateId, lastPracticeReadFailed }));
+    }, { platform, privacyOptionsAvailable: adPrivacyOptionsAvailable }, practiceDisplay(), { lastPracticeTemplateId, lastPracticeReadFailed }, libraryView()));
     replacingPage = false;
     localizeRenderedCopy(root, locale);
     if (statusMessage?.view === view) {
       writeStatusLine(root, view, statusMessage.text);
+    }
+    if (isTabView(view)) {
+      applyTabScreenState();
     }
     if (view === 'practice') {
       observeLane();
@@ -705,6 +738,38 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange, locale, noteNotation));
   };
 
+  /**
+   * Shows a rendered view. A redraw of My songs changes the page in place, so the open row and a name being typed keep
+   * their field, focus, caret and composition (redesign §4 R1-4); any other render replaces the page.
+   */
+  const showView = (next: HTMLElement) => {
+    const current = root.firstElementChild;
+    if (view === 'my-songs' && root.childElementCount === 1 && current instanceof HTMLElement && current.dataset.view === 'my-songs') {
+      patchNode(current, next);
+      return;
+    }
+    root.replaceChildren(next);
+  };
+
+  /**
+   * The add-song sheet shows over an inert My songs and tab bar; while a song is being prepared no control of the tab
+   * screen, the tab bar or the sheet takes a press (redesign §4 R1-4, adding a song).
+   */
+  const applyTabScreenState = () => {
+    const layer = root.querySelector<HTMLElement>('[data-sheet-layer="add-song"]');
+    if (layer) {
+      layer.hidden = !addSongSheetOpen;
+    }
+    for (const behind of root.querySelectorAll('[data-my-songs-screen], [data-tab-bar]')) {
+      behind.toggleAttribute('inert', addSongSheetOpen);
+    }
+    if (addingSong) {
+      root.querySelectorAll<HTMLButtonElement>('[data-tab-screen] button, [data-tab-bar] button, [data-sheet-layer] button').forEach((button) => {
+        button.disabled = true;
+      });
+    }
+  };
+
   /** The status line text of the running reference analysis, or '' when none runs (redesign §4 R1-4). */
   const referenceProgressText = (): string => {
     if (referenceAnalysisPercent === null) {
@@ -724,7 +789,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     statusMessage = text ? { view, text, recoveryListStale } : null;
     writeStatusLine(root, view, text);
   };
-  const setMessage = (message: string) => showViewMessage(['home', 'editor', 'warmup-editor'], message);
+  const setMessage = (message: string) => showViewMessage(['home', 'my-songs', 'editor', 'warmup-editor'], message);
   const setPracticeMessage = (message: string, notice = false) => {
     if (notice && message) {
       practiceNoticeTexts.add(message);
@@ -733,6 +798,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     showViewMessage(['practice'], referenceProgressTexts.has(message) ? '' : message);
   };
   const setSettingsMessage = (message: string) => showViewMessage(['settings'], message);
+  // A saved recording opens from Settings or, as a take, from My songs; its failure is said where it was opened.
+  const setRecordingListMessage = (message: string) => showViewMessage(['settings', 'my-songs'], message);
   const setResultMessage = (message: string) => showViewMessage(['result-audio', 'result-video'], localizeAppCopy(locale, message));
   const showCurrentViewMessage = (message: string) => showViewMessage(null, message);
   // A discard succeeded but the recovery list did not reload; a later successful load clears this.
@@ -1085,13 +1152,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (changesView) {
       options.onBeforeViewChange?.(nextView);
     }
-    // A practice sheet belongs to the Practice page it was opened on; a song name, section name or memo typed in it is
-    // still saved.
+    // A practice sheet belongs to the Practice page it was opened on; a section name or memo typed in it is still saved.
     if (openSheet !== null && view === 'practice') {
-      commitPracticeTitleDraft();
       commitSectionDrafts();
     }
     openSheet = null;
+    // The add-song sheet belongs to the My songs page it was opened on; a song name typed there is still saved.
+    addSongSheetOpen = false;
+    addSongMessage = '';
+    const leftRename = view === 'my-songs' && nextView !== 'my-songs' ? renaming : null;
+    renaming = null;
     stopSourcePreview();
     practiceLeavePending = false;
     statusMessage = null;
@@ -1102,7 +1172,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     rangeDrag = null;
     rangeDragPreview = null;
     viewGeneration += 1;
-    // A template deletion dialog belongs to the Home it was opened on.
+    // A template deletion dialog belongs to the My songs it was opened on.
     pendingTemplateDeletion = null;
     templateDeletionFailure = null;
     // A deletion dialog belongs to the result page it was opened on.
@@ -1126,7 +1196,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       activeReferenceTempoRate = practiceTempoPercent / 100;
       activeRangeEndSec = null;
       playheadSourceSec = null;
-      practiceTitleDraft = null;
     }
     if (nextView !== 'practice') {
       microphoneAttempt += 1;
@@ -1136,13 +1205,23 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       restCountdown = null;
     }
     view = nextView;
+    if (isTabView(nextView)) {
+      lastTab = nextView;
+    }
     if (leavesPractice) {
       // Every way out of Practice ends its visit: End practice, back, a recording's result (redesign §4 R1-4).
       options.onPracticeVisitEnded?.();
     }
+    if (leftRename) {
+      commitRename(leftRename, leftRename.draft);
+    }
     render();
     if (changesView) {
       options.onViewChange?.(view);
+    }
+    if (nextView === 'my-songs' && changesView) {
+      // Entering My songs reads the takes again, so a take recorded meanwhile is listed (redesign §4 R1-4).
+      refreshSongTakes();
     }
     if (nextView === 'practice' && practiceMicrophoneState === 'idle') {
       runPracticeMicrophoneAttempt();
@@ -1160,7 +1239,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     URL.revokeObjectURL(recording.objectUrl);
     recording = null;
-    resultOrigin = 'home';
+    resultOrigin = 'tab';
   };
 
   /** Shows a recording whose object URL was already created, so a failed creation keeps the current one. */
@@ -1197,11 +1276,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   /**
-   * Reads a saved recording and shows its result view (truthfulness 6). Only
-   * the latest view intent applies: an open the student left, replaced by
-   * another open or by deleting all local data shows nothing.
+   * Reads a saved recording and shows its result view (truthfulness 6), from Settings or as a take in My songs, which
+   * the result goes back to. Only the latest view intent applies: an open the student left, replaced by another open
+   * or by deleting all local data shows nothing.
    */
-  const openSavedRecording = (recordingId: string) => {
+  const openSavedRecording = (recordingId: string, origin: ResultOrigin) => {
     clearViewMessage();
     const isLatestIntent = beginViewIntent();
     savedRecordingOpening = { recordingId, isLatest: isLatestIntent };
@@ -1221,17 +1300,20 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         if (!saved) {
           // Deleted meanwhile (for example in another tab): it leaves the list.
           savedRecordings = savedRecordings.filter((listed) => listed.id !== recordingId);
+          if (Array.isArray(songTakes)) {
+            songTakes = songTakes.filter((listed) => listed.id !== recordingId);
+          }
           render();
-          setSettingsMessage(uiFeedbackMessage(locale, 'recording-open-missing'));
+          setRecordingListMessage(uiFeedbackMessage(locale, 'recording-open-missing'));
           return;
         }
         const objectUrl = playableObjectUrl(saved.blob);
         if (!objectUrl) {
           render();
-          setSettingsMessage(uiFeedbackMessage(locale, 'recording-open-unreadable'));
+          setRecordingListMessage(uiFeedbackMessage(locale, 'recording-open-unreadable'));
           return;
         }
-        showRecording(saved, objectUrl, 'settings');
+        showRecording(saved, objectUrl, origin);
       })
       .catch((error: unknown) => {
         if (!isLatestIntent()) {
@@ -1239,7 +1321,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         }
         savedRecordingOpening = null;
         render();
-        setSettingsMessage(messageFromError(error, uiFeedbackMessage(locale, 'recording-open-failed'), locale));
+        setRecordingListMessage(messageFromError(error, uiFeedbackMessage(locale, 'recording-open-failed'), locale));
       });
   };
 
@@ -1436,11 +1518,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     enterSettings();
   };
 
-  /** Goes Home; leaving Practice first waits for its teardown, which may show a stopped recording's result instead. */
+  /**
+   * Goes back to the tab shown last (redesign §4 R1-4); leaving Practice first waits for its teardown, which may show a
+   * stopped recording's result instead.
+   */
   const openLibrary = () => {
     const isLatestIntent = beginViewIntent();
     if (view !== 'practice') {
-      navigate('home');
+      navigate(lastTab);
       return;
     }
     practiceLeavePending = true;
@@ -1450,7 +1535,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           return;
         }
         if (shouldNavigate ?? true) {
-          navigate('home');
+          navigate(lastTab);
         } else {
           practiceLeavePending = false;
         }
@@ -1468,8 +1553,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (view === 'practice' && closePracticeSheet()) {
       return true;
     }
-    if (view === 'home' && pendingTemplateDeletion) {
+    if (view === 'my-songs' && pendingTemplateDeletion) {
       cancelTemplateDeletion();
+      return true;
+    }
+    if (view === 'my-songs' && addSongSheetOpen) {
+      closeAddSongSheet();
       return true;
     }
     if (view === 'practice' && recordingPreflightVisible) {
@@ -1491,11 +1580,275 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     return false;
   };
 
+  /** Shows a tab from its top (redesign §4 R1-4); each tab's scroll position is not kept. */
+  const goToTab = (tab: TabView) => {
+    beginViewIntent();
+    navigate(tab);
+    window.scrollTo(0, 0);
+  };
+
+  /** Reads the takes of every song for My songs; a failure says so on its line and leaves their counts unknown. */
+  const refreshSongTakes = () => {
+    if (!options.onListRecordings) {
+      return;
+    }
+    const page = viewGeneration;
+    const listRecordings = options.onListRecordings;
+    void new Promise<readonly RecordingSummary[]>((resolve) => {
+      resolve(listRecordings());
+    })
+      .then((recordings) => {
+        songTakes = [...recordings];
+        if (view === 'my-songs') {
+          render();
+        }
+      })
+      .catch(() => {
+        songTakes = 'failed';
+        if (view === 'my-songs') {
+          render();
+        }
+        if (page === viewGeneration) {
+          setMessage(uiFeedbackMessage(locale, 'take-list-failed'));
+        }
+      });
+  };
+
+  // Every open of a stored template ends here: Practice shows it and its visit starts (redesign §4 R1-4).
+  const openInPractice = (template: PracticeTemplate) => {
+    setPracticeTemplate(template);
+    activeReferenceSemitoneShift = template.semitoneShift;
+    navigate('practice');
+    reportPracticeOpened(template);
+  };
+
+  /**
+   * Adds a song from a file picked on Home or in the add-song sheet (redesign §4 R1-4, adding a song): while it is prepared
+   * no other press, and no back, is taken; once saved its Practice opens without playing. A failure is said where the
+   * file was picked, and the same file can be picked again.
+   */
+  const addSongFromFile = (file: File, from: 'home' | 'sheet') => {
+    clearViewMessage();
+    const isLatestIntent = beginTemplateLoadIntent();
+    const preparing = uiFeedbackMessage(locale, 'song-preparing');
+    addingSong = true;
+    addSongMessage = from === 'sheet' ? preparing : '';
+    render();
+    if (from === 'home') {
+      setMessage(preparing);
+    }
+    void new Promise<PracticeTemplate | SavedWithStaleList | null>((resolve) => {
+      if (!options.onAddSongFile) {
+        throw new Error('No song can be added.');
+      }
+      resolve(options.onAddSongFile(file));
+    })
+      .then((added) => {
+        if (!added || !isLatestIntent()) {
+          endAddSongBusy();
+          return;
+        }
+        addingSong = false;
+        addSongMessage = '';
+        const staleList = 'listRefresh' in added;
+        const template = staleList ? added.template : added;
+        // The app lists the saved song itself, also when the list could not be reloaded.
+        templates = [...templates.filter((listed) => listed.id !== template.id), template];
+        openInPractice(template);
+        if (staleList) {
+          showPracticeFailure(uiFeedbackMessage(locale, 'song-add-list-stale'));
+        }
+      })
+      .catch((error: unknown) => {
+        if (!isLatestIntent()) {
+          endAddSongBusy();
+          return;
+        }
+        const message = messageFromError(error, uiFeedbackMessage(locale, 'source-open-failed'), locale);
+        addingSong = false;
+        addSongMessage = from === 'sheet' ? message : '';
+        render();
+        setMessage(from === 'home' ? message : '');
+      });
+  };
+
+  // An add that ends without opening its song, and without a failure to say, takes presses again and drops its busy line.
+  const endAddSongBusy = () => {
+    addingSong = false;
+    addSongMessage = '';
+    if (statusMessage?.text === uiFeedbackMessage(locale, 'song-preparing')) {
+      statusMessage = null;
+    }
+    if (isTabView(view)) {
+      render();
+    }
+  };
+
+  /** Opens the built-in warm-up, made once on its first start (redesign §4 R1-4, the built-in warm-up). */
+  const startBuiltinWarmup = () => {
+    clearViewMessage();
+    const isLatestIntent = beginTemplateLoadIntent();
+    void new Promise<PracticeTemplate | null>((resolve) => {
+      if (!options.onStartBuiltinWarmup) {
+        throw new Error('No built-in warm-up.');
+      }
+      resolve(options.onStartBuiltinWarmup());
+    })
+      .then((template) => {
+        if (template && isLatestIntent()) {
+          openInPractice(template);
+        }
+      })
+      .catch((error: unknown) => {
+        if (isLatestIntent()) {
+          setMessage(messageFromError(error, uiFeedbackMessage(locale, 'warmup-open-failed'), locale));
+        }
+      });
+  };
+
+  /**
+   * Practice without a song (redesign §4 R1-4, free sing): no media, no reference and no target, only recording and
+   * the settings; the song shown before is not current any more and its visit ends.
+   */
+  const startFreeSing = () => {
+    clearViewMessage();
+    beginViewIntent();
+    options.onStartFreeSing?.();
+    practiceTemplate = { name: '', type: 'free', semitoneShift: 0, loopCount: 1, restSeconds: 0 };
+    practiceRangeStored = null;
+    practiceSections = [];
+    practiceSectionsStored = [];
+    practiceKeyStored = 0;
+    practiceTempoStored = 1;
+    sectionDrafts = null;
+    newSectionNameDraft = '';
+    endSectionDeleteConfirm();
+    activeReferenceSemitoneShift = 0;
+    navigate('practice');
+  };
+
+  /**
+   * Opens a song of My songs at a saved section, or whole for null (redesign §4 R1-4, My songs): the range is saved as the
+   * song's current one first, and a failed save opens nothing and says why on My songs.
+   */
+  const openTemplateWithRange = (templateId: string, segment: Segment | null) => {
+    clearViewMessage();
+    const isLatestIntent = beginTemplateLoadIntent();
+    void new Promise<PracticeTemplate | null>((resolve) => {
+      if (!options.onOpenTemplateWithRange) {
+        throw new Error('No song can be opened with a range.');
+      }
+      resolve(options.onOpenTemplateWithRange(templateId, segment));
+    })
+      .then((template) => {
+        if (template && isLatestIntent()) {
+          templates = templates.map((listed) => (listed.id === template.id ? { ...listed, segment: template.segment } : listed));
+          openInPractice(template);
+        }
+      })
+      .catch((error: unknown) => {
+        if (isLatestIntent()) {
+          setMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
+        }
+      });
+  };
+
+  const openAddSongSheet = () => {
+    addSongSheetOpen = true;
+    addSongMessage = '';
+    render();
+    const sheet = root.querySelector<HTMLElement>('[data-sheet="add-song"]');
+    if (sheet) {
+      sheetFocusables(sheet)[0]?.focus();
+    }
+  };
+
+  const closeAddSongSheet = () => {
+    addSongSheetOpen = false;
+    addSongMessage = '';
+    render();
+    root.querySelector<HTMLElement>('[data-action="open-add-song-sheet"]')?.focus();
+  };
+
+  /**
+   * Ends the input of a song name in My songs (redesign §4 R1-4, renaming): a changed name, trimmed and cut to 80 code
+   * points, is saved; an empty or unchanged one is not, and the row shows the name again. The caller redraws.
+   */
+  const commitRename = (editing: { templateId: string; draft: string }, value: string) => {
+    if (renaming === editing) {
+      renaming = null;
+    }
+    const template = templates.find((listed) => listed.id === editing.templateId);
+    const name = truncateCodePoints(value.trim(), MAX_SONG_NAME_LENGTH);
+    if (template && name !== '' && name !== template.name) {
+      renameTemplate(template, name);
+    }
+  };
+
+  /**
+   * Lists the new name at once and saves it; a failure lists the old name again and says so on My songs. Only the
+   * latest rename of the song settles into the list.
+   */
+  const renameTemplate = (template: PracticeTemplate, name: string) => {
+    const page = viewGeneration;
+    const rename = { revertTo: latestRenames.get(template.id)?.revertTo ?? template.name };
+    latestRenames.set(template.id, rename);
+    const listName = (nextName: string) => {
+      templates = templates.map((listed) => (listed.id === template.id ? { ...listed, name: nextName } : listed));
+    };
+    listName(name);
+    void new Promise<PracticeTemplate | SavedWithStaleList>((resolve) => {
+      if (!options.onRenameTemplate) {
+        throw new Error('No song can be renamed.');
+      }
+      resolve(options.onRenameTemplate(template.id, name));
+    })
+      .then((saved) => {
+        const savedName = ('listRefresh' in saved ? saved.template : saved).name;
+        const latest = latestRenames.get(template.id);
+        if (latest !== rename) {
+          if (latest) {
+            latest.revertTo = savedName;
+          }
+          return;
+        }
+        latestRenames.delete(template.id);
+        const staleList = 'listRefresh' in saved;
+        listName(savedName);
+        if (isTabView(view)) {
+          render();
+        }
+        if (staleList && page === viewGeneration) {
+          setMessage(uiFeedbackMessage(locale, 'song-rename-list-stale'));
+        }
+      })
+      .catch(() => {
+        if (latestRenames.get(template.id) !== rename) {
+          return;
+        }
+        latestRenames.delete(template.id);
+        listName(rename.revertTo);
+        if (isTabView(view)) {
+          render();
+        }
+        if (page === viewGeneration) {
+          setMessage(uiFeedbackMessage(locale, 'song-rename-failed'));
+        }
+      });
+  };
+
   const handleBack = (): 'handled' | 'exit' => {
+    // While a song is being prepared, back is ignored too: the student stays where the song opens (redesign §4 R1-4).
+    if (addingSong) {
+      return 'handled';
+    }
     if (closeOpenDialog()) {
       return 'handled';
     }
     switch (view) {
+      case 'my-songs':
+        goToTab('home');
+        return 'handled';
       case 'practice':
         // A back while End practice is still tearing down is ignored, so Practice is left once.
         if (!practiceLeavePending) {
@@ -1536,6 +1889,77 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
   };
 
+  /** The presses of the tabs, Home's new starts and My songs (redesign §4 R1-4); returns whether it took the press. */
+  const libraryAction = (action: string, target: HTMLElement): boolean => {
+    switch (action) {
+      case 'open-home':
+        goToTab('home');
+        return true;
+      case 'open-my-songs':
+        goToTab('my-songs');
+        return true;
+      case 'pick-song-file':
+        // The system file picker opens at once from the tile or the sheet's file row; a picked file arrives as a change.
+        root.querySelector<HTMLInputElement>('input[data-song-file-input]')?.click();
+        return true;
+      case 'start-builtin-warmup':
+        startBuiltinWarmup();
+        return true;
+      case 'start-free-sing':
+        startFreeSing();
+        return true;
+      case 'open-add-song-sheet':
+        openAddSongSheet();
+        return true;
+      default:
+        return songRowAction(action, target);
+    }
+  };
+
+  /** The presses inside a song row of My songs: open it, open a section, the whole song or a take, rename it. */
+  const songRowAction = (action: string, target: HTMLElement): boolean => {
+    const templateId = target.closest<HTMLElement>('[data-template-id]')?.dataset.templateId;
+    switch (action) {
+      case 'toggle-song-row': {
+        const rowId = target.closest<HTMLElement>('[data-song-row]')?.dataset.songRow ?? null;
+        expandedTemplateId = expandedTemplateId === rowId ? null : rowId;
+        render();
+        return true;
+      }
+      case 'open-section': {
+        const song = templates.find((listed) => listed.id === templateId);
+        const section = song?.sections?.find((saved) => saved.id === target.closest<HTMLElement>('[data-section-id]')?.dataset.sectionId);
+        if (song && section) {
+          openTemplateWithRange(song.id, segmentForStorage({ startSec: section.startSec, endSec: section.endSec, sourceDurationSec: song.source.durationSec }));
+        }
+        return true;
+      }
+      case 'open-whole-song':
+        if (templateId) {
+          openTemplateWithRange(templateId, null);
+        }
+        return true;
+      case 'open-take': {
+        const recordingId = target.closest<HTMLElement>('[data-recording-id]')?.dataset.recordingId;
+        if (recordingId) {
+          openSavedRecording(recordingId, 'tab');
+        }
+        return true;
+      }
+      case 'rename-song': {
+        const song = templates.find((listed) => listed.id === templateId);
+        if (song) {
+          renaming = { templateId: song.id, draft: song.name };
+          render();
+          root.querySelector<HTMLInputElement>('input[name="song-name"]')?.focus();
+        }
+        return true;
+      }
+      default:
+        return false;
+    }
+  };
+
   const onClick = (event: Event) => {
     const target = event.target as HTMLElement;
     // Any other press takes the delete question of a saved section back; the press itself works as usual.
@@ -1545,6 +1969,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
     if (!action) {
+      return;
+    }
+    // While a song is being prepared, Home and My songs take no press at all (redesign §4 R1-4, adding a song).
+    if (addingSong && isTabView(view)) {
+      return;
+    }
+    if (libraryAction(action, target)) {
       return;
     }
     if (practiceLeavePending && (action === 'toggle-playback' || action === 'retry-microphone' || action === 'toggle-recording' || action === 'confirm-start-recording')) {
@@ -1563,7 +1994,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'close-sheet') {
+      if (view === 'my-songs') {
+        closeAddSongSheet();
+        return;
+      }
       closePracticeSheet();
+      return;
+    }
+    if (action === 'rerun-reference-analysis') {
+      // A running analysis keeps its button off; a synthetic press while it runs does nothing (redesign §4 R1-4).
+      if (referenceAnalysisPercent === null) {
+        options.onRerunReferenceAnalysis?.();
+      }
       return;
     }
     if (action === 'toggle-reference-display') {
@@ -1617,7 +2059,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         && !recordingDeletionsInFlight.has(recordingId)
         && pendingSavedRecordingDeletion?.id !== recordingId
       ) {
-        openSavedRecording(recordingId);
+        openSavedRecording(recordingId, 'settings');
       }
       return;
     }
@@ -1792,14 +2234,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       runReferenceAnalysis();
       return;
     }
-    if (action === 'set-template-filter') {
-      const nextFilter = target.closest<HTMLElement>('[data-template-filter]')?.dataset.templateFilter;
-      if (isTemplateFilter(nextFilter)) {
-        templateFilter = nextFilter;
-        render();
-      }
-      return;
-    }
     if (action === 'new-warmup') {
       editingWarmup = null;
       warmupDraft = defaultWarmupDraft(locale);
@@ -1938,11 +2372,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           if (lastPracticeTemplateId === deleting.id) {
             lastPracticeTemplateId = null;
           }
+          if (expandedTemplateId === deleting.id) {
+            expandedTemplateId = null;
+          }
           if (pendingTemplateDeletion === deleting) {
             pendingTemplateDeletion = null;
             templateDeletionFailure = null;
           }
-          if (view === 'home') {
+          if (isTabView(view)) {
             render();
           }
           if (result === 'list-refresh-failed' && page === viewGeneration) {
@@ -1971,7 +2408,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         void Promise.resolve(options.onRecoverRecording?.(recordingId))
           .then((partial) => {
             if (partial && isLatestIntent()) {
-              showRecording(partial, URL.createObjectURL(partial.blob), 'home');
+              showRecording(partial, URL.createObjectURL(partial.blob), 'tab');
             }
           })
           .catch((error: unknown) => {
@@ -2261,7 +2698,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (action === 'confirm-delete-recording' && pendingRecordingDeletion) {
       const deleting = pendingRecordingDeletion;
       // A repeated tap while this recording is still being deleted is ignored;
-      // it must not supersede the deletion that returns to the result's origin (Settings or Home).
+      // it must not supersede the deletion that returns to the result's origin (Settings or the last tab).
       if (recordingDeletionsInFlight.has(deleting.id)) {
         return;
       }
@@ -2280,7 +2717,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             if (returnTo === 'settings') {
               enterSettings();
             } else {
-              navigate('home');
+              navigate(lastTab);
             }
           } else if (view === 'settings') {
             // The student went Back to Settings meanwhile: the deleted row leaves the list there.
@@ -2415,7 +2852,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         const template = staleList ? saved.template : saved;
         templates = templates.map((listed) => (listed.id === template.id ? template : listed));
         if (page !== viewGeneration) {
-          if (view === 'home') {
+          if (isTabView(view)) {
             render();
           }
           return;
@@ -2691,7 +3128,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         // The list takes only the stored sections, so it never goes back to an older range, key or tempo.
         templates = templates.map((listed) => (listed.id === template.id ? { ...listed, sections: storedSections } : listed));
         if (page !== viewGeneration) {
-          if (view === 'home') {
+          if (isTabView(view)) {
             render();
           }
           return;
@@ -2794,7 +3231,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           ? listed
           : kind === 'key' ? { ...listed, semitoneShift: template.semitoneShift } : { ...listed, tempoRate: template.tempoRate }));
         if (page !== viewGeneration) {
-          if (view === 'home') {
+          if (isTabView(view)) {
             render();
           }
           return;
@@ -2829,90 +3266,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       });
   };
 
-  /**
-   * Saves a song name typed in S4a. An empty name or a missing save path keeps the saved name and says why;
-   * while a save runs the name field is locked, so no newer name is typed meanwhile.
-   */
-  const commitPracticeTitle = (value: string) => {
-    if (titleCommitPromise) {
-      return;
-    }
-    practiceTitleDraft = null;
-    const previousTitle = practiceTemplate.name;
-    const nextTitle = value.trim();
-    if (!nextTitle) {
-      updatePracticeTitle(root, previousTitle);
-      setPracticeMessage(uiFeedbackMessage(locale, 'template-name-required'));
-      return;
-    }
-    if (nextTitle === previousTitle) {
-      updatePracticeTitle(root, previousTitle);
-      return;
-    }
-    if (!practiceTemplate.id || (!options.onPracticeTitleChange && !options.onSaveTemplateEdit)) {
-      updatePracticeTitle(root, previousTitle);
-      setPracticeMessage(uiFeedbackMessage(locale, 'template-save-failed'));
-      return;
-    }
-
-    const titleUpdate: PracticeTemplateUpdateInput = {
-      name: nextTitle,
-      semitoneShift: practiceTemplate.semitoneShift,
-      loopCount: practiceTemplate.loopCount,
-      restSeconds: practiceTemplate.restSeconds,
-      segmentStartSec: practiceTemplate.segment?.startSec ?? null,
-      segmentEndSec: practiceTemplate.segment?.endSec ?? null,
-      referencePitches: practiceTemplate.referencePitches
-    };
-    setPracticeTitleSaving(root, true);
-    const templateId = practiceTemplate.id;
-    titleCommitPromise = Promise.resolve();
-    const persist = new Promise<PracticeTemplate>((resolve, reject) => {
-      try {
-        resolve(options.onPracticeTitleChange
-          ? options.onPracticeTitleChange(templateId, nextTitle)
-          : options.onSaveTemplateEdit!(templateId, titleUpdate));
-      } catch {
-        reject(undefined);
-      }
-    });
-    const commit = persist
-      .then((updatedTemplate) => {
-        // The range moves are saved on their own; a title save never changes the range shown or used.
-        const segment = practiceTemplate.id === updatedTemplate.id ? practiceTemplate.segment : updatedTemplate.segment;
-        // A title save stores the name: the key and tempo changed in this visit stay as they are shown and requested,
-        // and so does the reference in use, even one whose save is pending or failed (redesign §4 R1-4).
-        const { semitoneShift, tempoRate, referencePitches, practiceReferencePitches } = practiceTemplate;
-        practiceTemplate = { ...toPracticeViewTemplate(updatedTemplate), segment, semitoneShift, tempoRate, referencePitches, practiceReferencePitches };
-        // The listed range, sections, key and tempo only change through their own saves or a fresh list, so they never
-        // go back to older ones.
-        templates = templates.map((saved) => (saved.id === updatedTemplate.id
-          ? { ...updatedTemplate, segment: saved.segment, sections: saved.sections, semitoneShift: saved.semitoneShift, tempoRate: saved.tempoRate }
-          : saved));
-        updatePracticeTitle(root, updatedTemplate.name);
-      })
-      .catch((error: unknown) => {
-        updatePracticeTitle(root, previousTitle);
-        setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-save-failed'), locale));
-      })
-      .finally(() => {
-        setPracticeTitleSaving(root, false);
-        if (titleCommitPromise === commit) {
-          titleCommitPromise = null;
-        }
-      });
-    titleCommitPromise = commit;
-  };
-
-  // Closing S4a, or leaving Practice with it open, saves the song name typed in it.
-  const commitPracticeTitleDraft = () => {
-    if (practiceTitleDraft !== null) {
-      commitPracticeTitle(practiceTitleDraft);
-    }
-  };
-
   const onChange = (event: Event) => {
     const input = event.target as HTMLInputElement;
+    if (input.matches('[data-song-file-input]')) {
+      // Emptied at once, so picking the same file again after a failure is a change again (redesign §4 R1-4).
+      const file = input.files?.[0] ?? null;
+      input.value = '';
+      if (file && !addingSong) {
+        addSongFromFile(file, view === 'my-songs' ? 'sheet' : 'home');
+      }
+      return;
+    }
     if (input.type === 'file') {
       stopSourcePreview();
       revokeSourcePreviewObjectUrl(sourcePreviewObjectUrl);
@@ -2984,13 +3348,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       render();
       return;
     }
-    // A render replaces the field under the caret, and Chromium reports that as a change of the removed field.
-    if (input.name === 'practice-title') {
-      if (!replacingPage) {
-        commitPracticeTitle(input.value);
-      }
-      return;
-    }
     if (input.name === 'section-name' || input.name === 'section-memo') {
       if (!replacingPage) {
         commitSectionField(input.name === 'section-name' ? 'name' : 'memo', input.value);
@@ -3036,8 +3393,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   const onInput = (event: Event) => {
     const input = event.target as HTMLInputElement;
-    if (input.name === 'practice-title') {
-      practiceTitleDraft = input.value;
+    if (input.name === 'song-name') {
+      if (renaming) {
+        renaming = { ...renaming, draft: input.value };
+      }
       return;
     }
     if (input.name === 'section-name' || input.name === 'section-memo') {
@@ -3086,7 +3445,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   const onKeydown = (event: KeyboardEvent) => {
-    const sheet = openSheet ? root.querySelector<HTMLElement>(`[data-sheet="${openSheet}"]`) : null;
+    const openedSheet = openSheet ?? (view === 'my-songs' && addSongSheetOpen ? 'add-song' : null);
+    const sheet = openedSheet ? root.querySelector<HTMLElement>(`[data-sheet="${openedSheet}"]`) : null;
     if (sheet && trapSheetFocus(event, sheet)) {
       return;
     }
@@ -3103,17 +3463,23 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       commitSectionField(input.name === 'section-name' ? 'name' : 'memo', input.value);
       return;
     }
-    if (input.name !== 'practice-title') {
-      return;
+    if (input.name === 'song-name' && renaming) {
+      // An Enter that picks a composition's syllable is no end of the input either.
+      if (event.isComposing || event.keyCode === 229) {
+        return;
+      }
+      event.preventDefault();
+      commitRename(renaming, input.value);
+      render();
     }
-    event.preventDefault();
-    commitPracticeTitle(input.value);
   };
 
   const onBlur = (event: FocusEvent) => {
     const input = event.target as HTMLInputElement;
-    if (input.name === 'practice-title' && !replacingPage) {
-      commitPracticeTitle(input.value);
+    // The focus moving away ends a song name input in My songs (redesign §4 R1-4, renaming).
+    if (input.name === 'song-name' && renaming && !replacingPage) {
+      commitRename(renaming, input.value);
+      render();
     }
     // The focus moving away ends a section name or memo input; after an Enter save a browser reports no change for a
     // value typed back to the one the field had when it took the focus.
@@ -3242,7 +3608,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     },
     setTemplates: (nextTemplates) => {
       templates = [...nextTemplates];
-      if (view === 'home') {
+      if (expandedTemplateId !== null && !templates.some((listed) => listed.id === expandedTemplateId)) {
+        expandedTemplateId = null;
+      }
+      if (isTabView(view)) {
         render();
       }
     },
@@ -3335,6 +3704,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       if (view === 'practice' && (shown === '' || referenceProgressTexts.has(shown))) {
         setPracticeMessage('');
       }
+      // S4a's rerun button is off with the progress beside it while an analysis runs.
+      updateReferenceRerun(root, referenceProgressText() || null);
     },
     setPracticeReference: (templateId, pitches) => {
       if (practiceTemplate.id !== templateId) {
@@ -3388,7 +3759,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     },
     showRecording: (localRecording) => {
       beginViewIntent();
-      showRecording(localRecording, URL.createObjectURL(localRecording.blob), 'home');
+      showRecording(localRecording, URL.createObjectURL(localRecording.blob), 'tab');
     },
     destroy: () => {
       root.removeEventListener('click', onClick);
@@ -3436,7 +3807,6 @@ function renderView(
   recordingMode: RecordingMode,
   recordingPreflightVisible: boolean,
   templates: readonly PracticeTemplate[],
-  templateFilter: TemplateFilter,
   editingTemplate: PracticeTemplate | null,
   editorDraft: SongEditorDraft,
   editingReferencePitches: readonly ReferencePitchEvent[],
@@ -3457,12 +3827,17 @@ function renderView(
   savedRecordingControls: SavedRecordingControls,
   nativeAds: NativeAdsViewState,
   practiceDisplay: PracticeDisplayState,
-  lastPractice: { lastPracticeTemplateId: string | null; lastPracticeReadFailed: boolean }
+  lastPractice: { lastPracticeTemplateId: string | null; lastPracticeReadFailed: boolean },
+  library: LibraryViewState
 ): HTMLElement {
   const container = document.createElement('main');
   container.className = 'app-shell';
   container.dataset.theme = theme;
   container.dataset.view = view;
+  if (library.addingSong) {
+    container.dataset.addSongBusy = '';
+  }
+  const tabLabel = library.lastTab === 'home' ? libraryCopy(locale).homeTab : libraryCopy(locale).mySongsTab;
 
   if (view === 'launch' && launchAdFrame) {
     container.innerHTML = `
@@ -3481,13 +3856,16 @@ function renderView(
   }
 
   if (view === 'home') {
-    const visibleTemplates = filterTemplates(templates, templateFilter);
-    container.innerHTML = `
-      <header class="notebook-header"><span class="wordmark">Vocal Drill</span><button class="button button-quiet" type="button" data-action="open-settings">${S.settings}</button></header>
-      ${resumeRowMarkup(templates, lastPractice, locale)}<section class="home-intro" aria-labelledby="home-title"><p class="kicker">${S.todaysPractice}</p><h1 id="home-title">${S.homeTitleFirstLine}<br>${S.homeTitleSecondLine}</h1><p class="page-copy">${S.homeIntro}</p><button class="button button-primary" type="button" data-action="new-template">${S.newPracticeAction}</button><p class="home-message" role="status"></p></section>
-      ${recoveryListUnavailable ? recoveryUnavailableSection(locale) : recoverableRecordings.length > 0 ? recoverySection(recoverableRecordings, locale) : ''}<section class="library-section" aria-labelledby="template-heading"><div class="section-heading"><div><p class="kicker">${S.practiceNotes}</p><h2 id="template-heading">${S.savedPractices}</h2></div><span class="section-count">${visibleTemplates.length}${S.unitItems}</span></div><div class="library-filters" role="group" aria-label="${S.practiceTypeFilter}">${templateFilterButton('all', S.filterAll, templateFilter)}${templateFilterButton('song', S.filterSong, templateFilter)}${templateFilterButton('warmup', S.filterWarmup, templateFilter)}${templateFilterButton('recent', S.filterRecent, templateFilter)}</div><div class="template-index">${visibleTemplates.length > 0 ? visibleTemplates.map((template) => templateRow(template, locale)).join('') : `<p class="empty-state">${S.emptyFilteredPractices}</p>`}</div></section>
-      <section class="warmup-note" aria-labelledby="warmup-heading"><div><p class="kicker">${S.pianoReference}</p><h2 id="warmup-heading">${S.scalePractice}</h2><p>${S.scalePracticeIntro}</p></div><button class="button button-secondary" type="button" data-action="new-warmup">${S.createScaleAction}</button></section>${pendingTemplateDeletion ? templateDeletionDialog(pendingTemplateDeletion, templateDeletionFailure) : ''}
-    `;
+    const recovery = recoveryListUnavailable ? recoveryUnavailableSection(locale) : recoverableRecordings.length > 0 ? recoverySection(recoverableRecordings, locale) : '';
+    container.innerHTML = homeScreenMarkup({ locale, templates, lastPractice, recovery, addingSong: library.addingSong }) + tabBarMarkup(locale, 'home');
+  }
+
+  if (view === 'my-songs') {
+    const deletion = pendingTemplateDeletion
+      ? `<div class="dialog-backdrop" data-dialog-backdrop data-action="cancel-delete-template" aria-hidden="true"></div>${templateDeletionDialog(pendingTemplateDeletion, templateDeletionFailure)}`
+      : '';
+    container.innerHTML = mySongsScreenMarkup({ locale, templates, takes: library.songTakes, expandedTemplateId: library.expandedTemplateId, renaming: library.renaming, now: Date.now() })
+      + tabBarMarkup(locale, 'my-songs') + addSongSheetMarkup(locale, library.addSongMessage) + deletion;
   }
 
   if (view === 'editor') {
@@ -3546,15 +3924,15 @@ function renderView(
     const pitchReview = recordedPitchReviewMarkup(recording?.pitchSamples ?? [], locale, practiceDisplay.notation);
     const takeSummary = recording ? takeSummaryMarkup(recording.takeSummary, locale) : '';
     container.innerHTML = `
-      ${resultBackToSettings ? subpageHeader(S.practiceResultHeader, 'open-settings', S.settings) : subpageHeader(S.practiceResultHeader)}
+      ${resultBackToSettings ? subpageHeader(S.practiceResultHeader, 'open-settings', S.settings) : subpageHeader(S.practiceResultHeader, 'open-library', tabLabel)}
       <section class="result-page" data-result-state="${mediaState}" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${pitchReview}${takeSummary}<div class="result-actions"><button class="button button-secondary" type="button" data-action="export-recording">${S.exportAsFileAction}</button>${resultDeleteAction}</div><p data-result-media-status class="result-message" role="status">${RESULT_MEDIA_STATUS[mediaState]}</p><p data-result-message class="result-message" role="status"></p></section>${pendingRecordingDeletion ? recordingDeletionDialog() : ''}
     `;
   }
 
   if (view === 'settings') {
     container.innerHTML = `
-      ${subpageHeader(S.settings)}
-      <section class="settings-page" aria-labelledby="settings-title"><p class="kicker">${S.browserOnlyKicker}</p><h1 id="settings-title">${S.displayModeTitle}</h1><p class="page-copy">${S.displayModeHint}</p><fieldset class="language-settings"><legend>${S.languageLegend}</legend><div class="theme-options" role="group" aria-label="${S.languageLegend}">${languageOption('system', S.deviceLanguageOption, languagePreference)}${languageOption('ko', S.koreanLanguageName, languagePreference)}${languageOption('en', 'English', languagePreference)}${languageOption('ja', '日本語', languagePreference)}${languageOption('zh-CN', '简体中文', languagePreference)}${languageOption('zh-TW', '繁體中文', languagePreference)}${languageOption('es', 'Español', languagePreference)}</div></fieldset>${noteNotationSettings(practiceDisplay.notation, locale)}<fieldset class="theme-settings"><legend>${S.themeLegend}</legend><div class="theme-options" role="group" aria-label="${S.themeLegend}"><button class="theme-option" type="button" data-action="set-theme" data-theme-option="system" aria-pressed="${theme === 'system'}">${S.themeSystem}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="light" aria-pressed="${theme === 'light'}">${S.themeLight}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="dark" aria-pressed="${theme === 'dark'}">${S.themeDark}</button></div></fieldset><fieldset class="calibration-settings"><legend>${S.microphoneCalibrationLegend}</legend><p>${S.microphoneCalibrationHint}</p><label>${S.calibrationValueLabel} <output data-calibration-value>${formatCalibration(calibrationCents)}</output><input name="microphone-calibration" type="range" min="-100" max="100" step="1" value="${calibrationCents}" aria-label="${S.microphoneCalibrationAria}"></label></fieldset>${adConsentSettings(adConsent, nativeAds, locale)}<section class="privacy-note" aria-labelledby="privacy-title"><h2 id="privacy-title">${S.localProcessingTitle}</h2><p>${S.localProcessingHint}</p></section>${settingsDataSections(savedRecordings, locale, savedRecordingControls)}</section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale)) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}
+      ${subpageHeader(S.settings, 'open-library', tabLabel)}
+      <section class="settings-page" aria-labelledby="settings-title"><p class="kicker">${S.browserOnlyKicker}</p><h1 id="settings-title">${S.displayModeTitle}</h1><p class="page-copy">${S.displayModeHint}</p><fieldset class="language-settings"><legend>${S.languageLegend}</legend><div class="theme-options" role="group" aria-label="${S.languageLegend}">${languageOption('system', S.deviceLanguageOption, languagePreference)}${languageOption('ko', S.koreanLanguageName, languagePreference)}${languageOption('en', 'English', languagePreference)}${languageOption('ja', '日本語', languagePreference)}${languageOption('zh-CN', '简体中文', languagePreference)}${languageOption('zh-TW', '繁體中文', languagePreference)}${languageOption('es', 'Español', languagePreference)}</div></fieldset>${noteNotationSettings(practiceDisplay.notation, locale)}<fieldset class="theme-settings"><legend>${S.themeLegend}</legend><div class="theme-options" role="group" aria-label="${S.themeLegend}"><button class="theme-option" type="button" data-action="set-theme" data-theme-option="system" aria-pressed="${theme === 'system'}">${S.themeSystem}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="light" aria-pressed="${theme === 'light'}">${S.themeLight}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="dark" aria-pressed="${theme === 'dark'}">${S.themeDark}</button></div></fieldset><fieldset class="calibration-settings"><legend>${S.microphoneCalibrationLegend}</legend><p>${S.microphoneCalibrationHint}</p><label>${S.calibrationValueLabel} <output data-calibration-value>${formatCalibration(calibrationCents)}</output><input name="microphone-calibration" type="range" min="-100" max="100" step="1" value="${calibrationCents}" aria-label="${S.microphoneCalibrationAria}"></label></fieldset>${adConsentSettings(adConsent, nativeAds, locale)}<section class="privacy-note" aria-labelledby="privacy-title"><h2 id="privacy-title">${S.localProcessingTitle}</h2><p>${S.localProcessingHint}</p></section>${settingsDataSections(savedRecordings, locale, savedRecordingControls)}</section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale), locale) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}
     `;
   }
 
@@ -3606,12 +3984,13 @@ interface PracticeViewOptions {
 
 /**
  * The practice screen (redesign §5-1 R1-1): the top line, the media area, the lane, one status line and the
- * transport, then S4a and, for a song, the range sheet. The values that change while practising are filled
- * in after rendering.
+ * transport, then S4a and, for a song, the range sheet. Free sing has no media area and no reference (redesign §4
+ * R1-4). The values that change while practising are filled in after rendering.
  */
 function practiceViewMarkup(options: PracticeViewOptions): string {
   const { locale, template, display } = options;
   const isSong = template.type === 'song';
+  const isWarmup = template.type === 'warmup';
   const range = practiceRangeOf(template);
   // Gaps alone hold no note: such a song shows no reference and no badge (redesign §4 R1-4, automatic reference).
   const hasReference = template.referencePitches?.some((event) => event.midi !== null) ?? false;
@@ -3624,12 +4003,13 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
     frame,
     axis: pitchAxisMarkup(options.viewport, frame, noteName),
     axisKey: laneAxisKey(options.viewport, frame, display.notation),
-    targetLane: isSong ? '' : `<g data-target-lane-slot>${display.showReference ? warmupTargetLaneMarkup(options.warmupTargetNote, options.viewport, frame) : ''}</g>`,
+    targetLane: isWarmup ? `<g data-target-lane-slot>${display.showReference ? warmupTargetLaneMarkup(options.warmupTargetNote, options.viewport, frame) : ''}</g>` : '',
     drawsReference: hasReference && display.showReference,
     estimateBadge: hasAnalysisReference && display.showReference,
     microphone: options.microphone
   });
-  const screen = `<div class="practice-screen" data-practice-screen>${practiceHeaderMarkup(template.name)}${isSong ? songMediaMarkup(locale, template.waveformPeaks ?? [], range) : warmupMediaMarkup(locale)}${lane}<p class="practice-message" role="status"></p>${practiceFailureLineMarkup('screen')}${practiceTransportMarkup({
+  const media = isSong ? songMediaMarkup(locale, template.waveformPeaks ?? [], range) : isWarmup ? warmupMediaMarkup(locale) : '';
+  const screen = `<div class="practice-screen" data-practice-screen data-practice-kind="${template.type}">${practiceHeaderMarkup(practiceTitleOf(template, locale))}${media}${lane}<p class="practice-message" role="status"></p>${practiceFailureLineMarkup('screen')}${practiceTransportMarkup({
     locale,
     kind: template.type,
     range,
@@ -3645,11 +4025,18 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
     graphRange: `${pitchViewportControlsMarkup(options.fixedHighestMidi, options.viewport, noteName)}<div class="pitch-range-summary" aria-label="${S.fullPracticeRange}"><span>${S.fullPracticeRange}</span><strong data-pitch-low>—</strong><span>${S.rangeConnector}</span><strong data-pitch-high>—</strong></div>`,
     recordingMode: options.recordingMode,
     recordingActive: options.recordingActive,
-    title: display.titleDraft ?? template.name,
-    titleSaving: display.titleSaving
+    referenceProgress: display.referenceProgress
   });
   const rangeSheet = isSong && range ? rangeSheetMarkup(locale, practiceRangeControlsMarkup(template)) : '';
   return `${screen}${settingsSheet}${rangeSheet}`;
+}
+
+/** The name Practice shows: free sing and the built-in warm-up by their name in the language (redesign §4 R1-4). */
+function practiceTitleOf(template: PracticeViewTemplate, locale: AppLocale): string {
+  if (template.type === 'free') {
+    return libraryCopy(locale).freeSingTitle;
+  }
+  return template.id === BUILTIN_WARMUP_ID ? builtinWarmupName(locale) : template.name;
 }
 
 /** The S4a rows only a song has: the key, the tempo and the repeats with their rest. */
@@ -3678,43 +4065,6 @@ function noteNotationSettings(notation: NoteNotation, locale: AppLocale): string
 
 function subpageHeader(label: string, backAction = 'open-library', backLabel: string = S.practiceNotes): string {
   return `<header class="notebook-header"><button class="button button-quiet" type="button" data-action="${backAction}">${backLabel}</button><span class="page-label">${label}</span></header>`;
-}
-
-/**
- * Home's resume row (redesign §5-5 R1-3, resume): the last practice song with its current range, named by the saved
- * section equal to it, as the whole song, or by its times; nothing when that song is gone. A last practice song that
- * could not be read is said in its place.
- */
-function resumeRowMarkup(
-  templates: readonly PracticeTemplate[],
-  lastPractice: { lastPracticeTemplateId: string | null; lastPracticeReadFailed: boolean },
-  locale: AppLocale
-): string {
-  if (lastPractice.lastPracticeReadFailed) {
-    return `<p class="resume-row resume-row-failure" data-resume-read-failure role="status">${escapeHtml(uiFeedbackMessage(locale, 'last-practice-read-failed'))}</p>`;
-  }
-  const template = templates.find((listed) => listed.id === lastPractice.lastPracticeTemplateId && listed.type === 'song');
-  if (!template) {
-    return '';
-  }
-  const copy = sectionCopy(locale);
-  const durationSec = template.source.durationSec;
-  const section = findMatchingSection(template.sections ?? [], template.segment, durationSec);
-  const label = section ? section.name : template.segment === null ? copy.wholeSong : rangeText(practiceRange(template.segment, durationSec));
-  return `<section class="resume-row"><button class="resume-practice" type="button" data-action="resume-practice" data-resume-template-id="${escapeAttribute(template.id)}"><span class="resume-label">${escapeHtml(copy.resumeLabel)}</span><strong data-user-copy>${escapeHtml(template.name)}</strong><small data-resume-range data-user-copy>${escapeHtml(label)}</small></button></section>`;
-}
-
-function templateRow(template: PracticeTemplate, locale: AppLocale): string {
-  const range = template.segment
-    ? segmentRangeLabel(locale, formatPracticeTime(template.segment.startSec), formatPracticeTime(template.segment.endSec))
-    : localizeAppCopy(locale, S.fullSong);
-  const source = template.type === 'warmup' ? localizeAppCopy(locale, S.pianoScale) : range;
-  const id = escapeAttribute(template.id);
-  return `<article class="template-row"><button class="practice-row" type="button" data-action="open-template" data-template-id="${id}"><span class="row-main"><strong data-user-copy>${escapeHtml(template.name)}</strong><small>${source}</small></span><span class="row-meta">${localizeAppCopy(locale, S.keyLabel)} ${formatLocalizedSemitone(template.semitoneShift, locale)}<br>${loopCountLabel(locale, template.loopCount)}</span></button><div class="template-row-actions"><button class="button button-quiet" type="button" data-action="edit-template" data-template-id="${id}">${S.editAction}</button><button class="button button-quiet" type="button" data-action="request-delete-template" data-template-id="${id}">${S.deleteAction}</button></div></article>`;
-}
-
-function templateFilterButton(filter: TemplateFilter, label: string, activeFilter: TemplateFilter): string {
-  return `<button class="template-filter" type="button" data-action="set-template-filter" data-template-filter="${filter}" aria-pressed="${filter === activeFilter}">${label}</button>`;
 }
 
 function languageOption(language: LanguagePreference, label: string, currentLanguage: LanguagePreference): string {
@@ -3751,13 +4101,6 @@ function localizeRenderedCopy(root: HTMLElement, locale: AppLocale): void {
       }
     }
   }
-}
-
-function filterTemplates(templates: readonly PracticeTemplate[], filter: TemplateFilter): readonly PracticeTemplate[] {
-  if (filter === 'recent') {
-    return [...templates].sort((left, right) => right.updatedAt - left.updatedAt).slice(0, 6);
-  }
-  return filter === 'all' ? templates : templates.filter((template) => template.type === filter);
 }
 
 function waveformRangeControls(
@@ -3959,8 +4302,22 @@ function privacyPolicyLink(copy: SettingsDataCopy): string {
   return `<p><a data-privacy-policy href="${privacyPolicyHref(isNative)}"${target} rel="noopener noreferrer">${copy.privacyPolicyLinkLabel}</a></p>`;
 }
 
+/**
+ * The name a saved recording is listed under (redesign §4 R1-4): free sing for a take without a song, the built-in
+ * warm-up by its name in the language, a deleted song as one.
+ */
+function savedRecordingName(recording: RecordingSummary, copy: SettingsDataCopy, locale: AppLocale): string {
+  if (recording.templateId === null) {
+    return copy.recordingFreeSingName;
+  }
+  if (recording.templateId === BUILTIN_WARMUP_ID) {
+    return builtinWarmupName(locale);
+  }
+  return recording.templateName ?? copy.recordingNameFallback;
+}
+
 function savedRecordingRow(recording: RecordingSummary, copy: SettingsDataCopy, locale: AppLocale, controls: SavedRecordingControls): string {
-  const name = recording.templateName ?? copy.recordingNameFallback;
+  const name = savedRecordingName(recording, copy, locale);
   const kind = recording.hasVideo ? copy.recordingVideoLabel : copy.recordingAudioLabel;
   const id = escapeAttribute(recording.id);
   const opening = controls.openingId === recording.id;
@@ -3982,12 +4339,16 @@ function playableObjectUrl(blob: unknown): string | null {
   }
 }
 
+function isTabView(view: View): view is TabView {
+  return view === 'home' || view === 'my-songs';
+}
+
 function isResultView(view: View): boolean {
   return view === 'result-audio' || view === 'result-video';
 }
 
-function savedRecordingDeletionDialog(recording: RecordingSummary, copy: SettingsDataCopy): string {
-  const name = recording.templateName ?? copy.recordingNameFallback;
+function savedRecordingDeletionDialog(recording: RecordingSummary, copy: SettingsDataCopy, locale: AppLocale): string {
+  const name = savedRecordingName(recording, copy, locale);
   return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-saved-recording-title" aria-describedby="delete-saved-recording-copy"><h2 id="delete-saved-recording-title">${copy.recordingDeleteDialogTitle}</h2><p id="delete-saved-recording-copy"><span data-user-copy>${escapeHtml(name)}</span> · ${copy.recordingDeleteDialogBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-saved-recording">${copy.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-saved-recording">${copy.confirmDeleteAction}</button></div></section>`;
 }
 
@@ -4034,8 +4395,8 @@ function parseMarkup(markup: string): DocumentFragment {
 
 /**
  * Makes the children of `current` those of `next`, keeping each node that stays (an element with the same tag and the
- * same section id or field name, or a text node) and changing only its attributes, typed value and text, so a
- * control being pressed or getting the focus stays in the page.
+ * same patch key, section id or field name, or a text node) and changing only its attributes, typed value and text,
+ * so a control being pressed or getting the focus stays in the page.
  */
 function patchChildren(current: Element, next: DocumentFragment | Element): void {
   const previous = Array.from(current.childNodes);
@@ -4058,7 +4419,7 @@ function patchKey(node: ChildNode): string {
   if (!(node instanceof Element)) {
     return `#${node.nodeType}`;
   }
-  return `${node.tagName}|${node.getAttribute('data-section-id') ?? node.getAttribute('name') ?? ''}`;
+  return `${node.tagName}|${node.getAttribute('data-patch-key') ?? node.getAttribute('data-section-id') ?? node.getAttribute('name') ?? ''}`;
 }
 
 function patchNode(node: ChildNode, wanted: ChildNode): void {
@@ -4088,25 +4449,6 @@ function focusedSheetControlOf(root: HTMLElement): string | null {
     return null;
   }
   return active.closest<HTMLElement>('[data-sheet] [data-sheet-control]')?.dataset.sheetControl ?? null;
-}
-
-/** Shows a saved or restored song name on the top line and in the S4a name field. */
-function updatePracticeTitle(root: HTMLElement, name: string): void {
-  const title = root.querySelector<HTMLElement>('[data-practice-title]');
-  if (title) {
-    title.textContent = name;
-  }
-  const input = root.querySelector<HTMLInputElement>('[name="practice-title"]');
-  if (input) {
-    input.value = name;
-  }
-}
-
-function setPracticeTitleSaving(root: HTMLElement, saving: boolean): void {
-  const input = root.querySelector<HTMLInputElement>('[name="practice-title"]');
-  if (input) {
-    input.disabled = saving;
-  }
 }
 
 function writeStatusLine(root: HTMLElement, view: View, message: string): void {
@@ -4976,8 +5318,4 @@ function isAdConsent(value: string | undefined): value is AdConsent {
 
 function isMicrophonePermissionError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'NotAllowedError';
-}
-
-function isTemplateFilter(value: string | undefined): value is TemplateFilter {
-  return value === 'all' || value === 'song' || value === 'warmup' || value === 'recent';
 }

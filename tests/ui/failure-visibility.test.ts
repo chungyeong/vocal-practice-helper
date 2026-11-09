@@ -89,6 +89,34 @@ function homeMessage(root: HTMLElement): string {
   return line.textContent ?? '';
 }
 
+function mySongsMessage(root: HTMLElement): string {
+  const line = root.querySelector('.my-songs-message');
+  if (!line) {
+    throw new Error('My songs renders no status line');
+  }
+  return line.textContent ?? '';
+}
+
+// Opens My songs, if it is not open, and the row of the song, whose menu holds Delete.
+function openSongRow(root: HTMLElement, templateId: string): void {
+  if (currentView(root) !== 'my-songs') {
+    click(root, '[data-action="open-my-songs"]');
+  }
+  const toggle = root.querySelector<HTMLElement>(`[data-song-row="${templateId}"] [data-action="toggle-song-row"]`);
+  if (toggle?.getAttribute('aria-expanded') !== 'true') {
+    click(root, `[data-song-row="${templateId}"] [data-action="toggle-song-row"]`);
+  }
+}
+
+function pickSongFile(root: HTMLElement): void {
+  const input = root.querySelector<HTMLInputElement>('[data-song-file-input]');
+  if (!input) {
+    throw new Error('no song file input');
+  }
+  Object.defineProperty(input, 'files', { value: [new File(['local'], 'song.mp3', { type: 'audio/mpeg' })] });
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
 function resultMessage(root: HTMLElement): string {
   return root.querySelector('[data-result-message]')?.textContent ?? '';
 }
@@ -108,6 +136,7 @@ async function settle(rounds = 5): Promise<void> {
 beforeEach(() => {
   document.body.innerHTML = '';
   vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:local'), revokeObjectURL: vi.fn() });
+  vi.stubGlobal('scrollTo', vi.fn());
 });
 
 afterEach(() => {
@@ -123,10 +152,14 @@ const HOME_FAILURES: readonly HomeFailure[] = [
     click(mounted.root, '[data-action="open-template"][data-template-id="a"]');
     return mounted;
   }],
-  ['editing a template', 'template-open-failed', (locale) => {
-    const mounted = mount(locale, { onEditTemplate: () => Promise.reject(new Error(INTERNAL_ERROR_TEXT)) });
-    mounted.app.setTemplates([songTemplate('a')]);
-    click(mounted.root, '[data-action="edit-template"][data-template-id="a"]');
+  ['starting the built-in warm-up', 'warmup-open-failed', (locale) => {
+    const mounted = mount(locale, { onStartBuiltinWarmup: () => Promise.reject(new Error(INTERNAL_ERROR_TEXT)) });
+    click(mounted.root, '[data-action="start-builtin-warmup"]');
+    return mounted;
+  }],
+  ['adding a song from a file', 'source-open-failed', (locale) => {
+    const mounted = mount(locale, { onAddSongFile: () => Promise.reject(new Error(INTERNAL_ERROR_TEXT)) });
+    pickSongFile(mounted.root);
     return mounted;
   }],
   ['recovering an interrupted recording', 'recording-recover-failed', (locale) => {
@@ -206,16 +239,6 @@ describe('only catalog copy a failure carries is shown as its message (Failure v
     expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
   });
 
-  it('says the template was not found when the template to edit no longer exists', async () => {
-    const { root, app } = mount('es', { onEditTemplate: async () => null });
-    app.setTemplates([songTemplate('a')]);
-    click(root, '[data-action="edit-template"][data-template-id="a"]');
-    await settle();
-
-    expect(currentView(root)).toBe('home');
-    expect(homeMessage(root)).toBe('No se encontró la plantilla guardada.');
-  });
-
   it('shows the action copy in ko instead of the Korean text of a store error', async () => {
     const storeErrorText = '연습 설정을 찾을 수 없습니다.';
     const { root, app } = mount('ko', { onOpenTemplate: () => Promise.reject(new Error(storeErrorText)) });
@@ -268,6 +291,7 @@ describe('a failed template deletion never leaves an open dialog without a messa
   function startDeletion(locale: AppLocale, onDeleteTemplate: RenderAppOptions['onDeleteTemplate']) {
     const mounted = mount(locale, { onDeleteTemplate });
     mounted.app.setTemplates([songTemplate('a'), songTemplate('b')]);
+    openSongRow(mounted.root, 'a');
     click(mounted.root, '[data-action="request-delete-template"][data-template-id="a"]');
     click(mounted.root, '[data-action="confirm-delete-template"]');
     return mounted;
@@ -283,7 +307,7 @@ describe('a failed template deletion never leaves an open dialog without a messa
     expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
   });
 
-  it('keeps the dialog and its failure through an unrelated Home re-render', async () => {
+  it('keeps the dialog and its failure through an unrelated My songs re-render', async () => {
     const { root, app } = startDeletion('en', () => Promise.reject(new Error(INTERNAL_ERROR_TEXT)));
     await settle();
 
@@ -309,6 +333,7 @@ describe('a failed template deletion never leaves an open dialog without a messa
     expect(templateDeletionDialog(root)).toBeNull();
     expect(root.querySelector('[data-template-id="a"]')).toBeNull();
 
+    openSongRow(root, 'b');
     click(root, '[data-action="request-delete-template"][data-template-id="b"]');
     click(root, '[data-action="cancel-delete-template"]');
     expect(templateDeletionDialog(root)).toBeNull();
@@ -320,43 +345,44 @@ describe('a failed template deletion never leaves an open dialog without a messa
 
     expect(templateDeletionDialog(root)).toBeNull();
     expect(root.querySelector('[data-template-id="a"]')).toBeNull();
-    expect(homeMessage(root)).toBe(uiFeedbackMessage('ja', 'template-delete-list-stale'));
-    app.setRecoverableRecordings([]);
-    expect(homeMessage(root)).toBe(uiFeedbackMessage('ja', 'template-delete-list-stale'));
+    expect(mySongsMessage(root)).toBe(uiFeedbackMessage('ja', 'template-delete-list-stale'));
+    app.setTemplates([songTemplate('b'), songTemplate('c')]);
+    expect(mySongsMessage(root)).toBe(uiFeedbackMessage('ja', 'template-delete-list-stale'));
   });
 
-  it('does not reopen a deletion dialog on a later visit to Home', () => {
+  it('does not reopen a deletion dialog on a later visit to My songs', () => {
     const { root, app } = mount('en', { onListRecordings: () => [] });
     app.setTemplates([songTemplate('a')]);
+    openSongRow(root, 'a');
     click(root, '[data-action="request-delete-template"][data-template-id="a"]');
-    click(root, '[data-action="open-settings"]');
-    click(root, '[data-action="open-library"]');
+    click(root, '[data-action="open-home"]');
+    click(root, '[data-action="open-my-songs"]');
 
-    expect(currentView(root)).toBe('home');
+    expect(currentView(root)).toBe('my-songs');
     expect(templateDeletionDialog(root)).toBeNull();
   });
 
-  it('shows no failure of a deletion on a later visit to Home (Failure visibility 5)', async () => {
+  it('shows no failure of a deletion on a later visit to My songs (Failure visibility 5)', async () => {
     const deletion = createDeferred<void>();
     const { root } = startDeletion('en', () => deletion.promise);
     const mountedRoot = root;
     click(mountedRoot, '[data-action="cancel-delete-template"]');
-    click(mountedRoot, '[data-action="new-template"]');
-    click(mountedRoot, '[data-action="open-library"]');
+    click(mountedRoot, '[data-action="open-home"]');
+    click(mountedRoot, '[data-action="open-my-songs"]');
 
     deletion.reject(new Error(INTERNAL_ERROR_TEXT));
     await settle();
 
-    expect(currentView(mountedRoot)).toBe('home');
-    expect(homeMessage(mountedRoot)).toBe('');
+    expect(currentView(mountedRoot)).toBe('my-songs');
+    expect(mySongsMessage(mountedRoot)).toBe('');
     expect(templateDeletionDialog(mountedRoot)).toBeNull();
   });
 
-  it('shows no failure of an earlier deletion in a dialog reopened for the same practice after leaving Home (Failure visibility 5)', async () => {
+  it('shows no failure of an earlier deletion in a dialog reopened for the same practice after leaving My songs (Failure visibility 5)', async () => {
     const deletion = createDeferred<void>();
     const { root } = startDeletion('en', () => deletion.promise);
-    click(root, '[data-action="new-template"]');
-    click(root, '[data-action="open-library"]');
+    click(root, '[data-action="open-home"]');
+    openSongRow(root, 'a');
     click(root, '[data-action="request-delete-template"][data-template-id="a"]');
 
     deletion.reject(new Error(INTERNAL_ERROR_TEXT));
@@ -365,7 +391,7 @@ describe('a failed template deletion never leaves an open dialog without a messa
     const dialog = templateDeletionDialog(root);
     expect(dialog).not.toBeNull();
     expect(dialog?.textContent).not.toContain(uiFeedbackMessage('en', 'template-delete-failed'));
-    expect(homeMessage(root)).toBe('');
+    expect(mySongsMessage(root)).toBe('');
   });
 });
 
@@ -523,20 +549,21 @@ describe('a settings handler that fails by itself is still reported (Failure vis
 });
 
 describe('a delayed stale-list result shows nothing on a later visit to Home (Failure visibility 5)', () => {
-  it('shows no stale-list message of a deletion that resolves after the student left Home and came back', async () => {
+  it('shows no stale-list message of a deletion that resolves after the student left My songs and came back', async () => {
     const deletion = createDeferred<'list-refresh-failed'>();
     const { root, app } = mount('en', { onListRecordings: () => [], onDeleteTemplate: () => deletion.promise });
     app.setTemplates([songTemplate('a'), songTemplate('b')]);
+    openSongRow(root, 'a');
     click(root, '[data-action="request-delete-template"][data-template-id="a"]');
     click(root, '[data-action="confirm-delete-template"]');
-    click(root, '[data-action="open-settings"]');
-    click(root, '[data-action="open-library"]');
+    click(root, '[data-action="open-home"]');
+    click(root, '[data-action="open-my-songs"]');
 
     deletion.resolve('list-refresh-failed');
     await settle();
 
-    expect(currentView(root)).toBe('home');
-    expect(homeMessage(root)).toBe('');
+    expect(currentView(root)).toBe('my-songs');
+    expect(mySongsMessage(root)).toBe('');
     expect(root.querySelector('[data-template-id="a"]')).toBeNull();
   });
 
@@ -573,63 +600,40 @@ describe('deleting a recording the store no longer holds from its result page (F
 
 describe('a failed warm-up or song start shows its own catalog copy (Failure visibility 1)', () => {
   const COPY = {
-    'warmup-save-failed': { ko: '워밍업 변경사항을 저장하지 못했습니다. 다시 시도하세요.', en: 'Could not save the warm-up changes. Try again.' },
-    'warmup-create-failed': { ko: '워밍업을 만들 수 없습니다.', en: 'Could not create the warm-up.' },
+    'warmup-open-failed': { ko: '목 풀기를 열지 못했어요', en: 'Could not open the warm-up' },
     'source-open-failed': { ko: '원곡 파일을 이 기기에서 열 수 없습니다.', en: 'This device could not open the source audio file.' }
   } as const;
 
-  function formMessage(root: HTMLElement): string {
-    return root.querySelector('.form-message')?.textContent ?? '';
-  }
-
-  function savedWarmup(): PracticeTemplate {
-    return {
-      ...songTemplate('w1'),
-      type: 'warmup',
-      source: { name: 'app-generated-reference', mimeType: 'application/x-vocal-warmup', durationSec: 30, sizeBytes: 0, decodeStatus: 'ready', blobKey: null },
-      warmup: { kind: 'scale', root: 'C3', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 3 }
-    };
-  }
-
-  it.each(['ko', 'en'] as const)('shows the %s warm-up save copy when saving an edit fails', async (locale) => {
-    const { root, app } = mount(locale, { onEditTemplate: async () => savedWarmup(), onSaveWarmupEdit: () => Promise.reject(new Error(INTERNAL_ERROR_TEXT)) });
-    app.setTemplates([savedWarmup()]);
-    click(root, '[data-action="edit-template"][data-template-id="w1"]');
-    await settle();
-    click(root, '[data-action="save-warmup-edit"]');
+  it.each(['ko', 'en'] as const)('shows the %s warm-up copy on Home when the built-in warm-up does not open', async (locale) => {
+    const { root } = mount(locale, { onStartBuiltinWarmup: () => Promise.reject(new Error(INTERNAL_ERROR_TEXT)) });
+    click(root, '[data-action="start-builtin-warmup"]');
     await settle();
 
-    expect(currentView(root)).toBe('warmup-editor');
-    expect(formMessage(root)).toBe(COPY['warmup-save-failed'][locale]);
+    expect(currentView(root)).toBe('home');
+    expect(homeMessage(root)).toBe(COPY['warmup-open-failed'][locale]);
     expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
   });
 
-  it.each(['ko', 'en'] as const)('shows the %s warm-up create copy when starting a new warm-up fails', async (locale) => {
-    const { root } = mount(locale, { onStartWarmup: () => Promise.reject(new Error(INTERNAL_ERROR_TEXT)) });
-    click(root, '[data-action="new-warmup"]');
-    click(root, '[data-action="start-warmup"]');
+  it.each(['ko', 'en'] as const)('shows the %s song-file copy on Home when a song file picked there is not added', async (locale) => {
+    const { root } = mount(locale, { onAddSongFile: () => Promise.reject(new Error(INTERNAL_ERROR_TEXT)) });
+    pickSongFile(root);
     await settle();
 
-    expect(currentView(root)).toBe('warmup-editor');
-    expect(formMessage(root)).toBe(COPY['warmup-create-failed'][locale]);
+    expect(currentView(root)).toBe('home');
+    expect(homeMessage(root)).toBe(COPY['source-open-failed'][locale]);
     expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
   });
 
-  it.each(['ko', 'en'] as const)('shows the %s song-file copy when starting a song practice fails', async (locale) => {
-    const { root } = mount(locale, {
-      onInspectSource: async () => ({ durationSec: 120, waveformPeaks: [0.1] }),
-      onStartPractice: () => Promise.reject(new Error(INTERNAL_ERROR_TEXT))
-    });
-    click(root, '[data-action="new-template"]');
-    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
-    Object.defineProperty(input, 'files', { value: [new File(['local'], 'song.mp3', { type: 'audio/mpeg' })] });
-    input?.dispatchEvent(new Event('change', { bubbles: true }));
-    await settle();
-    click(root, '[data-action="start-practice"]');
+  it.each(['ko', 'en'] as const)('shows the %s song-file copy in the add-song sheet when a song file picked there is not added', async (locale) => {
+    const { root } = mount(locale, { onAddSongFile: () => Promise.reject(new Error(INTERNAL_ERROR_TEXT)) });
+    click(root, '[data-action="open-my-songs"]');
+    click(root, '[data-action="open-add-song-sheet"]');
+    pickSongFile(root);
     await settle();
 
-    expect(currentView(root)).toBe('editor');
-    expect(formMessage(root)).toBe(COPY['source-open-failed'][locale]);
+    expect(currentView(root)).toBe('my-songs');
+    expect(root.querySelector('[data-add-song-message]')?.textContent).toBe(COPY['source-open-failed'][locale]);
+    expect(mySongsMessage(root)).toBe('');
     expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
   });
 });

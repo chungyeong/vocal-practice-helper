@@ -102,6 +102,8 @@ describe('Practice range fine-tune on the Practice page', () => {
   beforeEach(() => {
     root = document.createElement('div');
     document.body.append(root);
+    // A tab switch shows the new tab from its top; jsdom has no scrolling.
+    vi.stubGlobal('scrollTo', vi.fn());
   });
 
   afterEach(() => {
@@ -117,10 +119,17 @@ describe('Practice range fine-tune on the Practice page', () => {
     const onOpenTemplate = vi.fn(async () => template);
     const app = renderApp({ onOpenTemplate, ...options });
     app.setTemplates([template]);
+    // A song opens from Home's recent songs, a warm-up made earlier from My songs (redesign §4 R1-4).
+    if (template.type === 'warmup') {
+      root.querySelector<HTMLButtonElement>('[data-action="open-my-songs"]')?.click();
+    }
     root.querySelector<HTMLButtonElement>(`[data-action="open-template"][data-template-id="${template.id}"]`)?.click();
     await vi.waitFor(() => expect(root.querySelector('[data-action="toggle-playback"]')).not.toBeNull());
     return { app, onOpenTemplate };
   }
+
+  // Home lists a song's current range on its resume card (redesign §4 R1-4), so these tests make it the last practice song.
+  const resumeRange = () => root.querySelector('[data-resume-card] [data-resume-range]')?.textContent ?? '';
 
   async function leaveToHome(): Promise<void> {
     root.querySelector<HTMLButtonElement>('[data-action="open-library"]')?.click();
@@ -178,6 +187,8 @@ describe('Practice range fine-tune on the Practice page', () => {
       root.remove();
       root = document.createElement('div');
       document.body.append(root);
+      // A tab switch shows the new tab from its top; jsdom has no scrolling.
+      vi.stubGlobal('scrollTo', vi.fn());
       await openPractice(songTemplate(), { locale: 'en' });
       const englishGroup = root.querySelector<HTMLElement>('[data-practice-range]');
       const english = [englishGroup?.textContent ?? '', ...RANGE_ACTIONS.map((action) => rangeButton(root, action).getAttribute('aria-label') ?? '')];
@@ -369,31 +380,29 @@ describe('Practice range fine-tune on the Practice page', () => {
       expect(statusMessage(root)).toBe('Playing pass 2');
     });
 
-    it('never lists an older range on Home when a title save resolves after a range save', async () => {
+    it('never lists an older range on Home when a repeat save resolves after a range save', async () => {
       const { saves, onPracticeRangeChange } = createRangeSaves();
-      let resolveTitle: (template: PracticeTemplate) => void = () => undefined;
-      const onPracticeTitleChange = vi.fn(() => new Promise<PracticeTemplate>((resolve) => {
-        resolveTitle = resolve;
+      let resolveRepeat: (template: PracticeTemplate) => void = () => undefined;
+      const onPracticeRepeatSettingsChange = vi.fn(() => new Promise<PracticeTemplate>((resolve) => {
+        resolveRepeat = resolve;
       }));
-      await openPractice(songTemplate(), { onPracticeRangeChange, onPracticeTitleChange, locale: 'en' });
-      const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
-      if (!title) {
-        throw new Error('no practice title');
+      await openPractice(songTemplate(), { onPracticeRangeChange, onPracticeRepeatSettingsChange, locale: 'en', lastPracticeTemplateId: 'song-1' });
+      const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+      if (!loops) {
+        throw new Error('no repeat control');
       }
-      title.value = 'Renamed';
-      title.dispatchEvent(new Event('change', { bubbles: true }));
+      loops.value = '5';
+      loops.dispatchEvent(new Event('change', { bubbles: true }));
       rangeButton(root, 'range-end-earlier').click();
-      saves[0]?.resolve(songTemplate({ name: 'Renamed', segment: segment(10, 19.9), updatedAt: 3 }));
+      saves[0]?.resolve(songTemplate({ loopCount: 5, segment: segment(10, 19.9), updatedAt: 3 }));
       await settle();
 
-      // The title was stored before the range, so its result still holds the earlier range.
-      resolveTitle(songTemplate({ name: 'Renamed', updatedAt: 2 }));
+      // The repeats were stored before the range, so their result still holds the earlier range.
+      resolveRepeat(songTemplate({ loopCount: 5, updatedAt: 2 }));
       await settle();
       await leaveToHome();
 
-      const row = root.querySelector('[data-template-id="song-1"]')?.textContent ?? '';
-      expect(row).toContain('Renamed');
-      expect(row).toContain('00:10.0 to 00:19.9');
+      expect(resumeRange()).toBe('0:10.0–0:19.9');
     });
 
     it('keeps the pending move of a later visit when a save of the earlier visit succeeds late', async () => {
@@ -545,7 +554,7 @@ describe('Practice range fine-tune on the Practice page', () => {
 
     it('says the range was saved but the list was not refreshed, without reverting', async () => {
       const { saves, onPracticeRangeChange } = createRangeSaves();
-      await openPractice(songTemplate(), { onPracticeRangeChange, locale: 'en' });
+      await openPractice(songTemplate(), { onPracticeRangeChange, locale: 'en', lastPracticeTemplateId: 'song-1' });
 
       rangeButton(root, 'range-end-earlier').click();
       saves[0]?.resolve({ template: songTemplate({ segment: segment(10, 19.9) }), listRefresh: 'list-refresh-failed' });
@@ -553,19 +562,19 @@ describe('Practice range fine-tune on the Practice page', () => {
       await vi.waitFor(() => expect(rangeMessage(root)).toBe(uiFeedbackMessage('en', 'practice-range-list-stale')));
       expect(rangeValue(root, 'end')).toBe('00:19.9');
       await leaveToHome();
-      expect(root.querySelector('[data-template-id="song-1"]')?.textContent).toContain('00:10.0 to 00:19.9');
+      expect(resumeRange()).toBe('0:10.0–0:19.9');
     });
 
     it('lists the moved range on Home when its save succeeds after the student left Practice', async () => {
       const { saves, onPracticeRangeChange } = createRangeSaves();
-      await openPractice(songTemplate(), { onPracticeRangeChange, locale: 'en' });
+      await openPractice(songTemplate(), { onPracticeRangeChange, locale: 'en', lastPracticeTemplateId: 'song-1' });
       rangeButton(root, 'range-end-earlier').click();
       await leaveToHome();
-      expect(root.querySelector('[data-template-id="song-1"]')?.textContent).toContain('00:10.0 to 00:20.0');
+      expect(resumeRange()).toBe('0:10.0–0:20.0');
 
       saves[0]?.resolve();
 
-      await vi.waitFor(() => expect(root.querySelector('[data-template-id="song-1"]')?.textContent).toContain('00:10.0 to 00:19.9'));
+      await vi.waitFor(() => expect(resumeRange()).toBe('0:10.0–0:19.9'));
       expect(root.querySelector('.home-message')?.textContent).toBe('');
     });
 
@@ -610,22 +619,22 @@ describe('Practice range fine-tune on the Practice page', () => {
       expect(rangeMessage(root)).toBe('');
     });
 
-    it('keeps the moved range when a title save resolves with the range stored before the move', async () => {
+    it('keeps the moved range when a repeat save resolves with the range stored before the move', async () => {
       const { onPracticeRangeChange } = createRangeSaves();
-      let resolveTitle: (template: PracticeTemplate) => void = () => undefined;
-      const onPracticeTitleChange = vi.fn(() => new Promise<PracticeTemplate>((resolve) => {
-        resolveTitle = resolve;
+      let resolveRepeat: (template: PracticeTemplate) => void = () => undefined;
+      const onPracticeRepeatSettingsChange = vi.fn(() => new Promise<PracticeTemplate>((resolve) => {
+        resolveRepeat = resolve;
       }));
-      await openPractice(songTemplate(), { onPracticeRangeChange, onPracticeTitleChange });
-      const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
-      if (!title) {
-        throw new Error('no practice title');
+      await openPractice(songTemplate(), { onPracticeRangeChange, onPracticeRepeatSettingsChange });
+      const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+      if (!loops) {
+        throw new Error('no repeat control');
       }
-      title.value = 'Renamed';
-      title.dispatchEvent(new Event('change', { bubbles: true }));
+      loops.value = '5';
+      loops.dispatchEvent(new Event('change', { bubbles: true }));
       rangeButton(root, 'range-end-earlier').click();
 
-      resolveTitle(songTemplate({ name: 'Renamed' }));
+      resolveRepeat(songTemplate({ loopCount: 5 }));
       await settle();
 
       expect(rangeValue(root, 'end')).toBe('00:19.9');
@@ -653,83 +662,22 @@ describe('Practice range fine-tune on the Practice page', () => {
       expect(onPracticeRangeChange).toHaveBeenLastCalledWith('song-1', segment(10.2, 20));
     });
 
-    it('still moves a whole-source song from the whole source after its title was saved', async () => {
+    it('still moves a whole-source song from the whole source after its repeats were saved', async () => {
       const { onPracticeRangeChange } = createRangeSaves();
       const wholeSong = songTemplate({ segment: null });
-      const onPracticeTitleChange = vi.fn(async () => ({ ...wholeSong, name: 'Renamed' }));
-      await openPractice(wholeSong, { onPracticeRangeChange, onPracticeTitleChange });
-      const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
-      if (!title) {
-        throw new Error('no practice title');
+      const onPracticeRepeatSettingsChange = vi.fn(async () => ({ ...wholeSong, loopCount: 5 }));
+      await openPractice(wholeSong, { onPracticeRangeChange, onPracticeRepeatSettingsChange });
+      const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+      if (!loops) {
+        throw new Error('no repeat control');
       }
-      title.value = 'Renamed';
-      title.dispatchEvent(new Event('change', { bubbles: true }));
+      loops.value = '5';
+      loops.dispatchEvent(new Event('change', { bubbles: true }));
       await settle();
 
       expect(rangeValue(root, 'end')).toBe('00:30.0');
       rangeButton(root, 'range-end-earlier').click();
       expect(onPracticeRangeChange).toHaveBeenLastCalledWith('song-1', segment(0, 29.9));
     });
-  });
-});
-
-describe('the same 0.5 s rule in the Editor (Practice range fine-tune 2)', () => {
-  let root: HTMLDivElement;
-
-  beforeEach(() => {
-    root = document.createElement('div');
-    document.body.append(root);
-  });
-
-  afterEach(() => {
-    root.remove();
-    vi.unstubAllGlobals();
-  });
-
-  async function openEditorWithSource(options: RenderAppOptions = {}) {
-    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:range-rule'), revokeObjectURL: vi.fn() });
-    const onInspectSource = vi.fn(async () => ({ durationSec: 30, waveformPeaks: [0.1, 0.8, 0.3, 0.6] }));
-    renderProductionApp(root, { onInspectSource, locale: 'en', ...options });
-    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
-    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
-    Object.defineProperty(input, 'files', { value: [new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' })] });
-    input?.dispatchEvent(new Event('change', { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector('[data-source-preview]')).not.toBeNull());
-    const start = root.querySelector<HTMLInputElement>('[name="segment-start"]');
-    const end = root.querySelector<HTMLInputElement>('[name="segment-end"]');
-    const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
-    if (!start || !end || !preview) {
-      throw new Error('the editor range controls are unavailable');
-    }
-    return { start, end, preview };
-  }
-
-  it('previews a range of exactly 0.5 s whose tenths do not subtract exactly, and refuses a shorter one', async () => {
-    const { start, end, preview } = await openEditorWithSource();
-    const play = vi.spyOn(preview, 'play').mockResolvedValue();
-    start.value = '00:00.2';
-    end.value = '00:00.7';
-
-    root.querySelector<HTMLButtonElement>('[data-action="preview-segment"]')?.click();
-
-    expect(play).toHaveBeenCalledOnce();
-    expect(preview.currentTime).toBeCloseTo(0.2);
-    expect(root.querySelector('.form-message')?.textContent).not.toBe(uiFeedbackMessage('en', 'invalid-range'));
-    end.value = '0.69';
-    root.querySelector<HTMLButtonElement>('[data-action="preview-segment"]')?.click();
-    expect(play).toHaveBeenCalledOnce();
-    expect(root.querySelector('.form-message')?.textContent).toBe(uiFeedbackMessage('en', 'invalid-range'));
-  });
-
-  it('analyzes a range of exactly 0.5 s whose tenths do not subtract exactly', async () => {
-    const onAnalyzeReferencePitches = vi.fn(async () => []);
-    const { start, end } = await openEditorWithSource({ onAnalyzeReferencePitches });
-    start.value = '00:01.8';
-    end.value = '00:02.3';
-
-    root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
-
-    await vi.waitFor(() => expect(onAnalyzeReferencePitches).toHaveBeenCalledOnce());
-    expect(onAnalyzeReferencePitches).toHaveBeenCalledWith(expect.any(Function), expect.any(AbortSignal), { kind: 'segment', startSec: 1.8, endSec: 2.3 });
   });
 });
