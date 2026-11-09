@@ -4069,6 +4069,51 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
       button('delete-section').click();
       expect(onPracticeSectionsChange).not.toHaveBeenCalled();
     });
+
+    // A browser commits a field when a press or Tab moves the focus away, before that press clicks or the focus lands;
+    // a panel that replaced its controls then would drop the press and the focus.
+    const panelControls = () => [...chips(), field('section-name'), field('section-memo'), button('delete-section')];
+
+    it('keeps the chips, the fields and the delete button in the page when a name or memo is saved', async () => {
+      await openSong();
+      const before = panelControls();
+
+      type(field('section-memo'), '숨 나중');
+      commit(field('section-memo'));
+      type(field('section-name'), '  후렴 2 ');
+      commit(field('section-name'));
+
+      expect(chips()[0]?.textContent).toBe('후렴 21:35.0–1:52.0');
+      expect(field('section-name').value).toBe('후렴 2');
+      expect(field('section-memo').value).toBe('숨 나중');
+      expect(panelControls()).toHaveLength(before.length);
+      panelControls().forEach((control, index) => expect(control).toBe(before[index]));
+    });
+
+    it('keeps the chips and the card controls in the page when the delete question times out', async () => {
+      await openSong();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      button('delete-section').click();
+      const before = panelControls();
+
+      vi.advanceTimersByTime(3_000);
+
+      expect(button('delete-section').textContent).toBe('지우기');
+      panelControls().forEach((control, index) => expect(control).toBe(before[index]));
+    });
+
+    it('keeps the chips and the card controls in the page when a failed save shows the stored list again', async () => {
+      const { saves } = await openSong();
+      type(field('section-memo'), '숨 나중');
+      commit(field('section-memo'));
+      const before = panelControls();
+
+      saves[0]?.reject(new Error('quota'));
+
+      await vi.waitFor(() => expect(field('section-memo').value).toBe('숨 먼저'));
+      expect(failureLine()?.textContent).toBe('구간을 저장하지 못했어요');
+      panelControls().forEach((control, index) => expect(control).toBe(before[index]));
+    });
   });
 
   describe('section saves', () => {

@@ -2524,8 +2524,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   /**
-   * Shows the saved sections in the range sheet: the chips, the current section card and the save row. Their
-   * fields are replaced, so the typed values come from the drafts and the focused control gets focus back.
+   * Shows the saved sections in the range sheet: the chips, the current section card and the save row. Controls that
+   * stay are changed in place: a field input ends when a press or Tab moves the focus, before that press clicks or the
+   * focus lands, so a replaced control would lose both. The typed values come from the drafts, and a focused control
+   * that went away gives its focus to the one that took its place.
    */
   const updateSectionPanel = () => {
     const range = practiceRangeOf(practiceTemplate);
@@ -2551,15 +2553,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     };
     const focusedControl = focusedSheetControlOf(root);
     const selection = focusedTextSelectionOf(root);
-    const panelHadFocus = [chipsBox, card, saveRow].some((box) => box.contains(root.ownerDocument.activeElement));
+    const focused = root.ownerDocument.activeElement;
+    const panelHadFocus = [chipsBox, card, saveRow].some((box) => box.contains(focused));
     replacingPage = true;
-    chipsBox.innerHTML = sectionChipsMarkup(state);
+    patchChildren(chipsBox, parseMarkup(sectionChipsMarkup(state)));
     chipsBox.hidden = practiceSections.length === 0;
-    card.innerHTML = sectionCardMarkup(state);
-    saveRow.innerHTML = sectionSaveRowMarkup(state);
+    patchChildren(card, parseMarkup(sectionCardMarkup(state)));
+    patchChildren(saveRow, parseMarkup(sectionSaveRowMarkup(state)));
     saveRow.hidden = matched !== null;
     replacingPage = false;
-    if (!panelHadFocus || !focusedControl) {
+    if (!panelHadFocus || !focusedControl || focused?.isConnected) {
       return;
     }
     const sheet = root.querySelector<HTMLElement>('[data-sheet="range"]');
@@ -3895,6 +3898,61 @@ function focusedTextSelectionOf(root: HTMLElement): TextSelection | null {
     return null;
   }
   return { start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection ?? 'none' };
+}
+
+function parseMarkup(markup: string): DocumentFragment {
+  const template = document.createElement('template');
+  template.innerHTML = markup;
+  return template.content;
+}
+
+/**
+ * Makes the children of `current` those of `next`, keeping each node that stays (an element with the same tag and the
+ * same section id or field name, or a text node) and changing only its attributes, typed value and text, so a
+ * control being pressed or getting the focus stays in the page.
+ */
+function patchChildren(current: Element, next: DocumentFragment | Element): void {
+  const previous = Array.from(current.childNodes);
+  const kept = new Set<ChildNode>();
+  Array.from(next.childNodes).forEach((wanted, index) => {
+    const reused = previous.find((node) => !kept.has(node) && patchKey(node) === patchKey(wanted));
+    if (reused) {
+      kept.add(reused);
+      patchNode(reused, wanted);
+    }
+    const node = reused ?? wanted;
+    if (current.childNodes[index] !== node) {
+      current.insertBefore(node, current.childNodes[index] ?? null);
+    }
+  });
+  previous.filter((node) => !kept.has(node)).forEach((node) => node.remove());
+}
+
+function patchKey(node: ChildNode): string {
+  if (!(node instanceof Element)) {
+    return `#${node.nodeType}`;
+  }
+  return `${node.tagName}|${node.getAttribute('data-section-id') ?? node.getAttribute('name') ?? ''}`;
+}
+
+function patchNode(node: ChildNode, wanted: ChildNode): void {
+  if (!(node instanceof Element) || !(wanted instanceof Element)) {
+    if (node.nodeValue !== wanted.nodeValue) {
+      node.nodeValue = wanted.nodeValue;
+    }
+    return;
+  }
+  Array.from(node.attributes)
+    .filter((attribute) => !wanted.hasAttribute(attribute.name))
+    .forEach((attribute) => node.removeAttribute(attribute.name));
+  Array.from(wanted.attributes)
+    .filter((attribute) => node.getAttribute(attribute.name) !== attribute.value)
+    .forEach((attribute) => node.setAttribute(attribute.name, attribute.value));
+  // A field shows the markup's value, the draft or the saved one; a draft being typed already equals it, so its caret stays.
+  if (node instanceof HTMLInputElement && wanted instanceof HTMLInputElement && node.value !== wanted.value) {
+    node.value = wanted.value;
+  }
+  patchChildren(node, wanted);
 }
 
 /** The `data-sheet-control` name of the focused control inside an open practice sheet, if any. */
