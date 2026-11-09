@@ -2144,9 +2144,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         }
         practiceTemplate = { ...practiceTemplate, segment: practiceRangeStored };
         updateRestDisplay();
-        // The reverted move no longer applies from the next pass; a newer playback status stays.
-        if (statusMessage?.view === 'practice' && statusMessage.text === uiFeedbackMessage(locale, 'queued-range')) {
+        // The reverted move no longer applies from the next pass, also when a queued key notice hides it and would
+        // show it again; a newer playback status stays.
+        const queuedRange = uiFeedbackMessage(locale, 'queued-range');
+        if (statusMessage?.view === 'practice' && statusMessage.text === queuedRange) {
           setPracticeMessage('');
+        }
+        if (queuedKeyReplacedText === queuedRange) {
+          queuedKeyReplacedText = '';
         }
         showPracticeRangeMessage(messageFromError(error, uiFeedbackMessage(locale, 'practice-range-save-failed'), locale));
       });

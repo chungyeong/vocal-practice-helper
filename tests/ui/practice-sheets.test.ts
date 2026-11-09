@@ -425,8 +425,8 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
   describe('status line when a queued key returns to the playing pass key', () => {
     const status = () => control('.practice-message').textContent;
 
-    async function openWithPresenter(template: PracticeTemplate = createTemplate()) {
-      const app = await openPractice(template, { onSemitoneChange: vi.fn(), onResetSemitone: vi.fn(), onTempoRateChange: vi.fn() });
+    async function openWithPresenter(template: PracticeTemplate = createTemplate(), options: RenderAppOptions = {}) {
+      const app = await openPractice(template, { onSemitoneChange: vi.fn(), onResetSemitone: vi.fn(), onTempoRateChange: vi.fn(), ...options });
       openSettings();
       const presenter = createPracticeProgressPresenter({
         view: app,
@@ -511,6 +511,47 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       expect(status()).toBe('키 −1 준비 중 · 다음 반복부터 적용');
       control('[data-action="shift-up"]').click();
       expect(status()).toBe('1회차 재생 중');
+    });
+
+    // A failed range save reverts the move, so its next-pass note is withdrawn also while the queued key hides it.
+    describe('after a range move the queued key replaced', () => {
+      const queuedRange = '바꾼 구간은 다음 반복부터 적용됩니다.';
+      let rejectSave: (error: Error) => void = () => undefined;
+      const onPracticeRangeChange = () => new Promise<never>((_resolve, reject) => {
+        rejectSave = reject;
+      });
+
+      async function moveRangeWhilePlaying() {
+        const presenter = await openWithPresenter(createTemplate(), { onPracticeRangeChange });
+        presenter.handleSessionEvent({ type: 'playback-started', pass: 1 });
+        control<HTMLElement>('[data-sheet-layer="practice-settings"] .sheet-backdrop').click();
+        control('[data-action="open-range-sheet"]').click();
+        control('[data-action="range-end-later"]').click();
+        expect(status()).toBe(queuedRange);
+        control('[data-action="close-sheet"]').click();
+      }
+
+      it('does not show the reverted move note again when the key returns after the save failed', async () => {
+        await moveRangeWhilePlaying();
+        openSettings();
+        control('[data-action="shift-up"]').click();
+        expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+
+        rejectSave(new Error('quota'));
+        await vi.waitFor(() => expect(control('[data-practice-range-end]').textContent).toBe('01:00.0'));
+        expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+
+        control('[data-action="shift-down"]').click();
+        expect(status()).toBe('');
+      });
+
+      it('withdraws the reverted move note the same way without a key change', async () => {
+        await moveRangeWhilePlaying();
+
+        rejectSave(new Error('quota'));
+        await vi.waitFor(() => expect(control('[data-practice-range-end]').textContent).toBe('01:00.0'));
+        expect(status()).toBe('');
+      });
     });
   });
 
