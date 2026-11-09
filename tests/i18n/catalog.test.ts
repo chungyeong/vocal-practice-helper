@@ -1,6 +1,6 @@
 import { appSourceCopy, bootstrapFailureCopy, nativeAdCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
-import { liveVerdictWords, practiceScreenCopy, practiceTargetStatus } from '../../src/i18n/catalog';
+import { liveVerdictWords, practiceScreenCopy, practiceTargetStatus, sectionCopy } from '../../src/i18n/catalog';
 import type { LiveVerdict } from '../../src/practice/live-verdict';
 import { readFileSync } from 'node:fs';
 
@@ -952,5 +952,80 @@ describe('native app ad copy', () => {
   it('labels the choices as personalised and non-personalised ads in English', () => {
     expect(nativeAdCopy('en').personalisedOption).toBe('Personalised ads');
     expect(nativeAdCopy('en').nonPersonalisedOption).toBe('Non-personalised ads');
+  });
+});
+
+// Redesign 2026-11 §5-5 "R1-3 구현 기준": the copy of the A/B row, the saved sections in S4b, the resume row and the
+// save failures, in all six languages, with the Korean wording the SDD names.
+describe('saved section and resume copy (redesign §5-5 R1-3)', () => {
+  const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+  const OTHER_LOCALES = ['ja', 'zh-CN', 'zh-TW', 'es'] as const;
+  const FEEDBACK_KEYS = ['section-too-short', 'section-save-failed', 'key-save-failed', 'tempo-save-failed', 'last-practice-save-failed', 'last-practice-read-failed'] as const;
+  const FIELDS = ['tapStartLabel', 'tapEndLabel', 'chipsLabel', 'unsavedRange', 'nameLabel', 'memoLabel', 'deleteAction', 'deleteConfirm', 'tapHint', 'saveAction', 'limitReached', 'resumeLabel', 'wholeSong'] as const;
+  const feedback = uiFeedbackMessage as (locale: AppLocale, key: string) => string;
+
+  it.each(FEEDBACK_KEYS)('words the %s feedback in every locale without Hangul or pasted English outside Korean', (key) => {
+    const english = feedback('en', key);
+    expect(feedback('ko', key)).toMatch(KOREAN);
+    expect(english.length).toBeGreaterThan(0);
+    expect(english).not.toMatch(KOREAN);
+    for (const locale of OTHER_LOCALES) {
+      expect(feedback(locale, key).length, locale).toBeGreaterThan(0);
+      expect(feedback(locale, key), locale).not.toMatch(KOREAN);
+      expect(feedback(locale, key), locale).not.toBe(english);
+    }
+  });
+
+  it('keeps the six save failures and the A/B notice apart from each other in every locale', () => {
+    for (const locale of ['ko', 'en', ...OTHER_LOCALES] as const) {
+      expect(new Set(FEEDBACK_KEYS.map((key) => feedback(locale, key))).size, locale).toBe(FEEDBACK_KEYS.length);
+    }
+  });
+
+  it('uses the Korean wording of the SDD', () => {
+    expect(feedback('ko', 'section-too-short')).toBe('구간은 0.5초 이상이어야 해요');
+    expect(feedback('ko', 'section-save-failed')).toBe('구간을 저장하지 못했어요');
+    expect(feedback('ko', 'last-practice-save-failed')).toBe('이어서 연습 정보를 저장하지 못했어요');
+    expect(feedback('ko', 'last-practice-read-failed')).toBe('이어서 연습 정보를 읽지 못했어요');
+    const copy = sectionCopy('ko');
+    expect(copy.limitReached).toBe('구간은 20개까지 저장할 수 있어요');
+    expect(copy.unsavedRange).toBe('저장 안 된 구간');
+    expect(copy.deleteConfirm).toBe('지울까요?');
+    expect(copy.tapHint).toBe('재생 중에 A·B를 눌러도 바로 지정돼요');
+    expect(copy.resumeLabel).toBe('이어서 연습');
+    expect(copy.wholeSong).toBe('곡 전체');
+    expect(copy.defaultName(3)).toBe('구간 3');
+    expect(copy.length('17.0')).toBe('17.0초');
+  });
+
+  it('writes every section field in Korean for ko and without Hangul or pasted English elsewhere', () => {
+    const english = sectionCopy('en');
+    for (const field of FIELDS) {
+      expect(sectionCopy('ko')[field], field).toMatch(KOREAN);
+      expect(english[field].length, field).toBeGreaterThan(0);
+      expect(english[field], field).not.toMatch(KOREAN);
+      for (const locale of OTHER_LOCALES) {
+        expect(sectionCopy(locale)[field].length, `${locale} ${field}`).toBeGreaterThan(0);
+        expect(sectionCopy(locale)[field], `${locale} ${field}`).not.toMatch(KOREAN);
+        expect(sectionCopy(locale)[field], `${locale} ${field}`).not.toBe(english[field]);
+      }
+    }
+  });
+
+  it.each(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)('numbers the default section name and writes the length with its number in %s', (locale) => {
+    const copy = sectionCopy(locale);
+    expect(copy.defaultName(7)).toContain('7');
+    expect(copy.defaultName(7)).not.toBe(copy.defaultName(8));
+    expect(copy.length('2.5')).toContain('2.5');
+    if (locale !== 'ko') {
+      expect(copy.defaultName(7)).not.toMatch(KOREAN);
+      expect(copy.length('2.5')).not.toMatch(KOREAN);
+    }
+  });
+
+  it('names the default section with the word the range sheet uses for a section in each locale', () => {
+    for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+      expect(sectionCopy(locale).defaultName(1), locale).toContain(practiceScreenCopy(locale).rangeSheetTitle);
+    }
   });
 });
