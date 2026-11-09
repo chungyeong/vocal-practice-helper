@@ -117,8 +117,9 @@ export interface PracticeLaneOptions {
 }
 
 /**
- * The pitch lane: the big current note with the estimate badge beside it and the verdict on top, the chart with
- * the now line at two thirds, the rest display in its centre and, until the microphone is ready, the microphone gate.
+ * The pitch lane: the heading with the big current note, the estimate badge beside it and the verdict, the chart
+ * below it with the now line at two thirds, the rest display in its centre and, until the microphone is ready, the
+ * microphone gate.
  */
 export function practiceLaneMarkup(options: PracticeLaneOptions): string {
   const copy = practiceScreenCopy(options.locale);

@@ -1000,11 +1000,12 @@ function pitchHeadingStates(copy, notes) {
 }
 
 // Injects each note/status pair into the lane heading and measures it in one synchronous pass, so the live pitch
-// updater cannot interleave. The heading lies over the chart (redesign §5-1 R1-1): the note stays on one unclipped
-// line, the status wraps inside its pill and shows unless it is empty (§5-3 R1-2), both stay inside the lane, and
-// no text moves or resizes the chart. Every pair is measured again with the estimate badge beside the note in the
-// heading's first row, as an automatic-analysis song shows it: the badge stays unclipped beside the note, inside
-// the lane, and the heading keeps the height it has without the badge.
+// updater cannot interleave. The heading sits above the chart (redesign §5-1 R1-1, amended 2026-11-09): the note
+// stays on one unclipped line, the status wraps inside its pill and shows unless it is empty (§5-3 R1-2), both stay
+// inside the lane, and no text that keeps the heading height moves or resizes the chart; a stacked status that wraps
+// moves the chart down below it, which the chart test after this one checks. Every pair is measured again with the
+// estimate badge beside the note in the heading's first row, as an automatic-analysis song shows it: the badge stays
+// unclipped beside the note, inside the lane, and the heading keeps the height it has without the badge.
 async function laneHeadingLayout(page, { states, steady, besideOnly, overWide }, badgeText) {
   return page.evaluate(async ({ pairs, steadyPairs, besidePairs, wide, badgeLabel }) => {
     await document.fonts.ready;
@@ -1025,6 +1026,9 @@ async function laneHeadingLayout(page, { states, steady, besideOnly, overWide },
       problems.push(`unmeasurable note line height ${lineHeight}`);
     }
     let overWideWrapped = false;
+    // The pairs that keep the heading height: every steady state, and beside the note the octave notices too.
+    const keptPairs = getComputedStyle(heading).flexDirection === 'row' ? [...steadyPairs, ...besidePairs] : steadyPairs;
+    const kept = new Set(keptPairs.map((pair) => pair.join('\n')));
     const measure = (badge) => {
       const suffix = badge ? ' with the estimate badge' : '';
       for (const [noteText, statusText] of [...pairs, wide]) {
@@ -1065,7 +1069,7 @@ async function laneHeadingLayout(page, { states, steady, besideOnly, overWide },
           }
         }
         const box = chart.getBoundingClientRect();
-        if (['top', 'left', 'width', 'height'].some((side) => Math.abs(box[side] - chartBox[side]) > 0.5)) {
+        if (kept.has(`${noteText}\n${statusText}`) && ['top', 'left', 'width', 'height'].some((side) => Math.abs(box[side] - chartBox[side]) > 0.5)) {
           problems.push(`${label}: the chart moved to ${box.width.toFixed(1)}×${box.height.toFixed(1)} at (${box.left.toFixed(1)}, ${box.top.toFixed(1)})`);
         }
         const statusLine = parseFloat(getComputedStyle(status).lineHeight);
@@ -1079,7 +1083,6 @@ async function laneHeadingLayout(page, { states, steady, besideOnly, overWide },
     // this width; beside the note, for the octave notices too.
     [note.textContent, status.textContent] = steadyPairs[0];
     const steadyHeight = heading.getBoundingClientRect().height;
-    const keptPairs = getComputedStyle(heading).flexDirection === 'row' ? [...steadyPairs, ...besidePairs] : steadyPairs;
     const measureSteady = (suffix) => {
       for (const [noteText, statusText] of keptPairs) {
         note.textContent = noteText;
@@ -1104,7 +1107,7 @@ async function laneHeadingLayout(page, { states, steady, besideOnly, overWide },
   }, { pairs: states, steadyPairs: steady, besidePairs: besideOnly, wide: overWide, badgeLabel: badgeText });
 }
 
-test('fits the practice lane heading over the chart from 320 px to desktop in all six locales for every status', async ({ page }) => {
+test('fits the practice lane heading above the chart from 320 px to desktop in all six locales for every status', async ({ page }) => {
   test.setTimeout(180_000);
   // A silent microphone keeps the rendered empty state on its waiting label; the request completes on demand.
   await page.addInitScript(() => {
@@ -1155,6 +1158,128 @@ test('fits the practice lane heading over the chart from 320 px to desktop in al
     }
     if (!overWideWrapped) {
       problems.push(`${locale}: the over-wide status never wrapped inside its pill`);
+    }
+  }
+  expect(problems).toEqual([]);
+});
+
+// Redesign §5-1 R1-1 (amended 2026-11-09): the note and the verdict sit in the lane heading, and the chart and its
+// axis names start below it, so nothing in the heading covers what the chart draws. A song with an automatic
+// reference plays in a fixed G3–G4 range while the microphone alternates C4 (a curve) with G5 (a triangle at the
+// top edge), so the chart holds axis names and lines, the live curve, edge triangles, the reference line and the
+// upcoming blocks. At every width each heading state, with the estimate badge and without it, is injected and
+// measured in one synchronous pass against the chart box and every element the chart draws.
+function laneChartContentProblems(page, { states, overWide }) {
+  return page.evaluate(({ pairs }) => {
+    const problems = [];
+    const lane = document.querySelector('[data-practice-lane]');
+    const heading = lane.querySelector('.lane-heading');
+    const note = heading.querySelector('[data-live-note]');
+    const status = heading.querySelector('[data-live-status]');
+    const badge = heading.querySelector('[data-reference-estimate-badge]');
+    const chart = lane.querySelector('[data-lane-chart-box]');
+    const svg = chart.querySelector('[data-lane-chart]');
+    const original = [note.textContent, status.textContent];
+    const rect = (box) => `[${box.left.toFixed(1)}, ${box.top.toFixed(1)}, ${box.right.toFixed(1)}, ${box.bottom.toFixed(1)}]`;
+    const overlaps = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+    const describe = (element) => `${element.tagName.toLowerCase()}${element.textContent ? ` "${element.textContent}"` : ''}`;
+    const drawn = [...svg.querySelectorAll('text, path, rect, polygon, circle, line')];
+    const measure = (suffix) => {
+      for (const [noteText, statusText] of pairs) {
+        note.textContent = noteText;
+        status.textContent = statusText;
+        const label = `"${noteText}" + "${statusText}"${suffix}`;
+        const chartBox = chart.getBoundingClientRect();
+        const parts = [heading, ...heading.querySelectorAll('*')].map((element) => [element, element.getBoundingClientRect()]);
+        for (const [element, box] of parts) {
+          if (box.bottom > chartBox.top + 0.5) {
+            problems.push(`${label}: ${element.className || describe(element)} ${rect(box)} ends below the chart top ${chartBox.top.toFixed(1)}`);
+          }
+          for (const shape of drawn) {
+            const shapeBox = shape.getBoundingClientRect();
+            if (overlaps(box, shapeBox)) {
+              problems.push(`${label}: ${element.className || describe(element)} ${rect(box)} covers the chart's ${describe(shape)} ${rect(shapeBox)}`);
+            }
+          }
+        }
+      }
+    };
+    measure(' with the estimate badge');
+    badge.remove();
+    measure('');
+    heading.querySelector('.lane-note-row').append(badge);
+    [note.textContent, status.textContent] = original;
+    return problems;
+  }, { pairs: [...states, overWide] });
+}
+
+test('starts the lane chart and everything it draws below the heading from 320 px to desktop in all six locales for every heading state', async ({ page }) => {
+  test.setTimeout(600_000);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      configurable: true,
+      value: async () => {
+        const context = new AudioContext();
+        const oscillator = context.createOscillator();
+        const destination = context.createMediaStreamDestination();
+        oscillator.connect(destination);
+        oscillator.start();
+        await context.resume();
+        let high = false;
+        setInterval(() => {
+          high = !high;
+          oscillator.frequency.value = high ? 784 : 262;
+        }, 400);
+        return destination.stream;
+      }
+    });
+  });
+  const widths = [];
+  for (let width = 320; width <= 720; width += 4) {
+    widths.push(width);
+  }
+  widths.push(703, 705, 768, 1024, 1280);
+  // Every kind of drawing is on the chart: the song plays again whenever its repeats end.
+  const chartDrawsEverything = () => page.evaluate(() => {
+    const playback = document.querySelector('[data-action="toggle-playback"]');
+    if (playback?.dataset.playbackState === 'idle') {
+      playback.click();
+    }
+    const svg = document.querySelector('[data-lane-chart]');
+    return ['[data-pitch-axis] text', '[data-pitch-axis] line', '[data-live-curve] path', '[data-live-curve] polygon[data-pitch-edge="above"]', '[data-reference-curve] path', '[data-reference-blocks] rect']
+      .filter((selector) => !svg.querySelector(selector));
+  });
+
+  const problems = [];
+  for (const [locale, copy] of Object.entries(pitchHeadingCopy.locales)) {
+    await page.setViewportSize({ width: 414, height: 900 });
+    await page.goto('/');
+    await page.locator('[data-action="open-settings"]').click();
+    await page.locator(`[data-language-option="${locale}"]`).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await page.locator('[data-action="open-library"]').click();
+    await page.locator('[data-action="new-template"]').first().click();
+    await page.locator('input[type="file"]').setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: createToneWav(12, 220) });
+    await page.locator('[data-action="analyze-reference-pitches"]').click();
+    await expect(page.locator('[data-source-reference-curve] path')).toHaveCount(1, { timeout: 20_000 });
+    await page.locator('[data-action="start-practice"]').click();
+    await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.locator('[data-action="toggle-playback"]')).toBeEnabled();
+    await expect(page.locator('[data-reference-estimate-badge]')).toHaveCount(1);
+    await openPracticeSettings(page);
+    await page.locator('select[name="pitch-viewport-highest"]').selectOption('67');
+    await closeSheet(page);
+    await page.mouse.move(0, 0);
+    const notes = locale === 'ko' ? pitchHeadingCopy.notes.map((note) => KOREAN_NOTE_NAMES[note]) : pitchHeadingCopy.notes;
+    const states = pitchHeadingStates(copy, notes);
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(chartDrawsEverything, { timeout: 20_000 }).toEqual([]);
+      const found = await laneChartContentProblems(page, states);
+      problems.push(...found.slice(0, 3).map((problem) => `${locale} ${width} px: ${problem}`));
+      if (found.length > 3) {
+        problems.push(`${locale} ${width} px: ${found.length - 3} more`);
+      }
     }
   }
   expect(problems).toEqual([]);
