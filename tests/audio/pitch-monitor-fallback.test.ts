@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LivePitchMonitor, type AudioContextLike } from '../../src/audio/live-pitch-monitor';
 import {
   NextLivePitchMonitor,
   PitchWorkletUnavailableError,
   type NextAudioContextLike,
+  type WorkerLike,
   type WorkletNodeLike
 } from '../../src/audio/next-live-pitch-monitor';
 import type { DetectedPitch } from '../../src/audio/pitch';
@@ -341,6 +342,25 @@ describe('browserSupportsAudioWorklet', () => {
   });
 });
 
+function createDetectorWorkerFake() {
+  return {
+    onmessage: null as WorkerLike['onmessage'],
+    onerror: null as WorkerLike['onerror'],
+    onmessageerror: null as WorkerLike['onmessageerror'],
+    postMessage: vi.fn(),
+    terminate: vi.fn()
+  };
+}
+
+/** A detector Worker that ends with `fail` on a later task instead of sending its ready signal. */
+function failingDetectorWorker(fail: (worker: WorkerLike) => void): () => WorkerLike {
+  return () => {
+    const worker = createDetectorWorkerFake();
+    setTimeout(() => fail(worker), 0);
+    return worker;
+  };
+}
+
 /**
  * The real worklet and YIN monitors behind the wrapper, sharing one microphone: the fallback asks for the
  * microphone once, and a microphone failure is never retried with YIN.
@@ -349,7 +369,7 @@ function createRealPipelines(overrides: {
   getUserMedia?: () => Promise<MediaStream>;
   addModule?: () => Promise<void>;
   createWorkletNode?: () => WorkletNodeLike;
-  createWorker?: () => never;
+  createWorker?: () => WorkerLike;
   fetchWorkletFails?: boolean;
   workletContextState?: AudioContextState;
   resume?: () => Promise<void>;
@@ -380,13 +400,11 @@ function createRealPipelines(overrides: {
     mediaDevices,
     createAudioContext: () => workletContext,
     createWorkletNode: overrides.createWorkletNode ?? (() => workletNode),
-    createWorker: overrides.createWorker ?? (() => ({
-      onmessage: null,
-      onerror: null,
-      onmessageerror: null,
-      postMessage: vi.fn(),
-      terminate: vi.fn()
-    })),
+    createWorker: overrides.createWorker ?? (() => {
+      const worker = createDetectorWorkerFake();
+      queueMicrotask(() => worker.onmessage?.({ data: { type: 'ready' } } as MessageEvent));
+      return worker;
+    }),
     fetchResource: async (moduleUrl) => {
       if (overrides.fetchWorkletFails && moduleUrl.endsWith('.worklet.js')) {
         throw new TypeError('Failed to fetch');
@@ -437,11 +455,21 @@ function createRealPipelines(overrides: {
 }
 
 describe('FallbackPitchMonitor with the real worklet and YIN monitors', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it.each([
     ['the worklet module fetch fails', { fetchWorkletFails: true }],
     ['addModule rejects', { addModule: async () => { throw new DOMException('Unable to load a worklet', 'AbortError'); } }],
     ['the AudioWorkletNode cannot be created', { createWorkletNode: () => { throw new DOMException('no processor', 'InvalidStateError'); } }],
-    ['the detector Worker cannot be created', { createWorker: () => { throw new DOMException('Worker blocked', 'SecurityError'); } }]
+    ['the detector Worker cannot be created', { createWorker: () => { throw new DOMException('Worker blocked', 'SecurityError'); } }],
+    ['the detector Worker script fails to load before it is ready', {
+      createWorker: failingDetectorWorker((worker) => worker.onerror?.({ error: null, message: '' } as unknown as ErrorEvent))
+    }],
+    ['the detector Worker message cannot be decoded before it is ready', {
+      createWorker: failingDetectorWorker((worker) => worker.onmessageerror?.({} as MessageEvent))
+    }]
   ] as const)('falls back to YIN with one microphone request when %s', async (_case, overrides) => {
     const pipelines = createRealPipelines(overrides);
     const received: DetectedPitch[] = [];
@@ -459,6 +487,24 @@ describe('FallbackPitchMonitor with the real worklet and YIN monitors', () => {
 
     await pipelines.monitor.stop();
     expect(pipelines.trackStop).toHaveBeenCalledOnce();
+  });
+
+  it('falls back to YIN with one microphone request when the detector Worker is never ready', async () => {
+    vi.useFakeTimers();
+    const worker = createDetectorWorkerFake();
+    const pipelines = createRealPipelines({ createWorker: () => worker });
+    const received: DetectedPitch[] = [];
+
+    const starting = pipelines.monitor.start((pitch) => received.push(pitch));
+    await vi.advanceTimersByTimeAsync(5_000);
+    await starting;
+
+    expect(pipelines.getUserMedia).toHaveBeenCalledOnce();
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(pipelines.workletContext.close).toHaveBeenCalledOnce();
+    expect(pipelines.started).toEqual(['yin']);
+    expect(received.at(-1)).toEqual(expect.objectContaining({ voiced: true, note: 'A3' }));
+    await pipelines.monitor.stop();
   });
 
   it('reports a denied microphone after one request and starts no YIN', async () => {

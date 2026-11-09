@@ -109,6 +109,7 @@ const RAW_MICROPHONE_CONSTRAINTS: MediaStreamConstraints = {
 };
 const WORKLET_PROCESSOR_NAME = 'pitch-frame-capture';
 const VISIBLE_INTERVAL_MS = 40;
+const WORKER_READY_TIMEOUT_MS = 5_000;
 
 /**
  * The capture Worklet or the detector Worker could not be set up. It is raised before the microphone is
@@ -291,10 +292,18 @@ export class NextLivePitchMonitor {
       objectUrls: [],
       revokeObjectUrl: this.revokeObjectUrl
     };
+    // A detector Worker that dies after it is ready but before the start completes fails the start.
+    const startupDetectorFailures: unknown[] = [];
     try {
       const context = this.createAudioContext();
       resources.context = context;
-      const worklet = await this.prepareCapture(generation, context, resources);
+      const worklet = await this.prepareCapture(generation, context, resources, (error) => {
+        if (this.isRunning) {
+          void this.handleRuntimeFailure(generation, error);
+        } else {
+          startupDetectorFailures.push(error);
+        }
+      });
       if (!worklet) {
         await disposeResources(resources);
         return;
@@ -361,6 +370,9 @@ export class NextLivePitchMonitor {
         await disposeResources(resources);
         return;
       }
+      if (startupDetectorFailures.length > 0) {
+        throw startupDetectorFailures[0];
+      }
 
       this.stream = resources.stream;
       this.context = resources.context;
@@ -390,13 +402,16 @@ export class NextLivePitchMonitor {
   }
 
   /**
-   * Loads the capture Worklet, creates its node and the detector before the microphone is requested; a
-   * failure here is a PitchWorkletUnavailableError. Resolves null when a stop() superseded the start.
+   * Loads the capture Worklet, creates its node and the detector before the microphone is requested, and
+   * waits for the detector Worker's ready signal; a failure here, including a Worker that ends or stays
+   * silent before it is ready, is a PitchWorkletUnavailableError. A later Worker failure goes to
+   * `onDetectorFailure`. Resolves null when a stop() superseded the start.
    */
   private async prepareCapture(
     generation: number,
     context: NextAudioContextLike,
-    resources: OwnedResources
+    resources: OwnedResources,
+    onDetectorFailure: (error: unknown) => void
   ): Promise<WorkletNodeLike | null> {
     try {
       const captureConfig = selectNextPitchCaptureConfig(context.sampleRate);
@@ -414,6 +429,7 @@ export class NextLivePitchMonitor {
       resources.worklet = worklet;
       const detectorConfig = { ...captureConfig, sampleRate: context.sampleRate };
       let executor: PitchDetectorExecutor;
+      let workerExecutor: WorkerPitchDetectorExecutor | null = null;
       if (this.createDetectorExecutor) {
         executor = this.createDetectorExecutor(detectorConfig);
       } else {
@@ -421,13 +437,22 @@ export class NextLivePitchMonitor {
         if (generation !== this.generation) {
           return null;
         }
-        executor = new WorkerPitchDetectorExecutor(this.createWorker(workerBlobUrl), detectorConfig.sampleRate);
+        workerExecutor = new WorkerPitchDetectorExecutor(
+          this.createWorker(workerBlobUrl),
+          detectorConfig.sampleRate,
+          onDetectorFailure
+        );
+        executor = workerExecutor;
       }
       resources.detectorQueue = new LatestFrameDetectorQueue(
         executor,
         (result) => this.handleDetection(generation, result),
         (error) => void this.handleRuntimeFailure(generation, error)
       );
+      await workerExecutor?.ready;
+      if (generation !== this.generation) {
+        return null;
+      }
       return worklet;
     } catch (error) {
       throw new PitchWorkletUnavailableError(error);
@@ -604,9 +629,19 @@ function parseCapturedFrame(value: unknown, sessionOriginMs: number): CapturedPi
   };
 }
 
+/**
+ * Runs detection in the detector Worker. `ready` settles when the Worker sends its ready signal, and rejects
+ * when the Worker ends (an `error` or `messageerror` event) or stays silent for WORKER_READY_TIMEOUT_MS
+ * before that. A Worker that ends after it is ready fails the detection in flight and is reported to `onFailure`.
+ */
 class WorkerPitchDetectorExecutor implements PitchDetectorExecutor {
+  readonly ready: Promise<void>;
   private nextId = 0;
   private disposed = false;
+  private isReady = false;
+  private failed = false;
+  private readyTimer: ReturnType<typeof setTimeout> | null = null;
+  private settleReady: { resolve: () => void; reject: (error: unknown) => void } | null = null;
   private readonly pending = new Map<number, {
     resolve: (result: PitchDetection) => void;
     reject: (error: unknown) => void;
@@ -614,11 +649,18 @@ class WorkerPitchDetectorExecutor implements PitchDetectorExecutor {
 
   constructor(
     private readonly worker: WorkerLike,
-    private readonly sampleRate: number
+    private readonly sampleRate: number,
+    private readonly onFailure: (error: unknown) => void
   ) {
+    this.ready = new Promise<void>((resolve, reject) => {
+      this.settleReady = { resolve, reject };
+    });
+    this.readyTimer = setTimeout(() => {
+      this.fail(new Error(`Pitch detector worker was not ready within ${WORKER_READY_TIMEOUT_MS} ms.`));
+    }, WORKER_READY_TIMEOUT_MS);
     worker.onmessage = (event) => this.handleMessage(event.data);
-    worker.onerror = (event) => this.failAll(event.error ?? new Error(event.message));
-    worker.onmessageerror = () => this.failAll(new Error('Pitch worker message could not be decoded.'));
+    worker.onerror = (event) => this.fail(event.error ?? new Error(event.message || 'Pitch detector worker failed.'));
+    worker.onmessageerror = () => this.fail(new Error('Pitch worker message could not be decoded.'));
   }
 
   detect(frame: CapturedPitchFrame): Promise<PitchDetection> {
@@ -650,6 +692,7 @@ class WorkerPitchDetectorExecutor implements PitchDetectorExecutor {
       return;
     }
     this.disposed = true;
+    this.clearReadyTimer();
     this.worker.onmessage = null;
     this.worker.onerror = null;
     this.worker.onmessageerror = null;
@@ -658,6 +701,16 @@ class WorkerPitchDetectorExecutor implements PitchDetectorExecutor {
   }
 
   private handleMessage(value: unknown): void {
+    if (!this.isReady) {
+      if (value && typeof value === 'object' && (value as { type?: unknown }).type === 'ready') {
+        this.isReady = true;
+        this.clearReadyTimer();
+        this.settleReady?.resolve();
+      } else {
+        this.fail(new Error('Pitch worker sent a message before it was ready.'));
+      }
+      return;
+    }
     if (!value || typeof value !== 'object') {
       this.failAll(new Error('Pitch worker emitted an invalid result.'));
       return;
@@ -684,6 +737,28 @@ class WorkerPitchDetectorExecutor implements PitchDetectorExecutor {
       clarity: result.clarity,
       rms: result.rms
     });
+  }
+
+  /** The Worker ended: before it is ready the start cannot use it, after it the run fails. */
+  private fail(error: unknown): void {
+    if (this.disposed || this.failed) {
+      return;
+    }
+    this.failed = true;
+    this.clearReadyTimer();
+    if (!this.isReady) {
+      this.settleReady?.reject(error);
+      return;
+    }
+    this.failAll(error);
+    this.onFailure(error);
+  }
+
+  private clearReadyTimer(): void {
+    if (this.readyTimer !== null) {
+      clearTimeout(this.readyTimer);
+      this.readyTimer = null;
+    }
   }
 
   private failAll(error: unknown): void {

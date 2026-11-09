@@ -668,9 +668,13 @@ describe('the octave notice of the Practice live status (Target-note feedback 2,
 
   it.each([
     ['a frame outside the band', frame(450, 'A4', 0)],
-    ['an unvoiced frame', frame(450, '—', 0, A4, false)],
+    // The note stays in the band, so only the voiced flag restarts the run.
+    ['an unvoiced frame with an in-band note', frame(450, 'A3', 0, A4, false)],
     ['a frame with no target', frame(450, 'A3', 0, null)],
-    ['a frame with a malformed target', frame(450, 'A3', 0, { midi: 69.5, kind: 'warmup' })]
+    ['a frame with a malformed target', frame(450, 'A3', 0, { midi: 69.5, kind: 'warmup' })],
+    ['an in-band frame whose timestamp is not a number', { ...frame(450, 'A3', 0), timestampMs: Number.NaN }],
+    // 350 ms comes after the frame at 400 ms: the run restarts there, so 800 ms is 0.45 s into it.
+    ['an in-band frame whose timestamp goes backwards', frame(350, 'A3', 0)]
   ])('restarts at %s', (_name, interruption) => {
     expect(restartsAt(interruption)).toEqual(Array(10).fill(null));
   });
