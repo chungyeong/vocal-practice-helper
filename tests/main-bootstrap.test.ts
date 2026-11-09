@@ -396,6 +396,9 @@ function practiceMessage(root: HTMLElement): string | null | undefined {
 // vi.waitFor's default second while other test files run in parallel. Polling every 5 ms instead of the
 // default 50 ms lets a wait see its condition within a few timer turns of it becoming true.
 const COLD_BOOT_WAIT = { timeout: 4_000, interval: 5 };
+// A cold boot may use the whole 4 s wait and a test then waits further, so the test budget must cover
+// more than one cold boot wait rather than Vitest's 5 s default (the Docker test stage runs every file at once).
+vi.setConfig({ testTimeout: 15_000 });
 
 /**
  * Runs src/main.ts against a fresh store and resolves once its first recovery-list load settled and the
