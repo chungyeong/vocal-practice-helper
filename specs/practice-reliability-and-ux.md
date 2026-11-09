@@ -461,6 +461,10 @@ single-buffer cache, pending semantics, and failure degradation.
    A short loud unclear burst, such as the microphone start transient, must
    not lock out a steady clear voice that follows it without a pause: that
    voice is accepted within 500 ms of the burst ending.
+   The 80 ms leap limit applies at every transition position and at 44.1, 48
+   and 96 kHz when every frame reaches the detector; when the detector keeps
+   only every second or third frame, a leap still needs no more delivered
+   frames than at the full rate, and the noise and burst limits still hold.
 9. Superseded by the 2026-11 redesign decision (specs/redesign-2026-11.md §9.4):
    the AudioWorklet capture with the Pitchy detector Worker and its sequence
    filter is the default pipeline, and the YIN `LivePitchMonitor` is the
