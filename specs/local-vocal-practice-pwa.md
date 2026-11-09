@@ -90,7 +90,7 @@ video with their pitch movement for later review.
 (From R1-4 the flow and information architecture below are superseded by
 `specs/redesign-2026-11.md` §4: tabs Home / 내 곡, add a song from a file,
 그냥 불러 보기, a built-in warm-up, and automatic reference analysis; the
-editor is removed in R1-4b.)
+editor is removed in R1-4.)
 
 1. The user opens the local library and chooses an existing template or creates
    a new one.
