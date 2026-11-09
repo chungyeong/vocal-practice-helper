@@ -505,7 +505,10 @@ single-buffer cache, pending semantics, and failure degradation.
    MIDI note and kind: `warmup`, `estimate` (automatic analysis), or `manual`
    (a legacy manual reference). The same target is attached to the live frame
    shown in Practice, the recording overlay, and the stored recording frame.
-2. With a target, the status compares the frame's calibrated pitch (its note
+2. (Amended 2026-11-09 by `specs/redesign-2026-11.md` §5-3 "R1-2 구현 기준":
+   Practice shows a four-step verdict from a stable, period-averaged median with
+   a 0.25 s hold, and no nearest-semitone status without a target; the
+   recording overlay and the take summary keep the rules below.) With a target, the status compares the frame's calibrated pitch (its note
    and cents, not the raw frequency) with the target itself, without octave
    folding (specs/redesign-2026-11.md §9.5): a deviation of at most 25 cents is
    on target, above is high, below is low, and the target note is named. In
