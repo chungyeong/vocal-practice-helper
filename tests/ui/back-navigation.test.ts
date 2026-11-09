@@ -669,7 +669,10 @@ describe('the practice activity signal (§9.2)', () => {
           listTemplates: async () => [template],
           deleteTemplate: async () => undefined,
           updateWarmupTemplate: async () => template,
-          updateTemplateSegment: async () => template
+          updateTemplateSegment: async () => template,
+          updateTemplateSections: async () => template,
+          updateTemplatePlayback: async () => template,
+          setLastPracticeTemplateId: async () => undefined
         },
         audio: { load: vi.fn(async () => 0), unload: vi.fn(), getWaveformPeaks: vi.fn(() => []), preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })) },
         session: {
@@ -681,6 +684,7 @@ describe('the practice activity signal (§9.2)', () => {
           pauseForBackground: vi.fn(async () => undefined),
           stop: vi.fn(),
           changeSemitone: vi.fn(),
+          changeTempo: vi.fn(),
           updateSegment: vi.fn()
         },
         warmup,
@@ -792,7 +796,10 @@ describe('the practice activity signal (§9.2)', () => {
           listTemplates: async () => [template],
           deleteTemplate: async () => undefined,
           updateWarmupTemplate: async () => template,
-          updateTemplateSegment: async () => template
+          updateTemplateSegment: async () => template,
+          updateTemplateSections: async () => template,
+          updateTemplatePlayback: async () => template,
+          setLastPracticeTemplateId: async () => undefined
         },
         audio: { load: vi.fn(async () => 180), unload: vi.fn(), getWaveformPeaks: vi.fn(() => []), preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })) },
         session,

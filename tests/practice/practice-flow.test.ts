@@ -165,6 +165,13 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
   vi.stubGlobal('AudioContext', FakeAudioContext);
   const byId = new Map(templates.map((template) => [template.id, template]));
   const missingSources = new Set(options.missingSources ?? []);
+  const listedTemplate = (templateId: string): PracticeTemplate => {
+    const template = byId.get(templateId);
+    if (!template) {
+      throw new Error(`the practice flow lists no template ${templateId}`);
+    }
+    return template;
+  };
   const store = {
     getTemplate: async (templateId: string) => byId.get(templateId) ?? null,
     getSourceBlob: async (templateId: string) => (
@@ -178,7 +185,11 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
     },
     updateTemplateSegment: async (): Promise<PracticeTemplate> => {
       throw new Error('the practice flow moves no range');
-    }
+    },
+    // Key, tempo and section saves succeed; this store's reads keep returning the templates it was given.
+    updateTemplateSections: async (templateId: string, sections: NonNullable<PracticeTemplate['sections']>, updatedAt: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), sections, updatedAt }),
+    updateTemplatePlayback: async (templateId: string, playback: { semitoneShift?: number; tempoRate?: number }, updatedAt: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), ...playback, updatedAt }),
+    setLastPracticeTemplateId: async () => undefined
   };
   const audio = new LocalAudioEngine();
   let createdTemplates = 0;

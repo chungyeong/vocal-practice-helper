@@ -3647,3 +3647,644 @@ function createDeferredValue<T>(): DeferredValue<T> {
   });
   return { promise, resolve: (value) => handlers.resolve(value), reject: (error) => handlers.reject(error) };
 }
+
+// Redesign 2026-11 §5-5 "R1-3 구현 기준": the range sheet (S4b) lists the saved sections as chips, shows the
+// current range in a card that renames, notes and deletes a matching section, saves an unsaved range under a
+// default name, and Home has the resume row; key and tempo changes are saved to the song.
+describe('saved sections, the resume row and the key and tempo saves (redesign §5-5 R1-3)', () => {
+  type SavedSectionFixture = NonNullable<PracticeTemplate['sections']>[number];
+  type SaveResult = PracticeTemplate | { template: PracticeTemplate; listRefresh: 'list-refresh-failed' } | 'superseded';
+  const CHORUS: SavedSectionFixture = { id: 's-1', name: '후렴', startSec: 95, endSec: 112, memo: '숨 먼저' };
+  const VERSE: SavedSectionFixture = { id: 's-2', name: '1절', startSec: 10, endSec: 40, memo: '' };
+  const WHOLE: SavedSectionFixture = { id: 's-3', name: '전체', startSec: 0, endSec: 180, memo: '' };
+
+  let root: HTMLDivElement;
+  let apps: ReturnType<typeof renderApp>[] = [];
+
+  beforeEach(() => {
+    root = document.createElement('div');
+    document.body.append(root);
+  });
+
+  afterEach(() => {
+    apps.forEach((app) => app.destroy());
+    apps = [];
+    root.remove();
+    vi.useRealTimers();
+  });
+
+  function createSectionSaves() {
+    const saves: Array<{ sections: SavedSectionFixture[] } & DeferredValue<SaveResult>> = [];
+    const onPracticeSectionsChange = vi.fn((templateId: string, sections: SavedSectionFixture[]) => {
+      const deferred = createDeferredValue<SaveResult>();
+      saves.push({ sections, ...deferred });
+      void templateId;
+      return deferred.promise;
+    });
+    return { saves, onPracticeSectionsChange };
+  }
+
+  function mount(options: Parameters<typeof renderProductionApp>[1] = {}) {
+    const app = renderApp(root, options);
+    apps.push(app);
+    return app;
+  }
+
+  async function openSong(template: PracticeTemplate = createTemplate({ sections: [CHORUS, VERSE] }), options: Parameters<typeof renderProductionApp>[1] = {}) {
+    const sectionSaves = createSectionSaves();
+    const onPracticeRangeChange = vi.fn(async (templateId: string, segment: PracticeTemplate['segment']) => createTemplate({ id: templateId, segment }));
+    const onTogglePlayback = vi.fn(async () => 'playing' as const);
+    const app = mount({
+      onOpenTemplate: async () => template,
+      onPracticeSectionsChange: sectionSaves.onPracticeSectionsChange,
+      onPracticeRangeChange,
+      onTogglePlayback,
+      ...options
+    });
+    app.setTemplates([template]);
+    root.querySelector<HTMLButtonElement>(`[data-action="open-template"][data-template-id="${template.id}"]`)?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+    root.querySelector<HTMLButtonElement>('[data-action="open-range-sheet"]')?.click();
+    return { app, ...sectionSaves, onPracticeRangeChange, onTogglePlayback };
+  }
+
+  const sheetOpen = () => root.querySelector<HTMLElement>('[data-sheet-layer="range"]')?.hidden === false;
+  const chips = () => Array.from(root.querySelectorAll<HTMLButtonElement>('[data-section-chips] [data-action="select-section"]'));
+  const chip = (id: string) => {
+    const found = chips().find((button) => button.dataset.sectionId === id);
+    if (!found) {
+      throw new Error(`no chip for ${id}`);
+    }
+    return found;
+  };
+  const card = () => {
+    const element = root.querySelector<HTMLElement>('[data-section-card]');
+    if (!element) {
+      throw new Error('no current section card');
+    }
+    return element;
+  };
+  const field = (name: 'section-name' | 'section-memo' | 'section-new-name') => {
+    const input = root.querySelector<HTMLInputElement>(`[name="${name}"]`);
+    if (!input) {
+      throw new Error(`no ${name} field`);
+    }
+    return input;
+  };
+  const saveRow = () => {
+    const row = root.querySelector<HTMLElement>('[data-section-save]');
+    if (!row) {
+      throw new Error('no save row');
+    }
+    return row;
+  };
+  const button = (action: string) => {
+    const found = root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+    if (!found) {
+      throw new Error(`no ${action} button`);
+    }
+    return found;
+  };
+  const failureLine = () => root.querySelector<HTMLElement>('[data-practice-failure]');
+  const type = (input: HTMLInputElement, value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const commit = (input: HTMLInputElement) => input.dispatchEvent(new Event('change', { bubbles: true }));
+  const enter = (input: HTMLInputElement, isComposing = false) => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing }));
+
+  describe('chips and the current section card', () => {
+    it('lists the saved sections as chips with their times, the current one selected, above the card, the fine-tune and the save row', async () => {
+      await openSong();
+
+      expect(chips().map((element) => element.textContent)).toEqual(['후렴1:35.0–1:52.0', '1절0:10.0–0:40.0']);
+      expect(chips().map((element) => element.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+      const order = ['[data-section-chips]', '[data-section-card]', '[data-practice-range]', '[data-section-tap-hint]', '[data-section-save]']
+        .map((selector) => root.querySelector(`[data-sheet="range"] ${selector}`));
+      expect(order.every(Boolean)).toBe(true);
+      for (let index = 1; index < order.length; index += 1) {
+        expect(order[index - 1]?.compareDocumentPosition(order[index] as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      }
+      expect(root.querySelector('[data-section-tap-hint]')?.textContent).toBe('재생 중에 A·B를 눌러도 바로 지정돼요');
+    });
+
+    it('shows the matching section in the card with its times, length, name, memo and delete, and hides the save row', async () => {
+      await openSong();
+
+      expect(field('section-name').value).toBe('후렴');
+      expect(field('section-memo').value).toBe('숨 먼저');
+      expect(card().querySelector('[data-section-times]')?.textContent).toBe('1:35.0–1:52.0 · 17.0초');
+      expect(button('delete-section').textContent).toBe('지우기');
+      expect(saveRow().hidden).toBe(true);
+    });
+
+    it('shows an unsaved range with its times only, and the save row with the next default name', async () => {
+      await openSong(createTemplate({ sections: [VERSE, { ...VERSE, id: 's-4', name: '구간 1', startSec: 50 }, { ...VERSE, id: 's-5', name: '구간 3', startSec: 60, endSec: 70 }] }));
+
+      expect(card().textContent).toContain('저장 안 된 구간');
+      expect(card().querySelector('[data-section-times]')?.textContent).toBe('1:35.0–1:52.0 · 17.0초');
+      expect(card().querySelector('input')).toBeNull();
+      expect(saveRow().hidden).toBe(false);
+      expect(field('section-new-name').placeholder).toBe('구간 2');
+    });
+
+    it('makes the first of two equal sections the one the card shows', async () => {
+      await openSong(createTemplate({ sections: [VERSE, { ...CHORUS, id: 's-6', name: '앞 후렴' }, CHORUS] }));
+
+      expect(field('section-name').value).toBe('앞 후렴');
+      expect(chips().map((element) => element.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+    });
+
+    it('makes a chosen chip the current range through the range rules, keeping the sheet open and playback going', async () => {
+      const { app, onPracticeRangeChange, onTogglePlayback } = await openSong();
+      app.setPlaybackState('playing');
+
+      chip('s-2').click();
+
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('template-1', { startSec: 10, endSec: 40, sourceDurationSec: 180 });
+      expect(chip('s-2').getAttribute('aria-pressed')).toBe('true');
+      expect(field('section-name').value).toBe('1절');
+      expect(root.querySelector('[data-practice-range-start]')?.textContent).toBe('00:10.0');
+      expect(root.querySelector('[data-action="tap-range-start"]')?.textContent).toBe('A 0:10.0');
+      expect(root.querySelector('.practice-message')?.textContent).toBe(uiFeedbackMessage('ko', 'queued-range'));
+      expect(sheetOpen()).toBe(true);
+      expect(onTogglePlayback).not.toHaveBeenCalled();
+      expect(root.querySelector('[data-action="toggle-playback"]')?.getAttribute('data-playback-state')).toBe('playing');
+    });
+
+    it('stores a chip of the whole song as no range', async () => {
+      const { onPracticeRangeChange } = await openSong(createTemplate({ sections: [CHORUS, WHOLE] }));
+
+      chip('s-3').click();
+
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('template-1', null);
+      expect(chip('s-3').getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('saves nothing for the chip of the current range', async () => {
+      const { onPracticeRangeChange } = await openSong();
+
+      chip('s-1').click();
+
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the save row', () => {
+    it('saves the current range under the next default name with an empty memo, and the card then shows it', async () => {
+      const { onPracticeSectionsChange, onTogglePlayback } = await openSong(createTemplate({ sections: [{ ...VERSE, name: '구간 1' }] }));
+
+      button('save-section').click();
+
+      expect(onPracticeSectionsChange).toHaveBeenCalledOnce();
+      const [templateId, saved] = onPracticeSectionsChange.mock.calls[0] ?? [];
+      expect(templateId).toBe('template-1');
+      expect(saved?.map(({ name, startSec, endSec, memo }) => ({ name, startSec, endSec, memo }))).toEqual([
+        { name: '구간 1', startSec: 10, endSec: 40, memo: '' },
+        { name: '구간 2', startSec: 95, endSec: 112, memo: '' }
+      ]);
+      expect(saved?.[1]?.id).toMatch(/\S/);
+      expect(saved?.[1]?.id).not.toBe(saved?.[0]?.id);
+      expect(field('section-name').value).toBe('구간 2');
+      expect(saveRow().hidden).toBe(true);
+      expect(sheetOpen()).toBe(true);
+      expect(onTogglePlayback).not.toHaveBeenCalled();
+    });
+
+    it('saves a typed name trimmed, and the whole song as 0 to the song length', async () => {
+      const { onPracticeSectionsChange } = await openSong(createTemplate({ segment: null, sections: [] }));
+
+      type(field('section-new-name'), '  고음  ');
+      button('save-section').click();
+
+      expect(onPracticeSectionsChange.mock.calls[0]?.[1]).toEqual([expect.objectContaining({ name: '고음', startSec: 0, endSec: 180 })]);
+    });
+
+    it('counts a typed name in code points and cuts it at 30 only when it is saved', async () => {
+      const { onPracticeSectionsChange } = await openSong(createTemplate({ sections: [] }));
+      const microphones = '🎤'.repeat(20);
+
+      expect(field('section-new-name').hasAttribute('maxlength')).toBe(false);
+      type(field('section-new-name'), microphones);
+      button('save-section').click();
+
+      expect(onPracticeSectionsChange.mock.calls[0]?.[1]?.[0]?.name).toBe(microphones);
+    });
+
+    it('turns save off and says why when 20 sections are saved', async () => {
+      const twenty = Array.from({ length: 20 }, (_, index) => ({ ...VERSE, id: `full-${index}`, name: `n${index}`, startSec: index, endSec: index + 1 }));
+      const { onPracticeSectionsChange } = await openSong(createTemplate({ sections: twenty }));
+
+      expect(button('save-section').disabled).toBe(true);
+      expect(root.querySelector('[data-section-limit]')?.textContent).toBe('구간은 20개까지 저장할 수 있어요');
+      button('save-section').click();
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+    });
+
+    it('keeps the typed name through a redraw of the screen', async () => {
+      const { app, onPracticeSectionsChange } = await openSong(createTemplate({ sections: [] }));
+      type(field('section-new-name'), '브릿지');
+
+      app.setShowReference(false);
+
+      expect(field('section-new-name').value).toBe('브릿지');
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('renaming, the memo and deleting', () => {
+    it('saves a new name when the input ends with Enter, not during a Korean composition, and keeps the sheet open', async () => {
+      const { onPracticeSectionsChange, onTogglePlayback } = await openSong();
+      type(field('section-name'), '후렴 고음');
+
+      enter(field('section-name'), true);
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+      enter(field('section-name'));
+
+      expect(onPracticeSectionsChange).toHaveBeenCalledOnce();
+      expect(onPracticeSectionsChange.mock.calls[0]?.[1]).toEqual([{ ...CHORUS, name: '후렴 고음' }, VERSE]);
+      expect(chips()[0]?.textContent).toContain('후렴 고음');
+      expect(sheetOpen()).toBe(true);
+      expect(onTogglePlayback).not.toHaveBeenCalled();
+    });
+
+    it('saves a name or memo when its field loses focus, and never for a redraw while typing', async () => {
+      const { app, onPracticeSectionsChange } = await openSong();
+      type(field('section-memo'), '−2키로');
+
+      app.setNoteNotation('korean');
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+      expect(field('section-memo').value).toBe('−2키로');
+      commit(field('section-memo'));
+
+      expect(onPracticeSectionsChange.mock.calls[0]?.[1]).toEqual([{ ...CHORUS, memo: '−2키로' }, VERSE]);
+    });
+
+    it('saves the typed name and memo when the sheet closes', async () => {
+      const { onPracticeSectionsChange } = await openSong();
+      type(field('section-name'), '후렴 2');
+
+      button('close-sheet').click();
+
+      expect(onPracticeSectionsChange).toHaveBeenCalledWith('template-1', [{ ...CHORUS, name: '후렴 2' }, VERSE]);
+    });
+
+    it('restores the name instead of saving an empty one', async () => {
+      const { onPracticeSectionsChange } = await openSong();
+      type(field('section-name'), '   ');
+
+      commit(field('section-name'));
+
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+      expect(field('section-name').value).toBe('후렴');
+    });
+
+    it('cuts a name to 30 code points and a memo to 60 when they are saved', async () => {
+      const { onPracticeSectionsChange } = await openSong();
+      expect(field('section-name').hasAttribute('maxlength')).toBe(false);
+      expect(field('section-memo').hasAttribute('maxlength')).toBe(false);
+
+      type(field('section-name'), `${'가'.repeat(29)}🎤🎤`);
+      commit(field('section-name'));
+
+      expect(onPracticeSectionsChange.mock.calls[0]?.[1]?.[0]?.name).toBe(`${'가'.repeat(29)}🎤`);
+    });
+
+    it('asks once before deleting, deletes on the second press and leaves the current range as it is', async () => {
+      const { onPracticeSectionsChange, onPracticeRangeChange, onTogglePlayback } = await openSong();
+
+      button('delete-section').click();
+      expect(button('delete-section').textContent).toBe('지울까요?');
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+      button('delete-section').click();
+
+      expect(onPracticeSectionsChange).toHaveBeenCalledWith('template-1', [VERSE]);
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+      expect(root.querySelector('[data-practice-range-start]')?.textContent).toBe('01:35.0');
+      expect(card().textContent).toContain('저장 안 된 구간');
+      expect(saveRow().hidden).toBe(false);
+      expect(sheetOpen()).toBe(true);
+      expect(onTogglePlayback).not.toHaveBeenCalled();
+    });
+
+    it('takes a chip press back from the delete question without deleting, and still selects the chip', async () => {
+      const { onPracticeSectionsChange, onPracticeRangeChange } = await openSong();
+      button('delete-section').click();
+
+      chip('s-2').click();
+
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+      expect(onPracticeRangeChange).toHaveBeenCalledWith('template-1', { startSec: 10, endSec: 40, sourceDurationSec: 180 });
+      expect(button('delete-section').textContent).toBe('지우기');
+      button('delete-section').click();
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+    });
+
+    it('takes a press elsewhere in the sheet back from the delete question', async () => {
+      const { onPracticeSectionsChange } = await openSong();
+      button('delete-section').click();
+
+      root.querySelector<HTMLElement>('[data-section-tap-hint]')?.click();
+
+      expect(button('delete-section').textContent).toBe('지우기');
+      button('delete-section').click();
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+    });
+
+    it('takes the delete question back after 3 s', async () => {
+      const { onPracticeSectionsChange } = await openSong();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      button('delete-section').click();
+
+      vi.advanceTimersByTime(2_999);
+      expect(button('delete-section').textContent).toBe('지울까요?');
+      vi.advanceTimersByTime(1);
+
+      expect(button('delete-section').textContent).toBe('지우기');
+      button('delete-section').click();
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('section saves', () => {
+    it('shows the stored list again and says so on the failure line, in and out of the sheet, when a save fails', async () => {
+      const { saves } = await openSong();
+      button('delete-section').click();
+      button('delete-section').click();
+      expect(chips()).toHaveLength(1);
+
+      saves[0]?.reject(new Error('IndexedDB internal detail'));
+
+      await vi.waitFor(() => expect(chips()).toHaveLength(2));
+      expect(failureLine()?.textContent).toBe('구간을 저장하지 못했어요');
+      expect(failureLine()?.hidden).toBe(false);
+      expect(root.querySelector('[data-practice-range-message]')?.textContent).toBe('구간을 저장하지 못했어요');
+      expect(root.textContent).not.toContain('IndexedDB internal detail');
+      expect(field('section-name').value).toBe('후렴');
+    });
+
+    it('goes back to the last stored list, not a superseded one, when the latest save fails', async () => {
+      const { saves } = await openSong();
+      type(field('section-memo'), 'a');
+      commit(field('section-memo'));
+      type(field('section-memo'), 'b');
+      commit(field('section-memo'));
+
+      saves[0]?.resolve('superseded');
+      saves[1]?.reject(new Error('quota'));
+
+      await vi.waitFor(() => expect(failureLine()?.textContent).toBe('구간을 저장하지 못했어요'));
+      expect(field('section-memo').value).toBe('숨 먼저');
+    });
+
+    it('goes back to the list a successful save stored when a later one fails', async () => {
+      const { saves } = await openSong();
+      type(field('section-memo'), 'a');
+      commit(field('section-memo'));
+      saves[0]?.resolve(createTemplate({ sections: [{ ...CHORUS, memo: 'a' }, VERSE] }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      type(field('section-memo'), 'b');
+      commit(field('section-memo'));
+
+      saves[1]?.reject(new Error('quota'));
+
+      await vi.waitFor(() => expect(failureLine()?.textContent).toBe('구간을 저장하지 못했어요'));
+      expect(field('section-memo').value).toBe('a');
+    });
+
+    it('keeps the in-memory sections when a title save and a repeat save resolve with an older list', async () => {
+      const { saves } = await openSong(createTemplate({ sections: [] }), {
+        onPracticeTitleChange: async (templateId, name) => createTemplate({ id: templateId, name, sections: [] }),
+        onPracticeRepeatSettingsChange: async ({ loopCount, restSeconds }) => createTemplate({ loopCount, restSeconds, sections: [] })
+      });
+      button('save-section').click();
+      const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+      const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+      if (!title || !loops) {
+        throw new Error('no title or repeat control');
+      }
+      title.value = 'Renamed';
+      title.dispatchEvent(new Event('change', { bubbles: true }));
+      loops.value = '2';
+      loops.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(chips().map((element) => element.dataset.sectionId)).toEqual([saves[0]?.sections[0]?.id]);
+      expect(saveRow().hidden).toBe(true);
+    });
+
+    it('lists the saved sections on Home when a save settles after the student left, and shows no message there', async () => {
+      const template = createTemplate({ sections: [] });
+      const { saves } = await openSong(template, { lastPracticeTemplateId: 'template-1' });
+      button('save-section').click();
+      button('close-sheet').click();
+      button('open-library').click();
+      await vi.waitFor(() => expect(root.querySelector('[data-view="home"]')).not.toBeNull());
+      expect(root.querySelector('[data-action="resume-practice"]')?.textContent).toContain('1:35.0–1:52.0');
+
+      saves[0]?.resolve(createTemplate({ sections: saves[0]?.sections }));
+
+      await vi.waitFor(() => expect(root.querySelector('[data-action="resume-practice"]')?.textContent).toContain('구간 1'));
+      expect(root.querySelector('.home-message')?.textContent).toBe('');
+    });
+
+    it('shows nothing on Home when a save fails after the student left', async () => {
+      const { saves } = await openSong(createTemplate({ sections: [] }));
+      button('save-section').click();
+      button('close-sheet').click();
+      button('open-library').click();
+      await vi.waitFor(() => expect(root.querySelector('[data-view="home"]')).not.toBeNull());
+
+      saves[0]?.reject(new Error('quota'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(root.querySelector('.home-message')?.textContent).toBe('');
+      expect(root.textContent).not.toContain('구간을 저장하지 못했어요');
+    });
+  });
+
+  describe('the resume row on Home', () => {
+    it.each([
+      ['the section name when the range is a saved section', createTemplate({ sections: [CHORUS] }), '후렴'],
+      ['the whole song when there is no range', createTemplate({ segment: null }), '곡 전체'],
+      ['start–end for an unsaved range', createTemplate(), '1:35.0–1:52.0']
+    ])('names the song and %s', (_case, template, label) => {
+      mount({ lastPracticeTemplateId: 'template-1' });
+      apps[0]?.setTemplates([template]);
+
+      const row = root.querySelector<HTMLElement>('[data-action="resume-practice"]');
+      expect(row?.dataset.resumeTemplateId).toBe('template-1');
+      expect(row?.querySelector('strong')?.textContent).toBe('후렴 고음 반복');
+      expect(row?.querySelector('[data-resume-range]')?.textContent).toBe(label);
+      expect(row?.textContent).toContain('이어서 연습');
+      expect(row?.hasAttribute('data-template-id')).toBe(false);
+      // The row sits at the top of Home, before the intro.
+      expect(row?.compareDocumentPosition(root.querySelector('.home-intro') as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it('shows no row without a last practice song, for one that is gone and for a warm-up', () => {
+      const app = mount({ lastPracticeTemplateId: null });
+      app.setTemplates([createTemplate()]);
+      expect(root.querySelector('[data-action="resume-practice"]')).toBeNull();
+
+      app.setLastPracticeTemplateId('deleted');
+      expect(root.querySelector('[data-action="resume-practice"]')).toBeNull();
+
+      app.setTemplates([createTemplate({ id: 'w', type: 'warmup', segment: null })]);
+      app.setLastPracticeTemplateId('w');
+      expect(root.querySelector('[data-action="resume-practice"]')).toBeNull();
+      expect(root.querySelector('[data-resume-read-failure]')).toBeNull();
+    });
+
+    it('opens the song like the list does, without starting playback', async () => {
+      const onOpenTemplate = vi.fn(async () => createTemplate());
+      const onTogglePlayback = vi.fn();
+      const app = mount({ lastPracticeTemplateId: 'template-1', onOpenTemplate, onTogglePlayback });
+      app.setTemplates([createTemplate()]);
+
+      root.querySelector<HTMLButtonElement>('[data-action="resume-practice"]')?.click();
+
+      await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+      expect(onOpenTemplate).toHaveBeenCalledWith('template-1');
+      expect(onTogglePlayback).not.toHaveBeenCalled();
+    });
+
+    it('says the last practice song could not be read in place of the row, until one is stored', () => {
+      const app = mount({ lastPracticeReadFailed: true });
+      app.setTemplates([createTemplate()]);
+
+      expect(root.querySelector('[data-resume-read-failure]')?.textContent).toBe('이어서 연습 정보를 읽지 못했어요');
+      expect(root.querySelector('[data-action="resume-practice"]')).toBeNull();
+
+      app.setLastPracticeTemplateId('template-1');
+      expect(root.querySelector('[data-resume-read-failure]')).toBeNull();
+      expect(root.querySelector('[data-action="resume-practice"]')).not.toBeNull();
+    });
+
+    it('hides the row once its song is deleted', async () => {
+      const app = mount({ lastPracticeTemplateId: 'template-1', onDeleteTemplate: async () => undefined });
+      app.setTemplates([createTemplate(), createTemplate({ id: 'other', name: '다른 곡' })]);
+
+      root.querySelector<HTMLButtonElement>('[data-action="request-delete-template"][data-template-id="template-1"]')?.click();
+      root.querySelector<HTMLButtonElement>('[data-action="confirm-delete-template"]')?.click();
+
+      await vi.waitFor(() => expect(root.querySelector('[data-template-id="template-1"]')).toBeNull());
+      expect(root.querySelector('[data-action="resume-practice"]')).toBeNull();
+      app.setTemplates([createTemplate(), createTemplate({ id: 'other', name: '다른 곡' })]);
+      expect(root.querySelector('[data-action="resume-practice"]')).toBeNull();
+    });
+
+    it('reports a song Practice shows after a list open, a resume and a new start, and no warm-up, failed or superseded open', async () => {
+      const onPracticeSongOpened = vi.fn<(templateId: string) => void>();
+      const warmup = createTemplate({ id: 'w', type: 'warmup', segment: null });
+      const later = createDeferredValue<PracticeTemplate | null>();
+      const opens: Record<string, () => Promise<PracticeTemplate | null>> = {
+        'template-1': async () => createTemplate(),
+        w: async () => warmup,
+        broken: async () => {
+          throw new Error('decode failed');
+        },
+        slow: () => later.promise
+      };
+      const app = mount({
+        lastPracticeTemplateId: 'template-1',
+        onPracticeSongOpened,
+        onOpenTemplate: (templateId) => opens[templateId]?.() ?? null,
+        onStartPractice: async () => createTemplate({ id: 'new-song' })
+      });
+      const listed = [createTemplate(), warmup, createTemplate({ id: 'broken' }), createTemplate({ id: 'slow' })];
+      app.setTemplates(listed);
+      const backHome = async () => {
+        root.querySelector<HTMLButtonElement>('[data-action="open-library"]')?.click();
+        await vi.waitFor(() => expect(root.querySelector('[data-view="home"]')).not.toBeNull());
+      };
+
+      root.querySelector<HTMLButtonElement>('[data-action="open-template"][data-template-id="template-1"]')?.click();
+      await vi.waitFor(() => expect(onPracticeSongOpened).toHaveBeenCalledWith('template-1'));
+      await backHome();
+      root.querySelector<HTMLButtonElement>('[data-action="resume-practice"]')?.click();
+      await vi.waitFor(() => expect(onPracticeSongOpened).toHaveBeenCalledTimes(2));
+      await backHome();
+      root.querySelector<HTMLButtonElement>('[data-action="open-template"][data-template-id="w"]')?.click();
+      await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+      await backHome();
+      root.querySelector<HTMLButtonElement>('[data-action="open-template"][data-template-id="broken"]')?.click();
+      await vi.waitFor(() => expect(root.querySelector('.home-message')?.textContent).not.toBe(''));
+      root.querySelector<HTMLButtonElement>('[data-action="open-template"][data-template-id="slow"]')?.click();
+      root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
+      later.resolve(createTemplate({ id: 'slow' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(onPracticeSongOpened.mock.calls.map(([id]) => id)).toEqual(['template-1', 'template-1']);
+
+      const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+      Object.defineProperty(input, 'files', { value: [new File(['local audio'], 'song.mp3', { type: 'audio/mpeg' })] });
+      input?.dispatchEvent(new Event('change', { bubbles: true }));
+      root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.click();
+      await vi.waitFor(() => expect(onPracticeSongOpened).toHaveBeenLastCalledWith('new-song'));
+      expect(onPracticeSongOpened).toHaveBeenCalledTimes(3);
+    });
+
+    it('says on the practice failure line that the last practice song was not stored, and nothing on Home', async () => {
+      const { app } = await openSong();
+      button('close-sheet').click();
+
+      app.showLastPracticeSaveFailure();
+      expect(failureLine()?.textContent).toBe('이어서 연습 정보를 저장하지 못했어요');
+
+      button('open-library').click();
+      await vi.waitFor(() => expect(root.querySelector('[data-view="home"]')).not.toBeNull());
+      app.showLastPracticeSaveFailure();
+      expect(root.textContent).not.toContain('이어서 연습 정보를 저장하지 못했어요');
+    });
+  });
+
+  describe('key and tempo saved to the song', () => {
+    it('shows the last stored key again and says so when a key save fails', async () => {
+      const keySaves: Array<DeferredValue<SaveResult>> = [];
+      const onSemitoneChange = vi.fn(() => {
+        const deferred = createDeferredValue<SaveResult>();
+        keySaves.push(deferred);
+        return deferred.promise;
+      });
+      await openSong(createTemplate({ semitoneShift: -2 }), { onSemitoneChange });
+      button('close-sheet').click();
+
+      button('shift-up').click();
+      expect(root.querySelector('[data-practice-key]')?.textContent).toBe('-1 반음');
+      keySaves[0]?.resolve(createTemplate({ semitoneShift: -1 }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      button('shift-up').click();
+      keySaves[1]?.reject(new Error('quota'));
+
+      await vi.waitFor(() => expect(failureLine()?.textContent).toBe(uiFeedbackMessage('ko', 'key-save-failed')));
+      expect(root.querySelector('[data-practice-key]')?.textContent).toBe('-1 반음');
+      expect(failureLine()?.hidden).toBe(false);
+    });
+
+    it('shows the stored tempo again and says so when a tempo save fails', async () => {
+      const onTempoRateChange = vi.fn(async () => {
+        throw new Error('quota');
+      });
+      await openSong(createTemplate({ tempoRate: 0.9 }), { onTempoRateChange });
+
+      button('tempo-down').click();
+      expect(root.querySelector('[data-practice-tempo]')?.textContent).toBe('85%');
+
+      await vi.waitFor(() => expect(failureLine()?.textContent).toBe(uiFeedbackMessage('ko', 'tempo-save-failed')));
+      expect(root.querySelector('[data-practice-tempo]')?.textContent).toBe('90%');
+      expect(onTempoRateChange).toHaveBeenCalledWith(0.85);
+    });
+
+    it('shows the key failure in S4a while it is open', async () => {
+      await openSong(createTemplate({ semitoneShift: 0 }), { onSemitoneChange: async () => {
+        throw new Error('quota');
+      } });
+      button('close-sheet').click();
+      button('open-practice-settings').click();
+
+      button('shift-up').click();
+
+      await vi.waitFor(() => expect(root.querySelector('[data-sheet="practice-settings"] [data-failure-line]')?.textContent).toBe(uiFeedbackMessage('ko', 'key-save-failed')));
+    });
+  });
+});

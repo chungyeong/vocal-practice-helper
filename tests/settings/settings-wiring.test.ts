@@ -316,6 +316,7 @@ describe('one runtime locale shared by the settings and practice wiring', () => 
         pauseForBackground: async () => undefined,
         stop: () => undefined,
         changeSemitone: () => undefined,
+        changeTempo: () => undefined,
         updateSegment: () => undefined
       },
       warmup: { play: async () => undefined, stop: () => undefined, stopForBackground: () => undefined },
