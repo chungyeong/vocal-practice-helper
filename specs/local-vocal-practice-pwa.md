@@ -154,12 +154,12 @@ video with their pitch movement for later review.
   target (MIDI note and kind) as defined in practice-reliability-and-ux.md
   "Target-note feedback and take summary".
 - `AppSettings`: ad-consent status, selected theme (`system`, `light`, or
-  `dark`), microphone calibration, and local launch-gate session state.
-- Last practice: the id of the last song opened in Practice (for "이어서
-  연습", redesign-2026-11.md §5-5), stored apart from `AppSettings` so a
-  settings save never overwrites it; cleared with that song's deletion. The
+  `dark`), microphone calibration, and local launch-gate session state. The
   one-per-session state is session-scoped and is not reused after the browser
   app session ends.
+- Last practice: the id of the last song opened in Practice (for "이어서
+  연습", redesign-2026-11.md §5-5), stored apart from `AppSettings` so a
+  settings save never overwrites it; cleared with that song's deletion. It stays on the device across sessions.
 
 Use IndexedDB for templates, locally retained audio blobs, recordings, and pitch
 data. A Blob-backed template can play offline. A settings-only template also
