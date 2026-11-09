@@ -86,6 +86,94 @@ export function heldReferenceMidiAt(
   return heldReferenceAt(events, sourceTimeSec, semitoneShift)?.midi ?? null;
 }
 
+const EXCURSION_SEMITONES = 7;
+const EXCURSION_MAX_SEC = 0.3;
+// A run that lasts 0.3 s up to float error is kept.
+const EXCURSION_TIME_TOLERANCE_SEC = 1e-6;
+
+/**
+ * Returns the events with every short automatic-analysis excursion turned
+ * into a gap: a run of consecutive finite-time `analysis` notes, each more
+ * than 7 semitones from both the note just before the run and the note just
+ * after it, lasting less than 0.3 s from its first event to the next event.
+ * The note after the run must be held: every finite-time event from it until
+ * 0.3 s later (or the end of the list) is a note within 7 semitones of it, so
+ * a leap note is kept and only a short spike right after it is dropped.
+ * Scanning left to right, each start tries ends one by one while its events
+ * stay far from the previous note and the run stays under 0.3 s, and drops the
+ * shortest run that qualifies. A dropped event counts as a gap, so the note
+ * after it is never dropped against it. Neighbours that are gaps, non-finite
+ * times or the list ends never form an excursion. Times, order and other
+ * fields are kept; the input is not changed.
+ */
+export function dropShortReferenceExcursions(events: readonly ReferencePitchEvent[]): ReferencePitchEvent[] {
+  const dropped = new Array<boolean>(events.length).fill(false);
+  for (let start = 1; start < events.length; start += 1) {
+    if (dropped[start - 1]) {
+      continue;
+    }
+    const end = shortExcursionEnd(events, start);
+    if (end !== null) {
+      dropped.fill(true, start, end);
+    }
+  }
+  return events.map((event, index) => (dropped[index] ? { ...event, midi: null } : event));
+}
+
+/** The index just past the shortest excursion that starts at `start`, or null when there is none to drop. */
+function shortExcursionEnd(events: readonly ReferencePitchEvent[], start: number): number | null {
+  const previousMidi = finiteNoteMidi(events[start - 1]);
+  if (previousMidi === null) {
+    return null;
+  }
+
+  for (let end = start + 1; end < events.length; end += 1) {
+    const last = events[end - 1];
+    if (
+      last.origin !== 'analysis'
+      || !isFarFrom(finiteNoteMidi(last), previousMidi)
+      || !(events[end].timeSec - events[start].timeSec < EXCURSION_MAX_SEC - EXCURSION_TIME_TOLERANCE_SEC)
+    ) {
+      return null;
+    }
+    const nextMidi = finiteNoteMidi(events[end]);
+    if (
+      nextMidi !== null
+      && events.slice(start, end).every((event) => isFarFrom(event.midi, nextMidi))
+      && isHeldNote(events, end, nextMidi)
+    ) {
+      return end;
+    }
+  }
+  return null;
+}
+
+/** Whether every finite-time event less than 0.3 s after the note `midi` at `index` is a note within 7 semitones of it. */
+function isHeldNote(events: readonly ReferencePitchEvent[], index: number, midi: number): boolean {
+  const startSec = events[index].timeSec;
+  for (let later = index + 1; later < events.length; later += 1) {
+    const event = events[later];
+    if (!Number.isFinite(event.timeSec)) {
+      continue;
+    }
+    if (!(event.timeSec - startSec < EXCURSION_MAX_SEC - EXCURSION_TIME_TOLERANCE_SEC)) {
+      return true;
+    }
+    if (event.midi === null || isFarFrom(event.midi, midi)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function finiteNoteMidi(event: ReferencePitchEvent): number | null {
+  return Number.isFinite(event.timeSec) ? event.midi : null;
+}
+
+function isFarFrom(midi: number | null, otherMidi: number): boolean {
+  return midi !== null && Math.abs(midi - otherMidi) > EXCURSION_SEMITONES;
+}
+
 function isValidReferencePitchEvent(event: ReferencePitchEvent, sourceDurationSec: number): boolean {
   return (
     Number.isFinite(sourceDurationSec) &&

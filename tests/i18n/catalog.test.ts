@@ -43,7 +43,7 @@ interface TakeSummaryCopyShape {
   estimateNote: string;
 }
 const targetPitchStatusMessage = (catalogModule as unknown as {
-  targetPitchStatusMessage?: (locale: AppLocale, status: TargetStatus) => string;
+  targetPitchStatusMessage?: (locale: AppLocale, status: TargetStatus, octaveNotice?: 'octave-above' | 'octave-below' | null) => string;
 }).targetPitchStatusMessage;
 const takeSummaryCopy = (catalogModule as unknown as {
   takeSummaryCopy?: (locale: AppLocale) => TakeSummaryCopyShape;
@@ -251,7 +251,7 @@ describe('local interface translations', () => {
     // tests/i18n/pitch-heading-copy.json feeds the pitch heading fit e2e (Practice feedback and recorded review 14).
     const shared = JSON.parse(readFileSync('tests/i18n/pitch-heading-copy.json', 'utf8')) as {
       notes: string[];
-      locales: Record<AppLocale, Record<'notDetected' | 'waitingForInput' | 'analysingPitch' | 'nearlyInTune' | 'slightlySharp' | 'slightlyFlat' | 'target' | 'estimate' | 'onTarget' | 'high' | 'low', string>>;
+      locales: Record<AppLocale, Record<'notDetected' | 'waitingForInput' | 'analysingPitch' | 'nearlyInTune' | 'slightlySharp' | 'slightlyFlat' | 'target' | 'estimate' | 'onTarget' | 'high' | 'low' | 'octaveAbove' | 'octaveBelow', string>>;
     };
     const runtimeKeys = {
       notDetected: '감지 전',
@@ -274,6 +274,9 @@ describe('local interface translations', () => {
           for (const [verdict, field] of Object.entries(verdicts) as [TargetStatus['verdict'], (typeof verdicts)[TargetStatus['verdict']]][]) {
             expect(targetPitchStatusMessage?.(locale, { verdict, targetNote, kind })).toBe(`${label} ${targetNote} · ${copy[field]}`);
           }
+          // The octave notice is a status the heading shows too (Target-note feedback 2).
+          expect(targetPitchStatusMessage?.(locale, { verdict: 'high', targetNote, kind }, 'octave-above')).toBe(`${label} ${targetNote} · ${copy.octaveAbove}`);
+          expect(targetPitchStatusMessage?.(locale, { verdict: 'low', targetNote, kind }, 'octave-below')).toBe(`${label} ${targetNote} · ${copy.octaveBelow}`);
         }
       }
     }
@@ -647,6 +650,26 @@ describe('local interface translations', () => {
       for (const nearest of ['거의 맞음', '조금 높음', '조금 낮음']) {
         expect(VERDICTS.map((verdict) => message(verdict))).not.toContain(localizeAppCopy(locale, nearest));
       }
+    });
+
+    it('words the octave notice in place of high or low in all six locales', () => {
+      const expected: Record<AppLocale, readonly [string, string]> = {
+        ko: ['목표 A4 · 한 옥타브 위로 부르고 있어요', '목표 A4 · 한 옥타브 아래로 부르고 있어요'],
+        en: ['Target A4 · an octave high', 'Target A4 · an octave low'],
+        ja: ['目標 A4 · 1オクターブ上で歌っています', '目標 A4 · 1オクターブ下で歌っています'],
+        'zh-CN': ['目标 A4 · 唱高了一个八度', '目标 A4 · 唱低了一个八度'],
+        'zh-TW': ['目標 A4 · 唱高了一個八度', '目標 A4 · 唱低了一個八度'],
+        es: ['Objetivo A4 · una octava arriba', 'Objetivo A4 · una octava abajo']
+      };
+
+      for (const locale of LOCALES) {
+        expect([
+          targetPitchStatusMessage?.(locale, status('high'), 'octave-above'),
+          targetPitchStatusMessage?.(locale, status('low'), 'octave-below')
+        ], locale).toEqual(expected[locale]);
+        expect(targetPitchStatusMessage?.(locale, status('high'), null)).toBe(targetPitchStatusMessage?.(locale, status('high')));
+      }
+      expect(targetPitchStatusMessage?.('ko', status('low', 'estimate'), 'octave-below')).toBe('추정 기준 A4 · 한 옥타브 아래로 부르고 있어요');
     });
 
     it.each(LOCALES)('shows the targeted status on the recording overlay in %s, and the nearest-note status without one', (locale) => {

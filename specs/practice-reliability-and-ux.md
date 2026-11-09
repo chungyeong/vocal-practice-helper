@@ -458,12 +458,33 @@ single-buffer cache, pending semantics, and failure degradation.
    post-filter output must retain the detector accuracy and recall limits above,
    reduce false-voiced noise output to at most 1%, reject every isolated octave
    alias, and accept an intentional leap within 80 ms.
-9. Before the real-device and vocal evidence in clause 5 is complete, a passing
-   temporal candidate may be included only as an explicit non-persistent preview
-   selected by the `pitchPipeline=next` URL parameter. The default path remains
-   the last approved production detector. The preview performs no telemetry,
-   stores no audio, and displays the same UI; removing the parameter restores
-   the production path.
+   A short loud unclear burst, such as the microphone start transient, must
+   not lock out a steady clear voice that follows it without a pause: that
+   voice is accepted within 500 ms of the burst ending.
+   The 80 ms leap limit applies at every transition position and at 44.1, 48
+   and 96 kHz when every frame reaches the detector; when the detector keeps
+   only every second or third frame, a leap still needs no more delivered
+   frames than at the full rate, and the noise and burst limits still hold.
+   Known limitations accepted by the owner on 2026-11-09, pinned as measured
+   values in the sequence benchmark (`knownLimitations`) rather than gates:
+   noise at the voice pitch that reads clear in runs of three right after
+   singing (for example the reference track leaking from a speaker) can be
+   reported as voice (about 30–43% of those frames; the earphone guard of
+   specs/redesign-2026-11.md §5-4 addresses this case); a leap after a very
+   short middle note (64–93 ms) can take up to about 102 ms; and a breathy
+   voice whose frames read clear only 70–80% of the time keeps less recall
+   than a steady voice.
+9. Superseded by the 2026-11 redesign decision (specs/redesign-2026-11.md §9.4):
+   the AudioWorklet capture with the Pitchy detector Worker and its sequence
+   filter is the default pipeline, and the YIN `LivePitchMonitor` is the
+   fallback when AudioWorklet is missing or the worklet fails to start. A
+   microphone permission failure does not fall back. `?pitchPipeline=yin`
+   (exactly once, lowercase) forces YIN for diagnosis. For this adoption the
+   owner decision replaces the clause 4 on-device compute limit, the clause 5
+   vocal evidence and the clause 7 fallback-to-the-existing-detector rule with
+   the owner's real-device checks (that SDD §9.4 and §9.9; docs/PLAY-RELEASE.md
+   "실기기 체크"); the CI benchmark gates of clauses 3, 4 and 8 still apply. Neither pipeline performs telemetry or stores
+   audio, and both display the same UI.
 
 ## Target-note feedback and take summary
 
@@ -476,15 +497,21 @@ single-buffer cache, pending semantics, and failure degradation.
    (a legacy manual reference). The same target is attached to the live frame
    shown in Practice, the recording overlay, and the stored recording frame.
 2. With a target, the status compares the frame's calibrated pitch (its note
-   and cents, not the raw frequency) with the target, or with the target's
-   octave nearest to the sung pitch: a deviation of at most 25 cents is on
-   target, above is high, below is low, and the target note is named. An
+   and cents, not the raw frequency) with the target itself, without octave
+   folding (specs/redesign-2026-11.md §9.5): a deviation of at most 25 cents is
+   on target, above is high, below is low, and the target note is named. In
+   Practice, a deviation within 50 cents of +1200 or −1200 cents held for at
+   least 0.5 s of frame time shows the octave-above or octave-below notice in
+   place of high or low; it restarts when a frame leaves that band, is
+   unvoiced or untargeted, follows a gap over 250 ms, when the target changes,
+   or when the pitch monitor restarts. The recording overlay shows the status without that notice. An
    `estimate` target is labelled as the estimated reference. Without a
    target, the nearest-semitone status (±10 cents) is unchanged. Practice and
-   the recording overlay show the same status.
+   the recording overlay show the same status, except that only Practice shows
+   the octave notice.
 3. A finished recording's result view shows a take summary computed from its
    stored frames, with each frame's deviation measured as in clause 2
-   (octave-folded, in (−600, 600] cents). A frame counts for the time until the
+   (unfolded cents). A frame counts for the time until the
    next frame, at most 250 ms. A target change (a different kind or MIDI note
    than the previous stored frame's target, including none to a target) starts a
    150 ms window, from that frame's timestamp, in which frames are not counted;

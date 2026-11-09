@@ -7,6 +7,7 @@ import type { LocalPracticeStore, PracticeTemplate } from '../storage/local-stor
 import type { LocalPracticeApp, RenderAppOptions, SavedWithStaleList } from '../ui/app';
 import { stopPracticeLifecycle } from './lifecycle';
 import type { PracticeProgressPresenter } from './practice-progress-presenter';
+import { dropShortReferenceExcursions, type ReferencePitchEvent } from './reference-pitch';
 import { resolveFrameTarget } from './target-pitch';
 import { createTemplateLoader, type TemplateLoaderDependencies } from './template-loader';
 import { reviseWarmupTemplate } from './warmup-template';
@@ -91,15 +92,27 @@ interface RangeSaves {
  * Connects the Practice handlers of the app to the template loader, the song
  * session and the warm-up engine, and owns the current template, the
  * requested key, the warm-up note scheduled now and the range saves of each
- * song.
+ * song. The warm-up note is judged and shown from this one place.
  */
 export function createPracticeWiring(dependencies: PracticeWiringDependencies): PracticeWiring {
   const { store, session, warmup, view, progress } = dependencies;
   let currentTemplate: PracticeTemplate | null = null;
+  // The current template's references with short excursions dropped, for
+  // judging; the template itself keeps the stored events (redesign §9.6).
+  let judgedReferences: ReferencePitchEvent[] = [];
   let requestedSemitone = 0;
   // The warm-up note from its start until the next note, the pass rest, the
   // end or a stop of the warm-up, a replay or another template.
   let warmupTargetNote: string | null = null;
+  // The view shows the note judged now: every change of it is told to the view in the same call (redesign §9.5).
+  const setWarmupTarget = (note: string | null) => {
+    warmupTargetNote = note;
+    view().setWarmupTargetNote(note);
+  };
+  const makeCurrent = (template: PracticeTemplate) => {
+    currentTemplate = template;
+    judgedReferences = dropShortReferenceExcursions(template.referencePitches ?? []);
+  };
   // Counts the warm-up plays; a failure of a play a newer one superseded leaves the newer run alone.
   let warmupPlays = 0;
   const rangeSaves = new Map<string, RangeSaves>();
@@ -116,8 +129,8 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     activateSong: (template, capability) => {
       view().setPitchShiftCapability(capability);
       requestedSemitone = template.semitoneShift;
-      currentTemplate = template;
-      warmupTargetNote = null;
+      makeCurrent(template);
+      setWarmupTarget(null);
       session.setTemplate(template);
       // Opens wait for pending range saves, so the activated template holds the stored range.
       if (!rangeSaves.get(template.id)?.pending) {
@@ -125,12 +138,12 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       }
     },
     activateWarmup: (template) => {
-      currentTemplate = template;
-      warmupTargetNote = null;
+      makeCurrent(template);
+      setWarmupTarget(null);
     }
   });
   const stopPractice = () => {
-    warmupTargetNote = null;
+    setWarmupTarget(null);
     const stopping = stopPracticeLifecycle({ session, warmup, pitchMonitor: dependencies.pitchMonitor });
     // The song session and the warm-up engine report no event for a stop they were asked for, so both runs end here,
     // even when the microphone stop still fails.
@@ -144,25 +157,20 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     }
     const play = ++warmupPlays;
     const totalPasses = template.loopCount;
-    warmupTargetNote = null;
+    setWarmupTarget(null);
     view().setPracticePass(1, totalPasses);
     try {
       await warmup.play(
         { ...template.warmup, passes: totalPasses, restSeconds: template.restSeconds },
-        (note) => {
-          warmupTargetNote = note;
-          view().setWarmupTargetNote(note);
-        },
+        setWarmupTarget,
         (event) => {
+          // Every warm-up event but a pass start ends the run and its target.
           if (event.type !== 'pass-start') {
-            warmupTargetNote = null;
+            setWarmupTarget(null);
           }
           progress().handleWarmupEvent(event);
         },
-        () => {
-          warmupTargetNote = null;
-          view().setWarmupTargetNote(null);
-        }
+        () => setWarmupTarget(null)
       );
     } catch (error) {
       // A play first stops any earlier run without an event, and a failed one starts none.
@@ -257,7 +265,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
         (existing) => reviseWarmupTemplate(existing, input, { locale: dependencies.runtimeLocale.current() })
       );
       if (currentTemplate?.id === updated.id) {
-        currentTemplate = updated;
+        makeCurrent(updated);
       }
       let templates: PracticeTemplate[];
       try {
@@ -326,7 +334,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       if (currentTemplate?.id !== template.id) {
         return false;
       }
-      currentTemplate = template;
+      makeCurrent(template);
       return true;
     },
     stopPractice,
@@ -344,7 +352,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       const songWithKnownKey = currentTemplate?.type === 'song' && activeShift !== undefined;
       return resolveFrameTarget({
         warmupTargetNote,
-        referencePitches: songWithKnownKey ? currentTemplate?.referencePitches ?? [] : [],
+        referencePitches: songWithKnownKey ? judgedReferences : [],
         sourceTimeSec,
         semitoneShift: songWithKnownKey ? activeShift() : 0
       });

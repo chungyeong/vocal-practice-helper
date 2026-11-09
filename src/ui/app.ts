@@ -7,8 +7,8 @@ import type { SettingsField } from '../settings/settings-persistence';
 import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isTemplateNotFoundError, type AdConsent, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
 import type { PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
-import { heldReferenceMidiAt, normalizeReferencePitchEvents, type ReferencePitchEvent } from '../practice/reference-pitch';
-import { summarizeTake, targetPitchStatus, type TakeSection, type TakeSummary } from '../practice/target-pitch';
+import { dropShortReferenceExcursions, heldReferenceMidiAt, normalizeReferencePitchEvents, type ReferencePitchEvent } from '../practice/reference-pitch';
+import { createOctaveNoticeTracker, summarizeTake, targetPitchStatus, type OctaveNotice, type TakeSection, type TakeSummary } from '../practice/target-pitch';
 import {
   advancePitchViewport,
   createFixedPitchViewport,
@@ -63,6 +63,11 @@ export type AppViewName = View;
 /** 'android' is the Capacitor Android app, which shows Google AdMob ads (Native app ads); every other build is 'web'. */
 export type AppPlatform = 'web' | 'android';
 type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'type' | 'semitoneShift' | 'tempoRate' | 'loopCount' | 'restSeconds' | 'referencePitches'> & {
+  /**
+   * The stored references with short excursions dropped, read by the Practice
+   * lane and viewport fit only (redesign §9.6); a save writes `referencePitches`.
+   */
+  practiceReferencePitches?: ReferencePitchEvent[];
   id?: string;
   segment?: PracticeTemplate['segment'];
   /** The decoded source length a song's range moves within (Practice range fine-tune 2). */
@@ -346,6 +351,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const pitchHistory: TimestampedLivePitchView[] = [];
   // The latest microphone frame, restored after a re-render of Practice.
   let latestPitch: LivePitchView | null = null;
+  // The octave notice of the latest frame (Target-note feedback 2), counted from the frames since the pitch display was cleared.
+  const octaveNotices = createOctaveNoticeTracker();
+  let latestOctaveNotice: OctaveNotice | null = null;
   let practicePitchRange: PracticePitchRange = { lowMidi: null, highMidi: null };
   let pitchViewport: PitchViewport = createPitchViewport();
   let fixedPitchHighestMidi: number | null = null;
@@ -462,7 +470,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     updateLivePitchChart();
     if (latestPitch) {
-      updateLivePitch(root, latestPitch, locale);
+      updateLivePitch(root, latestPitch, locale, latestOctaveNotice);
     }
     updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange));
   };
@@ -511,13 +519,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   const updateLivePitchChart = () => {
-    updatePitchCurve(root, pitchHistory, pitchViewport, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift, locale, warmupTargetNote);
+    updatePitchCurve(root, pitchHistory, pitchViewport, practiceTemplate.practiceReferencePitches ?? [], activeReferenceSemitoneShift, locale, warmupTargetNote);
   };
 
-  // Clears the live curve and latest note so the empty state shows until the next frame.
+  // Clears the live curve and latest note so the empty state shows until the
+  // next frame. Entering Practice, a replay and a microphone retry clear it, so
+  // the octave notice restarts whenever the pitch monitor starts again.
   const clearLivePitch = () => {
     pitchHistory.splice(0);
     latestPitch = null;
+    octaveNotices.reset();
+    latestOctaveNotice = null;
   };
 
   const resetPracticePitchState = () => {
@@ -1309,7 +1321,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             }
             setPracticeTemplate(template);
             activeReferenceSemitoneShift = template.semitoneShift;
-            warmupTargetNote = null;
             navigate('practice');
           })
           .catch((error: unknown) => {
@@ -1573,7 +1584,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           if (template) {
             setPracticeTemplate(template);
             activeReferenceSemitoneShift = template.semitoneShift;
-            warmupTargetNote = null;
           }
           navigate('practice');
         })
@@ -2171,16 +2181,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       if (fixedPitchHighestMidi === null) {
         pitchViewport = advancePitchViewport(pitchViewport, pitchHistory);
-        pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
+        pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.practiceReferencePitches ?? [], activeReferenceSemitoneShift);
       }
-      updateLivePitch(root, pitch, locale);
+      latestOctaveNotice = octaveNotices.observe(timestampedPitch);
+      updateLivePitch(root, pitch, locale, latestOctaveNotice);
       updateLivePitchChart();
       updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange));
     },
     setReferenceSemitoneShift: (semitoneShift) => {
       activeReferenceSemitoneShift = semitoneShift;
       if (fixedPitchHighestMidi === null) {
-        pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
+        pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.practiceReferencePitches ?? [], activeReferenceSemitoneShift);
       }
       updateLivePitchChart();
     },
@@ -2901,7 +2912,7 @@ function revokeSourcePreviewObjectUrl(objectUrl: string | null): void {
   }
 }
 
-function updateLivePitch(root: HTMLElement, pitch: LivePitchView, locale: AppLocale): void {
+function updateLivePitch(root: HTMLElement, pitch: LivePitchView, locale: AppLocale, octaveNotice: OctaveNotice | null): void {
   const note = root.querySelector<HTMLElement>('[data-live-note]');
   const status = root.querySelector<HTMLElement>('[data-live-status]');
   if (!note || !status) {
@@ -2915,7 +2926,7 @@ function updateLivePitch(root: HTMLElement, pitch: LivePitchView, locale: AppLoc
   note.textContent = pitch.note;
   const targetStatus = targetPitchStatus(pitch);
   if (targetStatus) {
-    status.textContent = targetPitchStatusMessage(locale, targetStatus);
+    status.textContent = targetPitchStatusMessage(locale, targetStatus, octaveNotice);
     return;
   }
   const pitchStatus = Math.abs(pitch.cents) <= 10 ? S.nearlyInTune : pitch.cents > 0 ? S.slightlySharp : S.slightlyFlat;
@@ -3488,7 +3499,11 @@ function updateEditorKey(root: HTMLElement, semitoneShift: number, locale: AppLo
 }
 
 function toPracticeViewTemplate(template: PracticeTemplate): PracticeViewTemplate {
-  return { ...template, sourceDurationSec: template.source.durationSec };
+  return {
+    ...template,
+    practiceReferencePitches: dropShortReferenceExcursions(template.referencePitches ?? []),
+    sourceDurationSec: template.source.durationSec
+  };
 }
 
 /** The range a saved song moves in Practice; null for a warm-up or a template Practice cannot move. */

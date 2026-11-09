@@ -2,6 +2,12 @@
   "pitchyVersion": "4.1.0",
   "captures": [
     {
+      "sampleRate": 44100,
+      "frameSize": 2048,
+      "hopSize": 512,
+      "hopMs": 11.61
+    },
+    {
       "sampleRate": 48000,
       "frameSize": 2048,
       "hopSize": 512,
@@ -15,13 +21,15 @@
     }
   ],
   "sequences": {
-    "total": 20,
-    "frames": 3408,
+    "total": 51,
+    "frames": 13752,
     "categories": [
+      "burst-recovery",
       "changing-noise",
       "glide",
       "intentional-leap",
       "near-jump-transient",
+      "noise-after-voice",
       "noise-recovery",
       "octave-alias",
       "onset-offset",
@@ -31,33 +39,685 @@
     ],
     "bySampleRate": [
       {
+        "sampleRate": 44100,
+        "total": 17,
+        "frames": 4584
+      },
+      {
         "sampleRate": 48000,
-        "total": 10,
-        "frames": 1704
+        "total": 17,
+        "frames": 4584
       },
       {
         "sampleRate": 96000,
-        "total": 10,
-        "frames": 1704
+        "total": 17,
+        "frames": 4584
       }
     ],
     "overlapSamplesVerified": true
   },
   "metrics": {
-    "noiseFrames": 1680,
-    "noiseFalseVoiced": 0,
-    "noiseFalseVoicedRate": 0,
-    "voicedExpectedFrames": 1404,
-    "voicedAcceptedFrames": 1380,
-    "voicedRecall": 0.9829,
-    "voicedP95AbsoluteCents": 0.4255,
+    "noiseFrames": 10080,
+    "noiseFalseVoiced": 15,
+    "noiseFalseVoicedRate": 0.0015,
+    "voicedExpectedFrames": 3138,
+    "voicedAcceptedFrames": 3048,
+    "voicedRecall": 0.9713,
+    "voicedP95AbsoluteCents": 0.4026,
     "isolatedOctaveAliasesAccepted": 0,
     "repeatedOctaveAliasesAccepted": 0,
     "nearJumpTransientsAccepted": 0,
     "noiseRecoveryRecall": 0.9677,
     "vibratoRecall": 0.9929,
     "glideRecall": 0.9938,
-    "intentionalLeapLatencyMs": 64
+    "intentionalLeapLatencyMs": 69.6599,
+    "burstRecoveryLatencyMs": 104.4898,
+    "worstDeliveryNoiseFalseVoicedRate": 0.0048,
+    "isolatedOctaveAliasesAcceptedAtAnyDelivery": 0,
+    "worstDeliveryBurstRecoveryLatencyMs": 174.1497,
+    "sweptLeapLatencyMsAtEveryFrame": 69.6599,
+    "sweptOnsetLatencyMsAtEveryFrame": 69.6599
+  },
+  "delivery": {
+    "noise": [
+      {
+        "everyNthFrame": 1,
+        "frames": 3780,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0
+      },
+      {
+        "everyNthFrame": 2,
+        "frames": 3780,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0
+      },
+      {
+        "everyNthFrame": 3,
+        "frames": 3780,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0
+      }
+    ],
+    "noiseAfterVoice": [
+      {
+        "sequence": "voice-then-noise-clear-every-4th-same-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-4th-same-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-4th-same-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 3,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-3rd-same-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-3rd-same-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-3rd-same-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 3,
+        "frames": 280,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 1
+      },
+      {
+        "sequence": "voice-then-noise-two-clear-in-6-same-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 2,
+        "falseVoicedRate": 0.0048,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-two-clear-in-6-same-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-two-clear-in-6-same-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 3,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-other-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-other-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-other-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 3,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-same-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-same-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-same-pitch-44100",
+        "sampleRate": 44100,
+        "everyNthFrame": 3,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-4th-same-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-4th-same-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-4th-same-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 3,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-3rd-same-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-3rd-same-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-3rd-same-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 3,
+        "frames": 280,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 1
+      },
+      {
+        "sequence": "voice-then-noise-two-clear-in-6-same-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 2,
+        "falseVoicedRate": 0.0048,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-two-clear-in-6-same-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 2,
+        "falseVoicedRate": 0.0048,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-two-clear-in-6-same-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 3,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-other-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-other-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-other-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 3,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-same-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-same-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-same-pitch-48000",
+        "sampleRate": 48000,
+        "everyNthFrame": 3,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-4th-same-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-4th-same-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-4th-same-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 3,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-3rd-same-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-3rd-same-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-clear-every-3rd-same-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 3,
+        "frames": 280,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 1
+      },
+      {
+        "sequence": "voice-then-noise-two-clear-in-6-same-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 2,
+        "falseVoicedRate": 0.0048,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-two-clear-in-6-same-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 2,
+        "falseVoicedRate": 0.0048,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-two-clear-in-6-same-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 3,
+        "frames": 420,
+        "falseVoiced": 1,
+        "falseVoicedRate": 0.0024,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-other-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-other-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-other-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 3,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-same-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 1,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-same-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 2,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      },
+      {
+        "sequence": "voice-then-noise-five-clear-in-12-same-pitch-96000",
+        "sampleRate": 96000,
+        "everyNthFrame": 3,
+        "frames": 420,
+        "falseVoiced": 0,
+        "falseVoicedRate": 0,
+        "allClearPhasesSkipped": 0
+      }
+    ],
+    "isolatedOctaveAliases": [
+      {
+        "everyNthFrame": 1,
+        "isolatedAliasesDelivered": 3,
+        "isolatedAliasesAccepted": 0
+      },
+      {
+        "everyNthFrame": 2,
+        "isolatedAliasesDelivered": 3,
+        "isolatedAliasesAccepted": 0
+      },
+      {
+        "everyNthFrame": 3,
+        "isolatedAliasesDelivered": 3,
+        "isolatedAliasesAccepted": 0
+      }
+    ],
+    "burstRecovery": [
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 1,
+        "cases": 1,
+        "worstLatencyMs": 104.4898,
+        "casesOverEightyMs": 1
+      },
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 2,
+        "cases": 2,
+        "worstLatencyMs": 127.7098,
+        "casesOverEightyMs": 2
+      },
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 3,
+        "cases": 3,
+        "worstLatencyMs": 174.1497,
+        "casesOverEightyMs": 3
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 1,
+        "cases": 1,
+        "worstLatencyMs": 96,
+        "casesOverEightyMs": 1
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 2,
+        "cases": 2,
+        "worstLatencyMs": 117.3333,
+        "casesOverEightyMs": 2
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 3,
+        "cases": 3,
+        "worstLatencyMs": 160,
+        "casesOverEightyMs": 3
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 1,
+        "cases": 1,
+        "worstLatencyMs": 96,
+        "casesOverEightyMs": 1
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 2,
+        "cases": 2,
+        "worstLatencyMs": 117.3333,
+        "casesOverEightyMs": 2
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 3,
+        "cases": 3,
+        "worstLatencyMs": 160,
+        "casesOverEightyMs": 3
+      }
+    ],
+    "sweptLeaps": [
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 1,
+        "cases": 144,
+        "worstLatencyMs": 69.6599,
+        "casesOverEightyMs": 0
+      },
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 2,
+        "cases": 288,
+        "worstLatencyMs": 104.4898,
+        "casesOverEightyMs": 258
+      },
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 3,
+        "cases": 432,
+        "worstLatencyMs": 139.3197,
+        "casesOverEightyMs": 432
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 1,
+        "cases": 144,
+        "worstLatencyMs": 64,
+        "casesOverEightyMs": 0
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 2,
+        "cases": 288,
+        "worstLatencyMs": 96,
+        "casesOverEightyMs": 282
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 3,
+        "cases": 432,
+        "worstLatencyMs": 128,
+        "casesOverEightyMs": 429
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 1,
+        "cases": 144,
+        "worstLatencyMs": 64,
+        "casesOverEightyMs": 0
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 2,
+        "cases": 288,
+        "worstLatencyMs": 96,
+        "casesOverEightyMs": 282
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 3,
+        "cases": 432,
+        "worstLatencyMs": 128,
+        "casesOverEightyMs": 429
+      }
+    ],
+    "sweptOnsets": [
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 1,
+        "cases": 96,
+        "worstLatencyMs": 69.6599,
+        "casesOverEightyMs": 0
+      },
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 2,
+        "cases": 192,
+        "worstLatencyMs": 104.4898,
+        "casesOverEightyMs": 24
+      },
+      {
+        "sampleRate": 44100,
+        "everyNthFrame": 3,
+        "cases": 288,
+        "worstLatencyMs": 139.3197,
+        "casesOverEightyMs": 156
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 1,
+        "cases": 96,
+        "worstLatencyMs": 64,
+        "casesOverEightyMs": 0
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 2,
+        "cases": 192,
+        "worstLatencyMs": 96,
+        "casesOverEightyMs": 24
+      },
+      {
+        "sampleRate": 48000,
+        "everyNthFrame": 3,
+        "cases": 288,
+        "worstLatencyMs": 128,
+        "casesOverEightyMs": 72
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 1,
+        "cases": 96,
+        "worstLatencyMs": 64,
+        "casesOverEightyMs": 0
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 2,
+        "cases": 192,
+        "worstLatencyMs": 96,
+        "casesOverEightyMs": 24
+      },
+      {
+        "sampleRate": 96000,
+        "everyNthFrame": 3,
+        "cases": 288,
+        "worstLatencyMs": 128,
+        "casesOverEightyMs": 72
+      }
+    ]
   },
   "decision": {
     "sequenceEligible": true,
@@ -77,8 +737,403 @@
       "voicedP95AtMostFiftyCents": true,
       "vibratoRecallAtLeastNinetyPercent": true,
       "glideRecallAtLeastNinetyPercent": true,
-      "intentionalLeapVisibleWithinEightyMs": true
+      "intentionalLeapVisibleWithinEightyMs": true,
+      "burstRecoveryWithinFiveHundredMs": true,
+      "noiseFalseVoicedRateAtMostOnePercentAtEveryDelivery": true,
+      "isolatedOctaveAliasesRejectedAtEveryDelivery": true,
+      "burstRecoveryWithinFiveHundredMsAtEveryDelivery": true,
+      "sweptLeapsVisibleWithinEightyMs": true,
+      "sweptOnsetsVoicedWithinEightyMs": true
     },
     "failedGates": []
+  },
+  "knownLimitations": {
+    "sameClearBurstNoiseAfterVoice": {
+      "id": "L1",
+      "description": "Stationary 0.05 RMS noise straight after a sustained 0.14 RMS A3 voice, reading clear (220 Hz, clarity 0.95) in runs of three in every seven frames, or on three alternate frames in every ten, which every-second-frame delivery sees as runs of three. Clear runs at the voice pitch are accepted as voice. False-voiced output counts from the first all-noise frame.",
+      "rows": [
+        {
+          "sequence": "voice-then-noise-three-clear-in-7-same-pitch-44100",
+          "sampleRate": 44100,
+          "everyNthFrame": 1,
+          "frames": 420,
+          "falseVoiced": 1,
+          "falseVoicedRate": 0.0024,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-clear-in-7-same-pitch-44100",
+          "sampleRate": 44100,
+          "everyNthFrame": 2,
+          "frames": 420,
+          "falseVoiced": 0,
+          "falseVoicedRate": 0,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-clear-in-7-same-pitch-44100",
+          "sampleRate": 44100,
+          "everyNthFrame": 3,
+          "frames": 420,
+          "falseVoiced": 0,
+          "falseVoicedRate": 0,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-alternate-clear-in-10-same-pitch-44100",
+          "sampleRate": 44100,
+          "everyNthFrame": 1,
+          "frames": 420,
+          "falseVoiced": 1,
+          "falseVoicedRate": 0.0024,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-alternate-clear-in-10-same-pitch-44100",
+          "sampleRate": 44100,
+          "everyNthFrame": 2,
+          "frames": 420,
+          "falseVoiced": 126,
+          "falseVoicedRate": 0.3,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-alternate-clear-in-10-same-pitch-44100",
+          "sampleRate": 44100,
+          "everyNthFrame": 3,
+          "frames": 420,
+          "falseVoiced": 1,
+          "falseVoicedRate": 0.0024,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-clear-in-7-same-pitch-48000",
+          "sampleRate": 48000,
+          "everyNthFrame": 1,
+          "frames": 420,
+          "falseVoiced": 180,
+          "falseVoicedRate": 0.4286,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-clear-in-7-same-pitch-48000",
+          "sampleRate": 48000,
+          "everyNthFrame": 2,
+          "frames": 420,
+          "falseVoiced": 3,
+          "falseVoicedRate": 0.0071,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-clear-in-7-same-pitch-48000",
+          "sampleRate": 48000,
+          "everyNthFrame": 3,
+          "frames": 420,
+          "falseVoiced": 0,
+          "falseVoicedRate": 0,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-alternate-clear-in-10-same-pitch-48000",
+          "sampleRate": 48000,
+          "everyNthFrame": 1,
+          "frames": 420,
+          "falseVoiced": 2,
+          "falseVoicedRate": 0.0048,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-alternate-clear-in-10-same-pitch-48000",
+          "sampleRate": 48000,
+          "everyNthFrame": 2,
+          "frames": 420,
+          "falseVoiced": 126,
+          "falseVoicedRate": 0.3,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-alternate-clear-in-10-same-pitch-48000",
+          "sampleRate": 48000,
+          "everyNthFrame": 3,
+          "frames": 420,
+          "falseVoiced": 1,
+          "falseVoicedRate": 0.0024,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-clear-in-7-same-pitch-96000",
+          "sampleRate": 96000,
+          "everyNthFrame": 1,
+          "frames": 420,
+          "falseVoiced": 180,
+          "falseVoicedRate": 0.4286,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-clear-in-7-same-pitch-96000",
+          "sampleRate": 96000,
+          "everyNthFrame": 2,
+          "frames": 420,
+          "falseVoiced": 3,
+          "falseVoicedRate": 0.0071,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-clear-in-7-same-pitch-96000",
+          "sampleRate": 96000,
+          "everyNthFrame": 3,
+          "frames": 420,
+          "falseVoiced": 0,
+          "falseVoicedRate": 0,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-alternate-clear-in-10-same-pitch-96000",
+          "sampleRate": 96000,
+          "everyNthFrame": 1,
+          "frames": 420,
+          "falseVoiced": 2,
+          "falseVoicedRate": 0.0048,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-alternate-clear-in-10-same-pitch-96000",
+          "sampleRate": 96000,
+          "everyNthFrame": 2,
+          "frames": 420,
+          "falseVoiced": 126,
+          "falseVoicedRate": 0.3,
+          "allClearPhasesSkipped": 0
+        },
+        {
+          "sequence": "voice-then-noise-three-alternate-clear-in-10-same-pitch-96000",
+          "sampleRate": 96000,
+          "everyNthFrame": 3,
+          "frames": 420,
+          "falseVoiced": 1,
+          "falseVoicedRate": 0.0024,
+          "allClearPhasesSkipped": 0
+        }
+      ]
+    },
+    "shortMiddleNoteSecondLeap": {
+      "id": "L2",
+      "description": "Three-note sequences (five note triples, levels 0.1/0.3/1) whose middle note lasts 6 to 8 hops, with the first leap at hop 36 plus each eighth of a hop. Latency runs causally from the second leap to the first fully available frame accepted within 50 cents of the third note, and can exceed 80 ms even when every frame is detected.",
+      "rows": [
+        {
+          "sampleRate": 44100,
+          "everyNthFrame": 1,
+          "cases": 360,
+          "worstLatencyMs": 101.5873,
+          "casesOverEightyMs": 63
+        },
+        {
+          "sampleRate": 44100,
+          "everyNthFrame": 2,
+          "cases": 720,
+          "worstLatencyMs": 136.4172,
+          "casesOverEightyMs": 531
+        },
+        {
+          "sampleRate": 44100,
+          "everyNthFrame": 3,
+          "cases": 1080,
+          "worstLatencyMs": 214.7846,
+          "casesOverEightyMs": 858
+        },
+        {
+          "sampleRate": 48000,
+          "everyNthFrame": 1,
+          "cases": 360,
+          "worstLatencyMs": 93.3333,
+          "casesOverEightyMs": 30
+        },
+        {
+          "sampleRate": 48000,
+          "everyNthFrame": 2,
+          "cases": 720,
+          "worstLatencyMs": 145.3333,
+          "casesOverEightyMs": 549
+        },
+        {
+          "sampleRate": 48000,
+          "everyNthFrame": 3,
+          "cases": 1080,
+          "worstLatencyMs": 168,
+          "casesOverEightyMs": 909
+        },
+        {
+          "sampleRate": 96000,
+          "everyNthFrame": 1,
+          "cases": 360,
+          "worstLatencyMs": 93.3333,
+          "casesOverEightyMs": 29
+        },
+        {
+          "sampleRate": 96000,
+          "everyNthFrame": 2,
+          "cases": 720,
+          "worstLatencyMs": 145.3333,
+          "casesOverEightyMs": 549
+        },
+        {
+          "sampleRate": 96000,
+          "everyNthFrame": 3,
+          "cases": 1080,
+          "worstLatencyMs": 168,
+          "casesOverEightyMs": 909
+        }
+      ]
+    },
+    "breathyVoiceRecall": {
+      "id": "L3",
+      "description": "A steady 0.1 RMS A3 voice whose readings after 30 clear frames are clear (clarity 0.95) with a seeded independent probability and otherwise just below the clarity threshold (0.85); 50 seeds of 300 frames at every stride and phase. Recall is the share of delivered clear readings after the lead that the filter accepts.",
+      "rows": [
+        {
+          "sampleRate": 44100,
+          "clearProbability": 0.8,
+          "everyNthFrame": 1,
+          "clearFrames": 10830,
+          "acceptedClearFrames": 9737,
+          "recall": 0.8991
+        },
+        {
+          "sampleRate": 44100,
+          "clearProbability": 0.8,
+          "everyNthFrame": 2,
+          "clearFrames": 10830,
+          "acceptedClearFrames": 9107,
+          "recall": 0.8409
+        },
+        {
+          "sampleRate": 44100,
+          "clearProbability": 0.8,
+          "everyNthFrame": 3,
+          "clearFrames": 10830,
+          "acceptedClearFrames": 8487,
+          "recall": 0.7837
+        },
+        {
+          "sampleRate": 44100,
+          "clearProbability": 0.7,
+          "everyNthFrame": 1,
+          "clearFrames": 9493,
+          "acceptedClearFrames": 6327,
+          "recall": 0.6665
+        },
+        {
+          "sampleRate": 44100,
+          "clearProbability": 0.7,
+          "everyNthFrame": 2,
+          "clearFrames": 9493,
+          "acceptedClearFrames": 5830,
+          "recall": 0.6141
+        },
+        {
+          "sampleRate": 44100,
+          "clearProbability": 0.7,
+          "everyNthFrame": 3,
+          "clearFrames": 9493,
+          "acceptedClearFrames": 5521,
+          "recall": 0.5816
+        },
+        {
+          "sampleRate": 48000,
+          "clearProbability": 0.8,
+          "everyNthFrame": 1,
+          "clearFrames": 10830,
+          "acceptedClearFrames": 9740,
+          "recall": 0.8994
+        },
+        {
+          "sampleRate": 48000,
+          "clearProbability": 0.8,
+          "everyNthFrame": 2,
+          "clearFrames": 10830,
+          "acceptedClearFrames": 8991,
+          "recall": 0.8302
+        },
+        {
+          "sampleRate": 48000,
+          "clearProbability": 0.8,
+          "everyNthFrame": 3,
+          "clearFrames": 10830,
+          "acceptedClearFrames": 8487,
+          "recall": 0.7837
+        },
+        {
+          "sampleRate": 48000,
+          "clearProbability": 0.7,
+          "everyNthFrame": 1,
+          "clearFrames": 9493,
+          "acceptedClearFrames": 6262,
+          "recall": 0.6596
+        },
+        {
+          "sampleRate": 48000,
+          "clearProbability": 0.7,
+          "everyNthFrame": 2,
+          "clearFrames": 9493,
+          "acceptedClearFrames": 5700,
+          "recall": 0.6004
+        },
+        {
+          "sampleRate": 48000,
+          "clearProbability": 0.7,
+          "everyNthFrame": 3,
+          "clearFrames": 9493,
+          "acceptedClearFrames": 5521,
+          "recall": 0.5816
+        },
+        {
+          "sampleRate": 96000,
+          "clearProbability": 0.8,
+          "everyNthFrame": 1,
+          "clearFrames": 10830,
+          "acceptedClearFrames": 9740,
+          "recall": 0.8994
+        },
+        {
+          "sampleRate": 96000,
+          "clearProbability": 0.8,
+          "everyNthFrame": 2,
+          "clearFrames": 10830,
+          "acceptedClearFrames": 8991,
+          "recall": 0.8302
+        },
+        {
+          "sampleRate": 96000,
+          "clearProbability": 0.8,
+          "everyNthFrame": 3,
+          "clearFrames": 10830,
+          "acceptedClearFrames": 8487,
+          "recall": 0.7837
+        },
+        {
+          "sampleRate": 96000,
+          "clearProbability": 0.7,
+          "everyNthFrame": 1,
+          "clearFrames": 9493,
+          "acceptedClearFrames": 6262,
+          "recall": 0.6596
+        },
+        {
+          "sampleRate": 96000,
+          "clearProbability": 0.7,
+          "everyNthFrame": 2,
+          "clearFrames": 9493,
+          "acceptedClearFrames": 5700,
+          "recall": 0.6004
+        },
+        {
+          "sampleRate": 96000,
+          "clearProbability": 0.7,
+          "everyNthFrame": 3,
+          "clearFrames": 9493,
+          "acceptedClearFrames": 5521,
+          "recall": 0.5816
+        }
+      ]
+    }
   }
 }

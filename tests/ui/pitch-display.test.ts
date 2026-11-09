@@ -465,7 +465,8 @@ describe('practice pitch display', () => {
       ['A4', 30, '목표 A4 · 높음'],
       ['A4', -26, '목표 A4 · 낮음'],
       ['A4', -30, '목표 A4 · 낮음'],
-      ['A3', 0, '목표 A4 · 맞음'],
+      ['A3', 0, '목표 A4 · 낮음'],
+      ['A5', 0, '목표 A4 · 높음'],
       ['A#4', -10, '목표 A4 · 높음']
     ] as const)('says %s %i cents against target A4 is "%s"', (note, cents, expected) => {
       const app = renderApp(root);
@@ -521,6 +522,217 @@ describe('practice pitch display', () => {
     });
   });
 
+  describe('the octave notice in the live status (Target-note feedback 2, redesign §9.5)', () => {
+    const A4_WARMUP = { midi: 69, kind: 'warmup' } as const;
+    const BELOW = '목표 A4 · 한 옥타브 아래로 부르고 있어요';
+
+    function feedOctaveBelow(app: ReturnType<typeof renderApp>, fromMs: number, toMs: number): void {
+      for (let timestampMs = fromMs; timestampMs <= toMs; timestampMs += 50) {
+        app.setLivePitch(voiced(timestampMs, 'A3', { target: A4_WARMUP }));
+      }
+    }
+
+    function status(): string | null | undefined {
+      return root.querySelector('[data-live-status]')?.textContent;
+    }
+
+    it('says low until a pitch an octave below has lasted 0.5 s, then the octave notice until a frame leaves the band', () => {
+      const app = renderApp(root);
+      app.navigate('practice');
+
+      feedOctaveBelow(app, 0, 450);
+      expect(status()).toBe('목표 A4 · 낮음');
+      feedOctaveBelow(app, 500, 500);
+      expect(status()).toBe(BELOW);
+      app.setLivePitch(voiced(550, 'A4', { target: A4_WARMUP }));
+      expect(status()).toBe('목표 A4 · 맞음');
+      feedOctaveBelow(app, 600, 600);
+      expect(status()).toBe('목표 A4 · 낮음');
+    });
+
+    it('shows the octave-above notice for a pitch held an octave above the target', () => {
+      const app = renderApp(root);
+      app.navigate('practice');
+
+      for (let timestampMs = 0; timestampMs <= 500; timestampMs += 50) {
+        app.setLivePitch(voiced(timestampMs, 'A5', { cents: 40, target: A4_WARMUP }));
+      }
+
+      expect(status()).toBe('목표 A4 · 한 옥타브 위로 부르고 있어요');
+    });
+
+    it('keeps the octave notice through a re-render and words it in a language chosen meanwhile', async () => {
+      const app = await openWarmupPractice();
+      feedOctaveBelow(app, 0, 500);
+      expect(status()).toBe(BELOW);
+
+      click(root, '[data-action="set-recording-mode"][data-recording-mode="camera"]');
+      expect(status()).toBe(BELOW);
+
+      app.setLanguagePreference('en');
+      expect(status()).toBe('Target A4 · an octave low');
+    });
+
+    it('restarts the 0.5 s when the target changes mid-run', () => {
+      const app = renderApp(root);
+      app.navigate('practice');
+      feedOctaveBelow(app, 0, 400);
+
+      for (let timestampMs = 450; timestampMs <= 800; timestampMs += 50) {
+        app.setLivePitch(voiced(timestampMs, 'A2', { target: { midi: 57, kind: 'warmup' } }));
+      }
+
+      expect(status()).toBe('목표 A3 · 낮음');
+    });
+
+    it('restarts the 0.5 s when the pitch monitor starts again after a failure', () => {
+      let reportFailure: ((error: unknown) => void) | undefined;
+      const app = renderApp(root, { onStartPitchMonitor: (onFailure) => { reportFailure = onFailure; } });
+      app.navigate('practice');
+      feedOctaveBelow(app, 0, 400);
+
+      reportFailure?.(new Error('runtime analysis failed'));
+      click(root, '[data-action="retry-microphone"]');
+      feedOctaveBelow(app, 450, 800);
+
+      expect(status()).toBe('목표 A4 · 낮음');
+    });
+
+    it('restarts the 0.5 s when Practice stops and opens again', () => {
+      const app = renderApp(root);
+      app.navigate('practice');
+      feedOctaveBelow(app, 0, 400);
+
+      app.navigate('home');
+      app.navigate('practice');
+      feedOctaveBelow(app, 450, 800);
+
+      expect(status()).toBe('목표 A4 · 낮음');
+    });
+  });
+
+  describe('short automatic-analysis reference excursions (redesign §5-4, §9.6)', () => {
+    // E4 every 0.15 s with one 0.15 s +12 semitone blip at 1.05 s.
+    const BLIP_INDEX = 7;
+    function reference(blipMidi: number | null): ReferencePitchEvent[] {
+      return Array.from({ length: 21 }, (_, index): ReferencePitchEvent => ({
+        timeSec: Number((index * 0.15).toFixed(3)),
+        midi: index === BLIP_INDEX ? blipMidi : 64,
+        origin: 'analysis',
+        confidence: 0.9
+      }));
+    }
+    const WITH_BLIP = reference(76);
+    const WITHOUT_BLIP = reference(null);
+
+    /** Sings E4 from source time 0.6 s to 1.5 s, across the blip. */
+    function singAcrossBlip(app: ReturnType<typeof renderApp>): void {
+      for (let index = 0; index <= 18; index += 1) {
+        app.setLivePitch(voiced(index * 50, 'E4', { sourceTimeSec: Number((0.6 + index * 0.05).toFixed(3)) }));
+      }
+    }
+
+    /** Sings E4 from source time 0.6 s to 1.1 s, stopping inside the blip. */
+    function singIntoBlip(app: ReturnType<typeof renderApp>): void {
+      for (let index = 0; index <= 10; index += 1) {
+        app.setLivePitch(voiced(index * 50, 'E4', { sourceTimeSec: Number((0.6 + index * 0.05).toFixed(3)) }));
+      }
+    }
+
+    async function practiceView(
+      events: readonly ReferencePitchEvent[],
+      sing: (app: ReturnType<typeof renderApp>) => void = singAcrossBlip
+    ) {
+      const target = document.createElement('div');
+      document.body.append(target);
+      const saved = createTemplate({ referencePitches: [...events] });
+      const app = renderApp(target, { onOpenTemplate: async () => saved });
+      app.setTemplates([saved]);
+      click(target, '[data-template-id="template-1"]');
+      await vi.waitFor(() => expect(target.querySelector('[data-reference-curve]')).not.toBeNull());
+      sing(app);
+      const view = {
+        reference: target.querySelector('[data-reference-curve]')?.innerHTML,
+        axis: axisLabels(target, '[data-pitch-axis]')
+      };
+      target.remove();
+      return view;
+    }
+
+    it('draws the Practice reference line with the blip as no reference, while the stored template keeps it', async () => {
+      const filtered = await practiceView(WITH_BLIP);
+      const blipFree = await practiceView(WITHOUT_BLIP);
+
+      expect(filtered.reference).toContain('<path');
+      expect(filtered.reference).toBe(blipFree.reference);
+      expect(WITH_BLIP[BLIP_INDEX].midi).toBe(76);
+    });
+
+    it('fits the Practice viewport as if the blip were not there', async () => {
+      const filtered = await practiceView(WITH_BLIP);
+      const blipFree = await practiceView(WITHOUT_BLIP);
+
+      expect(blipFree.axis).toEqual(expectedAxis('ko', C4_TO_C5));
+      expect(filtered.axis).toEqual(blipFree.axis);
+    });
+
+    it('fits the Practice viewport after a key shift as if the blip were not there', async () => {
+      const shiftInsideBlip = (app: ReturnType<typeof renderApp>): void => {
+        singIntoBlip(app);
+        app.setReferenceSemitoneShift(2);
+      };
+      const filtered = await practiceView(WITH_BLIP, shiftInsideBlip);
+      const blipFree = await practiceView(WITHOUT_BLIP, shiftInsideBlip);
+
+      // The shifted blip would be F#5, above the C4–C5 window the sung E4 keeps.
+      expect(blipFree.axis).toEqual(expectedAxis('ko', C4_TO_C5));
+      expect(filtered.axis).toEqual(blipFree.axis);
+    });
+
+    it('saves the stored events, blip included, from the title-save fallback and keeps the lane filtered after it', async () => {
+      const saved = createTemplate({ referencePitches: WITH_BLIP });
+      const onSaveTemplateEdit = vi.fn(async (_templateId: string, input: { name: string }) => ({ ...saved, name: input.name }));
+      const app = renderApp(root, { onOpenTemplate: async () => saved, onSaveTemplateEdit } as Parameters<typeof renderApp>[1]);
+      app.setTemplates([saved]);
+      click(root, '[data-template-id="template-1"]');
+      await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')).not.toBeNull());
+      const title = root.querySelector<HTMLInputElement>('[name="practice-title"]');
+      if (!title) {
+        throw new Error('The practice title input is missing.');
+      }
+
+      title.value = 'Chorus high';
+      title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+      await vi.waitFor(() => expect(onSaveTemplateEdit).toHaveBeenCalledOnce());
+      expect(onSaveTemplateEdit.mock.calls[0]?.[1]).toMatchObject({ name: 'Chorus high', referencePitches: WITH_BLIP });
+      await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[name="practice-title"]')?.disabled).toBe(false));
+      singAcrossBlip(app);
+      expect(root.querySelector('[data-reference-curve]')?.innerHTML).toBe((await practiceView(WITHOUT_BLIP)).reference);
+    });
+
+    it('keeps the blip in the editor reference lane', async () => {
+      vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:editor-source'), revokeObjectURL: vi.fn() });
+      const editorLane = async (events: readonly ReferencePitchEvent[]) => {
+        const target = document.createElement('div');
+        document.body.append(target);
+        const template = createTemplate({ referencePitches: [...events] });
+        const app = renderApp(target, {
+          onEditTemplate: async () => template,
+          onLoadTemplateSource: async () => new File(['local source'], template.source.name, { type: template.source.mimeType })
+        });
+        app.setTemplates([template]);
+        click(target, '[data-action="edit-template"][data-template-id="template-1"]');
+        await vi.waitFor(() => expect(target.querySelector('[data-source-reference-curve]')).not.toBeNull());
+        const markup = target.querySelector('[data-source-reference-curve]')?.innerHTML;
+        target.remove();
+        return markup;
+      };
+
+      expect(await editorLane(WITH_BLIP)).not.toBe(await editorLane(WITHOUT_BLIP));
+    });
+  });
+
   describe('bounded live chart work', () => {
     function observeAxis(): { axis: Element; firstLabel: Element | null; observer: MutationObserver } {
       const axis = root.querySelector('[data-pitch-axis]');
@@ -568,19 +780,23 @@ describe('practice pitch display', () => {
     });
 
     it('reads the reference events per live sample in sorted-lookup time, not by scanning them', async () => {
-      const events = Array.from({ length: 4_096 }, (_, index): ReferencePitchEvent => ({
-        timeSec: index * 0.05, midi: 60 + (index % 5), origin: 'analysis', confidence: 0.9
-      }));
+      // Counts the time reads of the events themselves, so the lookups are measured
+      // in the list Practice derives from the stored one (the excursion filter keeps
+      // the events it does not drop).
       let reads = 0;
-      const countedEvents = new Proxy(events, {
-        get(target, property, receiver) {
-          if (typeof property === 'string' && /^\d+$/.test(property)) {
+      const events = Array.from({ length: 4_096 }, (_, index): ReferencePitchEvent => {
+        const timeSec = index * 0.05;
+        return {
+          get timeSec() {
             reads += 1;
-          }
-          return Reflect.get(target, property, receiver);
-        }
+            return timeSec;
+          },
+          midi: 60 + (index % 5),
+          origin: 'analysis',
+          confidence: 0.9
+        };
       });
-      const app = await openReferencePractice(countedEvents);
+      const app = await openReferencePractice(events);
       const frames = 24;
       for (let index = 0; index < frames; index += 1) {
         reads = 0;
@@ -588,6 +804,7 @@ describe('practice pitch display', () => {
       }
 
       expect(root.querySelector('[data-reference-curve] path')).not.toBeNull();
+      expect(reads).toBeGreaterThan(0);
       expect(reads).toBeLessThanOrEqual((frames + 1) * (Math.ceil(Math.log2(events.length)) + 4));
     });
 

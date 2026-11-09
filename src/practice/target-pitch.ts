@@ -12,6 +12,12 @@ const MAX_LISTED_SECTIONS = 5;
 // A target is a whole MIDI note; a shifted reference stays within this range.
 const MIN_TARGET_MIDI = 0;
 const MAX_TARGET_MIDI = 127;
+// redesign-2026-11.md §9.5: a deviation within 50 cents of ±1200 held for
+// 0.5 s of frame time is an octave off; a gap over 250 ms restarts the count.
+const OCTAVE_CENTS = 1_200;
+const OCTAVE_BAND_CENTS = 50;
+const OCTAVE_NOTICE_MS = 500;
+const MAX_OCTAVE_FRAME_GAP_MS = 250;
 // Absorbs floating-point error in sums of fractional performance.now intervals,
 // so an exact whole percent is not rounded down to the one below.
 const PERCENT_EPSILON = 1e-9;
@@ -28,6 +34,9 @@ export interface FrameTargetInput {
 }
 
 export type TargetVerdict = 'on-target' | 'high' | 'low';
+
+/** Shown in Practice in place of high or low for a pitch held an octave off the target. */
+export type OctaveNotice = 'octave-above' | 'octave-below';
 
 export interface TargetPitchStatus {
   verdict: TargetVerdict;
@@ -77,17 +86,16 @@ export function resolveFrameTarget(input: FrameTargetInput): PitchTarget | null 
 }
 
 /**
- * The cents from the target's octave nearest to the sung note and cents, in
- * (−600, 600]; null when the sung note cannot be read (Target-note feedback 2).
+ * The cents of the sung note and cents from the target, without octave
+ * folding (C3 against C4 is −1200); null when the sung note cannot be read
+ * (Target-note feedback 2).
  */
 export function targetDeviationCents(pitch: Pick<DetectedPitch, 'note' | 'cents'>, targetMidi: number): number | null {
   const sungMidi = noteToMidi(pitch.note);
   if (sungMidi === null || !Number.isFinite(pitch.cents)) {
     return null;
   }
-  const raw = (sungMidi - targetMidi) * 100 + pitch.cents;
-  const folded = ((raw % 1_200) + 1_200) % 1_200;
-  return folded > 600 ? folded - 1_200 : folded;
+  return (sungMidi - targetMidi) * 100 + pitch.cents;
 }
 
 /** The status of a voiced frame against its valid target; null without one. */
@@ -101,6 +109,57 @@ export function targetPitchStatus(pitch: Pick<DetectedPitch, 'voiced' | 'note' |
     return null;
   }
   return { verdict: verdictOf(deviation), targetNote: midiToNote(target.midi).replace('#', '♯'), kind: target.kind };
+}
+
+export type OctaveNoticeFrame = Pick<DetectedPitch, 'timestampMs' | 'voiced' | 'note' | 'cents' | 'target'>;
+
+export interface OctaveNoticeTracker {
+  /** Takes the next Practice live frame and returns the octave notice to show for it, if any. */
+  observe(frame: OctaveNoticeFrame): OctaveNotice | null;
+  /** Restarts the count, when the pitch monitor starts again or Practice stops. */
+  reset(): void;
+}
+
+/**
+ * Follows the Practice live frames for the octave notice (Target-note feedback
+ * 2): once frames within 50 cents of +1200 or −1200 cents from the same target
+ * have lasted 0.5 s of frame time, each further such frame gets the notice. A
+ * frame outside that band, unvoiced or without a valid target, a target or
+ * side change, or a gap over 250 ms between frames restarts the count.
+ */
+export function createOctaveNoticeTracker(): OctaveNoticeTracker {
+  let run: { side: OctaveNotice; target: PitchTarget; startMs: number; lastMs: number } | null = null;
+  return {
+    observe: (frame) => {
+      const target = validTarget(frame.target);
+      const side = frame.voiced && target && Number.isFinite(frame.timestampMs) ? octaveSide(frame, target.midi) : null;
+      if (!side || !target) {
+        run = null;
+        return null;
+      }
+      const gapMs = run ? frame.timestampMs - run.lastMs : Number.NaN;
+      if (run && run.side === side && sameTarget(target, run.target) && gapMs >= 0 && gapMs <= MAX_OCTAVE_FRAME_GAP_MS) {
+        run.lastMs = frame.timestampMs;
+      } else {
+        run = { side, target, startMs: frame.timestampMs, lastMs: frame.timestampMs };
+      }
+      return run.lastMs - run.startMs >= OCTAVE_NOTICE_MS ? side : null;
+    },
+    reset: () => {
+      run = null;
+    }
+  };
+}
+
+function octaveSide(pitch: Pick<DetectedPitch, 'note' | 'cents'>, targetMidi: number): OctaveNotice | null {
+  const deviation = targetDeviationCents(pitch, targetMidi);
+  if (deviation === null) {
+    return null;
+  }
+  if (Math.abs(deviation - OCTAVE_CENTS) <= OCTAVE_BAND_CENTS) {
+    return 'octave-above';
+  }
+  return Math.abs(deviation + OCTAVE_CENTS) <= OCTAVE_BAND_CENTS ? 'octave-below' : null;
 }
 
 /**

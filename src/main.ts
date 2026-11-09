@@ -7,6 +7,7 @@ import { createStartPracticeHandler, LocalPracticeSession, updatePracticeTemplat
 import { LocalAudioEngine } from './audio/engine';
 import { LivePitchMonitor } from './audio/live-pitch-monitor';
 import { NextLivePitchMonitor } from './audio/next-live-pitch-monitor';
+import { browserSupportsAudioWorklet, FallbackPitchMonitor } from './audio/pitch-monitor-fallback';
 import type { DetectedPitch } from './audio/pitch';
 import { WarmupAudioEngine } from './audio/warmup-engine';
 import { assessRecordingStorage, startLocalRecording, type ActiveLocalRecording } from './media/recording';
@@ -145,11 +146,16 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     },
     (event) => progressPresenter.handleSessionEvent(event)
   );
-  const pitchPipeline = selectPitchPipeline(window.location.search);
-  document.documentElement.dataset.pitchPipeline = pitchPipeline;
-  const pitchMonitor = pitchPipeline === 'next'
-    ? new NextLivePitchMonitor({ tuningOffsetCents: appSettings.microphoneCalibrationCents })
-    : new LivePitchMonitor({ tuningOffsetCents: appSettings.microphoneCalibrationCents });
+  // The AudioWorklet pipeline by default, YIN when it is missing or fails to start (Redesign 2026-11 §9.4).
+  const pitchMonitor = new FallbackPitchMonitor({
+    selection: selectPitchPipeline(window.location.search),
+    audioWorkletSupported: browserSupportsAudioWorklet(window),
+    worklet: new NextLivePitchMonitor({ tuningOffsetCents: appSettings.microphoneCalibrationCents }),
+    yin: new LivePitchMonitor({ tuningOffsetCents: appSettings.microphoneCalibrationCents }),
+    onStarted: (pipeline) => {
+      document.documentElement.dataset.pitchPipeline = pipeline;
+    }
+  });
   const warmupAudio = new WarmupAudioEngine();
   const exportPort = createWebExportPort();
   // The screen stays on while a song plays, a take records or a warm-up runs (Redesign 2026-11 §9.2).

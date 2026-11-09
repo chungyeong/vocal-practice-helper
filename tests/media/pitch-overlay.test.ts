@@ -89,13 +89,37 @@ describe('recording pitch overlay status (Target-note feedback 2)', () => {
     expect(texts).not.toContain(localizeAppCopy(locale, '조금 높음'));
   });
 
-  it('judges an octave error against the target on the overlay, like Practice', () => {
+  it('judges an octave error against the target unfolded on the overlay, like Practice', () => {
     const { context, texts } = createRecordingContext();
-    const latest: DetectedPitch = { ...pitch(0, 'A3', -20), target: { midi: 69, kind: 'warmup' } };
+    const below: DetectedPitch = { ...pitch(0, 'A3', -20), target: { midi: 69, kind: 'warmup' } };
 
-    drawPitchOverlay(context, 640, 360, latest, [latest], 'en');
+    drawPitchOverlay(context, 640, 360, below, [below], 'en');
 
-    expect(texts).toContain('Target A4 · on pitch');
+    expect(texts).toContain('Target A4 · low');
+    expect(texts).not.toContain('Target A4 · on pitch');
+
+    const above = createRecordingContext();
+    const sungAbove: DetectedPitch = { ...pitch(0, 'A5', 0), target: { midi: 69, kind: 'warmup' } };
+    drawPitchOverlay(above.context, 640, 360, sungAbove, [sungAbove], 'en');
+    expect(above.texts).toContain('Target A4 · high');
+  });
+
+  it.each(LOCALES)('never shows the octave notice after more than 0.5 s an octave off in %s', (locale) => {
+    const A4 = { midi: 69, kind: 'warmup' } as const;
+    for (const [note, verdict, notice] of [['A3', 'low', 'octave-below'], ['A5', 'high', 'octave-above']] as const) {
+      const samples: DetectedPitch[] = [];
+      for (let timestampMs = 0; timestampMs <= 1_000; timestampMs += 50) {
+        samples.push({ ...pitch(timestampMs, note), target: A4 });
+      }
+      const { context, texts } = createRecordingContext();
+      for (let index = 0; index < samples.length; index += 1) {
+        drawPitchOverlay(context, 640, 360, samples[index], samples.slice(0, index + 1), locale);
+      }
+
+      const plain = targetPitchStatusMessage(locale, { verdict, targetNote: 'A4', kind: 'warmup' });
+      expect(texts.filter((text) => text === plain)).toHaveLength(samples.length);
+      expect(texts).not.toContain(targetPitchStatusMessage(locale, { verdict, targetNote: 'A4', kind: 'warmup' }, notice));
+    }
   });
 
   it('keeps the nearest-note status for a frame without a target', () => {

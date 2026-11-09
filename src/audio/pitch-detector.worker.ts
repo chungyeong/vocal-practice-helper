@@ -32,6 +32,9 @@ workerScope.onmessage = (event) => {
   });
 };
 
+// The monitor waits for this before it asks for the microphone (Redesign 2026-11 §9.4).
+workerScope.postMessage({ type: 'ready' });
+
 function calculateRms(samples: Float32Array): number {
   let energy = 0;
   for (const sample of samples) {
