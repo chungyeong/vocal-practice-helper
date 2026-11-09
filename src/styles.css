@@ -492,14 +492,21 @@ input, select {
    line, it sits beside them. So at a given width the heading, and with it the chart, keeps its height while the
    student sings; only a stacked status wider than the column wraps in its pill and moves the chart down. The
    estimate badge sits beside the note in the first row. */
-.lane-heading { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1) var(--space-3); }
-.lane-note-row { display: flex; align-items: center; gap: var(--space-2); max-inline-size: 100%; }
+.lane-heading { --lane-note-size: clamp(1.5rem, 8vw, 2.5rem); display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1) var(--space-3); }
+.lane-note-row { display: flex; align-items: center; gap: var(--space-2); max-inline-size: 100%; min-block-size: calc(1.1 * var(--lane-note-size)); }
 .lane-note-row .lane-note { flex: 0 1 auto; min-inline-size: 0; }
 @media (min-width: 44rem) {
   .lane-heading { flex-direction: row; align-items: center; justify-content: space-between; }
   .lane-heading .lane-note-row { flex: 0 0 auto; }
 }
-.lane-note { max-inline-size: 100%; overflow: hidden; font-size: clamp(1.5rem, 8vw, 2.5rem); font-weight: 800; letter-spacing: -0.04em; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+.lane-note { max-inline-size: 100%; overflow: hidden; font-size: var(--lane-note-size); font-weight: 800; letter-spacing: -0.04em; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+/* The estimate badge shares the note's row, so beside it the note takes a smaller size: at 320 px the longest
+   empty-state label (English `No pitch`, Spanish `Sin tono`) and the longest badge (`Estimated reference`,
+   `Referencia estimada`) leave about 22 px of the column spare, and still 16 px with the wider integer glyph
+   advances of Linux Chromium (Practice feedback 14). The badge keeps its size, so it stays legible and never
+   clips. The row keeps the line height of the full-size note, so the heading is as high with the badge as without
+   it. */
+.lane-note-row:has(.lane-badge) .lane-note { font-size: clamp(1.25rem, 6.5vw, 2.5rem); }
 /* A fixed line height keeps fallback glyphs such as ♯ from changing the pill height. */
 .lane-heading .status-pill { flex: 0 1 auto; max-inline-size: 100%; min-block-size: calc(1.4em + 2 * var(--space-2)); line-height: 1.4; white-space: normal; }
 /* A voiced frame without a target has no status (redesign §5-3 R1-2): the pill keeps its one-line height, unseen. */

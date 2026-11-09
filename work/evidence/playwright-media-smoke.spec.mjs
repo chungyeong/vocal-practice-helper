@@ -1005,7 +1005,9 @@ function pitchHeadingStates(copy, notes) {
 // inside the lane, and no text that keeps the heading height moves or resizes the chart; a stacked status that wraps
 // moves the chart down below it, which the chart test after this one checks. Every pair is measured again with the
 // estimate badge beside the note in the heading's first row, as an automatic-analysis song shows it: the badge stays
-// unclipped beside the note, inside the lane, and the heading keeps the height it has without the badge.
+// unclipped beside the note, inside the lane, and the heading keeps the height it has without the badge. Stacked,
+// the note at its natural width and the badge leave at least 12 px of the column spare, so glyph metrics a few
+// pixels wider than macOS's (Linux Chromium measured the badge row up to about 6 px wider) cannot clip the note.
 async function laneHeadingLayout(page, { states, steady, besideOnly, overWide }, badgeText) {
   return page.evaluate(async ({ pairs, steadyPairs, besidePairs, wide, badgeLabel }) => {
     await document.fonts.ready;
@@ -1029,6 +1031,8 @@ async function laneHeadingLayout(page, { states, steady, besideOnly, overWide },
     // The pairs that keep the heading height: every steady state, and beside the note the octave notices too.
     const keptPairs = getComputedStyle(heading).flexDirection === 'row' ? [...steadyPairs, ...besidePairs] : steadyPairs;
     const kept = new Set(keptPairs.map((pair) => pair.join('\n')));
+    const stacked = getComputedStyle(heading).flexDirection === 'column';
+    const minimumBadgeRowSpare = 12;
     const measure = (badge) => {
       const suffix = badge ? ' with the estimate badge' : '';
       for (const [noteText, statusText] of [...pairs, wide]) {
@@ -1066,6 +1070,11 @@ async function laneHeadingLayout(page, { states, steady, besideOnly, overWide },
           }
           if (badge.scrollWidth > badge.clientWidth + 0.5) {
             problems.push(`${label}: badge text ${badge.scrollWidth} px is clipped in its ${badge.clientWidth} px box`);
+          }
+          const rowGap = parseFloat(getComputedStyle(badge.parentElement).columnGap);
+          const spare = columnRight - columnLeft - note.scrollWidth - rowGap - badgeBox.width;
+          if (stacked && spare < minimumBadgeRowSpare) {
+            problems.push(`${label}: the note (${note.scrollWidth} px) and the badge (${badgeBox.width.toFixed(1)} px) leave ${spare.toFixed(1)} px of the ${(columnRight - columnLeft).toFixed(1)} px column spare, under ${minimumBadgeRowSpare} px`);
           }
         }
         const box = chart.getBoundingClientRect();

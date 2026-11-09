@@ -130,6 +130,14 @@ describe('responsive style contract', () => {
       expect(/\.lane-heading \.status-pill\s*\{([^}]*)\}/.exec(css)?.[1]).toMatch(/min-block-size:\s*calc\(1\.4em \+ 2 \* var\(--space-2\)\);/);
       expect(css).toMatch(/\.lane-heading \.status-pill:empty\s*\{\s*visibility:\s*hidden;\s*\}/);
     });
+
+    it('shrinks the note beside the estimate badge and keeps the note row at the full-size note line height', async () => {
+      const css = (await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
+
+      expect(/^\.lane-note\s*\{([^}]*)\}/m.exec(css)?.[1]).toMatch(/font-size:\s*var\(--lane-note-size\);[^}]*line-height:\s*1\.1;/);
+      expect(/^\.lane-note-row\s*\{([^}]*)\}/m.exec(css)?.[1]).toMatch(/min-block-size:\s*calc\(1\.1 \* var\(--lane-note-size\)\);/);
+      expect(css).toMatch(/\.lane-note-row:has\(\.lane-badge\) \.lane-note\s*\{\s*font-size:\s*clamp\(1\.25rem, 6\.5vw, 2\.5rem\);\s*\}/);
+    });
   });
 
   // Redesign 2026-11 §9.3: a touch screen has no pointer to move away, so a hover style left on a tapped
