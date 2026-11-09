@@ -151,6 +151,15 @@ describe('responsive style contract', () => {
       expect(all.find((rule) => rule.selectors.includes('.practice-header') && rule.media === null && rule.body.includes('safe-area-inset-top'))?.body).toMatch(/padding-block-start:\s*max\(var\(--space-2\), env\(safe-area-inset-top, 0px\)\)/);
     });
 
+    // Redesign 2026-11 §5-1 R1-1: a bottom sheet rises from the screen edge, so its last row stays above the bottom inset.
+    it('keeps the last row of every bottom sheet above the bottom inset', async () => {
+      const sheetRules = (await rules()).filter((rule) => targets(rule, 'bottom-sheet') && rule.body.includes('padding'));
+
+      expect(sheetRules.map((rule) => rule.media)).toEqual([null]);
+      expect(sheetRules[0]?.body).toMatch(/padding-block-end:\s*env\(safe-area-inset-bottom, 0px\);/);
+      expect(sheetRules[0]?.body).not.toMatch(/min\([^;]*safe-area-inset/);
+    });
+
     // Redesign 2026-11 §5-1 R1-1 (amended 2026-11-09): every screen, not only Practice, keeps its first and last
     // rows and its sides inside the safe area.
     it('keeps every page padding rule of the app shell and the boot screen at least as large as each safe-area inset', async () => {

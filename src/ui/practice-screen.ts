@@ -174,18 +174,19 @@ export interface PracticeTransportOptions {
 
 /**
  * The transport fixed at the bottom (redesign §5-1 R1-1): the section button (song only) with A–B and the
- * repetition, play/pause, record with its running state, and the practice settings. Play and record wait
- * for the microphone.
+ * repetition, play/pause, record with its running state, and the practice settings. Play and a new recording
+ * wait for the microphone; a running recording can always be saved.
  */
 export function practiceTransportMarkup(options: PracticeTransportOptions): string {
   const copy = practiceScreenCopy(options.locale);
   const microphoneWait = options.microphone === 'ready' ? '' : ' disabled';
+  const recordWait = options.recordingActive ? '' : microphoneWait;
   const section = options.kind === 'song'
     ? `<button class="transport-button transport-section" type="button" data-action="open-range-sheet" aria-haspopup="dialog"${options.range ? '' : ' disabled'}><span class="visually-hidden">${escapeHtml(copy.sectionLabel)}</span><span class="transport-range" data-transport-range>${options.range ? rangeText(options.range) : ''}</span><span class="practice-stage"></span></button>`
     : '<span class="transport-spacer" aria-hidden="true"></span>';
   const songState = options.kind === 'song' ? ` data-playback-state="${options.playbackState}"` : '';
   const play = `<button class="transport-play" type="button" data-action="toggle-playback"${songState}${microphoneWait}><svg class="transport-icon" data-transport-icon viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">${options.kind === 'song' && options.playbackState === 'playing' ? ICONS.pause : ICONS.play}</svg><span class="visually-hidden" data-transport-label>${playbackLabel(options.kind, options.playbackState)}</span></button>`;
-  const record = `<button class="transport-button transport-record" type="button" data-action="toggle-recording" data-recording-active="${options.recordingActive}" aria-label="${options.recordingActive ? S.saveRecordingAction : S.startRecordingAction}"${microphoneWait}><span class="record-indicator" aria-hidden="true"></span><span class="transport-label" aria-hidden="true">${escapeHtml(options.recordingActive ? copy.recordingLabel : copy.recordLabel)}</span></button>`;
+  const record = `<button class="transport-button transport-record" type="button" data-action="toggle-recording" data-recording-active="${options.recordingActive}" aria-label="${options.recordingActive ? S.saveRecordingAction : S.startRecordingAction}"${recordWait}><span class="record-indicator" aria-hidden="true"></span><span class="transport-label" aria-hidden="true">${escapeHtml(options.recordingActive ? copy.recordingLabel : copy.recordLabel)}</span></button>`;
   const settings = `<button class="transport-button" type="button" data-action="open-practice-settings" aria-haspopup="dialog">${ICONS.settings}<span class="transport-label">${escapeHtml(copy.settingsLabel)}</span></button>`;
   return `<nav class="practice-transport" data-practice-transport aria-label="${escapeAttribute(copy.transportLabel)}">${section}${play}${record}${settings}</nav>`;
 }

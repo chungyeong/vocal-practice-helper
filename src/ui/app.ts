@@ -66,6 +66,7 @@ import {
   playbackFailureMessage,
   practicePassLabel,
   practiceRestLabel,
+  practiceRuntimeMessage,
   practiceScreenCopy,
   resolveAppLocale,
   segmentRangeLabel,
@@ -657,6 +658,21 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     updateKeyPending(root, pending ? practiceScreenCopy(locale).keyPending(formatLocalizedSemitone(practiceTemplate.semitoneShift, locale)) : null);
   };
 
+  /**
+   * While a song plays, the status line says a key waits for the next pass only when it differs from the key the
+   * playing pass plays at; a key back at that one waits for nothing and the line shows the playing pass again.
+   */
+  const updateQueuedKeyMessage = (previousShift: number) => {
+    if (playbackState !== 'playing') {
+      return;
+    }
+    if (practiceTemplate.semitoneShift !== activeReferenceSemitoneShift) {
+      setPracticeMessage(uiFeedbackMessage(locale, 'queued-key', { semitoneShift: practiceTemplate.semitoneShift }));
+    } else if (statusMessage?.view === 'practice' && statusMessage.text === uiFeedbackMessage(locale, 'queued-key', { semitoneShift: previousShift })) {
+      setPracticeMessage(practiceRuntimeMessage(locale, 'playing', { pass: currentPracticePass }));
+    }
+  };
+
   // The rest display in the lane centre: the next repetition, the whole seconds left and its first note.
   const updateRestDisplay = () => {
     const panel = root.querySelector<HTMLElement>('[data-rest-countdown]');
@@ -797,6 +813,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     practiceMicrophoneState = state;
+    // A recording starts only with the microphone ready, so the headphones check before it closes otherwise.
+    if (state !== 'ready') {
+      recordingPreflightVisible = false;
+    }
     render();
   };
 
@@ -1040,10 +1060,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'recording-generic'), locale));
       })
       .finally(() => {
-        // Record waits for the microphone, which may have failed while the toggle settled.
+        // A new recording waits for the microphone, which may have failed while the toggle settled; a running one can always be saved.
         const current = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
         if (current) {
-          current.disabled = practiceMicrophoneState !== 'ready';
+          current.disabled = !recordingActive && practiceMicrophoneState !== 'ready';
         }
       });
   };
@@ -1925,15 +1945,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const semitoneShift = action === 'reset-key'
         ? 0
         : Math.max(-12, Math.min(12, practiceTemplate.semitoneShift + (action === 'shift-down' ? -1 : 1)));
+      const previousShift = practiceTemplate.semitoneShift;
       practiceTemplate = { ...practiceTemplate, semitoneShift };
       updatePracticeKey(root, practiceTemplate.semitoneShift, locale);
       updatePracticeKeyPending();
+      updateRestDisplay();
+      updateQueuedKeyMessage(previousShift);
       if (action === 'reset-key') {
         options.onResetSemitone?.();
         return;
-      }
-      if (playbackState === 'playing') {
-        setPracticeMessage(uiFeedbackMessage(locale, 'queued-key', { semitoneShift: practiceTemplate.semitoneShift }));
       }
       options.onSemitoneChange?.(action === 'shift-down' ? -1 : 1);
       return;
@@ -1964,7 +1984,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (action === 'confirm-start-recording') {
       recordingPreflightVisible = false;
       render();
-      runRecordingToggle();
+      if (practiceMicrophoneState === 'ready') {
+        runRecordingToggle();
+      }
       return;
     }
     if (action === 'cancel-recording-preflight') {
@@ -2110,6 +2132,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           return;
         }
         practiceTemplate = { ...practiceTemplate, segment: practiceRangeStored };
+        updateRestDisplay();
         // The reverted move no longer applies from the next pass; a newer playback status stays.
         if (statusMessage?.view === 'practice' && statusMessage.text === uiFeedbackMessage(locale, 'queued-range')) {
           setPracticeMessage('');
@@ -2128,6 +2151,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     const segment = segmentForStorage(moved);
     practiceTemplate = { ...practiceTemplate, segment };
+    updateRestDisplay();
     showPracticeRangeMessage('');
     if (playbackState !== 'idle') {
       setPracticeMessage(uiFeedbackMessage(locale, 'queued-range'));
@@ -2592,6 +2616,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     setRecordingActive: (isActive) => {
       recordingActive = isActive;
       updateRecordingControls(root, recordingActive, locale);
+      // A recording that ended while the microphone was not ready leaves no new one to start.
+      const record = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
+      if (record && !recordingActive && practiceMicrophoneState !== 'ready') {
+        record.disabled = true;
+      }
       reportPracticeActivity();
     },
     setWarmupRunActive: (isActive) => {

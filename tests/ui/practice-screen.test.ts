@@ -250,6 +250,109 @@ describe('the practice screen (redesign §5-1 R1-1)', () => {
 
       expect(record()?.disabled).toBe(true);
     });
+
+    // A recording starts only with the microphone ready: the headphones check closes once it is no longer ready.
+    it('closes the headphones check and starts no recording when the microphone fails while it is open', async () => {
+      const pending: { failMicrophone?: (error: unknown) => void } = {};
+      const onToggleRecording = vi.fn(async () => true);
+      await openPractice(createTemplate(), {
+        onStartPitchMonitor: (onFailure) => {
+          pending.failMicrophone = onFailure;
+          return Promise.resolve();
+        },
+        onToggleRecording
+      });
+      await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')).toBeNull());
+      root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.click();
+      expect(root.querySelector('[data-action="confirm-start-recording"]')).not.toBeNull();
+
+      pending.failMicrophone?.(new Error('microphone track ended'));
+      await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')).not.toBeNull());
+
+      expect(root.querySelector('[data-action="confirm-start-recording"]')).toBeNull();
+      expect(onToggleRecording).not.toHaveBeenCalled();
+    });
+
+    // Stopping and saving a running recording never waits for the microphone.
+    it('keeps the record button usable to save a running recording after the microphone failed', async () => {
+      const pending: { failMicrophone?: (error: unknown) => void; settleRecording?: (active: boolean) => void } = {};
+      const onToggleRecording = vi.fn(() => new Promise<boolean>((resolve) => {
+        pending.settleRecording = resolve;
+      }));
+      await openPractice(createTemplate(), {
+        onStartPitchMonitor: (onFailure) => {
+          pending.failMicrophone = onFailure;
+          return Promise.resolve();
+        },
+        onToggleRecording
+      });
+      await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')).toBeNull());
+      const record = () => root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
+      record()?.click();
+      root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
+      pending.settleRecording?.(true);
+      await vi.waitFor(() => expect(record()?.dataset.recordingActive).toBe('true'));
+
+      pending.failMicrophone?.(new Error('microphone track ended'));
+      await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')).not.toBeNull());
+      expect(record()?.dataset.recordingActive).toBe('true');
+      expect(record()?.disabled).toBe(false);
+
+      record()?.click();
+      expect(onToggleRecording).toHaveBeenCalledTimes(2);
+      pending.settleRecording?.(false);
+      // The settled stop runs its handlers in later microtasks; a macrotask runs after all of them.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // Saved: a new recording waits for the microphone again.
+      expect(record()?.dataset.recordingActive).toBe('false');
+      expect(record()?.disabled).toBe(true);
+    });
+
+    it('locks the record button again when a recording ends by itself after the microphone failed', async () => {
+      const pending: { failMicrophone?: (error: unknown) => void } = {};
+      const app = await openPractice(createTemplate(), {
+        onStartPitchMonitor: (onFailure) => {
+          pending.failMicrophone = onFailure;
+          return Promise.resolve();
+        }
+      });
+      await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')).toBeNull());
+      const record = () => root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
+      app.setRecordingActive(true);
+      pending.failMicrophone?.(new Error('microphone track ended'));
+      await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')).not.toBeNull());
+      expect(record()?.disabled).toBe(false);
+
+      // The session saved the recording at its length limit.
+      app.setRecordingActive(false);
+
+      expect(record()?.disabled).toBe(true);
+    });
+
+    it('keeps the record button usable when a recording start settles running after the microphone failed', async () => {
+      const pending: { failMicrophone?: (error: unknown) => void; settleRecording?: (active: boolean) => void } = {};
+      await openPractice(createTemplate(), {
+        onStartPitchMonitor: (onFailure) => {
+          pending.failMicrophone = onFailure;
+          return Promise.resolve();
+        },
+        onToggleRecording: () => new Promise<boolean>((resolve) => {
+          pending.settleRecording = resolve;
+        })
+      });
+      await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')).toBeNull());
+      const record = () => root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
+      record()?.click();
+      root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
+
+      pending.failMicrophone?.(new Error('microphone track ended'));
+      await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')).not.toBeNull());
+      pending.settleRecording?.(true);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(record()?.dataset.recordingActive).toBe('true');
+      expect(record()?.disabled).toBe(false);
+    });
   });
 
   it('shows practice messages and failures on the status line below the lane', async () => {
@@ -375,6 +478,57 @@ describe('the practice screen (redesign §5-1 R1-1)', () => {
       root.querySelector<HTMLButtonElement>('[data-action="range-start-later"]')?.click();
       app.setRestCountdown({ nextPass: 2, remainingMs: 1_000, totalMs: 2_000 });
       expect(text('[data-rest-first-note]')).toBe('2옥 미 · E4');
+    });
+
+    // A paused rest gets no countdown updates; a key or range change still names the note the next pass starts with.
+    it('names the new first note of a paused rest when the key or the range changes', async () => {
+      const reference: ReferencePitchEvent[] = [
+        { timeSec: 30, midi: 60, origin: 'manual' },
+        { timeSec: 30.04, midi: null, origin: 'manual' },
+        { timeSec: 30.06, midi: 64, origin: 'manual' },
+        { timeSec: 32, midi: null, origin: 'manual' }
+      ];
+      const template = createTemplate({ referencePitches: reference });
+      const app = await openPractice(template, {
+        onSemitoneChange: vi.fn(),
+        onResetSemitone: vi.fn(),
+        onPracticeRangeChange: async (_id, segment) => ({ ...template, segment })
+      });
+      app.setPlaybackState('playing');
+      app.setRestCountdown({ nextPass: 2, remainingMs: 1_500, totalMs: 2_000 });
+      app.setPlaybackState('paused');
+      expect(text('[data-rest-first-note]')).toBe('2옥 도 · C4');
+
+      root.querySelector<HTMLButtonElement>('[data-action="shift-up"]')?.click();
+      expect(text('[data-rest-first-note]')).toBe('2옥 도♯ · C♯4');
+      root.querySelector<HTMLButtonElement>('[data-action="reset-key"]')?.click();
+      expect(text('[data-rest-first-note]')).toBe('2옥 도 · C4');
+      // The next pass starts at 0:30.1, where E4 is held.
+      root.querySelector<HTMLButtonElement>('[data-action="range-start-later"]')?.click();
+      expect(text('[data-rest-first-note]')).toBe('2옥 미 · E4');
+    });
+
+    it('names the first note of the stored range again when a range save fails in a paused rest', async () => {
+      const reference: ReferencePitchEvent[] = [
+        { timeSec: 30, midi: 60, origin: 'manual' },
+        { timeSec: 30.04, midi: null, origin: 'manual' },
+        { timeSec: 30.06, midi: 64, origin: 'manual' },
+        { timeSec: 32, midi: null, origin: 'manual' }
+      ];
+      const pending: { failSave?: (error: unknown) => void } = {};
+      const app = await openPractice(createTemplate({ referencePitches: reference }), {
+        onPracticeRangeChange: () => new Promise<never>((_resolve, reject) => {
+          pending.failSave = reject;
+        })
+      });
+      app.setPlaybackState('playing');
+      app.setRestCountdown({ nextPass: 2, remainingMs: 1_500, totalMs: 2_000 });
+      app.setPlaybackState('paused');
+      root.querySelector<HTMLButtonElement>('[data-action="range-start-later"]')?.click();
+      expect(text('[data-rest-first-note]')).toBe('2옥 미 · E4');
+
+      pending.failSave?.(new Error('storage full'));
+      await vi.waitFor(() => expect(text('[data-rest-first-note]')).toBe('2옥 도 · C4'));
     });
 
     // An automatic analysis places its first note 48 ms after the start it analysed, so nothing is held at 0:00.

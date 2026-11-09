@@ -389,6 +389,35 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
     expect(pending().textContent).toBe('');
   });
 
+  // Redesign §5-1 R1-1 status line: "키 −2 준비 중" says a key waits for the next pass, so a key the playing pass
+  // already plays at waits for nothing and the status line shows the playing pass again.
+  it('says a key is being prepared only while it differs from the key the playing pass plays at', async () => {
+    const app = await openPractice(createTemplate(), { onSemitoneChange: vi.fn(), onResetSemitone: vi.fn() });
+    openSettings();
+    const pending = () => control<HTMLElement>('[data-sheet="practice-settings"] [data-key-pending]');
+    const status = () => control('.practice-message').textContent;
+    app.setPlaybackState('playing');
+    app.setReferenceSemitoneShift(0, 1);
+    app.setPracticePass(2, 3);
+    app.setPracticeMessage('2회차 재생 중');
+
+    control('[data-action="shift-down"]').click();
+    expect(status()).toBe('키 −1 준비 중 · 다음 반복부터 적용');
+    expect(pending().textContent).toBe('키 -1 반음 준비 중');
+
+    control('[data-action="shift-up"]').click();
+    expect(status()).toBe('2회차 재생 중');
+    expect(pending().hidden).toBe(true);
+
+    control('[data-action="shift-up"]').click();
+    expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
+    expect(pending().textContent).toBe('키 +1 반음 준비 중');
+
+    control('[data-action="reset-key"]').click();
+    expect(status()).toBe('2회차 재생 중');
+    expect(pending().hidden).toBe(true);
+  });
+
   // A title save stores the name only: the key and tempo the student changed before it stay as shown and as requested.
   it('keeps the key and tempo changed before a title save in S4a and in the session', async () => {
     const template = createTemplate();

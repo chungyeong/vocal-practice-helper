@@ -4,7 +4,6 @@ import {
   createPitchViewport,
   fitPitchViewportToMidi,
   laneNowX,
-  localizedPitchAxisLabels,
   pitchAxisLabels,
   projectUpcomingReferenceBlocks,
   projectReferencePitchLine,
@@ -14,7 +13,6 @@ import {
   type PitchChartSample,
   type PitchViewport
 } from '../../src/ui/pitch-chart';
-import type { AppLocale } from '../../src/i18n/catalog';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 
 function sample(overrides: Partial<PitchChartSample> = {}): PitchChartSample {
@@ -234,28 +232,6 @@ describe('pitch chart projection', () => {
       sample({ timestampMs: 200, note: 'D5' })
     ])).toEqual({ lowNote: 'G3', highNote: 'D5' });
   });
-
-  // C4 to C5 as each locale's catalog names the natural notes, always with the
-  // letter-octave note beside it.
-  const EXPECTED_C4_C5_AXIS: Readonly<Record<AppLocale, readonly string[]>> = {
-    ko: ['도', '레', '미', '파', '솔', '라', '시', '도'],
-    en: ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'],
-    ja: ['ド', 'レ', 'ミ', 'ファ', 'ソ', 'ラ', 'シ', 'ド'],
-    'zh-CN': ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'],
-    'zh-TW': ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'],
-    es: ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si', 'Do']
-  };
-
-  it.each(Object.entries(EXPECTED_C4_C5_AXIS) as [AppLocale, readonly string[]][])(
-    'names the C4-C5 axis in %s with the letter-octave note',
-    (locale, expectedNames) => {
-      const labels = localizedPitchAxisLabels(createPitchViewport(60), locale);
-
-      expect(labels.map((label) => label.text)).toEqual(expectedNames);
-      expect(labels.map((label) => label.note)).toEqual(['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5']);
-      expect(labels.map((label) => label.midi)).toEqual([60, 62, 64, 65, 67, 69, 71, 72]);
-    }
-  );
 
   it('replays the viewport after every sample exactly like the base code advancing over each growing prefix', () => {
     const notes = ['C4', 'C5', 'C5', 'C5', 'C5', 'D5', 'D5', 'D5', 'D5', '—', 'E5', 'E5', 'E5', 'C3', 'C3', 'C3', 'C3', 'C3', 'A2', 'A2', 'A2', 'A2'];

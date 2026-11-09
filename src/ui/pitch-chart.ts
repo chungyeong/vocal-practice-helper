@@ -1,4 +1,3 @@
-import { localizeAppCopy, type AppLocale } from '../i18n/catalog';
 import { heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 
 export interface PitchChartSample {
@@ -132,11 +131,6 @@ export function pitchAxisLabels(viewport: PitchViewport): readonly PitchAxisLabe
     midi = nextNaturalMidi(midi);
   }
   return labels;
-}
-
-/** Axis labels named in the locale's note names, each with its letter-octave note. */
-export function localizedPitchAxisLabels(viewport: PitchViewport, locale: AppLocale): readonly PitchAxisLabel[] {
-  return pitchAxisLabels(viewport).map((label) => ({ ...label, text: localizeAppCopy(locale, label.text) }));
 }
 
 export function projectPitchWindow(
