@@ -87,6 +87,11 @@ video with their pitch movement for later review.
 
 ## User flow
 
+(From R1-4 the flow and information architecture below are superseded by
+`specs/redesign-2026-11.md` §4: tabs Home / 내 곡, add a song from a file,
+그냥 불러 보기, a built-in warm-up, and automatic reference analysis; the
+editor is removed in R1-4b.)
+
 1. The user opens the local library and chooses an existing template or creates
    a new one.
 2. For a new template, they select a source file from their device, name the
@@ -140,11 +145,13 @@ video with their pitch movement for later review.
 
 - `Template`: id, name, type (`song` or `warmup`), source metadata, optional
   locally stored Blob key, segment range, semitone shift, loop count, rest
-  duration, warm-up note sequence, saved named sections (up to 20: id, name,
+  duration, warm-up note sequence, last practised time (`lastPracticedAt`,
+  redesign-2026-11.md §4 R1-4), saved named sections (up to 20: id, name,
   start, end, memo; see redesign-2026-11.md §5-5), and timestamps. Source metadata includes
   detected MIME type, duration, file size, and decode status; it does not rely
   on the file extension alone.
-- `Recording`: id, template id, local Blob key, MIME type, `hasVideo`, width,
+- `Recording`: id, template id (none for a 그냥 불러 보기 take, redesign-2026-11.md
+  §4 R1-4), local Blob key, MIME type, `hasVideo`, width,
   height, frame rate, audio bitrate, duration, created time, and pitch-sample
   list. Width, height, and frame rate are `null` for audio-only recordings. An
   audio-only recording is a supported end-to-end result when camera permission
