@@ -94,8 +94,10 @@ export function nextSectionNumber(sections: readonly SavedSection[], nameFor: (n
 }
 
 /**
- * Rounds to 0.1 s through whole milliseconds, so values like 1.15 whose
- * binary tenths fall just below .5 still round up.
+ * Rounds to 0.1 s through whole milliseconds, so a half tenth that float
+ * arithmetic left a hair short still rounds up: 324 × 0.1 + 0.05 is
+ * 32.449999999999996, which is 32 450 ms and rounds to 32.5, where rounding
+ * its tenths directly gives 32.4.
  */
 function roundToTenth(positionSec: number): number {
   return Math.round(toMs(positionSec) / 100) / 10;
