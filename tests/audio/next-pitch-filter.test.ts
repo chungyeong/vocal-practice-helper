@@ -403,3 +403,83 @@ describe('NextPitchSequenceFilter noise floor when the detector queue drops fram
     expect(firstAccepted * HOP_MS).toBeLessThanOrEqual(VOICE_ACCEPTANCE_LIMIT_MS);
   });
 });
+
+describe('NextPitchSequenceFilter noise floor across the unclear frames of a leap', () => {
+  const VOICE_RMS = 0.14;
+  // Frames that straddle a leap mix both pitches, so the detector reads them as unclear at about
+  // the voice's own level (a little above it here); a 2,048-sample window holds three such frames.
+  const TRANSITION_RMS = 0.15;
+  const TRANSITION_FRAMES = 3;
+
+  function leapThroughUnclearFrames(
+    hopMs: number,
+    keepEvery: number,
+    phase: number
+  ): Array<FilteredPitchCandidate | null> {
+    const filter = new NextPitchSequenceFilter();
+    const outputs: Array<FilteredPitchCandidate | null> = [];
+    for (let index = 0; index < 60; index += 1) {
+      const transition = index - 30;
+      const frame = transition < 0
+        ? candidate(index * hopMs, 220, { rms: VOICE_RMS })
+        : transition < TRANSITION_FRAMES
+          ? candidate(index * hopMs, 220, { clarity: 0.85, rms: TRANSITION_RMS })
+          : candidate(index * hopMs, 440, { rms: VOICE_RMS });
+      outputs.push(index % keepEvery === phase ? filter.accept(frame) : null);
+    }
+    return outputs;
+  }
+
+  it.each([
+    { capture: '48 kHz', hopMs: 512 / 48, keepEvery: 1 },
+    { capture: '44.1 kHz', hopMs: 512 / 44.1, keepEvery: 1 },
+    { capture: '48 kHz', hopMs: 512 / 48, keepEvery: 2 },
+    { capture: '44.1 kHz', hopMs: 512 / 44.1, keepEvery: 2 },
+    { capture: '48 kHz', hopMs: 512 / 48, keepEvery: 3 },
+    { capture: '44.1 kHz', hopMs: 512 / 44.1, keepEvery: 3 }
+  ])(
+    'accepts the new pitch on its third detected frame at $capture with every $keepEvery frame detected',
+    ({ hopMs, keepEvery }) => {
+      for (let phase = 0; phase < keepEvery; phase += 1) {
+        const outputs = leapThroughUnclearFrames(hopMs, keepEvery, phase);
+        const firstClearLeapFrame = 30 + TRANSITION_FRAMES;
+        const detectedLeapFrames = outputs
+          .map((_, index) => index)
+          .filter((index) => index >= firstClearLeapFrame && index % keepEvery === phase);
+        const accepted = outputs.findIndex((output, index) => index >= 30 && output?.startsNewSegment);
+
+        expect(accepted, `phase ${phase}`).toBe(detectedLeapFrames[2]);
+        expect(outputs[accepted], `phase ${phase}`).toMatchObject({ frequencyHz: 440 });
+      }
+    }
+  );
+
+  it('still learns an unclear noise bed that lasts beyond the frames that overlap the voice', () => {
+    const filter = new NextPitchSequenceFilter();
+    expect(filter.accept(candidate(0, 220, { rms: 0.1 }))).toBeNull();
+    for (let index = 1; index < 10; index += 1) {
+      expect(filter.accept(candidate(index * 11, 220, { rms: 0.1 }))).not.toBeNull();
+    }
+    for (let index = 10; index < 30; index += 1) {
+      expect(filter.accept(candidate(index * 11, 220, { clarity: 0.3, rms: 0.1 }))).toBeNull();
+    }
+
+    // The bed lifted the floor near 0.1 RMS, so a 0.11 RMS clear pitch stays below 2.5 times it
+    // until those rejected clear frames have let the floor fall again.
+    for (let index = 30; index < 34; index += 1) {
+      expect(filter.accept(candidate(index * 11, 220, { rms: 0.11 })), `frame ${index}`).toBeNull();
+    }
+  });
+
+  it('still learns unclear frames next to a single gated candidate that never became voiced', () => {
+    const filter = new NextPitchSequenceFilter();
+    expect(filter.accept(candidate(0, 220, { rms: 0.1 }))).toBeNull();
+    for (let index = 1; index < 4; index += 1) {
+      expect(filter.accept(candidate(index * 11, 220, { clarity: 0.3, rms: 0.1 }))).toBeNull();
+    }
+
+    // Holding the floor here would let these two agreeing clear frames at the bed's level through.
+    expect(filter.accept(candidate(44, 220, { rms: 0.1 }))).toBeNull();
+    expect(filter.accept(candidate(55, 220, { rms: 0.1 }))).toBeNull();
+  });
+});

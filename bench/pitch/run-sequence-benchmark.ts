@@ -3,7 +3,8 @@ import { calculateRms } from '../../src/audio/pitch';
 import {
   NextPitchSequenceFilter,
   NEXT_PITCH_MIN_CLARITY,
-  type FilteredPitchCandidate
+  type FilteredPitchCandidate,
+  type RawPitchCandidate
 } from '../../src/audio/next-pitch-filter';
 import {
   evaluateSyntheticCiAdoption,
@@ -14,9 +15,35 @@ import {
 const PITCHY_VERSION = '4.1.0';
 const BURST_FRAMES = 8;
 const CAPTURE_CONFIGS = [
+  { sampleRate: 44_100, frameSize: 2_048, hopSize: 512 },
   { sampleRate: 48_000, frameSize: 2_048, hopSize: 512 },
   { sampleRate: 96_000, frameSize: 4_096, hopSize: 1_024 }
 ] as const;
+// The detector queue holds at most one frame behind the one being handled, so a detector slower
+// than the hop sees every frame, every second frame, or every third frame.
+const DELIVERY_STRIDES = [1, 2, 3] as const;
+const CONFIRMATION_LIMIT_MS = 80;
+const SWEPT_LEAP_PAIRS_HZ = [
+  [220, 440],
+  [196, 392],
+  [262, 523],
+  [165, 330],
+  [220, 330],
+  [247, 494],
+  [330, 660],
+  [440, 220],
+  [392, 196],
+  [174.6, 349.2],
+  [110, 220],
+  [130.8, 261.6]
+] as const;
+const SWEPT_LEAP_LEVELS = [0.1, 0.3, 1] as const;
+const SWEPT_LEAP_TRANSITION_FRAMES = [35, 36, 37, 38] as const;
+const SWEPT_LEAP_FRAMES = 80;
+const SWEPT_ONSET_NOTES_HZ = [110, 147, 196, 220, 262, 330, 440, 523] as const;
+const SWEPT_ONSET_LEVELS = [0.05, 0.2, 0.6] as const;
+const SWEPT_ONSET_FRAMES_BEFORE_VOICE = [20, 21, 22, 23] as const;
+const SWEPT_ONSET_FRAMES = 70;
 
 type SequenceCategory =
   | 'burst-recovery'
@@ -59,6 +86,34 @@ interface PitchSequence {
   acousticTransitionSampleIndex?: number;
 }
 
+interface SweptCase {
+  config: CaptureConfig;
+  candidates: RawPitchCandidate[];
+  transitionSampleIndex: number;
+}
+
+/** The worst result of one swept or replayed case family at one sample rate and delivery stride. */
+export interface DeliverySweepRow {
+  sampleRate: number;
+  everyNthFrame: number;
+  cases: number;
+  worstLatencyMs: number;
+  casesOverEightyMs: number;
+}
+
+export interface DeliveryAliasRow {
+  everyNthFrame: number;
+  isolatedAliasesDelivered: number;
+  isolatedAliasesAccepted: number;
+}
+
+export interface DeliveryNoiseRow {
+  everyNthFrame: number;
+  frames: number;
+  falseVoiced: number;
+  falseVoicedRate: number;
+}
+
 interface EvaluatedFrame {
   sequence: PitchSequence;
   frame: SequenceFrame;
@@ -82,6 +137,13 @@ export interface PitchSequenceBenchmarkReport {
     overlapSamplesVerified: boolean;
   };
   metrics: PitchSequenceMetrics;
+  delivery: {
+    noise: DeliveryNoiseRow[];
+    isolatedOctaveAliases: DeliveryAliasRow[];
+    burstRecovery: DeliverySweepRow[];
+    sweptLeaps: DeliverySweepRow[];
+    sweptOnsets: DeliverySweepRow[];
+  };
   decision: PitchSequenceDecision;
 }
 
@@ -101,6 +163,11 @@ export interface PitchSequenceMetrics {
   glideRecall: number;
   intentionalLeapLatencyMs: number;
   burstRecoveryLatencyMs: number;
+  worstDeliveryNoiseFalseVoicedRate: number;
+  isolatedOctaveAliasesAcceptedAtAnyDelivery: number;
+  worstDeliveryBurstRecoveryLatencyMs: number;
+  sweptLeapLatencyMsAtEveryFrame: number;
+  sweptOnsetLatencyMsAtEveryFrame: number;
 }
 
 export interface PitchSequenceDecision {
@@ -123,6 +190,11 @@ export interface PitchSequenceDecision {
     glideRecallAtLeastNinetyPercent: boolean;
     intentionalLeapVisibleWithinEightyMs: boolean;
     burstRecoveryWithinFiveHundredMs: boolean;
+    noiseFalseVoicedRateAtMostOnePercentAtEveryDelivery: boolean;
+    isolatedOctaveAliasesRejectedAtEveryDelivery: boolean;
+    burstRecoveryWithinFiveHundredMsAtEveryDelivery: boolean;
+    sweptLeapsVisibleWithinEightyMs: boolean;
+    sweptOnsetsVoicedWithinEightyMs: boolean;
   };
   failedGates: string[];
 }
@@ -130,29 +202,30 @@ export interface PitchSequenceDecision {
 export function runPitchSequenceBenchmark(): PitchSequenceBenchmarkReport {
   const sequences = CAPTURE_CONFIGS.flatMap((config) => createSequences(config));
   const detectors = new Map<number, ReturnType<typeof PitchDetector.forFloat32Array>>();
-  const evaluated: EvaluatedFrame[] = [];
-
-  for (const sequence of sequences) {
-    let detector = detectors.get(sequence.config.frameSize);
+  const detectorFor = (config: CaptureConfig) => {
+    let detector = detectors.get(config.frameSize);
     if (!detector) {
-      detector = PitchDetector.forFloat32Array(sequence.config.frameSize);
-      detectors.set(sequence.config.frameSize, detector);
+      detector = PitchDetector.forFloat32Array(config.frameSize);
+      detectors.set(config.frameSize, detector);
     }
-    const filter = new NextPitchSequenceFilter();
-    sequence.frames.forEach((frame, frameIndex) => {
-      const detected = frame.forcedDetection
-        ?? detectPitch(detector!, frame.samples, sequence.config.sampleRate);
-      evaluated.push({
-        sequence,
-        frame,
-        frameIndex,
-        output: filter.accept({
-          timestampMs: frameIndex * hopMs(sequence.config),
-          ...detected
-        })
-      });
-    });
-  }
+    return detector;
+  };
+  const candidatesBySequence = new Map(sequences.map((sequence) => [
+    sequence,
+    sequence.frames.map((frame, frameIndex): RawPitchCandidate => ({
+      timestampMs: frameIndex * hopMs(sequence.config),
+      ...(frame.forcedDetection
+        ?? detectPitch(detectorFor(sequence.config), frame.samples, sequence.config.sampleRate))
+    }))
+  ]));
+  const evaluated: EvaluatedFrame[] = sequences.flatMap((sequence) =>
+    filterDelivered(candidatesBySequence.get(sequence)!, 1, 0).map((output, frameIndex) => ({
+      sequence,
+      frame: sequence.frames[frameIndex],
+      frameIndex,
+      output
+    }))
+  );
 
   const noiseFrames = evaluated.filter(({ sequence }) =>
     sequence.category === 'stationary-noise' || sequence.category === 'changing-noise'
@@ -183,6 +256,48 @@ export function runPitchSequenceBenchmark(): PitchSequenceBenchmarkReport {
       evaluated.filter((frame) => frame.sequence === sequence),
       sequence
     ));
+  const noiseByDelivery = DELIVERY_STRIDES.map((stride) => deliveryNoiseRow(
+    sequences.filter(({ category }) =>
+      category === 'stationary-noise' || category === 'changing-noise'
+    ).map((sequence) => candidatesBySequence.get(sequence)!),
+    stride
+  ));
+  const aliasesByDelivery = DELIVERY_STRIDES.map((stride) => deliveryAliasRow(
+    sequences.filter(({ category }) => category === 'octave-alias'),
+    candidatesBySequence,
+    stride
+  ));
+  const burstByDelivery = deliverySweepRows(
+    sequences
+      .filter(({ category }) => category === 'burst-recovery')
+      .map((sequence) => ({
+        config: sequence.config,
+        candidates: candidatesBySequence.get(sequence)!,
+        transitionSampleIndex: sequence.acousticTransitionSampleIndex!,
+        isVoice: (frameIndex: number) => sequence.frames[frameIndex].burstRecoveryVoice === true
+      })),
+    (sweptCase, outputs) => firstAcceptedLatencyMs(
+      sweptCase,
+      outputs,
+      (output, frameIndex) => output !== null && sweptCase.isVoice(frameIndex)
+    )
+  );
+  const leapsByDelivery = deliverySweepRows(
+    CAPTURE_CONFIGS.flatMap((config) => sweptLeapCases(config, detectorFor(config))),
+    (sweptCase, outputs) => firstAcceptedLatencyMs(
+      sweptCase,
+      outputs,
+      (output) => output?.startsNewSegment === true
+    )
+  );
+  const onsetsByDelivery = deliverySweepRows(
+    CAPTURE_CONFIGS.flatMap((config) => sweptOnsetCases(config, detectorFor(config))),
+    (sweptCase, outputs) => firstAcceptedLatencyMs(
+      sweptCase,
+      outputs,
+      (output) => output !== null
+    )
+  );
   const metrics: PitchSequenceMetrics = {
     noiseFrames: noiseFrames.length,
     noiseFalseVoiced: noiseFrames.filter(({ output }) => output !== null).length,
@@ -213,7 +328,15 @@ export function runPitchSequenceBenchmark(): PitchSequenceBenchmarkReport {
       glideFrames.length
     ),
     intentionalLeapLatencyMs: Math.max(...leapLatencies),
-    burstRecoveryLatencyMs: Math.max(...burstRecoveryLatencies)
+    burstRecoveryLatencyMs: Math.max(...burstRecoveryLatencies),
+    worstDeliveryNoiseFalseVoicedRate:
+      Math.max(...noiseByDelivery.map(({ falseVoicedRate }) => falseVoicedRate)),
+    isolatedOctaveAliasesAcceptedAtAnyDelivery: aliasesByDelivery
+      .reduce((total, { isolatedAliasesAccepted }) => total + isolatedAliasesAccepted, 0),
+    worstDeliveryBurstRecoveryLatencyMs:
+      Math.max(...burstByDelivery.map(({ worstLatencyMs }) => worstLatencyMs)),
+    sweptLeapLatencyMsAtEveryFrame: worstAtEveryFrame(leapsByDelivery),
+    sweptOnsetLatencyMsAtEveryFrame: worstAtEveryFrame(onsetsByDelivery)
   };
   const rawReport = runPitchBenchmark();
   const rawCandidate = rawReport.pitchyPostClaritySweep
@@ -260,7 +383,21 @@ export function runPitchSequenceBenchmark(): PitchSequenceBenchmarkReport {
       vibratoRecall: round(metrics.vibratoRecall),
       glideRecall: round(metrics.glideRecall),
       intentionalLeapLatencyMs: round(metrics.intentionalLeapLatencyMs),
-      burstRecoveryLatencyMs: round(metrics.burstRecoveryLatencyMs)
+      burstRecoveryLatencyMs: round(metrics.burstRecoveryLatencyMs),
+      worstDeliveryNoiseFalseVoicedRate: round(metrics.worstDeliveryNoiseFalseVoicedRate),
+      worstDeliveryBurstRecoveryLatencyMs: round(metrics.worstDeliveryBurstRecoveryLatencyMs),
+      sweptLeapLatencyMsAtEveryFrame: round(metrics.sweptLeapLatencyMsAtEveryFrame),
+      sweptOnsetLatencyMsAtEveryFrame: round(metrics.sweptOnsetLatencyMsAtEveryFrame)
+    },
+    delivery: {
+      noise: noiseByDelivery.map((row) => ({
+        ...row,
+        falseVoicedRate: round(row.falseVoicedRate)
+      })),
+      isolatedOctaveAliases: aliasesByDelivery,
+      burstRecovery: burstByDelivery.map(roundSweepRow),
+      sweptLeaps: leapsByDelivery.map(roundSweepRow),
+      sweptOnsets: onsetsByDelivery.map(roundSweepRow)
     },
     decision
   };
@@ -292,8 +429,18 @@ export function evaluatePitchSequenceDecision(
     voicedP95AtMostFiftyCents: metrics.voicedP95AbsoluteCents <= 50,
     vibratoRecallAtLeastNinetyPercent: metrics.vibratoRecall >= 0.9,
     glideRecallAtLeastNinetyPercent: metrics.glideRecall >= 0.9,
-    intentionalLeapVisibleWithinEightyMs: metrics.intentionalLeapLatencyMs <= 80,
-    burstRecoveryWithinFiveHundredMs: metrics.burstRecoveryLatencyMs <= 500
+    intentionalLeapVisibleWithinEightyMs: metrics.intentionalLeapLatencyMs <= CONFIRMATION_LIMIT_MS,
+    burstRecoveryWithinFiveHundredMs: metrics.burstRecoveryLatencyMs <= 500,
+    noiseFalseVoicedRateAtMostOnePercentAtEveryDelivery:
+      metrics.worstDeliveryNoiseFalseVoicedRate <= 0.01,
+    isolatedOctaveAliasesRejectedAtEveryDelivery:
+      metrics.isolatedOctaveAliasesAcceptedAtAnyDelivery === 0,
+    burstRecoveryWithinFiveHundredMsAtEveryDelivery:
+      metrics.worstDeliveryBurstRecoveryLatencyMs <= 500,
+    sweptLeapsVisibleWithinEightyMs:
+      metrics.sweptLeapLatencyMsAtEveryFrame <= CONFIRMATION_LIMIT_MS,
+    sweptOnsetsVoicedWithinEightyMs:
+      metrics.sweptOnsetLatencyMsAtEveryFrame <= CONFIRMATION_LIMIT_MS
   };
   const failedGates = Object.entries(gates)
     .filter(([, passed]) => !passed)
@@ -311,7 +458,174 @@ export function createDeterministicSequenceProjection(report: PitchSequenceBench
     captures: report.captures,
     sequences: report.sequences,
     metrics: report.metrics,
+    delivery: report.delivery,
     decision: report.decision
+  };
+}
+
+/** Feeds a fresh filter only every `stride`-th candidate from `phase`; undelivered frames have no output. */
+function filterDelivered(
+  candidates: readonly RawPitchCandidate[],
+  stride: number,
+  phase: number
+): Array<FilteredPitchCandidate | null> {
+  const filter = new NextPitchSequenceFilter();
+  return candidates.map((candidate, frameIndex) =>
+    frameIndex % stride === phase ? filter.accept(candidate) : null
+  );
+}
+
+function deliveryPhases(stride: number): number[] {
+  return Array.from({ length: stride }, (_, phase) => phase);
+}
+
+function deliveryNoiseRow(
+  noiseSequences: ReadonlyArray<readonly RawPitchCandidate[]>,
+  stride: number
+): DeliveryNoiseRow {
+  let frames = 0;
+  let falseVoiced = 0;
+  for (const candidates of noiseSequences) {
+    for (const phase of deliveryPhases(stride)) {
+      const outputs = filterDelivered(candidates, stride, phase);
+      frames += outputs.filter((_, frameIndex) => frameIndex % stride === phase).length;
+      falseVoiced += outputs.filter((output) => output !== null).length;
+    }
+  }
+  return { everyNthFrame: stride, frames, falseVoiced, falseVoicedRate: ratio(falseVoiced, frames) };
+}
+
+function deliveryAliasRow(
+  aliasSequences: readonly PitchSequence[],
+  candidatesBySequence: ReadonlyMap<PitchSequence, readonly RawPitchCandidate[]>,
+  stride: number
+): DeliveryAliasRow {
+  let isolatedAliasesDelivered = 0;
+  let isolatedAliasesAccepted = 0;
+  for (const sequence of aliasSequences) {
+    for (const phase of deliveryPhases(stride)) {
+      const outputs = filterDelivered(candidatesBySequence.get(sequence)!, stride, phase);
+      sequence.frames.forEach((frame, frameIndex) => {
+        if (frame.aliasKind !== 'isolated' || frameIndex % stride !== phase) {
+          return;
+        }
+        isolatedAliasesDelivered += 1;
+        isolatedAliasesAccepted += outputs[frameIndex] === null ? 0 : 1;
+      });
+    }
+  }
+  return { everyNthFrame: stride, isolatedAliasesDelivered, isolatedAliasesAccepted };
+}
+
+/** Replays every case at every delivery stride and phase, keeping the worst latency per sample rate and stride. */
+function deliverySweepRows<Case extends SweptCase>(
+  cases: readonly Case[],
+  latencyOf: (sweptCase: Case, outputs: ReadonlyArray<FilteredPitchCandidate | null>) => number
+): DeliverySweepRow[] {
+  return CAPTURE_CONFIGS.flatMap(({ sampleRate }) => DELIVERY_STRIDES.map((stride) => {
+    const latencies = cases
+      .filter(({ config }) => config.sampleRate === sampleRate)
+      .flatMap((sweptCase) => deliveryPhases(stride).map((phase) =>
+        latencyOf(sweptCase, filterDelivered(sweptCase.candidates, stride, phase))
+      ));
+    return {
+      sampleRate,
+      everyNthFrame: stride,
+      cases: latencies.length,
+      worstLatencyMs: Math.max(...latencies),
+      casesOverEightyMs: latencies.filter((latency) => latency > CONFIRMATION_LIMIT_MS).length
+    };
+  }));
+}
+
+function worstAtEveryFrame(rows: readonly DeliverySweepRow[]): number {
+  return Math.max(...rows
+    .filter(({ everyNthFrame }) => everyNthFrame === 1)
+    .map(({ worstLatencyMs }) => worstLatencyMs));
+}
+
+function roundSweepRow(row: DeliverySweepRow): DeliverySweepRow {
+  return { ...row, worstLatencyMs: round(row.worstLatencyMs) };
+}
+
+/** Causal latency from the transition sample to the first fully available frame that `accepted` matches. */
+function firstAcceptedLatencyMs(
+  sweptCase: SweptCase,
+  outputs: ReadonlyArray<FilteredPitchCandidate | null>,
+  accepted: (output: FilteredPitchCandidate | null, frameIndex: number) => boolean
+): number {
+  const frameIndex = outputs.findIndex((output, index) =>
+    frameAvailabilitySampleIndex(index, sweptCase.config) >= sweptCase.transitionSampleIndex
+      && accepted(output, index)
+  );
+  return frameIndex < 0
+    ? Number.POSITIVE_INFINITY
+    : calculateCausalLeapLatencyMs(sweptCase.transitionSampleIndex, frameIndex, sweptCase.config);
+}
+
+/** Intentional leaps between the swept note pairs and levels, switching at each swept hop. */
+function sweptLeapCases(
+  config: CaptureConfig,
+  detector: ReturnType<typeof PitchDetector.forFloat32Array>
+): SweptCase[] {
+  return SWEPT_LEAP_PAIRS_HZ.flatMap(([fromHz, toHz]) => SWEPT_LEAP_LEVELS.flatMap((level) =>
+    SWEPT_LEAP_TRANSITION_FRAMES.map((transitionFrame) => sweptCase(
+      config,
+      detector,
+      toneSignal(
+        SWEPT_LEAP_FRAMES,
+        (position) => position < transitionFrame ? fromHz : toHz,
+        config,
+        level
+      ),
+      SWEPT_LEAP_FRAMES,
+      transitionFrame * config.hopSize
+    ))
+  ));
+}
+
+/** Silence followed by a steady voice at the swept notes and levels, starting at each swept hop. */
+function sweptOnsetCases(
+  config: CaptureConfig,
+  detector: ReturnType<typeof PitchDetector.forFloat32Array>
+): SweptCase[] {
+  return SWEPT_ONSET_NOTES_HZ.flatMap((noteHz) => SWEPT_ONSET_LEVELS.flatMap((level) =>
+    SWEPT_ONSET_FRAMES_BEFORE_VOICE.map((voiceFrame) => sweptCase(
+      config,
+      detector,
+      toneSignal(
+        SWEPT_ONSET_FRAMES,
+        (position) => position < voiceFrame ? null : noteHz,
+        config,
+        level
+      ),
+      SWEPT_ONSET_FRAMES,
+      voiceFrame * config.hopSize
+    ))
+  ));
+}
+
+function sweptCase(
+  config: CaptureConfig,
+  detector: ReturnType<typeof PitchDetector.forFloat32Array>,
+  signal: Float32Array,
+  count: number,
+  transitionSampleIndex: number
+): SweptCase {
+  return {
+    config,
+    transitionSampleIndex,
+    candidates: Array.from({ length: count }, (_, frameIndex) => ({
+      timestampMs: frameIndex * hopMs(config),
+      ...detectPitch(
+        detector,
+        signal.subarray(
+          frameIndex * config.hopSize,
+          frameIndex * config.hopSize + config.frameSize
+        ),
+        config.sampleRate
+      )
+    }))
   };
 }
 
@@ -357,6 +671,12 @@ function createSequences(config: CaptureConfig): PitchSequence[] {
       'stationary-white-noise',
       'stationary-noise',
       noiseFrames(420, config.sampleRate ^ 0x51_7a, () => 0.035, config),
+      config
+    ),
+    createSequence(
+      'stationary-noise-clear-readings',
+      'stationary-noise',
+      clearReadingNoiseFrames(config),
       config
     ),
     createSequence(
@@ -426,19 +746,7 @@ function scheduledToneFrames(
   frequencyAt: (position: number) => number | null,
   config: CaptureConfig
 ): SequenceFrame[] {
-  const sampleCount = config.frameSize + Math.max(0, count - 1) * config.hopSize;
-  let phase = 0;
-  const continuous = Float32Array.from({ length: sampleCount }, (_, sampleIndex) => {
-    const position = Math.min(count - 1, sampleIndex / config.hopSize);
-    const frequencyHz = frequencyAt(position);
-    if (frequencyHz === null) {
-      return 0;
-    }
-    phase += (2 * Math.PI * frequencyHz) / config.sampleRate;
-    return 0.62 * Math.sin(phase)
-      + 0.18 * Math.sin(phase * 2)
-      + 0.08 * Math.sin(phase * 3);
-  });
+  const continuous = toneSignal(count, frequencyAt, config, 1);
   const centerOffsetFrames = config.frameSize / (2 * config.hopSize);
   return Array.from({ length: count }, (_, frameIndex) => ({
     expectedFrequencyHz: frequencyAt(
@@ -449,6 +757,30 @@ function scheduledToneFrames(
       frameIndex * config.hopSize + config.frameSize
     )
   }));
+}
+
+/** A continuous harmonic tone covering `count` overlapping frames; a null frequency is silence. */
+function toneSignal(
+  count: number,
+  frequencyAt: (position: number) => number | null,
+  config: CaptureConfig,
+  level: number
+): Float32Array {
+  const sampleCount = config.frameSize + Math.max(0, count - 1) * config.hopSize;
+  let phase = 0;
+  return Float32Array.from({ length: sampleCount }, (_, sampleIndex) => {
+    const position = Math.min(count - 1, sampleIndex / config.hopSize);
+    const frequencyHz = frequencyAt(position);
+    if (frequencyHz === null) {
+      return 0;
+    }
+    phase += (2 * Math.PI * frequencyHz) / config.sampleRate;
+    return level * (
+      0.62 * Math.sin(phase)
+        + 0.18 * Math.sin(phase * 2)
+        + 0.08 * Math.sin(phase * 3)
+    );
+  });
 }
 
 function noiseFrames(
@@ -472,6 +804,22 @@ function noiseFrames(
     config,
     () => ({ expectedFrequencyHz: null })
   );
+}
+
+/**
+ * Stationary 0.05 RMS white noise whose detector readings are clear (220 Hz, clarity 0.95) on five
+ * frames in every twelve, at the noise's own level, so dropped frames must not let it through.
+ */
+function clearReadingNoiseFrames(config: CaptureConfig): SequenceFrame[] {
+  return noiseFrames(420, config.sampleRate ^ 0x2c_e9, () => 0.05 * Math.sqrt(3), config)
+    .map((frame, frameIndex) => ({
+      ...frame,
+      forcedDetection: {
+        frequencyHz: 220,
+        clarity: frameIndex % 12 >= 7 ? 0.95 : 0.3,
+        rms: calculateRms(frame.samples)
+      }
+    }));
 }
 
 function noiseSilenceVoiceFrames(config: CaptureConfig): SequenceFrame[] {
