@@ -33,12 +33,10 @@ function createToneWav(durationSec, frequencyHz = 220) {
   return wav;
 }
 
+// Redesign §4 R1-4: the song is added from the Home file tile and opens in Practice at once.
 async function createTonePractice(page, durationSec) {
   await page.goto('/');
-  await page.getByRole('button', { name: '새 연습 만들기' }).click();
-  await page.locator('input[type="file"]').setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: createToneWav(durationSec) });
-  await expect(page.locator('[data-source-preview]')).toBeVisible();
-  await page.getByRole('button', { name: '저장하고 연습 시작' }).click();
+  await page.locator('[data-song-file-input]').setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: createToneWav(durationSec) });
   await expect(page.locator('[data-practice-range-start]')).toHaveText('00:00.0');
   await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
 }

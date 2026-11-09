@@ -84,20 +84,18 @@ function appFeelProblems(page) {
   }, { minTarget: MIN_TARGET_PX, transparent: TRANSPARENT });
 }
 
-async function openNewSongEditor(page) {
+// Redesign 2026-11 §4 R1-4: a song is added from the Home file tile and opens in Practice at once.
+async function openSongPractice(page) {
   await page.goto('/');
   await expect(page.locator('[data-view="home"]')).toBeVisible();
-  await page.locator('[data-action="new-template"]').first().click();
-  await expect(page.locator('[data-view="editor"]')).toBeVisible();
-}
-
-async function openSongPractice(page) {
-  await openNewSongEditor(page);
-  await page.locator('input[type="file"]').setInputFiles(BUNDLED_AUDIO);
-  await expect(page.locator('[data-source-preview]')).toBeVisible();
-  await page.locator('[data-action="start-practice"]').click();
+  await page.locator('[data-song-file-input]').setInputFiles(BUNDLED_AUDIO);
   await expect(page.locator('[data-practice-range-start]')).toHaveText('00:00.0');
   await expect(page.locator('[data-action="toggle-playback"]')).toBeVisible();
+}
+
+async function startBuiltinWarmup(page) {
+  await page.locator('[data-action="start-builtin-warmup"]').click();
+  await expect(page.locator('[data-view="practice"]')).toBeVisible();
 }
 
 test('the Android first-launch ad choice screen', async ({ page }) => {
@@ -111,20 +109,27 @@ test('the Android first-launch ad choice screen', async ({ page }) => {
   expect(await appFeelProblems(page)).toEqual([]);
 });
 
-test('Home, empty and with saved song and scale practices', async ({ page }) => {
+test('Home and My songs, empty and with a saved song and the built-in warm-up', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('[data-view="home"]')).toBeVisible();
+  expect.soft(await appFeelProblems(page)).toEqual([]);
+  await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
+  await expect(page.locator('[data-my-songs-empty]')).toBeVisible();
   expect.soft(await appFeelProblems(page)).toEqual([]);
 
   await openSongPractice(page);
   await page.locator('[data-action="open-library"]').click();
-  await page.locator('[data-action="new-warmup"]').first().click();
-  await page.locator('[data-action="start-warmup"]').click();
+  await startBuiltinWarmup(page);
   await expect(page.locator('[data-action="toggle-playback"]')).toBeVisible();
   await page.locator('[data-action="open-library"]').click();
   await expect(page.locator('[data-view="home"]')).toBeVisible();
-  await expect(page.locator('[data-action="set-template-filter"]').first()).toBeVisible();
-  await expect(page.locator('[data-action="open-template"]')).toHaveCount(2);
+  await expect(page.locator('[data-resume-card]')).toBeVisible();
+  await expect(page.locator('[data-recent-song]')).toHaveCount(1);
+  expect.soft(await appFeelProblems(page)).toEqual([]);
+
+  await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
+  await page.locator('[data-action="toggle-song-row"]').click();
+  await expect(page.locator('[data-song-detail]')).toBeVisible();
 
   expect(await appFeelProblems(page)).toEqual([]);
 });
@@ -132,8 +137,7 @@ test('Home, empty and with saved song and scale practices', async ({ page }) => 
 // An interrupted take: recording runs long enough to store its first 1 s chunk, then the page reloads mid-take.
 test('Home with an interrupted recording to recover', async ({ page }) => {
   await page.goto('/');
-  await page.locator('[data-action="new-warmup"]').first().click();
-  await page.locator('[data-action="start-warmup"]').click();
+  await startBuiltinWarmup(page);
   await page.locator('[data-action="toggle-recording"]').click();
   await page.locator('[data-action="confirm-start-recording"]').click();
   await expect(page.locator('[data-action="confirm-start-recording"]')).toHaveCount(0);
@@ -171,10 +175,11 @@ test('Settings, and its delete-all-data confirmation', async ({ page }) => {
   expect(await appFeelProblems(page)).toEqual([]);
 });
 
-test('the delete confirmation for a saved song on Home', async ({ page }) => {
+test('the delete confirmation for a saved song in My songs', async ({ page }) => {
   await openSongPractice(page);
   await page.locator('[data-action="open-library"]').click();
-  await expect(page.locator('[data-view="home"]')).toBeVisible();
+  await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
+  await page.locator('[data-action="toggle-song-row"]').click();
   await page.locator('[data-action="request-delete-template"]').click();
   await expect(page.locator('[data-action="confirm-delete-template"]')).toBeVisible();
 
@@ -184,8 +189,7 @@ test('the delete confirmation for a saved song on Home', async ({ page }) => {
 // A short take in scale practice, saved by its stop control, opens the result screen.
 test('the result screen of a recorded take, and its delete confirmation', async ({ page }) => {
   await page.goto('/');
-  await page.locator('[data-action="new-warmup"]').first().click();
-  await page.locator('[data-action="start-warmup"]').click();
+  await startBuiltinWarmup(page);
   await page.locator('[data-action="toggle-recording"]').click();
   await page.locator('[data-action="confirm-start-recording"]').click();
   await expect(page.locator('[data-action="confirm-start-recording"]')).toHaveCount(0);
@@ -201,22 +205,22 @@ test('the result screen of a recorded take, and its delete confirmation', async 
   expect(await appFeelProblems(page)).toEqual([]);
 });
 
-test('the song editor, before and after a source is chosen', async ({ page }) => {
-  await openNewSongEditor(page);
-  expect.soft(await appFeelProblems(page)).toEqual([]);
-
-  await page.locator('input[type="file"]').setInputFiles(BUNDLED_AUDIO);
-  await expect(page.locator('[data-source-preview]')).toBeVisible();
-  await expect(page.locator('[data-waveform-boundary="start"]')).toBeVisible();
+test('the add-song sheet in My songs', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
+  await page.locator('[data-action="open-add-song-sheet"]').click();
+  await expect(page.locator('[data-sheet-layer="add-song"]')).toBeVisible();
 
   expect(await appFeelProblems(page)).toEqual([]);
 });
 
-test('the scale editor', async ({ page }) => {
+test('free sing, with its settings sheet open', async ({ page }) => {
   await page.goto('/');
-  await page.locator('[data-action="new-warmup"]').first().click();
-  await expect(page.locator('[data-view="warmup-editor"]')).toBeVisible();
-  await expect(page.locator('select[name="warmup-start"]')).toBeVisible();
+  await page.locator('[data-action="start-free-sing"]').click();
+  await expect(page.locator('[data-practice-kind="free"]')).toBeVisible();
+  expect.soft(await appFeelProblems(page)).toEqual([]);
+  await page.locator('[data-action="open-practice-settings"]').click();
+  await expect(page.locator('[data-sheet-layer="practice-settings"]')).toBeVisible();
 
   expect(await appFeelProblems(page)).toEqual([]);
 });
@@ -244,9 +248,7 @@ test('Practice for a song and for a scale, with their sheets open', async ({ pag
   await closePracticeSheet(page);
 
   await page.locator('[data-action="open-library"]').click();
-  await page.locator('[data-action="new-warmup"]').first().click();
-  await page.locator('[data-action="start-warmup"]').click();
-  await expect(page.locator('[data-view="practice"]')).toBeVisible();
+  await startBuiltinWarmup(page);
   await expect(page.locator('[data-action="toggle-playback"]')).toBeVisible();
   expect.soft(await appFeelProblems(page)).toEqual([]);
   await openPracticeSheet(page, 'open-practice-settings', 'practice-settings');
@@ -255,13 +257,17 @@ test('Practice for a song and for a scale, with their sheets open', async ({ pag
 });
 
 test('text fields keep selectable text', async ({ page }) => {
-  await openNewSongEditor(page);
-  const name = page.locator('input[name="template-name"]');
+  await openSongPractice(page);
+  await page.locator('[data-action="open-library"]').click();
+  await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
+  await page.locator('[data-action="toggle-song-row"]').click();
+  await page.locator('[data-action="rename-song"]').click();
+  const name = page.locator('input[name="song-name"]');
   await name.fill('Chorus take');
   await name.selectText();
 
   await expect.poll(() => page.evaluate(() => {
-    const field = document.querySelector('input[name="template-name"]');
+    const field = document.querySelector('input[name="song-name"]');
     return field.value.slice(field.selectionStart, field.selectionEnd);
   })).toBe('Chorus take');
   await expect(name).toHaveCSS('user-select', 'text');

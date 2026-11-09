@@ -66,47 +66,88 @@ function edgeProblems(page, { sides = true } = {}) {
   }, { insets: INSETS, sides });
 }
 
-test('keeps Home, Settings and both editors inside the safe area', async ({ page }) => {
+// Redesign §4 R1-4: a song is added from the Home file tile and opens in Practice at once.
+async function addSilentSong(page) {
+  await page.locator('[data-song-file-input]').setInputFiles({ name: 'silence.wav', mimeType: 'audio/wav', buffer: createSilentWav() });
+  await expect(page.locator('[data-practice-screen]')).toBeVisible();
+}
+
+test('keeps Home, My songs with an open song, the add-song sheet and Settings inside the safe area', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('[data-view="home"]')).toBeVisible();
   const problems = (await edgeProblems(page)).map((problem) => `home: ${problem}`);
 
+  await addSilentSong(page);
+  await page.locator('[data-action="open-library"]').first().click();
+  await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
+  await page.locator('[data-action="toggle-song-row"]').click();
+  await expect(page.locator('[data-song-detail]')).toBeVisible();
+  problems.push(...(await edgeProblems(page)).map((problem) => `my songs: ${problem}`));
+  await page.locator('[data-action="open-add-song-sheet"]').click();
+  await expect(page.locator('[data-sheet-layer="add-song"]')).toBeVisible();
+  problems.push(...(await edgeProblems(page)).map((problem) => `add-song sheet: ${problem}`));
+  await page.locator('[data-sheet-layer="add-song"] .sheet-close').click();
+
+  await page.locator('[data-tab-bar] [data-action="open-home"]').click();
   await page.locator('[data-action="open-settings"]').first().click();
   await expect(page.locator('[data-view="settings"]')).toBeVisible();
   problems.push(...(await edgeProblems(page)).map((problem) => `settings: ${problem}`));
-  await page.locator('[data-action="open-library"]').first().click();
-
-  await page.locator('[data-action="new-warmup"]').first().click();
-  await expect(page.locator('[data-action="start-warmup"]')).toBeVisible();
-  problems.push(...(await edgeProblems(page)).map((problem) => `warm-up editor: ${problem}`));
-  await page.locator('[data-action="open-library"]').first().click();
-
-  await page.locator('[data-action="new-template"]').first().click();
-  await page.locator('input[type="file"]').setInputFiles({ name: 'silence.wav', mimeType: 'audio/wav', buffer: createSilentWav() });
-  await expect(page.locator('[data-source-preview]')).toBeVisible();
-  problems.push(...(await edgeProblems(page)).map((problem) => `song editor: ${problem}`));
   expect(problems).toEqual([]);
 });
 
-test('keeps the practice header and transport inside the top and bottom safe areas', async ({ page }) => {
+test('keeps the practice header and transport of a warm-up and of free sing inside the top and bottom safe areas', async ({ page }) => {
   await page.goto('/');
-  await page.locator('[data-action="new-warmup"]').first().click();
-  await page.locator('[data-action="start-warmup"]').click();
+  await page.locator('[data-action="start-builtin-warmup"]').click();
   await expect(page.locator('[data-practice-screen]')).toBeVisible();
+  const problems = (await edgeProblems(page, { sides: false })).map((problem) => `warm-up: ${problem}`);
 
-  expect(await edgeProblems(page, { sides: false })).toEqual([]);
+  await page.locator('[data-action="open-library"]').first().click();
+  await page.locator('[data-action="start-free-sing"]').click();
+  await expect(page.locator('[data-practice-kind="free"]')).toBeVisible();
+  problems.push(...(await edgeProblems(page, { sides: false })).map((problem) => `free sing: ${problem}`));
+  expect(problems).toEqual([]);
 });
 
-// Redesign 2026-11 §5-5 R1-3: the resume row at the top of Home stays below the top safe area.
-test('keeps the resume row at the top of Home inside the safe area', async ({ page }) => {
+// Redesign 2026-11 §4 R1-4: the resume card at the top of Home stays below the top safe area.
+test('keeps the resume card at the top of Home inside the safe area', async ({ page }) => {
   await page.goto('/');
-  await page.locator('[data-action="new-template"]').first().click();
-  await page.locator('input[type="file"]').setInputFiles({ name: 'silence.wav', mimeType: 'audio/wav', buffer: createSilentWav() });
-  await expect(page.locator('[data-source-preview]')).toBeVisible();
-  await page.locator('[data-action="start-practice"]').click();
-  await expect(page.locator('[data-practice-screen]')).toBeVisible();
+  await addSilentSong(page);
   await page.locator('[data-action="open-library"]').first().click();
   await expect(page.locator('[data-action="resume-practice"]')).toBeVisible();
 
   expect(await edgeProblems(page)).toEqual([]);
+});
+
+// Redesign 2026-11 §4 R1-4 and §8: the tab bar sits right above a banner and the page leaves room below its last row
+// for both; without a banner the tab bar keeps the bottom inset itself. The banner is simulated by the attribute and
+// inset the native-ads controller writes.
+test('keeps the tab bar right above the banner reserve and the last row of Home above the tab bar', async ({ page }) => {
+  await page.goto('/');
+  await addSilentSong(page);
+  await page.locator('[data-action="open-library"]').first().click();
+  await expect(page.locator('[data-recent-song]')).toHaveCount(1);
+  const measure = () => page.evaluate(() => {
+    scrollTo(0, document.scrollingElement.scrollHeight);
+    const bar = document.querySelector('[data-tab-bar]').getBoundingClientRect();
+    const buttons = [...document.querySelectorAll('[data-tab-bar] button')].map((button) => button.getBoundingClientRect());
+    const rows = [...document.querySelectorAll('[data-tab-screen] :is(h1, h2, p, a, button, strong, small)')].filter((element) => element.getBoundingClientRect().height > 1);
+    const lastRow = Math.max(...rows.map((element) => element.getBoundingClientRect().bottom));
+    return { barTop: bar.top, barBottom: bar.bottom, barHeight: bar.height, buttonBottom: Math.max(...buttons.map((box) => box.bottom)), lastRow, innerHeight };
+  });
+
+  const plain = await measure();
+  expect(plain.barBottom).toBeCloseTo(plain.innerHeight, 0);
+  expect(plain.buttonBottom).toBeLessThanOrEqual(plain.innerHeight - INSETS.bottom + 0.5);
+  expect(plain.barHeight - INSETS.bottom).toBeGreaterThanOrEqual(56);
+  expect(plain.lastRow).toBeLessThanOrEqual(plain.barTop + 0.5);
+
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--native-ad-inset', '50px');
+    document.documentElement.setAttribute('data-native-ad-visible', '');
+  });
+  const banner = await measure();
+  // The reserve is the banner and the bottom inset below it; the tab bar ends where the reserve starts.
+  expect(banner.barBottom).toBeCloseTo(banner.innerHeight - 50 - INSETS.bottom, 0);
+  expect(banner.barHeight).toBeGreaterThanOrEqual(56);
+  expect(banner.lastRow).toBeLessThanOrEqual(banner.barTop + 0.5);
 });

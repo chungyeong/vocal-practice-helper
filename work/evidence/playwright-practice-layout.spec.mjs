@@ -43,23 +43,41 @@ function createMelodyWav(frequenciesHz, secondsPerNote = 1.5) {
 
 const MELODY = { name: 'melody.wav', mimeType: 'audio/wav', buffer: createMelodyWav([220, 247, 262, 294]) };
 
-async function createSongPractice(page, { analyse }) {
+/** A mono float WAV of silence: the automatic analysis finds no note in it, so the song stays without a reference. */
+const SILENCE = { name: 'silence.wav', mimeType: 'audio/wav', buffer: createMelodyWav([0], 6) };
+
+/** The reference events stored for every song, read from the app's own store. */
+function storedReferenceCounts(page) {
+  return page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('vocal-practice-helper');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const all = request.result.transaction('templates', 'readonly').objectStore('templates').getAll();
+      all.onerror = () => reject(all.error);
+      all.onsuccess = () => {
+        request.result.close();
+        resolve(all.result.filter((template) => template.type === 'song').map((template) => template.referencePitches?.length ?? 0));
+      };
+    };
+  }));
+}
+
+/**
+ * Adds a song from the Home file tile (redesign §4 R1-4); Practice opens at once and makes its reference
+ * automatically. With `analysed` the reference is waited for: the melody's notes, or the silence's gaps only.
+ */
+async function createSongPractice(page, { source = MELODY, analysed = false } = {}) {
   await page.goto('/');
-  await page.locator('[data-action="new-template"]').first().click();
-  await page.locator('input[type="file"]').setInputFiles(MELODY);
-  await expect(page.locator('[data-source-preview]')).toBeVisible();
-  if (analyse) {
-    await page.locator('[data-action="analyze-reference-pitches"]').click();
-    await expect(page.locator('[data-source-reference-curve] path')).toHaveCount(1, { timeout: 20_000 });
-  }
-  await page.locator('[data-action="start-practice"]').click();
+  await page.locator('[data-song-file-input]').setInputFiles(source);
   await expect(page.locator('[data-practice-screen]')).toBeVisible();
+  if (analysed) {
+    await expect.poll(async () => (await storedReferenceCounts(page)).every((count) => count > 0), { timeout: 20_000 }).toBe(true);
+  }
 }
 
 async function createWarmupPractice(page) {
   await page.goto('/');
-  await page.locator('[data-action="new-warmup"]').first().click();
-  await page.locator('[data-action="start-warmup"]').click();
+  await page.locator('[data-action="start-builtin-warmup"]').click();
   await expect(page.locator('[data-practice-screen]')).toBeVisible();
 }
 
@@ -168,7 +186,7 @@ async function problemsAtEveryViewport(page, state) {
 }
 
 test('fits a song with a reference, its S4a and its range sheet in every viewport', async ({ page }) => {
-  await createSongPractice(page, { analyse: true });
+  await createSongPractice(page, { analysed: true });
   await waitForMicrophone(page);
   await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible();
   await page.locator('[data-action="toggle-playback"]').click();
@@ -251,7 +269,7 @@ test('keeps the estimate badge beside the note and off the chart and its axis at
   const problems = [];
   for (const locale of ['ko', 'es']) {
     await chooseLanguage(page, locale);
-    await createSongPractice(page, { analyse: true });
+    await createSongPractice(page, { analysed: true });
     await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible();
     for (const width of [320, 360, 412]) {
       await page.setViewportSize({ width, height: 800 });
@@ -262,10 +280,14 @@ test('keeps the estimate badge beside the note and off the chart and its axis at
   expect(problems).toEqual([]);
 });
 
+// Redesign §4 R1-4: a song opened without a reference is analysed at once; a song whose analysis finds no note
+// (silence) is shown as one without a reference.
 test('fits a song without a reference in every viewport', async ({ page }) => {
-  await createSongPractice(page, { analyse: false });
+  await createSongPractice(page, { source: SILENCE, analysed: true });
   await waitForMicrophone(page);
   await expect(page.locator('[data-reference-curve]')).toHaveCount(0);
+  await expect(page.locator('[data-reference-blocks] [data-reference-block]')).toHaveCount(0);
+  await expect(page.locator('[data-reference-estimate-badge]')).toHaveCount(0);
 
   expect(await problemsAtEveryViewport(page, 'song without reference')).toEqual([]);
 });
@@ -325,7 +347,7 @@ function rangeHandleProblems(page) {
 }
 
 test('gives each range handle a whole 44 px hit area without touch scrolling at the song start and end, and the A/B row room, in every viewport', async ({ page }) => {
-  await createSongPractice(page, { analyse: false });
+  await createSongPractice(page);
   await waitForMicrophone(page);
   const problems = [];
   for (const [width, height] of VIEWPORTS) {
@@ -342,10 +364,7 @@ test('fits the practice failure line with the A/B notice in every viewport and l
   for (const locale of LOCALES) {
     await chooseLanguage(page, locale);
     await page.locator('[data-action="open-library"]').first().click();
-    await page.locator('[data-action="new-template"]').first().click();
-    await page.locator('input[type="file"]').setInputFiles(MELODY);
-    await expect(page.locator('[data-source-preview]')).toBeVisible();
-    await page.locator('[data-action="start-practice"]').click();
+    await page.locator('[data-song-file-input]').setInputFiles(MELODY);
     await waitForMicrophone(page);
     await page.setViewportSize({ width: 360, height: 800 });
     await page.locator('[data-action="toggle-playback"]').click();
@@ -366,7 +385,7 @@ test('fits the microphone gate in the lane in every viewport', async ({ page }) 
   await page.addInitScript(() => {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { configurable: true, value: () => new Promise(() => {}) });
   });
-  await createSongPractice(page, { analyse: false });
+  await createSongPractice(page);
   await expect(page.locator('[data-practice-lane] [data-microphone-gate]')).toBeVisible();
   await expect(page.locator('[data-action="toggle-playback"]')).toBeDisabled();
 
@@ -378,10 +397,8 @@ test('fits a warm-up, its rest between passes and its S4a in every viewport', as
   await page.clock.install();
   await page.goto('/');
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
-  await page.locator('[data-action="new-warmup"]').first().click();
-  await page.locator('select[name="warmup-passes"]').selectOption('2');
-  await page.locator('select[name="warmup-rest"]').selectOption('3');
-  await page.locator('[data-action="start-warmup"]').click();
+  // The built-in warm-up: three passes with a 2 s rest (redesign §4 R1-4).
+  await page.locator('[data-action="start-builtin-warmup"]').click();
   await waitForMicrophone(page);
   await expect(page.locator('[data-action="open-range-sheet"]')).toHaveCount(0);
   const problems = await problemsAtEveryViewport(page, 'warm-up');
@@ -391,10 +408,11 @@ test('fits a warm-up, its rest between passes and its S4a in every viewport', as
     await page.clock.fastForward(1);
     return page.locator('[data-target-note]').textContent();
   }, { intervals: [1], timeout: 10_000 }).toBe('1옥 도 · C3');
-  await page.clock.fastForward(13_400);
+  // The first pass plays 11.25 s; its 2 s rest follows.
+  await page.clock.fastForward(12_300);
   const rest = page.locator('[data-practice-lane] [data-rest-countdown]');
   await expect(rest).toBeVisible();
-  await expect(rest.locator('[data-rest-label]')).toHaveText(/^2\/2회 · 다음 시작까지 [1-3]$/);
+  await expect(rest.locator('[data-rest-label]')).toHaveText(/^2\/3회 · 다음 시작까지 [1-2]$/);
   await expect(rest.locator('[data-rest-first-note]')).toHaveText('1옥 도 · C3');
   problems.push(...(await problemsAtEveryViewport(page, 'warm-up rest')));
 
@@ -466,7 +484,7 @@ function copyFitProblems(page) {
 test('fits the longest copy of every locale in the transport and S4a at 320 px, without mixing note notations', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 320, height: 568 });
-  await createSongPractice(page, { analyse: false });
+  await createSongPractice(page);
   const problems = [];
   for (const locale of LOCALES) {
     if (locale !== 'ko') {
@@ -525,7 +543,7 @@ test('fits the longest copy of every locale in the transport and S4a at 320 px, 
 // Redesign §5-1 R1-1: below 700 px the lane shrinks to 200 px, and when that is still too tall the page scrolls
 // with the transport kept at the bottom of the screen.
 test('keeps the lane at 200 px and the transport on screen when a short screen has to scroll', async ({ page }) => {
-  await createSongPractice(page, { analyse: false });
+  await createSongPractice(page);
   await waitForMicrophone(page);
   // The top line, media area, status line and transport take about 220 px, so the 200 px lane does not fit in 400.
   await page.setViewportSize({ width: 360, height: 400 });
@@ -551,13 +569,9 @@ test('keeps the lane at 200 px and the transport on screen when a short screen h
 // Redesign §5-1 R1-1 top line: the end button and the song name on one line, however long the name.
 test('keeps a long song name on the top line in one line', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.goto('/');
-  await page.locator('[data-action="new-template"]').first().click();
-  await page.locator('input[type="file"]').setInputFiles(MELODY);
-  await expect(page.locator('[data-source-preview]')).toBeVisible();
-  await page.locator('[name="template-name"]').fill('A very long song name that would never fit on one line of a narrow phone screen');
-  await page.locator('[data-action="start-practice"]').click();
-  await expect(page.locator('[data-practice-screen]')).toBeVisible();
+  // A song is named after its file (redesign §4 R1-4).
+  await createSongPractice(page, { source: { ...MELODY, name: 'A very long song name that would never fit on one line of a narrow phone screen.wav' } });
+  await expect(page.locator('[data-practice-title]')).toHaveText('A very long song name that would never fit on one line of a narrow phone screen');
 
   const lines = await page.locator('[data-practice-title]').evaluate((title) => {
     const range = document.createRange();
@@ -570,47 +584,10 @@ test('keeps a long song name on the top line in one line', async ({ page }) => {
   expect(Math.abs(header.y + header.height / 2 - (back.y + back.height / 2))).toBeLessThanOrEqual(8);
 });
 
-// Redesign §5-1 R1-1 S4a: the song name is saved when the sheet closes. A re-render of Practice while the student
-// types (here the microphone turning ready) neither saves the half-typed name nor moves the caret.
-test('keeps typing the song name in S4a through a re-render and saves it only when the sheet closes', async ({ page }) => {
-  await page.addInitScript(() => {
-    const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
-      configurable: true,
-      value: (constraints) => new Promise((resolve, reject) => {
-        window.__releaseMicrophone = () => getUserMedia(constraints).then(resolve, reject);
-      })
-    });
-  });
-  await createWarmupPractice(page);
-  await expect(page.locator('[data-microphone-gate]')).toBeVisible();
-  await openSheet(page, 'open-practice-settings', 'practice-settings');
-  const input = page.locator('[name="practice-title"]');
-  const original = await input.inputValue();
-  await input.click();
-  await input.press('End');
-  await page.keyboard.type(' AB');
-
-  await page.waitForFunction(() => typeof window.__releaseMicrophone === 'function');
-  await page.evaluate(() => window.__releaseMicrophone());
-  await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
-
-  await expect(page.locator('[data-practice-title]')).toHaveText(original);
-  await expect(input).toBeFocused();
-  const typedLength = `${original} AB`.length;
-  expect(await input.evaluate((field) => [field.selectionStart, field.selectionEnd])).toEqual([typedLength, typedLength]);
-  await page.keyboard.type('C');
-  await expect(input).toHaveValue(`${original} ABC`);
-  await expect(page.locator('[data-practice-title]')).toHaveText(original);
-
-  await closeSheet(page);
-  await expect(page.locator('[data-practice-title]')).toHaveText(`${original} ABC`);
-});
-
 // Redesign §5-1 R1-1 bottom sheet: while a sheet is open the screen behind it does not take a tap. A tap where the
 // back or play button is lands on the backdrop, which closes the sheet, or on the sheet itself.
 test('takes no tap on the screen behind an open sheet', async ({ page }) => {
-  await createSongPractice(page, { analyse: false });
+  await createSongPractice(page);
   await waitForMicrophone(page);
   await page.locator('[data-action="toggle-playback"]').click();
   await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
@@ -649,12 +626,7 @@ const TONE = { name: 'tone.wav', mimeType: 'audio/wav', buffer: createMelodyWav(
 test('says on one status line that a key changed during a pass is prepared for the next one, in every locale', async ({ page }) => {
   test.setTimeout(150_000);
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto('/');
-  await page.locator('[data-action="new-template"]').first().click();
-  await page.locator('input[type="file"]').setInputFiles(TONE);
-  await expect(page.locator('[data-source-preview]')).toBeVisible();
-  await page.locator('[data-action="start-practice"]').click();
-  await expect(page.locator('[data-practice-screen]')).toBeVisible();
+  await createSongPractice(page, { source: TONE });
   const expected = {
     ko: '키 −1 준비 중 · 다음 반복부터 적용',
     en: 'Preparing key −1 · applies from the next repeat',
@@ -701,7 +673,7 @@ test('says on one status line that a key changed during a pass is prepared for t
 // range start (0:00 here, where the analysis starts 48 ms in) in the key raised during that pass.
 test('names the first analysed note in the raised key in the rest after the first pass', async ({ page }) => {
   test.setTimeout(90_000);
-  await createSongPractice(page, { analyse: true });
+  await createSongPractice(page, { analysed: true });
   await waitForMicrophone(page);
   await page.locator('[data-action="toggle-playback"]').click();
   await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
@@ -808,8 +780,7 @@ for (const [name, colorScheme, themeOption, colours] of [
       await page.locator(`[data-theme-option="${themeOption}"]`).click();
       await page.locator('[data-action="open-library"]').click();
     }
-    await page.locator('[data-action="new-warmup"]').first().click();
-    await page.locator('[data-action="start-warmup"]').click();
+    await page.locator('[data-action="start-builtin-warmup"]').click();
     await waitForMicrophone(page);
 
     expect(await curveStyleWhenDrawn(page, '[data-live-curve] path[data-curve-class="untargeted"]')).toMatchObject({ colour: colours.untargeted, width: '4px' });
@@ -842,8 +813,7 @@ test('draws a lone live frame as a dot in the colour of its class', async ({ pag
   test.setTimeout(90_000);
   await useTargetFollowingMicrophone(page);
   await page.goto('/');
-  await page.locator('[data-action="new-warmup"]').first().click();
-  await page.locator('[data-action="start-warmup"]').click();
+  await page.locator('[data-action="start-builtin-warmup"]').click();
   await waitForMicrophone(page);
   await page.evaluate(() => {
     window.__dotFills = {};
