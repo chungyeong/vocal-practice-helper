@@ -483,3 +483,67 @@ describe('NextPitchSequenceFilter noise floor across the unclear frames of a lea
     expect(filter.accept(candidate(55, 220, { rms: 0.1 }))).toBeNull();
   });
 });
+
+describe('NextPitchSequenceFilter noise floor when noise follows a voice', () => {
+  const HOP_MS = 512 / 48;
+  // Unclear frames up to 52.2 ms after the voice's last frame may be its transition: four 48 kHz hops.
+  const TRANSITION_FRAMES = 4;
+
+  function noiseAfterVoice(
+    filter: NextPitchSequenceFilter,
+    noiseFrames: number,
+    readsClear: (noiseFrame: number) => boolean
+  ): Array<FilteredPitchCandidate | null> {
+    const voiceFrames = 50;
+    for (let index = 0; index < voiceFrames; index += 1) {
+      filter.accept(candidate(index * HOP_MS, 220, { rms: 0.14 }));
+    }
+    return Array.from({ length: noiseFrames }, (_, noiseFrame) => filter.accept(candidate(
+      (voiceFrames + noiseFrame) * HOP_MS,
+      220,
+      { clarity: readsClear(noiseFrame) ? 0.95 : 0.3, rms: 0.05 }
+    )));
+  }
+
+  it('learns noise that reads clear at the voice pitch on every fourth frame once the transition has passed', () => {
+    const outputs = noiseAfterVoice(new NextPitchSequenceFilter(), 400, (noiseFrame) => noiseFrame % 4 === 3);
+
+    expect(
+      outputs.flatMap((output, noiseFrame) => output && noiseFrame >= TRANSITION_FRAMES ? [noiseFrame] : [])
+    ).toEqual([]);
+  });
+
+  it('learns noise that reads clear at the voice pitch on two frames in six once the first pair has passed', () => {
+    const outputs = noiseAfterVoice(new NextPitchSequenceFilter(), 420, (noiseFrame) => noiseFrame % 6 >= 4);
+
+    // Two accepted frames in a row are not a confirmed voice, so the first pair must not reopen the window.
+    expect(
+      outputs.flatMap((output, noiseFrame) => output && noiseFrame >= 6 ? [noiseFrame] : [])
+    ).toEqual([]);
+  });
+
+  it('keeps noise that reads clear at the voice pitch on five frames in twelve silent after its first cycle', () => {
+    const outputs = noiseAfterVoice(new NextPitchSequenceFilter(), 480, (noiseFrame) => noiseFrame % 12 >= 7);
+    const accepted = outputs.flatMap((output, noiseFrame) => output ? [noiseFrame] : []);
+
+    // The floor learned after the transition stops the first clear frame, which ends the voice. Only the
+    // first cycle, with three learned unclear frames, lets the decaying floor pass a two-frame onset;
+    // after a full cycle of unclear frames no two clear frames in a row clear 2.5 times the floor.
+    expect(accepted.filter((noiseFrame) => noiseFrame >= 12)).toEqual([]);
+    expect(accepted.length).toBeLessThanOrEqual(0.01 * outputs.length);
+  });
+
+  it('does not re-arm the transition exemption from a single gated noise frame', () => {
+    const filter = new NextPitchSequenceFilter();
+    const outputs = noiseAfterVoice(filter, 4, (noiseFrame) => noiseFrame === 3);
+    // The clear frame still falls inside the voice's transition window and continues the voice.
+    expect(outputs[3]).toMatchObject({ frequencyHz: 220 });
+
+    // Four unclear 0.05 RMS frames after it are learned, so the floor stops two agreeing clear frames at that level.
+    for (let noiseFrame = 4; noiseFrame < 8; noiseFrame += 1) {
+      expect(filter.accept(candidate((50 + noiseFrame) * HOP_MS, 220, { clarity: 0.3, rms: 0.05 }))).toBeNull();
+    }
+    expect(filter.accept(candidate(58 * HOP_MS, 220, { clarity: 0.95, rms: 0.05 }))).toBeNull();
+    expect(filter.accept(candidate(59 * HOP_MS, 220, { clarity: 0.95, rms: 0.05 }))).toBeNull();
+  });
+});

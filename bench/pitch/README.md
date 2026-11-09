@@ -49,7 +49,8 @@ configurations: 44.1 and 48 kHz with 2,048/512 frame/hop and 96 kHz with
 4,096/1,024. Every generated transition uses the same 75% frame overlap as the Worklet.
 The deterministic sequences cover sustained voice, onset/offset, stationary
 and changing noise, stationary noise whose detector readings are clear on five
-frames in twelve at the noise's own level, noise-to-silence-to-voice recovery,
+frames in twelve at the noise's own level, noise that reads clear now and then
+straight after a sustained voice, noise-to-silence-to-voice recovery,
 a loud unclear burst
 (like a microphone start transient) followed without a pause by a steady voice,
 isolated and repeated octave aliases, a near-five-semitone transient, vibrato,
@@ -62,7 +63,18 @@ handled, a slow detector sees every frame, every second frame, or every third
 frame. The `delivery` section replays the filter at each of those strides and
 every phase, with the candidates' real timestamps, and gates false-voiced noise
 output at no more than 1%, every isolated octave alias rejected, and burst
-recovery within 500 ms at every stride. It also sweeps intentional leaps (12
+recovery within 500 ms at every stride. The same 1% noise limit applies, per
+sequence and stride, to five voice-then-noise sequences at every sample rate:
+a sustained 0.14 RMS A3 voice stops into 0.05 RMS noise whose readings are
+clear on every fourth frame, every third frame, two frames in six, or five
+frames in twelve at the voice pitch, or five in twelve at E4. False-voiced
+output is counted from the first frame whose whole window is noise; the three
+frames whose window still holds voice are the allowance. These sequences start
+from a voice, so they catch noise that keeps the filter's voice-transition
+floor exemption open, which the fresh-filter noise sequences cannot. One phase
+of the every-third-frame pattern at stride 3 delivers only clear readings, a
+steady clear tone no filter can tell from a voice; it is skipped and counted
+in `allClearPhasesSkipped`. It also sweeps intentional leaps (12
 note pairs from 110 to 660 Hz, levels 0.1/0.3/1, transitions at four successive
 hops) and onsets from silence (8 notes from 110 to 523 Hz, levels 0.05/0.2/0.6,
 four successive hops) at every sample rate. Every swept leap must become a new

@@ -32,6 +32,9 @@ const MAX_NOISE_FLOOR_STEP_MS = 4 * NOISE_FLOOR_STEP_MS;
 // other frame. The bound sits half a hop past four of the longest hop (512 samples at 44.1 kHz),
 // so it never falls on a frame boundary: 52.2 ms, short of five 48 kHz hops (53.3 ms).
 const VOICE_TRANSITION_MS = 4.5 * (512 / 44.1);
+// The window opens only after this many successive accepted candidates, and counts from the last
+// of them, so noise that reads clear now and then cannot keep reopening it after the voice ends.
+const CONFIRMED_VOICE_FRAMES = 3;
 const INITIAL_NOISE_FLOOR_RMS = 0.002;
 const AGREEMENT_CENTS = 50;
 const CONFIRMED_JUMP_CENTS = 300;
@@ -44,6 +47,8 @@ export class NextPitchSequenceFilter {
   private onsetRun: CandidateRun | null = null;
   private leapRun: CandidateRun | null = null;
   private lastGatedCandidateMs = Number.NEGATIVE_INFINITY;
+  private acceptedRunCount = 0;
+  private confirmedVoiceEndMs = Number.NEGATIVE_INFINITY;
   private noiseFloorRms = INITIAL_NOISE_FLOOR_RMS;
   private lastCandidateMs: number | null = null;
 
@@ -51,13 +56,39 @@ export class NextPitchSequenceFilter {
     const floorAlpha = this.noiseFloorAlpha(candidate.timestampMs);
     this.expireStaleHistory(candidate.timestampMs);
     if (!this.passesInputGates(candidate)) {
+      // A clear in-range pitch too quiet for the gate means the voice has stopped, so a later
+      // gated frame must confirm a new onset rather than continue it on its own.
+      if (isClearInRangePitch(candidate)) {
+        this.stable = null;
+      }
       this.onsetRun = null;
       this.leapRun = null;
+      this.acceptedRunCount = 0;
       this.learnNoiseFloor(candidate, floorAlpha);
       return null;
     }
 
     this.lastGatedCandidateMs = candidate.timestampMs;
+    const output = this.acceptGated(candidate);
+    this.acceptedRunCount = output ? this.acceptedRunCount + 1 : 0;
+    if (this.acceptedRunCount >= CONFIRMED_VOICE_FRAMES) {
+      this.confirmedVoiceEndMs = candidate.timestampMs;
+    }
+    return output;
+  }
+
+  reset(): void {
+    this.stable = null;
+    this.onsetRun = null;
+    this.leapRun = null;
+    this.lastGatedCandidateMs = Number.NEGATIVE_INFINITY;
+    this.acceptedRunCount = 0;
+    this.confirmedVoiceEndMs = Number.NEGATIVE_INFINITY;
+    this.noiseFloorRms = INITIAL_NOISE_FLOOR_RMS;
+    this.lastCandidateMs = null;
+  }
+
+  private acceptGated(candidate: RawPitchCandidate): FilteredPitchCandidate | null {
     if (!this.stable) {
       this.onsetRun = extendRun(this.onsetRun, candidate);
       if (this.onsetRun.count < 2) {
@@ -87,15 +118,6 @@ export class NextPitchSequenceFilter {
     this.stable = candidate;
     this.leapRun = null;
     return { ...candidate, startsNewSegment };
-  }
-
-  reset(): void {
-    this.stable = null;
-    this.onsetRun = null;
-    this.leapRun = null;
-    this.lastGatedCandidateMs = Number.NEGATIVE_INFINITY;
-    this.noiseFloorRms = INITIAL_NOISE_FLOOR_RMS;
-    this.lastCandidateMs = null;
   }
 
   private noiseFloorAlpha(timestampMs: number): number {
@@ -133,12 +155,12 @@ export class NextPitchSequenceFilter {
     this.noiseFloorRms += (candidate.rms - this.noiseFloorRms) * alpha;
   }
 
-  // Unclear frames right after an accepted voice frame are that voice changing pitch (a leap's
+  // Unclear frames right after a confirmed voice are that voice changing pitch (a leap's
   // transition frames mix both notes at the voice's own level), not a noise bed, so they must not
-  // raise the floor above the voice and hold back the new note. Longer unclear input is learned.
+  // raise the floor above the voice and hold back the new note. Later unclear input is learned.
   private isVoiceTransition(candidate: RawPitchCandidate): boolean {
     return this.stable !== null
-      && candidate.timestampMs - this.lastGatedCandidateMs < VOICE_TRANSITION_MS;
+      && candidate.timestampMs - this.confirmedVoiceEndMs < VOICE_TRANSITION_MS;
   }
 
   private expireStaleHistory(timestampMs: number): void {

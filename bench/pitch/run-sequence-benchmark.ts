@@ -44,6 +44,19 @@ const SWEPT_ONSET_NOTES_HZ = [110, 147, 196, 220, 262, 330, 440, 523] as const;
 const SWEPT_ONSET_LEVELS = [0.05, 0.2, 0.6] as const;
 const SWEPT_ONSET_FRAMES_BEFORE_VOICE = [20, 21, 22, 23] as const;
 const SWEPT_ONSET_FRAMES = 70;
+const NOISE_AFTER_VOICE_HOPS = 50;
+const NOISE_AFTER_VOICE_NOISE_FRAMES = 420;
+// Stationary 0.05 RMS noise straight after a sustained A3 voice whose detector readings are clear
+// (clarity 0.95) on a regular share of frames, at the voice pitch or another one. The clear pair of
+// the two-in-six pattern arrives on noise frames 2 and 3, while the voice's transition window is still
+// open after the three frames that straddle the voice, so a pair of clear frames could reopen it.
+const NOISE_AFTER_VOICE_PATTERNS = [
+  { id: 'clear-every-4th-same-pitch', noiseHz: 220, readsClear: (frame: number) => frame % 4 === 3 },
+  { id: 'clear-every-3rd-same-pitch', noiseHz: 220, readsClear: (frame: number) => frame % 3 === 2 },
+  { id: 'two-clear-in-6-same-pitch', noiseHz: 220, readsClear: (frame: number) => frame % 6 === 2 || frame % 6 === 3 },
+  { id: 'five-clear-in-12-other-pitch', noiseHz: 330, readsClear: (frame: number) => frame % 12 >= 7 },
+  { id: 'five-clear-in-12-same-pitch', noiseHz: 220, readsClear: (frame: number) => frame % 12 >= 7 }
+] as const;
 
 type SequenceCategory =
   | 'burst-recovery'
@@ -51,6 +64,7 @@ type SequenceCategory =
   | 'glide'
   | 'intentional-leap'
   | 'near-jump-transient'
+  | 'noise-after-voice'
   | 'noise-recovery'
   | 'octave-alias'
   | 'onset-offset'
@@ -76,6 +90,8 @@ interface SequenceFrame {
   nearJumpTransient?: boolean;
   noiseRecoveryVoice?: boolean;
   burstRecoveryVoice?: boolean;
+  /** A frame whose whole detector window lies in the noise that follows a voice. */
+  noiseAfterVoice?: boolean;
 }
 
 interface PitchSequence {
@@ -114,6 +130,17 @@ export interface DeliveryNoiseRow {
   falseVoicedRate: number;
 }
 
+/**
+ * False-voiced output over the all-noise frames of one voice-then-noise sequence at one stride.
+ * A phase whose delivered noise frames all read clear is a steady clear tone to the filter, not
+ * noise evidence, so it is skipped and counted.
+ */
+export interface DeliveryNoiseAfterVoiceRow extends DeliveryNoiseRow {
+  sequence: string;
+  sampleRate: number;
+  allClearPhasesSkipped: number;
+}
+
 interface EvaluatedFrame {
   sequence: PitchSequence;
   frame: SequenceFrame;
@@ -139,6 +166,7 @@ export interface PitchSequenceBenchmarkReport {
   metrics: PitchSequenceMetrics;
   delivery: {
     noise: DeliveryNoiseRow[];
+    noiseAfterVoice: DeliveryNoiseAfterVoiceRow[];
     isolatedOctaveAliases: DeliveryAliasRow[];
     burstRecovery: DeliverySweepRow[];
     sweptLeaps: DeliverySweepRow[];
@@ -227,8 +255,10 @@ export function runPitchSequenceBenchmark(): PitchSequenceBenchmarkReport {
     }))
   );
 
-  const noiseFrames = evaluated.filter(({ sequence }) =>
-    sequence.category === 'stationary-noise' || sequence.category === 'changing-noise'
+  const noiseFrames = evaluated.filter(({ sequence, frame }) =>
+    sequence.category === 'stationary-noise'
+      || sequence.category === 'changing-noise'
+      || frame.noiseAfterVoice === true
   );
   const voicedFrames = evaluated.filter(({ frame }) => frame.expectedFrequencyHz !== null);
   const acceptedVoicedFrames = voicedFrames.filter(({ output }) => output !== null);
@@ -262,6 +292,13 @@ export function runPitchSequenceBenchmark(): PitchSequenceBenchmarkReport {
     ).map((sequence) => candidatesBySequence.get(sequence)!),
     stride
   ));
+  const noiseAfterVoiceByDelivery = sequences
+    .filter(({ category }) => category === 'noise-after-voice')
+    .flatMap((sequence) => DELIVERY_STRIDES.map((stride) => deliveryNoiseAfterVoiceRow(
+      sequence,
+      candidatesBySequence.get(sequence)!,
+      stride
+    )));
   const aliasesByDelivery = DELIVERY_STRIDES.map((stride) => deliveryAliasRow(
     sequences.filter(({ category }) => category === 'octave-alias'),
     candidatesBySequence,
@@ -329,8 +366,9 @@ export function runPitchSequenceBenchmark(): PitchSequenceBenchmarkReport {
     ),
     intentionalLeapLatencyMs: Math.max(...leapLatencies),
     burstRecoveryLatencyMs: Math.max(...burstRecoveryLatencies),
-    worstDeliveryNoiseFalseVoicedRate:
-      Math.max(...noiseByDelivery.map(({ falseVoicedRate }) => falseVoicedRate)),
+    worstDeliveryNoiseFalseVoicedRate: Math.max(
+      ...[...noiseByDelivery, ...noiseAfterVoiceByDelivery].map(({ falseVoicedRate }) => falseVoicedRate)
+    ),
     isolatedOctaveAliasesAcceptedAtAnyDelivery: aliasesByDelivery
       .reduce((total, { isolatedAliasesAccepted }) => total + isolatedAliasesAccepted, 0),
     worstDeliveryBurstRecoveryLatencyMs:
@@ -391,6 +429,10 @@ export function runPitchSequenceBenchmark(): PitchSequenceBenchmarkReport {
     },
     delivery: {
       noise: noiseByDelivery.map((row) => ({
+        ...row,
+        falseVoicedRate: round(row.falseVoicedRate)
+      })),
+      noiseAfterVoice: noiseAfterVoiceByDelivery.map((row) => ({
         ...row,
         falseVoicedRate: round(row.falseVoicedRate)
       })),
@@ -493,6 +535,39 @@ function deliveryNoiseRow(
     }
   }
   return { everyNthFrame: stride, frames, falseVoiced, falseVoicedRate: ratio(falseVoiced, frames) };
+}
+
+function deliveryNoiseAfterVoiceRow(
+  sequence: PitchSequence,
+  candidates: readonly RawPitchCandidate[],
+  stride: number
+): DeliveryNoiseAfterVoiceRow {
+  let frames = 0;
+  let falseVoiced = 0;
+  let allClearPhasesSkipped = 0;
+  for (const phase of deliveryPhases(stride)) {
+    const counted = sequence.frames
+      .map((_, frameIndex) => frameIndex)
+      .filter((frameIndex) =>
+        sequence.frames[frameIndex].noiseAfterVoice && frameIndex % stride === phase
+      );
+    if (counted.every((frameIndex) => candidates[frameIndex].clarity >= NEXT_PITCH_MIN_CLARITY)) {
+      allClearPhasesSkipped += 1;
+      continue;
+    }
+    const outputs = filterDelivered(candidates, stride, phase);
+    frames += counted.length;
+    falseVoiced += counted.filter((frameIndex) => outputs[frameIndex] !== null).length;
+  }
+  return {
+    sequence: sequence.id,
+    sampleRate: sequence.config.sampleRate,
+    everyNthFrame: stride,
+    frames,
+    falseVoiced,
+    falseVoicedRate: ratio(falseVoiced, frames),
+    allClearPhasesSkipped
+  };
 }
 
 function deliveryAliasRow(
@@ -707,6 +782,12 @@ function createSequences(config: CaptureConfig): PitchSequence[] {
       config
     ),
     createSequence('noise-silence-voice', 'noise-recovery', noiseRecovery, config),
+    ...NOISE_AFTER_VOICE_PATTERNS.map((pattern) => createSequence(
+      `voice-then-noise-${pattern.id}`,
+      'noise-after-voice',
+      voiceThenNoiseFrames(config, pattern),
+      config
+    )),
     createSequence(
       'loud-burst-then-voice',
       'burst-recovery',
@@ -820,6 +901,42 @@ function clearReadingNoiseFrames(config: CaptureConfig): SequenceFrame[] {
         rms: calculateRms(frame.samples)
       }
     }));
+}
+
+/**
+ * A sustained 0.14 RMS A3 voice that stops into 0.05 RMS white noise without a pause. The frames
+ * whose window still holds voice are detected; the all-noise frames read as the pattern says.
+ */
+function voiceThenNoiseFrames(
+  config: CaptureConfig,
+  pattern: (typeof NOISE_AFTER_VOICE_PATTERNS)[number]
+): SequenceFrame[] {
+  const count = NOISE_AFTER_VOICE_HOPS + NOISE_AFTER_VOICE_NOISE_FRAMES;
+  const voiceSamples = NOISE_AFTER_VOICE_HOPS * config.hopSize;
+  const voice = toneSignal(count, () => 220, config, 0.3);
+  let state = (config.sampleRate ^ 0x4f_b3) >>> 0;
+  const continuous = voice.map((sample, sampleIndex) => {
+    if (sampleIndex < voiceSamples) {
+      return sample;
+    }
+    state = nextNoiseState(state);
+    return noiseSample(state, 0.05 * Math.sqrt(3));
+  });
+  const centerOffsetFrames = config.frameSize / (2 * config.hopSize);
+  return sliceContinuousFrames(continuous, count, config, (frameIndex) => ({
+    expectedFrequencyHz: frameIndex + centerOffsetFrames < NOISE_AFTER_VOICE_HOPS ? 220 : null
+  })).map((frame, frameIndex) => {
+    const noiseFrame = frameIndex - NOISE_AFTER_VOICE_HOPS;
+    return noiseFrame < 0 ? frame : {
+      ...frame,
+      noiseAfterVoice: true,
+      forcedDetection: {
+        frequencyHz: pattern.noiseHz,
+        clarity: pattern.readsClear(noiseFrame) ? 0.95 : 0.3,
+        rms: calculateRms(frame.samples)
+      }
+    };
+  });
 }
 
 function noiseSilenceVoiceFrames(config: CaptureConfig): SequenceFrame[] {

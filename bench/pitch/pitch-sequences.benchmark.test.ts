@@ -30,9 +30,9 @@ describe('Pitchy temporal sequence quality gate', () => {
       { sampleRate: 96_000, frameSize: 4_096, hopSize: 1_024, hopMs: 10.667 }
     ]);
     expect(report.sequences.bySampleRate).toEqual([
-      { sampleRate: 44_100, total: 12, frames: 2_234 },
-      { sampleRate: 48_000, total: 12, frames: 2_234 },
-      { sampleRate: 96_000, total: 12, frames: 2_234 }
+      { sampleRate: 44_100, total: 17, frames: 4_584 },
+      { sampleRate: 48_000, total: 17, frames: 4_584 },
+      { sampleRate: 96_000, total: 17, frames: 4_584 }
     ]);
     expect(report.sequences.categories).toEqual([
       'burst-recovery',
@@ -40,6 +40,7 @@ describe('Pitchy temporal sequence quality gate', () => {
       'glide',
       'intentional-leap',
       'near-jump-transient',
+      'noise-after-voice',
       'noise-recovery',
       'octave-alias',
       'onset-offset',
@@ -61,6 +62,25 @@ describe('Pitchy temporal sequence quality gate', () => {
     expect(report.delivery.noise.map(({ everyNthFrame }) => everyNthFrame)).toEqual([1, 2, 3]);
     for (const row of report.delivery.noise) {
       expect(row.falseVoicedRate, `noise 1/${row.everyNthFrame}`).toBeLessThanOrEqual(0.01);
+    }
+    // Five voice-then-noise patterns at each sample rate, replayed at every stride. Only clear
+    // readings on every third frame, delivered every third frame, leave one phase a steady clear tone.
+    expect(report.delivery.noiseAfterVoice.map(({ sequence, everyNthFrame }) => `${sequence} 1/${everyNthFrame}`))
+      .toEqual([44_100, 48_000, 96_000].flatMap((sampleRate) => [
+        'clear-every-4th-same-pitch',
+        'clear-every-3rd-same-pitch',
+        'two-clear-in-6-same-pitch',
+        'five-clear-in-12-other-pitch',
+        'five-clear-in-12-same-pitch'
+      ].flatMap((pattern) => [1, 2, 3].map((stride) =>
+        `voice-then-noise-${pattern}-${sampleRate} 1/${stride}`))));
+    for (const row of report.delivery.noiseAfterVoice) {
+      const label = `${row.sequence} 1/${row.everyNthFrame}`;
+      expect(row.allClearPhasesSkipped, label).toBe(
+        row.sequence.includes('every-3rd') && row.everyNthFrame === 3 ? 1 : 0
+      );
+      expect(row.frames, label).toBe(420 * (row.everyNthFrame - row.allClearPhasesSkipped) / row.everyNthFrame);
+      expect(row.falseVoicedRate, label).toBeLessThanOrEqual(0.01);
     }
     for (const row of report.delivery.isolatedOctaveAliases) {
       expect(row.isolatedAliasesDelivered, `aliases 1/${row.everyNthFrame}`).toBeGreaterThan(0);
