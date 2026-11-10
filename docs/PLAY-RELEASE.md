@@ -23,7 +23,7 @@ Vocal Drill Android 앱(`com.vocaldrill.app`)을 Google Play에 처음 올리고
 1. AdMob → 앱 → 앱 추가 → Android → "앱이 지원되는 스토어에 등록되어 있나요?"에
    아직 아니오로 등록합니다. 앱 ID(`ca-app-pub-…~…`)가 발급됩니다. Play에 공개된 뒤
    AdMob에서 스토어 등록 정보를 연결합니다.
-2. 배너 광고 단위를 한 개 만듭니다(적응형 배너로 사용, 홈과 설정 하단에 표시).
+2. 배너 광고 단위를 한 개 만듭니다(적응형 배너로 사용, 홈 화면 하단에만 표시).
    앱 ID와 이 배너 광고 단위 ID, 두 값을 저장소에 넣습니다.
 3. 저장소 루트의 `admob.config.json`에 값을 넣고 커밋합니다. 이 값들은 비밀이 아닙니다
    (앱 바이너리에 그대로 들어갑니다).
@@ -155,7 +155,7 @@ npm run bundle:android
   • 카메라와 음정 그래프를 함께 녹화하고, 기기 안에서 다시 보거나 내보낼 수 있습니다.
 
   음원, 녹음, 음정 기록은 기기에만 저장되며 서버로 보내지 않습니다. 계정이 필요 없습니다.
-  앱은 홈과 설정 화면에 광고를 표시하며, 연습·녹음 화면에는 광고가 없습니다.
+  앱은 홈 화면에만 광고를 표시하며, 연습·녹음 화면에는 광고가 없습니다.
   ```
 
 - 자세한 설명 — en 초안:
@@ -170,7 +170,7 @@ npm run bundle:android
   • Record camera video with the pitch graph, then replay or export it on the device.
 
   Your audio files, recordings and pitch data stay on your device and are never sent to a server. No account is needed.
-  The app shows ads on the Home and Settings screens; practice and recording screens have no ads.
+  The app shows ads only on the Home screen; practice and recording screens have no ads.
   ```
 
 - 그래픽(`docs/play-store/`):
@@ -194,10 +194,11 @@ npm run bundle:android
 
 ### 실기기 체크(내부 테스트 빌드)
 
-- 첫 실행: 광고 선택 화면 → 맞춤/비맞춤 선택 후 홈. 선택 전에는 광고가 나오지 않습니다.
-- 설정 → 모든 로컬 데이터 삭제 후 다시 광고 선택 화면이 나옵니다.
-- 홈·설정 하단 배너가 버튼이나 삭제 대화상자를 가리지 않습니다. 연습·편집·결과 화면에는
-  배너가 없습니다.
+- 첫 실행: 온보딩 → 홈. 첫 연습을 마치고 홈으로 돌아오면 광고 선택 시트(맞춤/비맞춤)가 열립니다.
+  선택 전에는 광고가 나오지 않습니다.
+- 설정 → 모든 로컬 데이터 삭제 후 다시 온보딩이 나오고, 다음 연습 뒤에 광고 선택 시트가 다시 열립니다.
+- 홈 하단 배너가 버튼을 가리지 않고, 홈에서 시트나 확인 창이 열려 있는 동안에는 숨겨집니다.
+  내 곡·연습·결과·설정 화면에는 배너가 없습니다.
 - 백그라운드에 갔다가 돌아와도 전면 광고는 나오지 않습니다. 앱의 광고는 홈·설정 하단 배너뿐입니다.
 - 마이크·카메라 권한, 구간 반복·키 변경·녹음·내보내기, 백그라운드 전환 시 재생 일시정지.
 - 음정 검출: 연습 화면에서 낮은·중간·높은 음 지속, 비브라토, 글리산도, 옥타브 도약을 불러 보면 음이름과 곡선이
