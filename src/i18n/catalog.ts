@@ -842,11 +842,11 @@ const catalog = {
 
 const legacyCopy: Record<AppLocale, Record<string, string>> = {
   ko: {},
-  en: { '설정': 'Settings', '보컬 연습': 'Vocal Practice', '오늘의 연습': "Today's practice", '연습 노트': 'Practice notes', '목 풀기': 'Warm up', '워밍업 만들기': 'Create warm-up', '화면 모드': 'Display mode', '테마 선택': 'Theme', '시스템': 'System', '라이트': 'Light', '다크': 'Dark', '마이크 기준 보정': 'Microphone calibration', '첫 실행 광고': 'Launch ad', '허용': 'Allow', '허용 안 함': 'Do not allow', '로컬 처리': 'Local processing' },
-  ja: { '설정': '設定', '보컬 연습': 'ボーカル練習', '오늘의 연습': '今日の練習', '연습 노트': '練習ノート', '목 풀기': 'ウォームアップ', '워밍업 만들기': 'ウォームアップを作成', '화면 모드': '表示モード', '테마 선택': 'テーマ', '시스템': 'システム', '라이트': 'ライト', '다크': 'ダーク', '마이크 기준 보정': 'マイク基準補正', '첫 실행 광고': '起動時の広告', '허용': '許可', '허용 안 함': '許可しない', '로컬 처리': 'ローカル処理' },
-  'zh-CN': { '설정': '设置', '보컬 연습': '声乐练习', '오늘의 연습': '今日练习', '연습 노트': '练习笔记', '목 풀기': '热身', '워밍업 만들기': '创建热身练习', '화면 모드': '显示模式', '테마 선택': '主题', '시스템': '系统', '라이트': '浅色', '다크': '深色', '마이크 기준 보정': '麦克风校准', '첫 실행 광고': '启动广告', '허용': '允许', '허용 안 함': '不允许', '로컬 처리': '本地处理' },
-  'zh-TW': { '설정': '設定', '보컬 연습': '聲樂練習', '오늘의 연습': '今日練習', '연습 노트': '練習筆記', '목 풀기': '暖身', '워밍업 만들기': '建立暖身練習', '화면 모드': '顯示模式', '테마 선택': '主題', '시스템': '系統', '라이트': '淺色', '다크': '深色', '마이크 기준 보정': '麥克風校正', '첫 실행 광고': '啟動廣告', '허용': '允許', '허용 안 함': '不允許', '로컬 처리': '本機處理' },
-  es: { '설정': 'Configuración', '보컬 연습': 'Práctica vocal', '오늘의 연습': 'Práctica de hoy', '연습 노트': 'Notas de práctica', '목 풀기': 'Calentamiento', '워밍업 만들기': 'Crear calentamiento', '화면 모드': 'Modo de pantalla', '테마 선택': 'Tema', '시스템': 'Sistema', '라이트': 'Claro', '다크': 'Oscuro', '마이크 기준 보정': 'Calibración del micrófono', '첫 실행 광고': 'Anuncio de inicio', '허용': 'Permitir', '허용 안 함': 'No permitir', '로컬 처리': 'Procesamiento local' }
+  en: { '설정': 'Settings', '보컬 연습': 'Vocal Practice', '오늘의 연습': "Today's practice", '연습 노트': 'Practice notes', '목 풀기': 'Warm up', '워밍업 만들기': 'Create warm-up', '테마 선택': 'Theme', '시스템': 'System', '라이트': 'Light', '다크': 'Dark', '마이크 기준 보정': 'Microphone calibration', '첫 실행 광고': 'Launch ad', '허용': 'Allow', '허용 안 함': 'Do not allow', '로컬 처리': 'Local processing' },
+  ja: { '설정': '設定', '보컬 연습': 'ボーカル練習', '오늘의 연습': '今日の練習', '연습 노트': '練習ノート', '목 풀기': 'ウォームアップ', '워밍업 만들기': 'ウォームアップを作成', '테마 선택': 'テーマ', '시스템': 'システム', '라이트': 'ライト', '다크': 'ダーク', '마이크 기준 보정': 'マイク基準補正', '첫 실행 광고': '起動時の広告', '허용': '許可', '허용 안 함': '許可しない', '로컬 처리': 'ローカル処理' },
+  'zh-CN': { '설정': '设置', '보컬 연습': '声乐练习', '오늘의 연습': '今日练习', '연습 노트': '练习笔记', '목 풀기': '热身', '워밍업 만들기': '创建热身练习', '테마 선택': '主题', '시스템': '系统', '라이트': '浅色', '다크': '深色', '마이크 기준 보정': '麦克风校准', '첫 실행 광고': '启动广告', '허용': '允许', '허용 안 함': '不允许', '로컬 처리': '本地处理' },
+  'zh-TW': { '설정': '設定', '보컬 연습': '聲樂練習', '오늘의 연습': '今日練習', '연습 노트': '練習筆記', '목 풀기': '暖身', '워밍업 만들기': '建立暖身練習', '테마 선택': '主題', '시스템': '系統', '라이트': '淺色', '다크': '深色', '마이크 기준 보정': '麥克風校正', '첫 실행 광고': '啟動廣告', '허용': '允許', '허용 안 함': '不允許', '로컬 처리': '本機處理' },
+  es: { '설정': 'Configuración', '보컬 연습': 'Práctica vocal', '오늘의 연습': 'Práctica de hoy', '연습 노트': 'Notas de práctica', '목 풀기': 'Calentamiento', '워밍업 만들기': 'Crear calentamiento', '테마 선택': 'Tema', '시스템': 'Sistema', '라이트': 'Claro', '다크': 'Oscuro', '마이크 기준 보정': 'Calibración del micrófono', '첫 실행 광고': 'Anuncio de inicio', '허용': 'Permitir', '허용 안 함': 'No permitir', '로컬 처리': 'Procesamiento local' }
 };
 
 const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
@@ -874,8 +874,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '피아노 스케일': 'Piano scale',
     '기준음 재생': 'Play reference',
     '립트릴과 메이저 스케일을 이 기기의 기준음으로 연습합니다.': 'Practice lip trills and major scales with this device’s reference pitch.',
-    '이 브라우저에만 저장': 'Saved only in this browser',
-    '선택한 모드는 이 기기에만 저장되며, 원곡이나 녹음 파일에는 영향을 주지 않습니다.': 'The selected mode is saved only on this device and does not affect source or recording files.',
     '언어': 'Language',
     '기기 언어': 'Device language',
     '기준음과 표시 음정이 다를 때만 조절하세요. 이 값은 내 피치 표시에만 적용됩니다.': 'Adjust only when the reference note and displayed pitch differ. This affects only your pitch display.',
@@ -968,8 +966,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '피아노 스케일': 'ピアノスケール',
     '기준음 재생': '基準音を再生',
     '립트릴과 메이저 스케일을 이 기기의 기준음으로 연습합니다.': 'このデバイスの基準音でリップトリルとメジャースケールを練習します。',
-    '이 브라우저에만 저장': 'このブラウザにのみ保存',
-    '선택한 모드는 이 기기에만 저장되며, 원곡이나 녹음 파일에는 영향을 주지 않습니다.': '選択したモードはこのデバイスにのみ保存され、原曲や録音ファイルには影響しません。',
     '언어': '言語',
     '기기 언어': 'デバイスの言語',
     '기준음과 표시 음정이 다를 때만 조절하세요. 이 값은 내 피치 표시에만 적용됩니다.': '基準音と表示音程が異なるときだけ調整してください。この値は自分のピッチ表示にのみ適用されます。',
@@ -1062,8 +1058,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '피아노 스케일': '钢琴音阶',
     '기준음 재생': '播放参考音',
     '립트릴과 메이저 스케일을 이 기기의 기준음으로 연습합니다.': '使用此设备的参考音练习唇颤音和大调音阶。',
-    '이 브라우저에만 저장': '仅保存在此浏览器中',
-    '선택한 모드는 이 기기에만 저장되며, 원곡이나 녹음 파일에는 영향을 주지 않습니다.': '所选模式仅保存在此设备上，不会影响原曲或录音文件。',
     '언어': '语言',
     '기기 언어': '设备语言',
     '기준음과 표시 음정이 다를 때만 조절하세요. 이 값은 내 피치 표시에만 적용됩니다.': '仅当参考音与显示音高不一致时调整。此值仅应用于你的音高显示。',
@@ -1156,8 +1150,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '피아노 스케일': '鋼琴音階',
     '기준음 재생': '播放參考音',
     '립트릴과 메이저 스케일을 이 기기의 기준음으로 연습합니다.': '使用此裝置的參考音練習唇顫音和大調音階。',
-    '이 브라우저에만 저장': '僅儲存在此瀏覽器中',
-    '선택한 모드는 이 기기에만 저장되며, 원곡이나 녹음 파일에는 영향을 주지 않습니다.': '所選模式僅儲存在此裝置上，不會影響原曲或錄音檔案。',
     '언어': '語言',
     '기기 언어': '裝置語言',
     '기준음과 표시 음정이 다를 때만 조절하세요. 이 값은 내 피치 표시에만 적용됩니다.': '僅在參考音與顯示音高不同時調整。此值只會套用到你的音高顯示。',
@@ -1250,8 +1242,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '피아노 스케일': 'Escala de piano',
     '기준음 재생': 'Reproducir referencia',
     '립트릴과 메이저 스케일을 이 기기의 기준음으로 연습합니다.': 'Practica trinos de labios y escalas mayores con el tono de referencia de este dispositivo.',
-    '이 브라우저에만 저장': 'Guardado solo en este navegador',
-    '선택한 모드는 이 기기에만 저장되며, 원곡이나 녹음 파일에는 영향을 주지 않습니다.': 'El modo seleccionado se guarda solo en este dispositivo y no afecta los archivos de origen ni las grabaciones.',
     '언어': 'Idioma',
     '기기 언어': 'Idioma del dispositivo',
     '기준음과 표시 음정이 다를 때만 조절하세요. 이 값은 내 피치 표시에만 적용됩니다.': 'Ajusta solo si la nota de referencia y el tono mostrado son distintos. Este valor solo afecta tu visualización de tono.',
@@ -2131,9 +2121,6 @@ export const appSourceCopy = {
   videoLabel: '영상',
   audioLabel: '오디오',
   recoverAction: '복구',
-  browserOnlyKicker: '이 브라우저에만 저장',
-  displayModeTitle: '화면 모드',
-  displayModeHint: '선택한 모드는 이 기기에만 저장되며, 원곡이나 녹음 파일에는 영향을 주지 않습니다.',
   languageLegend: '언어',
   deviceLanguageOption: '기기 언어',
   koreanLanguageName: '한국어',

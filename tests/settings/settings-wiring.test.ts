@@ -159,7 +159,7 @@ describe('a settings change whose save fails is reverted and reported (Failure v
     expect(document.documentElement.lang).toBe('en');
     expect(runtime.language).toBe('en');
     expect(pressed(root, '[data-language-option="en"]')).toBe('true');
-    expect(root.querySelector('#settings-title')?.textContent).toBe('Display mode');
+    expect(root.querySelector('#settings-title')?.textContent).toBe('Settings');
     expect(settingsMessage(root)).toBe(uiFeedbackMessage('en', 'settings-language-save-failed'));
   });
 

@@ -3657,7 +3657,7 @@ function renderView(
   if (view === 'settings') {
     container.innerHTML = `
       ${subpageHeader(S.settings, 'open-library', tabLabel)}
-      <section class="settings-page" aria-labelledby="settings-title"><p class="kicker">${S.browserOnlyKicker}</p><h1 id="settings-title">${S.displayModeTitle}</h1><p class="page-copy">${S.displayModeHint}</p>${settingsGroupsMarkup({ locale, theme, languagePreference, calibrationCents, adConsent, nativeAds, notation: practiceDisplay.notation, savedRecordings, savedRecordingControls, savedRecordingsFailed: settingsView.savedRecordingsFailed })}<p class="settings-message" role="status"></p></section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale), locale) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}${earphoneSheetMarkup(locale)}
+      <section class="settings-page" aria-labelledby="settings-title"><h1 class="visually-hidden" id="settings-title">${S.settings}</h1>${settingsGroupsMarkup({ locale, theme, languagePreference, calibrationCents, adConsent, nativeAds, notation: practiceDisplay.notation, savedRecordings, savedRecordingControls, savedRecordingsFailed: settingsView.savedRecordingsFailed })}<p class="settings-message" role="status"></p></section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale), locale) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}${earphoneSheetMarkup(locale)}
     `;
   }
 

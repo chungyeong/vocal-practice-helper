@@ -2,7 +2,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { URL as NodeURL } from 'node:url';
-import { nativeAdCopy, onboardingCopy, settingsDataCopy, settingsGroupCopy, uiFeedbackMessage, type AppLocale, type UiFeedbackMessageKey } from '../../src/i18n/catalog';
+import { createTranslator, nativeAdCopy, onboardingCopy, settingsDataCopy, settingsGroupCopy, uiFeedbackMessage, type AppLocale, type UiFeedbackMessageKey } from '../../src/i18n/catalog';
 import { renderApp as renderProductionApp } from '../../src/ui/app';
 import { LocalPracticeStore, type LocalRecording, type RecordingSummary } from '../../src/storage/local-store';
 
@@ -729,6 +729,24 @@ describe('the Settings groups (S11)', () => {
       expect(title?.id).not.toBe('');
       expect(element.getAttribute('aria-labelledby')).toBe(title?.id);
     }
+  });
+
+  it.each(LOCALES)('starts with the first group under a heading of the Settings title alone in %s', (locale) => {
+    renderApp(root, { locale, languagePreference: locale });
+    openSettings(root);
+    const page = root.querySelector<HTMLElement>('.settings-page');
+    const heading = page?.querySelector<HTMLElement>(':scope > h1');
+    const title = createTranslator(locale).t('navigation.settings');
+
+    expect(page?.getAttribute('aria-labelledby')).toBe('settings-title');
+    expect(heading?.id).toBe('settings-title');
+    expect(heading?.textContent).toBe(title);
+    expect(root.querySelector('.page-label')?.textContent).toBe(title);
+    // The header already shows the title, so the page heading is for assistive technology only.
+    expect(heading?.classList.contains('visually-hidden')).toBe(true);
+    const shown = Array.from(page?.children ?? []).filter((child) => child !== heading);
+    expect((shown[0] as HTMLElement | undefined)?.dataset.settingsGroup).toBe('general');
+    expect(page?.querySelector(':scope > .kicker, :scope > .page-copy')).toBeNull();
   });
 
   it('places every existing setting in its group', () => {
