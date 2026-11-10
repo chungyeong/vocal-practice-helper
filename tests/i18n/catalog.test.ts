@@ -1,4 +1,4 @@
-import { appSourceCopy, bootstrapFailureCopy, nativeAdCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, newSongName, builtinWarmupName, type AppLocale } from '../../src/i18n/catalog';
+import { appSourceCopy, bootstrapFailureCopy, nativeAdCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, newSongName, builtinWarmupName, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
 import { liveVerdictWords, practiceScreenCopy, practiceTargetStatus, sectionCopy } from '../../src/i18n/catalog';
 import type { LiveVerdict } from '../../src/practice/live-verdict';
@@ -21,7 +21,6 @@ type PitchShiftFailureReason =
 type PlaybackFailureReason = PitchShiftFailureReason | 'source-not-loaded' | 'audio-unavailable' | 'unknown';
 type PitchShiftCapabilityMessage = (locale: AppLocale, reason: PitchShiftFailureReason) => string;
 type PlaybackFailureMessage = (locale: AppLocale, reason: PlaybackFailureReason) => string;
-type ReferenceLegendMessage = (locale: AppLocale, variant: 'manual' | 'automatic') => string;
 
 const pitchShiftCapabilityMessage = (catalogModule as unknown as {
   pitchShiftCapabilityMessage?: PitchShiftCapabilityMessage;
@@ -29,9 +28,6 @@ const pitchShiftCapabilityMessage = (catalogModule as unknown as {
 const playbackFailureMessage = (catalogModule as unknown as {
   playbackFailureMessage?: PlaybackFailureMessage;
 }).playbackFailureMessage;
-const referenceLegendMessage = (catalogModule as unknown as {
-  referenceLegendMessage?: ReferenceLegendMessage;
-}).referenceLegendMessage;
 
 type TargetStatus = { verdict: 'on-target' | 'high' | 'low'; targetNote: string; kind: 'warmup' | 'estimate' | 'manual' };
 interface TakeSummaryCopyShape {
@@ -91,28 +87,17 @@ describe('local interface translations', () => {
     expect(localizeAppCopy('es', '2개')).toBe('2 elementos');
   });
 
-  it.each<Exclude<AppLocale, 'ko'>>(['en', 'ja', 'zh-CN', 'zh-TW', 'es'])('localizes the legacy manual reference lane copy that is still rendered for %s', (locale) => {
-    for (const source of [appSourceCopy.manualReferenceTitle, appSourceCopy.manualReferenceLaneDescription, appSourceCopy.manualReferenceLaneAria]) {
-      expect(localizeAppCopy(locale, source)).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/u);
-    }
-  });
-
-  it('drops the source copy that only the removed manual reference-note editor rendered', () => {
+  it('drops the source copy and the labels that only the removed editors rendered', () => {
     for (const key of [
       'unitOctave', 'noReferenceNotesYet', 'clearAllAction', 'manualReferenceLegend', 'manualReferenceHint', 'octaveDownAction', 'octaveUpAction',
       'editReferenceGuideAction', 'addReferenceGuideAction', 'referenceGuideOptionalTitle', 'referenceGuideOptionalHint', 'referenceGuideTitle',
-      'referenceGuideHint', 'closeAction'
+      'referenceGuideHint', 'closeAction', 'manualReferenceTitle', 'manualReferenceLaneDescription', 'manualReferenceLaneAria'
     ]) {
       expect(appSourceCopy, key).not.toHaveProperty(key);
     }
-    expect(catalogModule).not.toHaveProperty('referencePianoKeyLabel');
-    expect(catalogModule).not.toHaveProperty('referencePianoKeyboardLabel');
-  });
-
-  it.each<Exclude<AppLocale, 'ko'>>(['en', 'ja', 'zh-CN', 'zh-TW', 'es'])('localizes the automatic local-reference explanation for %s', (locale) => {
-    expect(localizeAppCopy(locale, '자동 분석 기준선')).not.toBe('자동 분석 기준선');
-    expect(localizeAppCopy(locale, '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.')).not.toContain('반주가');
-    expect(localizeAppCopy(locale, '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.')).not.toContain('내 목소리');
+    for (const name of ['referencePianoKeyLabel', 'referencePianoKeyboardLabel', 'referenceLegendMessage', 'segmentRangeLabel', 'loopCountLabel', 'warmupIntervalLabel']) {
+      expect(catalogModule, name).not.toHaveProperty(name);
+    }
   });
 
   it.each<Exclude<AppLocale, 'ko'>>(['en', 'ja', 'zh-CN', 'zh-TW', 'es'])('localizes the whole-practice pitch-range label for %s', (locale) => {
@@ -131,15 +116,8 @@ describe('local interface translations', () => {
     ['zh-CN', '钢琴音阶'],
     ['zh-TW', '鋼琴音階'],
     ['es', 'Escala de piano']
-  ])('localizes the complete new piano-scale route for %s', (locale, expectedScale) => {
+  ])('localizes the piano-scale name for %s', (locale, expectedScale) => {
     expect(localizeAppCopy(locale, '피아노 스케일')).toBe(expectedScale);
-    expect(localizeAppCopy(locale, '시작음')).not.toBe('시작음');
-    expect(localizeAppCopy(locale, '최고음')).not.toBe('최고음');
-    expect(localizeAppCopy(locale, '진행 간격')).not.toBe('진행 간격');
-    expect(localizeAppCopy(locale, '진행 방향')).not.toBe('진행 방향');
-    expect(localizeAppCopy(locale, '상행 후 하행')).not.toBe('상행 후 하행');
-    expect(localizeAppCopy(locale, '저장하고 스케일 시작')).not.toBe('저장하고 스케일 시작');
-    expect(localizeAppCopy(locale, '시작음과 최고음 사이를 선택한 간격으로 움직이는 피아노 스케일입니다. CC0 라이선스의 실제 피아노 샘플을 이 기기에서만 재생합니다.')).not.toContain('실제 피아노 샘플');
   });
 
   it.each<AppLocale>(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'])('keeps the canonical product name in the document title for %s', (locale) => {
@@ -502,38 +480,6 @@ describe('local interface translations', () => {
       expect(playbackFailureMessage(locale, 'unknown')).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
       expect(playbackFailureMessage(locale, 'unknown')).not.toContain('vendor secret 42');
     }
-  });
-
-  it('formats typed manual and automatic reference legends in every supported locale', () => {
-    expect(typeof referenceLegendMessage).toBe('function');
-    if (!referenceLegendMessage) {
-      return;
-    }
-
-    expect(referenceLegendMessage('en', 'manual')).toBe(
-      'The orange dashed line is the reference pitch; the blue line is your voice.'
-    );
-    expect(referenceLegendMessage('en', 'automatic')).toBe(
-      'The orange dashed line is the automatic reference estimate; the blue line is your voice.'
-    );
-    for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
-      expect(referenceLegendMessage(locale, 'manual')).not.toBe('');
-      expect(referenceLegendMessage(locale, 'automatic')).not.toBe('');
-      expect(referenceLegendMessage(locale, 'manual')).not.toBe(referenceLegendMessage(locale, 'automatic'));
-      if (locale !== 'ko') {
-        expect(`${referenceLegendMessage(locale, 'manual')} ${referenceLegendMessage(locale, 'automatic')}`)
-          .not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
-      }
-    }
-  });
-
-  it('uses singular repetition grammar for a single loop in English and Spanish', () => {
-    expect(loopCountLabel('en', 1)).toBe('1 repetition');
-    expect(loopCountLabel('es', 1)).toBe('1 repetición');
-    expect(loopCountLabel('en', 3)).toBe('3 repetitions');
-    expect(loopCountLabel('es', 20)).toBe('20 repeticiones');
-    expect(loopCountLabel('ko', 1)).toBe('1회 반복');
-    expect(loopCountLabel('ja', 1)).toBe('1回の反復');
   });
 
   it('keeps the Spanish template-deletion body a continuation of the leading template name', () => {

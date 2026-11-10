@@ -12,13 +12,14 @@ const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
 type Locale = (typeof LOCALES)[number];
 
 // The count phrases keep each language's singular and plural (redesign §4 R1-4 내 곡).
-const COUNTS: Record<Locale, { songs: [string, string, string]; sections: [string, string, string]; takes: [string, string, string]; heading: string }> = {
-  ko: { songs: ['0곡', '1곡', '2곡'], sections: ['구간 0개', '구간 1개', '구간 2개'], takes: ['테이크 0개', '테이크 1개', '테이크 2개'], heading: '내 곡 · 2곡 · 최근 연습 순' },
-  en: { songs: ['0 songs', '1 song', '2 songs'], sections: ['0 sections', '1 section', '2 sections'], takes: ['0 takes', '1 take', '2 takes'], heading: 'My songs · 2 songs · recent' },
-  ja: { songs: ['0曲', '1曲', '2曲'], sections: ['区間0個', '区間1個', '区間2個'], takes: ['テイク0件', 'テイク1件', 'テイク2件'], heading: '自分の曲 · 2曲 · 最近順' },
-  'zh-CN': { songs: ['0 首', '1 首', '2 首'], sections: ['0 个片段', '1 个片段', '2 个片段'], takes: ['0 条录音', '1 条录音', '2 条录音'], heading: '我的歌曲 · 2 首 · 最近练习' },
-  'zh-TW': { songs: ['0 首', '1 首', '2 首'], sections: ['0 個片段', '1 個片段', '2 個片段'], takes: ['0 條錄音', '1 條錄音', '2 條錄音'], heading: '我的歌曲 · 2 首 · 最近練習' },
-  es: { songs: ['0 canciones', '1 canción', '2 canciones'], sections: ['0 tramos', '1 tramo', '2 tramos'], takes: ['0 tomas', '1 toma', '2 tomas'], heading: 'Mis canciones · 2 · recientes' }
+// The title line of My songs for 0, 1 and 2 songs, and the section and take counts for 0, 1 and 2.
+const COUNTS: Record<Locale, { headings: [string, string, string]; sections: [string, string, string]; takes: [string, string, string] }> = {
+  ko: { headings: ['내 곡 · 0곡 · 최근 연습 순', '내 곡 · 1곡 · 최근 연습 순', '내 곡 · 2곡 · 최근 연습 순'], sections: ['구간 0개', '구간 1개', '구간 2개'], takes: ['테이크 0개', '테이크 1개', '테이크 2개'] },
+  en: { headings: ['My songs · 0 songs · recent', 'My songs · 1 song · recent', 'My songs · 2 songs · recent'], sections: ['0 sections', '1 section', '2 sections'], takes: ['0 takes', '1 take', '2 takes'] },
+  ja: { headings: ['自分の曲 · 0曲 · 最近順', '自分の曲 · 1曲 · 最近順', '自分の曲 · 2曲 · 最近順'], sections: ['区間0個', '区間1個', '区間2個'], takes: ['テイク0件', 'テイク1件', 'テイク2件'] },
+  'zh-CN': { headings: ['我的歌曲 · 0 首 · 最近练习', '我的歌曲 · 1 首 · 最近练习', '我的歌曲 · 2 首 · 最近练习'], sections: ['0 个片段', '1 个片段', '2 个片段'], takes: ['0 条录音', '1 条录音', '2 条录音'] },
+  'zh-TW': { headings: ['我的歌曲 · 0 首 · 最近練習', '我的歌曲 · 1 首 · 最近練習', '我的歌曲 · 2 首 · 最近練習'], sections: ['0 個片段', '1 個片段', '2 個片段'], takes: ['0 條錄音', '1 條錄音', '2 條錄音'] },
+  es: { headings: ['Mis canciones · 0 · recientes', 'Mis canciones · 1 · recientes', 'Mis canciones · 2 · recientes'], sections: ['0 tramos', '1 tramo', '2 tramos'], takes: ['0 tomas', '1 toma', '2 tomas'] }
 };
 
 const DAY_LABELS: Record<Locale, { today: string; yesterday: string; days: string; never: string; unknownTakes: string }> = {
@@ -176,15 +177,20 @@ describe('My songs and the add-song sheet (redesign §4 R1-4, S7 and S3)', () =>
     it.each(LOCALES)('keeps the singular and plural of the counts in %s', (locale) => {
       const copy = libraryCopy(locale);
 
-      expect([0, 1, 2].map((count) => copy.songCount(count))).toEqual(COUNTS[locale].songs);
       expect([0, 1, 2].map((count) => copy.sectionCount(count))).toEqual(COUNTS[locale].sections);
       expect([0, 1, 2].map((count) => copy.takeCount(count))).toEqual(COUNTS[locale].takes);
     });
 
-    it.each(LOCALES)('writes the title line in %s', async (locale) => {
-      await openMySongs([createTemplate(), createTemplate({ id: 'song-2' })], { locale, languagePreference: locale });
+    // Redesign §4 R1-4 내 곡: the count keeps the singular and plural of the language; warm-ups are not counted.
+    it.each(LOCALES)('writes the title line in %s for 0, 1 and 2 songs', async (locale) => {
+      const songs = [createTemplate(), createTemplate({ id: 'song-2' })];
+      const app = await openMySongs([createWarmup()], { locale, languagePreference: locale });
+      const headings = [0, 1, 2].map((count) => {
+        app.setTemplates([...songs.slice(0, count), createWarmup()]);
+        return element('#my-songs-title').textContent;
+      });
 
-      expect(element('#my-songs-title').textContent).toBe(COUNTS[locale].heading);
+      expect(headings).toEqual(COUNTS[locale].headings);
     });
 
     it('lists the songs in recent practice order with the file badge and the sections, takes and recent day', async () => {
