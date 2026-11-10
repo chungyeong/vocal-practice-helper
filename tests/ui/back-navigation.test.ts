@@ -667,7 +667,6 @@ describe('the practice activity signal (§9.2)', () => {
         store: {
           getTemplate: async () => template,
           getSourceBlob: async () => null,
-          saveTemplate: async () => undefined,
           listTemplates: async () => [template],
           deleteTemplate: async () => undefined,
           updateTemplateSegment: async () => template,
@@ -681,7 +680,6 @@ describe('the practice activity signal (§9.2)', () => {
         audio: {
           load: vi.fn(async () => 0),
           unload: vi.fn(),
-          getWaveformPeaks: vi.fn(() => []),
           preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })),
           // No analysis result: an opened song without a reference stays without one (redesign §4 R1-4).
           analyzeReferencePitches: vi.fn(async () => [])
@@ -804,7 +802,6 @@ describe('the practice activity signal (§9.2)', () => {
         store: {
           getTemplate: async () => template,
           getSourceBlob: async () => new Blob(['song'], { type: 'audio/mpeg' }),
-          saveTemplate: async () => undefined,
           listTemplates: async () => [template],
           deleteTemplate: async () => undefined,
           updateTemplateSegment: async () => template,
@@ -818,7 +815,6 @@ describe('the practice activity signal (§9.2)', () => {
         audio: {
           load: vi.fn(async () => 180),
           unload: vi.fn(),
-          getWaveformPeaks: vi.fn(() => []),
           preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })),
           // No analysis result: an opened song without a reference stays without one (redesign §4 R1-4).
           analyzeReferencePitches: vi.fn(async () => [])

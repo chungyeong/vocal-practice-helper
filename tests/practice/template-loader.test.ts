@@ -65,7 +65,6 @@ function createLoaderHarness() {
     store: {
       getTemplate: vi.fn(async (id: string) => templates.get(id) ?? null),
       getSourceBlob: vi.fn(async (id: string) => (templates.has(id) ? blobFor(id) : null)),
-      saveTemplate: vi.fn(async () => undefined),
       // Gets or creates like the real store: a stored template is returned as stored.
       ensureTemplate: vi.fn(async (template: PracticeTemplate) => {
         const stored = templates.get(template.id) ?? template;
@@ -79,7 +78,6 @@ function createLoaderHarness() {
         return loadDeferred(await blob.text()).promise;
       }),
       unload: vi.fn(),
-      getWaveformPeaks: vi.fn(() => [0.1]),
       preflightPitchShift: vi.fn(() => {
         const preflight = createDeferred<PitchShiftCapability>();
         preflights.push(preflight);
@@ -436,7 +434,6 @@ describe('the built-in warm-up start (redesign §4 R1-4 목 풀기 시작)', () 
 
     expect(started).toMatchObject({ id: BUILTIN_WARMUP_ID, type: 'warmup', name: builtinWarmupName('en') });
     expect(harness.dependencies.store.ensureTemplate).toHaveBeenCalledWith(expect.objectContaining({ id: BUILTIN_WARMUP_ID, name: builtinWarmupName('en') }));
-    expect(harness.dependencies.store.saveTemplate).not.toHaveBeenCalled();
     expect(harness.dependencies.audio.unload).toHaveBeenCalled();
     expect(harness.dependencies.activateWarmup).toHaveBeenCalledWith(started);
   });

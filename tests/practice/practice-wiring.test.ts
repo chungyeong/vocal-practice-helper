@@ -125,7 +125,6 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
     store: {
       getTemplate: async (templateId) => byId.get(templateId) ?? null,
       getSourceBlob: async (templateId) => new Blob([templateId], { type: 'audio/mpeg' }),
-      saveTemplate: async () => undefined,
       listTemplates: options.listTemplates ?? (async () => [...templates]),
       deleteTemplate: async () => undefined,
       updateTemplateSegment: options.updateTemplateSegment ?? (async () => {
@@ -595,7 +594,6 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
       store: {
         getTemplate: async () => template,
         getSourceBlob: async () => null,
-        saveTemplate: async () => undefined,
         listTemplates: async () => [template],
         deleteTemplate: async () => undefined,
         updateTemplateSegment: async () => template,
@@ -607,7 +605,7 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
         ensureTemplate: async () => template
       },
       // The warm-up this test opens starts no analysis.
-      audio: { load: vi.fn(async () => 0), unload: vi.fn(), getWaveformPeaks: vi.fn(() => []), preflightPitchShift: vi.fn(async () => ENABLED), analyzeReferencePitches: vi.fn(async () => []) },
+      audio: { load: vi.fn(async () => 0), unload: vi.fn(), preflightPitchShift: vi.fn(async () => ENABLED), analyzeReferencePitches: vi.fn(async () => []) },
       session: {
         playbackState: 'idle',
         setTemplate: vi.fn(),
@@ -1015,7 +1013,6 @@ describe('practice wiring for template deletion on the real store', () => {
       audio: {
         load: vi.fn(async () => 120),
         unload: vi.fn(),
-        getWaveformPeaks: vi.fn(() => []),
         preflightPitchShift: vi.fn(async () => ENABLED),
         analyzeReferencePitches: vi.fn(() => new Promise<ReferencePitchEvent[]>(() => undefined))
       },
@@ -1330,9 +1327,6 @@ describe('saved sections, key and tempo saves and the last practice song (redesi
     const store: PracticeWiringDependencies['store'] = {
       getTemplate: async (templateId) => records.get(templateId) ?? null,
       getSourceBlob: async (templateId) => (records.get(templateId)?.type === 'song' && templateId !== 'no-source' ? new Blob([templateId], { type: 'audio/mpeg' }) : null),
-      saveTemplate: async (template) => {
-        records.set(template.id, template);
-      },
       listTemplates: async () => [...records.values()],
       deleteTemplate: async (templateId) => {
         records.delete(templateId);
@@ -1855,9 +1849,6 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
     const store: PracticeWiringDependencies['store'] = {
       getTemplate: async (templateId) => records.get(templateId) ?? null,
       getSourceBlob: async (templateId) => (records.get(templateId)?.type === 'song' && templateId !== 'no-source' ? new Blob([templateId], { type: 'audio/mpeg' }) : null),
-      saveTemplate: async (template) => {
-        records.set(template.id, template);
-      },
       ensureTemplate: async (template) => {
         const stored = records.get(template.id) ?? template;
         records.set(template.id, stored);

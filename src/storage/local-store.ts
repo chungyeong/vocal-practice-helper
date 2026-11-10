@@ -143,10 +143,6 @@ function createRecordingNotFoundError(): Error {
   return error;
 }
 
-export function isTemplateNotFoundError(error: unknown): boolean {
-  return error instanceof Error && error.name === TEMPLATE_NOT_FOUND_ERROR_NAME;
-}
-
 function createTemplateNotFoundError(): Error {
   const error = new Error('연습 설정을 찾을 수 없습니다.');
   error.name = TEMPLATE_NOT_FOUND_ERROR_NAME;
@@ -450,34 +446,6 @@ export class LocalPracticeStore {
     templateStore.put(updatedTemplate);
     await transactionAsPromise(transaction);
     return normalizeTemplate(updatedTemplate);
-  }
-
-  /**
-   * Replaces a stored warm-up with its revision in one transaction: the
-   * revision is built from the record read there, and a warm-up deleted
-   * meanwhile is rejected (TemplateNotFoundError) instead of recreated. The
-   * recent practice time stays as stored.
-   */
-  async updateWarmupTemplate(id: string, revise: (existing: PracticeTemplate) => PracticeTemplate): Promise<PracticeTemplate> {
-    const transaction = this.database.transaction(TEMPLATE_STORE, 'readwrite');
-    const templateStore = transaction.objectStore(TEMPLATE_STORE);
-    const template = (await requestAsPromise(templateStore.get(id))) as PracticeTemplate | undefined;
-    if (template?.type !== 'warmup') {
-      transaction.abort();
-      throw createTemplateNotFoundError();
-    }
-    let revised: PracticeTemplate;
-    try {
-      // Keep the tempoRate key like saveTemplate, so the record does not read back as a legacy one.
-      const revision = revise(template);
-      revised = withStoredLastPracticedAt({ ...revision, id, tempoRate: revision.tempoRate }, template);
-    } catch (error) {
-      transaction.abort();
-      throw error;
-    }
-    templateStore.put(revised);
-    await transactionAsPromise(transaction);
-    return normalizeTemplate(revised);
   }
 
   /** Deletes a template with its source Blob, and clears the last practice song in the same transaction when it is this one. */

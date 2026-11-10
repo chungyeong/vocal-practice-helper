@@ -1,7 +1,6 @@
 import {
   isDeleteDatabaseBlockedError,
   isRecordingNotFoundError,
-  isTemplateNotFoundError,
   LocalPracticeStore,
   type AppSettings,
   type LocalRecording,
@@ -9,6 +8,9 @@ import {
   type RecordingDraft
 } from '../../src/storage/local-store';
 import type { SavedSection } from '../../src/domain/sections';
+
+// The store rejects an update of a missing template with an error of this name.
+const isTemplateNotFoundError = (error: unknown): boolean => error instanceof Error && error.name === 'TemplateNotFoundError';
 
 function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
   return {
@@ -373,85 +375,6 @@ describe('LocalPracticeStore', () => {
     await expect(store.getTemplate(original.id)).resolves.toEqual(repeatResult);
   });
 
-  describe('warm-up update in place', () => {
-    function createWarmup(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
-      return createTemplate({
-        id: 'warmup-template',
-        name: 'Scale',
-        type: 'warmup',
-        source: { name: 'app-generated-reference', mimeType: 'application/x-vocal-warmup', durationSec: 10, sizeBytes: 0, decodeStatus: 'ready', blobKey: null },
-        segment: null,
-        semitoneShift: 0,
-        warmup: { kind: 'scale', root: 'C3', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 3 },
-        createdAt: 7,
-        updatedAt: 7,
-        ...overrides
-      });
-    }
-
-    it('revises the stored warm-up it reads in the same transaction and returns the stored revision', async () => {
-      await store.saveTemplate(createWarmup());
-      const revise = vi.fn((existing: PracticeTemplate) => ({ ...existing, name: 'Revised', loopCount: 9, updatedAt: 8 }));
-
-      const updated = await store.updateWarmupTemplate('warmup-template', revise);
-
-      expect(revise).toHaveBeenCalledWith(expect.objectContaining({ id: 'warmup-template', name: 'Scale', createdAt: 7 }));
-      expect(updated).toMatchObject({ id: 'warmup-template', name: 'Revised', loopCount: 9, createdAt: 7, updatedAt: 8 });
-      await expect(store.getTemplate('warmup-template')).resolves.toEqual(updated);
-    });
-
-    it('sees a title saved just before it instead of overwriting it', async () => {
-      await store.saveTemplate(createWarmup());
-
-      const [, updated] = await Promise.all([
-        store.updateTemplateTitle('warmup-template', 'Renamed elsewhere', 8),
-        store.updateWarmupTemplate('warmup-template', (existing) => ({ ...existing, loopCount: 2, updatedAt: 9 }))
-      ]);
-
-      expect(updated).toMatchObject({ name: 'Renamed elsewhere', loopCount: 2 });
-    });
-
-    it('rejects an update of a warm-up deleted just before it and does not recreate it', async () => {
-      await store.saveTemplate(createWarmup());
-
-      const [, update] = await Promise.allSettled([
-        store.deleteTemplate('warmup-template'),
-        store.updateWarmupTemplate('warmup-template', (existing) => ({ ...existing, name: 'Revised' }))
-      ]);
-
-      expect(update.status).toBe('rejected');
-      expect(isTemplateNotFoundError(update.status === 'rejected' ? update.reason : null)).toBe(true);
-      await expect(store.getTemplate('warmup-template')).resolves.toBeNull();
-    });
-
-    it('leaves a warm-up deleted when its update was issued just before the deletion', async () => {
-      await store.saveTemplate(createWarmup());
-
-      const [, deletion] = await Promise.allSettled([
-        store.updateWarmupTemplate('warmup-template', (existing) => ({ ...existing, name: 'Revised', updatedAt: 8 })),
-        store.deleteTemplate('warmup-template')
-      ]);
-
-      expect(deletion.status).toBe('fulfilled');
-      await expect(store.getTemplate('warmup-template')).resolves.toBeNull();
-    });
-
-    it('rejects updating a song template as a missing warm-up', async () => {
-      await store.saveTemplate(createTemplate());
-
-      await expect(store.updateWarmupTemplate('song-template', (existing) => existing)).rejects.toSatisfy(isTemplateNotFoundError);
-      await expect(store.getTemplate('song-template')).resolves.toEqual(createTemplate());
-    });
-
-    it('keeps the stored warm-up when the revision is invalid', async () => {
-      await store.saveTemplate(createWarmup());
-
-      await expect(store.updateWarmupTemplate('warmup-template', () => {
-        throw new Error('invalid scale');
-      })).rejects.toThrow('invalid scale');
-      await expect(store.getTemplate('warmup-template')).resolves.toMatchObject({ name: 'Scale', updatedAt: 7 });
-    });
-  });
 
   describe('practice range update in place (Practice range fine-tune 4)', () => {
     it('replaces only the range and update time in one transaction, keeping the id and creation time', async () => {
@@ -773,17 +696,6 @@ describe('LocalPracticeStore', () => {
       expect(updated.name).toBe('새 제목');
       const stored = await readStoredRecord('unsorted-reference');
       expect(stored?.name).toBe('새 제목');
-      expect(stored?.referencePitches).toEqual(storedEvents);
-    });
-
-    it('returns reference events sorted by time from updateWarmupTemplate and keeps the stored order', async () => {
-      await store.saveTemplate(createTemplate({ id: 'unsorted-warmup', type: 'warmup', referencePitches: storedEvents }));
-
-      const updated = await store.updateWarmupTemplate('unsorted-warmup', (existing) => ({ ...existing, loopCount: 6, updatedAt: 2 }));
-
-      expect(updated.referencePitches).toEqual(sortedEvents);
-      const stored = await readStoredRecord('unsorted-warmup');
-      expect(stored?.loopCount).toBe(6);
       expect(stored?.referencePitches).toEqual(storedEvents);
     });
 
@@ -1262,19 +1174,6 @@ describe('LocalPracticeStore', () => {
         expect(await readStoredRecord('song-template')).not.toHaveProperty('lastPracticedAt');
       });
 
-      it('is kept by a warm-up revision built without it', async () => {
-        await store.saveTemplate(createWarmup());
-        await store.updateTemplateLastPracticedAt('warmup-template', 50);
-
-        const updated = await store.updateWarmupTemplate('warmup-template', (existing) => {
-          const revision = { ...existing, loopCount: 2, updatedAt: 8 };
-          delete revision.lastPracticedAt;
-          return revision;
-        });
-
-        expect(updated).toMatchObject({ loopCount: 2, updatedAt: 8, lastPracticedAt: 50 });
-        await expect(store.getTemplate('warmup-template')).resolves.toEqual(updated);
-      });
     });
 
     describe('reference update in place', () => {

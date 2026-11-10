@@ -9,11 +9,10 @@ export interface TemplateLoaderDependencies {
   store: {
     getTemplate(templateId: string): Promise<PracticeTemplate | null>;
     getSourceBlob(templateId: string): Promise<Blob | null>;
-    saveTemplate(template: PracticeTemplate): Promise<void>;
     /** Returns the stored template with this id, creating it from the given one when none is stored. */
     ensureTemplate(template: PracticeTemplate): Promise<PracticeTemplate>;
   };
-  audio: Pick<LocalAudioEngine, 'load' | 'unload' | 'getWaveformPeaks' | 'preflightPitchShift'>;
+  audio: Pick<LocalAudioEngine, 'load' | 'unload' | 'preflightPitchShift'>;
   /** Decodes, validates and saves a new song template (createStartPracticeHandler). */
   startPractice(input: PracticeStartInput): Promise<PracticeTemplate>;
   /** Makes a song template current: its decoded source and key/tempo capability are already loaded. */
