@@ -341,7 +341,14 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       if (practice.updateCurrentTemplate(updated) && updated.type === 'song') {
         session.updateRepeatSettings({ loopCount: updated.loopCount, restSeconds: updated.restSeconds });
       }
-      app.setTemplates(await store.listTemplates());
+      // A list that could not be reloaded is no save failure: the saved value stays (redesign §4 R1-6).
+      let templates: PracticeTemplate[];
+      try {
+        templates = await store.listTemplates();
+      } catch {
+        return { template: updated, listRefresh: 'list-refresh-failed' };
+      }
+      app.setTemplates(templates);
       return updated;
     },
     onStartPitchMonitor: (onFailure) => {

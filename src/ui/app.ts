@@ -356,7 +356,11 @@ export interface RenderAppOptions {
   /** Reloads the recovery list after it could not be loaded; the result arrives through setRecoverableRecordings. */
   onRetryRecoverableRecordings?: () => void;
   onTogglePlayback?: () => Promise<PlaybackState | void> | PlaybackState | void;
-  onPracticeRepeatSettingsChange?: (settings: Pick<PracticeTemplate, 'loopCount' | 'restSeconds'>) => Promise<PracticeTemplate> | PracticeTemplate;
+  /**
+   * Saves the repeat count and rest of the template in Practice; a stale list result means it was saved but the list
+   * could not be reloaded (redesign §4 R1-6). A rejection means it was not saved.
+   */
+  onPracticeRepeatSettingsChange?: (settings: Pick<PracticeTemplate, 'loopCount' | 'restSeconds'>) => Promise<PracticeTemplate | SavedWithStaleList> | PracticeTemplate | SavedWithStaleList;
   // A moved practice range of the song in Practice; a rejection means it was not saved and the range went back to the stored one.
   onPracticeRangeChange?: (templateId: string, segment: Segment | null) => Promise<PracticeSaveResult> | PracticeSaveResult;
   /** The whole saved-section list of the song in Practice (redesign §5-5 R1-3); a rejection means it was not saved. */
@@ -648,7 +652,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // The Android ad choice sheet (S12): whether Practice was left once, and a choice being saved or not saved.
   let practiceVisited = options.practiceVisited ?? false;
   let adChoiceSaving = false;
-  let adChoiceMessage = '';
+  // The failure the sheet says: its choice or the practice visit was not saved (redesign §4 R1-5, R1-6).
+  let adChoiceFailure: UiFeedbackMessageKey | null = null;
   // Settings (S11): the earphone guide sheet, and whether the saved recordings could not be listed.
   let earphoneSheetOpen = false;
   let savedRecordingsFailed = false;
@@ -719,7 +724,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }, {
       platform,
       privacyOptionsAvailable: adPrivacyOptionsAvailable,
-      adChoice: adChoiceShown() ? { saving: adChoiceSaving, message: adChoiceMessage } : null
+      adChoice: adChoiceShown() ? { saving: adChoiceSaving, message: adChoiceFailure ? uiFeedbackMessage(locale, adChoiceFailure) : '' } : null
     }, practiceDisplay(), { lastPracticeTemplateId, lastPracticeReadFailed }, libraryView(), {
       locale,
       step: onboardingStep,
@@ -868,18 +873,21 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     ? uiFeedbackMessage(locale, 'recording-delete-missing')
     : messageFromError(error, settingsDataCopy(locale).recordingDeleteFailed, locale));
 
-  /** Says in the ad choice sheet that the choice was not saved; the sheet keeps asking (redesign §4 R1-5 S12). */
-  const showAdChoiceFailure = () => {
-    adChoiceMessage = uiFeedbackMessage(locale, 'settings-ad-consent-save-failed');
+  /**
+   * Says in the ad choice sheet that its choice was not saved, and the sheet keeps asking (redesign §4 R1-5 S12), or
+   * that the practice visit saved as the sheet opened was not; the Home line behind the sheet would be hidden (R1-6).
+   */
+  const showAdChoiceFailure = (failure: UiFeedbackMessageKey) => {
+    adChoiceFailure = failure;
     const line = root.querySelector<HTMLElement>('[data-ad-choice-message]');
     if (line) {
-      line.textContent = adChoiceMessage;
+      line.textContent = uiFeedbackMessage(locale, failure);
     }
   };
 
   const showSettingsSaveFailure = (field: SettingsField) => {
-    if (field === 'adConsent' && adChoiceShown()) {
-      showAdChoiceFailure();
+    if ((field === 'adConsent' || field === 'practiceVisited') && adChoiceShown()) {
+      showAdChoiceFailure(SETTINGS_SAVE_FAILURE_KEYS[field]);
       return;
     }
     const message = uiFeedbackMessage(locale, SETTINGS_SAVE_FAILURE_KEYS[field]);
@@ -1645,7 +1653,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     adChoiceSaving = true;
-    adChoiceMessage = '';
+    adChoiceFailure = null;
     render();
     void new Promise<boolean>((resolve) => {
       resolve(options.onAdChoice ? options.onAdChoice(chosen) : true);
@@ -1656,7 +1664,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         if (saved) {
           adConsent = chosen;
         } else {
-          adChoiceMessage = uiFeedbackMessage(locale, 'settings-ad-consent-save-failed');
+          adChoiceFailure = 'settings-ad-consent-save-failed';
         }
         if (view === 'home') {
           render();
@@ -3156,19 +3164,37 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       const controls = root.querySelectorAll<HTMLSelectElement>('[name="practice-loop-count"], [name="practice-rest"]');
       controls.forEach((control) => { control.disabled = true; });
+      const page = viewGeneration;
       const persist = options.onPracticeRepeatSettingsChange
         ? options.onPracticeRepeatSettingsChange({ loopCount, restSeconds })
         : { ...previousTemplate, loopCount, restSeconds } as PracticeTemplate;
       void Promise.resolve(persist)
-        .then((updatedTemplate) => {
+        .then((saved) => {
+          // Saved but not listed again: the value stays and the app lists it itself (redesign §4 R1-6).
+          const staleList = 'listRefresh' in saved;
+          const updatedTemplate = staleList ? saved.template : saved;
+          if (staleList) {
+            templates = templates.map((listed) => (listed.id === updatedTemplate.id
+              ? { ...listed, loopCount: updatedTemplate.loopCount, restSeconds: updatedTemplate.restSeconds }
+              : listed));
+          }
           practiceTemplate = {
             ...practiceTemplate,
             loopCount: updatedTemplate.loopCount,
             restSeconds: updatedTemplate.restSeconds
           };
+          // Not playing (paused, or stopped in Practice), the run shows the new count at once, never below the pass
+          // shown or the pass a paused rest leads to; while playing it waits for the next pass boundary (redesign §4 R1-6).
+          if (playbackState !== 'playing' && activePracticeTotalPasses !== null) {
+            activePracticeTotalPasses = Math.max(restCountdown?.nextPass ?? currentPracticePass, practiceTemplate.loopCount);
+          }
           const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;
           currentPracticePass = normalizePracticePass(currentPracticePass, visibleTotalPasses);
           updatePracticeStage(root, visibleTotalPasses, currentPracticePass, locale);
+          updateRestDisplay();
+          if (staleList && page === viewGeneration) {
+            showPracticeFailure(uiFeedbackMessage(locale, 'repeat-settings-list-stale'));
+          }
         })
         .catch((error: unknown) => {
           const currentLoopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');

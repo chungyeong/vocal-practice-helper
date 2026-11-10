@@ -292,6 +292,80 @@ describe('the ad choice sheet after the first practice (S12)', () => {
     expect(root.querySelector('.home-message')?.textContent).toBe('');
   });
 
+  // Redesign §4 R1-6 남은 결함: the practice visit that was not saved as the sheet opens is said in the sheet, not on the
+  // Home line behind it; it stays through a re-render and goes with the sheet once a choice closes it.
+  describe('a practice visit that was not saved as the sheet opens (redesign §4 R1-6)', () => {
+    const sheetMessage = () => sheet()?.querySelector('[data-ad-choice-message]')?.textContent;
+    const homeMessage = () => root.querySelector('.home-message')?.textContent ?? '';
+
+    it.each([
+      ['rejects', (_app: () => ReturnType<typeof renderAndroid>) => Promise.reject(new Error('IndexedDB internal detail'))],
+      ['reports it through the settings wiring', (app: () => ReturnType<typeof renderAndroid>) => {
+        app().showSettingsSaveFailure('practiceVisited');
+      }]
+    ] as const)('says it in the sheet when the save %s', async (_case, failVisit) => {
+      let app: ReturnType<typeof renderAndroid> | null = null;
+      const current = () => {
+        if (!app) {
+          throw new Error('the app is not rendered yet');
+        }
+        return app;
+      };
+      app = renderAndroid({ onPracticeVisited: () => failVisit(current) });
+
+      await visitFreeSing();
+
+      await vi.waitFor(() => expect(sheetMessage()).toBe(uiFeedbackMessage('en', 'settings-save-failed')));
+      expect(sheetShown()).toBe(true);
+      expect(homeMessage()).toBe('');
+      expect(root.textContent).not.toContain('IndexedDB internal detail');
+    });
+
+    it('keeps it through a re-render and a language change, and drops it with the sheet once a choice is saved', async () => {
+      const app = renderAndroid({ onPracticeVisited: () => Promise.reject(new Error('IndexedDB internal detail')), onAdChoice: async () => true });
+      await visitFreeSing();
+      await vi.waitFor(() => expect(sheetMessage()).toBe(uiFeedbackMessage('en', 'settings-save-failed')));
+
+      app.setTemplates([]);
+      expect(sheetMessage()).toBe(uiFeedbackMessage('en', 'settings-save-failed'));
+      app.setLanguagePreference('ja');
+      expect(sheetMessage()).toBe(uiFeedbackMessage('ja', 'settings-save-failed'));
+
+      click(root, '[data-action="choose-ad-consent"][data-ad-consent="declined"]');
+      await vi.waitFor(() => expect(sheet()).toBeNull());
+      expect(root.textContent).not.toContain(uiFeedbackMessage('ja', 'settings-save-failed'));
+      expect(homeMessage()).toBe('');
+    });
+
+    it('says it on the Home line as before when the choice is known and no sheet opens', async () => {
+      renderAndroid({ adConsent: 'declined', onPracticeVisited: () => Promise.reject(new Error('IndexedDB internal detail')) });
+
+      await visitFreeSing();
+
+      await vi.waitFor(() => expect(homeMessage()).toBe(uiFeedbackMessage('en', 'settings-save-failed')));
+      expect(sheet()).toBeNull();
+    });
+
+    it('says it on the Home line when it arrives after the choice closed the sheet', async () => {
+      let failVisit: (error: unknown) => void = () => undefined;
+      renderAndroid({
+        onPracticeVisited: () => new Promise<void>((_resolve, reject) => {
+          failVisit = reject;
+        }),
+        onAdChoice: async () => true
+      });
+      await visitFreeSing();
+      expect(sheetShown()).toBe(true);
+      click(root, '[data-action="choose-ad-consent"][data-ad-consent="accepted"]');
+      await vi.waitFor(() => expect(sheet()).toBeNull());
+
+      failVisit(new Error('IndexedDB internal detail'));
+
+      await vi.waitFor(() => expect(homeMessage()).toBe(uiFeedbackMessage('en', 'settings-save-failed')));
+      expect(sheet()).toBeNull();
+    });
+  });
+
   it.each(['accepted', 'declined'] as const)('never asks once the stored choice is %s', async (adConsent) => {
     renderAndroid({ adConsent, practiceVisited: true });
     expect(sheet()).toBeNull();

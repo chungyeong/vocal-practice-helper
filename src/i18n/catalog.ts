@@ -48,6 +48,7 @@ export type UiFeedbackMessageKey =
   | 'source-open-failed'
   | 'template-open-failed'
   | 'repeat-settings-save-failed'
+  | 'repeat-settings-list-stale'
   | 'template-delete-failed'
   | 'recording-recover-failed'
   | 'recording-discard-failed'
@@ -1665,6 +1666,7 @@ export function uiFeedbackMessage(
       'source-open-failed': '원곡 파일을 이 기기에서 열 수 없습니다.',
       'template-open-failed': '저장된 템플릿을 열 수 없습니다. 다시 시도하세요.',
       'repeat-settings-save-failed': '반복 설정을 저장하지 못했습니다. 다시 시도하세요.',
+      'repeat-settings-list-stale': '반복 설정을 저장했지만 목록을 새로 고치지 못했어요',
       'template-delete-failed': '템플릿을 삭제할 수 없습니다.',
       'recording-recover-failed': '중단된 녹음을 복구할 수 없습니다.',
       'recording-discard-failed': '중단된 녹음을 삭제할 수 없습니다.',
@@ -1725,6 +1727,7 @@ export function uiFeedbackMessage(
       'source-open-failed': 'This device could not open the source audio file.',
       'template-open-failed': 'Could not open the saved practice template. Try again.',
       'repeat-settings-save-failed': 'Could not save repeat settings. Try again.',
+      'repeat-settings-list-stale': 'The repeat settings were saved, but the list could not be refreshed',
       'template-delete-failed': 'Could not delete the practice template.',
       'recording-recover-failed': 'Could not recover the interrupted recording.',
       'recording-discard-failed': 'Could not delete the interrupted recording.',
@@ -1785,6 +1788,7 @@ export function uiFeedbackMessage(
       'source-open-failed': 'このデバイスで原曲ファイルを開けません。',
       'template-open-failed': '保存した練習テンプレートを開けません。再試行してください。',
       'repeat-settings-save-failed': '繰り返し設定を保存できませんでした。もう一度お試しください。',
+      'repeat-settings-list-stale': '繰り返し設定を保存しましたが、一覧を更新できませんでした',
       'template-delete-failed': '練習テンプレートを削除できません。',
       'recording-recover-failed': '中断された録音を復元できません。',
       'recording-discard-failed': '中断された録音を削除できません。',
@@ -1845,6 +1849,7 @@ export function uiFeedbackMessage(
       'source-open-failed': '此设备无法打开原曲文件。',
       'template-open-failed': '无法打开已保存的练习模板，请重试。',
       'repeat-settings-save-failed': '无法保存重复设置，请重试。',
+      'repeat-settings-list-stale': '已保存重复设置，但无法刷新列表',
       'template-delete-failed': '无法删除练习模板。',
       'recording-recover-failed': '无法恢复中断的录音。',
       'recording-discard-failed': '无法删除中断的录音。',
@@ -1905,6 +1910,7 @@ export function uiFeedbackMessage(
       'source-open-failed': '此裝置無法開啟原曲檔案。',
       'template-open-failed': '無法開啟已儲存的練習範本，請再試一次。',
       'repeat-settings-save-failed': '無法儲存重複設定，請再試一次。',
+      'repeat-settings-list-stale': '已儲存重複設定，但無法重新整理清單',
       'template-delete-failed': '無法刪除練習範本。',
       'recording-recover-failed': '無法復原中斷的錄音。',
       'recording-discard-failed': '無法刪除中斷的錄音。',
@@ -1965,6 +1971,7 @@ export function uiFeedbackMessage(
       'source-open-failed': 'Este dispositivo no pudo abrir el archivo de audio.',
       'template-open-failed': 'No se pudo abrir la plantilla de práctica guardada. Inténtalo de nuevo.',
       'repeat-settings-save-failed': 'No se pudo guardar la configuración de repetición. Inténtalo de nuevo.',
+      'repeat-settings-list-stale': 'Se guardó la configuración de repetición, pero no se pudo actualizar la lista',
       'template-delete-failed': 'No se pudo eliminar la plantilla de práctica.',
       'recording-recover-failed': 'No se pudo recuperar la grabación interrumpida.',
       'recording-discard-failed': 'No se pudo eliminar la grabación interrumpida.',

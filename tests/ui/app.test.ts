@@ -638,6 +638,8 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
     await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3'));
     app.setPracticePass(1, 3);
+    // Mid-run: the song plays (redesign §4 R1-6 — a change while it is not playing shows at once instead).
+    app.setPlaybackState('playing');
 
     const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
     if (!loopCount) {
@@ -656,6 +658,185 @@ describe('local practice app views', () => {
 
     app.setPracticePass(1, 5);
     expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/5');
+  });
+
+  // Redesign §4 R1-6 남은 결함: while the song is not playing — paused, or stopped in Practice by a microphone,
+  // background-pause or recording-cleanup failure — a repeat change shows its count N at once, never below the pass
+  // shown (or the pass a paused rest leads to). A change while it plays still waits for the next pass boundary.
+  describe('a repeat change while the song is not playing (redesign §4 R1-6)', () => {
+    type RepeatChange = (settings: { loopCount: number; restSeconds: number }) => Promise<PracticeTemplate | { template: PracticeTemplate; listRefresh: 'list-refresh-failed' }>;
+
+    const stage = () => root.querySelector('.practice-stage')?.textContent;
+    const loopSelect = () => root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+    const restSelect = () => root.querySelector<HTMLSelectElement>('[name="practice-rest"]');
+
+    async function openSong(onPracticeRepeatSettingsChange?: RepeatChange) {
+      const saved = createTemplate({ loopCount: 3, restSeconds: 2 });
+      const change = vi.fn<RepeatChange>(onPracticeRepeatSettingsChange ?? (async (settings) => ({ ...saved, ...settings })));
+      const app = renderApp(root, {
+        locale: 'en',
+        languagePreference: 'en',
+        onOpenTemplate: async () => saved,
+        onPracticeRepeatSettingsChange: change
+      });
+      app.setTemplates([saved]);
+      root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+      await vi.waitFor(() => expect(stage()).toBe('Rep 1/3'));
+      return { app, change };
+    }
+
+    /** Picks a repeat count in S4a and waits until its save settled (the controls take presses again). */
+    async function pickLoopCount(loopCount: number): Promise<void> {
+      const select = loopSelect();
+      if (!select) {
+        throw new Error('Practice repeat control is unavailable.');
+      }
+      select.value = String(loopCount);
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await vi.waitFor(() => expect(loopSelect()?.disabled).toBe(false));
+    }
+
+    it('shows the new count at once while paused, and keeps the pass shown when the count goes below it', async () => {
+      const { app } = await openSong();
+      app.setPracticePass(2, 3);
+      app.setPlaybackState('playing');
+      app.setPlaybackState('paused');
+
+      await pickLoopCount(5);
+      expect(stage()).toBe('Rep 2/5');
+
+      await pickLoopCount(1);
+      expect(stage()).toBe('Rep 2/2');
+    });
+
+    // stopPractice (a microphone, background-pause or recording-cleanup failure) leaves Practice idle at its pass.
+    it('shows the new count at once after the song was stopped in Practice', async () => {
+      const { app } = await openSong();
+      app.setPracticePass(2, 3);
+      app.setPlaybackState('playing');
+      app.setPlaybackState('idle');
+
+      await pickLoopCount(4);
+      expect(stage()).toBe('Rep 2/4');
+
+      await pickLoopCount(1);
+      expect(stage()).toBe('Rep 2/2');
+    });
+
+    it('shows the last of two quick changes while paused', async () => {
+      const first = createDeferredValue<PracticeTemplate>();
+      const second = createDeferredValue<PracticeTemplate>();
+      const saves = [first, second];
+      const { app } = await openSong(() => {
+        const next = saves.shift();
+        if (!next) {
+          throw new Error('a third repeat save');
+        }
+        return next.promise;
+      });
+      app.setPracticePass(2, 3);
+      app.setPlaybackState('playing');
+      app.setPlaybackState('paused');
+      const select = loopSelect();
+      if (!select) {
+        throw new Error('Practice repeat control is unavailable.');
+      }
+
+      select.value = '4';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      select.value = '6';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      first.resolve(createTemplate({ loopCount: 4, restSeconds: 2 }));
+      second.resolve(createTemplate({ loopCount: 6, restSeconds: 2 }));
+
+      await vi.waitFor(() => expect(stage()).toBe('Rep 2/6'));
+      expect(loopSelect()?.value).toBe('6');
+    });
+
+    it('waits for the next pass boundary for a change while playing, also through a pause in the rest that follows', async () => {
+      const { app } = await openSong();
+      app.setPracticePass(1, 3);
+      app.setPlaybackState('playing');
+      app.setRestCountdown({ nextPass: 2, remainingMs: 1_500, totalMs: 2_000 });
+
+      await pickLoopCount(1);
+      expect(stage()).toBe('Rep 1/3');
+      expect(root.querySelector('[data-rest-label]')?.textContent).toBe('Rep 2/3 · starts in 2');
+
+      // A pause is no pass boundary: the change made while playing still waits.
+      app.setPlaybackState('paused');
+      expect(stage()).toBe('Rep 1/3');
+
+      // A change while paused in the rest shows at once, never below the pass the rest leads to.
+      await pickLoopCount(1);
+      expect(stage()).toBe('Rep 1/2');
+      expect(root.querySelector('[data-rest-label]')?.textContent).toBe('Rep 2/2 · starts in 2');
+      await pickLoopCount(4);
+      expect(stage()).toBe('Rep 1/4');
+      expect(root.querySelector('[data-rest-label]')?.textContent).toBe('Rep 2/4 · starts in 2');
+    });
+
+    // Natural completion and a playback failure return Practice to the first pass of the saved count already.
+    it('shows the new count at once after the run completed (already met)', async () => {
+      const { app } = await openSong();
+      app.setPracticePass(3, 3);
+      app.setPlaybackState('playing');
+      app.setPlaybackState('idle');
+      app.setPracticePass(1);
+
+      await pickLoopCount(5);
+      expect(stage()).toBe('Rep 1/5');
+    });
+
+    // Redesign §4 R1-6: a repeat save that succeeded keeps its value when only the list reload after it failed.
+    it('keeps a saved count whose list reload failed, says the list is stale, and reports no save failure', async () => {
+      const { app } = await openSong(async (settings) => ({
+        template: createTemplate({ ...settings }),
+        listRefresh: 'list-refresh-failed'
+      }));
+      app.setPracticePass(2, 3);
+      app.setPlaybackState('playing');
+      app.setPlaybackState('paused');
+
+      await pickLoopCount(5);
+
+      expect(loopSelect()?.value).toBe('5');
+      expect(restSelect()?.value).toBe('2');
+      expect(stage()).toBe('Rep 2/5');
+      expect(root.querySelector('[data-practice-failure]')?.textContent).toBe(uiFeedbackMessage('en', 'repeat-settings-list-stale'));
+      expect(root.textContent).not.toContain(uiFeedbackMessage('en', 'repeat-settings-save-failed'));
+    });
+
+    it('reverts a count whose save itself failed and says it was not saved', async () => {
+      const { app } = await openSong(async () => {
+        throw new Error('IndexedDB internal detail');
+      });
+      app.setPracticePass(2, 3);
+      app.setPlaybackState('playing');
+      app.setPlaybackState('paused');
+
+      await pickLoopCount(5);
+
+      expect(loopSelect()?.value).toBe('3');
+      expect(stage()).toBe('Rep 2/3');
+      expect(root.querySelector('.practice-message')?.textContent).toBe(uiFeedbackMessage('en', 'repeat-settings-save-failed'));
+      expect(root.querySelector('[data-practice-failure]')?.textContent).toBe('');
+      expect(root.textContent).not.toContain('IndexedDB internal detail');
+    });
+
+    it.each(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)('words the stale-list notice of a repeat save in %s', (locale) => {
+      const notice = uiFeedbackMessage(locale, 'repeat-settings-list-stale');
+      expect(notice.length).toBeGreaterThan(0);
+      expect(notice).not.toBe(uiFeedbackMessage(locale, 'repeat-settings-save-failed'));
+      if (locale === 'ko') {
+        expect(notice).toBe('반복 설정을 저장했지만 목록을 새로 고치지 못했어요');
+      } else {
+        expect(notice).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+        if (locale !== 'en') {
+          expect(notice).not.toBe(uiFeedbackMessage('en', 'repeat-settings-list-stale'));
+        }
+      }
+    });
   });
 
   it.each(['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)(
