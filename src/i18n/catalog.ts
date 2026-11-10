@@ -712,7 +712,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingDeleteDialogTitle: '¿Eliminar esta grabación?',
     recordingDeleteDialogBody: 'Esta grabación y su historial de tono se eliminarán de este navegador y no se podrán restaurar.',
     recordingDeleteFailed: 'No se pudo eliminar la grabación. Inténtalo de nuevo.',
-    deleteAllTitle: 'Eliminar todos los datos locales',
+    deleteAllTitle: 'Borrar todos los datos',
     deleteAllDescription: 'Borra de este navegador todas las plantillas, archivos de origen, grabaciones y ajustes guardados.',
     deleteAllAction: 'Eliminar todos los datos locales',
     deleteAllDialogTitle: '¿Eliminar todos los datos locales?',
@@ -723,7 +723,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     confirmDeleteAction: 'Eliminar',
     noticesLinkLabel: 'Avisos de licencias de código abierto',
     privacyPolicyLinkLabel: 'Política de privacidad',
-    contactTitle: 'Contacto / informes de errores',
+    contactTitle: 'Contacto / errores',
     contactDescription: 'Envía problemas o sugerencias por correo electrónico. Las grabaciones y los archivos nunca se adjuntan automáticamente.',
     contactAction: 'Enviar correo'
   }
@@ -1295,7 +1295,7 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '로컬 비디오 녹음': 'Grabación de vídeo local',
     '로컬 오디오 녹음': 'Grabación de audio local',
     '복구 원본 삭제': 'Eliminar el original recuperado',
-    '연습 결과': 'Resultado de la práctica',
+    '연습 결과': 'Resultado',
     '카메라와 피치 결과': 'Resultado de cámara y tono',
     '오디오 전용 결과': 'Resultado solo de audio',
     '방금 부른 흐름': 'Lo que acabas de cantar',

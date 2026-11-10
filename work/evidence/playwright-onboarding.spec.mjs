@@ -294,6 +294,143 @@ for (const [locale, language] of LOCALES) {
   });
 }
 
+/**
+ * Redesign §4 R1-6 6개 언어 문구 맞춤: text that leaves its box, and one-line elements (titles, group titles,
+ * buttons) that take more than one line, or would with 12 px more text (Linux CI fonts run wider): a 12 px spacer is
+ * put after the text of each for the check. Text that may wrap only has to stay inside its box and the screen.
+ */
+function textFitProblems(page, { oneLine = [], wraps = [] }) {
+  return page.evaluate(({ oneLineSelectors, wrapSelectors }) => {
+    const problems = [];
+    const label = (selector, element) => `${selector} "${(element.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 48)}"`;
+    const shown = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== 'hidden';
+    };
+    const textNodes = (element) => {
+      const nodes = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.textContent.trim() !== '') {
+          nodes.push(node);
+        }
+      }
+      return nodes;
+    };
+    const rectsOf = (nodes, extra) => {
+      const rects = [];
+      for (const node of nodes) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        rects.push(...Array.from(range.getClientRects()).filter((rect) => rect.width > 0));
+      }
+      return extra ? [...rects, extra.getBoundingClientRect()] : rects;
+    };
+    const lineCount = (rects) => {
+      let lines = 0;
+      let lineBottom = -Infinity;
+      for (const rect of [...rects].sort((a, b) => a.top - b.top)) {
+        if (rect.top >= lineBottom - 1) {
+          lines += 1;
+          lineBottom = rect.bottom;
+        } else {
+          lineBottom = Math.max(lineBottom, rect.bottom);
+        }
+      }
+      return lines;
+    };
+    const overflows = (element) => element.scrollWidth > element.clientWidth + 0.5;
+    const outside = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.left < -0.5 || box.right > innerWidth + 0.5;
+    };
+    const pageTooWide = () => document.scrollingElement.scrollWidth > innerWidth;
+    for (const selector of oneLineSelectors) {
+      const elements = Array.from(document.querySelectorAll(selector)).filter(shown);
+      if (elements.length === 0) {
+        problems.push(`${selector} is not shown`);
+      }
+      for (const element of elements) {
+        const nodes = textNodes(element);
+        const lines = lineCount(rectsOf(nodes));
+        if (lines !== 1) {
+          problems.push(`${label(selector, element)} takes ${lines} lines`);
+        }
+        if (overflows(element)) {
+          problems.push(`${label(selector, element)} overflows: ${element.scrollWidth} px in ${element.clientWidth} px`);
+        }
+        if (outside(element)) {
+          problems.push(`${label(selector, element)} leaves the screen`);
+        }
+        if (lines !== 1 || nodes.length === 0) {
+          continue;
+        }
+        const wasTooWide = pageTooWide();
+        const spacer = document.createElement('span');
+        spacer.style.cssText = 'display: inline-block; inline-size: 12px; block-size: 1px; margin: 0; padding: 0;';
+        nodes[nodes.length - 1].after(spacer);
+        const spacedLines = lineCount(rectsOf(nodes, spacer));
+        const spacedOverflow = overflows(element) || outside(element) || (!wasTooWide && pageTooWide());
+        spacer.remove();
+        if (spacedLines !== 1 || spacedOverflow) {
+          problems.push(`${label(selector, element)} has less than 12 px to spare`);
+        }
+      }
+    }
+    for (const selector of wrapSelectors) {
+      const elements = Array.from(document.querySelectorAll(selector)).filter(shown);
+      if (elements.length === 0) {
+        problems.push(`${selector} is not shown`);
+      }
+      for (const element of elements) {
+        if (overflows(element)) {
+          problems.push(`${label(selector, element)} overflows: ${element.scrollWidth} px in ${element.clientWidth} px`);
+        }
+        const box = element.getBoundingClientRect();
+        const parent = element.parentElement.getBoundingClientRect();
+        if (outside(element) || box.left < parent.left - 0.5 || box.right > parent.right + 0.5) {
+          problems.push(`${label(selector, element)} [${box.left.toFixed(1)}, ${box.right.toFixed(1)}] leaves its box [${parent.left.toFixed(1)}, ${parent.right.toFixed(1)}]`);
+        }
+      }
+    }
+    if (pageTooWide()) {
+      problems.push(`the page is ${document.scrollingElement.scrollWidth} px wide`);
+    }
+    return problems;
+  }, { oneLineSelectors: oneLine, wrapSelectors: wraps });
+}
+
+const ONBOARDING_ONE_LINE = ['#onboarding-title', '[data-onboarding-progress]', '[data-action="onboarding-skip"]', '[data-view="onboarding"] .button-wide'];
+const ONBOARDING_WRAPS = {
+  1: ['[data-view="onboarding"] .kicker', '[data-onboarding-line]'],
+  2: ['.onboarding-reasons li', '.onboarding-earphone'],
+  3: ['[data-onboarding-microphone-denied]', '[data-onboarding-earphone]']
+};
+
+// Redesign §4 R1-6 6개 언어 문구 맞춤: every step's body and buttons at 320 and 360 px, with the refused-microphone line.
+for (const [locale, language] of LOCALES) {
+  test(`fits the onboarding body and buttons of every step at 320 and 360 px in ${locale}`, async ({ page }) => {
+    await useLanguage(page, language);
+    await instrumentMicrophone(page, { refuse: true });
+    await page.goto('/');
+    const problems = [];
+    for (const step of [1, 2, 3]) {
+      await expect(onboardingStep(page, step)).toBeVisible();
+      for (const width of [320, 360]) {
+        await page.setViewportSize({ width, height: 640 });
+        problems.push(...(await textFitProblems(page, { oneLine: ONBOARDING_ONE_LINE, wraps: ONBOARDING_WRAPS[step] })).map((problem) => `step ${step} ${width}: ${problem}`));
+      }
+      if (step === 1) {
+        await page.locator('[data-action="onboarding-next"]').click();
+      } else if (step === 2) {
+        await page.locator('[data-action="onboarding-allow-microphone"]').click();
+        await expect(page.locator('[data-onboarding-microphone-denied]')).toBeVisible();
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+}
+
 // Redesign §5-1 R1-1 "화면 가장자리" applied to onboarding (§4 R1-5): every step keeps its content inside the safe area.
 test('keeps every onboarding step inside the safe area', async ({ page }) => {
   const insets = { top: 48, bottom: 32, left: 28, right: 28 };

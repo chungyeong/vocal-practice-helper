@@ -401,7 +401,7 @@ describe('settings saved recordings and local data controls', () => {
     ['ja', '保存した録音', 'すべてのローカルデータを削除', 'お問い合わせ / バグ報告'],
     ['zh-CN', '已保存的录音', '删除所有本地数据', '联系 / 错误报告'],
     ['zh-TW', '已儲存的錄音', '刪除所有本機資料', '聯絡 / 錯誤回報'],
-    ['es', 'Grabaciones guardadas', 'Eliminar todos los datos locales', 'Contacto / informes de errores']
+    ['es', 'Grabaciones guardadas', 'Borrar todos los datos', 'Contacto / errores']
   ] as const)('localizes the new settings sections for %s', async (locale, recordingsTitle, deleteAllTitle, contactTitle) => {
     renderApp(root, { locale, languagePreference: locale, onListRecordings: async () => [] } as Parameters<typeof renderApp>[1]);
 

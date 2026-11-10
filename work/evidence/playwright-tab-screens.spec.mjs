@@ -188,6 +188,112 @@ function oneLineProblems(page, selectors) {
   }, selectors);
 }
 
+/**
+ * Redesign §4 R1-6 6개 언어 문구 맞춤: text that leaves its box, and one-line elements (titles, group titles,
+ * buttons) that take more than one line, or would with 12 px more text (Linux CI fonts run wider): a 12 px spacer is
+ * put after the text of each for the check. Text that may wrap only has to stay inside its box and the screen.
+ */
+function textFitProblems(page, { oneLine = [], wraps = [] }) {
+  return page.evaluate(({ oneLineSelectors, wrapSelectors }) => {
+    const problems = [];
+    const label = (selector, element) => `${selector} "${(element.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 48)}"`;
+    const shown = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== 'hidden';
+    };
+    const textNodes = (element) => {
+      const nodes = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.textContent.trim() !== '') {
+          nodes.push(node);
+        }
+      }
+      return nodes;
+    };
+    const rectsOf = (nodes, extra) => {
+      const rects = [];
+      for (const node of nodes) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        rects.push(...Array.from(range.getClientRects()).filter((rect) => rect.width > 0));
+      }
+      return extra ? [...rects, extra.getBoundingClientRect()] : rects;
+    };
+    const lineCount = (rects) => {
+      let lines = 0;
+      let lineBottom = -Infinity;
+      for (const rect of [...rects].sort((a, b) => a.top - b.top)) {
+        if (rect.top >= lineBottom - 1) {
+          lines += 1;
+          lineBottom = rect.bottom;
+        } else {
+          lineBottom = Math.max(lineBottom, rect.bottom);
+        }
+      }
+      return lines;
+    };
+    const overflows = (element) => element.scrollWidth > element.clientWidth + 0.5;
+    const outside = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.left < -0.5 || box.right > innerWidth + 0.5;
+    };
+    const pageTooWide = () => document.scrollingElement.scrollWidth > innerWidth;
+    for (const selector of oneLineSelectors) {
+      const elements = Array.from(document.querySelectorAll(selector)).filter(shown);
+      if (elements.length === 0) {
+        problems.push(`${selector} is not shown`);
+      }
+      for (const element of elements) {
+        const nodes = textNodes(element);
+        const lines = lineCount(rectsOf(nodes));
+        if (lines !== 1) {
+          problems.push(`${label(selector, element)} takes ${lines} lines`);
+        }
+        if (overflows(element)) {
+          problems.push(`${label(selector, element)} overflows: ${element.scrollWidth} px in ${element.clientWidth} px`);
+        }
+        if (outside(element)) {
+          problems.push(`${label(selector, element)} leaves the screen`);
+        }
+        if (lines !== 1 || nodes.length === 0) {
+          continue;
+        }
+        const wasTooWide = pageTooWide();
+        const spacer = document.createElement('span');
+        spacer.style.cssText = 'display: inline-block; inline-size: 12px; block-size: 1px; margin: 0; padding: 0;';
+        nodes[nodes.length - 1].after(spacer);
+        const spacedLines = lineCount(rectsOf(nodes, spacer));
+        const spacedOverflow = overflows(element) || outside(element) || (!wasTooWide && pageTooWide());
+        spacer.remove();
+        if (spacedLines !== 1 || spacedOverflow) {
+          problems.push(`${label(selector, element)} has less than 12 px to spare`);
+        }
+      }
+    }
+    for (const selector of wrapSelectors) {
+      const elements = Array.from(document.querySelectorAll(selector)).filter(shown);
+      if (elements.length === 0) {
+        problems.push(`${selector} is not shown`);
+      }
+      for (const element of elements) {
+        if (overflows(element)) {
+          problems.push(`${label(selector, element)} overflows: ${element.scrollWidth} px in ${element.clientWidth} px`);
+        }
+        const box = element.getBoundingClientRect();
+        const parent = element.parentElement.getBoundingClientRect();
+        if (outside(element) || box.left < parent.left - 0.5 || box.right > parent.right + 0.5) {
+          problems.push(`${label(selector, element)} [${box.left.toFixed(1)}, ${box.right.toFixed(1)}] leaves its box [${parent.left.toFixed(1)}, ${parent.right.toFixed(1)}]`);
+        }
+      }
+    }
+    if (pageTooWide()) {
+      problems.push(`the page is ${document.scrollingElement.scrollWidth} px wide`);
+    }
+    return problems;
+  }, { oneLineSelectors: oneLine, wrapSelectors: wraps });
+}
+
 test('keeps the Home title, the tiles, the tabs and the My songs heading on one line at 320 px in every locale', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 320, height: 640 });
@@ -560,6 +666,123 @@ test('names a free sing take and a take of a deleted song in the saved recording
   const names = page.locator('[data-saved-recordings] [data-saved-recording-id] strong');
   await expect(names).toHaveCount(2);
   await expect(names).toHaveText(['삭제된 곡', '그냥 불러 보기']);
+});
+
+/** Records a take of free sing from Home, stops it on the result screen and returns to Home. */
+async function recordFreeSingTake(page) {
+  await page.locator('[data-action="start-free-sing"]').click();
+  const record = page.locator('[data-action="toggle-recording"]');
+  await expect(record).toBeEnabled({ timeout: 15_000 });
+  await record.click();
+  await page.locator('[data-action="confirm-start-recording"]').click();
+  await expect(record).toHaveAttribute('data-recording-active', 'true', { timeout: 10_000 });
+  await page.waitForTimeout(600);
+  await record.click();
+  await expect(page.locator('[data-view="result-audio"]')).toBeVisible({ timeout: 10_000 });
+}
+
+const FIT_WIDTHS = [320, 360];
+const SETTINGS_ONE_LINE = [
+  '.notebook-header .button',
+  '.notebook-header .page-label',
+  '.settings-group-title',
+  '.settings-group legend',
+  '.settings-group .privacy-note > h3',
+  '.settings-group .theme-option',
+  '.settings-group .button',
+  '[data-saved-recording-id] .row-main strong'
+];
+const SETTINGS_WRAPS = ['.settings-group fieldset > p', '.settings-group .privacy-note p', '.settings-group label', '[data-saved-recording-id] .row-main small'];
+const RESULT_ONE_LINE = ['.notebook-header .button', '.notebook-header .page-label', '#result-title', '.result-actions .button'];
+const RESULT_WRAPS = ['.result-page .kicker', '.result-page .page-copy', '[data-result-media-status]'];
+
+// Redesign §4 R1-6 6개 언어 문구 맞춤 at 320 and 360 px: every Settings row title and button, with a saved recording
+// listed and, in Korean, the notation row; the result screen of that take opened from Settings.
+test('fits every Settings row title and button, and the result screen of a saved take, at 320 and 360 px in every locale', async ({ page, context }, testInfo) => {
+  test.setTimeout(150_000);
+  await context.grantPermissions(['microphone'], { origin: new URL(testInfo.project.use.baseURL).origin });
+  await page.goto('/');
+  await recordFreeSingTake(page);
+  await pressBack(page);
+  await expect(page.locator('[data-view="home"]')).toBeVisible();
+  const problems = [];
+  for (const locale of LOCALES) {
+    if (locale !== 'ko') {
+      await chooseLanguage(page, locale);
+    }
+    await page.locator('[data-action="open-settings"]').click();
+    await expect(page.locator('[data-saved-recording-id]')).toHaveCount(1);
+    await expect(page.locator('[data-action="set-note-notation"]')).toHaveCount(locale === 'ko' ? 3 : 0);
+    for (const width of FIT_WIDTHS) {
+      await page.setViewportSize({ width, height: 640 });
+      problems.push(...(await textFitProblems(page, { oneLine: SETTINGS_ONE_LINE, wraps: SETTINGS_WRAPS })).map((problem) => `${locale} ${width} settings: ${problem}`));
+    }
+    await page.locator('[data-action="open-saved-recording"]').click();
+    await expect(page.locator('#result-title')).toBeVisible();
+    for (const width of FIT_WIDTHS) {
+      await page.setViewportSize({ width, height: 640 });
+      problems.push(...(await textFitProblems(page, { oneLine: RESULT_ONE_LINE, wraps: RESULT_WRAPS })).map((problem) => `${locale} ${width} result: ${problem}`));
+    }
+    await page.locator('[data-action="open-settings"]').first().click();
+    await expect(page.locator('[data-view="settings"]')).toBeVisible();
+    await page.locator('[data-action="open-library"]').click();
+    await expect(page.locator('[data-view="home"]')).toBeVisible();
+  }
+  expect(problems).toEqual([]);
+});
+
+// The result screen right after a take, and the one of an interrupted take recovered on Home, whose delete button
+// discards the recovered original.
+test('fits the result screen right after a take and of a recovered take at 320 and 360 px in every locale', async ({ page, context }, testInfo) => {
+  test.setTimeout(240_000);
+  await context.grantPermissions(['microphone'], { origin: new URL(testInfo.project.use.baseURL).origin });
+  await page.goto('/');
+  const problems = [];
+  for (const locale of LOCALES) {
+    if (locale !== 'ko') {
+      await chooseLanguage(page, locale);
+    }
+    await recordFreeSingTake(page);
+    for (const width of FIT_WIDTHS) {
+      await page.setViewportSize({ width, height: 640 });
+      problems.push(...(await textFitProblems(page, { oneLine: RESULT_ONE_LINE, wraps: RESULT_WRAPS })).map((problem) => `${locale} ${width} result after a take: ${problem}`));
+    }
+    await pressBack(page);
+    await expect(page.locator('[data-view="home"]')).toBeVisible();
+  }
+
+  // An interrupted take: it runs until its first chunk is stored, then the page reloads mid-take.
+  await page.locator('[data-action="start-free-sing"]').click();
+  const record = page.locator('[data-action="toggle-recording"]');
+  await expect(record).toBeEnabled({ timeout: 15_000 });
+  await record.click();
+  await page.locator('[data-action="confirm-start-recording"]').click();
+  await expect.poll(() => page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('vocal-practice-helper');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const count = request.result.transaction('recordingChunks', 'readonly').objectStore('recordingChunks').count();
+      count.onerror = () => reject(count.error);
+      count.onsuccess = () => {
+        request.result.close();
+        resolve(count.result);
+      };
+    };
+  })), { timeout: 10_000 }).toBeGreaterThan(0);
+  await page.reload();
+  for (const locale of LOCALES) {
+    await chooseLanguage(page, locale);
+    await page.locator('[data-action="recover-recording"]').click();
+    await expect(page.locator('#result-title')).toBeVisible();
+    await expect(page.locator('.result-actions [data-action="discard-recoverable-recording"]')).toBeVisible();
+    for (const width of FIT_WIDTHS) {
+      await page.setViewportSize({ width, height: 640 });
+      problems.push(...(await textFitProblems(page, { oneLine: RESULT_ONE_LINE, wraps: RESULT_WRAPS })).map((problem) => `${locale} ${width} recovered result: ${problem}`));
+    }
+    await pressBack(page);
+    await expect(page.locator('[data-view="home"]')).toBeVisible();
+  }
+  expect(problems).toEqual([]);
 });
 
 // Redesign §4 R1-4: a tab is shown from its top; neither tab keeps its scroll position.

@@ -651,11 +651,19 @@ input, select {
 .calibration-settings legend { padding-inline: var(--space-2); color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
 .calibration-settings p { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 .calibration-settings output { justify-self: end; color: var(--color-primary); font-size: var(--text-sm); }
-.calibration-settings input[type="range"] { min-block-size: var(--control-height); padding: 0; accent-color: var(--color-primary); }
+.calibration-settings input[type="range"] { min-block-size: var(--control-height); margin-inline: 0; padding: 0; accent-color: var(--color-primary); }
 .ad-consent-settings { display: grid; gap: var(--space-4); margin: var(--space-8) 0; padding: var(--space-5); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); }
 .ad-consent-settings legend { padding-inline: var(--space-2); color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
 .ad-consent-settings p { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
-.ad-consent-settings .theme-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Redesign §4 R1-6: every Settings choice stays on one line at 320 px in every locale, with room for wider fonts. The
+   device language takes its own row above the six languages in two columns; each notation choice, with its example,
+   and each ad choice takes a row; the theme choices keep three columns, with narrower inline paddings. */
+.ad-consent-settings .theme-options { grid-template-columns: minmax(0, 1fr); }
+.theme-option { padding-inline: var(--space-1); }
+.theme-settings { padding-inline: var(--space-3); }
+.language-settings .theme-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.language-settings [data-language-option="system"] { grid-column: 1 / -1; }
+.notation-options { grid-template-columns: minmax(0, 1fr); }
 /* Redesign 2026-11 §4 R1-5: the five Settings groups (S11), each a one-line title and its rows. */
 .settings-group { display: grid; gap: var(--space-4); }
 .settings-group-title { margin: 0; overflow: hidden; font-size: var(--text-lg); text-overflow: ellipsis; white-space: nowrap; }

@@ -710,6 +710,177 @@ test('fits an 80-character song name with emoji and combining marks, also while 
   expect(problems).toEqual([]);
 });
 
+/**
+ * Redesign §4 R1-6 6개 언어 문구 맞춤: text that leaves its box, and one-line elements (titles, group titles,
+ * buttons) that take more than one line, or would with 12 px more text (Linux CI fonts run wider): a 12 px spacer is
+ * put after the text of each for the check. Text that may wrap only has to stay inside its box and the screen.
+ */
+function textFitProblems(page, { oneLine = [], wraps = [] }) {
+  return page.evaluate(({ oneLineSelectors, wrapSelectors }) => {
+    const problems = [];
+    const label = (selector, element) => `${selector} "${(element.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 48)}"`;
+    const shown = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== 'hidden';
+    };
+    const textNodes = (element) => {
+      const nodes = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.textContent.trim() !== '') {
+          nodes.push(node);
+        }
+      }
+      return nodes;
+    };
+    const rectsOf = (nodes, extra) => {
+      const rects = [];
+      for (const node of nodes) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        rects.push(...Array.from(range.getClientRects()).filter((rect) => rect.width > 0));
+      }
+      return extra ? [...rects, extra.getBoundingClientRect()] : rects;
+    };
+    const lineCount = (rects) => {
+      let lines = 0;
+      let lineBottom = -Infinity;
+      for (const rect of [...rects].sort((a, b) => a.top - b.top)) {
+        if (rect.top >= lineBottom - 1) {
+          lines += 1;
+          lineBottom = rect.bottom;
+        } else {
+          lineBottom = Math.max(lineBottom, rect.bottom);
+        }
+      }
+      return lines;
+    };
+    const overflows = (element) => element.scrollWidth > element.clientWidth + 0.5;
+    const outside = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.left < -0.5 || box.right > innerWidth + 0.5;
+    };
+    const pageTooWide = () => document.scrollingElement.scrollWidth > innerWidth;
+    for (const selector of oneLineSelectors) {
+      const elements = Array.from(document.querySelectorAll(selector)).filter(shown);
+      if (elements.length === 0) {
+        problems.push(`${selector} is not shown`);
+      }
+      for (const element of elements) {
+        const nodes = textNodes(element);
+        const lines = lineCount(rectsOf(nodes));
+        if (lines !== 1) {
+          problems.push(`${label(selector, element)} takes ${lines} lines`);
+        }
+        if (overflows(element)) {
+          problems.push(`${label(selector, element)} overflows: ${element.scrollWidth} px in ${element.clientWidth} px`);
+        }
+        if (outside(element)) {
+          problems.push(`${label(selector, element)} leaves the screen`);
+        }
+        if (lines !== 1 || nodes.length === 0) {
+          continue;
+        }
+        const wasTooWide = pageTooWide();
+        const spacer = document.createElement('span');
+        spacer.style.cssText = 'display: inline-block; inline-size: 12px; block-size: 1px; margin: 0; padding: 0;';
+        nodes[nodes.length - 1].after(spacer);
+        const spacedLines = lineCount(rectsOf(nodes, spacer));
+        const spacedOverflow = overflows(element) || outside(element) || (!wasTooWide && pageTooWide());
+        spacer.remove();
+        if (spacedLines !== 1 || spacedOverflow) {
+          problems.push(`${label(selector, element)} has less than 12 px to spare`);
+        }
+      }
+    }
+    for (const selector of wrapSelectors) {
+      const elements = Array.from(document.querySelectorAll(selector)).filter(shown);
+      if (elements.length === 0) {
+        problems.push(`${selector} is not shown`);
+      }
+      for (const element of elements) {
+        if (overflows(element)) {
+          problems.push(`${label(selector, element)} overflows: ${element.scrollWidth} px in ${element.clientWidth} px`);
+        }
+        const box = element.getBoundingClientRect();
+        const parent = element.parentElement.getBoundingClientRect();
+        if (outside(element) || box.left < parent.left - 0.5 || box.right > parent.right + 0.5) {
+          problems.push(`${label(selector, element)} [${box.left.toFixed(1)}, ${box.right.toFixed(1)}] leaves its box [${parent.left.toFixed(1)}, ${parent.right.toFixed(1)}]`);
+        }
+      }
+    }
+    if (pageTooWide()) {
+      problems.push(`the page is ${document.scrollingElement.scrollWidth} px wide`);
+    }
+    return problems;
+  }, { oneLineSelectors: oneLine, wrapSelectors: wraps });
+}
+
+/**
+ * The longest copy of each locale the practice status lines take (the catalog's wording): the rest before pass 20,
+ * pass 20 playing, the analysis at 99 %, the transport's "20/20" (redesign §4 R1-6: one line each), the lane's rest
+ * "20/20 · 10" and the stale-list notice of a repeat save on the failure line (both may wrap). Reaching pass 20 or 99 % takes minutes of audio, so
+ * each line is given its longest text in place and measured where the app shows it.
+ */
+const LONGEST_PRACTICE_COPY = {
+  ko: { rest: '다음 20회차 전 휴식', playing: '20회차 재생 중', progress: '기준 만드는 중 99%', stage: '20/20회', restLabel: '20/20회 · 다음 시작까지 10', repeatListStale: '반복 설정을 저장했지만 목록을 새로 고치지 못했어요' },
+  en: { rest: 'Rest before pass 20.', playing: 'Playing pass 20.', progress: 'Building the reference 99%', stage: 'Rep 20/20', restLabel: 'Rep 20/20 · starts in 10', repeatListStale: 'The repeat settings were saved, but the list could not be refreshed' },
+  ja: { rest: '次の20回目まで休憩', playing: '20回目を再生中です。', progress: '基準を作成中 99%', stage: '20/20回', restLabel: '20/20回 · 開始まで10', repeatListStale: '繰り返し設定を保存しましたが、一覧を更新できませんでした' },
+  'zh-CN': { rest: '第 20 次前休息', playing: '正在播放第 20 次。', progress: '正在生成参考 99%', stage: '20/20次', restLabel: '20/20次 · 10 秒后开始', repeatListStale: '已保存重复设置，但无法刷新列表' },
+  'zh-TW': { rest: '第 20 次前休息', playing: '正在播放第 20 次。', progress: '正在產生參考 99%', stage: '20/20次', restLabel: '20/20次 · 10 秒後開始', repeatListStale: '已儲存重複設定，但無法重新整理清單' },
+  es: { rest: 'Descanso antes de la repetición 20.', playing: 'Reproduciendo repetición 20.', progress: 'Creando la referencia 99%', stage: 'Rep. 20/20', restLabel: 'Rep. 20/20 · empieza en 10', repeatListStale: 'Se guardó la configuración de repetición, pero no se pudo actualizar la lista' }
+};
+
+/** Writes a text into a practice line in place, as the app would, and shows the line. */
+function writeLine(page, selector, text) {
+  return page.evaluate(({ target, value }) => {
+    const line = document.querySelector(target);
+    line.hidden = false;
+    line.textContent = value;
+    line.closest('[data-rest-countdown]')?.removeAttribute('hidden');
+  }, { target: selector, value: text });
+}
+
+test('keeps the longest status line, repeat count and rest copy of every locale on one line at 320 and 360 px', async ({ page }) => {
+  test.setTimeout(240_000);
+  const problems = [];
+  for (const locale of LOCALES) {
+    await chooseLanguage(page, locale);
+    await page.locator('[data-action="open-library"]').first().click();
+    await page.locator('[data-song-file-input]').setInputFiles(MELODY);
+    await waitForMicrophone(page);
+    // The analysis writes its progress on the status line until it is done.
+    await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible({ timeout: 20_000 });
+    const copy = LONGEST_PRACTICE_COPY[locale];
+    for (const [selector, text] of [
+      ['.practice-screen > .practice-message', copy.rest],
+      ['.practice-screen > .practice-message', copy.playing],
+      ['.practice-screen > .practice-message', copy.progress],
+      ['.practice-stage', copy.stage]
+    ]) {
+      await writeLine(page, selector, text);
+      for (const width of [320, 360]) {
+        await page.setViewportSize({ width, height: 640 });
+        await settle(page);
+        problems.push(...(await textFitProblems(page, { oneLine: [selector] })).map((problem) => `${locale} ${width}: ${problem}`));
+      }
+    }
+    // The large rest display in the lane may wrap, inside the lane.
+    await writeLine(page, '[data-rest-label]', copy.restLabel);
+    for (const width of [320, 360]) {
+      await page.setViewportSize({ width, height: 640 });
+      await settle(page);
+      problems.push(...(await textFitProblems(page, { wraps: ['[data-rest-label]'] })).map((problem) => `${locale} ${width}: ${problem}`));
+    }
+    problems.push(...(await problemsAtEveryViewport(page, `${locale} longest rest display`)));
+    // The failure line may wrap; the practice screen still fits without scrolling.
+    await writeLine(page, '[data-practice-failure]', copy.repeatListStale);
+    problems.push(...(await problemsAtEveryViewport(page, `${locale} repeat stale-list notice`)));
+    await page.setViewportSize({ width: 360, height: 800 });
+  }
+  expect(problems).toEqual([]);
+});
+
 /** Text in the transport and the open sheet that is clipped, cut with an ellipsis or pushes past its box. */
 function copyFitProblems(page) {
   return page.evaluate(() => {
