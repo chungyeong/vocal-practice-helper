@@ -344,8 +344,9 @@ describe('onboarding (redesign §4 R1-5 S1)', () => {
       const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-onboarding] button'));
       expect(buttons.length).toBeGreaterThan(4);
       expect(buttons.every((button) => button.disabled)).toBe(true);
+      // The buttons are disabled; a press dispatched to them still reaches the app, which takes none while busy.
       for (const action of ['onboarding-skip', 'start-free-sing', 'onboarding-home', 'start-builtin-warmup']) {
-        element(`[data-action="${action}"]`).click();
+        element(`[data-action="${action}"]`).dispatchEvent(new MouseEvent('click', { bubbles: true }));
       }
       back();
       pickFile(song);
@@ -559,6 +560,22 @@ describe('onboarding (redesign §4 R1-5 S1)', () => {
 
       expect(view()).toBe('home');
       expect(root.querySelector('.home-message')?.textContent).toBe(uiFeedbackMessage('en', 'settings-save-failed'));
+    });
+
+    // The save is reported where the student is once the warm-up opened, so a save that fails at once is not lost
+    // with the onboarding step it would otherwise be said on.
+    it('says so on the Practice failure line when the warm-up opened and the save failed at once', async () => {
+      mount({
+        onStartBuiltinWarmup: async () => createBuiltinWarmup(),
+        onOnboardingCompleted: () => { throw new Error('IndexedDB internal detail'); }
+      });
+      toStep3();
+
+      click('[data-action="start-builtin-warmup"]');
+      await settle();
+
+      expect(view()).toBe('practice');
+      expect(root.querySelector('.practice-failure[data-practice-failure]')?.textContent).toBe(uiFeedbackMessage('en', 'settings-save-failed'));
     });
 
     it('says so on the Practice failure line when Practice opened', async () => {

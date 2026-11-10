@@ -303,6 +303,8 @@ test.describe('the browser back of the web build', () => {
     await tab(page, 'open-my-songs').click();
     await page.locator('[data-action="open-add-song-sheet"]').click();
     await expect(page.locator('[data-sheet-layer="add-song"]')).toBeVisible();
+    // The open sheet holds the entry, so the back below would reach it if the close had not removed it.
+    await expect.poll(() => historyState(page)).toEqual({ vocalDrill: 'guard' });
     await page.locator('[data-sheet="add-song"] [data-action="close-sheet"]').click();
     await expect(page.locator('[data-sheet-layer="add-song"]')).toBeHidden();
     await expect.poll(() => historyState(page)).toBeNull();

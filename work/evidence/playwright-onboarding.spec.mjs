@@ -142,6 +142,8 @@ test('walks the three steps, asks for the microphone once, closes what it got an
   const historyLength = await page.evaluate(() => history.length);
 
   await expect(onboardingStep(page, 1)).toBeVisible();
+  // No app entry from the first render on: the page is on its own entry, not on one onboarding pushed.
+  expect(await historyState(page)).toBeNull();
   await expect(page.locator('[data-onboarding-progress]')).toHaveText('1/3');
   await expect(page.locator('[data-tab-bar]')).toHaveCount(0);
   await expect(page.locator('[data-action="onboarding-skip"]')).toBeVisible();
@@ -161,6 +163,7 @@ test('walks the three steps, asks for the microphone once, closes what it got an
   expect(asked.tracks).toBeGreaterThan(0);
   expect(asked.stopped).toBe(asked.tracks);
   expect(await page.evaluate(() => history.length)).toBe(historyLength);
+  expect(await historyState(page)).toBeNull();
   expect(await storedOnboardingCompleted(page)).toBeNull();
 
   await page.locator('[data-action="onboarding-home"]').click();
@@ -168,6 +171,7 @@ test('walks the three steps, asks for the microphone once, closes what it got an
   await expect(page.locator('[data-view="home"]')).toBeVisible();
   await expect(page.locator('[data-tab-bar]')).toBeVisible();
   expect(await page.evaluate(() => history.length)).toBe(historyLength);
+  expect(await historyState(page)).toBeNull();
   await expectHomeAfterReload(page);
 });
 

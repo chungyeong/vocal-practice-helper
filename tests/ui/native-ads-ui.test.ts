@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { nativeAdCopy, settingsDataCopy, uiFeedbackMessage } from '../../src/i18n/catalog';
-import type { PracticeTemplate } from '../../src/storage/local-store';
+import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
 import { renderApp as renderProductionApp, type AppViewName, type RenderAppOptions } from '../../src/ui/app';
 
 // The app side of "Native app ads (Android, Google AdMob)" items 2, 5 and
@@ -312,6 +312,16 @@ describe('the ad choice sheet after the first practice (S12)', () => {
     expect(onPracticeVisited).not.toHaveBeenCalled();
   });
 
+  it('does not save the practice visit in the web build when Practice is left for the first time', async () => {
+    const onPracticeVisited = vi.fn();
+    renderApp(root, { adConsent: 'unknown', onPracticeVisited, onLeavePractice: () => true });
+
+    await visitFreeSing();
+
+    expect(sheet()).toBeNull();
+    expect(onPracticeVisited).not.toHaveBeenCalled();
+  });
+
   it('does not save the practice visit while Practice is still open, so a restart in Practice does not ask', async () => {
     const onPracticeVisited = vi.fn();
     renderAndroid({ onPracticeVisited });
@@ -559,6 +569,37 @@ describe('the overlay reports: every sheet and dialog (Native app ads 2, redesig
     expect(onOverlayOpenChange.mock.calls).toEqual([[true]]);
 
     click(root, '[data-action="cancel-delete-saved-recording"]');
+    expect(root.querySelector('.confirm-dialog')).toBeNull();
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('reports the delete confirmation on a result opening and closing', () => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:take'), revokeObjectURL: vi.fn() });
+    const recording: LocalRecording = {
+      id: 'take-1',
+      templateId: null,
+      mimeType: 'audio/webm',
+      hasVideo: false,
+      width: null,
+      height: null,
+      frameRate: null,
+      audioBitrate: 128_000,
+      durationMs: 1_000,
+      createdAt: 1,
+      isFinal: true,
+      blob: new Blob(['take'], { type: 'audio/webm' }),
+      pitchSamples: []
+    };
+    const onOverlayOpenChange = vi.fn();
+    const app = renderApp(root, { platform: 'android', adConsent: 'accepted', onOverlayOpenChange });
+    app.showRecording(recording);
+    expect(currentView(root)).toBe('result-audio');
+
+    click(root, '[data-action="request-delete-recording"]');
+    expect(root.querySelector('.confirm-dialog')).not.toBeNull();
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true]]);
+
+    click(root, '[data-action="cancel-delete-recording"]');
     expect(root.querySelector('.confirm-dialog')).toBeNull();
     expect(onOverlayOpenChange.mock.calls).toEqual([[true], [false]]);
   });

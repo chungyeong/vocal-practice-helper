@@ -955,6 +955,26 @@ describe('onboarding and Settings group copy (redesign §4 R1-5)', () => {
     expect(settingsGroupCopy('es').privacy).not.toBe(english.privacy);
   });
 
+  it('writes no empty onboarding, ad choice sheet or Settings group text in any language', () => {
+    const LOCALES = ['ko', 'en', ...OTHER_LOCALES] as const;
+    for (const locale of LOCALES) {
+      const onboarding = onboardingCopy(locale);
+      const groups = settingsGroupCopy(locale);
+      const texts: Array<[string, string]> = [
+        ...TEXT_FIELDS.map((field): [string, string] => [`onboarding ${field}`, onboarding[field]]),
+        ...[...onboarding.valueLines, ...onboarding.microphoneReasons].map((line, index): [string, string] => [`onboarding line ${index}`, line]),
+        ['onboarding progressLabel', onboarding.progressLabel(1, 3)],
+        ...GROUP_FIELDS.map((field): [string, string] => [`group ${field}`, groups[field]]),
+        ['group recordingCount', groups.recordingCount(2)],
+        ...(['sheetTitle', 'sheetFreeBody', 'sheetChoiceBody', 'sheetChangeLater', 'choiceGroupLabel', 'personalisedOption', 'nonPersonalisedOption'] as const)
+          .map((field): [string, string] => [`ad choice ${field}`, nativeAdCopy(locale)[field]])
+      ];
+      for (const [name, text] of texts) {
+        expect(text.trim().length, `${locale} ${name}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
   it('counts recordings with the plural forms of English and Spanish', () => {
     expect([0, 1, 2].map((count) => settingsGroupCopy('en').recordingCount(count))).toEqual(['0 recordings', '1 recording', '2 recordings']);
     expect([1, 5].map((count) => settingsGroupCopy('es').recordingCount(count))).toEqual(['1 grabación', '5 grabaciones']);

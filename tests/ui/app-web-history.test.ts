@@ -186,6 +186,23 @@ describe('the web browser history of the app (redesign §4 R1-5 웹 뒤로가기
     expect(window.history.state).toBeNull();
   });
 
+  it('keeps an entry for the delete confirmation on a result and closes only it on a browser back', async () => {
+    const app = mount();
+    app.showRecording(createRecording());
+    expect(view()).toBe('result-audio');
+    expect(window.history.state).toBeNull();
+
+    click('[data-action="request-delete-recording"]');
+    expect(root.querySelector('[data-action="confirm-delete-recording"]')).not.toBeNull();
+    expect(onEntry()).toBe(true);
+
+    browserBack();
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="confirm-delete-recording"]')).toBeNull());
+    expect(view()).toBe('result-audio');
+    expect(window.history.state).toBeNull();
+  });
+
   // Launch readiness LR-6: once everything was deleted the page reloads into its initial state. A history traversal
   // started after the reload was asked for cancels it in Chromium, so the app leaves the history as it is; the next
   // load tidies the entry.
@@ -259,9 +276,9 @@ describe('the web browser history of the app (redesign §4 R1-5 웹 뒤로가기
   });
 
   it('stops following the browser history once the app is destroyed', async () => {
-    const app = mount();
-    click('[data-action="start-free-sing"]');
     const onExitRequested = vi.fn();
+    const app = mount({ onExitRequested });
+    click('[data-action="start-free-sing"]');
 
     app.destroy();
     apps = [];

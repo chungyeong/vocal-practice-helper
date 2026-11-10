@@ -99,6 +99,18 @@ test('never fetches the AdMob plugin in the web build', async ({ page }) => {
   await expect(page.locator('[data-sheet="ad-choice"]')).toHaveCount(0);
 });
 
+test('never asks for the ad choice in the web build, with the choice unknown and Practice left before', async ({ page }) => {
+  await seedSettings(page, { adConsent: 'unknown', practiceVisited: true });
+
+  await page.goto('/');
+  await expect(page.locator('[data-view="home"]')).toBeVisible();
+  await expect(adChoiceSheet(page)).toHaveCount(0);
+  await visitPractice(page);
+
+  await expect(adChoiceSheet(page)).toHaveCount(0);
+  await expect(page.locator('[data-action="choose-ad-consent"]')).toHaveCount(0);
+});
+
 test('asks for the ad choice on the Android path only after Practice was left, and fetches the plugin only after it', async ({ page }) => {
   await seedSettings(page);
   await useAndroidBridge(page);
