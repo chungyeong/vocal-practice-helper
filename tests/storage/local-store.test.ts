@@ -1,7 +1,6 @@
 import {
   isDeleteDatabaseBlockedError,
   isRecordingNotFoundError,
-  isTemplateNotFoundError,
   LocalPracticeStore,
   type AppSettings,
   type LocalRecording,
@@ -9,6 +8,9 @@ import {
   type RecordingDraft
 } from '../../src/storage/local-store';
 import type { SavedSection } from '../../src/domain/sections';
+
+// The store rejects an update of a missing template with an error of this name.
+const isTemplateNotFoundError = (error: unknown): boolean => error instanceof Error && error.name === 'TemplateNotFoundError';
 
 function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
   return {
@@ -373,85 +375,6 @@ describe('LocalPracticeStore', () => {
     await expect(store.getTemplate(original.id)).resolves.toEqual(repeatResult);
   });
 
-  describe('warm-up update in place', () => {
-    function createWarmup(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
-      return createTemplate({
-        id: 'warmup-template',
-        name: 'Scale',
-        type: 'warmup',
-        source: { name: 'app-generated-reference', mimeType: 'application/x-vocal-warmup', durationSec: 10, sizeBytes: 0, decodeStatus: 'ready', blobKey: null },
-        segment: null,
-        semitoneShift: 0,
-        warmup: { kind: 'scale', root: 'C3', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 3 },
-        createdAt: 7,
-        updatedAt: 7,
-        ...overrides
-      });
-    }
-
-    it('revises the stored warm-up it reads in the same transaction and returns the stored revision', async () => {
-      await store.saveTemplate(createWarmup());
-      const revise = vi.fn((existing: PracticeTemplate) => ({ ...existing, name: 'Revised', loopCount: 9, updatedAt: 8 }));
-
-      const updated = await store.updateWarmupTemplate('warmup-template', revise);
-
-      expect(revise).toHaveBeenCalledWith(expect.objectContaining({ id: 'warmup-template', name: 'Scale', createdAt: 7 }));
-      expect(updated).toMatchObject({ id: 'warmup-template', name: 'Revised', loopCount: 9, createdAt: 7, updatedAt: 8 });
-      await expect(store.getTemplate('warmup-template')).resolves.toEqual(updated);
-    });
-
-    it('sees a title saved just before it instead of overwriting it', async () => {
-      await store.saveTemplate(createWarmup());
-
-      const [, updated] = await Promise.all([
-        store.updateTemplateTitle('warmup-template', 'Renamed elsewhere', 8),
-        store.updateWarmupTemplate('warmup-template', (existing) => ({ ...existing, loopCount: 2, updatedAt: 9 }))
-      ]);
-
-      expect(updated).toMatchObject({ name: 'Renamed elsewhere', loopCount: 2 });
-    });
-
-    it('rejects an update of a warm-up deleted just before it and does not recreate it', async () => {
-      await store.saveTemplate(createWarmup());
-
-      const [, update] = await Promise.allSettled([
-        store.deleteTemplate('warmup-template'),
-        store.updateWarmupTemplate('warmup-template', (existing) => ({ ...existing, name: 'Revised' }))
-      ]);
-
-      expect(update.status).toBe('rejected');
-      expect(isTemplateNotFoundError(update.status === 'rejected' ? update.reason : null)).toBe(true);
-      await expect(store.getTemplate('warmup-template')).resolves.toBeNull();
-    });
-
-    it('leaves a warm-up deleted when its update was issued just before the deletion', async () => {
-      await store.saveTemplate(createWarmup());
-
-      const [, deletion] = await Promise.allSettled([
-        store.updateWarmupTemplate('warmup-template', (existing) => ({ ...existing, name: 'Revised', updatedAt: 8 })),
-        store.deleteTemplate('warmup-template')
-      ]);
-
-      expect(deletion.status).toBe('fulfilled');
-      await expect(store.getTemplate('warmup-template')).resolves.toBeNull();
-    });
-
-    it('rejects updating a song template as a missing warm-up', async () => {
-      await store.saveTemplate(createTemplate());
-
-      await expect(store.updateWarmupTemplate('song-template', (existing) => existing)).rejects.toSatisfy(isTemplateNotFoundError);
-      await expect(store.getTemplate('song-template')).resolves.toEqual(createTemplate());
-    });
-
-    it('keeps the stored warm-up when the revision is invalid', async () => {
-      await store.saveTemplate(createWarmup());
-
-      await expect(store.updateWarmupTemplate('warmup-template', () => {
-        throw new Error('invalid scale');
-      })).rejects.toThrow('invalid scale');
-      await expect(store.getTemplate('warmup-template')).resolves.toMatchObject({ name: 'Scale', updatedAt: 7 });
-    });
-  });
 
   describe('practice range update in place (Practice range fine-tune 4)', () => {
     it('replaces only the range and update time in one transaction, keeping the id and creation time', async () => {
@@ -773,17 +696,6 @@ describe('LocalPracticeStore', () => {
       expect(updated.name).toBe('새 제목');
       const stored = await readStoredRecord('unsorted-reference');
       expect(stored?.name).toBe('새 제목');
-      expect(stored?.referencePitches).toEqual(storedEvents);
-    });
-
-    it('returns reference events sorted by time from updateWarmupTemplate and keeps the stored order', async () => {
-      await store.saveTemplate(createTemplate({ id: 'unsorted-warmup', type: 'warmup', referencePitches: storedEvents }));
-
-      const updated = await store.updateWarmupTemplate('unsorted-warmup', (existing) => ({ ...existing, loopCount: 6, updatedAt: 2 }));
-
-      expect(updated.referencePitches).toEqual(sortedEvents);
-      const stored = await readStoredRecord('unsorted-warmup');
-      expect(stored?.loopCount).toBe(6);
       expect(stored?.referencePitches).toEqual(storedEvents);
     });
 
@@ -1156,6 +1068,256 @@ describe('LocalPracticeStore', () => {
 
       await expect(store.getLastPracticeTemplateId()).resolves.toBe('song-template');
       await expect(store.getTemplate('other-song')).resolves.toBeNull();
+    });
+  });
+
+  // Redesign 2026-11 §4 "R1-4 구현 기준" (최근 연습 시각, 자동 기준 분석, 목 풀기 시작, 그냥 불러 보기)
+  // and local-vocal-practice-pwa.md "Local data model".
+  describe('R1-4 field-only writes', () => {
+    const chorus: SavedSection = { id: 'chorus', name: '후렴', startSec: 40, endSec: 50, memo: '' };
+    // Unsorted as given, with a manual event among the analysis ones: the store writes the list it is given.
+    const givenEvents: NonNullable<PracticeTemplate['referencePitches']> = [
+      { timeSec: 5, midi: 64, origin: 'analysis', confidence: 0.8 },
+      { timeSec: 1, midi: 60, origin: 'manual' },
+      { timeSec: 3, midi: null, origin: 'analysis' }
+    ];
+    const sortedEvents: NonNullable<PracticeTemplate['referencePitches']> = [
+      { timeSec: 1, midi: 60, origin: 'manual' },
+      { timeSec: 3, midi: null, origin: 'analysis' },
+      { timeSec: 5, midi: 64, origin: 'analysis', confidence: 0.8 }
+    ];
+
+    function createWarmup(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
+      return createTemplate({
+        id: 'warmup-template',
+        name: 'Scale',
+        type: 'warmup',
+        source: { name: 'app-generated-reference', mimeType: 'application/x-vocal-warmup', durationSec: 10, sizeBytes: 0, decodeStatus: 'ready', blobKey: null },
+        segment: null,
+        semitoneShift: 0,
+        warmup: { kind: 'scale', root: 'C3', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up-down', bpm: 80, passes: 3 },
+        createdAt: 7,
+        updatedAt: 7,
+        ...overrides
+      });
+    }
+
+    async function readStoredRecord(id: string): Promise<Record<string, unknown> | undefined> {
+      const database = (store as unknown as { database: IDBDatabase }).database;
+      const transaction = database.transaction('templates', 'readonly');
+      return new Promise((resolve, reject) => {
+        const request = transaction.objectStore('templates').get(id);
+        request.onsuccess = () => resolve(request.result as Record<string, unknown> | undefined);
+        request.onerror = () => reject(request.error);
+      });
+    }
+
+    describe('recent practice time', () => {
+      it('writes only the recent practice time, not the update time or any other field', async () => {
+        await store.saveTemplate({ ...createTemplate({ createdAt: 5, updatedAt: 5, referencePitches: sortedEvents }), tempoRate: 0.8 });
+        await store.updateTemplateSections('song-template', [chorus], 6);
+
+        const updated = await store.updateTemplateLastPracticedAt('song-template', 50);
+
+        const expected = { ...createTemplate({ createdAt: 5, referencePitches: sortedEvents }), tempoRate: 0.8, sections: [chorus], updatedAt: 6, lastPracticedAt: 50 };
+        expect(updated).toEqual(expected);
+        expect(await readStoredRecord('song-template')).toEqual(expected);
+      });
+
+      it('replaces the time written before', async () => {
+        await store.saveTemplate(createTemplate());
+        await store.updateTemplateLastPracticedAt('song-template', 50);
+
+        await store.updateTemplateLastPracticedAt('song-template', 80);
+
+        await expect(store.getTemplate('song-template')).resolves.toMatchObject({ lastPracticedAt: 80, updatedAt: 1 });
+      });
+
+      it('writes the time of a warm-up too', async () => {
+        await store.saveTemplate(createWarmup());
+
+        await expect(store.updateTemplateLastPracticedAt('warmup-template', 50)).resolves.toEqual({ ...createWarmup(), lastPracticedAt: 50 });
+        await expect(store.getTemplate('warmup-template')).resolves.toEqual({ ...createWarmup(), lastPracticedAt: 50 });
+      });
+
+      it('rejects a missing template without creating it', async () => {
+        await expect(store.updateTemplateLastPracticedAt('missing-song', 50)).rejects.toSatisfy(isTemplateNotFoundError);
+        await expect(store.getTemplate('missing-song')).resolves.toBeNull();
+      });
+
+      it('rejects a template deleted just before it without recreating it', async () => {
+        await store.saveTemplate(createTemplate());
+
+        const [, update] = await Promise.allSettled([
+          store.deleteTemplate('song-template'),
+          store.updateTemplateLastPracticedAt('song-template', 50)
+        ]);
+
+        expect(update.status === 'rejected' && isTemplateNotFoundError(update.reason)).toBe(true);
+        await expect(store.getTemplate('song-template')).resolves.toBeNull();
+      });
+
+      it('is kept by a song save that carries no time or a different one', async () => {
+        await store.saveTemplate(createTemplate());
+        await store.updateTemplateLastPracticedAt('song-template', 50);
+
+        await store.saveTemplate(createTemplate({ name: '편집한 이름', updatedAt: 3 }));
+        await expect(store.getTemplate('song-template')).resolves.toEqual({ ...createTemplate({ name: '편집한 이름', updatedAt: 3 }), lastPracticedAt: 50 });
+
+        await store.saveTemplate(createTemplate({ lastPracticedAt: 10, updatedAt: 4 }));
+        await expect(store.getTemplate('song-template')).resolves.toMatchObject({ lastPracticedAt: 50, updatedAt: 4 });
+      });
+
+      it('is not written by the save that creates a template', async () => {
+        await store.saveTemplate(createTemplate({ lastPracticedAt: 10 }));
+
+        expect(await readStoredRecord('song-template')).not.toHaveProperty('lastPracticedAt');
+      });
+
+    });
+
+    describe('reference update in place', () => {
+      it('writes the given list as is with the update time, keeping every other field, and returns it in time order', async () => {
+        await store.saveTemplate({ ...createTemplate({ createdAt: 5, updatedAt: 5 }), tempoRate: 0.8 });
+        await store.updateTemplateLastPracticedAt('song-template', 6);
+
+        const updated = await store.updateTemplateReferencePitches('song-template', givenEvents, 9);
+
+        const base = { ...createTemplate({ createdAt: 5 }), tempoRate: 0.8, lastPracticedAt: 6, updatedAt: 9 };
+        expect(updated).toEqual({ ...base, referencePitches: sortedEvents });
+        expect(await readStoredRecord('song-template')).toEqual({ ...base, referencePitches: givenEvents });
+      });
+
+      it('replaces the whole list, so a later empty list reads back empty', async () => {
+        await store.saveTemplate(createTemplate({ referencePitches: [{ timeSec: 2, midi: 62, origin: 'manual' }] }));
+
+        await store.updateTemplateReferencePitches('song-template', givenEvents, 2);
+        await expect(store.getTemplate('song-template')).resolves.toMatchObject({ referencePitches: sortedEvents, updatedAt: 2 });
+
+        await store.updateTemplateReferencePitches('song-template', [], 3);
+        await expect(store.getTemplate('song-template')).resolves.toMatchObject({ referencePitches: [], updatedAt: 3 });
+      });
+
+      it('rejects a missing song without creating it', async () => {
+        await expect(store.updateTemplateReferencePitches('missing-song', givenEvents, 2)).rejects.toSatisfy(isTemplateNotFoundError);
+        await expect(store.getTemplate('missing-song')).resolves.toBeNull();
+      });
+
+      it('rejects a warm-up and leaves it unchanged', async () => {
+        await store.saveTemplate(createWarmup());
+
+        await expect(store.updateTemplateReferencePitches('warmup-template', givenEvents, 2)).rejects.toSatisfy(isTemplateNotFoundError);
+        await expect(store.getTemplate('warmup-template')).resolves.toEqual(createWarmup());
+      });
+    });
+
+    it('keeps every field when the recent practice time and reference saves interleave with range, section, key, repeat and title saves', async () => {
+      await store.saveTemplate({ ...createTemplate(), tempoRate: 1 });
+
+      const results = await Promise.all([
+        store.updateTemplateLastPracticedAt('song-template', 100),
+        store.updateTemplateSegment('song-template', { startSec: 41, endSec: 50, sourceDurationSec: 180 }, 2),
+        store.updateTemplateReferencePitches('song-template', givenEvents, 3),
+        store.updateTemplateSections('song-template', [chorus], 4),
+        store.updateTemplatePlayback('song-template', { semitoneShift: 3 }, 5),
+        store.updateTemplateRepeatSettings('song-template', { loopCount: 5, restSeconds: 1 }, 6),
+        store.updateTemplateLastPracticedAt('song-template', 200),
+        store.updateTemplateTitle('song-template', '겹친 저장', 7)
+      ]);
+
+      const expected = {
+        ...createTemplate(),
+        name: '겹친 저장',
+        segment: { startSec: 41, endSec: 50, sourceDurationSec: 180 },
+        semitoneShift: 3,
+        tempoRate: 1,
+        loopCount: 5,
+        restSeconds: 1,
+        sections: [chorus],
+        referencePitches: sortedEvents,
+        lastPracticedAt: 200,
+        updatedAt: 7
+      };
+      expect(results[7]).toEqual(expected);
+      await expect(store.getTemplate('song-template')).resolves.toEqual(expected);
+    });
+
+    describe('ensure a template exists', () => {
+      it('creates a missing template and returns the stored record', async () => {
+        const warmup = createWarmup();
+
+        const ensured = await store.ensureTemplate(warmup);
+
+        expect(ensured).toEqual(warmup);
+        await expect(store.getTemplate('warmup-template')).resolves.toEqual(ensured);
+      });
+
+      it('returns the stored record of an existing template and never overwrites it', async () => {
+        await store.saveTemplate(createWarmup({ name: 'Stored', loopCount: 5 }));
+        await store.updateTemplateLastPracticedAt('warmup-template', 50);
+        const before = await readStoredRecord('warmup-template');
+
+        const ensured = await store.ensureTemplate(createWarmup({ name: 'Given', loopCount: 3, updatedAt: 99 }));
+
+        expect(ensured).toEqual({ ...createWarmup({ name: 'Stored', loopCount: 5 }), lastPracticedAt: 50 });
+        expect(await readStoredRecord('warmup-template')).toEqual(before);
+      });
+
+      it('creates one record when called twice at once, and the second call keeps a time written in between', async () => {
+        const warmup = createWarmup();
+
+        const [first, written, second] = await Promise.all([
+          store.ensureTemplate(warmup),
+          store.updateTemplateLastPracticedAt('warmup-template', 50),
+          store.ensureTemplate({ ...warmup, name: 'Second' })
+        ]);
+
+        expect(first).toEqual(warmup);
+        expect(written).toEqual({ ...warmup, lastPracticedAt: 50 });
+        expect(second).toEqual({ ...warmup, lastPracticedAt: 50 });
+        await expect(store.listTemplates()).resolves.toEqual([{ ...warmup, lastPracticedAt: 50 }]);
+      });
+    });
+
+    describe('recordings without a song', () => {
+      it('round-trips a take without a song through recovery, saving, listing and deletion', async () => {
+        const draft = createDraft({ id: 'free-sing', templateId: null });
+        await store.startRecordingDraft(draft);
+        await store.appendRecordingChunk(draft.id, new Blob(['free'], { type: 'audio/webm' }));
+
+        await expect(store.recoverRecording(draft.id)).resolves.toMatchObject({ templateId: null, isFinal: false });
+        await store.finalizeRecording(draft.id, 1_000);
+
+        await expect(store.getRecording(draft.id)).resolves.toMatchObject({ templateId: null, isFinal: true });
+        await expect(store.listRecordings()).resolves.toEqual([
+          { id: 'free-sing', templateId: null, templateName: null, hasVideo: false, durationMs: 1_000, sizeBytes: 4, createdAt: 1 }
+        ]);
+
+        await store.deleteRecording(draft.id);
+        await expect(store.listRecordings()).resolves.toEqual([]);
+      });
+
+      it('tells a take without a song from a take of a deleted song in the summaries', async () => {
+        await store.saveTemplate(createTemplate());
+        const drafts = [
+          createDraft({ id: 'of-song', templateId: 'song-template', createdAt: 30 }),
+          createDraft({ id: 'of-deleted-song', templateId: 'deleted-song', createdAt: 20 }),
+          createDraft({ id: 'without-song', templateId: null, createdAt: 10 })
+        ];
+        for (const draft of drafts) {
+          await store.startRecordingDraft(draft);
+          await store.appendRecordingChunk(draft.id, new Blob(['take'], { type: 'audio/webm' }));
+          await store.finalizeRecording(draft.id, 500);
+        }
+
+        const summaries = await store.listRecordings();
+
+        expect(summaries.map(({ id, templateId, templateName }) => ({ id, templateId, templateName }))).toEqual([
+          { id: 'of-song', templateId: 'song-template', templateName: '2절 어려운 구간' },
+          { id: 'of-deleted-song', templateId: 'deleted-song', templateName: null },
+          { id: 'without-song', templateId: null, templateName: null }
+        ]);
+      });
     });
   });
 });

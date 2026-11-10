@@ -13,7 +13,8 @@ const IDS: AdIds = {
   androidAppId: 'ca-app-pub-1111111111111111~2222222222',
   bannerAdUnitId: 'ca-app-pub-1111111111111111/3333333333'
 };
-const NON_AD_VIEWS: AppViewName[] = ['launch', 'ad-choice', 'editor', 'warmup-editor', 'practice', 'result-audio', 'result-video'];
+// Redesign 2026-11 §4 R1-4, §8: of the tabs only Home has the banner; My songs has none.
+const NON_AD_VIEWS: AppViewName[] = ['launch', 'ad-choice', 'my-songs', 'practice', 'result-audio', 'result-video'];
 
 interface FakeConsentInfo {
   status: AdmobConsentStatus;
@@ -440,8 +441,8 @@ describe('native ads: banner (items 2, 3, 5)', () => {
   it('shows the hidden banner again on returning to Home or Settings', async () => {
     const h = setup();
     await choose(h, 'accepted');
-    h.ads.beforeViewChange('editor');
-    h.ads.afterViewChange('editor');
+    h.ads.beforeViewChange('practice');
+    h.ads.afterViewChange('practice');
     await flush();
     h.ads.afterViewChange('settings');
     await flush();
@@ -504,6 +505,27 @@ describe('native ads: banner (items 2, 3, 5)', () => {
     hide.resolve();
     await flush();
     expect(h.inset()).toBe(0);
+  });
+
+  // Redesign 2026-11 §4 R1-4: switching to My songs gives the banner's space back, so the tab bar and the content
+  // padding drop to the bottom; switching back to Home reserves it again.
+  it('gives the reserved space back on a switch to My songs and reserves it again back on Home', async () => {
+    const h = setup();
+    await choose(h, 'accepted');
+    reportBannerHeight(h, 56);
+
+    h.ads.beforeViewChange('my-songs');
+    h.ads.afterViewChange('my-songs');
+    await flush();
+    expect(h.fake.plugin.hideBanner).toHaveBeenCalledTimes(1);
+    expect(h.inset()).toBe(0);
+
+    h.ads.beforeViewChange('home');
+    h.ads.afterViewChange('home');
+    await flush();
+    expect(h.fake.plugin.resumeBanner).toHaveBeenCalledTimes(1);
+    reportBannerHeight(h, 56);
+    expect(h.inset()).toBe(56);
   });
 
   it('returns the reserved space to 0 when the native side reports the hidden size', async () => {

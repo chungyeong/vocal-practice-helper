@@ -3,7 +3,7 @@ import type { AdIds } from './ads/admob-ids';
 import { createNativeAds, type NativeAds } from './ads/native-ads';
 import { deriveAppLaunchState } from './app-settings';
 import { createAppShell } from './app-shell';
-import { createStartPracticeHandler, LocalPracticeSession, updatePracticeTemplate } from './app-runtime';
+import { createStartPracticeHandler, LocalPracticeSession } from './app-runtime';
 import { LocalAudioEngine } from './audio/engine';
 import { LivePitchMonitor } from './audio/live-pitch-monitor';
 import { NextLivePitchMonitor } from './audio/next-live-pitch-monitor';
@@ -26,7 +26,7 @@ import {
 } from './practice/recording-lifecycle';
 import { markLaunchGateSeen, nativePlatform } from './privacy';
 import { createSettingsWiring } from './settings/settings-wiring';
-import { isDeleteDatabaseBlockedError, LocalPracticeStore, type LocalRecording } from './storage/local-store';
+import { isDeleteDatabaseBlockedError, LocalPracticeStore, type LocalRecording, type PracticeTemplate } from './storage/local-store';
 import { renderApp, type AppPlatform, type LocalPracticeApp, type RenderAppOptions } from './ui/app';
 import { renderBootstrapFailure } from './ui/bootstrap-error';
 import { registerPwa } from './pwa';
@@ -285,29 +285,18 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     ...settings.handlers,
     ...practice.handlers,
     ...recovery.handlers,
-    onAnalyzeReferencePitches: (onProgress, signal, range) => audio.analyzeReferencePitches({
-      onProgress: ({ ratio }) => onProgress(ratio),
-      signal,
-      ...(range.kind === 'segment' ? {
-        startSec: range.startSec,
-        endSec: range.endSec
-      } : {})
-    }),
-    onSaveTemplateEdit: async (templateId, input) => {
-      const existing = await store.getTemplate(templateId);
-      if (!existing) {
-        throw new Error('저장된 템플릿을 찾을 수 없습니다.');
-      }
-      const updated = updatePracticeTemplate(existing, input, Date.now());
-      await store.saveTemplate(updated);
-      practice.updateCurrentTemplate(updated);
-      app.setTemplates(await store.listTemplates());
-      return updated;
-    },
-    onPracticeTitleChange: async (templateId, name) => {
+    // A name typed in My songs writes only the name (redesign §4 R1-4, renaming); a list that could not be reloaded
+    // is no rename failure.
+    onRenameTemplate: async (templateId, name) => {
       const updated = await store.updateTemplateTitle(templateId, name, Date.now());
       practice.updateCurrentTemplate(updated);
-      app.setTemplates(await store.listTemplates());
+      let templates: PracticeTemplate[];
+      try {
+        templates = await store.listTemplates();
+      } catch {
+        return { template: updated, listRefresh: 'list-refresh-failed' };
+      }
+      app.setTemplates(templates);
       return updated;
     },
     onPracticeRepeatSettingsChange: async ({ loopCount, restSeconds }) => {
@@ -342,10 +331,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         await stopActiveRecording(currentRecordingToken);
         return false;
       }
-      const currentTemplate = practice.currentTemplate();
-      if (!currentTemplate) {
-        throw new Error('먼저 원곡 파일을 선택해 연습 템플릿을 만드세요.');
-      }
+      // Free sing has no current template: its take is saved without a song (redesign §4 R1-4, free sing).
+      const templateId = practice.currentTemplate()?.id ?? null;
       const token = recordingCoordinator.begin();
       if (!token) {
         return false;
@@ -360,7 +347,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         recordingPitchSamples = [];
         const startedRecording = await startLocalRecording({
           recordingId: crypto.randomUUID(),
-          templateId: currentTemplate.id,
+          templateId,
           sink: store,
           drawPitchOverlay: (context, width, height) => drawPitchOverlay(context, width, height, latestPitch, recordingPitchSamples, runtimeLocale.current()),
           getPitchSamples: () => recordingPitchSamples,

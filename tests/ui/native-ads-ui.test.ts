@@ -50,6 +50,8 @@ let root: HTMLDivElement;
 beforeEach(() => {
   root = document.createElement('div');
   document.body.append(root);
+  // A tab switch shows the new tab from its top; jsdom has no scrolling.
+  vi.stubGlobal('scrollTo', vi.fn());
 });
 
 afterEach(() => {
@@ -253,7 +255,7 @@ describe('the view reports the native ads controller follows (Native app ads 2)'
 
     click(root, '[data-action="open-settings"]');
     click(root, '[data-action="open-library"]');
-    click(root, '[data-action="new-template"]');
+    click(root, '[data-action="open-my-songs"]');
 
     expect(seen).toEqual([
       'after:home:home',
@@ -261,8 +263,8 @@ describe('the view reports the native ads controller follows (Native app ads 2)'
       'after:settings:settings',
       'before:home:settings',
       'after:home:home',
-      'before:editor:home',
-      'after:editor:editor'
+      'before:my-songs:home',
+      'after:my-songs:my-songs'
     ]);
   });
 
@@ -347,15 +349,16 @@ describe('the confirmation dialog reports (Native app ads 2)', () => {
     expect(shownAtReport).toEqual([false]);
   });
 
-  it('reports the template deletion dialog on Home, and its close when the student leaves Home', () => {
+  it('reports the template deletion dialog on My songs, and its close when the student leaves My songs', () => {
     const onDialogOpenChange = vi.fn();
     const app = renderApp(root, { platform: 'android', adConsent: 'accepted', onDialogOpenChange });
     app.setTemplates([warmupTemplate()]);
+    click(root, '[data-action="open-my-songs"]');
 
     click(root, '[data-action="request-delete-template"][data-template-id="w1"]');
     expect(onDialogOpenChange.mock.calls).toEqual([[true]]);
 
-    click(root, '[data-action="open-settings"]');
+    click(root, '[data-tab-bar] [data-action="open-home"]');
     expect(root.querySelector('.confirm-dialog')).toBeNull();
     expect(onDialogOpenChange.mock.calls).toEqual([[true], [false]]);
   });
@@ -364,6 +367,7 @@ describe('the confirmation dialog reports (Native app ads 2)', () => {
     const onDialogOpenChange = vi.fn();
     const app = renderApp(root, { platform: 'android', adConsent: 'accepted', onDialogOpenChange });
     app.setTemplates([warmupTemplate()]);
+    click(root, '[data-action="open-my-songs"]');
     click(root, '[data-action="request-delete-template"][data-template-id="w1"]');
 
     app.setTemplates([warmupTemplate()]);
@@ -373,7 +377,7 @@ describe('the confirmation dialog reports (Native app ads 2)', () => {
 });
 
 describe('no ad container in the page (validation criterion 7, Native app ads 2)', () => {
-  it.each(['web', 'android'] as const)('renders no ad container on the %s Home, Settings or Editor', (platform) => {
+  it.each(['web', 'android'] as const)('renders no ad container on the %s Home, Settings or My songs', (platform) => {
     renderApp(root, { platform, adConsent: 'accepted' });
     expect(root.querySelector(AD_CONTAINER)).toBeNull();
 
@@ -381,7 +385,7 @@ describe('no ad container in the page (validation criterion 7, Native app ads 2)
     expect(root.querySelector(AD_CONTAINER)).toBeNull();
 
     click(root, '[data-action="open-library"]');
-    click(root, '[data-action="new-template"]');
+    click(root, '[data-action="open-my-songs"]');
     expect(root.querySelector(AD_CONTAINER)).toBeNull();
   });
 });

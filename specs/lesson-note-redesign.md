@@ -44,6 +44,10 @@ session. If consent/configuration/network is absent, it is skipped.
 
 ### Home and library
 
+(Superseded from R1-4 by `specs/redesign-2026-11.md` §4: Home with the
+이어서 연습 card, 새로 시작 tiles and recent songs; the library moves to the 내 곡
+tab.)
+
 Home starts with a small “continue practice” action, then a dense chronological
 list. Each row shows title, source/segment context, key, and loop count.
 Warm-up is a visually distinct reference-note row with a restrained piano-key
@@ -63,6 +67,8 @@ to the launch gate and every screen without an intermediate flash. The stored
 choice never leaves the browser.
 
 ## Piano scale reference
+
+(From R1-4 the explicit warm-up controls are gone with the warm-up editor; Home starts one built-in warm-up, `specs/redesign-2026-11.md` §4 "R1-4 구현 기준". R4 brings the warm-up program.)
 
 Warm-up is a configurable piano scale: start note, maximum note, interval, and
 direction are explicit controls rather than hidden behind a routine label.

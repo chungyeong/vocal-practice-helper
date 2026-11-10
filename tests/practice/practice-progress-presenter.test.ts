@@ -24,6 +24,14 @@ function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemp
   };
 }
 
+// A song opens from Home's recent songs, a warm-up made earlier from My songs (redesign §4 R1-4).
+function openFromLibrary(root: HTMLElement, template: PracticeTemplate): void {
+  if (template.type === 'warmup') {
+    root.querySelector<HTMLButtonElement>('[data-action="open-my-songs"]')?.click();
+  }
+  root.querySelector<HTMLButtonElement>(`[data-action="open-template"][data-template-id="${template.id}"]`)?.click();
+}
+
 async function openPractice(root: HTMLElement, template: PracticeTemplate, locale: () => AppLocale = () => 'en') {
   const app = renderApp(root, {
     locale: 'en',
@@ -32,7 +40,7 @@ async function openPractice(root: HTMLElement, template: PracticeTemplate, local
     onOpenTemplate: async () => template
   });
   app.setTemplates([template]);
-  root.querySelector<HTMLButtonElement>(`[data-template-id="${template.id}"]`)?.click();
+  openFromLibrary(root, template);
   await vi.waitFor(() => expect(root.querySelector('.practice-message')).not.toBeNull());
   const presenter = createPracticeProgressPresenter({
     view: app,
@@ -116,20 +124,22 @@ async function openWarmupThroughWiring(root: HTMLElement) {
     store: {
       getTemplate: async () => template,
       getSourceBlob: async () => null,
-      saveTemplate: async () => undefined,
       listTemplates: async () => [template],
       deleteTemplate: async () => undefined,
-      updateWarmupTemplate: async () => template,
       updateTemplateSegment: async () => template,
       updateTemplateSections: async () => template,
       updateTemplatePlayback: async () => template,
-      setLastPracticeTemplateId: async () => undefined
+      setLastPracticeTemplateId: async () => undefined,
+      updateTemplateLastPracticedAt: async () => template,
+      updateTemplateReferencePitches: async () => template,
+      ensureTemplate: async () => template
     },
     audio: {
       load: vi.fn(async () => 0),
       unload: vi.fn(),
-      getWaveformPeaks: vi.fn(() => []),
-      preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true }))
+      preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })),
+      // The warm-up this test opens starts no analysis.
+      analyzeReferencePitches: vi.fn(async () => [])
     },
     session: {
       playbackState: 'idle',
@@ -153,7 +163,7 @@ async function openWarmupThroughWiring(root: HTMLElement) {
   });
   app = renderApp(root, { locale: 'en', languagePreference: 'en', onStartPitchMonitor: () => undefined, ...wiring.handlers });
   app.setTemplates([template]);
-  root.querySelector<HTMLButtonElement>(`[data-template-id="${template.id}"]`)?.click();
+  openFromLibrary(root, template);
   await vi.waitFor(() => expect(root.querySelector('[data-target-note]')).not.toBeNull());
   root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.click();
   await vi.waitFor(() => expect(warmup.play).toHaveBeenCalledOnce());
@@ -181,10 +191,13 @@ describe('practice progress presenter', () => {
   beforeEach(() => {
     root = document.createElement('div');
     document.body.append(root);
+    // A tab switch shows the new tab from its top; jsdom has no scrolling.
+    vi.stubGlobal('scrollTo', vi.fn());
   });
 
   afterEach(() => {
     root.remove();
+    vi.unstubAllGlobals();
   });
 
   it('shows the interrupted message and Resume after a system interruption while playing', async () => {

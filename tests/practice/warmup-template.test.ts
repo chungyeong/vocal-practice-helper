@@ -1,5 +1,4 @@
-import { createWarmupTemplate, reviseWarmupTemplate, warmupEditorValues } from '../../src/practice/warmup-template';
-import type { PracticeTemplate } from '../../src/storage/local-store';
+import { BUILTIN_WARMUP_ID, builtinWarmupTemplate, createWarmupTemplate } from '../../src/practice/warmup-template';
 
 const KOREAN_PATTERN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 
@@ -119,50 +118,31 @@ describe('local warm-up template', () => {
     expect(template.source.durationSec).toBe(2 * 20 + 19);
   });
 
-  it('revises a warm-up in place with its id and creation time', () => {
-    const existing = createWarmupTemplate(
-      { kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 3, restSeconds: 2, name: 'Mine' },
-      { locale: 'en', createId: () => 'w1', now: () => 10 }
-    );
+  // Redesign 2026-11 §4 "R1-4 구현 기준" (목 풀기 시작): one built-in warm-up with a fixed id.
+  describe('built-in warm-up', () => {
+    it('is the C3–C4 up-and-down scale at 80 BPM, 3 passes and 2 s rest under the fixed id, created at the given time', () => {
+      const template = builtinWarmupTemplate(1_000, '기본 목 풀기');
 
-    const revised = reviseWarmupTemplate(
-      existing,
-      { kind: 'scale', startNote: 'D3', highestNote: 'D4', stepDegrees: 3, direction: 'up-down', bpm: 90, passes: 5, restSeconds: 1, name: 'Mine' },
-      { locale: 'en', now: () => 20 }
-    );
-
-    expect(revised).toMatchObject({
-      id: 'w1',
-      name: 'Mine',
-      createdAt: 10,
-      updatedAt: 20,
-      loopCount: 5,
-      restSeconds: 1,
-      warmup: { kind: 'scale', startNote: 'D3', highestNote: 'D4', stepDegrees: 3, direction: 'up-down', bpm: 90, passes: 5 }
+      expect(BUILTIN_WARMUP_ID).toBe('builtin-warmup');
+      expect(template).toEqual(createWarmupTemplate(
+        { kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up-down', bpm: 80, passes: 3, restSeconds: 2, name: '기본 목 풀기' },
+        { locale: 'ko', createId: () => 'builtin-warmup', now: () => 1_000 }
+      ));
+      expect(template).toMatchObject({
+        id: 'builtin-warmup',
+        name: '기본 목 풀기',
+        type: 'warmup',
+        loopCount: 3,
+        restSeconds: 2,
+        warmup: { kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up-down', bpm: 80, passes: 3 },
+        createdAt: 1_000,
+        updatedAt: 1_000
+      });
     });
-  });
 
-  it('reads editor values from a stored scale, using the actual pass count', () => {
-    const stored = createWarmupTemplate(
-      { kind: 'scale', startNote: 'F#3', highestNote: 'G#4', stepDegrees: 5, direction: 'down', bpm: 115, passes: 3, restSeconds: 4.5, name: 'Sharp' },
-      { locale: 'en' }
-    );
-    const template: PracticeTemplate = { ...stored, loopCount: 11 };
-
-    expect(warmupEditorValues(template)).toEqual({
-      kind: 'scale', startNote: 'F♯3', highestNote: 'G♯4', stepDegrees: 5, direction: 'down', bpm: 115, passes: 11, restSeconds: 4.5, name: 'Sharp'
-    });
-  });
-
-  it('reads a legacy lip-trill warm-up as the one-octave up-and-down scale', () => {
-    const legacy = {
-      ...createWarmupTemplate({ kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 2, restSeconds: 2 }, { locale: 'en' }),
-      name: 'Old trill',
-      warmup: { kind: 'lip-trill', root: 'A3', bpm: 65, passes: 2 }
-    } satisfies PracticeTemplate;
-
-    expect(warmupEditorValues(legacy)).toEqual({
-      kind: 'scale', startNote: 'A3', highestNote: 'A4', stepDegrees: 2, direction: 'up-down', bpm: 65, passes: 2, restSeconds: 2, name: 'Old trill'
+    it('stores the name it is given in any locale', () => {
+      expect(builtinWarmupTemplate(5, 'Basic warm-up').name).toBe('Basic warm-up');
+      expect(builtinWarmupTemplate(5, 'Calentamiento básico')).toMatchObject({ id: 'builtin-warmup', createdAt: 5, updatedAt: 5 });
     });
   });
 });

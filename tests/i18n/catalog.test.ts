@@ -1,4 +1,4 @@
-import { appSourceCopy, bootstrapFailureCopy, nativeAdCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, loopCountLabel, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, type AppLocale } from '../../src/i18n/catalog';
+import { appSourceCopy, bootstrapFailureCopy, nativeAdCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, newSongName, builtinWarmupName, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
 import { liveVerdictWords, practiceScreenCopy, practiceTargetStatus, sectionCopy } from '../../src/i18n/catalog';
 import type { LiveVerdict } from '../../src/practice/live-verdict';
@@ -21,7 +21,6 @@ type PitchShiftFailureReason =
 type PlaybackFailureReason = PitchShiftFailureReason | 'source-not-loaded' | 'audio-unavailable' | 'unknown';
 type PitchShiftCapabilityMessage = (locale: AppLocale, reason: PitchShiftFailureReason) => string;
 type PlaybackFailureMessage = (locale: AppLocale, reason: PlaybackFailureReason) => string;
-type ReferenceLegendMessage = (locale: AppLocale, variant: 'manual' | 'automatic') => string;
 
 const pitchShiftCapabilityMessage = (catalogModule as unknown as {
   pitchShiftCapabilityMessage?: PitchShiftCapabilityMessage;
@@ -29,9 +28,6 @@ const pitchShiftCapabilityMessage = (catalogModule as unknown as {
 const playbackFailureMessage = (catalogModule as unknown as {
   playbackFailureMessage?: PlaybackFailureMessage;
 }).playbackFailureMessage;
-const referenceLegendMessage = (catalogModule as unknown as {
-  referenceLegendMessage?: ReferenceLegendMessage;
-}).referenceLegendMessage;
 
 type TargetStatus = { verdict: 'on-target' | 'high' | 'low'; targetNote: string; kind: 'warmup' | 'estimate' | 'manual' };
 interface TakeSummaryCopyShape {
@@ -91,28 +87,17 @@ describe('local interface translations', () => {
     expect(localizeAppCopy('es', '2개')).toBe('2 elementos');
   });
 
-  it.each<Exclude<AppLocale, 'ko'>>(['en', 'ja', 'zh-CN', 'zh-TW', 'es'])('localizes the legacy manual reference lane copy that is still rendered for %s', (locale) => {
-    for (const source of [appSourceCopy.manualReferenceTitle, appSourceCopy.manualReferenceLaneDescription, appSourceCopy.manualReferenceLaneAria]) {
-      expect(localizeAppCopy(locale, source)).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/u);
-    }
-  });
-
-  it('drops the source copy that only the removed manual reference-note editor rendered', () => {
+  it('drops the source copy and the labels that only the removed editors rendered', () => {
     for (const key of [
       'unitOctave', 'noReferenceNotesYet', 'clearAllAction', 'manualReferenceLegend', 'manualReferenceHint', 'octaveDownAction', 'octaveUpAction',
       'editReferenceGuideAction', 'addReferenceGuideAction', 'referenceGuideOptionalTitle', 'referenceGuideOptionalHint', 'referenceGuideTitle',
-      'referenceGuideHint', 'closeAction'
+      'referenceGuideHint', 'closeAction', 'manualReferenceTitle', 'manualReferenceLaneDescription', 'manualReferenceLaneAria'
     ]) {
       expect(appSourceCopy, key).not.toHaveProperty(key);
     }
-    expect(catalogModule).not.toHaveProperty('referencePianoKeyLabel');
-    expect(catalogModule).not.toHaveProperty('referencePianoKeyboardLabel');
-  });
-
-  it.each<Exclude<AppLocale, 'ko'>>(['en', 'ja', 'zh-CN', 'zh-TW', 'es'])('localizes the automatic local-reference explanation for %s', (locale) => {
-    expect(localizeAppCopy(locale, '자동 분석 기준선')).not.toBe('자동 분석 기준선');
-    expect(localizeAppCopy(locale, '이 기기에서 원곡을 분석해 기준선을 만듭니다. 반주가 복잡하면 일부 음이 다를 수 있습니다.')).not.toContain('반주가');
-    expect(localizeAppCopy(locale, '주황 점선은 자동 분석 기준선, 파란 선은 내 목소리입니다.')).not.toContain('내 목소리');
+    for (const name of ['referencePianoKeyLabel', 'referencePianoKeyboardLabel', 'referenceLegendMessage', 'segmentRangeLabel', 'loopCountLabel', 'warmupIntervalLabel']) {
+      expect(catalogModule, name).not.toHaveProperty(name);
+    }
   });
 
   it.each<Exclude<AppLocale, 'ko'>>(['en', 'ja', 'zh-CN', 'zh-TW', 'es'])('localizes the whole-practice pitch-range label for %s', (locale) => {
@@ -131,15 +116,8 @@ describe('local interface translations', () => {
     ['zh-CN', '钢琴音阶'],
     ['zh-TW', '鋼琴音階'],
     ['es', 'Escala de piano']
-  ])('localizes the complete new piano-scale route for %s', (locale, expectedScale) => {
+  ])('localizes the piano-scale name for %s', (locale, expectedScale) => {
     expect(localizeAppCopy(locale, '피아노 스케일')).toBe(expectedScale);
-    expect(localizeAppCopy(locale, '시작음')).not.toBe('시작음');
-    expect(localizeAppCopy(locale, '최고음')).not.toBe('최고음');
-    expect(localizeAppCopy(locale, '진행 간격')).not.toBe('진행 간격');
-    expect(localizeAppCopy(locale, '진행 방향')).not.toBe('진행 방향');
-    expect(localizeAppCopy(locale, '상행 후 하행')).not.toBe('상행 후 하행');
-    expect(localizeAppCopy(locale, '저장하고 스케일 시작')).not.toBe('저장하고 스케일 시작');
-    expect(localizeAppCopy(locale, '시작음과 최고음 사이를 선택한 간격으로 움직이는 피아노 스케일입니다. CC0 라이선스의 실제 피아노 샘플을 이 기기에서만 재생합니다.')).not.toContain('실제 피아노 샘플');
   });
 
   it.each<AppLocale>(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'])('keeps the canonical product name in the document title for %s', (locale) => {
@@ -199,8 +177,7 @@ describe('local interface translations', () => {
     expect(uiFeedbackMessage(locale, 'queued-key', { semitoneShift: -2 })).toBe(message);
   });
 
-  it('formats typed editor and practice feedback while preserving a user file name', () => {
-    expect(uiFeedbackMessage('en', 'source-selected', { sourceName: 'my-song.mp3' })).toContain('my-song.mp3');
+  it('formats typed practice feedback', () => {
     expect(uiFeedbackMessage('en', 'queued-key', { semitoneShift: -2 })).toContain('−2');
     expect(uiFeedbackMessage('es', 'recording-generic')).not.toContain('녹음');
     expect(uiFeedbackMessage('en', 'template-open-failed')).not.toBe(uiFeedbackMessage('en', 'source-open-failed'));
@@ -325,35 +302,29 @@ describe('local interface translations', () => {
     expect(feedback('en', 'repeat-settings-save-failed')).toBe('Could not save repeat settings. Try again.');
   });
 
-  it.each<AppLocale>(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'])('provides every typed editor and practice feedback fallback for %s', (locale) => {
-    const feedback = uiFeedbackMessage as (selectedLocale: AppLocale, key: string, params?: { sourceName?: string; semitoneShift?: number }) => string;
+  it.each<AppLocale>(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'])('provides every typed practice feedback fallback for %s', (locale) => {
+    const feedback = uiFeedbackMessage as (selectedLocale: AppLocale, key: string, params?: { semitoneShift?: number }) => string;
 
     for (const key of [
-      'microphone-recording', 'recording-generic', 'source-preview-unavailable',
-      'invalid-range', 'source-preview-play-failed', 'source-required', 'source-preparing', 'source-open-failed', 'template-open-failed',
-      'warmup-create-failed', 'playback-start-failed',
-      'source-selected', 'source-analyze-failed', 'source-preview-resume-failed', 'leave-recording-failed', 'queued-key',
-      'template-save-failed', 'template-delete-failed', 'recording-recover-failed', 'recording-discard-failed',
+      'microphone-recording', 'recording-generic', 'source-open-failed', 'template-open-failed',
+      'playback-start-failed', 'leave-recording-failed', 'queued-key',
+      'template-delete-failed', 'recording-recover-failed', 'recording-discard-failed',
       'repeat-settings-save-failed'
     ] as const) {
-      expect(feedback(locale, key, { sourceName: 'song.mp3', semitoneShift: -2 })).toEqual(expect.any(String));
-      expect(feedback(locale, key, { sourceName: 'song.mp3', semitoneShift: -2 }).length).toBeGreaterThan(0);
+      expect(feedback(locale, key, { semitoneShift: -2 })).toEqual(expect.any(String));
+      expect(feedback(locale, key, { semitoneShift: -2 }).length).toBeGreaterThan(0);
     }
   });
 
-  describe('failure visibility and warm-up edit copy (Failure visibility 1-4, warm-up contract 8-9)', () => {
+  describe('failure visibility copy (Failure visibility 1-4, warm-up contract 9)', () => {
     const NEW_FEEDBACK_KEYS = [
       'template-delete-list-stale',
       'recording-discard-list-stale',
       'recovery-list-failed',
-      'warmup-save-failed',
-      'warmup-missing',
-      'warmup-range-invalid',
       'settings-theme-save-failed',
       'settings-language-save-failed',
       'settings-ad-consent-save-failed',
       'settings-calibration-save-failed',
-      'warmup-save-list-stale',
       'recording-storage-low',
       'template-source-missing',
       'recording-delete-missing',
@@ -392,14 +363,6 @@ describe('local interface translations', () => {
         'zh-CN': '练习已删除，但无法刷新列表。重新打开应用后列表会更新。',
         'zh-TW': '練習已刪除，但無法重新整理清單。重新開啟應用程式後清單會更新。',
         es: 'La práctica se eliminó, pero no se pudo actualizar la lista. Se actualizará cuando vuelvas a abrir la aplicación.'
-      }],
-      ['warmup-save-list-stale', {
-        ko: '워밍업 변경사항을 저장했지만 목록을 새로 고치지 못했습니다. 앱을 다시 열면 목록이 업데이트됩니다.',
-        en: 'The warm-up changes were saved, but the list could not be refreshed. It updates when you open the app again.',
-        ja: 'ウォームアップの変更は保存しましたが、一覧を更新できませんでした。アプリを開き直すと一覧が更新されます。',
-        'zh-CN': '热身更改已保存，但无法刷新列表。重新打开应用后列表会更新。',
-        'zh-TW': '暖身變更已儲存，但無法重新整理清單。重新開啟應用程式後清單會更新。',
-        es: 'Los cambios del calentamiento se guardaron, pero no se pudo actualizar la lista. Se actualizará cuando vuelvas a abrir la aplicación.'
       }]
     ] as const)('says %s updates when the app is opened again', (key, expected) => {
       for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
@@ -473,22 +436,6 @@ describe('local interface translations', () => {
       expect(warmupDefaultName(locale, { startNote: 'C3', highestNote: 'C4', stepDegrees: 6, direction: 'up' })).toBe(expected);
     });
 
-    it('translates the warm-up edit title in every non-Korean locale', () => {
-      const title = (appSourceCopy as Record<string, string>).editScaleTitle ?? '';
-      expect(title).toMatch(KOREAN);
-      for (const locale of ['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
-        expect(localizeAppCopy(locale, title)).not.toMatch(KOREAN);
-      }
-    });
-
-    it('writes the warm-up edit title in each non-English locale instead of pasting the English title', () => {
-      const title = (appSourceCopy as Record<string, string>).editScaleTitle ?? '';
-      const english = localizeAppCopy('en', title);
-      expect(english).not.toBe(title);
-      for (const locale of ['ja', 'zh-CN', 'zh-TW', 'es'] as const) {
-        expect(localizeAppCopy(locale, title)).not.toBe(english);
-      }
-    });
   });
 
   it('formats every finite pitch-shift capability reason as a complete six-locale explanation', () => {
@@ -533,38 +480,6 @@ describe('local interface translations', () => {
       expect(playbackFailureMessage(locale, 'unknown')).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
       expect(playbackFailureMessage(locale, 'unknown')).not.toContain('vendor secret 42');
     }
-  });
-
-  it('formats typed manual and automatic reference legends in every supported locale', () => {
-    expect(typeof referenceLegendMessage).toBe('function');
-    if (!referenceLegendMessage) {
-      return;
-    }
-
-    expect(referenceLegendMessage('en', 'manual')).toBe(
-      'The orange dashed line is the reference pitch; the blue line is your voice.'
-    );
-    expect(referenceLegendMessage('en', 'automatic')).toBe(
-      'The orange dashed line is the automatic reference estimate; the blue line is your voice.'
-    );
-    for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
-      expect(referenceLegendMessage(locale, 'manual')).not.toBe('');
-      expect(referenceLegendMessage(locale, 'automatic')).not.toBe('');
-      expect(referenceLegendMessage(locale, 'manual')).not.toBe(referenceLegendMessage(locale, 'automatic'));
-      if (locale !== 'ko') {
-        expect(`${referenceLegendMessage(locale, 'manual')} ${referenceLegendMessage(locale, 'automatic')}`)
-          .not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
-      }
-    }
-  });
-
-  it('uses singular repetition grammar for a single loop in English and Spanish', () => {
-    expect(loopCountLabel('en', 1)).toBe('1 repetition');
-    expect(loopCountLabel('es', 1)).toBe('1 repetición');
-    expect(loopCountLabel('en', 3)).toBe('3 repetitions');
-    expect(loopCountLabel('es', 20)).toBe('20 repeticiones');
-    expect(loopCountLabel('ko', 1)).toBe('1회 반복');
-    expect(loopCountLabel('ja', 1)).toBe('1回の反復');
   });
 
   it('keeps the Spanish template-deletion body a continuation of the leading template name', () => {
@@ -1026,6 +941,112 @@ describe('saved section and resume copy (redesign §5-5 R1-3)', () => {
   it('names the default section with the word the range sheet uses for a section in each locale', () => {
     for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
       expect(sectionCopy(locale).defaultName(1), locale).toContain(practiceScreenCopy(locale).rangeSheetTitle);
+    }
+  });
+});
+
+// Redesign 2026-11 §4 "R1-4 구현 기준": the failure lines and the progress of the automatic reference and the recent
+// practice time, and the names a song added from a file and the built-in warm-up get, in all six languages.
+describe('automatic reference, recent practice time and library name copy (redesign §4 R1-4)', () => {
+  const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+  const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
+  const OTHER_LOCALES = ['ja', 'zh-CN', 'zh-TW', 'es'] as const;
+  const FAILURE_KEYS = ['last-practiced-save-failed', 'reference-save-failed', 'reference-analysis-failed'] as const;
+  const feedback = uiFeedbackMessage as (locale: AppLocale, key: string, parameters?: { percent?: number }) => string;
+
+  it.each(FAILURE_KEYS)('words the %s failure in every locale without Hangul or pasted English outside Korean', (key) => {
+    const english = feedback('en', key);
+    expect(feedback('ko', key)).toMatch(KOREAN);
+    expect(english.length).toBeGreaterThan(0);
+    expect(english).not.toMatch(KOREAN);
+    for (const locale of OTHER_LOCALES) {
+      expect(feedback(locale, key).length, locale).toBeGreaterThan(0);
+      expect(feedback(locale, key), locale).not.toMatch(KOREAN);
+      expect(feedback(locale, key), locale).not.toBe(english);
+    }
+  });
+
+  it('keeps the new failures apart from each other and from the last practice failure in every locale', () => {
+    for (const locale of LOCALES) {
+      const texts = [...FAILURE_KEYS, 'last-practice-save-failed'].map((key) => feedback(locale, key));
+      expect(new Set(texts).size, locale).toBe(texts.length);
+    }
+  });
+
+  it('uses the Korean wording of the SDD', () => {
+    expect(feedback('ko', 'last-practiced-save-failed')).toBe('최근 연습 시각을 저장하지 못했어요');
+    expect(feedback('ko', 'reference-save-failed')).toBe('기준을 저장하지 못했어요');
+    expect(feedback('ko', 'reference-analysis-failed')).toBe('기준을 만들지 못했어요');
+    expect(feedback('ko', 'reference-analysis-progress', { percent: 42 })).toBe('기준 만드는 중 42%');
+    expect(newSongName('ko')).toBe('새 곡');
+    expect(builtinWarmupName('ko')).toBe('기본 목 풀기');
+  });
+
+  it.each(LOCALES)('writes the analysis progress with its whole percent in %s', (locale) => {
+    const at7 = feedback(locale, 'reference-analysis-progress', { percent: 7 });
+    expect(at7).toContain('7%');
+    expect(at7).not.toBe(feedback(locale, 'reference-analysis-progress', { percent: 8 }));
+    if (locale !== 'ko') {
+      expect(at7).not.toMatch(KOREAN);
+    }
+    if (locale !== 'en') {
+      expect(at7).not.toBe(feedback('en', 'reference-analysis-progress', { percent: 7 }));
+    }
+  });
+
+  it('names a new song and the built-in warm-up in every locale without Hangul or pasted English outside Korean', () => {
+    for (const name of [newSongName, builtinWarmupName]) {
+      expect(name('ko')).toMatch(KOREAN);
+      expect(name('en')).not.toMatch(KOREAN);
+      for (const locale of OTHER_LOCALES) {
+        expect(name(locale).length, locale).toBeGreaterThan(0);
+        expect(name(locale), locale).not.toMatch(KOREAN);
+        expect(name(locale), locale).not.toBe(name('en'));
+      }
+    }
+    for (const locale of LOCALES) {
+      expect(newSongName(locale), locale).not.toBe(builtinWarmupName(locale));
+    }
+  });
+});
+
+describe('Home, My songs, add song and free sing copy (redesign §4 R1-4)', () => {
+  const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+  const OTHER_LOCALES = ['ja', 'zh-CN', 'zh-TW', 'es'] as const;
+  const feedback = uiFeedbackMessage as (locale: AppLocale, key: string) => string;
+  const KOREAN_FEEDBACK: Record<string, string> = {
+    'take-list-failed': '테이크 목록을 불러오지 못했어요',
+    'song-add-list-stale': '곡을 추가했지만 목록을 새로 고치지 못했어요',
+    'song-rename-failed': '이름을 바꾸지 못했어요',
+    'song-rename-list-stale': '이름을 바꿨지만 목록을 새로 고치지 못했어요',
+    'range-open-save-failed': '구간을 저장하지 못해 열지 않았어요',
+    'warmup-open-failed': '목 풀기를 열지 못했어요',
+    'song-preparing': '곡 준비 중…'
+  };
+
+  it('writes the Korean failure and busy lines of the new screens as the specification words them', () => {
+    for (const [key, text] of Object.entries(KOREAN_FEEDBACK)) {
+      expect(feedback('ko', key), key).toBe(text);
+    }
+  });
+
+  it('translates them in every other locale without Hangul or pasted English', () => {
+    for (const key of Object.keys(KOREAN_FEEDBACK)) {
+      expect(feedback('en', key), key).not.toMatch(KOREAN);
+      for (const locale of OTHER_LOCALES) {
+        expect(feedback(locale, key).length, `${locale} ${key}`).toBeGreaterThan(0);
+        expect(feedback(locale, key), `${locale} ${key}`).not.toMatch(KOREAN);
+        expect(feedback(locale, key), `${locale} ${key}`).not.toBe(feedback('en', key));
+      }
+    }
+  });
+
+  it('names a take without a song as free sing and a take of a deleted song as a deleted song', () => {
+    expect(settingsDataCopy('ko').recordingFreeSingName).toBe('그냥 불러 보기');
+    expect(settingsDataCopy('ko').recordingNameFallback).toBe('삭제된 곡');
+    for (const locale of ['en', ...OTHER_LOCALES] as const) {
+      expect(settingsDataCopy(locale).recordingFreeSingName, locale).not.toMatch(KOREAN);
+      expect(settingsDataCopy(locale).recordingNameFallback, locale).not.toMatch(KOREAN);
     }
   });
 });

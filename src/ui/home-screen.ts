@@ -1,0 +1,123 @@
+import { findMatchingSection } from '../domain/sections';
+import { recentSongs } from '../domain/library';
+import { practiceRange } from '../domain/models';
+import { libraryCopy, sectionCopy, uiFeedbackMessage, type AppLocale, type LibraryCopy } from '../i18n/catalog';
+import type { PracticeTemplate } from '../storage/local-store';
+import { escapeAttribute, escapeHtml, rangeText } from './practice-screen';
+
+/**
+ * Markup of Home (S2) and of the tab bar of the tab screens (redesign §4 R1-4): from the top the title line with
+ * the settings gear, the resume card, the new start tiles, the recent songs and the recovery area the app builds.
+ * Copy is written for the locale; names the student gave are user copy.
+ */
+
+export type TabView = 'home' | 'my-songs';
+
+/** The audio files a song can be added from (redesign §4 R1-4, adding a song). */
+export const SONG_FILE_ACCEPT = 'audio/mpeg,audio/mp4,audio/wav';
+
+export interface LastPracticeState {
+  lastPracticeTemplateId: string | null;
+  lastPracticeReadFailed: boolean;
+}
+
+export interface HomeScreenState {
+  locale: AppLocale;
+  templates: readonly PracticeTemplate[];
+  lastPractice: LastPracticeState;
+  /** The recovery area of interrupted recordings, already built by the app; '' when there is none. */
+  recovery: string;
+  /** A song is being prepared from a picked file: the file tile shows it is busy. */
+  addingSong: boolean;
+}
+
+const ICONS = {
+  settings: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  file: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+  warmup: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l5-5 4 4 8-8"/><path d="M15 8h5v5"/></svg>',
+  freeSing: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+  play: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
+  home: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>',
+  songs: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>'
+} as const;
+
+export function homeScreenMarkup(state: HomeScreenState): string {
+  const copy = libraryCopy(state.locale);
+  return `<div class="tab-screen home-screen" data-tab-screen data-home-screen>`
+    + `<header class="tab-header"><h1 id="home-title" class="tab-title">${escapeHtml(copy.homeTitle)}</h1><button class="button button-quiet icon-button" type="button" data-action="open-settings" aria-label="${escapeAttribute(copy.settingsAction)}">${ICONS.settings}</button></header>`
+    + '<p class="home-message" role="status"></p>'
+    + resumeCardMarkup(state.templates, state.lastPractice, state.locale)
+    + newStartMarkup(copy, state.addingSong)
+    + recentSongsMarkup(state.templates, copy)
+    + state.recovery
+    + '</div>';
+}
+
+/** The tab bar of Home and My songs; the current tab is marked as the page. */
+export function tabBarMarkup(locale: AppLocale, current: TabView): string {
+  const copy = libraryCopy(locale);
+  const tab = (view: TabView, action: string, icon: string, label: string) => `<button class="tab-button" type="button" data-action="${action}"${view === current ? ' aria-current="page"' : ''}>${icon}<span>${escapeHtml(label)}</span></button>`;
+  return `<nav class="tab-bar" data-tab-bar aria-label="${escapeAttribute(copy.tabBarLabel)}">${tab('home', 'open-home', ICONS.home, copy.homeTab)}${tab('my-songs', 'open-my-songs', ICONS.songs, copy.mySongsTab)}</nav>`;
+}
+
+/**
+ * The hidden file input the file tile and the add-song sheet open; a picked file adds a song. It is not rendered, so
+ * it is no touch target of its own; a click from its control still opens the system file picker.
+ */
+export function songFileInputMarkup(): string {
+  return `<input type="file" accept="${SONG_FILE_ACCEPT}" data-song-file-input hidden>`;
+}
+
+/** The key of a song and its tempo when it is not 100% (redesign §4 R1-4, the resume card). */
+export function keyAndTempoSummary(template: PracticeTemplate, copy: LibraryCopy): string {
+  const tempoPercent = Math.round((template.tempoRate ?? 1) * 100);
+  const key = copy.keySummary(template.semitoneShift);
+  return tempoPercent === 100 ? key : `${key} · ${copy.tempoSummary(tempoPercent)}`;
+}
+
+/**
+ * The resume card: the last practice song with its current range, named by the saved section equal to it, as the
+ * whole song, or by its times, its key and tempo, and the button that opens it. Without such a song a short hint
+ * takes its place; a last practice song that could not be read is said there instead.
+ */
+function resumeCardMarkup(templates: readonly PracticeTemplate[], lastPractice: LastPracticeState, locale: AppLocale): string {
+  if (lastPractice.lastPracticeReadFailed) {
+    return `<p class="resume-card resume-card-failure" data-resume-read-failure role="status">${escapeHtml(uiFeedbackMessage(locale, 'last-practice-read-failed'))}</p>`;
+  }
+  const copy = libraryCopy(locale);
+  const template = templates.find((listed) => listed.id === lastPractice.lastPracticeTemplateId && listed.type === 'song');
+  if (!template) {
+    return `<p class="resume-card resume-card-empty" data-resume-empty>${escapeHtml(copy.resumeEmpty)}</p>`;
+  }
+  const durationSec = template.source.durationSec;
+  const section = findMatchingSection(template.sections ?? [], template.segment, durationSec);
+  const range = section ? section.name : template.segment === null ? sectionCopy(locale).wholeSong : rangeText(practiceRange(template.segment, durationSec));
+  return `<section class="resume-card" data-resume-card aria-labelledby="resume-title"><p class="kicker" id="resume-title">${escapeHtml(copy.resumeTitle)}</p>`
+    + `<strong class="resume-name" data-resume-name data-user-copy>${escapeHtml(template.name)}</strong>`
+    + `<p class="resume-meta"><span data-resume-range data-user-copy>${escapeHtml(range)}</span><span data-resume-summary>${escapeHtml(keyAndTempoSummary(template, copy))}</span></p>`
+    + `<button class="button button-primary button-wide" type="button" data-action="resume-practice" data-resume-template-id="${escapeAttribute(template.id)}">${escapeHtml(copy.resumeAction)}</button></section>`;
+}
+
+/** The three new start tiles: a file opens the system file picker at once, a warm-up or free sing opens Practice. */
+function newStartMarkup(copy: LibraryCopy, addingSong: boolean): string {
+  const tile = (action: string, icon: string, label: string, busy = false) => `<button class="start-tile" type="button" data-action="${action}"${busy ? ' aria-busy="true"' : ''}>${icon}<span>${escapeHtml(label)}</span></button>`;
+  return `<section class="new-start" data-new-start aria-labelledby="new-start-title"><h2 id="new-start-title" class="tab-section-title">${escapeHtml(copy.newStartTitle)}</h2><div class="start-tiles">`
+    + tile('pick-song-file', ICONS.file, copy.fileTile, addingSong)
+    + tile('start-builtin-warmup', ICONS.warmup, copy.warmupTile)
+    + tile('start-free-sing', ICONS.freeSing, copy.freeSingTile)
+    + `</div>${songFileInputMarkup()}</section>`;
+}
+
+/** The three most recently practised songs, each with its summary and a play button that opens it; none without songs. */
+function recentSongsMarkup(templates: readonly PracticeTemplate[], copy: LibraryCopy): string {
+  const songs = recentSongs(templates, 3);
+  if (songs.length === 0) {
+    return '';
+  }
+  const rows = songs.map((song) => {
+    const summary = `${copy.fileBadge} · ${copy.sectionCount(song.sections?.length ?? 0)} · ${copy.keySummary(song.semitoneShift)}`;
+    return `<li class="recent-song" data-recent-song><span class="row-main"><strong data-recent-name data-user-copy>${escapeHtml(song.name)}</strong><small data-recent-summary>${escapeHtml(summary)}</small></span>`
+      + `<button class="round-play" type="button" data-action="open-template" data-template-id="${escapeAttribute(song.id)}" aria-label="${escapeAttribute(copy.openSong(song.name))}">${ICONS.play}</button></li>`;
+  }).join('');
+  return `<section class="recent-songs" data-recent-songs aria-labelledby="recent-title"><div class="tab-section-heading"><h2 id="recent-title" class="tab-section-title">${escapeHtml(copy.recentTitle)}</h2><button class="button button-quiet" type="button" data-action="open-my-songs">${escapeHtml(copy.seeAll)}</button></div><ul class="song-list">${rows}</ul></section>`;
+}

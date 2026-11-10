@@ -136,7 +136,7 @@ function clickAction(root: HTMLElement, action: string): void {
   click(root, `[data-action="${action}"]`);
 }
 
-function clickTemplateAction(root: HTMLElement, action: 'edit-template' | 'open-template' | 'request-delete-template', templateId: string): void {
+function clickTemplateAction(root: HTMLElement, action: 'open-template' | 'open-whole-song' | 'rename-song' | 'request-delete-template', templateId: string): void {
   click(root, `[data-action="${action}"][data-template-id="${templateId}"]`);
 }
 
@@ -146,8 +146,7 @@ function clickRecordingAction(root: HTMLElement, action: 'recover-recording' | '
 
 const VIEW_STATUS_LINES: Readonly<Record<string, string>> = {
   home: '.home-message',
-  editor: '.form-message',
-  'warmup-editor': '.form-message',
+  'my-songs': '.my-songs-message',
   practice: '.practice-message',
   settings: '.settings-message',
   'result-audio': '[data-result-message]',
@@ -165,26 +164,53 @@ function viewMessage(root: HTMLElement): string {
   return statusLine.textContent ?? '';
 }
 
-function inputValue(root: HTMLElement, name: string): string | null {
-  return root.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.value ?? null;
+function practiceTitle(root: HTMLElement): string | null {
+  return root.querySelector('[data-practice-title]')?.textContent ?? null;
 }
 
-function typeInto(root: HTMLElement, name: string, value: string): void {
-  const input = root.querySelector<HTMLInputElement>(`input[name="${name}"]`);
-  if (!input) {
-    throw new Error(`no ${name} field`);
+// Opens My songs, if it is not open, and the row of the song.
+function openSongRow(root: HTMLElement, templateId: string): void {
+  if (currentView(root) !== 'my-songs') {
+    clickAction(root, 'open-my-songs');
   }
-  input.value = value;
+  const toggle = `[data-song-row="${templateId}"] [data-action="toggle-song-row"]`;
+  if (root.querySelector(toggle)?.getAttribute('aria-expanded') !== 'true') {
+    click(root, toggle);
+  }
+}
+
+function songNameField(root: HTMLElement): HTMLInputElement {
+  const input = root.querySelector<HTMLInputElement>('input[name="song-name"]');
+  if (!input) {
+    throw new Error('no song name field');
+  }
+  return input;
+}
+
+/** Starts the input of a new name for the song in My songs and types the name. */
+function typeSongName(root: HTMLElement, templateId: string, name: string): void {
+  openSongRow(root, templateId);
+  clickTemplateAction(root, 'rename-song', templateId);
+  const input = songNameField(root);
+  input.value = name;
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-function chooseSourceFile(root: HTMLElement, name: string): void {
-  const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+function commitSongName(root: HTMLElement): void {
+  songNameField(root).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+}
+
+function pickSongFile(root: HTMLElement, name: string): void {
+  const input = root.querySelector<HTMLInputElement>('[data-song-file-input]');
   if (!input) {
-    throw new Error('the editor has no file input');
+    throw new Error('no song file input');
   }
   Object.defineProperty(input, 'files', { value: [new File([name], name, { type: 'audio/mpeg' })], configurable: true });
   input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function songName(root: HTMLElement, templateId: string): string | null {
+  return root.querySelector(`[data-song-row="${templateId}"] [data-song-name]`)?.textContent ?? null;
 }
 
 async function settle(rounds = 5): Promise<void> {
@@ -198,13 +224,14 @@ async function settle(rounds = 5): Promise<void> {
 beforeEach(() => {
   document.body.innerHTML = '';
   vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:local'), revokeObjectURL: vi.fn() });
+  vi.stubGlobal('scrollTo', vi.fn());
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('a later template open or edit wins over an earlier one in the app itself (Playback lifecycle 11)', () => {
+describe('a later template open wins over an earlier one in the app itself (Playback lifecycle 11)', () => {
   function twoTemplateOpens() {
     const opens = new Map([['a', createDeferred<PracticeTemplate | null>()], ['b', createDeferred<PracticeTemplate | null>()]]);
     const { root, app } = mount({ onOpenTemplate: (templateId) => opens.get(templateId)?.promise ?? null });
@@ -218,14 +245,14 @@ describe('a later template open or edit wins over an earlier one in the app itse
     const { root, opens } = twoTemplateOpens();
     opens.get('b')?.resolve(songTemplate('b'));
     await settle();
-    expect(inputValue(root, 'practice-title')).toBe('Template b');
+    expect(practiceTitle(root)).toBe('Template b');
     const practicePage = renderedPage(root);
 
     opens.get('a')?.resolve(songTemplate('a'));
     await settle();
 
     expect(currentView(root)).toBe('practice');
-    expect(inputValue(root, 'practice-title')).toBe('Template b');
+    expect(practiceTitle(root)).toBe('Template b');
     expect(renderedPage(root)).toBe(practicePage);
   });
 
@@ -239,109 +266,152 @@ describe('a later template open or edit wins over an earlier one in the app itse
     expect(viewMessage(root)).toBe('');
     opens.get('b')?.resolve(songTemplate('b'));
     await settle();
-    expect(inputValue(root, 'practice-title')).toBe('Template b');
+    expect(practiceTitle(root)).toBe('Template b');
   });
 
-  it('keeps the editor on C when the earlier edit of B finishes last', async () => {
-    const edits = new Map([['b', createDeferred<PracticeTemplate | null>()], ['c', createDeferred<PracticeTemplate | null>()]]);
-    const { root, app } = mount({ onEditTemplate: (templateId) => edits.get(templateId)?.promise ?? null });
+  it('keeps Practice on C when the earlier open of B at its whole song finishes last', async () => {
+    const opens = new Map([['b', createDeferred<PracticeTemplate | null>()], ['c', createDeferred<PracticeTemplate | null>()]]);
+    const { root, app } = mount({ onOpenTemplateWithRange: (templateId) => opens.get(templateId)?.promise ?? Promise.resolve(null) });
     app.setTemplates([songTemplate('b'), songTemplate('c')]);
-    clickTemplateAction(root, 'edit-template', 'b');
-    clickTemplateAction(root, 'edit-template', 'c');
-    edits.get('c')?.resolve(songTemplate('c'));
+    openSongRow(root, 'b');
+    clickTemplateAction(root, 'open-whole-song', 'b');
+    openSongRow(root, 'c');
+    clickTemplateAction(root, 'open-whole-song', 'c');
+    opens.get('c')?.resolve(songTemplate('c'));
     await settle();
-    expect(inputValue(root, 'template-name')).toBe('Template c');
+    expect(practiceTitle(root)).toBe('Template c');
+    const practicePage = renderedPage(root);
 
-    edits.get('b')?.resolve(songTemplate('b'));
+    opens.get('b')?.resolve(songTemplate('b'));
     await settle();
 
-    expect(currentView(root)).toBe('editor');
-    expect(inputValue(root, 'template-name')).toBe('Template c');
+    expect(currentView(root)).toBe('practice');
+    expect(practiceTitle(root)).toBe('Template c');
+    expect(renderedPage(root)).toBe(practicePage);
     expect(viewMessage(root)).toBe('');
   });
 
-  it('keeps the new-template editor and its draft when the source of the earlier edit of B loads last', async () => {
-    const source = createDeferred<File | null>();
-    const { root, app } = mount({ onEditTemplate: () => songTemplate('b'), onLoadTemplateSource: () => source.promise });
-    app.setTemplates([songTemplate('b')]);
-    clickTemplateAction(root, 'edit-template', 'b');
-    await settle();
-    expect(currentView(root)).toBe('home');
-    clickAction(root, 'new-template');
-    typeInto(root, 'template-name', 'My new song');
+  it('keeps My songs and the name being typed there when the earlier open of B finishes last', async () => {
+    const open = createDeferred<PracticeTemplate | null>();
+    const { root, app } = mount({ onOpenTemplate: () => open.promise });
+    app.setTemplates([songTemplate('b'), songTemplate('n')]);
+    clickTemplateAction(root, 'open-template', 'b');
+    typeSongName(root, 'n', 'My new song');
 
-    source.resolve(new File(['b'], 'b.mp3', { type: 'audio/mpeg' }));
+    open.resolve(songTemplate('b'));
     await settle();
 
-    expect(currentView(root)).toBe('editor');
-    expect(inputValue(root, 'template-name')).toBe('My new song');
+    expect(currentView(root)).toBe('my-songs');
+    expect(songNameField(root).value).toBe('My new song');
   });
 
-  it('shows no failure of the earlier edit of B in the new-template editor', async () => {
-    const edit = createDeferred<PracticeTemplate | null>();
-    const { root, app } = mount({ onEditTemplate: () => edit.promise });
+  it('shows no failure of the earlier open of B on the My songs opened after it', async () => {
+    const open = createDeferred<PracticeTemplate | null>();
+    const { root, app } = mount({ onOpenTemplate: () => open.promise });
     app.setTemplates([songTemplate('b')]);
-    clickTemplateAction(root, 'edit-template', 'b');
-    clickAction(root, 'new-template');
+    clickTemplateAction(root, 'open-template', 'b');
+    clickAction(root, 'open-my-songs');
 
-    edit.reject(new Error('template b is unreadable'));
+    open.reject(new Error('template b is unreadable'));
     await settle();
 
-    expect(currentView(root)).toBe('editor');
+    expect(currentView(root)).toBe('my-songs');
     expect(viewMessage(root)).toBe('');
   });
 });
 
 describe('a later view change wins over an earlier save, recovery or practice start (Playback lifecycle 4)', () => {
-  function editorWithSaves() {
-    const saves = createCallQueue<PracticeTemplate>();
-    const { root, app } = mount({ onEditTemplate: () => songTemplate('b'), onSaveTemplateEdit: saves.next });
+  function mySongsWithRenames() {
+    const renames = createCallQueue<PracticeTemplate>();
+    const { root, app } = mount({ onRenameTemplate: renames.next });
     app.setTemplates([songTemplate('b')]);
-    clickTemplateAction(root, 'edit-template', 'b');
-    return { root, saves };
+    return { root, renames };
   }
 
-  it('shows no failure of a save on the Home the student went back to', async () => {
-    const { root, saves } = editorWithSaves();
-    await settle();
-    clickAction(root, 'save-template-edit');
-    clickAction(root, 'open-library');
-    expect(currentView(root)).toBe('home');
+  it('shows no failure of a rename on the My songs the student came back to', async () => {
+    const { root, renames } = mySongsWithRenames();
+    typeSongName(root, 'b', 'Saved b');
+    commitSongName(root);
+    clickAction(root, 'open-home');
+    clickAction(root, 'open-my-songs');
+    expect(currentView(root)).toBe('my-songs');
 
-    saves.calls[0]?.reject(new Error('the disk is full'));
+    renames.calls[0]?.reject(new Error('the disk is full'));
     await settle();
 
-    expect(currentView(root)).toBe('home');
+    expect(currentView(root)).toBe('my-songs');
     expect(viewMessage(root)).toBe('');
   });
 
-  it('leaves the Home shown by a second save untouched when the first save of a double tap finishes last', async () => {
-    const { root, saves } = editorWithSaves();
+  it('keeps the later name when the earlier rename of the same song finishes last', async () => {
+    const { root, renames } = mySongsWithRenames();
+    typeSongName(root, 'b', 'First b');
+    commitSongName(root);
+    typeSongName(root, 'b', 'Second b');
+    commitSongName(root);
+    renames.calls[1]?.resolve({ ...songTemplate('b'), name: 'Second b' });
     await settle();
-    clickAction(root, 'save-template-edit');
-    clickAction(root, 'save-template-edit');
-    saves.calls[1]?.resolve({ ...songTemplate('b'), name: 'Saved b' });
-    await settle();
-    expect(currentView(root)).toBe('home');
-    const homePage = renderedPage(root);
+    expect(songName(root, 'b')).toBe('Second b');
 
-    saves.calls[0]?.resolve({ ...songTemplate('b'), name: 'Saved b' });
+    renames.calls[0]?.resolve({ ...songTemplate('b'), name: 'First b' });
     await settle();
 
-    expect(renderedPage(root)).toBe(homePage);
+    expect(songName(root, 'b')).toBe('Second b');
+    expect(viewMessage(root)).toBe('');
   });
 
-  it('shows no failure of a recovery in the new-template editor opened after it', async () => {
+  it('keeps the later name and says nothing when the earlier rename of the same song fails last', async () => {
+    const { root, renames } = mySongsWithRenames();
+    typeSongName(root, 'b', 'First b');
+    commitSongName(root);
+    typeSongName(root, 'b', 'Second b');
+    commitSongName(root);
+    renames.calls[1]?.resolve({ ...songTemplate('b'), name: 'Second b' });
+    await settle();
+
+    renames.calls[0]?.reject(new Error('the disk is full'));
+    await settle();
+
+    expect(songName(root, 'b')).toBe('Second b');
+    expect(viewMessage(root)).toBe('');
+  });
+
+  it.each([
+    ['saved', 'First b'],
+    ['failed', 'Template b']
+  ] as const)('lists the last saved name when the later rename fails after the earlier one %s', async (earlier, listed) => {
+    const { root, renames } = mySongsWithRenames();
+    typeSongName(root, 'b', 'First b');
+    commitSongName(root);
+    typeSongName(root, 'b', 'Second b');
+    commitSongName(root);
+    if (earlier === 'saved') {
+      renames.calls[0]?.resolve({ ...songTemplate('b'), name: 'First b' });
+    } else {
+      renames.calls[0]?.reject(new Error('the disk is full'));
+    }
+    await settle();
+    expect(songName(root, 'b')).toBe('Second b');
+    expect(viewMessage(root)).toBe('');
+
+    renames.calls[1]?.reject(new Error('the disk is full'));
+    await settle();
+
+    expect(songName(root, 'b')).toBe(listed);
+    expect(viewMessage(root)).toBe(uiFeedbackMessage('en', 'song-rename-failed'));
+  });
+
+  it('shows no failure of a recovery on the My songs opened after it', async () => {
     const recovery = createDeferred<LocalRecording | null>();
     const { root, app } = mount({ onRecoverRecording: () => recovery.promise });
     app.setRecoverableRecordings([localRecording('r1', false)]);
     clickRecordingAction(root, 'recover-recording', 'r1');
-    clickAction(root, 'new-template');
+    clickAction(root, 'open-my-songs');
 
     recovery.reject(new Error('the recording is unreadable'));
     await settle();
 
-    expect(currentView(root)).toBe('editor');
+    expect(currentView(root)).toBe('my-songs');
     expect(viewMessage(root)).toBe('');
   });
 
@@ -370,27 +440,26 @@ describe('a later view change wins over an earlier save, recovery or practice st
 
   it('keeps Practice on warm-up W2 when the earlier warm-up start W1 finishes last', async () => {
     const starts = createCallQueue<PracticeTemplate | null>();
-    const { root } = mount({ onStartWarmup: starts.next });
-    clickAction(root, 'new-warmup');
-    clickAction(root, 'start-warmup');
-    clickAction(root, 'start-warmup');
+    const { root } = mount({ onStartBuiltinWarmup: starts.next });
+    clickAction(root, 'start-builtin-warmup');
+    clickAction(root, 'start-builtin-warmup');
     starts.calls[1]?.resolve(warmupTemplate('w2'));
     await settle();
-    expect(inputValue(root, 'practice-title')).toBe('Warm-up w2');
+    expect(practiceTitle(root)).toBe('Warm-up w2');
 
     starts.calls[0]?.resolve(warmupTemplate('w1'));
     await settle();
 
     expect(currentView(root)).toBe('practice');
-    expect(inputValue(root, 'practice-title')).toBe('Warm-up w2');
+    expect(practiceTitle(root)).toBe('Warm-up w2');
   });
 
   it('shows no failure of a warm-up start on the Home the student went back to', async () => {
     const start = createDeferred<PracticeTemplate | null>();
-    const { root } = mount({ onStartWarmup: () => start.promise });
-    clickAction(root, 'new-warmup');
-    clickAction(root, 'start-warmup');
-    clickAction(root, 'open-library');
+    const { root } = mount({ onStartBuiltinWarmup: () => start.promise });
+    clickAction(root, 'start-builtin-warmup');
+    clickAction(root, 'open-my-songs');
+    clickAction(root, 'open-home');
 
     start.reject(new Error('the warm-up could not be saved'));
     await settle();
@@ -399,28 +468,27 @@ describe('a later view change wins over an earlier save, recovery or practice st
     expect(viewMessage(root)).toBe('');
   });
 
-  it('keeps the next start disabled while it is pending when an earlier start the student left settles', async () => {
-    const starts = createCallQueue<PracticeTemplate | null>();
-    const onStartPractice = vi.fn(starts.next);
-    const { root } = mount({ onInspectSource: () => ({ durationSec: 60, waveformPeaks: [0.1] }), onStartPractice });
-    clickAction(root, 'new-template');
-    chooseSourceFile(root, 'x.mp3');
-    await settle();
-    clickAction(root, 'start-practice');
-    clickAction(root, 'open-library');
-    clickAction(root, 'new-template');
-    chooseSourceFile(root, 'y.mp3');
-    await settle();
-    clickAction(root, 'start-practice');
-    const startButton = () => root.querySelector<HTMLButtonElement>('[data-action="start-practice"]');
-    expect(startButton()?.disabled).toBe(true);
+  it('keeps a song add busy while it is pending when an earlier warm-up start settles', async () => {
+    const start = createDeferred<PracticeTemplate | null>();
+    const add = createDeferred<PracticeTemplate | null>();
+    const onAddSongFile = vi.fn(() => add.promise);
+    const { root } = mount({ onStartBuiltinWarmup: () => start.promise, onAddSongFile });
+    clickAction(root, 'start-builtin-warmup');
+    pickSongFile(root, 'y.mp3');
+    const fileTile = () => root.querySelector<HTMLButtonElement>('[data-action="pick-song-file"]');
+    expect(fileTile()?.disabled).toBe(true);
 
-    starts.calls[0]?.resolve(null);
+    start.resolve(warmupTemplate('w1'));
     await settle();
 
-    expect(startButton()?.disabled).toBe(true);
-    clickAction(root, 'start-practice');
-    expect(onStartPractice).toHaveBeenCalledTimes(2);
+    expect(currentView(root)).toBe('home');
+    expect(fileTile()?.disabled).toBe(true);
+    expect(fileTile()?.getAttribute('aria-busy')).toBe('true');
+    expect(root.querySelector<HTMLButtonElement>('[data-action="open-my-songs"]')?.disabled).toBe(true);
+    add.resolve(songTemplate('y'));
+    await settle();
+    expect(practiceTitle(root)).toBe('Template y');
+    expect(onAddSongFile).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -452,7 +520,7 @@ describe('leaving a recording result hands the view to the later intent (Playbac
     await settle();
 
     expect(currentView(root)).toBe('practice');
-    expect(inputValue(root, 'practice-title')).toBe('Template a');
+    expect(practiceTitle(root)).toBe('Template a');
   });
 
   it('leaves the Home shown by a second discard untouched when the first discard of a double tap finishes last', async () => {
@@ -584,18 +652,18 @@ describe('leaving a recording result hands the view to the later intent (Playbac
     expect(viewMessage(root)).toBe(resultMessage);
   });
 
-  it('shows no failed discard of the recovered recording in the new-template editor opened after it', async () => {
+  it('shows no failed discard of the recovered recording on the My songs opened after it', async () => {
     const discard = createDeferred<void>();
     const { root } = recoveredResult(false, { onDiscardRecoverableRecording: () => discard.promise });
     await settle();
     clickAction(root, 'discard-recoverable-recording');
     clickAction(root, 'open-library');
-    clickAction(root, 'new-template');
+    clickAction(root, 'open-my-songs');
 
     discard.reject(new Error('the recording could not be discarded'));
     await settle();
 
-    expect(currentView(root)).toBe('editor');
+    expect(currentView(root)).toBe('my-songs');
     expect(viewMessage(root)).toBe('');
   });
 });
@@ -605,28 +673,32 @@ describe('a list update on Home or Settings stays on the page it belongs to (Pla
   const LIST_ACTIONS: readonly ListAction[] = [
     ['discarding a recoverable recording from Home', (settled) => {
       const { root, app } = mount({ onDiscardRecoverableRecording: () => settled.promise });
+      app.setTemplates([songTemplate('n')]);
       app.setRecoverableRecordings([localRecording('r1', false)]);
       clickRecordingAction(root, 'discard-recoverable-recording', 'r1');
       return { root };
     }],
-    ['deleting a template from Home', (settled) => {
+    ['deleting a template from My songs', (settled) => {
       const { root, app } = mount({ onDeleteTemplate: () => settled.promise });
-      app.setTemplates([songTemplate('a')]);
+      app.setTemplates([songTemplate('a'), songTemplate('n')]);
+      openSongRow(root, 'a');
       clickTemplateAction(root, 'request-delete-template', 'a');
       clickAction(root, 'confirm-delete-template');
+      clickAction(root, 'open-home');
       return { root };
     }],
     ['deleting a saved recording in Settings', (settled) => {
-      const { root } = mount({
+      const { root, app } = mount({
         onListRecordings: () => [savedRecording('s1')],
         onDeleteRecording: () => settled.promise
       });
+      app.setTemplates([songTemplate('n')]);
       clickAction(root, 'open-settings');
       return { root };
     }]
   ];
 
-  async function newEditorAfter(start: ListAction[1]) {
+  async function newRenameAfter(start: ListAction[1]) {
     const settled = createDeferred<void>();
     const { root } = start(settled);
     if (currentView(root) === 'settings') {
@@ -635,31 +707,30 @@ describe('a list update on Home or Settings stays on the page it belongs to (Pla
       clickAction(root, 'confirm-delete-saved-recording');
       clickAction(root, 'open-library');
     }
-    clickAction(root, 'new-template');
-    typeInto(root, 'template-name', 'My new song');
-    typeInto(root, 'segment-start', '00:05.0');
+    typeSongName(root, 'n', 'My new song');
     return { root, settled };
   }
 
-  it.each(LIST_ACTIONS)('keeps what the student typed in a newer editor when %s finishes', async (_name, start) => {
-    const { root, settled } = await newEditorAfter(start);
+  it.each(LIST_ACTIONS)('keeps the name the student is typing on a newer My songs when %s finishes', async (_name, start) => {
+    const { root, settled } = await newRenameAfter(start);
+    const field = songNameField(root);
 
     settled.resolve(undefined);
     await settle();
 
-    expect(currentView(root)).toBe('editor');
-    expect(inputValue(root, 'template-name')).toBe('My new song');
-    expect(inputValue(root, 'segment-start')).toBe('00:05.0');
+    expect(currentView(root)).toBe('my-songs');
+    expect(songNameField(root)).toBe(field);
+    expect(songNameField(root).value).toBe('My new song');
   });
 
-  it.each(LIST_ACTIONS)('shows no failure in a newer editor when %s fails', async (_name, start) => {
-    const { root, settled } = await newEditorAfter(start);
+  it.each(LIST_ACTIONS)('shows no failure on a newer My songs when %s fails', async (_name, start) => {
+    const { root, settled } = await newRenameAfter(start);
 
     settled.reject(new Error('the local store failed'));
     await settle();
 
-    expect(currentView(root)).toBe('editor');
-    expect(inputValue(root, 'segment-start')).toBe('00:05.0');
+    expect(currentView(root)).toBe('my-songs');
+    expect(songNameField(root).value).toBe('My new song');
     expect(viewMessage(root)).toBe('');
   });
 

@@ -3,6 +3,7 @@ import type { Segment, SegmentEdge } from '../domain/models';
 import { MAX_SAVED_SECTIONS, type SavedSection } from '../domain/sections';
 import {
   appSourceCopy as S,
+  libraryCopy,
   localizeAppCopy,
   microphoneGateCopy,
   pitchShiftCapabilityMessage,
@@ -22,6 +23,8 @@ import { formatPracticeTime } from './time';
  */
 
 export type PracticeSheet = 'practice-settings' | 'range';
+/** What Practice shows: a song, a warm-up, or free sing without a song (redesign §4 R1-4, free sing). */
+export type PracticeKind = 'song' | 'warmup' | 'free';
 export type PracticeMicrophoneState = 'idle' | 'requesting' | 'ready' | 'denied' | 'failed';
 export type PlaybackState = 'idle' | 'playing' | 'paused';
 
@@ -157,11 +160,46 @@ export interface PracticeLaneOptions {
 export function practiceLaneMarkup(options: PracticeLaneOptions): string {
   const copy = practiceScreenCopy(options.locale);
   const nowX = laneNowX(options.frame).toFixed(2);
-  const badge = options.estimateBadge ? `<span class="lane-badge" data-reference-estimate-badge>${escapeHtml(copy.estimateBadge)}</span>` : '';
+  const badge = options.estimateBadge ? estimateBadgeMarkup(options.locale) : '';
   const reference = options.drawsReference ? '<g data-reference-curve></g><g data-reference-blocks></g>' : '';
   const chart = `<div class="lane-chart-box" data-lane-chart-box><svg class="live-pitch-chart" data-lane-chart viewBox="0 0 ${options.laneSize.width} ${options.laneSize.height}" role="img" aria-label="${escapeAttribute(copy.laneAria)}"><g data-pitch-axis data-axis-viewport="${options.axisKey}">${options.axis}</g>${options.targetLane}${reference}<g data-live-curve></g><line class="lane-now" data-lane-now x1="${nowX}" x2="${nowX}" y1="${options.frame.top}" y2="${options.frame.top + options.frame.height}"/></svg></div>`;
   const rest = '<div class="lane-rest" data-rest-countdown hidden aria-live="polite"><strong class="lane-rest-note" data-rest-first-note hidden></strong><p data-rest-label></p></div>';
   return `<section class="practice-lane" data-practice-lane><div class="lane-heading"><div class="lane-note-row"><strong class="lane-note" data-live-note>${S.notDetected}</strong>${badge}</div><span class="status-pill" data-live-status>${S.waitingForInput}</span></div>${chart}${rest}${microphoneGateMarkup(options.locale, options.microphone)}</section>`;
+}
+
+function estimateBadgeMarkup(locale: AppLocale): string {
+  return `<span class="lane-badge" data-reference-estimate-badge>${escapeHtml(practiceScreenCopy(locale).estimateBadge)}</span>`;
+}
+
+/**
+ * Shows or hides the reference line, its upcoming blocks and the estimate badge of a drawn lane in place. A reference
+ * that arrives while practising (redesign §4 R1-4, automatic reference) changes only these, so an open sheet keeps its
+ * fields, focus and composition.
+ */
+export function updateLaneReference(root: HTMLElement, locale: AppLocale, drawsReference: boolean, estimateBadge: boolean): void {
+  const noteRow = root.querySelector<HTMLElement>('[data-practice-lane] .lane-note-row');
+  const badge = noteRow?.querySelector('[data-reference-estimate-badge]') ?? null;
+  if (!estimateBadge) {
+    badge?.remove();
+  } else if (noteRow && !badge) {
+    noteRow.insertAdjacentHTML('beforeend', estimateBadgeMarkup(locale));
+  }
+  const chart = root.querySelector<SVGSVGElement>('[data-practice-lane] [data-lane-chart]');
+  const curve = chart?.querySelector('[data-reference-curve]') ?? null;
+  if (!drawsReference) {
+    curve?.remove();
+    chart?.querySelector('[data-reference-blocks]')?.remove();
+    return;
+  }
+  const liveCurve = chart?.querySelector('[data-live-curve]') ?? null;
+  if (chart && liveCurve && !curve) {
+    // The reference draws behind the live curve, as in the markup.
+    for (const name of ['data-reference-curve', 'data-reference-blocks']) {
+      const group = chart.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'g');
+      group.setAttribute(name, '');
+      chart.insertBefore(group, liveCurve);
+    }
+  }
 }
 
 function microphoneGateMarkup(locale: AppLocale, state: PracticeMicrophoneState): string {
@@ -198,7 +236,7 @@ export function pitchAxisMarkup(viewport: PitchViewport, frame: LaneFrame, noteN
 
 export interface PracticeTransportOptions {
   locale: AppLocale;
-  kind: 'song' | 'warmup';
+  kind: PracticeKind;
   /** The song range the section button shows; null when the range cannot be moved. */
   range: Segment | null;
   playbackState: PlaybackState;
@@ -208,8 +246,9 @@ export interface PracticeTransportOptions {
 
 /**
  * The transport fixed at the bottom (redesign §5-1 R1-1): the section button (song only) with A–B and the
- * repetition, play/pause, record with its running state, and the practice settings. Play and a new recording
- * wait for the microphone; a running recording can always be saved.
+ * repetition, play/pause, record with its running state, and the practice settings; free sing has only record and
+ * the settings (redesign §4 R1-4). Play and a new recording wait for the microphone; a running recording can always
+ * be saved.
  */
 export function practiceTransportMarkup(options: PracticeTransportOptions): string {
   const copy = practiceScreenCopy(options.locale);
@@ -222,6 +261,9 @@ export function practiceTransportMarkup(options: PracticeTransportOptions): stri
   const play = `<button class="transport-play" type="button" data-action="toggle-playback"${songState}${microphoneWait}><svg class="transport-icon" data-transport-icon viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">${options.kind === 'song' && options.playbackState === 'playing' ? ICONS.pause : ICONS.play}</svg><span class="visually-hidden" data-transport-label>${playbackLabel(options.kind, options.playbackState)}</span></button>`;
   const record = `<button class="transport-button transport-record" type="button" data-action="toggle-recording" data-recording-active="${options.recordingActive}" aria-label="${options.recordingActive ? S.saveRecordingAction : S.startRecordingAction}"${recordWait}><span class="record-indicator" aria-hidden="true"></span><span class="transport-label" aria-hidden="true">${escapeHtml(options.recordingActive ? copy.recordingLabel : copy.recordLabel)}</span></button>`;
   const settings = `<button class="transport-button" type="button" data-action="open-practice-settings" aria-haspopup="dialog">${ICONS.settings}<span class="transport-label">${escapeHtml(copy.settingsLabel)}</span></button>`;
+  if (options.kind === 'free') {
+    return `<nav class="practice-transport practice-transport-free" data-practice-transport aria-label="${escapeAttribute(copy.transportLabel)}">${record}${settings}</nav>`;
+  }
   return `<nav class="practice-transport" data-practice-transport aria-label="${escapeAttribute(copy.transportLabel)}">${section}${play}${record}${settings}</nav>`;
 }
 
@@ -234,7 +276,7 @@ function compactTime(sec: number): string {
   return formatPracticeTime(sec).replace(/^0(?=\d:)/, '');
 }
 
-function playbackLabel(kind: 'song' | 'warmup', state: PlaybackState): string {
+function playbackLabel(kind: PracticeKind, state: PlaybackState): string {
   if (kind === 'warmup') {
     return S.playReferenceAction;
   }
@@ -284,20 +326,21 @@ export function updateRecordingControls(root: HTMLElement, active: boolean, loca
 
 export interface PracticeSettingsSheetOptions {
   locale: AppLocale;
-  kind: 'song' | 'warmup';
+  kind: PracticeKind;
   /** The key, tempo and repeat rows of a song, already built by the app; '' for a warm-up. */
   songRows: string;
   showReference: boolean;
   graphRange: string;
   recordingMode: 'audio' | 'camera';
   recordingActive: boolean;
-  title: string;
-  titleSaving: boolean;
+  /** The progress text of the song's running reference analysis, or null when none runs. */
+  referenceProgress: string | null;
 }
 
 /**
- * S4a (redesign §5-1 R1-1): key, tempo and repeats for a song, then the reference display, the graph range,
- * the recording mode and the song name, which is saved when the sheet closes.
+ * S4a (redesign §5-1 R1-1, §4 R1-4): key, tempo and repeats for a song, then the reference display, for a song the
+ * button that makes its reference again, the graph range and the recording mode. The song name is renamed in My
+ * songs.
  */
 export function practiceSettingsSheetMarkup(options: PracticeSettingsSheetOptions): string {
   const copy = practiceScreenCopy(options.locale);
@@ -306,13 +349,30 @@ export function practiceSettingsSheetMarkup(options: PracticeSettingsSheetOption
   const locked = options.recordingActive ? ' disabled' : '';
   const modeButton = (mode: 'audio' | 'camera', label: string) => `<button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="${mode}" data-sheet-control="recording-mode-${mode}" aria-pressed="${options.recordingMode === mode}"${locked}>${label}</button>`;
   const recording = `<div class="sheet-row" data-sheet-row="recording-mode"><span class="sheet-row-title">${S.recordingModeLegend}</span><div class="theme-options" role="group" aria-label="${S.recordingModeLegend}">${modeButton('audio', S.voicePlusPitchOption)}${modeButton('camera', S.includeCameraOption)}</div><p class="sheet-hint">${options.recordingMode === 'audio' ? S.audioModeHint : S.cameraModeHint}</p></div>`;
-  const title = `<div class="sheet-row" data-sheet-row="title"><label>${S.practiceTitleLabel}<input class="sheet-title-input" name="practice-title" data-sheet-control="title" maxlength="60" value="${escapeAttribute(options.title)}"${options.titleSaving ? ' disabled' : ''}></label><p class="sheet-hint">${escapeHtml(copy.titleHint)}</p></div>`;
+  const rerun = options.kind === 'song' ? referenceRerunRowMarkup(options.locale, options.referenceProgress) : '';
   return bottomSheetMarkup({
     id: 'practice-settings',
     title: escapeHtml(copy.settingsSheetTitle),
     closeLabel: escapeAttribute(copy.closeSheet),
-    body: `${practiceFailureLineMarkup('sheet')}${options.kind === 'song' ? options.songRows : ''}${reference}${graph}${recording}${title}`
+    body: `${practiceFailureLineMarkup('sheet')}${options.kind === 'song' ? options.songRows : ''}${reference}${rerun}${graph}${recording}`
   });
+}
+
+/** The S4a row that makes the song's reference again; while an analysis runs it is off and shows the progress. */
+function referenceRerunRowMarkup(locale: AppLocale, progress: string | null): string {
+  return `<div class="sheet-row" data-sheet-row="reference-rerun"><button class="button button-secondary button-wide" type="button" data-action="rerun-reference-analysis" data-sheet-control="reference-rerun"${progress === null ? '' : ' disabled'}>${escapeHtml(libraryCopy(locale).rerunReference)}</button><p class="sheet-hint" data-rerun-progress aria-live="polite">${escapeHtml(progress ?? '')}</p></div>`;
+}
+
+/** Shows the running reference analysis in S4a in place, so an open sheet keeps its focus. */
+export function updateReferenceRerun(root: HTMLElement, progress: string | null): void {
+  const button = root.querySelector<HTMLButtonElement>('[data-action="rerun-reference-analysis"]');
+  if (button) {
+    button.disabled = progress !== null;
+  }
+  const line = root.querySelector<HTMLElement>('[data-rerun-progress]');
+  if (line) {
+    line.textContent = progress ?? '';
+  }
 }
 
 export interface KeyRowOptions {

@@ -47,7 +47,8 @@ export type RecordingFallbackReason = 'video-unsupported' | 'camera-denied' | 'c
 
 export interface StartRecordingOptions {
   recordingId: string;
-  templateId: string;
+  /** Null for a take sung without a song (redesign §4 R1-4 그냥 불러 보기). */
+  templateId: string | null;
   sink: RecordingChunkSink;
   drawPitchOverlay?: (context: CanvasRenderingContext2D, width: number, height: number) => void;
   getPitchSamples?: () => readonly DetectedPitch[];

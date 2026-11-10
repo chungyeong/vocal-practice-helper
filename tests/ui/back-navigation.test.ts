@@ -98,6 +98,8 @@ describe('the app back action (§4 back rules, §9.1)', () => {
     root = document.createElement('div');
     document.body.append(root);
     vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:take'), revokeObjectURL: vi.fn() });
+    // A tab switch shows the new tab from its top; jsdom has no scrolling.
+    vi.stubGlobal('scrollTo', vi.fn());
   });
 
   afterEach(() => {
@@ -127,9 +129,17 @@ describe('the app back action (§4 back rules, §9.1)', () => {
     element.click();
   }
 
+  // A song opens from Home's recent songs, a warm-up made earlier from My songs (redesign §4 R1-4).
+  function openFromLibrary(template: PracticeTemplate): void {
+    if (template.type === 'warmup') {
+      click('[data-action="open-my-songs"]');
+    }
+    click(`[data-action="open-template"][data-template-id="${template.id}"]`);
+  }
+
   async function openPractice(app: LocalPracticeApp, template = createTemplate()): Promise<void> {
     app.setTemplates([template]);
-    click(`[data-action="open-template"][data-template-id="${template.id}"]`);
+    openFromLibrary(template);
     await vi.waitFor(() => expect(currentView()).toBe('practice'));
   }
 
@@ -145,18 +155,20 @@ describe('the app back action (§4 back rules, §9.1)', () => {
   }
 
   describe('a dialog-like state closes like its cancel control and the view stays', () => {
-    it('closes the Home template deletion dialog without deleting', () => {
+    it('closes the My songs template deletion dialog without deleting', () => {
       const onDeleteTemplate = vi.fn();
       const onDialogOpenChange = vi.fn();
       const app = renderApp({ onDeleteTemplate, onDialogOpenChange });
       app.setTemplates([createTemplate()]);
+      click('[data-action="open-my-songs"]');
+      click('[data-action="toggle-song-row"]');
       click('[data-action="request-delete-template"]');
       expect(root.querySelector('[data-action="cancel-delete-template"]')).not.toBeNull();
 
       expect(app.handleBack()).toBe('handled');
 
       expect(root.querySelector('[data-action="cancel-delete-template"]')).toBeNull();
-      expect(currentView()).toBe('home');
+      expect(currentView()).toBe('my-songs');
       expect(onDeleteTemplate).not.toHaveBeenCalled();
       expect(onDialogOpenChange).toHaveBeenLastCalledWith(false);
     });
@@ -281,26 +293,6 @@ describe('the app back action (§4 back rules, §9.1)', () => {
   });
 
   describe('a sub-page goes back like its back control', () => {
-    it('goes Home from the song editor', () => {
-      const app = renderApp();
-      click('[data-action="new-template"]');
-      expect(currentView()).toBe('editor');
-
-      expect(app.handleBack()).toBe('handled');
-
-      expect(currentView()).toBe('home');
-    });
-
-    it('goes Home from the warm-up editor', () => {
-      const app = renderApp();
-      click('[data-action="new-warmup"]');
-      expect(currentView()).toBe('warmup-editor');
-
-      expect(app.handleBack()).toBe('handled');
-
-      expect(currentView()).toBe('home');
-    });
-
     it('goes Home from Settings', () => {
       const app = renderApp();
       click('[data-action="open-settings"]');
@@ -460,6 +452,8 @@ describe('the practice activity signal (§9.2)', () => {
     root = document.createElement('div');
     document.body.append(root);
     vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:take'), revokeObjectURL: vi.fn() });
+    // A tab switch shows the new tab from its top; jsdom has no scrolling.
+    vi.stubGlobal('scrollTo', vi.fn());
   });
 
   afterEach(() => {
@@ -479,6 +473,14 @@ describe('the practice activity signal (§9.2)', () => {
     element.click();
   }
 
+  // A song opens from Home's recent songs, a warm-up made earlier from My songs (redesign §4 R1-4).
+  function openFromLibrary(template: PracticeTemplate): void {
+    if (template.type === 'warmup') {
+      click('[data-action="open-my-songs"]');
+    }
+    click(`[data-action="open-template"][data-template-id="${template.id}"]`);
+  }
+
   async function openPractice(options: Parameters<typeof renderProductionApp>[1], template = createTemplate()) {
     const onPracticeActivityChange = vi.fn<(active: boolean) => void>();
     const app = renderProductionApp(root, {
@@ -490,7 +492,7 @@ describe('the practice activity signal (§9.2)', () => {
       ...options
     });
     app.setTemplates([template]);
-    click(`[data-action="open-template"][data-template-id="${template.id}"]`);
+    openFromLibrary(template);
     await vi.waitFor(() => expect(currentView()).toBe('practice'));
     return { app, onPracticeActivityChange };
   }
@@ -665,16 +667,23 @@ describe('the practice activity signal (§9.2)', () => {
         store: {
           getTemplate: async () => template,
           getSourceBlob: async () => null,
-          saveTemplate: async () => undefined,
           listTemplates: async () => [template],
           deleteTemplate: async () => undefined,
-          updateWarmupTemplate: async () => template,
           updateTemplateSegment: async () => template,
           updateTemplateSections: async () => template,
           updateTemplatePlayback: async () => template,
-          setLastPracticeTemplateId: async () => undefined
+          setLastPracticeTemplateId: async () => undefined,
+          updateTemplateLastPracticedAt: async () => template,
+          updateTemplateReferencePitches: async () => template,
+          ensureTemplate: async () => template
         },
-        audio: { load: vi.fn(async () => 0), unload: vi.fn(), getWaveformPeaks: vi.fn(() => []), preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })) },
+        audio: {
+          load: vi.fn(async () => 0),
+          unload: vi.fn(),
+          preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })),
+          // No analysis result: an opened song without a reference stays without one (redesign §4 R1-4).
+          analyzeReferencePitches: vi.fn(async () => [])
+        },
         session: {
           playbackState: 'idle',
           setTemplate: vi.fn(),
@@ -704,7 +713,7 @@ describe('the practice activity signal (§9.2)', () => {
         onPracticeActivityChange
       });
       app.setTemplates([template]);
-      click(`[data-action="open-template"][data-template-id="${template.id}"]`);
+      openFromLibrary(template);
       await vi.waitFor(() => expect(currentView()).toBe('practice'));
       return { wiring, onPracticeActivityChange };
     }
@@ -738,7 +747,8 @@ describe('the practice activity signal (§9.2)', () => {
 
       click('[data-action="open-library"]');
 
-      await vi.waitFor(() => expect(currentView()).toBe('home'));
+      // The warm-up opened from My songs, so End practice goes back there.
+      await vi.waitFor(() => expect(currentView()).toBe('my-songs'));
       expect(onPracticeActivityChange).toHaveBeenLastCalledWith(false);
     });
 
@@ -792,16 +802,23 @@ describe('the practice activity signal (§9.2)', () => {
         store: {
           getTemplate: async () => template,
           getSourceBlob: async () => new Blob(['song'], { type: 'audio/mpeg' }),
-          saveTemplate: async () => undefined,
           listTemplates: async () => [template],
           deleteTemplate: async () => undefined,
-          updateWarmupTemplate: async () => template,
           updateTemplateSegment: async () => template,
           updateTemplateSections: async () => template,
           updateTemplatePlayback: async () => template,
-          setLastPracticeTemplateId: async () => undefined
+          setLastPracticeTemplateId: async () => undefined,
+          updateTemplateLastPracticedAt: async () => template,
+          updateTemplateReferencePitches: async () => template,
+          ensureTemplate: async () => template
         },
-        audio: { load: vi.fn(async () => 180), unload: vi.fn(), getWaveformPeaks: vi.fn(() => []), preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })) },
+        audio: {
+          load: vi.fn(async () => 180),
+          unload: vi.fn(),
+          preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })),
+          // No analysis result: an opened song without a reference stays without one (redesign §4 R1-4).
+          analyzeReferencePitches: vi.fn(async () => [])
+        },
         session,
         warmup: { play: vi.fn(async () => undefined), stop: vi.fn(), stopForBackground: vi.fn() },
         pitchMonitor: { stop: overrides.pitchMonitorStop ?? (async () => undefined) },
@@ -822,7 +839,7 @@ describe('the practice activity signal (§9.2)', () => {
       });
       presenter = createPracticeProgressPresenter({ view: app, locale: () => 'en', activeSemitoneShift: () => 0, activeTempoRate: () => 1, templateLoopCount: () => template.loopCount });
       app.setTemplates([template]);
-      click(`[data-action="open-template"][data-template-id="${template.id}"]`);
+      openFromLibrary(template);
       await vi.waitFor(() => expect(currentView()).toBe('practice'));
       await settle();
       click('[data-action="toggle-playback"]');

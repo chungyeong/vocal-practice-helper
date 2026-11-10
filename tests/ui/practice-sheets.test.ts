@@ -70,6 +70,8 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
   beforeEach(() => {
     root = document.createElement('div');
     document.body.append(root);
+    // A tab switch shows the new tab from its top; jsdom has no scrolling.
+    vi.stubGlobal('scrollTo', vi.fn());
   });
 
   afterEach(() => {
@@ -88,6 +90,10 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
   async function openPractice(template: PracticeTemplate = createTemplate(), options: RenderAppOptions = {}): Promise<LocalPracticeApp> {
     const app = renderApp({ onOpenTemplate: async () => template, ...options });
     app.setTemplates([template]);
+    // A song opens from Home's recent songs, a warm-up made earlier from My songs (redesign §4 R1-4).
+    if (template.type === 'warmup') {
+      root.querySelector<HTMLButtonElement>('[data-action="open-my-songs"]')?.click();
+    }
     root.querySelector<HTMLButtonElement>(`[data-action="open-template"][data-template-id="${template.id}"]`)?.click();
     await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
     return app;
@@ -123,7 +129,7 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       '[data-action="toggle-reference-display"]',
       '[name="pitch-viewport-highest"]', '[data-pitch-low]', '[data-pitch-high]',
       '[data-recording-mode="audio"]', '[data-recording-mode="camera"]',
-      '[name="practice-title"]'
+      '[data-action="rerun-reference-analysis"]'
     ]) {
       expect(settings?.querySelector(selector), selector).not.toBeNull();
     }
@@ -271,59 +277,6 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
     expect(isOpen('practice-settings')).toBe(true);
     expect(focusedControl()).toBe('rest');
     expect(root.querySelectorAll('[data-sheet-layer="practice-settings"]')).toHaveLength(1);
-  });
-
-  it.each([
-    ['back', () => window.dispatchEvent(new CustomEvent('vocaldrill:back'))],
-    ['the backdrop', (root: HTMLElement) => root.querySelector<HTMLElement>('[data-sheet-layer="practice-settings"] .sheet-backdrop')?.click()],
-    ['the close button', (root: HTMLElement) => root.querySelector<HTMLElement>('[data-sheet="practice-settings"] .sheet-close')?.click()]
-  ] as const)('saves a typed title when S4a closes by %s and shows it on the top line', async (_name, close) => {
-    const template = createTemplate();
-    const onPracticeTitleChange = vi.fn(async (_id: string, name: string) => ({ ...template, name }));
-    await openPractice(template, { onPracticeTitleChange });
-    openSettings();
-
-    const title = control<HTMLInputElement>('[name="practice-title"]');
-    title.focus();
-    title.value = 'Second verse';
-    title.dispatchEvent(new Event('input', { bubbles: true }));
-    close(root);
-
-    expect(onPracticeTitleChange).toHaveBeenCalledWith('song-1', 'Second verse');
-    await vi.waitFor(() => expect(root.querySelector('[data-practice-title]')?.textContent).toBe('Second verse'));
-  });
-
-  it('keeps a typed title through a re-render before the sheet closes', async () => {
-    const app = await openPractice();
-    openSettings();
-    const title = control<HTMLInputElement>('[name="practice-title"]');
-    title.focus();
-    title.value = 'Draft name';
-    title.dispatchEvent(new Event('input', { bubbles: true }));
-
-    app.setPitchShiftCapability({ enabled: true, reason: null, standardPlaybackEnabled: true });
-
-    expect(control<HTMLInputElement>('[name="practice-title"]').value).toBe('Draft name');
-    expect(focusedControl()).toBe('title');
-  });
-
-  // A view change replaces the page under the focused field, so its blur saves nothing; the typed name is still saved.
-  it('saves a title typed in S4a when Practice ends into a result while the sheet is open', async () => {
-    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:take'), revokeObjectURL: vi.fn() });
-    const template = createTemplate();
-    const onPracticeTitleChange = vi.fn(async (_id: string, name: string) => ({ ...template, name }));
-    const app = await openPractice(template, { onPracticeTitleChange });
-    openSettings();
-    const title = control<HTMLInputElement>('[name="practice-title"]');
-    title.focus();
-    title.value = 'Bridge';
-    title.dispatchEvent(new Event('input', { bubbles: true }));
-
-    app.showRecording(createRecording());
-
-    expect(root.querySelector('[data-view="result-audio"]')).not.toBeNull();
-    expect(onPracticeTitleChange).toHaveBeenCalledOnce();
-    expect(onPracticeTitleChange).toHaveBeenCalledWith('song-1', 'Bridge');
   });
 
   it('leaves no sheet behind at a pass boundary or when the view changes', async () => {
@@ -948,24 +901,23 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
     });
   });
 
-  // A title save stores the name only: the key and tempo the student changed before it stay as shown and as requested.
-  it('keeps the key and tempo changed before a title save in S4a and in the session', async () => {
+  // A repeat save stores the repeats only: the key and tempo the student changed before it stay as shown and as requested.
+  it('keeps the key and tempo changed before a repeat save in S4a and in the session', async () => {
     const template = createTemplate();
     const onSemitoneChange = vi.fn();
     const onTempoRateChange = vi.fn();
-    const onPracticeTitleChange = vi.fn(async (_id: string, name: string) => ({ ...template, name }));
-    await openPractice(template, { onSemitoneChange, onTempoRateChange, onPracticeTitleChange });
+    const onPracticeRepeatSettingsChange = vi.fn(async ({ loopCount, restSeconds }: Pick<PracticeTemplate, 'loopCount' | 'restSeconds'>) => ({ ...template, loopCount, restSeconds }));
+    await openPractice(template, { onSemitoneChange, onTempoRateChange, onPracticeRepeatSettingsChange });
     openSettings();
     control('[data-action="shift-up"]').click();
     control('[data-action="shift-up"]').click();
     control('[data-action="tempo-down"]').click();
-    const title = control<HTMLInputElement>('[name="practice-title"]');
-    title.focus();
-    title.value = 'Verse';
-    title.dispatchEvent(new Event('input', { bubbles: true }));
+    const loops = control<HTMLSelectElement>('[name="practice-loop-count"]');
+    loops.value = '5';
+    loops.dispatchEvent(new Event('change', { bubbles: true }));
     control<HTMLElement>('[data-sheet-layer="practice-settings"] .sheet-backdrop').click();
-    await vi.waitFor(() => expect(root.querySelector('[data-practice-title]')?.textContent).toBe('Verse'));
-    await vi.waitFor(() => expect(control<HTMLInputElement>('[name="practice-title"]').disabled).toBe(false));
+    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledWith({ loopCount: 5, restSeconds: template.restSeconds }));
+    await vi.waitFor(() => expect(control<HTMLSelectElement>('[name="practice-loop-count"]').disabled).toBe(false));
 
     openSettings();
     expect(control('[data-practice-key]').textContent).toBe('+2 반음');
@@ -988,22 +940,74 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       expect(settings?.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.disabled, action).toBe(true);
     }
     expect(settings?.querySelector('[data-sheet-row="key"] .capability-message')?.textContent).not.toBe('');
-    for (const selector of ['[name="practice-loop-count"]', '[name="practice-rest"]', '[data-action="toggle-reference-display"]', '[name="pitch-viewport-highest"]', '[data-recording-mode="camera"]', '[name="practice-title"]']) {
+    for (const selector of ['[name="practice-loop-count"]', '[name="practice-rest"]', '[data-action="toggle-reference-display"]', '[name="pitch-viewport-highest"]', '[data-recording-mode="camera"]', '[data-action="rerun-reference-analysis"]']) {
       expect(settings?.querySelector<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(selector)?.disabled, selector).toBe(false);
     }
   });
 
-  it('offers only the reference display, graph range, recording mode and title for a warm-up', async () => {
+  it('offers only the reference display, graph range and recording mode for a warm-up', async () => {
     await openPractice(createWarmup());
     openSettings();
     const settings = sheet('practice-settings');
 
-    for (const selector of ['[data-action="shift-up"]', '[data-action="tempo-up"]', '[name="practice-loop-count"]', '[name="practice-rest"]']) {
+    for (const selector of ['[data-action="shift-up"]', '[data-action="tempo-up"]', '[name="practice-loop-count"]', '[name="practice-rest"]', '[name="practice-title"]']) {
       expect(settings?.querySelector(selector), selector).toBeNull();
     }
-    for (const selector of ['[data-action="toggle-reference-display"]', '[name="pitch-viewport-highest"]', '[data-recording-mode="audio"]', '[name="practice-title"]']) {
+    for (const selector of ['[data-action="toggle-reference-display"]', '[name="pitch-viewport-highest"]', '[data-recording-mode="audio"]']) {
       expect(settings?.querySelector(selector), selector).not.toBeNull();
     }
+    expect(Array.from(settings?.querySelectorAll<HTMLElement>('[data-sheet-row]') ?? []).map((row) => row.dataset.sheetRow)).toEqual(['reference', 'graph-range', 'recording-mode']);
     expect(layer('range')).toBeNull();
+  });
+  // Redesign 2026-11 §4 R1-4: S4a has no song name any more (it moved to My songs), and a song has "기준 다시 만들기",
+  // off with the progress while an analysis runs; a warm-up and free sing have no such button.
+  describe('S4a in R1-4', () => {
+    const rerun = () => sheet('practice-settings')?.querySelector<HTMLButtonElement>('[data-action="rerun-reference-analysis"]') ?? null;
+
+    it('has no song name field for a song or a warm-up', async () => {
+      await openPractice();
+      openSettings();
+      expect(sheet('practice-settings')?.querySelector('[name="practice-title"]')).toBeNull();
+      expect(sheet('practice-settings')?.querySelector('[data-sheet-row="title"]')).toBeNull();
+    });
+
+    it('makes the reference of a song again from its own row and stays open', async () => {
+      const onRerunReferenceAnalysis = vi.fn();
+      await openPractice(createTemplate(), { onRerunReferenceAnalysis });
+      openSettings();
+
+      expect(rerun()?.closest('[data-sheet-row]')?.getAttribute('data-sheet-row')).toBe('reference-rerun');
+      expect(rerun()?.textContent?.trim()).toBe('기준 다시 만들기');
+      rerun()?.click();
+
+      expect(onRerunReferenceAnalysis).toHaveBeenCalledTimes(1);
+      expect(isOpen('practice-settings')).toBe(true);
+    });
+
+    it('turns the button off and shows the progress while an analysis runs, and on again when it ends', async () => {
+      const onRerunReferenceAnalysis = vi.fn();
+      const app = await openPractice(createTemplate(), { onRerunReferenceAnalysis });
+      app.setReferenceAnalysisProgress(0);
+      openSettings();
+
+      expect(rerun()?.disabled).toBe(true);
+      expect(sheet('practice-settings')?.querySelector('[data-rerun-progress]')?.textContent).toBe('기준 만드는 중 0%');
+      app.setReferenceAnalysisProgress(42);
+      expect(sheet('practice-settings')?.querySelector('[data-rerun-progress]')?.textContent).toBe('기준 만드는 중 42%');
+      expect(isOpen('practice-settings')).toBe(true);
+      rerun()?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(onRerunReferenceAnalysis).not.toHaveBeenCalled();
+
+      app.setReferenceAnalysisProgress(null);
+      expect(rerun()?.disabled).toBe(false);
+      expect(sheet('practice-settings')?.querySelector('[data-rerun-progress]')?.textContent ?? '').toBe('');
+    });
+
+    it('offers no rerun for a warm-up', async () => {
+      await openPractice(createWarmup());
+      openSettings();
+
+      expect(rerun()).toBeNull();
+    });
   });
 });

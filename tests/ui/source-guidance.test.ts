@@ -1,21 +1,19 @@
 // @vitest-environment jsdom
 
-import { createStartPracticeHandler, inspectLocalSource, updatePracticeTemplate } from '../../src/app-runtime';
+import { createStartPracticeHandler } from '../../src/app-runtime';
 import type { AppLocale } from '../../src/i18n/catalog';
 import { startLocalRecording } from '../../src/media/recording';
-import type { PracticeTemplate } from '../../src/storage/local-store';
 import { renderApp, type RenderAppOptions } from '../../src/ui/app';
 
-// Failure visibility 1 with the real runtime: the source and segment guidance a
-// student can reach in the song editor shows in the current locale, never as
-// the Korean text of the runtime error and never as the action's generic copy.
+// Failure visibility 1 with the real runtime: the source guidance a student can
+// reach when adding a song from a file (redesign §4 R1-4) shows in the current
+// locale where the file was picked, never as the Korean text of the runtime
+// error and never as the action's generic copy.
 
 const GUIDANCE = {
   'source-too-large': { ko: '원곡 파일은 50MB 이하만 사용할 수 있습니다.', en: 'Song files must be 50 MB or smaller.' },
   'source-too-long': { ko: '원곡 파일은 10분 이하만 사용할 수 있습니다.', en: 'Song files must be 10 minutes or shorter.' },
-  'segment-times-required': { ko: '구간 시작과 끝 시간을 모두 입력하세요.', en: 'Enter both the start and end time of the range.' },
-  'segment-outside-source': { ko: '구간은 원곡 길이 안에서 선택해야 합니다.', en: 'Choose a range within the length of the song.' },
-  'segment-too-short': { ko: '연습 구간은 0.5초 이상이어야 합니다.', en: 'The practice range must be at least 0.5 seconds long.' }
+  'source-open-failed': { ko: '원곡 파일을 이 기기에서 열 수 없습니다.', en: 'This device could not open the source audio file.' }
 } as const;
 type GuidanceKey = keyof typeof GUIDANCE;
 const LOCALES = ['ko', 'en'] as const;
@@ -28,19 +26,6 @@ function song(sizeBytes?: number): File {
   return source;
 }
 
-const SONG: PracticeTemplate = {
-  id: 'template-1',
-  name: 'Chorus',
-  type: 'song',
-  source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 20, decodeStatus: 'ready', blobKey: 'template-1:source' },
-  segment: null,
-  semitoneShift: 0,
-  loopCount: 3,
-  restSeconds: 2,
-  createdAt: 1,
-  updatedAt: 1
-};
-
 function mount(locale: AppLocale, options: RenderAppOptions) {
   const root = document.createElement('div');
   document.body.append(root);
@@ -48,28 +33,13 @@ function mount(locale: AppLocale, options: RenderAppOptions) {
   return { root, app };
 }
 
-function formMessage(root: HTMLElement): string {
-  return root.querySelector('.form-message')?.textContent ?? '';
-}
-
 function chooseFile(root: HTMLElement, source: File): void {
-  const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+  const input = root.querySelector<HTMLInputElement>('[data-song-file-input]');
   if (!input) {
-    throw new Error('the editor shows no file input');
+    throw new Error('no song file input');
   }
   Object.defineProperty(input, 'files', { value: [source] });
   input.dispatchEvent(new Event('change', { bubbles: true }));
-}
-
-function setSegment(root: HTMLElement, start: string, end: string): void {
-  for (const [name, value] of [['segment-start', start], ['segment-end', end]] as const) {
-    const field = root.querySelector<HTMLInputElement>(`[name="${name}"]`);
-    if (!field) {
-      throw new Error(`no ${name} field`);
-    }
-    field.value = value;
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  }
 }
 
 function click(root: HTMLElement, selector: string): void {
@@ -80,8 +50,8 @@ function click(root: HTMLElement, selector: string): void {
   element.click();
 }
 
-function expectGuidance(root: HTMLElement, locale: (typeof LOCALES)[number], key: GuidanceKey): void {
-  expect(formMessage(root)).toBe(GUIDANCE[key][locale]);
+function expectGuidance(root: HTMLElement, line: string, locale: (typeof LOCALES)[number], key: GuidanceKey): void {
+  expect(root.querySelector(line)?.textContent).toBe(GUIDANCE[key][locale]);
   if (locale !== 'ko') {
     expect(root.textContent).not.toContain(GUIDANCE[key].ko);
   }
@@ -90,68 +60,46 @@ function expectGuidance(root: HTMLElement, locale: (typeof LOCALES)[number], key
 beforeEach(() => {
   document.body.innerHTML = '';
   vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:local'), revokeObjectURL: vi.fn() });
+  vi.stubGlobal('scrollTo', vi.fn());
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('source guidance when a file is chosen', () => {
-  it.each(LOCALES.flatMap((locale) => [
-    [locale, 'source-too-large', song(50 * 1024 * 1024 + 1), 120],
-    [locale, 'source-too-long', song(), 601]
-  ] as const))('shows the %s %s guidance', async (locale, key, source, durationSec) => {
-    const audio = { load: vi.fn(async () => durationSec), getWaveformPeaks: vi.fn(() => [0.1]) };
-    const { root } = mount(locale, { onInspectSource: (file) => inspectLocalSource(file, audio) });
-    click(root, '[data-action="new-template"]');
-    chooseFile(root, source);
+describe('source guidance when a song file is picked', () => {
+  const CASES = LOCALES.flatMap((locale) => [
+    [locale, 'source-too-large', (): File => song(50 * 1024 * 1024 + 1), async (): Promise<number> => 120],
+    [locale, 'source-too-long', (): File => song(), async (): Promise<number> => 601],
+    [locale, 'source-open-failed', (): File => song(), async (): Promise<number> => {
+      throw new Error('EncodingError: Unable to decode audio data');
+    }]
+  ] as const);
 
-    await vi.waitFor(() => expectGuidance(root, locale, key));
-  });
-});
-
-describe('source and segment guidance when a song practice is started', () => {
-  it.each(LOCALES.flatMap((locale) => [
-    [locale, 'source-too-large', song(50 * 1024 * 1024 + 1), 120, '', ''],
-    [locale, 'source-too-long', song(), 601, '', ''],
-    [locale, 'segment-times-required', song(), 120, '10', ''],
-    [locale, 'segment-outside-source', song(), 120, '10', '130'],
-    [locale, 'segment-too-short', song(), 120, '10', '10.2']
-  ] as const))('shows the %s %s guidance', async (locale, key, source, durationSec, start, end) => {
-    const onStartPractice = createStartPracticeHandler({
-      audio: { load: vi.fn(async () => durationSec), getWaveformPeaks: vi.fn(() => [0.1]) },
+  function addSong(load: () => Promise<number>): Pick<RenderAppOptions, 'onAddSongFile'> {
+    const startPractice = createStartPracticeHandler({
+      audio: { load: vi.fn(load), getWaveformPeaks: vi.fn(() => [0.1]) },
       store: { saveTemplate: vi.fn(async () => undefined) }
     });
-    const { root } = mount(locale, { onInspectSource: async () => ({ durationSec: 120, waveformPeaks: [0.1] }), onStartPractice });
-    click(root, '[data-action="new-template"]');
-    chooseFile(root, source);
-    await vi.waitFor(() => expect(root.querySelector('[data-source-preview]')).not.toBeNull());
-    setSegment(root, start, end);
-    click(root, '[data-action="start-practice"]');
+    return { onAddSongFile: (file) => startPractice(file) };
+  }
 
-    await vi.waitFor(() => expectGuidance(root, locale, key));
+  it.each(CASES)('shows the %s %s guidance on Home', async (locale, key, source, load) => {
+    const { root } = mount(locale, addSong(load));
+    chooseFile(root, source());
+
+    await vi.waitFor(() => expectGuidance(root, '.home-message', locale, key));
+    expect(root.querySelector<HTMLElement>('[data-view]')?.dataset.view).toBe('home');
   });
-});
 
-describe('segment guidance when a song edit is saved', () => {
-  it.each(LOCALES.flatMap((locale) => [
-    [locale, 'segment-times-required', '10', ''],
-    [locale, 'segment-outside-source', '10', '130'],
-    [locale, 'segment-too-short', '10', '10.2']
-  ] as const))('shows the %s %s guidance', async (locale, key, start, end) => {
-    const { root, app } = mount(locale, {
-      onEditTemplate: async () => SONG,
-      onLoadTemplateSource: async () => song(),
-      // main.ts saves an edit asynchronously, so a validation failure arrives as a rejection.
-      onSaveTemplateEdit: async (_templateId, input) => updatePracticeTemplate(SONG, input, 2)
-    });
-    app.setTemplates([SONG]);
-    click(root, '[data-action="edit-template"][data-template-id="template-1"]');
-    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="save-template-edit"]')?.disabled).toBe(false));
-    setSegment(root, start, end);
-    click(root, '[data-action="save-template-edit"]');
+  it.each(CASES)('shows the %s %s guidance in the add-song sheet', async (locale, key, source, load) => {
+    const { root } = mount(locale, addSong(load));
+    click(root, '[data-action="open-my-songs"]');
+    click(root, '[data-action="open-add-song-sheet"]');
+    chooseFile(root, source());
 
-    await vi.waitFor(() => expectGuidance(root, locale, key));
+    await vi.waitFor(() => expectGuidance(root, '[data-add-song-message]', locale, key));
+    expect(root.querySelector('.my-songs-message')?.textContent).toBe('');
   });
 });
 

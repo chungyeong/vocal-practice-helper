@@ -7,7 +7,14 @@ Scope: local song templates only
 
 1. After a user has selected and decoded a local source file, the source editor
    exposes an explicit `자동 기준선 분석` action. Selecting a file alone never
-   starts analysis.
+   starts analysis. (Amended 2026-11-10, owner decision: from R1-4 a song with
+   no reference starts analysis automatically when it opens in Practice, and
+   the practice settings sheet offers "기준 다시 만들기"; see
+   `specs/redesign-2026-11.md` §4 "R1-4 구현 기준". Items 5 and 7 describe
+   the editor and end with its removal in R1-4; item 8's rule that analysis
+   replaces only `analysis` events and keeps `manual` ones still applies, while
+   its "existing save action" ends with the editor — results are saved
+   automatically.)
 2. Analysis runs entirely in the browser or native web view against the decoded
    local audio. It makes no HTTP request, downloads no model, and sends no
    source audio or pitch result off-device.

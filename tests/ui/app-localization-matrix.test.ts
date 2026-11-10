@@ -1,95 +1,59 @@
 // @vitest-environment jsdom
 
 import { renderApp as renderProductionApp } from '../../src/ui/app';
-import { settingsDataCopy, type AppLocale } from '../../src/i18n/catalog';
+import { libraryCopy, settingsDataCopy, type AppLocale } from '../../src/i18n/catalog';
 import type { LocalRecording, PracticeTemplate, RecordingSummary } from '../../src/storage/local-store';
 
 const KOREAN_PATTERN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 
 interface LocaleExpectations {
-  chooseSong: string;
-  createSongPractice: string;
-  saveChanges: string;
-  editTemplateAction: string;
   deleteRecordingTitle: string;
   resultTitle: string;
   verifyingResult: string;
   interruptedRecordings: string;
   recoverAction: string;
-  tempo: string;
-  intervalByThirds: string;
   deletePracticeTitle: string;
 }
 
 const NON_KOREAN_LOCALES: readonly [Exclude<AppLocale, 'ko'>, LocaleExpectations][] = [
   ['en', {
-    chooseSong: 'Choose a song to practice',
-    createSongPractice: 'Create song practice',
-    saveChanges: 'Save changes',
-    editTemplateAction: 'Edit',
     deleteRecordingTitle: 'Delete this recording?',
     resultTitle: 'What you just sang',
     verifyingResult: 'Checking result playback.',
     interruptedRecordings: 'Interrupted recordings',
     recoverAction: 'Recover',
-    tempo: 'Tempo',
-    intervalByThirds: 'By thirds',
     deletePracticeTitle: 'Delete this practice?'
   }],
   ['ja', {
-    chooseSong: '練習する原曲を選択してください',
-    createSongPractice: '曲の練習を作成',
-    saveChanges: '変更を保存',
-    editTemplateAction: '編集',
     deleteRecordingTitle: '録音結果を削除しますか？',
     resultTitle: 'いま歌った流れ',
     verifyingResult: '結果の再生を確認しています。',
     interruptedRecordings: '中断された録音',
     recoverAction: '復元',
-    tempo: '速度',
-    intervalByThirds: '3度ずつ',
     deletePracticeTitle: 'この練習を削除しますか？'
   }],
   ['zh-CN', {
-    chooseSong: '请选择要练习的原曲',
-    createSongPractice: '创建歌曲练习',
-    saveChanges: '保存更改',
-    editTemplateAction: '编辑',
     deleteRecordingTitle: '要删除录音结果吗？',
     resultTitle: '你刚唱的片段',
     verifyingResult: '正在确认结果播放。',
     interruptedRecordings: '中断的录音',
     recoverAction: '恢复',
-    tempo: '速度',
-    intervalByThirds: '每 3 度',
     deletePracticeTitle: '要删除此练习吗？'
   }],
   ['zh-TW', {
-    chooseSong: '請選擇要練習的原曲',
-    createSongPractice: '建立歌曲練習',
-    saveChanges: '儲存變更',
-    editTemplateAction: '編輯',
     deleteRecordingTitle: '要刪除錄音結果嗎？',
     resultTitle: '你剛唱的片段',
     verifyingResult: '正在確認結果播放。',
     interruptedRecordings: '中斷的錄音',
     recoverAction: '復原',
-    tempo: '速度',
-    intervalByThirds: '每 3 度',
     deletePracticeTitle: '要刪除此練習嗎？'
   }],
   ['es', {
-    chooseSong: 'Elige la canción que quieres practicar',
-    createSongPractice: 'Crear práctica de canción',
-    saveChanges: 'Guardar cambios',
-    editTemplateAction: 'Editar',
     deleteRecordingTitle: '¿Eliminar el resultado de la grabación?',
     resultTitle: 'Lo que acabas de cantar',
     verifyingResult: 'Comprobando la reproducción del resultado.',
     interruptedRecordings: 'Grabaciones interrumpidas',
     recoverAction: 'Recuperar',
-    tempo: 'Velocidad',
-    intervalByThirds: 'Por terceras',
     deletePracticeTitle: '¿Eliminar esta práctica?'
   }]
 ];
@@ -148,12 +112,31 @@ function expectNoKoreanInterface(root: HTMLElement): void {
   }
 }
 
-describe('non-Korean locale coverage for editor, dialogs, result, and recovery views', () => {
+// Opens My songs and the row of the song, whose menu holds Rename and Delete.
+function openSongRow(root: HTMLElement, templateId: string): void {
+  root.querySelector<HTMLButtonElement>('[data-action="open-my-songs"]')?.click();
+  root.querySelector<HTMLButtonElement>(`[data-song-row="${templateId}"] [data-action="toggle-song-row"]`)?.click();
+}
+
+function userWarmup(): PracticeTemplate {
+  return createTemplate({
+    id: 'warmup-1',
+    name: 'Morning scale',
+    type: 'warmup',
+    source: { name: 'app-generated-reference', mimeType: 'application/x-vocal-warmup', durationSec: 30, sizeBytes: 0, decodeStatus: 'ready', blobKey: null },
+    segment: null,
+    semitoneShift: 0,
+    warmup: { kind: 'scale', root: 'C3', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 3 }
+  });
+}
+
+describe('non-Korean locale coverage for the tabs, dialogs, result, and recovery views', () => {
   let root: HTMLDivElement;
 
   beforeEach(() => {
     root = document.createElement('div');
     document.body.append(root);
+    vi.stubGlobal('scrollTo', vi.fn());
   });
 
   afterEach(() => {
@@ -161,33 +144,45 @@ describe('non-Korean locale coverage for editor, dialogs, result, and recovery v
     vi.unstubAllGlobals();
   });
 
-  it.each(NON_KOREAN_LOCALES)('localizes the whole new-practice editor for %s', (locale, expected) => {
-    renderApp(root, { locale, languagePreference: locale });
+  // Redesign 2026-11 §4 R1-4 and §10 R1 "6개 언어 문구": Home, its resume card, tiles, recent songs and tab bar.
+  it.each(NON_KOREAN_LOCALES)('localizes Home with its resume card, tiles, recent songs and tab bar for %s', (locale) => {
+    const copy = libraryCopy(locale);
+    const app = renderApp(root, { locale, languagePreference: locale, lastPracticeTemplateId: 'template-1' });
+    app.setTemplates([createTemplate(), userWarmup()]);
 
-    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
-
-    expect(root.textContent).toContain(expected.chooseSong);
-    expect(root.textContent).toContain(expected.createSongPractice);
+    for (const text of [copy.homeTitle, copy.resumeTitle, copy.resumeAction, copy.fileTile, copy.warmupTile, copy.freeSingTile, copy.recentTitle, copy.seeAll, copy.homeTab, copy.mySongsTab]) {
+      expect(root.textContent).toContain(text);
+    }
     expectNoKoreanInterface(root);
   });
 
-  it.each(NON_KOREAN_LOCALES)('localizes the template edit flow and row actions for %s', async (locale, expected) => {
-    const app = renderApp(root, { locale, languagePreference: locale });
-    app.setTemplates([createTemplate()]);
+  it.each(NON_KOREAN_LOCALES)('localizes My songs, an open song with its sections, takes and menu, the warm-up group and the add-song sheet for %s', async (locale) => {
+    const copy = libraryCopy(locale);
+    const take: RecordingSummary = { id: 'recording-1', templateId: 'template-1', templateName: 'Chorus repeat', hasVideo: true, durationMs: 65_000, sizeBytes: 10, createdAt: 1 };
+    const app = renderApp(root, { locale, languagePreference: locale, onListRecordings: async () => [take] });
+    app.setTemplates([createTemplate({ sections: [{ id: 'a', name: 'Chorus', startSec: 95, endSec: 112, memo: 'breathe' }] }), userWarmup()]);
+    openSongRow(root, 'template-1');
+    await vi.waitFor(() => expect(root.querySelector('[data-action="open-take"]')).not.toBeNull());
 
-    const editButton = root.querySelector<HTMLButtonElement>('[data-action="edit-template"]');
-    expect(editButton?.textContent).toBe(expected.editTemplateAction);
+    for (const text of [copy.mySongsHeading(1), copy.sectionsTitle, copy.wholeSongAction, copy.takesTitle, copy.takeVideo, copy.renameAction, copy.deleteAction, copy.warmupGroupTitle]) {
+      expect(root.textContent).toContain(text);
+    }
     expectNoKoreanInterface(root);
 
-    editButton?.click();
+    root.querySelector<HTMLButtonElement>('[data-action="rename-song"]')?.click();
+    expect(root.querySelector('input[name="song-name"]')).not.toBeNull();
+    expectNoKoreanInterface(root);
 
-    await vi.waitFor(() => expect(root.textContent).toContain(expected.saveChanges));
+    root.querySelector<HTMLButtonElement>('[data-action="open-add-song-sheet"]')?.click();
+    expect(root.querySelector<HTMLElement>('[data-sheet-layer="add-song"]')?.hidden).toBe(false);
+    expect(root.querySelector('[data-sheet="add-song"]')?.textContent).toContain(copy.pickFile);
     expectNoKoreanInterface(root);
   });
 
   it.each(NON_KOREAN_LOCALES)('localizes the template deletion dialog for %s', (locale, expected) => {
     const app = renderApp(root, { locale, languagePreference: locale });
     app.setTemplates([createTemplate()]);
+    openSongRow(root, 'template-1');
 
     root.querySelector<HTMLButtonElement>('[data-action="request-delete-template"]')?.click();
 
@@ -225,111 +220,56 @@ describe('non-Korean locale coverage for editor, dialogs, result, and recovery v
     expectNoKoreanInterface(root);
   });
 
-  it.each(NON_KOREAN_LOCALES)('localizes the scale (warm-up) editor for %s', (locale, expected) => {
-    renderApp(root, { locale, languagePreference: locale });
+  // Redesign 2026-11 §4 R1-4: the S4a row that makes the reference again and its progress while it runs.
+  it.each(NON_KOREAN_LOCALES)('localizes the reference rerun row and its progress in the practice settings for %s', async (locale) => {
+    const template = createTemplate();
+    const app = renderApp(root, { locale, languagePreference: locale, onOpenTemplate: async () => template });
+    app.setTemplates([template]);
+    root.querySelector<HTMLButtonElement>('[data-action="open-template"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+    root.querySelector<HTMLButtonElement>('[data-action="open-practice-settings"]')?.click();
 
-    root.querySelector<HTMLButtonElement>('[data-action="new-warmup"]')?.click();
-
-    expect(root.textContent).toContain(expected.tempo);
-    const interval = root.querySelector<HTMLSelectElement>('[name="warmup-interval"]');
-    const thirdOption = Array.from(interval?.options ?? []).find((option) => option.value === '3');
-    expect(thirdOption?.textContent).toBe(expected.intervalByThirds);
+    expect(root.querySelector('[data-action="rerun-reference-analysis"]')?.textContent).toBe(libraryCopy(locale).rerunReference);
+    expectNoKoreanInterface(root);
+    app.setReferenceAnalysisProgress(40);
+    expect(root.querySelector('[data-rerun-progress]')?.textContent).not.toBe('');
     expectNoKoreanInterface(root);
   });
 
-  it.each(NON_KOREAN_LOCALES.flatMap(([locale, expected]) => [
-    [locale, 'legacy manual', expected, [{ timeSec: 1, midi: 60, origin: 'manual' as const }, { timeSec: 2, midi: 64 }]],
-    [locale, 'automatic analysis', expected, [{ timeSec: 1, midi: 60, origin: 'analysis' as const, confidence: 0.9 }, { timeSec: 2, midi: null, origin: 'analysis' as const }]]
-  ] as const))('localizes the loaded-source editor for %s with a %s reference lane', async (locale, _variant, expected, referencePitches) => {
-    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:matrix-reference-lane'), revokeObjectURL: vi.fn() });
-    const template = createTemplate({
-      source: { ...createTemplate().source, durationSec: 10, waveformPeaks: [0.2, 0.9, 0.3] },
-      segment: { startSec: 0, endSec: 8, sourceDurationSec: 10 },
-      referencePitches: [...referencePitches]
-    });
-    const source = new File(['local source'], template.source.name, { type: template.source.mimeType });
+  // Redesign 2026-11 §4 R1-4: free sing and the built-in warm-up opened from Home.
+  it.each(NON_KOREAN_LOCALES)('localizes free sing and the built-in warm-up for %s', async (locale) => {
+    const copy = libraryCopy(locale);
+    const app = renderApp(root, { locale, languagePreference: locale, onStartBuiltinWarmup: async () => ({ ...userWarmup(), id: 'builtin-warmup', name: '' }) });
+    root.querySelector<HTMLButtonElement>('[data-action="start-free-sing"]')?.click();
+    expect(root.querySelector('[data-practice-title]')?.textContent).toBe(copy.freeSingTitle);
+    root.querySelector<HTMLButtonElement>('[data-action="open-practice-settings"]')?.click();
+    expectNoKoreanInterface(root);
+
+    app.navigate('home');
+    root.querySelector<HTMLButtonElement>('[data-action="start-builtin-warmup"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-practice-kind="warmup"]')).not.toBeNull());
+    expect(root.querySelector('[data-practice-title]')?.textContent).not.toBe('');
+    expectNoKoreanInterface(root);
+  });
+
+  it.each(NON_KOREAN_LOCALES)('localizes the failure states of Home and My songs for %s', async (locale) => {
     const app = renderApp(root, {
       locale,
       languagePreference: locale,
-      onEditTemplate: async () => template,
-      onLoadTemplateSource: async () => source
+      onDeleteTemplate: () => Promise.reject(new Error('IndexedDB internal detail')),
+      onListRecordings: () => Promise.reject(new Error('IndexedDB internal detail'))
     });
-    app.setTemplates([template]);
-
-    root.querySelector<HTMLButtonElement>('[data-action="edit-template"]')?.click();
-
-    await vi.waitFor(() => expect(root.querySelector('[data-source-preview]')).not.toBeNull());
-    expect(root.textContent).toContain(expected.saveChanges);
-    expect(root.querySelector('[data-source-reference-lane]')).not.toBeNull();
-    expect(root.querySelector('[data-action="analyze-reference-pitches"]')).not.toBeNull();
-    expectNoKoreanInterface(root);
-  });
-
-  it.each(NON_KOREAN_LOCALES.filter(([locale]) => locale === 'en' || locale === 'ja'))('keeps the reference lane and analysis section localized for %s after a range edit and a finished analysis', async (locale) => {
-    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:matrix-in-place-updates'), revokeObjectURL: vi.fn() });
-    const template = createTemplate({
-      source: { ...createTemplate().source, durationSec: 10, waveformPeaks: [0.2, 0.9, 0.3] },
-      segment: { startSec: 0, endSec: 8, sourceDurationSec: 10 },
-      referencePitches: [{ timeSec: 1, midi: 60, origin: 'manual' }]
-    });
-    const source = new File(['local source'], template.source.name, { type: template.source.mimeType });
-    const onAnalyzeReferencePitches = vi.fn(async () => [{ timeSec: 2, midi: 64, origin: 'analysis' as const }]);
-    const app = renderApp(root, {
-      locale,
-      languagePreference: locale,
-      onEditTemplate: async () => template,
-      onLoadTemplateSource: async () => source,
-      onAnalyzeReferencePitches
-    });
-    app.setTemplates([template]);
-    root.querySelector<HTMLButtonElement>('[data-action="edit-template"]')?.click();
-    await vi.waitFor(() => expect(root.querySelector('[data-source-reference-lane]')).not.toBeNull());
-
-    const end = root.querySelector<HTMLInputElement>('[name="segment-end"]');
-    if (!end) throw new Error('segment end input is unavailable');
-    end.value = '00:06.0';
-    end.dispatchEvent(new Event('input', { bubbles: true }));
-    expectNoKoreanInterface(root);
-
-    root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]')?.click();
-    await vi.waitFor(() => expect(onAnalyzeReferencePitches).toHaveBeenCalledOnce());
-    await vi.waitFor(() => expect(root.querySelector('[data-analysis-busy="true"]')).toBeNull());
-    expect(root.querySelector('[data-reference-analysis-status]')?.textContent).not.toBe('');
-    expectNoKoreanInterface(root);
-  });
-
-  it.each(NON_KOREAN_LOCALES)('localizes the warm-up editor in create and edit mode for %s', async (locale) => {
-    const warmup = createTemplate({
-      id: 'warmup-1',
-      name: 'Morning scale',
-      type: 'warmup',
-      source: { name: 'app-generated-reference', mimeType: 'application/x-vocal-warmup', durationSec: 30, sizeBytes: 0, decodeStatus: 'ready', blobKey: null },
-      segment: null,
-      semitoneShift: 0,
-      warmup: { kind: 'scale', root: 'C3', startNote: 'C3', highestNote: 'C4', stepDegrees: 3, direction: 'up', bpm: 80, passes: 3 }
-    });
-    const app = renderApp(root, { locale, languagePreference: locale, onEditTemplate: async () => warmup });
-    app.setTemplates([warmup]);
-
-    root.querySelector<HTMLButtonElement>('[data-action="new-warmup"]')?.click();
-    expect(root.querySelector<HTMLInputElement>('input[name="warmup-name"]')?.value).not.toMatch(KOREAN_PATTERN);
-    expectNoKoreanInterface(root);
-
-    root.querySelector<HTMLButtonElement>('[data-action="open-library"]')?.click();
-    root.querySelector<HTMLButtonElement>('[data-action="edit-template"][data-template-id="warmup-1"]')?.click();
-    await vi.waitFor(() => expect(root.querySelector('[data-action="save-warmup-edit"]')).not.toBeNull());
-    expectNoKoreanInterface(root);
-  });
-
-  it.each(NON_KOREAN_LOCALES)('localizes the failure states of Home for %s', async (locale) => {
-    const app = renderApp(root, { locale, languagePreference: locale, onDeleteTemplate: () => Promise.reject(new Error('IndexedDB internal detail')) });
     app.setTemplates([createTemplate()]);
     app.setRecoverableRecordingsUnavailable();
+    expect(root.querySelector('[data-recovery-unavailable]')).not.toBeNull();
+    expectNoKoreanInterface(root);
+
+    openSongRow(root, 'template-1');
+    await vi.waitFor(() => expect(root.querySelector('.my-songs-message')?.textContent).not.toBe(''));
     root.querySelector<HTMLButtonElement>('[data-action="request-delete-template"]')?.click();
     root.querySelector<HTMLButtonElement>('[data-action="confirm-delete-template"]')?.click();
 
     await vi.waitFor(() => expect(root.querySelector('.dialog-message')).not.toBeNull());
-    expect(root.querySelector('[data-recovery-unavailable]')).not.toBeNull();
     expectNoKoreanInterface(root);
   });
 
@@ -427,7 +367,7 @@ describe('non-Korean locale coverage for editor, dialogs, result, and recovery v
     });
     app.setTemplates([template]);
     const resume = root.querySelector<HTMLElement>('[data-action="resume-practice"]');
-    expect(resume?.textContent).toContain('Chorus');
+    expect(root.querySelector('[data-resume-card]')?.textContent).toContain('Chorus');
     expectNoKoreanInterface(root);
 
     resume?.click();
@@ -477,7 +417,8 @@ describe('non-Korean locale coverage for editor, dialogs, result, and recovery v
     });
     const app = renderApp(root, { locale, languagePreference: locale, onOpenTemplate: async () => warmup });
     app.setTemplates([warmup]);
-    root.querySelector<HTMLButtonElement>('[data-action="open-template"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-action="open-my-songs"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-warmup-row] [data-action="open-template"]')?.click();
     await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
 
     app.setPracticePass(1, 3);
@@ -490,10 +431,10 @@ describe('non-Korean locale coverage for editor, dialogs, result, and recovery v
   it('keeps the Korean source rendering unchanged for ko', () => {
     const app = renderApp(root, { locale: 'ko', languagePreference: 'ko' });
     app.setTemplates([createTemplate()]);
+    app.setRecoverableRecordings([createRecording({ id: 'partial-1', isFinal: false, durationMs: 5_000 })]);
 
-    root.querySelector<HTMLButtonElement>('[data-action="new-template"]')?.click();
-
-    expect(root.textContent).toContain('연습할 원곡을 선택하세요');
-    expect(root.textContent).toContain('노래 연습 만들기');
+    expect(root.textContent).toContain('내 곡');
+    expect(root.textContent).toContain('그냥 불러 보기');
+    expect(root.textContent).toContain('중단된 녹음');
   });
 });
