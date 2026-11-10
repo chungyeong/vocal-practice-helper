@@ -18,7 +18,7 @@ interface LocaleExpectations {
 const NON_KOREAN_LOCALES: readonly [Exclude<AppLocale, 'ko'>, LocaleExpectations][] = [
   ['en', {
     deleteRecordingTitle: 'Delete this recording?',
-    resultTitle: 'What you just sang',
+    resultTitle: 'Your take',
     verifyingResult: 'Checking result playback.',
     interruptedRecordings: 'Interrupted recordings',
     recoverAction: 'Recover',
@@ -50,7 +50,7 @@ const NON_KOREAN_LOCALES: readonly [Exclude<AppLocale, 'ko'>, LocaleExpectations
   }],
   ['es', {
     deleteRecordingTitle: '¿Eliminar el resultado de la grabación?',
-    resultTitle: 'Lo que acabas de cantar',
+    resultTitle: 'Tu toma',
     verifyingResult: 'Comprobando la reproducción del resultado.',
     interruptedRecordings: 'Grabaciones interrumpidas',
     recoverAction: 'Recuperar',

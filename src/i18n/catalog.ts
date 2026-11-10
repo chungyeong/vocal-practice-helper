@@ -48,6 +48,7 @@ export type UiFeedbackMessageKey =
   | 'source-open-failed'
   | 'template-open-failed'
   | 'repeat-settings-save-failed'
+  | 'repeat-settings-list-stale'
   | 'template-delete-failed'
   | 'recording-recover-failed'
   | 'recording-discard-failed'
@@ -711,7 +712,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingDeleteDialogTitle: '¿Eliminar esta grabación?',
     recordingDeleteDialogBody: 'Esta grabación y su historial de tono se eliminarán de este navegador y no se podrán restaurar.',
     recordingDeleteFailed: 'No se pudo eliminar la grabación. Inténtalo de nuevo.',
-    deleteAllTitle: 'Eliminar todos los datos locales',
+    deleteAllTitle: 'Borrar todos los datos',
     deleteAllDescription: 'Borra de este navegador todas las plantillas, archivos de origen, grabaciones y ajustes guardados.',
     deleteAllAction: 'Eliminar todos los datos locales',
     deleteAllDialogTitle: '¿Eliminar todos los datos locales?',
@@ -722,7 +723,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     confirmDeleteAction: 'Eliminar',
     noticesLinkLabel: 'Avisos de licencias de código abierto',
     privacyPolicyLinkLabel: 'Política de privacidad',
-    contactTitle: 'Contacto / informes de errores',
+    contactTitle: 'Contacto / errores',
     contactDescription: 'Envía problemas o sugerencias por correo electrónico. Las grabaciones y los archivos nunca se adjuntan automáticamente.',
     contactAction: 'Enviar correo'
   }
@@ -823,7 +824,7 @@ const nativeAdMessages: Record<AppLocale, NativeAdCopy> = {
     nonPersonalisedOption: 'Anuncios no personalizados',
     settingsLegend: 'Anuncios',
     settingsHint: 'Los anuncios de Google AdMob solo aparecen en la parte inferior de Inicio. Los anuncios no personalizados no se basan en tu actividad anterior, pero siguen usando datos del dispositivo para limitar la frecuencia y prevenir el fraude.',
-    privacyOptionsAction: 'Opciones de privacidad de anuncios'
+    privacyOptionsAction: 'Privacidad de anuncios'
   }
 };
 
@@ -929,7 +930,7 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '연습 결과': 'Practice result',
     '카메라와 피치 결과': 'Camera and pitch result',
     '오디오 전용 결과': 'Audio-only result',
-    '방금 부른 흐름': 'What you just sang',
+    '방금 부른 흐름': 'Your take',
     '카메라 영상, 목소리, 피치 오버레이를 이 기기에 저장하고 재생 준비를 확인합니다.': 'Saves the camera video, your voice, and the pitch overlay on this device and checks playback readiness.',
     '카메라를 허용하지 않아 목소리와 피치 정보를 이 기기에 저장하고 재생 준비를 확인합니다.': 'Camera access was not allowed, so your voice and pitch data are saved on this device and playback readiness is checked.',
     '파일로 내보내기': 'Export as file',
@@ -1294,10 +1295,10 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '로컬 비디오 녹음': 'Grabación de vídeo local',
     '로컬 오디오 녹음': 'Grabación de audio local',
     '복구 원본 삭제': 'Eliminar el original recuperado',
-    '연습 결과': 'Resultado de la práctica',
+    '연습 결과': 'Resultado',
     '카메라와 피치 결과': 'Resultado de cámara y tono',
     '오디오 전용 결과': 'Resultado solo de audio',
-    '방금 부른 흐름': 'Lo que acabas de cantar',
+    '방금 부른 흐름': 'Tu toma',
     '카메라 영상, 목소리, 피치 오버레이를 이 기기에 저장하고 재생 준비를 확인합니다.': 'Guarda el vídeo de la cámara, tu voz y la superposición de tono en este dispositivo y comprueba que se pueda reproducir.',
     '카메라를 허용하지 않아 목소리와 피치 정보를 이 기기에 저장하고 재생 준비를 확인합니다.': 'No se permitió la cámara, así que tu voz y los datos de tono se guardan en este dispositivo y se comprueba que se puedan reproducir.',
     '파일로 내보내기': 'Exportar como archivo',
@@ -1665,6 +1666,7 @@ export function uiFeedbackMessage(
       'source-open-failed': '원곡 파일을 이 기기에서 열 수 없습니다.',
       'template-open-failed': '저장된 템플릿을 열 수 없습니다. 다시 시도하세요.',
       'repeat-settings-save-failed': '반복 설정을 저장하지 못했습니다. 다시 시도하세요.',
+      'repeat-settings-list-stale': '반복 설정을 저장했지만 목록을 새로 고치지 못했어요',
       'template-delete-failed': '템플릿을 삭제할 수 없습니다.',
       'recording-recover-failed': '중단된 녹음을 복구할 수 없습니다.',
       'recording-discard-failed': '중단된 녹음을 삭제할 수 없습니다.',
@@ -1725,6 +1727,7 @@ export function uiFeedbackMessage(
       'source-open-failed': 'This device could not open the source audio file.',
       'template-open-failed': 'Could not open the saved practice template. Try again.',
       'repeat-settings-save-failed': 'Could not save repeat settings. Try again.',
+      'repeat-settings-list-stale': 'The repeat settings were saved, but the list could not be refreshed',
       'template-delete-failed': 'Could not delete the practice template.',
       'recording-recover-failed': 'Could not recover the interrupted recording.',
       'recording-discard-failed': 'Could not delete the interrupted recording.',
@@ -1785,6 +1788,7 @@ export function uiFeedbackMessage(
       'source-open-failed': 'このデバイスで原曲ファイルを開けません。',
       'template-open-failed': '保存した練習テンプレートを開けません。再試行してください。',
       'repeat-settings-save-failed': '繰り返し設定を保存できませんでした。もう一度お試しください。',
+      'repeat-settings-list-stale': '繰り返し設定を保存しましたが、一覧を更新できませんでした',
       'template-delete-failed': '練習テンプレートを削除できません。',
       'recording-recover-failed': '中断された録音を復元できません。',
       'recording-discard-failed': '中断された録音を削除できません。',
@@ -1845,6 +1849,7 @@ export function uiFeedbackMessage(
       'source-open-failed': '此设备无法打开原曲文件。',
       'template-open-failed': '无法打开已保存的练习模板，请重试。',
       'repeat-settings-save-failed': '无法保存重复设置，请重试。',
+      'repeat-settings-list-stale': '已保存重复设置，但无法刷新列表',
       'template-delete-failed': '无法删除练习模板。',
       'recording-recover-failed': '无法恢复中断的录音。',
       'recording-discard-failed': '无法删除中断的录音。',
@@ -1905,6 +1910,7 @@ export function uiFeedbackMessage(
       'source-open-failed': '此裝置無法開啟原曲檔案。',
       'template-open-failed': '無法開啟已儲存的練習範本，請再試一次。',
       'repeat-settings-save-failed': '無法儲存重複設定，請再試一次。',
+      'repeat-settings-list-stale': '已儲存重複設定，但無法重新整理清單',
       'template-delete-failed': '無法刪除練習範本。',
       'recording-recover-failed': '無法復原中斷的錄音。',
       'recording-discard-failed': '無法刪除中斷的錄音。',
@@ -1965,6 +1971,7 @@ export function uiFeedbackMessage(
       'source-open-failed': 'Este dispositivo no pudo abrir el archivo de audio.',
       'template-open-failed': 'No se pudo abrir la plantilla de práctica guardada. Inténtalo de nuevo.',
       'repeat-settings-save-failed': 'No se pudo guardar la configuración de repetición. Inténtalo de nuevo.',
+      'repeat-settings-list-stale': 'Se guardó la configuración de repetición, pero no se pudo actualizar la lista',
       'template-delete-failed': 'No se pudo eliminar la plantilla de práctica.',
       'recording-recover-failed': 'No se pudo recuperar la grabación interrumpida.',
       'recording-discard-failed': 'No se pudo eliminar la grabación interrumpida.',

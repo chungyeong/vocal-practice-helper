@@ -460,7 +460,7 @@ describe('Practice range fine-tune on the Practice page', () => {
       expect(rangeValue(root, 'end')).toBe('00:20.0');
       expect(root.textContent).not.toContain('IndexedDB internal detail');
       const line = root.querySelector('[data-practice-range-message]');
-      expect(line?.closest('[data-practice-range]')).not.toBeNull();
+      expect(line?.closest('[data-sheet="range"]')).not.toBeNull();
       expect(line?.classList.contains('practice-message')).toBe(false);
 
       // The next move from the reverted range starts from the stored end.

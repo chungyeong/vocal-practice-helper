@@ -1208,8 +1208,26 @@ test('sets the range end with B while the song plays, keeps the playing pass and
   expect(Date.now() - secondPassStart).toBeLessThan((endSec + 1.5) * 1_000);
 });
 
-test('drags a range handle, saves and picks named sections, and resumes the song with its range and key after a reload', async ({ page }) => {
-  test.setTimeout(60_000);
+/**
+ * The song seconds the playhead moves per second of wall time (redesign §4 R1-6: the resumed tempo is used, not only
+ * shown). The playhead marks the source position the engine derives from its playback rate; the sound itself is not
+ * measured. It is read on two animation frames `windowMs` apart within one pass, as a share of the `durationSec` song.
+ */
+function playheadRate(page, durationSec, windowMs = 1_200) {
+  return page.evaluate(({ song, span }) => new Promise((resolve) => {
+    const share = () => Number.parseFloat(document.querySelector('[data-practice-playhead]')?.style.left || '0');
+    requestAnimationFrame(() => {
+      const startShare = share();
+      const startMs = performance.now();
+      setTimeout(() => requestAnimationFrame(() => {
+        resolve(((share() - startShare) / 100) * song / ((performance.now() - startMs) / 1_000));
+      }), span);
+    });
+  }), { song: durationSec, span: windowMs });
+}
+
+test('drags a range handle, saves and picks named sections, and resumes the song with its range, key and tempo after a reload', async ({ page }) => {
+  test.setTimeout(90_000);
   await createTonePractice(page, 6);
   const track = await page.locator('[data-practice-range-track]').boundingBox();
   const handle = await page.locator('[data-range-handle="end"]').boundingBox();
@@ -1249,19 +1267,47 @@ test('drags a range handle, saves and picks named sections, and resumes the song
   await openPracticeSettings(page);
   await page.locator('[data-action="shift-up"]').click();
   await expect(page.locator('[data-practice-key]')).toHaveText('+1 반음');
+  // The tempo changes after the section was chosen, several times: the last change is the one kept.
+  for (const action of ['tempo-down', 'tempo-down', 'tempo-down', 'tempo-up']) {
+    await page.locator(`[data-action="${action}"]`).click();
+  }
+  await expect(page.locator('[data-practice-tempo]')).toHaveText('90%');
   await closeSheet(page);
   await page.getByRole('button', { name: '연습 끝내기' }).click();
-  // The recent song shows the stored key, so every save has landed before the reload.
-  await expect(page.locator('[data-recent-summary]').first()).toContainText('키 +1');
+  // The resume card shows the stored key and tempo, so every save has landed before the reload.
+  await expect(page.locator('[data-resume-summary]')).toHaveText('키 +1 · 속도 90%');
 
   await page.reload();
   const resume = page.locator('[data-action="resume-practice"]');
   await expect(resume).toHaveText('이어서 부르기');
   await expect(page.locator('[data-resume-range]')).toHaveText('후렴');
-  await expect(page.locator('[data-resume-summary]')).toHaveText('키 +1');
+  await expect(page.locator('[data-resume-summary]')).toHaveText('키 +1 · 속도 90%');
   await resume.click();
   await expect(page.locator('[data-practice-range-end]')).toHaveText('00:03.0');
-  await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'idle');
+  const play = page.locator('[data-action="toggle-playback"]');
+  await expect(play).toHaveAttribute('data-playback-state', 'idle');
   await openPracticeSettings(page);
   await expect(page.locator('[data-practice-key]')).toHaveText('+1 반음');
+  await expect(page.locator('[data-practice-tempo]')).toHaveText('90%');
+  await closeSheet(page);
+
+  // The resumed song's playhead moves at the stored tempo: 0.9 song seconds per second, within ±3 %, so the next
+  // tempo step (95 %) or no tempo (100 %) is told apart.
+  await expect(play).toBeEnabled();
+  await play.click();
+  await expect(play).toHaveAttribute('data-playback-state', 'playing');
+  await expect.poll(() => playheadShare(page), { timeout: 15_000 }).toBeGreaterThan(1);
+  const rate = await playheadRate(page, 6);
+  expect(rate).toBeGreaterThan(0.9 * 0.97);
+  expect(rate).toBeLessThan(0.9 * 1.03);
+
+  // A reload while the song plays opens Home; the resume card opens the same range, key and tempo again.
+  await page.reload();
+  await expect(page.locator('[data-resume-summary]')).toHaveText('키 +1 · 속도 90%');
+  await resume.click();
+  await expect(page.locator('[data-practice-range-end]')).toHaveText('00:03.0');
+  await expect(play).toHaveAttribute('data-playback-state', 'idle');
+  await openPracticeSettings(page);
+  await expect(page.locator('[data-practice-key]')).toHaveText('+1 반음');
+  await expect(page.locator('[data-practice-tempo]')).toHaveText('90%');
 });

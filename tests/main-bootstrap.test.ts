@@ -101,6 +101,8 @@ const harness = vi.hoisted(() => ({
   failLastPracticedWrites: false,
   /** While set, listing the templates fails. */
   failTemplateLists: false,
+  /** While set, saving the repeat count and rest of a template fails. */
+  failRepeatSaves: false,
   /** The options main.ts rendered the app with, for a handler no view calls yet (redesign §4 R1-4). */
   appOptions: null as RenderAppOptions | null
 }));
@@ -397,6 +399,12 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
             }
             return real.updateTemplateLastPracticedAt(...args);
           },
+          updateTemplateRepeatSettings: async (...args: Parameters<LocalPracticeStore['updateTemplateRepeatSettings']>) => {
+            if (harness.failRepeatSaves) {
+              throw new Error(INTERNAL_ERROR_TEXT);
+            }
+            return real.updateTemplateRepeatSettings(...args);
+          },
           listTemplates: async () => {
             if (harness.failTemplateLists) {
               throw new Error(INTERNAL_ERROR_TEXT);
@@ -645,6 +653,7 @@ beforeEach(() => {
   harness.failReferenceSaves = false;
   harness.failLastPracticedWrites = false;
   harness.failTemplateLists = false;
+  harness.failRepeatSaves = false;
   harness.appOptions = null;
   // Registered per test like the AdMob plugin, so the app module main.ts renders shares its module graph.
   vi.doMock('../src/ui/app', async (importOriginal) => {
@@ -1590,6 +1599,98 @@ describe('main.ts: the last practice song and the key and tempo saved to the son
     expect(harness.playedKeys[0]).toMatchObject({ semitoneShift: 0 });
   });
 
+  /** Picks a repeat count in S4a and waits until its save settled (the controls take presses again). */
+  async function pickLoopCount(root: HTMLElement, loopCount: number): Promise<void> {
+    const select = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+    if (!select) {
+      throw new Error('Practice shows no repeat control');
+    }
+    select.value = String(loopCount);
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.disabled).toBe(false));
+  }
+
+  // Redesign §4 R1-6 남은 결함: the repeat save succeeded, only the list reload after it failed — the value stays, the
+  // session plays it, and no save failure is said (the key and tempo already follow this rule).
+  it('keeps a saved repeat count whose list reload failed and plays it, with a stale-list notice instead of a save failure', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 0 })];
+    const root = await boot();
+    await openSong(root);
+    harness.failTemplateLists = true;
+
+    await pickLoopCount(root, 1);
+
+    expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.value).toBe('1');
+    expect(textOf(root, '.practice-stage')).toBe('Rep 1/1');
+    expect(textOf(root, '[data-practice-failure]')).toBe(uiFeedbackMessage('en', 'repeat-settings-list-stale'));
+    expect(root.textContent).not.toContain(uiFeedbackMessage('en', 'repeat-settings-save-failed'));
+    expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
+    expect(await harness.realStore?.getTemplate('s1')).toMatchObject({ loopCount: 1, restSeconds: 0 });
+    // The session plays the saved count: one pass, then the run completes.
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(harness.songPassEnds).toHaveLength(1));
+    harness.songPassEnds[0]();
+    await vi.waitFor(() => expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'complete')));
+    expect(harness.songPassEnds).toHaveLength(1);
+  });
+
+  it('reverts a repeat count whose save itself failed and says it was not saved', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 0 })];
+    const root = await boot();
+    await openSong(root);
+    harness.failRepeatSaves = true;
+
+    await pickLoopCount(root, 1);
+
+    expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.value).toBe('3');
+    expect(textOf(root, '.practice-stage')).toBe('Rep 1/3');
+    expect(practiceMessage(root)).toBe(uiFeedbackMessage('en', 'repeat-settings-save-failed'));
+    expect(textOf(root, '[data-practice-failure]')).toBe('');
+    expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
+    expect(await harness.realStore?.getTemplate('s1')).toMatchObject({ loopCount: 3 });
+  });
+
+  // Redesign §4 R1-6 이어서 연습 복원: the resume card opens the song with its stored range, key and tempo.
+  it('starts a song resumed from the Home card after a restart with its saved range, key and tempo', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ semitoneShift: 0, tempoRate: 1 })];
+    const root = await boot();
+    await openSong(root);
+    click(root, '[data-action="shift-up"]');
+    click(root, '[data-action="shift-up"]');
+    click(root, '[data-action="tempo-down"]');
+    click(root, '[data-action="range-end-earlier"]');
+    click(root, '[data-action="tempo-down"]');
+    await settle();
+    await goHome(root);
+    await vi.waitFor(async () => expect(await harness.realStore?.getTemplate('s1')).toMatchObject({ semitoneShift: 2, tempoRate: 0.9 }));
+
+    // A restart: a new boot over the same stored song and last practice song.
+    const stored = await harness.realStore?.getTemplate('s1');
+    if (!stored) {
+      throw new Error('the song was not stored');
+    }
+    harness.templates = [warmupTemplate(), stored];
+    harness.lastPractice = 's1';
+    harness.playedKeys = [];
+    harness.playedSegments = [];
+    const restarted = await boot();
+    click(restarted, '[data-action="resume-practice"]');
+    await vi.waitFor(() => expect(currentView(restarted)).toBe('practice'));
+    expect(textOf(restarted, '[data-practice-key]')).toBe('+2 semitones');
+    expect(textOf(restarted, '[data-practice-tempo]')).toBe('90%');
+    await vi.waitFor(() => expect(restarted.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    click(restarted, '[data-action="toggle-playback"]');
+
+    await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(1));
+    expect(harness.playedKeys[0]).toEqual({ semitoneShift: 2, tempoRate: 0.9 });
+    expect(harness.playedSegments[0]).toEqual(stored.segment);
+    expect(stored.segment).toMatchObject({ startSec: 0, endSec: 29.9 });
+  });
+
   it('sets the range start with A at the play position the song engine reports and saves it to the song', async () => {
     vi.stubGlobal('Blob', NodeBlob);
     harness.templates = [warmupTemplate(), songTemplate()];
@@ -1758,6 +1859,53 @@ describe('main.ts: Practice playback in the background (Playback lifecycle 13)',
     expect(root.querySelector('[data-microphone-gate]')).not.toBeNull();
     expect(practiceMessage(root)).toBe('');
     expect(root.querySelector<HTMLElement>('[data-rest-countdown]')?.hidden).toBe(true);
+  });
+
+  // Redesign §4 R1-6 남은 결함: a song a microphone failure stopped in Practice shows a repeat change at once, never
+  // below the pass it reached; the next Play starts a new run at the first pass.
+  it('shows a repeat count changed after a microphone failure stopped the song at once, at the pass it reached', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 0 })];
+    const root = await boot();
+    await playSong(root);
+    await vi.waitFor(() => expect(startedMonitor().onFailure).not.toBeNull());
+    harness.songPassEnds.at(-1)?.();
+    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/3'));
+
+    startedMonitor().onFailure?.(new Error('track ended'));
+    await settle();
+    expect(transportState(root)).toBe('idle');
+    const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+    if (!loops) {
+      throw new Error('Practice shows no repeat control');
+    }
+    loops.value = '1';
+    loops.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/2'));
+    await settle();
+    loops.value = '5';
+    loops.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/5'));
+  });
+
+  it('shows a repeat count changed while the song is paused at once', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 0 })];
+    const root = await boot();
+    await playSong(root);
+    harness.songPassEnds.at(-1)?.();
+    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/3'));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(transportState(root)).toBe('paused'));
+
+    const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+    if (!loops) {
+      throw new Error('Practice shows no repeat control');
+    }
+    loops.value = '6';
+    loops.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/6'));
   });
 
   it('clears the paused message when a microphone failure stops a paused song', async () => {
@@ -1932,6 +2080,24 @@ describe('main.ts: the Android ads wiring (Native app ads 1-11)', () => {
     expect(adsHarness.calls.filter((call) => call.startsWith('consent:'))).toEqual([]);
     expect(adChoiceSheet(root)).not.toBeNull();
     expect((await harness.realStore?.getAppSettings())?.adConsent).toBe('unknown');
+  });
+
+  // Redesign §4 R1-6 남은 결함: the practice visit save fails as the sheet opens; the sheet says it, not the Home line.
+  it('says in the ad choice sheet that the practice visit was not saved when the sheet opens with it', async () => {
+    stubBridge('android');
+    harness.stored = storedSettings({ adConsent: 'unknown' });
+    const root = await boot();
+    harness.failSettingsSaves = true;
+
+    // Free sing opens from Home and goes back to Home, so the sheet opens as the visit is saved.
+    click(root, '[data-action="start-free-sing"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
+    click(root, '[data-action="open-library"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+
+    await vi.waitFor(() => expect(adChoiceSheet(root)?.querySelector('[data-ad-choice-message]')?.textContent).toBe(uiFeedbackMessage('en', 'settings-save-failed')));
+    expect(root.querySelector('.home-message')?.textContent ?? '').toBe('');
+    expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
   });
 
   it('loads no plugin before the sheet choice however the student moves around, and loads it once after', async () => {

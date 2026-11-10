@@ -536,6 +536,34 @@ describe('practice pitch display', () => {
       expect(status()).toBe(expected);
     });
 
+    // Redesign §4 R1-6 판정 4단계 경계 and §5-3: past 150 cents the pill names the target note with "other note", on
+    // either side, in every locale and under each Korean notation setting (§5-2). The 20/50/150 cent boundaries
+    // themselves are pinned at the tracker in tests/practice/live-verdict.test.ts.
+    it.each([
+      ['ko', 'both', '목표 2옥 라 · A4 · 다른 음이에요'],
+      ['ko', 'korean', '목표 2옥 라 · 다른 음이에요'],
+      ['ko', 'scientific', '목표 A4 · 다른 음이에요'],
+      ['en', 'both', 'Target A4 · other note'],
+      ['en', 'korean', 'Target A4 · other note'],
+      ['ja', 'both', '目標 A4 · 違う音です'],
+      ['zh-CN', 'both', '目标 A4 · 是另一个音'],
+      ['zh-TW', 'both', '目標 A4 · 是另一個音'],
+      ['es', 'both', 'Objetivo A4 · otra nota']
+    ] as const)('names the target past 150 cents above and below in %s with the %s notation', (locale, noteNotation, expected) => {
+      for (const [note, cents] of [['B4', -49], ['G4', 49]] as const) {
+        root.replaceChildren();
+        const app = renderApp(root, { locale, languagePreference: locale, noteNotation });
+        app.navigate('practice');
+
+        // 151 cents above A4 (B4 − 49) and 151 cents below it (G4 + 49), held 0.25 s.
+        hold(app, 0, 250, note, cents, A4_WARMUP);
+
+        expect(status(), `${note} ${cents}`).toBe(expected);
+        expect(status(), `${note} ${cents}`).not.toMatch(locale === 'ko' ? /[A-Za-z]{3,}/ : HANGUL);
+        app.destroy();
+      }
+    });
+
     it('labels a song estimate target as the estimated reference', async () => {
       const app = await openReferencePractice();
 

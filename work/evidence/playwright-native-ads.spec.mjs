@@ -226,3 +226,160 @@ for (const locale of LOCALES) {
     expect(title.spare, title.text).toBeGreaterThanOrEqual(12);
   });
 }
+
+/**
+ * Redesign §4 R1-6 6개 언어 문구 맞춤: text that leaves its box, and one-line elements (titles, group titles,
+ * buttons) that take more than one line, or would with 12 px more text (Linux CI fonts run wider): a 12 px spacer is
+ * put after the text of each for the check. Text that may wrap only has to stay inside its box and the screen.
+ */
+function textFitProblems(page, { oneLine = [], wraps = [] }) {
+  return page.evaluate(({ oneLineSelectors, wrapSelectors }) => {
+    const problems = [];
+    const label = (selector, element) => `${selector} "${(element.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 48)}"`;
+    const shown = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== 'hidden';
+    };
+    const textNodes = (element) => {
+      const nodes = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.textContent.trim() !== '') {
+          nodes.push(node);
+        }
+      }
+      return nodes;
+    };
+    const rectsOf = (nodes, extra) => {
+      const rects = [];
+      for (const node of nodes) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        rects.push(...Array.from(range.getClientRects()).filter((rect) => rect.width > 0));
+      }
+      return extra ? [...rects, extra.getBoundingClientRect()] : rects;
+    };
+    // A rect starts a new line when its middle is below the bottom of the line above. The glyph boxes of two lines
+    // overlap when the line-height is at most the font's box (.button has line-height 1, the large h1 1.05), so an
+    // overlap alone does not make one line; the 1 px spacer sits on the baseline, inside its line's glyph box.
+    const lineCount = (rects) => {
+      let lines = 0;
+      let lineBottom = -Infinity;
+      for (const rect of [...rects].sort((a, b) => a.top - b.top)) {
+        if (rect.top + rect.height / 2 > lineBottom) {
+          lines += 1;
+          lineBottom = rect.bottom;
+        } else {
+          lineBottom = Math.max(lineBottom, rect.bottom);
+        }
+      }
+      return lines;
+    };
+    const overflows = (element) => element.scrollWidth > element.clientWidth + 0.5;
+    const outside = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.left < -0.5 || box.right > innerWidth + 0.5;
+    };
+    const pageTooWide = () => document.scrollingElement.scrollWidth > innerWidth;
+    for (const selector of oneLineSelectors) {
+      const elements = Array.from(document.querySelectorAll(selector)).filter(shown);
+      if (elements.length === 0) {
+        problems.push(`${selector} is not shown`);
+      }
+      for (const element of elements) {
+        const nodes = textNodes(element);
+        const lines = lineCount(rectsOf(nodes));
+        if (lines !== 1) {
+          problems.push(`${label(selector, element)} takes ${lines} lines`);
+        }
+        if (overflows(element)) {
+          problems.push(`${label(selector, element)} overflows: ${element.scrollWidth} px in ${element.clientWidth} px`);
+        }
+        if (outside(element)) {
+          problems.push(`${label(selector, element)} leaves the screen`);
+        }
+        if (lines !== 1 || nodes.length === 0) {
+          continue;
+        }
+        const wasTooWide = pageTooWide();
+        const spacer = document.createElement('span');
+        spacer.style.cssText = 'display: inline-block; inline-size: 12px; block-size: 1px; margin: 0; padding: 0;';
+        nodes[nodes.length - 1].after(spacer);
+        const spacedLines = lineCount(rectsOf(nodes, spacer));
+        const spacedOverflow = overflows(element) || outside(element) || (!wasTooWide && pageTooWide());
+        spacer.remove();
+        if (spacedLines !== 1 || spacedOverflow) {
+          problems.push(`${label(selector, element)} has less than 12 px to spare`);
+        }
+      }
+    }
+    for (const selector of wrapSelectors) {
+      const elements = Array.from(document.querySelectorAll(selector)).filter(shown);
+      if (elements.length === 0) {
+        problems.push(`${selector} is not shown`);
+      }
+      for (const element of elements) {
+        if (overflows(element)) {
+          problems.push(`${label(selector, element)} overflows: ${element.scrollWidth} px in ${element.clientWidth} px`);
+        }
+        const box = element.getBoundingClientRect();
+        const parent = element.parentElement.getBoundingClientRect();
+        if (outside(element) || box.left < parent.left - 0.5 || box.right > parent.right + 0.5) {
+          problems.push(`${label(selector, element)} [${box.left.toFixed(1)}, ${box.right.toFixed(1)}] leaves its box [${parent.left.toFixed(1)}, ${parent.right.toFixed(1)}]`);
+        }
+      }
+    }
+    if (pageTooWide()) {
+      problems.push(`the page is ${document.scrollingElement.scrollWidth} px wide`);
+    }
+    return problems;
+  }, { oneLineSelectors: oneLine, wrapSelectors: wraps });
+}
+
+// Redesign §4 R1-6 6개 언어 문구 맞춤 at 320 and 360 px: the ad choice sheet's body and buttons, its failure line
+// (the practice visit not saved as the sheet opened), and the rows of the Android Settings: the ad personalisation
+// choice and the device privacy options button. The plugin's web fallback answers the consent calls here with the
+// privacy options form required (@capacitor-community/admob web.js), so that button shows after the choice.
+for (const locale of LOCALES) {
+  test(`fits the ad choice sheet and the Android Settings rows at 320 and 360 px in ${locale}`, async ({ page }) => {
+    await seedSettings(page, { language: locale });
+    await useAndroidBridge(page);
+    await page.goto('/');
+    await expect(page.locator('[data-view="home"]')).toBeVisible();
+    // The settings record saved as Practice is left, which says it was visited, fails once.
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (this.name === 'appSettings' && value?.practiceVisited === true) {
+          IDBObjectStore.prototype.put = put;
+          throw new DOMException('The practice visit save failed in the test.', 'QuotaExceededError');
+        }
+        return put.call(this, value, key);
+      };
+    });
+    await visitPractice(page);
+    await expect(adChoiceSheet(page)).toBeVisible();
+    await expect(page.locator('[data-ad-choice-message]')).not.toBeEmpty();
+    const problems = [];
+    for (const width of [320, 360]) {
+      await page.setViewportSize({ width, height: 640 });
+      problems.push(...(await textFitProblems(page, {
+        oneLine: ['[data-sheet="ad-choice"] .sheet-header h2', '[data-sheet="ad-choice"] [data-action="choose-ad-consent"]'],
+        wraps: ['[data-sheet="ad-choice"] .sheet-body p', '[data-ad-choice-message]']
+      })).map((problem) => `${width} ad choice: ${problem}`));
+    }
+    await page.locator('[data-action="choose-ad-consent"][data-ad-consent="declined"]').click();
+    await expect(adChoiceSheet(page)).toBeHidden();
+    await page.locator('[data-action="open-settings"]').click();
+    await expect(page.locator('[data-action="set-ad-consent"]')).toHaveCount(2);
+    await expect(page.locator('[data-action="open-ad-privacy-options"]')).toBeVisible();
+    for (const width of [320, 360]) {
+      await page.setViewportSize({ width, height: 640 });
+      problems.push(...(await textFitProblems(page, {
+        oneLine: ['.ad-consent-settings legend', '.ad-consent-settings .theme-option', '.settings-group .privacy-note > h3', '.settings-group .button', '[data-action="open-ad-privacy-options"]'],
+        wraps: ['.ad-consent-settings > p', '.settings-group .privacy-note p']
+      })).map((problem) => `${width} Android settings: ${problem}`));
+    }
+    expect(problems).toEqual([]);
+  });
+}

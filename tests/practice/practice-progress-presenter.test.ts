@@ -384,3 +384,91 @@ describe('practice progress presenter', () => {
     expect(message(root)).toBe(practiceRuntimeMessage('es', 'backgrounded'));
   });
 });
+
+// Redesign §4 R1-6 남은 결함: a repeat change while the song is not playing shows its count at once, and the run
+// counts with it from then on; completion and a playback failure return to the first pass of the saved count.
+describe('the repeat count of a song run changed while it is not playing (redesign §4 R1-6)', () => {
+  let root: HTMLDivElement;
+
+  beforeEach(() => {
+    root = document.createElement('div');
+    document.body.append(root);
+    vi.stubGlobal('scrollTo', vi.fn());
+  });
+
+  afterEach(() => {
+    root.remove();
+    vi.unstubAllGlobals();
+  });
+
+  /** Opens a song whose repeat count S4a changes; the presenter reads the count the app saved, as main.ts does. */
+  async function openSongWithRepeatChanges() {
+    let template = createTemplate({ loopCount: 3, restSeconds: 2 });
+    const app = renderApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onStartPitchMonitor: () => undefined,
+      onOpenTemplate: async () => template,
+      onPracticeRepeatSettingsChange: (settings) => {
+        template = { ...template, ...settings };
+        return template;
+      }
+    });
+    app.setTemplates([template]);
+    openFromLibrary(root, template);
+    await vi.waitFor(() => expect(root.querySelector('.practice-message')).not.toBeNull());
+    const presenter = createPracticeProgressPresenter({
+      view: app,
+      locale: () => 'en',
+      activeSemitoneShift: () => 0,
+      activeTempoRate: () => 1,
+      templateLoopCount: () => template.loopCount
+    });
+    const pickLoopCount = async (loopCount: number) => {
+      const select = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
+      if (!select) {
+        throw new Error('Practice shows no repeat control');
+      }
+      select.value = String(loopCount);
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await vi.waitFor(() => expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.disabled).toBe(false));
+    };
+    return { app, presenter, pickLoopCount };
+  }
+
+  const stage = () => root.querySelector('.practice-stage')?.textContent;
+
+  it('counts a run paused at its second pass with the count changed then, through the rest after the resume', async () => {
+    const { app, presenter, pickLoopCount } = await openSongWithRepeatChanges();
+    presenter.beginSongRun(3);
+    presenter.handleSessionEvent({ type: 'play', pass: 2 });
+    app.setPlaybackState('playing');
+    presenter.handleSessionEvent({ type: 'paused' });
+    app.setPlaybackState('paused');
+
+    await pickLoopCount(5);
+    expect(stage()).toBe('Rep 2/5');
+
+    app.setPlaybackState('playing');
+    presenter.handleSessionEvent({ type: 'playback-started', pass: 2 });
+    expect(stage()).toBe('Rep 2/5');
+    presenter.handleSessionEvent({ type: 'rest', nextPass: 3, durationMs: 2_000 });
+    expect(stage()).toBe('Rep 2/5');
+    expect(root.querySelector('[data-rest-label]')?.textContent).toBe('Rep 3/5 · starts in 2');
+  });
+
+  it.each([
+    ['completed', { type: 'complete' } as const],
+    ['failed', { type: 'playback-failed', reason: 'audio-unavailable' } as const]
+  ])('shows a count changed after the run %s at once from the first pass (already met)', async (_case, ending) => {
+    const { app, presenter, pickLoopCount } = await openSongWithRepeatChanges();
+    presenter.beginSongRun(3);
+    presenter.handleSessionEvent({ type: 'play', pass: 3 });
+    app.setPlaybackState('playing');
+    presenter.handleSessionEvent(ending);
+
+    await pickLoopCount(5);
+
+    expect(stage()).toBe('Rep 1/5');
+  });
+});
