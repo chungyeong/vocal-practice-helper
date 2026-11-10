@@ -13,7 +13,7 @@ const PUBLIC_PAGE = 'https://vocal-drill.pages.dev/privacy/';
 const STYLESHEET_PATH = '/privacy/privacy.css';
 const CONTACT_ADDRESS = 'owner@example.com';
 const GOOGLE_PARTNER_POLICY = 'https://policies.google.com/technologies/partner-sites';
-const EFFECTIVE_DATE = '2026-11-08';
+const EFFECTIVE_DATE = '2026-11-10';
 const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 
 type PolicyLanguage = 'ko' | 'en';
@@ -24,7 +24,14 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
   ko: {
     1: ['개인 개발자', CONTACT_ADDRESS],
     2: ['원곡 오디오', '녹음', '영상', '피치 데이터', '템플릿', '설정', '기기에만 저장', '계정이 없', '서버도 없'],
-    3: ['마이크는 연습하는 목소리의 음높이를 분석', '카메라는 영상 녹음을 선택했을 때', '연습하거나 녹음하는 동안에만 사용'],
+    3: [
+      '마이크는 연습하는 목소리의 음높이를 분석',
+      '카메라는 영상 녹음을 선택했을 때',
+      // Redesign §4 R1-5 onboarding ②: one permission request, the microphone closed at once.
+      '처음 실행할 때 안내 화면에서 마이크 권한을 한 번 요청할 수 있으며',
+      '받은 마이크는 바로 닫습니다',
+      '연습하거나 녹음하는 동안에만 분석하거나 녹음'
+    ],
     4: [
       'Android 앱은 Google AdMob 광고를 표시합니다',
       'Google 모바일 광고 SDK는 다음 데이터를 자동으로 수집하고 공유합니다',
@@ -69,7 +76,10 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
     3: [
       'requests the microphone to analyse the pitch of your voice',
       'requests the camera to film your practice when you choose a video recording',
-      'used only while you practise or record'
+      // Redesign §4 R1-5 onboarding ②: one permission request, the microphone closed at once.
+      'may also ask for microphone permission once during first-run onboarding',
+      'closes the microphone right away',
+      'analysed or recorded only while you practise or record'
     ],
     4: [
       'The Android app shows ads from Google AdMob',
