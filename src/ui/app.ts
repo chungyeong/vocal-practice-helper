@@ -745,6 +745,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (view === 'practice') {
       observeLane();
       measureLane();
+      observeRangeSheetFooter();
       const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;
       currentPracticePass = normalizePracticePass(currentPracticePass, visibleTotalPasses);
       updatePracticeStage(root, visibleTotalPasses, currentPracticePass, locale);
@@ -942,6 +943,23 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const box = root.querySelector<HTMLElement>('[data-lane-chart-box]');
     if (box) {
       laneObserver?.observe(box);
+    }
+  };
+  // The range sheet's footer stays over the end of its body (redesign §4 R1-6): the body's end scroll padding follows
+  // its height, so a control the keyboard focuses is scrolled above the footer, not under it.
+  const fitRangeSheetScrollPadding = () => {
+    const footer = root.querySelector<HTMLElement>('[data-range-sheet-footer]');
+    const body = footer?.parentElement;
+    if (footer && body) {
+      body.style.setProperty('--range-sheet-footer-size', `${footer.getBoundingClientRect().height}px`);
+    }
+  };
+  const rangeSheetFooterObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(fitRangeSheetScrollPadding) : null;
+  const observeRangeSheetFooter = () => {
+    rangeSheetFooterObserver?.disconnect();
+    const footer = root.querySelector<HTMLElement>('[data-range-sheet-footer]');
+    if (footer) {
+      rangeSheetFooterObserver?.observe(footer);
     }
   };
   const measureLane = () => {
@@ -3564,6 +3582,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       backHistory.dispose();
       endSectionDeleteConfirm();
       laneObserver?.disconnect();
+      rangeSheetFooterObserver?.disconnect();
       releaseRecording();
     }
   };
@@ -4600,7 +4619,7 @@ function practiceRangeControlsMarkup(template: PracticeViewTemplate): string {
   if (!range) {
     return '';
   }
-  return `<fieldset class="practice-range-controls" data-practice-range><legend class="visually-hidden">${S.practiceRangeLegend}</legend><div>${practiceRangeEdgeMarkup(range, 'start')}${practiceRangeEdgeMarkup(range, 'end')}</div><p class="practice-range-message" data-practice-range-message data-failure-line role="status" hidden></p></fieldset>`;
+  return `<fieldset class="practice-range-controls" data-practice-range><legend class="visually-hidden">${S.practiceRangeLegend}</legend><div>${practiceRangeEdgeMarkup(range, 'start')}${practiceRangeEdgeMarkup(range, 'end')}</div></fieldset>`;
 }
 
 function practiceRangeEdgeMarkup(range: Segment, edge: SegmentEdge): string {

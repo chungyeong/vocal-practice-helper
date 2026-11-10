@@ -736,6 +736,43 @@ test('fits every Settings row title and button, and the result screen of a saved
   expect(problems).toEqual([]);
 });
 
+// A song named from a file name without spaces: its saved recording's name wraps inside its row, so the row keeps its
+// buttons on screen and the page no wider than the screen.
+test('keeps the saved recording of a song named without spaces inside Settings at 320, 360 and 412 px in every locale', async ({ page, context }, testInfo) => {
+  test.setTimeout(120_000);
+  await context.grantPermissions(['microphone'], { origin: new URL(testInfo.project.use.baseURL).origin });
+  await page.goto('/');
+  await addSong(page, { ...MELODY, name: 'vocal_practice_track_final_v2.wav' });
+  const record = page.locator('[data-action="toggle-recording"]');
+  await expect(record).toBeEnabled({ timeout: 15_000 });
+  await record.click();
+  await page.locator('[data-action="confirm-start-recording"]').click();
+  await expect(record).toHaveAttribute('data-recording-active', 'true', { timeout: 10_000 });
+  await page.waitForTimeout(600);
+  await record.click();
+  await expect(page.locator('[data-view="result-audio"]')).toBeVisible({ timeout: 10_000 });
+  await pressBack(page);
+  await expect(page.locator('[data-view="home"]')).toBeVisible();
+  const problems = [];
+  for (const locale of LOCALES) {
+    if (locale !== 'ko') {
+      await chooseLanguage(page, locale);
+    }
+    await page.locator('[data-action="open-settings"]').click();
+    await expect(page.locator('[data-saved-recording-id] .row-main strong')).toHaveText('vocal_practice_track_final_v2');
+    for (const width of SETTINGS_FIT_WIDTHS) {
+      await page.setViewportSize({ width, height: 640 });
+      problems.push(...(await textFitProblems(page, {
+        oneLine: ['[data-saved-recording-id] .button'],
+        wraps: ['[data-saved-recording-id] .row-main strong', '[data-saved-recording-id] .row-main small']
+      })).map((problem) => `${locale} ${width}: ${problem}`));
+    }
+    await page.locator('[data-action="open-library"]').click();
+    await expect(page.locator('[data-view="home"]')).toBeVisible();
+  }
+  expect(problems).toEqual([]);
+});
+
 // The result screen right after a take, and the one of an interrupted take recovered on Home, whose delete button
 // discards the recovered original.
 test('fits the result screen right after a take and of a recovered take at 320 and 360 px in every locale', async ({ page, context }, testInfo) => {

@@ -222,7 +222,8 @@ function practiceLayoutProblems(page, { media: hasMedia = true } = {}) {
     if (openSheet) {
       // Redesign §4 R1-6: the close button and, in the range sheet while no saved section is the current range, the
       // save row with its limit notice show at once, without scrolling: the save row stays at the sheet's bottom and
-      // only the content above it scrolls in the sheet body.
+      // only the content above it scrolls in the sheet body. §5-5: a failure said while a sheet is open shows on the
+      // sheet's own failure line, also at once.
       const hits = (element) => {
         const { left, top, width, height } = element.getBoundingClientRect();
         const hit = document.elementFromPoint(left + width / 2, top + height / 2);
@@ -249,10 +250,17 @@ function practiceLayoutProblems(page, { media: hasMedia = true } = {}) {
             problems.push(`a tap on the save row's ${part.dataset.sheetControl ?? 'limit notice'} reaches ${miss}`);
           }
         }
-        const rowBox = row?.getBoundingClientRect();
+        const footerBox = row?.parentElement?.getBoundingClientRect();
         const bodyBox = body?.getBoundingClientRect();
-        if (rowBox && bodyBox && rowBox.height >= 1 && Math.abs(rowBox.bottom - bodyBox.bottom) > 1) {
-          problems.push(`the save row ends at ${rowBox.bottom.toFixed(1)} px, not at the sheet body's bottom ${bodyBox.bottom.toFixed(1)} px`);
+        if (row && footerBox && bodyBox && row.getBoundingClientRect().height >= 1 && Math.abs(footerBox.bottom - bodyBox.bottom) > 1) {
+          problems.push(`the save row's footer ends at ${footerBox.bottom.toFixed(1)} px, not at the sheet body's bottom ${bodyBox.bottom.toFixed(1)} px`);
+        }
+      }
+      for (const line of openSheet.querySelectorAll('[data-failure-line]')) {
+        const text = (line.textContent ?? '').trim();
+        const miss = !line.hidden && text !== '' ? hits(line) : null;
+        if (miss) {
+          problems.push(`a tap on the sheet's failure line "${text.slice(0, 40)}" reaches ${miss}`);
         }
       }
     }
@@ -581,11 +589,11 @@ test('fits a song while it records, with its S4a open and closed again, in every
 });
 
 /**
- * Stores the most sections a song keeps (redesign §5-5 R1-3: 20), each with a 30-character name and a 60-character
- * memo, in the app's own store for the only song; the app reads them when the song opens again.
+ * Stores `count` sections, by default the most a song keeps (redesign §5-5 R1-3: 20), each with a 30-character name
+ * and a 60-character memo, in the app's own store for the only song; the app reads them when the song opens again.
  */
-function seedSavedSections(page) {
-  return page.evaluate(() => new Promise((resolve, reject) => {
+function seedSavedSections(page, count = 20) {
+  return page.evaluate((sectionCount) => new Promise((resolve, reject) => {
     const request = indexedDB.open('vocal-practice-helper');
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -595,7 +603,7 @@ function seedSavedSections(page) {
       const all = store.getAll();
       all.onsuccess = () => {
         const song = all.result.find((template) => template.type === 'song');
-        song.sections = Array.from({ length: 20 }, (_, index) => {
+        song.sections = Array.from({ length: sectionCount }, (_, index) => {
           const number = String(index + 1).padStart(2, '0');
           return {
             id: `seeded-${number}`,
@@ -613,7 +621,7 @@ function seedSavedSections(page) {
       };
       transaction.onerror = () => reject(transaction.error);
     };
-  }));
+  }), count);
 }
 
 test('fits a song with 20 saved sections, its range sheet with the 20 chips open and closed again, in every viewport', async ({ page }) => {
@@ -648,6 +656,99 @@ test('fits a song with 20 saved sections, its range sheet with the 20 chips open
   }
   await closeSheet(page);
   problems.push(...(await problemsAtEveryViewport(page, 'range sheet with 20 chips closed')));
+  expect(problems).toEqual([]);
+});
+
+/** Reopens the song with `count` saved sections from Home after a reload, and opens its range sheet. */
+async function openRangeSheetWithSections(page, count) {
+  await page.locator('[data-action="open-library"]').click();
+  await expect(page.locator('[data-view="home"]')).toBeVisible();
+  await seedSavedSections(page, count);
+  await page.reload();
+  await page.locator('[data-action="open-template"]').first().click();
+  await waitForMicrophone(page);
+  await openSheet(page, 'open-range-sheet', 'range');
+  await expect(page.locator('[data-sheet="range"] .section-chip')).toHaveCount(count);
+}
+
+// Redesign §5-5: a section save that fails while S4b is open says so on the sheet's failure line, seen at once beside
+// the save row that stays at the sheet's bottom (§4 R1-6), with few and many sections in every viewport.
+test('shows a failed section save on the range sheet failure line in every viewport', async ({ page }) => {
+  test.setTimeout(150_000);
+  await createSongPractice(page, { analysed: true });
+  const problems = [];
+  for (const count of [1, 8, 12]) {
+    await openRangeSheetWithSections(page, count);
+    // The next write of the song's sections fails once.
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (this.name === 'templates' && Array.isArray(value?.sections)) {
+          IDBObjectStore.prototype.put = put;
+          throw new DOMException('The section save failed in the test.', 'QuotaExceededError');
+        }
+        return put.call(this, value, key);
+      };
+    });
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.locator('[data-sheet="range"] [data-action="save-section"]').click();
+    await expect(page.locator('[data-sheet="range"] [data-failure-line]')).not.toBeEmpty();
+    await expect(page.locator('[data-sheet="range"] .section-chip')).toHaveCount(count);
+    problems.push(...(await problemsAtEveryViewport(page, `range sheet with ${count} sections after a failed save`)));
+    await page.setViewportSize({ width: 360, height: 800 });
+    await closeSheet(page);
+  }
+  expect(problems).toEqual([]);
+});
+
+/** Where the focused control of the open range sheet is not seen whole: outside the sheet, or under the footer. */
+function focusedRangeControlProblem(page) {
+  return page.evaluate(() => {
+    const active = document.activeElement;
+    const sheet = document.querySelector('[data-sheet="range"]');
+    const name = active?.dataset?.sheetControl ?? active?.tagName ?? 'nothing';
+    if (!active || !sheet.contains(active)) {
+      return `focus left the sheet for ${name}`;
+    }
+    const { left, top, width, bottom } = active.getBoundingClientRect();
+    for (const y of [top + 1, (top + bottom) / 2, bottom - 1]) {
+      const hit = document.elementFromPoint(left + width / 2, y);
+      if (hit !== active && !active.contains(hit)) {
+        return `${name} focused at ${top.toFixed(1)}–${bottom.toFixed(1)} px is covered at ${y.toFixed(1)} px by ${hit ? `${hit.tagName.toLowerCase()}.${hit.className}` : 'nothing'}`;
+      }
+    }
+    return null;
+  });
+}
+
+// Redesign §4 R1-6: the keyboard reaches every control of S4b, and the sheet body scrolls each one into view above the
+// save row that stays at the sheet's bottom, going forward and back, with few and many sections in every viewport.
+test('scrolls each control of the range sheet the keyboard focuses into view above its save row, in every viewport', async ({ page }) => {
+  test.setTimeout(150_000);
+  await createSongPractice(page, { analysed: true });
+  const problems = [];
+  for (const count of [8, 20]) {
+    await openRangeSheetWithSections(page, count);
+    const controls = await page.evaluate(() => document.querySelectorAll('[data-sheet="range"] :is(button, input, select):not([disabled])').length);
+    for (const [width, height] of VIEWPORTS) {
+      await page.setViewportSize({ width, height });
+      await page.locator('[data-sheet="range"] .sheet-body').evaluate((element) => {
+        element.scrollTop = 0;
+      });
+      await page.locator('[data-sheet="range"] .sheet-close').focus();
+      for (const key of ['Tab', 'Shift+Tab']) {
+        for (let step = 0; step < controls; step += 1) {
+          await page.keyboard.press(key);
+          const problem = await focusedRangeControlProblem(page);
+          if (problem) {
+            problems.push(`${count} sections ${width}×${height} ${key}: ${problem}`);
+          }
+        }
+      }
+    }
+    await page.setViewportSize({ width: 360, height: 800 });
+    await closeSheet(page);
+  }
   expect(problems).toEqual([]);
 });
 

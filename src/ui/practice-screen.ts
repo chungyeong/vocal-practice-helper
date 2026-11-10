@@ -408,8 +408,9 @@ export function sheetRowMarkup(row: string, title: string, controls: string): st
 
 /**
  * The range sheet S4b (redesign §5-5 R1-3): from the top the saved section chips, the current section card, the
- * ±0.1 s fine-tune of the start and the end, the A/B hint and the row that saves the current range. The chips,
- * the card and the save row are filled in by the app.
+ * ±0.1 s fine-tune of the start and the end and the A/B hint; at the bottom, kept in view (§4 R1-6), the sheet's
+ * failure line and the row that saves the current range. The chips, the card and the save row are filled in by the
+ * app.
  */
 export function rangeSheetMarkup(locale: AppLocale, rangeControls: string): string {
   const copy = practiceScreenCopy(locale);
@@ -418,7 +419,8 @@ export function rangeSheetMarkup(locale: AppLocale, rangeControls: string): stri
     id: 'range',
     title: escapeHtml(copy.rangeSheetTitle),
     closeLabel: escapeAttribute(copy.closeSheet),
-    body: `<div class="section-chips" data-section-chips role="group" aria-label="${escapeAttribute(sections.chipsLabel)}"></div><div class="section-card" data-section-card></div>${rangeControls}<p class="sheet-hint" data-section-tap-hint>${escapeHtml(sections.tapHint)}</p><div class="section-save" data-section-save hidden></div>`
+    body: `<div class="section-chips" data-section-chips role="group" aria-label="${escapeAttribute(sections.chipsLabel)}"></div><div class="section-card" data-section-card></div>${rangeControls}<p class="sheet-hint" data-section-tap-hint>${escapeHtml(sections.tapHint)}</p>`
+      + '<div class="range-sheet-footer" data-range-sheet-footer><p class="practice-range-message" data-practice-range-message data-failure-line role="status" hidden></p><div class="section-save" data-section-save hidden></div></div>'
   });
 }
 

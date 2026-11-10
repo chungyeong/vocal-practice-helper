@@ -399,7 +399,7 @@ h2 {
 .status-pill, .practice-stage { border-radius: var(--radius-round); font-size: var(--text-xs); font-weight: 750; white-space: nowrap; }
 
 .row-main { display: grid; gap: var(--space-2); min-inline-size: 0; }
-.row-main strong { font-size: var(--text-base); line-height: 1.35; }
+.row-main strong { font-size: var(--text-base); line-height: 1.35; overflow-wrap: anywhere; }
 .row-main small { color: var(--color-ink-muted); font-size: var(--text-xs); line-height: var(--leading-body); }
 .empty-state { margin: var(--space-6) 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 .recovery-section { display: grid; gap: var(--space-4); margin-block: var(--space-8); padding: var(--space-5); border: var(--border-hairline) solid var(--color-line-strong); border-radius: var(--radius-lg); background: var(--color-surface); }
@@ -619,9 +619,14 @@ input, select {
 .section-times { margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .section-delete { justify-self: start; }
 .section-delete[data-confirming="true"] { color: var(--color-focus-record); }
-/* Redesign §4 R1-6: the save row and its limit notice stay at the sheet's bottom edge, seen without scrolling; only
-   the rows above it scroll in the sheet body, under it. It covers the body's end padding, which it keeps inside. */
-.section-save { position: sticky; inset-block-end: calc(-1 * var(--space-6)); display: grid; gap: var(--space-2); margin-block-end: calc(-1 * var(--space-6)); padding-block: var(--space-3) var(--space-6); border-block-start: var(--border-hairline) solid var(--color-line); background: var(--color-surface-raised); }
+/* Redesign §4 R1-6, §5-5: the sheet's failure line and the save row with its limit notice stay at the sheet's bottom
+   edge, seen without scrolling; only the rows above them scroll in the sheet body, under them. The footer covers the
+   body's end padding, which it keeps inside, and is not shown while it has nothing to show. The app sets the footer's
+   height on the body, whose end scroll padding keeps a control focused by the keyboard, with its focus ring, above it. */
+.range-sheet-footer { position: sticky; inset-block-end: calc(-1 * var(--space-6)); display: grid; gap: var(--space-2); margin-block-end: calc(-1 * var(--space-6)); padding-block: var(--space-3) var(--space-6); border-block-start: var(--border-hairline) solid var(--color-line); background: var(--color-surface-raised); }
+.range-sheet-footer:not(:has(> :not([hidden]))) { display: none; }
+.sheet-body:has(> .range-sheet-footer) { scroll-padding-block-end: calc(var(--range-sheet-footer-size, 0px) + var(--space-2)); }
+.section-save { display: grid; gap: var(--space-2); }
 .section-save-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
 
 .result-page > .page-copy { margin-block-end: var(--space-6); }
@@ -659,12 +664,14 @@ input, select {
 .ad-consent-settings p { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 /* Redesign §4 R1-6: every Settings choice stays on one line at 320 px in every locale, with room for wider fonts. The
    device language takes its own row above the six languages in two columns; each notation choice, with its example,
-   and each ad choice takes a row; the theme choices keep three columns, with narrower inline paddings. */
+   and each ad choice takes a row; the system theme, like the device language, takes its own row above light and dark. */
 .ad-consent-settings .theme-options { grid-template-columns: minmax(0, 1fr); }
 .theme-option { padding-inline: var(--space-1); }
 .theme-settings { padding-inline: var(--space-3); }
 .language-settings .theme-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .language-settings [data-language-option="system"] { grid-column: 1 / -1; }
+.theme-options:has(> [data-theme-option]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-theme-option="system"] { grid-column: 1 / -1; }
 .notation-options { grid-template-columns: minmax(0, 1fr); }
 /* Redesign 2026-11 §4 R1-5: the five Settings groups (S11), each a one-line title and its rows. */
 .settings-group { display: grid; gap: var(--space-4); }
