@@ -199,8 +199,7 @@ describe('local interface translations', () => {
     expect(uiFeedbackMessage(locale, 'queued-key', { semitoneShift: -2 })).toBe(message);
   });
 
-  it('formats typed editor and practice feedback while preserving a user file name', () => {
-    expect(uiFeedbackMessage('en', 'source-selected', { sourceName: 'my-song.mp3' })).toContain('my-song.mp3');
+  it('formats typed practice feedback', () => {
     expect(uiFeedbackMessage('en', 'queued-key', { semitoneShift: -2 })).toContain('−2');
     expect(uiFeedbackMessage('es', 'recording-generic')).not.toContain('녹음');
     expect(uiFeedbackMessage('en', 'template-open-failed')).not.toBe(uiFeedbackMessage('en', 'source-open-failed'));
@@ -325,35 +324,29 @@ describe('local interface translations', () => {
     expect(feedback('en', 'repeat-settings-save-failed')).toBe('Could not save repeat settings. Try again.');
   });
 
-  it.each<AppLocale>(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'])('provides every typed editor and practice feedback fallback for %s', (locale) => {
-    const feedback = uiFeedbackMessage as (selectedLocale: AppLocale, key: string, params?: { sourceName?: string; semitoneShift?: number }) => string;
+  it.each<AppLocale>(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'])('provides every typed practice feedback fallback for %s', (locale) => {
+    const feedback = uiFeedbackMessage as (selectedLocale: AppLocale, key: string, params?: { semitoneShift?: number }) => string;
 
     for (const key of [
-      'microphone-recording', 'recording-generic', 'source-preview-unavailable',
-      'invalid-range', 'source-preview-play-failed', 'source-required', 'source-preparing', 'source-open-failed', 'template-open-failed',
-      'warmup-create-failed', 'playback-start-failed',
-      'source-selected', 'source-analyze-failed', 'source-preview-resume-failed', 'leave-recording-failed', 'queued-key',
-      'template-save-failed', 'template-delete-failed', 'recording-recover-failed', 'recording-discard-failed',
+      'microphone-recording', 'recording-generic', 'source-open-failed', 'template-open-failed',
+      'playback-start-failed', 'leave-recording-failed', 'queued-key',
+      'template-delete-failed', 'recording-recover-failed', 'recording-discard-failed',
       'repeat-settings-save-failed'
     ] as const) {
-      expect(feedback(locale, key, { sourceName: 'song.mp3', semitoneShift: -2 })).toEqual(expect.any(String));
-      expect(feedback(locale, key, { sourceName: 'song.mp3', semitoneShift: -2 }).length).toBeGreaterThan(0);
+      expect(feedback(locale, key, { semitoneShift: -2 })).toEqual(expect.any(String));
+      expect(feedback(locale, key, { semitoneShift: -2 }).length).toBeGreaterThan(0);
     }
   });
 
-  describe('failure visibility and warm-up edit copy (Failure visibility 1-4, warm-up contract 8-9)', () => {
+  describe('failure visibility copy (Failure visibility 1-4, warm-up contract 9)', () => {
     const NEW_FEEDBACK_KEYS = [
       'template-delete-list-stale',
       'recording-discard-list-stale',
       'recovery-list-failed',
-      'warmup-save-failed',
-      'warmup-missing',
-      'warmup-range-invalid',
       'settings-theme-save-failed',
       'settings-language-save-failed',
       'settings-ad-consent-save-failed',
       'settings-calibration-save-failed',
-      'warmup-save-list-stale',
       'recording-storage-low',
       'template-source-missing',
       'recording-delete-missing',
@@ -392,14 +385,6 @@ describe('local interface translations', () => {
         'zh-CN': '练习已删除，但无法刷新列表。重新打开应用后列表会更新。',
         'zh-TW': '練習已刪除，但無法重新整理清單。重新開啟應用程式後清單會更新。',
         es: 'La práctica se eliminó, pero no se pudo actualizar la lista. Se actualizará cuando vuelvas a abrir la aplicación.'
-      }],
-      ['warmup-save-list-stale', {
-        ko: '워밍업 변경사항을 저장했지만 목록을 새로 고치지 못했습니다. 앱을 다시 열면 목록이 업데이트됩니다.',
-        en: 'The warm-up changes were saved, but the list could not be refreshed. It updates when you open the app again.',
-        ja: 'ウォームアップの変更は保存しましたが、一覧を更新できませんでした。アプリを開き直すと一覧が更新されます。',
-        'zh-CN': '热身更改已保存，但无法刷新列表。重新打开应用后列表会更新。',
-        'zh-TW': '暖身變更已儲存，但無法重新整理清單。重新開啟應用程式後清單會更新。',
-        es: 'Los cambios del calentamiento se guardaron, pero no se pudo actualizar la lista. Se actualizará cuando vuelvas a abrir la aplicación.'
       }]
     ] as const)('says %s updates when the app is opened again', (key, expected) => {
       for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
@@ -473,22 +458,6 @@ describe('local interface translations', () => {
       expect(warmupDefaultName(locale, { startNote: 'C3', highestNote: 'C4', stepDegrees: 6, direction: 'up' })).toBe(expected);
     });
 
-    it('translates the warm-up edit title in every non-Korean locale', () => {
-      const title = (appSourceCopy as Record<string, string>).editScaleTitle ?? '';
-      expect(title).toMatch(KOREAN);
-      for (const locale of ['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
-        expect(localizeAppCopy(locale, title)).not.toMatch(KOREAN);
-      }
-    });
-
-    it('writes the warm-up edit title in each non-English locale instead of pasting the English title', () => {
-      const title = (appSourceCopy as Record<string, string>).editScaleTitle ?? '';
-      const english = localizeAppCopy('en', title);
-      expect(english).not.toBe(title);
-      for (const locale of ['ja', 'zh-CN', 'zh-TW', 'es'] as const) {
-        expect(localizeAppCopy(locale, title)).not.toBe(english);
-      }
-    });
   });
 
   it('formats every finite pitch-shift capability reason as a complete six-locale explanation', () => {

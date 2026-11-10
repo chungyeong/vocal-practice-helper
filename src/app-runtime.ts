@@ -59,59 +59,9 @@ export interface PracticeStartInput {
   referencePitches?: readonly ReferencePitchEvent[];
 }
 
-export interface PracticeTemplateUpdateInput {
-  name: string;
-  semitoneShift: number;
-  tempoRate?: number;
-  loopCount: number;
-  restSeconds: number;
-  segmentStartSec: number | null;
-  segmentEndSec: number | null;
-  referencePitches?: readonly ReferencePitchEvent[];
-}
-
 type StartPracticeSource = File | PracticeStartInput;
 const MAX_SOURCE_BYTES = 50 * 1024 * 1024;
 const MAX_SOURCE_DURATION_SEC = 10 * 60;
-
-export async function inspectLocalSource(
-  source: Blob,
-  audio: Pick<LocalAudioEngine, 'load' | 'getWaveformPeaks'>
-): Promise<{ durationSec: number; waveformPeaks: number[] }> {
-  if (source.size > MAX_SOURCE_BYTES) {
-    throw CatalogCopyError.keyed('source-too-large');
-  }
-  const durationSec = await audio.load(source);
-  if (durationSec > MAX_SOURCE_DURATION_SEC) {
-    throw CatalogCopyError.keyed('source-too-long');
-  }
-  return { durationSec, waveformPeaks: audio.getWaveformPeaks() };
-}
-
-export function updatePracticeTemplate(
-  template: PracticeTemplate,
-  input: PracticeTemplateUpdateInput,
-  updatedAt: number
-): PracticeTemplate {
-  const name = input.name.trim();
-  if (!name) {
-    throw new Error('템플릿 이름을 입력하세요.');
-  }
-  const referencePitches = input.referencePitches === undefined
-    ? template.referencePitches
-    : normalizeReferencePitchEvents(input.referencePitches, template.source.durationSec);
-  return {
-    ...template,
-    name,
-    semitoneShift: unwrap(validateSemitoneShift(input.semitoneShift)),
-    ...(input.tempoRate === undefined ? {} : { tempoRate: unwrap(validateTempoRate(input.tempoRate)) }),
-    loopCount: unwrap(validateLoopCount(input.loopCount)),
-    restSeconds: unwrap(validateRestSeconds(input.restSeconds)),
-    segment: validateSegmentSelection(input.segmentStartSec, input.segmentEndSec, template.source.durationSec),
-    ...(referencePitches === undefined ? {} : { referencePitches }),
-    updatedAt
-  };
-}
 
 export function createStartPracticeHandler(dependencies: StartPracticeDependencies): (input: StartPracticeSource) => Promise<PracticeTemplate> {
   const now = dependencies.now ?? Date.now;

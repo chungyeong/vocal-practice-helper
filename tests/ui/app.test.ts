@@ -251,30 +251,6 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
   });
 
-  it('shows a missing-file message before a song template can start', () => {
-    const app = renderApp(root);
-
-    app.navigate('editor');
-    root.querySelector<HTMLButtonElement>('[data-action="start-practice"]')?.click();
-
-    expect(root.textContent).toContain('재생할 원곡 파일을 선택하세요.');
-  });
-
-  it('uses an editor key stepper with an explicit original-key reset', () => {
-    const app = renderApp(root);
-    app.navigate('editor');
-
-    root.querySelector<HTMLButtonElement>('[data-action="editor-shift-down"]')?.click();
-
-    expect(root.querySelector<HTMLInputElement>('[name="semitone"]')?.value).toBe('-1');
-    expect(root.querySelector<HTMLOutputElement>('[data-editor-key]')?.textContent).toBe('-1 반음');
-
-    root.querySelector<HTMLButtonElement>('[data-action="editor-reset-key"]')?.click();
-
-    expect(root.querySelector<HTMLInputElement>('[name="semitone"]')?.value).toBe('0');
-    expect(root.querySelector<HTMLOutputElement>('[data-editor-key]')?.textContent).toBe('원키');
-  });
-
   it.each([
     ['explicit manual', [{ timeSec: 1, midi: 62, origin: 'manual' }, { timeSec: 2, midi: 65, origin: 'manual' }]],
     ['origin-less legacy', [{ timeSec: 1, midi: 62 }, { timeSec: 2, midi: 65 }]]
@@ -808,7 +784,7 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Esperando');
   });
 
-  it('keeps practice and editor key labels in English after shift and reset actions', () => {
+  it('keeps the practice key labels in English after shift and reset actions', () => {
     const app = renderApp(root, { locale: 'en', languagePreference: 'en' } as Parameters<typeof renderApp>[1]);
     app.navigate('practice');
 
@@ -816,12 +792,6 @@ describe('local practice app views', () => {
     expect(root.querySelector<HTMLOutputElement>('[data-practice-key]')?.textContent).toBe('+1 semitones');
     root.querySelector<HTMLButtonElement>('[data-action="reset-key"]')?.click();
     expect(root.querySelector<HTMLOutputElement>('[data-practice-key]')?.textContent).toBe('Original key');
-
-    app.navigate('editor');
-    root.querySelector<HTMLButtonElement>('[data-action="editor-shift-down"]')?.click();
-    expect(root.querySelector<HTMLOutputElement>('[data-editor-key]')?.textContent).toBe('-1 semitones');
-    root.querySelector<HTMLButtonElement>('[data-action="editor-reset-key"]')?.click();
-    expect(root.querySelector<HTMLOutputElement>('[data-editor-key]')?.textContent).toBe('Original key');
     expect(root.textContent).not.toMatch(/(?:원키|반음)/);
   });
 

@@ -127,7 +127,6 @@ async function openWarmupThroughWiring(root: HTMLElement) {
       saveTemplate: async () => undefined,
       listTemplates: async () => [template],
       deleteTemplate: async () => undefined,
-      updateWarmupTemplate: async () => template,
       updateTemplateSegment: async () => template,
       updateTemplateSections: async () => template,
       updateTemplatePlayback: async () => template,

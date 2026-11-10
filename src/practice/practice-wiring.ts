@@ -15,7 +15,7 @@ import { startReferenceAnalysis, withAnalysisEvents, type ReferenceAnalysisRun }
 import { dropShortReferenceExcursions, type ReferencePitchEvent } from './reference-pitch';
 import { resolveFrameTarget } from './target-pitch';
 import { createTemplateLoader, type TemplateLoaderDependencies } from './template-loader';
-import { BUILTIN_WARMUP_ID, reviseWarmupTemplate } from './warmup-template';
+import { BUILTIN_WARMUP_ID } from './warmup-template';
 
 export type PracticeWiringView = Pick<
   LocalPracticeApp,
@@ -27,7 +27,7 @@ export type PracticeWiringView = Pick<
 export interface PracticeWiringDependencies {
   store: TemplateLoaderDependencies['store'] & Pick<
     LocalPracticeStore,
-    | 'listTemplates' | 'deleteTemplate' | 'updateWarmupTemplate' | 'updateTemplateSegment' | 'updateTemplateSections' | 'updateTemplatePlayback'
+    | 'listTemplates' | 'deleteTemplate' | 'updateTemplateSegment' | 'updateTemplateSections' | 'updateTemplatePlayback'
     | 'setLastPracticeTemplateId' | 'updateTemplateLastPracticedAt' | 'updateTemplateReferencePitches'
   >;
   /** The song engine; it also analyses the decoded song for its automatic reference (redesign §4 R1-4). */
@@ -56,19 +56,13 @@ export interface PracticeWiringDependencies {
 
 export type PracticeWiringHandlers = Required<Pick<
   RenderAppOptions,
-  | 'onInspectSource'
-  | 'onStartPractice'
   | 'onOpenTemplate'
-  | 'onEditTemplate'
-  | 'onLoadTemplateSource'
   | 'onCancelPendingTemplateLoad'
   | 'onTogglePlayback'
-  | 'onStartWarmup'
   | 'onSemitoneChange'
   | 'onResetSemitone'
   | 'onTempoRateChange'
   | 'onLeavePractice'
-  | 'onSaveWarmupEdit'
   | 'onDeleteTemplate'
   | 'onPracticeRangeChange'
   | 'onPracticeSectionsChange'
@@ -195,7 +189,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     warmupRestTimer = setInterval(show, 100);
   };
   const templateSaves = new Map<string, TemplateSaves>();
-  // An open or edit of a template waits for its pending saves, so it reads the saved range, sections, key and tempo.
+  // An open of a template waits for its pending saves, so it reads the saved range, sections, key and tempo.
   const pendingSaves = (templateId: string) => {
     const saves = templateSaves.get(templateId);
     return saves && saves.pending > 0 ? { awaitBefore: saves.settled } : undefined;
@@ -499,19 +493,10 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
   };
 
   const handlers: PracticeWiringHandlers = {
-    onInspectSource: (source) => loader.inspectSource(source),
-    onStartPractice: async (input) => {
-      endVisit();
-      const template = await loader.startPractice(input);
-      view().setTemplates(await store.listTemplates());
-      return template;
-    },
     onOpenTemplate: (templateId) => {
       endVisit();
       return loader.openTemplate(templateId, pendingSaves(templateId));
     },
-    onEditTemplate: (templateId) => loader.editTemplate(templateId, pendingSaves(templateId)),
-    onLoadTemplateSource: (templateId) => loader.loadSourceForEditing(templateId),
     onCancelPendingTemplateLoad: (templateId) => loader.cancelPending(templateId),
     onTogglePlayback: async () => {
       if (currentTemplate?.type === 'warmup') {
@@ -533,30 +518,6 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       progress().beginSongRun(currentTemplate?.loopCount ?? 1);
       await session.start();
       return session.playbackState;
-    },
-    onStartWarmup: async (input) => {
-      endVisit();
-      const template = await loader.startWarmup(input);
-      view().setTemplates(await store.listTemplates());
-      return template;
-    },
-    onSaveWarmupEdit: async (templateId, input) => {
-      const updated = await store.updateWarmupTemplate(
-        templateId,
-        (existing) => reviseWarmupTemplate(existing, input, { locale: dependencies.runtimeLocale.current() })
-      );
-      if (currentTemplate?.id === updated.id) {
-        makeCurrent(updated);
-      }
-      let templates: PracticeTemplate[];
-      try {
-        templates = await store.listTemplates();
-      } catch {
-        // The edit is saved; the app lists it and says the list could not be refreshed.
-        return { template: updated, listRefresh: 'list-refresh-failed' };
-      }
-      view().setTemplates(templates);
-      return updated;
     },
     onDeleteTemplate: async (templateId) => {
       await store.deleteTemplate(templateId);

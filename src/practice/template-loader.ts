@@ -1,9 +1,9 @@
-import { inspectLocalSource, type PracticeStartInput } from '../app-runtime';
+import type { PracticeStartInput } from '../app-runtime';
 import type { LocalAudioEngine } from '../audio/engine';
 import type { PitchShiftCapability } from '../audio/pitch-shift';
 import { builtinWarmupName, CatalogCopyError, uiFeedbackMessage, type AppLocale } from '../i18n/catalog';
 import type { PracticeTemplate } from '../storage/local-store';
-import { BUILTIN_WARMUP_ID, builtinWarmupTemplate, createWarmupTemplate, type WarmupTemplateInput } from './warmup-template';
+import { BUILTIN_WARMUP_ID, builtinWarmupTemplate } from './warmup-template';
 
 export interface TemplateLoaderDependencies {
   store: {
@@ -37,21 +37,15 @@ export interface TemplateLoadOptions {
 export interface TemplateLoader {
   openTemplate(templateId: string, options?: TemplateLoadOptions): Promise<PracticeTemplate | null>;
   startPractice(input: PracticeStartInput): Promise<PracticeTemplate | null>;
-  startWarmup(input: WarmupTemplateInput): Promise<PracticeTemplate | null>;
   /**
    * Opens the built-in warm-up (redesign §4 R1-4 목 풀기 시작), creating it under its fixed id the first time;
    * a stored one is opened as stored.
    */
   startBuiltinWarmup(options?: TemplateLoadOptions): Promise<PracticeTemplate | null>;
-  inspectSource(source: File): Promise<{ durationSec: number; waveformPeaks: number[] } | null>;
-  /** Reads the template to edit; null when it is missing. */
-  editTemplate(templateId: string, options?: TemplateLoadOptions): Promise<PracticeTemplate | null | 'superseded'>;
-  /** Loads the source of the template being edited; null when the template or its saved source is missing. */
-  loadSourceForEditing(templateId: string): Promise<File | null | 'superseded'>;
   /**
    * Supersedes the pending operation without starting a new one, when the
    * student begins another view change. With a template id (the template is
-   * being deleted), only an open or edit of that template is superseded.
+   * being deleted), only an open of that template is superseded.
    */
   cancelPending(templateId?: string): void;
 }
@@ -60,29 +54,26 @@ export interface TemplateLoader {
  * Owns every operation that changes the decoded audio target. Each operation
  * starts a new generation synchronously when it is called; an operation
  * superseded by a later one never activates its template and its result and
- * failure are ignored. Open and start operations then resolve null; edit
- * operations resolve 'superseded' because their null means a missing template
- * or source.
+ * failure are ignored: the operation resolves null.
  */
 export function createTemplateLoader(dependencies: TemplateLoaderDependencies): TemplateLoader {
   let generation = 0;
-  // The saved template the latest operation opens or edits; null for a start, a warm-up or a source inspection.
+  // The saved template the latest open or built-in warm-up start opens; null for a song start.
   let generationTemplateId: string | null = null;
-  const runLatest = async <T, S extends null | 'superseded'>(
-    superseded: S,
+  const runLatest = async <T>(
     templateId: string | null,
-    task: (isCurrent: () => boolean) => Promise<T | S>
-  ): Promise<T | S> => {
+    task: (isCurrent: () => boolean) => Promise<T | null>
+  ): Promise<T | null> => {
     generation += 1;
     generationTemplateId = templateId;
     const own = generation;
     const isCurrent = () => own === generation;
     try {
       const result = await task(isCurrent);
-      return isCurrent() ? result : superseded;
+      return isCurrent() ? result : null;
     } catch (error: unknown) {
       if (!isCurrent()) {
-        return superseded;
+        return null;
       }
       throw error;
     }
@@ -102,7 +93,7 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
   };
 
   return {
-    openTemplate: (templateId, options) => runLatest(null, templateId, async (isCurrent) => {
+    openTemplate: (templateId, options) => runLatest(templateId, async (isCurrent) => {
       if (options?.awaitBefore) {
         await options.awaitBefore;
         if (!isCurrent()) {
@@ -133,23 +124,14 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
       }
       return preflightAndActivate(template, isCurrent);
     }),
-    startPractice: (input) => runLatest(null, null, async (isCurrent) => {
+    startPractice: (input) => runLatest(null, async (isCurrent) => {
       const template = await dependencies.startPractice(input);
       if (!isCurrent()) {
         return null;
       }
       return preflightAndActivate(template, isCurrent);
     }),
-    startWarmup: (input) => runLatest(null, null, async (isCurrent) => {
-      const template = createWarmupTemplate(input, { locale: dependencies.locale() });
-      await dependencies.store.saveTemplate(template);
-      if (!isCurrent()) {
-        return null;
-      }
-      activateWarmup(template);
-      return template;
-    }),
-    startBuiltinWarmup: (options) => runLatest(null, BUILTIN_WARMUP_ID, async (isCurrent) => {
+    startBuiltinWarmup: (options) => runLatest(BUILTIN_WARMUP_ID, async (isCurrent) => {
       if (options?.awaitBefore) {
         await options.awaitBefore;
         if (!isCurrent()) {
@@ -162,31 +144,6 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
       }
       activateWarmup(template);
       return template;
-    }),
-    inspectSource: (source) => runLatest(null, null, () => inspectLocalSource(source, dependencies.audio)),
-    editTemplate: (templateId, options) => runLatest('superseded', templateId, async (isCurrent) => {
-      if (options?.awaitBefore) {
-        await options.awaitBefore;
-        if (!isCurrent()) {
-          return 'superseded';
-        }
-      }
-      return dependencies.store.getTemplate(templateId);
-    }),
-    loadSourceForEditing: (templateId) => runLatest('superseded', templateId, async (isCurrent) => {
-      const template = await dependencies.store.getTemplate(templateId);
-      if (!isCurrent()) {
-        return 'superseded';
-      }
-      const source = await dependencies.store.getSourceBlob(templateId);
-      if (!isCurrent()) {
-        return 'superseded';
-      }
-      if (!template || !source) {
-        return null;
-      }
-      await dependencies.audio.load(source);
-      return new File([source], template.source.name, { type: template.source.mimeType });
     }),
     cancelPending: (templateId) => {
       // Cancelling for another template leaves the pending operation and its target untouched.

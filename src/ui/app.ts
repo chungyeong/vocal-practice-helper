@@ -1,6 +1,6 @@
-import type { PlaybackFailureReason, PracticeStartInput, PracticeTemplateUpdateInput } from '../app-runtime';
+import type { PlaybackFailureReason } from '../app-runtime';
 import { isNativeApp, privacyPolicyHref, type IsolatedAdFrame } from '../privacy';
-import { isRangeLongEnough, moveSegmentEdge, practiceRange, segmentForStorage, type Segment, type SegmentEdge } from '../domain/models';
+import { moveSegmentEdge, practiceRange, segmentForStorage, type Segment, type SegmentEdge } from '../domain/models';
 import {
   commitRangeEdge,
   dragRangeEdge,
@@ -14,14 +14,13 @@ import {
   truncateCodePoints,
   type SavedSection
 } from '../domain/sections';
-import { MAX_WARMUP_PASSES } from '../domain/music';
 import { MAX_SONG_NAME_LENGTH } from '../domain/library';
-import { BUILTIN_WARMUP_ID, warmupEditorValues, type WarmupTemplateInput } from '../practice/warmup-template';
+import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
 import type { SettingsField } from '../settings/settings-persistence';
-import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isTemplateNotFoundError, type AdConsent, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
+import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, type AdConsent, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
 import type { PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
-import { dropShortReferenceExcursions, heldReferenceMidiAt, normalizeReferencePitchEvents, type ReferencePitchEvent } from '../practice/reference-pitch';
+import { dropShortReferenceExcursions, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 import { createLiveVerdictTracker, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
 import { createOctaveNoticeTracker, summarizeTake, targetDeviationCents, targetPitchStatus, type OctaveNotice, type OctaveNoticeTracker, type TakeSection, type TakeSummary } from '../practice/target-pitch';
 import {
@@ -32,7 +31,6 @@ import {
   LANE_PAST_MS,
   laneNowX,
   midiToNote,
-  pitchAxisLabels,
   projectReferencePitchLine,
   projectPitchWindow,
   projectUpcomingReferenceBlocks,
@@ -79,7 +77,7 @@ import {
 } from './practice-screen';
 import { homeScreenMarkup, tabBarMarkup, type TabView } from './home-screen';
 import { addSongSheetMarkup, mySongsScreenMarkup, type SongTakes } from './my-songs-screen';
-import { formatPracticeTime, parsePracticeTime } from './time';
+import { formatPracticeTime } from './time';
 import {
   appSourceCopy,
   builtinWarmupName,
@@ -99,20 +97,13 @@ import {
   settingsDataCopy,
   takeSummaryCopy,
   uiFeedbackMessage,
-  warmupDefaultName,
-  warmupIntervalLabel,
   type SettingsDataCopy,
   type UiFeedbackMessageKey,
   type AppLocale,
   type LanguagePreference
 } from '../i18n/catalog';
-import {
-  createSongEditorDraft,
-  updateSongEditorDraft,
-  type SongEditorDraft
-} from './editor-draft';
 
-type View = 'launch' | 'ad-choice' | 'home' | 'my-songs' | 'editor' | 'warmup-editor' | 'practice' | 'result-audio' | 'result-video' | 'settings';
+type View = 'launch' | 'ad-choice' | 'home' | 'my-songs' | 'practice' | 'result-audio' | 'result-video' | 'settings';
 export type AppViewName = View;
 /** 'android' is the Capacitor Android app, which shows Google AdMob ads (Native app ads); every other build is 'web'. */
 export type AppPlatform = 'web' | 'android';
@@ -177,8 +168,6 @@ const RESULT_MEDIA_STATUS: Record<ResultMediaState, string> = {
 const STATUS_LINE_SELECTORS: Partial<Record<View, string>> = {
   home: '.home-message',
   'my-songs': '.my-songs-message',
-  editor: '.form-message',
-  'warmup-editor': '.form-message',
   practice: '.practice-message',
   'result-audio': '[data-result-message]',
   'result-video': '[data-result-message]',
@@ -269,17 +258,6 @@ export interface SavedWithStaleList {
   listRefresh: ListRefreshResult;
 }
 
-interface WarmupEditorDraft {
-  startNote: string;
-  highestNote: string;
-  stepDegrees: number;
-  direction: NonNullable<WarmupTemplateInput['direction']>;
-  bpm: number;
-  passes: number;
-  restSeconds: number;
-  name: string;
-}
-
 export interface RestCountdownView {
   nextPass: number;
   remainingMs: number;
@@ -335,26 +313,9 @@ export interface RenderAppOptions {
   /** Default true. Whether Practice shows the reference notes (redesign §5-1 S4a). */
   showReference?: boolean;
   onShowReferenceChange?: (show: boolean) => Promise<void> | void;
-  // A null result means the start was superseded by a later template; the view stays put.
-  onStartPractice?: (input: PracticeStartInput) => Promise<PracticeTemplate | null | void> | PracticeTemplate | null | void;
-  onInspectSource?: (source: File) => Promise<SourcePreview | null> | SourcePreview | null;
-  onAnalyzeReferencePitches?: (
-    onProgress: (ratio: number) => void,
-    signal: AbortSignal,
-    range: ReferenceAnalysisRange
-  ) => Promise<readonly ReferencePitchEvent[]> | readonly ReferencePitchEvent[];
-  // 'superseded' means a later template action replaced this edit; the view stays put.
-  // null means the template (onEditTemplate) or its saved source (onLoadTemplateSource) is missing.
-  onEditTemplate?: (templateId: string) => Promise<PracticeTemplate | null | 'superseded'> | PracticeTemplate | null | 'superseded';
-  onLoadTemplateSource?: (templateId: string) => Promise<File | null | 'superseded'> | File | null | 'superseded';
-  // A pending template open, edit or start no longer applies: the student began another view change.
-  // With a template id (that template is being deleted), only an open or edit of that template is dropped.
+  // A pending template open or start no longer applies: the student began another view change.
+  // With a template id (that template is being deleted), only an open of that template is dropped.
   onCancelPendingTemplateLoad?: (templateId?: string) => void;
-  onSaveTemplateEdit?: (templateId: string, input: PracticeTemplateUpdateInput) => Promise<PracticeTemplate> | PracticeTemplate;
-  onSaveWarmupEdit?: (
-    templateId: string,
-    input: WarmupTemplateInput
-  ) => Promise<PracticeTemplate | SavedWithStaleList> | PracticeTemplate | SavedWithStaleList;
   onDeleteTemplate?: (templateId: string) => Promise<ListRefreshResult | void> | ListRefreshResult | void;
   onRecoverRecording?: (recordingId: string) => Promise<LocalRecording | null> | LocalRecording | null;
   onDiscardRecoverableRecording?: (recordingId: string) => Promise<ListRefreshResult | void> | ListRefreshResult | void;
@@ -403,7 +364,6 @@ export interface RenderAppOptions {
   lastPracticeTemplateId?: string | null;
   /** The last practice song could not be read at startup: Home says so in place of the resume row. */
   lastPracticeReadFailed?: boolean;
-  onStartWarmup?: (input: WarmupTemplateInput) => Promise<PracticeTemplate | null | void> | PracticeTemplate | null | void;
   // A key or tempo chosen in Practice, saved to the song (redesign §5-5 R1-3); a rejection means it was not saved and the
   // session went back to the stored one.
   onSemitoneChange?: (delta: -1 | 1) => Promise<PracticeSaveResult> | PracticeSaveResult | void;
@@ -443,15 +403,6 @@ interface NativeAdsViewState {
   platform: AppPlatform;
   privacyOptionsAvailable: boolean;
 }
-
-export interface SourcePreview {
-  durationSec: number;
-  waveformPeaks: readonly number[];
-}
-
-export type ReferenceAnalysisRange =
-  | { kind: 'full' }
-  | { kind: 'segment'; startSec: number; endSec: number };
 
 interface RecordingViewState {
   id: string;
@@ -512,10 +463,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let showReference = options.showReference ?? true;
   let pitchShiftEnabled = options.pitchShiftEnabled ?? true;
   let pitchShiftReason = options.pitchShiftReason ?? null;
-  let selectedSource: File | null = null;
-  let sourcePreview: SourcePreview | null = null;
-  let sourcePreviewObjectUrl: string | null = null;
-  let rangePreviewActive = false;
   let practiceTemplate: PracticeViewTemplate = {
     name: localizeAppCopy(locale, S.newSongPracticeName),
     type: 'song',
@@ -600,22 +547,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let recordingMode: RecordingMode = 'audio';
   let recordingPreflightVisible = false;
   let templates: PracticeTemplate[] = [];
-  let editingTemplate: PracticeTemplate | null = null;
-  let editorDraft = createSongEditorDraft();
-  let editingReferencePitches: ReferencePitchEvent[] = [];
-  let referenceAnalysisGeneration = 0;
-  let referenceAnalysisInProgress = false;
-  let referenceAnalysisAbortController: AbortController | null = null;
   let pendingTemplateDeletion: PracticeTemplate | null = null;
   // The failure of the deletion the open dialog confirmed; shown inside the dialog.
   let templateDeletionFailure: string | null = null;
   let recoverableRecordings: LocalRecording[] = [];
   let recoveryListUnavailable = false;
-  // The saved warm-up the warm-up editor edits; null while it creates one.
-  let editingWarmup: PracticeTemplate | null = null;
-  let warmupDraft = defaultWarmupDraft(locale);
-  // A name the student typed is kept; an untouched or emptied one follows the scale.
-  let warmupNameEdited = false;
   // The message on the status line of the view it was shown on. It survives
   // re-renders of that view until the student navigates or starts another action;
   // a stale recovery list notice also ends when the list loads.
@@ -704,7 +640,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const focusedSheetControl = openSheet ? focusedSheetControlOf(root) : null;
     const focusedSelection = openSheet ? focusedTextSelectionOf(root) : null;
     replacingPage = true;
-    showView(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, editingTemplate, editorDraft, editingReferencePitches, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, selectedSource, sourcePreview, sourcePreviewObjectUrl, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, { draft: warmupDraft, editing: editingWarmup !== null }, resultOrigin === 'settings', {
+    showView(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, resultOrigin === 'settings', {
       openingId: openingSavedRecordingId(),
       deletingIds: recordingDeletionsInFlight,
       pendingDeletionId: pendingSavedRecordingDeletion?.id ?? null
@@ -789,7 +725,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     statusMessage = text ? { view, text, recoveryListStale } : null;
     writeStatusLine(root, view, text);
   };
-  const setMessage = (message: string) => showViewMessage(['home', 'my-songs', 'editor', 'warmup-editor'], message);
+  const setMessage = (message: string) => showViewMessage(['home', 'my-songs'], message);
   const setPracticeMessage = (message: string, notice = false) => {
     if (notice && message) {
       practiceNoticeTexts.add(message);
@@ -1052,18 +988,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     reportPracticeActivity();
   };
 
-  const stopSourcePreview = () => {
-    const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
-    preview?.pause();
-    rangePreviewActive = false;
-  };
-
-  const cancelReferenceAnalysis = () => {
-    referenceAnalysisAbortController?.abort();
-    referenceAnalysisAbortController = null;
-    referenceAnalysisGeneration += 1;
-    referenceAnalysisInProgress = false;
-  };
 
   const settlePracticeMicrophone = (
     attempt: number,
@@ -1130,7 +1054,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   /**
-   * Begins a view intent for a template open, edit or start; the loader
+   * Begins a view intent for a template open or start; the loader
    * operation it calls in the same tick supersedes any pending one itself.
    * Returns whether the intent is still the latest.
    */
@@ -1140,7 +1064,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     return () => intent === viewIntent;
   };
 
-  /** Begins any other view intent; the student leaves a pending template open, edit or start behind. */
+  /** Begins any other view intent; the student leaves a pending template open or start behind. */
   const beginViewIntent = (): (() => boolean) => {
     options.onCancelPendingTemplateLoad?.();
     return beginTemplateLoadIntent();
@@ -1162,7 +1086,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     addSongMessage = '';
     const leftRename = view === 'my-songs' && nextView !== 'my-songs' ? renaming : null;
     renaming = null;
-    stopSourcePreview();
     practiceLeavePending = false;
     statusMessage = null;
     practiceFailureMessage = '';
@@ -1179,9 +1102,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     pendingRecordingDeletion = null;
     // The headphones check belongs to the Practice page it was opened on.
     recordingPreflightVisible = false;
-    if (view === 'editor' && nextView !== 'editor') {
-      cancelReferenceAnalysis();
-    }
     if (isResultView(view) && !isResultView(nextView)) {
       // Leaving a result view releases its recording (truthfulness 6).
       releaseRecording();
@@ -1355,128 +1275,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       });
   };
 
-  const runReferenceAnalysis = () => {
-    if (!sourcePreview || !options.onAnalyzeReferencePitches || referenceAnalysisInProgress) {
-      if (!referenceAnalysisInProgress) {
-        setMessage(uiFeedbackMessage(locale, 'source-analyze-failed'));
-      }
-      return;
-    }
-    const analysisRange = resolveReferenceAnalysisRange(root, sourcePreview.durationSec);
-    if (!analysisRange) {
-      setMessage(uiFeedbackMessage(locale, 'invalid-range'));
-      return;
-    }
-    const generation = referenceAnalysisGeneration;
-    const analysisController = new AbortController();
-    referenceAnalysisAbortController = analysisController;
-    referenceAnalysisInProgress = true;
-    const button = root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]');
-    if (button) {
-      button.disabled = true;
-      button.setAttribute('aria-busy', 'true');
-      button.dataset.analysisBusy = 'true';
-      button.textContent = localizeAppCopy(locale, S.analyzing);
-    }
-    root.querySelectorAll<HTMLButtonElement>('[data-action="start-practice"], [data-action="save-template-edit"]')
-      .forEach((saveAction) => { saveAction.disabled = true; });
-    updateReferenceAnalysisProgress(root, 0, locale);
-    let callbackThrewSynchronously = false;
-    void waitForBrowserRender()
-      .then(() => {
-        if (generation !== referenceAnalysisGeneration || !sourcePreview) {
-          return null;
-        }
-        try {
-          return options.onAnalyzeReferencePitches!((ratio) => {
-            if (generation !== referenceAnalysisGeneration) {
-              return;
-            }
-            updateReferenceAnalysisProgress(root, ratio, locale);
-          }, analysisController.signal, analysisRange);
-        } catch (error) {
-          callbackThrewSynchronously = true;
-          throw error;
-        }
-      })
-      .then((events) => {
-        if (!events || generation !== referenceAnalysisGeneration || !sourcePreview) {
-          return;
-        }
-        editingReferencePitches = normalizeReferencePitchEvents([
-          ...editingReferencePitches.filter((event) => event.origin !== 'analysis'),
-          ...events
-        ], sourcePreview.durationSec);
-        referenceAnalysisInProgress = false;
-        // Update only the lane and the analysis section so the entered name,
-        // range and settings and the playing source preview stay untouched.
-        updateSourceReferenceLane(root, editingReferencePitches, sourcePreview.durationSec, locale);
-        updateReferenceAnalysisSection(root, editingReferencePitches, locale);
-        setMessage('');
-      })
-      .catch((error: unknown) => {
-        if (generation !== referenceAnalysisGeneration) {
-          return;
-        }
-        const fallback = uiFeedbackMessage(locale, 'source-analyze-failed');
-        setMessage(callbackThrewSynchronously ? fallback : messageFromError(error, fallback, locale));
-      })
-      .finally(() => {
-        if (generation !== referenceAnalysisGeneration) {
-          return;
-        }
-        referenceAnalysisInProgress = false;
-        if (referenceAnalysisAbortController === analysisController) {
-          referenceAnalysisAbortController = null;
-        }
-        const current = root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]');
-        if (current) {
-          current.disabled = false;
-          current.removeAttribute('aria-busy');
-          delete current.dataset.analysisBusy;
-          current.textContent = localizeAppCopy(locale, current.dataset.referenceAnalysisLabel ?? S.analyzeReferenceAction);
-        }
-        root.querySelectorAll<HTMLButtonElement>('[data-action="start-practice"], [data-action="save-template-edit"]')
-          .forEach((saveAction) => { saveAction.disabled = false; });
-      });
-  };
-
-  const saveWarmupEdit = (input: WarmupTemplateInput) => {
-    if (!editingWarmup) {
-      return;
-    }
-    const isLatestIntent = beginViewIntent();
-    void Promise.resolve(options.onSaveWarmupEdit?.(editingWarmup.id, input))
-      .then((saved) => {
-        if (!saved) {
-          return;
-        }
-        const staleList = 'listRefresh' in saved;
-        const template = staleList ? saved.template : saved;
-        // The app lists the saved revision itself, also when the list could not be reloaded.
-        templates = templates.map((listed) => (listed.id === template.id ? template : listed));
-        if (!isLatestIntent()) {
-          // The student already went on; Home lists the revision without a message (Failure visibility 5).
-          if (view === 'home') {
-            render();
-          }
-          return;
-        }
-        editingWarmup = null;
-        navigate('home');
-        if (staleList) {
-          setMessage(uiFeedbackMessage(locale, 'warmup-save-list-stale'));
-        }
-      })
-      .catch((error: unknown) => {
-        if (!isLatestIntent()) {
-          return;
-        }
-        setMessage(isTemplateNotFoundError(error)
-          ? uiFeedbackMessage(locale, 'warmup-missing')
-          : messageFromError(error, uiFeedbackMessage(locale, 'warmup-save-failed'), locale));
-      });
-  };
 
   // Failure visibility 1 exception: the launch gate's "seen" flag is a
   // convenience, so failing to store it lets the student proceed unreported.
@@ -1855,8 +1653,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           openLibrary();
         }
         return 'handled';
-      case 'editor':
-      case 'warmup-editor':
       case 'settings':
         openLibrary();
         return 'handled';
@@ -2188,60 +1984,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       return;
     }
-    if (action === 'new-template') {
-      editingTemplate = null;
-      editorDraft = createSongEditorDraft();
-      editingReferencePitches = [];
-      cancelReferenceAnalysis();
-      selectedSource = null;
-      sourcePreview = null;
-      rangePreviewActive = false;
-      revokeSourcePreviewObjectUrl(sourcePreviewObjectUrl);
-      sourcePreviewObjectUrl = null;
-      beginViewIntent();
-      navigate('editor');
-      return;
-    }
-    if (action === 'editor-shift-down' || action === 'editor-shift-up' || action === 'editor-reset-key') {
-      const input = root.querySelector<HTMLInputElement>('[name="semitone"]');
-      if (!input) {
-        return;
-      }
-      const current = Number(input.value);
-      const next = action === 'editor-reset-key'
-        ? 0
-        : Math.max(-12, Math.min(12, current + (action === 'editor-shift-down' ? -1 : 1)));
-      editorDraft = updateSongEditorDraft(editorDraft, { semitoneShift: next });
-      input.value = String(next);
-      updateEditorKey(root, next, locale);
-      return;
-    }
-    if (action === 'editor-tempo-down' || action === 'editor-tempo-up' || action === 'editor-reset-tempo') {
-      const input = root.querySelector<HTMLInputElement>('[name="tempo-rate"]');
-      if (!input) {
-        return;
-      }
-      const currentPercent = clampTempoPercent(Math.round(Number(input.value) * 100));
-      const nextPercent = action === 'editor-reset-tempo'
-        ? TEMPO_PERCENT_MAX
-        : clampTempoPercent(currentPercent + (action === 'editor-tempo-down' ? -TEMPO_PERCENT_STEP : TEMPO_PERCENT_STEP));
-      editorDraft = updateSongEditorDraft(editorDraft, { tempoRate: nextPercent / 100 });
-      input.value = String(nextPercent / 100);
-      updateEditorTempo(root, nextPercent);
-      return;
-    }
-    if (action === 'analyze-reference-pitches' && sourcePreview) {
-      runReferenceAnalysis();
-      return;
-    }
-    if (action === 'new-warmup') {
-      editingWarmup = null;
-      warmupDraft = defaultWarmupDraft(locale);
-      warmupNameEdited = false;
-      beginViewIntent();
-      navigate('warmup-editor');
-      return;
-    }
     if (action === 'open-template') {
       const templateId = target.closest<HTMLElement>('[data-template-id]')?.dataset.templateId;
       if (templateId) {
@@ -2255,85 +1997,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       if (templateId) {
         openTemplateInPractice(templateId);
       }
-      return;
-    }
-    if (action === 'edit-template') {
-      const templateId = target.closest<HTMLElement>('[data-template-id]')?.dataset.templateId;
-      const fallback = templates.find((template) => template.id === templateId) ?? null;
-      if (templateId) {
-        clearViewMessage();
-        const isLatestIntent = beginTemplateLoadIntent();
-        void Promise.resolve(options.onEditTemplate?.(templateId) ?? fallback)
-          .then((template) => {
-            if (template === 'superseded' || !isLatestIntent()) {
-              return;
-            }
-            if (!template) {
-              throw new CatalogCopyError(localizeAppCopy(locale, S.templateNotFound));
-            }
-            if (template.type === 'warmup') {
-              // A warm-up has no song source: the warm-up editor edits it (Piano scale warm-up contract 8).
-              warmupDraft = warmupDraftFromTemplate(template);
-              warmupNameEdited = true;
-              editingWarmup = template;
-              navigate('warmup-editor');
-              return;
-            }
-            const openEditor = (retainedSource: File | null) => {
-              editingTemplate = template;
-              editorDraft = createSongEditorDraft(template);
-              editingReferencePitches = normalizeReferencePitchEvents(template.referencePitches ?? [], template.source.durationSec);
-              cancelReferenceAnalysis();
-              selectedSource = retainedSource;
-              revokeSourcePreviewObjectUrl(sourcePreviewObjectUrl);
-              sourcePreviewObjectUrl = selectedSource ? createSourcePreviewObjectUrl(selectedSource) : null;
-              sourcePreview = { durationSec: template.source.durationSec, waveformPeaks: template.source.waveformPeaks ?? [] };
-              navigate('editor');
-            };
-            if (!options.onLoadTemplateSource) {
-              openEditor(null);
-              return;
-            }
-            return Promise.resolve(options.onLoadTemplateSource(template.id)).then((source) => {
-              if (source !== 'superseded' && isLatestIntent()) {
-                openEditor(source);
-              }
-            });
-          })
-          .catch((error: unknown) => {
-            if (isLatestIntent()) {
-              setMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
-            }
-          });
-      }
-      return;
-    }
-    if (action === 'save-template-edit' && editingTemplate) {
-      const input = readTemplateUpdateInput(root, editorDraft, editingReferencePitches);
-      if (!input.name) {
-        setMessage(uiFeedbackMessage(locale, 'template-name-required'));
-        return;
-      }
-      clearViewMessage();
-      const isLatestIntent = beginViewIntent();
-      void Promise.resolve(options.onSaveTemplateEdit?.(editingTemplate.id, input))
-        .then((template) => {
-          if (!template) {
-            return;
-          }
-          templates = templates.map((saved) => (saved.id === template.id ? template : saved));
-          if (!isLatestIntent()) {
-            return;
-          }
-          editingTemplate = template;
-          setPracticeTemplate(template);
-          navigate('home');
-        })
-        .catch((error: unknown) => {
-          if (isLatestIntent()) {
-            setMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-save-failed'), locale));
-          }
-        });
       return;
     }
     if (action === 'request-delete-template') {
@@ -2354,7 +2017,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const deleting = pendingTemplateDeletion;
       const page = viewGeneration;
       // Deleting does not change the view, so it is no view intent: only a
-      // pending open or edit of the deleted template is dropped, and it stays
+      // pending open of the deleted template is dropped, and it stays
       // dropped even if the deletion fails.
       options.onCancelPendingTemplateLoad?.(deleting.id);
       clearViewMessage();
@@ -2365,9 +2028,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       void Promise.resolve(options.onDeleteTemplate?.(deleting.id))
         .then((result) => {
           templates = templates.filter((template) => template.id !== deleting.id);
-          if (editingTemplate?.id === deleting.id) {
-            editingTemplate = null;
-          }
           // The store clears the last practice song with its deletion.
           if (lastPracticeTemplateId === deleting.id) {
             lastPracticeTemplateId = null;
@@ -2456,117 +2116,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'open-library') {
       openLibrary();
-      return;
-    }
-    if (action === 'seek-source-preview' && sourcePreview) {
-      const waveform = target.closest<SVGSVGElement>('[data-waveform]');
-      const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
-      if (!waveform || !preview || !(event instanceof MouseEvent)) {
-        return;
-      }
-      const bounds = waveform.getBoundingClientRect();
-      if (bounds.width <= 0) {
-        return;
-      }
-      const ratio = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
-      preview.currentTime = sourcePreview.durationSec * ratio;
-      updateSourcePreviewPosition(root, preview.currentTime, sourcePreview.durationSec);
-      return;
-    }
-    if ((action === 'set-segment-start' || action === 'set-segment-end') && sourcePreview) {
-      const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
-      if (!preview) {
-        setMessage(uiFeedbackMessage(locale, 'source-preview-unavailable'));
-        return;
-      }
-      setSegmentBoundary(root, action === 'set-segment-start' ? 'start' : 'end', preview.currentTime, sourcePreview.durationSec);
-      updateSourceReferenceLane(root, editingReferencePitches, sourcePreview.durationSec, locale);
-      return;
-    }
-    if (action === 'preview-segment' && sourcePreview) {
-      const preview = root.querySelector<HTMLAudioElement>('[data-source-preview]');
-      const start = practiceTimeOrNull(root.querySelector<HTMLInputElement>('[name="segment-start"]')?.value ?? '');
-      const end = practiceTimeOrNull(root.querySelector<HTMLInputElement>('[name="segment-end"]')?.value ?? '');
-      if (!preview || start === null || end === null || !isRangeLongEnough(start, end)) {
-        setMessage(uiFeedbackMessage(locale, 'invalid-range'));
-        return;
-      }
-      preview.currentTime = start;
-      rangePreviewActive = true;
-      void preview.play().catch(() => setMessage(uiFeedbackMessage(locale, 'source-preview-play-failed')));
-      updateSourcePreviewPosition(root, start, sourcePreview.durationSec);
-      return;
-    }
-    if (action === 'start-practice') {
-      if (!selectedSource) {
-        setMessage(uiFeedbackMessage(locale, 'source-required'));
-        return;
-      }
-      const input = readPracticeStartInput(root, selectedSource, editorDraft, editingReferencePitches);
-      const saveButton = root.querySelector<HTMLButtonElement>('[data-action="start-practice"]');
-      if (saveButton) {
-        saveButton.disabled = true;
-      }
-      setMessage(uiFeedbackMessage(locale, 'source-preparing'));
-      const isLatestIntent = beginTemplateLoadIntent();
-      void Promise.resolve(options.onStartPractice?.(input))
-        .then((template) => {
-          if (template === null || !isLatestIntent()) {
-            return;
-          }
-          if (template) {
-            setPracticeTemplate(template);
-            activeReferenceSemitoneShift = template.semitoneShift;
-          }
-          navigate('practice');
-          if (template) {
-            reportPracticeOpened(template);
-          }
-        })
-        .catch((error: unknown) => {
-          if (isLatestIntent()) {
-            setMessage(messageFromError(error, uiFeedbackMessage(locale, 'source-open-failed'), locale));
-          }
-        })
-        .finally(() => {
-          // A newer start may be pending behind the button of a newer editor.
-          const current = root.querySelector<HTMLButtonElement>('[data-action="start-practice"]');
-          if (current && isLatestIntent()) {
-            current.disabled = false;
-          }
-        });
-      return;
-    }
-    if (action === 'start-warmup' || action === 'save-warmup-edit') {
-      const input = readWarmupStartInput(root, locale, warmupNameEdited);
-      if (!isWarmupRangeValid(input)) {
-        setMessage(uiFeedbackMessage(locale, 'warmup-range-invalid'));
-        return;
-      }
-      clearViewMessage();
-      if (action === 'save-warmup-edit') {
-        saveWarmupEdit(input);
-        return;
-      }
-      const isLatestIntent = beginTemplateLoadIntent();
-      void Promise.resolve(options.onStartWarmup?.(input))
-        .then((template) => {
-          if (template === null || !isLatestIntent()) {
-            return;
-          }
-          if (template) {
-            setPracticeTemplate(template);
-          }
-          navigate('practice');
-          if (template) {
-            reportPracticeOpened(template);
-          }
-        })
-        .catch((error: unknown) => {
-          if (isLatestIntent()) {
-            setMessage(messageFromError(error, uiFeedbackMessage(locale, 'warmup-create-failed'), locale));
-          }
-        });
       return;
     }
     if (action === 'toggle-playback') {
@@ -3277,62 +2826,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       return;
     }
-    if (input.type === 'file') {
-      stopSourcePreview();
-      revokeSourcePreviewObjectUrl(sourcePreviewObjectUrl);
-      sourcePreviewObjectUrl = null;
-      selectedSource = input.files?.[0] ?? null;
-      sourcePreview = null;
-      editingReferencePitches = [];
-      cancelReferenceAnalysis();
-      rangePreviewActive = false;
-      const source = selectedSource;
-      render();
-      if (!source) {
-        setMessage('');
-        return;
-      }
-      sourcePreviewObjectUrl = createSourcePreviewObjectUrl(source);
-      void Promise.resolve(options.onInspectSource?.(source))
-        .then((preview) => {
-          if (source !== selectedSource || !preview) {
-            return;
-          }
-          sourcePreview = preview;
-          render();
-          setMessage(uiFeedbackMessage(locale, 'source-selected', { sourceName: source.name }));
-        })
-        .catch((error: unknown) => setMessage(messageFromError(error, uiFeedbackMessage(locale, 'source-analyze-failed'), locale)));
-      return;
-    }
-    if (WARMUP_SETTING_FIELDS.includes(input.name)) {
-      warmupDraft = readWarmupDraft(root, warmupDraft.name);
-      if (!warmupNameEdited) {
-        // An untouched name follows the scale settings in the current locale (Piano scale warm-up contract 9).
-        warmupDraft = { ...warmupDraft, name: warmupDraftName(locale, warmupDraft) };
-        const nameInput = root.querySelector<HTMLInputElement>('[name="warmup-name"]');
-        if (nameInput) {
-          nameInput.value = warmupDraft.name;
-        }
-      }
-      return;
-    }
-    if (input.name === 'warmup-name') {
-      if (!input.value.trim()) {
-        warmupNameEdited = false;
-        input.value = warmupDraftName(locale, readWarmupDraft(root, ''));
-      }
-      warmupDraft = { ...warmupDraft, name: input.value };
-      return;
-    }
-    if (input.name === 'loops') {
-      editorDraft = updateSongEditorDraft(editorDraft, { loopCount: Number(input.value) });
-      return;
-    }
-    if (input.name === 'rest') {
-      editorDraft = updateSongEditorDraft(editorDraft, { restSeconds: Number(input.value) });
-      return;
-    }
     if (input.name === 'microphone-calibration') {
       calibrationCents = Math.max(-100, Math.min(100, Math.round(Number(input.value))));
       clearViewMessage();
@@ -3411,37 +2904,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       newSectionNameDraft = input.value;
       return;
     }
-    if (input.name === 'template-name') {
-      editorDraft = updateSongEditorDraft(editorDraft, { name: input.value });
-      return;
-    }
-    if (input.name === 'warmup-name') {
-      warmupNameEdited = input.value.trim() !== '';
-      warmupDraft = { ...warmupDraft, name: input.value };
-      return;
-    }
-    if ((input.name === 'segment-start' || input.name === 'segment-end') && sourcePreview) {
-      updateSourceReferenceLane(root, editingReferencePitches, sourcePreview.durationSec, locale);
-      return;
-    }
-    const boundary = input.dataset.waveformBoundary;
-    if (!boundary || !sourcePreview) {
-      return;
-    }
-    const duration = sourcePreview.durationSec;
-    const startInput = root.querySelector<HTMLInputElement>('[data-waveform-boundary="start"]');
-    const endInput = root.querySelector<HTMLInputElement>('[data-waveform-boundary="end"]');
-    const startValue = Number(startInput?.value ?? 0);
-    const endValue = Number(endInput?.value ?? duration);
-    const next = boundary === 'start'
-      ? Math.min(Math.max(0, Number(input.value)), endValue - 0.5)
-      : Math.max(Math.min(duration, Number(input.value)), startValue + 0.5);
-    input.value = String(next);
-    const numberInput = root.querySelector<HTMLInputElement>(`[name="segment-${boundary}"]`);
-    if (numberInput) {
-      numberInput.value = formatPracticeTime(next);
-    }
-    updateSourceReferenceLane(root, editingReferencePitches, duration, locale);
   };
 
   const onKeydown = (event: KeyboardEvent) => {
@@ -3510,21 +2972,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
   };
 
-  const onSourcePreviewTimeUpdate = (event: Event) => {
-    const preview = event.target;
-    if (!(preview instanceof HTMLAudioElement) || !preview.matches('[data-source-preview]') || !sourcePreview) {
-      return;
-    }
-    if (rangePreviewActive) {
-      const start = practiceTimeOrNull(root.querySelector<HTMLInputElement>('[name="segment-start"]')?.value ?? '');
-      const end = practiceTimeOrNull(root.querySelector<HTMLInputElement>('[name="segment-end"]')?.value ?? '');
-      if (start !== null && end !== null && preview.currentTime >= end) {
-        preview.currentTime = start;
-        void preview.play().catch(() => setMessage(uiFeedbackMessage(locale, 'source-preview-resume-failed')));
-      }
-    }
-    updateSourcePreviewPosition(root, preview.currentTime, sourcePreview.durationSec);
-  };
 
   root.addEventListener('click', onClick);
   root.addEventListener('change', onChange);
@@ -3533,7 +2980,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   root.addEventListener('blur', onBlur, true);
   root.addEventListener('loadedmetadata', onResultMediaEvent, true);
   root.addEventListener('error', onResultMediaEvent, true);
-  root.addEventListener('timeupdate', onSourcePreviewTimeUpdate, true);
   root.addEventListener('pointerdown', onPointerDown);
   root.addEventListener('pointermove', onPointerMove);
   root.addEventListener('pointerup', onPointerEnd);
@@ -3769,7 +3215,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       root.removeEventListener('blur', onBlur, true);
       root.removeEventListener('loadedmetadata', onResultMediaEvent, true);
       root.removeEventListener('error', onResultMediaEvent, true);
-      root.removeEventListener('timeupdate', onSourcePreviewTimeUpdate, true);
       root.removeEventListener('pointerdown', onPointerDown);
       root.removeEventListener('pointermove', onPointerMove);
       root.removeEventListener('pointerup', onPointerEnd);
@@ -3778,9 +3223,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       window.removeEventListener('vocaldrill:back', onBackEvent);
       endSectionDeleteConfirm();
       laneObserver?.disconnect();
-      cancelReferenceAnalysis();
-      stopSourcePreview();
-      revokeSourcePreviewObjectUrl(sourcePreviewObjectUrl);
       releaseRecording();
     }
   };
@@ -3807,22 +3249,15 @@ function renderView(
   recordingMode: RecordingMode,
   recordingPreflightVisible: boolean,
   templates: readonly PracticeTemplate[],
-  editingTemplate: PracticeTemplate | null,
-  editorDraft: SongEditorDraft,
-  editingReferencePitches: readonly ReferencePitchEvent[],
   pendingTemplateDeletion: PracticeTemplate | null,
   pendingRecordingDeletion: RecordingViewState | null,
   recoverableRecordings: readonly LocalRecording[],
   savedRecordings: readonly RecordingSummary[],
   pendingSavedRecordingDeletion: RecordingSummary | null,
   allDataDeletionPending: boolean,
-  selectedSource: File | null,
-  sourcePreview: SourcePreview | null,
-  sourcePreviewObjectUrl: string | null,
   launchAdFrame: IsolatedAdFrame | null,
   templateDeletionFailure: string | null,
   recoveryListUnavailable: boolean,
-  warmupEditor: { draft: WarmupEditorDraft; editing: boolean },
   resultBackToSettings: boolean,
   savedRecordingControls: SavedRecordingControls,
   nativeAds: NativeAdsViewState,
@@ -3868,30 +3303,7 @@ function renderView(
       + tabBarMarkup(locale, 'my-songs') + addSongSheetMarkup(locale, library.addSongMessage) + deletion;
   }
 
-  if (view === 'editor') {
-    const isEditing = editingTemplate !== null;
-    const segment = editingTemplate?.segment ?? null;
-    const sourceControl = isEditing
-      ? `<div class="file-summary"><strong>${S.sourceFile}</strong><span data-user-copy>${escapeHtml(editingTemplate.source.name)}</span><small>${S.sourceFileKept}</small></div>`
-      : selectedSource
-        ? `<div class="file-summary"><strong>${S.selectedSong}</strong><span data-user-copy>${escapeHtml(selectedSource.name)}</span><small>${sourcePreview ? `${formatPracticeTime(sourcePreview.durationSec)} · ` : ''}${localizeAppCopy(locale, S.playsOnlyOnThisDevice)}</small><label class="file-replace">${S.chooseDifferentFile}<input type="file" accept="audio/mpeg,audio/mp4,audio/wav"></label></div>`
-        : `<label class="file-picker"><input type="file" accept="audio/mpeg,audio/mp4,audio/wav"><span class="file-picker-action" aria-hidden="true">${S.chooseFileAction}</span><strong>${S.chooseSongToPractice}</strong><span>${S.filePickerFormats}</span></label>`;
-    container.innerHTML = `
-      ${subpageHeader(isEditing ? S.editPracticeHeader : S.newPracticeTemplateHeader)}
-      <section class="editor-page" aria-labelledby="editor-title"><p class="kicker">${isEditing ? S.savedSettingsKicker : S.startWithFileKicker}</p><h1 id="editor-title">${isEditing ? S.editSongPracticeTitle : S.createSongPracticeTitle}</h1><p class="page-copy">${S.editorPrivacy}</p><div class="form-stack"><label>${S.templateNameLabel}<input name="template-name" value="${escapeAttribute(editorDraft.name)}" maxlength="60"></label>${sourceControl}<div class="setting-grid">${editorKeyStepper(locale, editorDraft.semitoneShift)}${editorTempoStepper(editorDraft.tempoRate ?? 1)}</div><div class="setting-grid"><label>${S.repeatLabel}<select name="loops">${loopOptions(editorDraft.loopCount)}</select></label></div><label>${S.restBeforeRepeatLabel}<select name="rest">${restOptions(editorDraft.restSeconds)}</select></label><fieldset class="segment-settings"><legend>${S.playbackRangeLegend}</legend><p>${S.playbackRangeHint}</p>${sourcePreview ? waveformRangeControls(sourcePreview, segment, sourcePreviewObjectUrl, editingReferencePitches) : ''}<div class="setting-grid"><label>${S.startTimeLabel}<input name="segment-start" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.startSec) : ''}"></label><label>${S.endTimeLabel}<input name="segment-end" type="text" inputmode="decimal" placeholder="00:00.0" value="${segment ? formatPracticeTime(segment.endSec) : ''}"></label></div></fieldset>${sourcePreview && sourcePreviewObjectUrl ? referencePitchGuideMarkup(editingReferencePitches) : ''}<button class="button button-primary button-wide" type="button" data-action="${isEditing ? 'save-template-edit' : 'start-practice'}">${isEditing ? S.saveChangesAction : S.saveAndStartPracticeAction}</button><p class="form-message" role="status"></p></div></section>
-    `;
-  }
 
-  if (view === 'warmup-editor') {
-    const { draft, editing } = warmupEditor;
-    const saveAction = editing
-      ? `<button class="button button-primary button-wide" type="button" data-action="save-warmup-edit">${S.saveChangesAction}</button>`
-      : `<button class="button button-primary button-wide" type="button" data-action="start-warmup">${S.saveAndStartScaleAction}</button>`;
-    container.innerHTML = `
-      ${subpageHeader(S.scaleHeader)}
-      <section class="editor-page" aria-labelledby="warmup-editor-title"><p class="kicker">${S.pianoReference}</p><h1 id="warmup-editor-title">${editing ? S.editScaleTitle : S.createScaleAction}</h1><p class="page-copy">${S.warmupIntro}</p><div class="form-stack"><label>${S.templateNameLabel}<input name="warmup-name" value="${escapeAttribute(draft.name)}" maxlength="60"></label><fieldset class="scale-settings"><legend>${S.scalePathLegend}</legend><div class="setting-grid"><label>${S.startNoteLabel}<select name="warmup-start">${warmupNoteOptions(draft.startNote)}</select></label><label>${S.highestNoteLabel}<select name="warmup-highest">${warmupNoteOptions(draft.highestNote)}</select></label></div><div class="setting-grid"><label>${S.intervalLabel}<select name="warmup-interval">${warmupIntervalOptions(locale, draft.stepDegrees)}</select></label><label>${S.directionLabel}<select name="warmup-direction">${warmupDirectionOptions(draft.direction)}</select></label></div><p>${S.intervalHint}</p></fieldset><div class="setting-grid"><label>${S.tempoLabel}<select name="warmup-bpm">${warmupBpmOptions(draft.bpm)}</select></label><label>${S.repeatLabel}<select name="warmup-passes">${warmupPassOptions(draft.passes)}</select></label></div><label>${S.restBeforeRepeatLabel}<select name="warmup-rest">${restOptions(draft.restSeconds)}</select></label>${saveAction}<p class="form-message" role="status"></p></div></section>
-    `;
-  }
 
   if (view === 'practice') {
     container.innerHTML = practiceViewMarkup({
@@ -4103,165 +3515,6 @@ function localizeRenderedCopy(root: HTMLElement, locale: AppLocale): void {
   }
 }
 
-function waveformRangeControls(
-  preview: SourcePreview,
-  segment: PracticeTemplate['segment'] = null,
-  sourcePreviewObjectUrl: string | null = null,
-  referencePitches: readonly ReferencePitchEvent[] = []
-): string {
-  const duration = Math.max(0.5, preview.durationSec);
-  const peaks = preview.waveformPeaks.length > 0 ? preview.waveformPeaks : [0];
-  const points = peaks
-    .map((peak, index) => {
-      const x = (index / Math.max(peaks.length - 1, 1)) * 320;
-      const y = 44 - Math.max(0, Math.min(1, peak)) * 38;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-  const durationText = String(Number(duration.toFixed(1)));
-  const start = segment?.startSec ?? 0;
-  const end = segment?.endSec ?? duration;
-  const localPreview = sourcePreviewObjectUrl
-    ? `<audio data-source-preview controls preload="metadata" src="${escapeAttribute(sourcePreviewObjectUrl)}" aria-label="${S.sourcePreviewLabel}"></audio>`
-    : '';
-  return `<div class="waveform-editor">${localPreview}<div class="waveform-heading"><strong>${S.pickRangeOnWaveform}</strong><span><output data-waveform-current>00:00.0</output> / ${formatPracticeTime(duration)}</span></div><svg data-action="seek-source-preview" data-waveform viewBox="0 0 320 88" role="img" aria-label="${S.waveformAria}"><line x1="0" x2="320" y1="44" y2="44" stroke="currentColor" opacity=".25"/><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><line data-waveform-playhead x1="0" x2="0" y1="6" y2="82" stroke="currentColor" stroke-width="2"/></svg><div data-source-reference-lane-slot>${referencePitches.length > 0 ? sourceReferenceLaneMarkup(referencePitches, duration, end) : ''}</div><div class="waveform-actions"><button class="button button-secondary" type="button" data-action="set-segment-start">${S.setSegmentStartAction}</button><button class="button button-secondary" type="button" data-action="set-segment-end">${S.setSegmentEndAction}</button><button class="button button-primary" type="button" data-action="preview-segment">${S.previewSegmentAction}</button></div><div class="waveform-ranges"><label>${S.dragStartLabel}<input data-waveform-boundary="start" type="range" min="0" max="${durationText}" step="0.1" value="${start}" aria-label="${S.segmentStartAria}"></label><label>${S.dragEndLabel}<input data-waveform-boundary="end" type="range" min="0" max="${durationText}" step="0.1" value="${end}" aria-label="${S.segmentEndAria}"></label></div></div>`;
-}
-
-function sourceReferenceLaneMarkup(events: readonly ReferencePitchEvent[], durationSec: number, rangeEndSec: number): string {
-  // Manual reference entry is removed, but legacy templates can still hold
-  // origin:'manual' events. Label the lane by what the data actually is so the
-  // editor stays consistent with the practice screen (which branches the same
-  // way on hasAutomaticReference).
-  const automatic = events.some((event) => event.origin === 'analysis');
-  const viewport = sourceReferenceLaneViewport(events);
-  const title = automatic ? S.automaticReferenceTitle : S.manualReferenceTitle;
-  const description = automatic ? S.automaticReferenceLaneDescription : S.manualReferenceLaneDescription;
-  const aria = automatic ? S.automaticReferenceLaneAria : S.manualReferenceLaneAria;
-  return `<section class="source-reference-lane" data-source-reference-lane aria-labelledby="source-reference-title"><div class="source-reference-heading"><strong id="source-reference-title">${title}</strong><span>${description}</span></div><svg class="source-reference-chart" data-source-reference-chart viewBox="0 0 400 132" role="img" aria-label="${aria}"><g data-source-reference-axis>${sourceReferenceAxisMarkup(viewport)}</g><g data-source-reference-curve>${sourceReferencePathMarkup(events, durationSec, rangeEndSec, viewport)}</g></svg></section>`;
-}
-
-// Redraws the reference lane for the range currently entered in the editor: the
-// last hold ends at the entered range end, or at the source end when no valid
-// range is entered.
-function updateSourceReferenceLane(
-  root: HTMLElement,
-  events: readonly ReferencePitchEvent[],
-  sourceDurationSec: number,
-  locale: AppLocale
-): void {
-  const slot = root.querySelector<HTMLElement>('[data-source-reference-lane-slot]');
-  if (!slot) {
-    return;
-  }
-  const laneDurationSec = Math.max(0.5, sourceDurationSec);
-  const range = resolveReferenceAnalysisRange(root, sourceDurationSec);
-  const rangeEndSec = range?.kind === 'segment' ? range.endSec : laneDurationSec;
-  slot.innerHTML = events.length > 0 ? sourceReferenceLaneMarkup(events, laneDurationSec, rangeEndSec) : '';
-  localizeRenderedCopy(slot, locale);
-}
-
-// The lane floor is the natural note at or below (median - 6), so every note
-// within five semitones of the upper median of all voiced events keeps its true
-// height inside the one-octave lane. C4 is the median when nothing is voiced.
-function sourceReferenceLaneViewport(events: readonly ReferencePitchEvent[]): PitchViewport {
-  const voicedMidis = events.flatMap((event) => event.midi === null ? [] : [event.midi]).sort((left, right) => left - right);
-  const medianMidi = voicedMidis[Math.floor(voicedMidis.length / 2)] ?? 60;
-  return createPitchViewport(medianMidi - 6);
-}
-
-function sourceReferenceAxisMarkup(viewport: PitchViewport): string {
-  const top = 10;
-  const height = 112;
-  return pitchAxisLabels(viewport).map((label) => {
-    const y = top + height - (height * (label.midi - viewport.lowMidi)) / 12;
-    return `<line x1="54" x2="394" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="currentColor" opacity="${label.note.startsWith('C') ? '.34' : '.14'}"/><text x="0" y="${(y + 4).toFixed(1)}" fill="currentColor"><tspan font-weight="700">${label.text}</tspan><tspan dx="4" opacity=".72">${label.note}</tspan></text>`;
-  }).join('');
-}
-
-function sourceReferencePathMarkup(
-  events: readonly ReferencePitchEvent[],
-  durationSec: number,
-  rangeEndSec: number,
-  viewport: PitchViewport
-): string {
-  if (events.length === 0 || durationSec <= 0) {
-    return '';
-  }
-  const left = 54;
-  const width = 340;
-  const top = 10;
-  const height = 112;
-  const xAt = (timeSec: number) => left + (Math.max(0, Math.min(durationSec, timeSec)) / durationSec) * width;
-  const yAt = (midi: number) => Math.max(top, Math.min(top + height, top + height - (height * (midi - viewport.lowMidi)) / 12));
-  // Each voiced event holds until the next event (or the source end): a
-  // horizontal run at its height, then a vertical move to the next note. A hold
-  // that would cross the entered range end is cut there. A gap or a cut ends the
-  // run, and the next voiced event starts a new sub-path.
-  let drawing = false;
-  const commands = events.flatMap((event, index) => {
-    if (event.midi === null) {
-      drawing = false;
-      return [];
-    }
-    const nextSec = events[index + 1]?.timeSec ?? durationSec;
-    const holdEndSec = event.timeSec < rangeEndSec ? Math.min(nextSec, rangeEndSec) : nextSec;
-    const startX = xAt(event.timeSec).toFixed(1);
-    const y = yAt(event.midi).toFixed(1);
-    const endX = xAt(holdEndSec).toFixed(1);
-    const step = drawing ? [`V ${y}`, `H ${endX}`] : [`M ${startX} ${y}`, `H ${endX}`];
-    drawing = holdEndSec === nextSec;
-    return step;
-  });
-  if (commands.length === 0) {
-    return '';
-  }
-  return `<path d="${commands.join(' ')}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
-}
-
-function analysedReferenceNoteCount(events: readonly ReferencePitchEvent[]): number {
-  return events.filter((event) => event.origin === 'analysis' && event.midi !== null).length;
-}
-
-function referencePitchGuideMarkup(events: readonly ReferencePitchEvent[]): string {
-  const analysisCount = analysedReferenceNoteCount(events);
-  const analysisAction = analysisCount > 0 ? S.analyzeAgainAction : S.analyzeReferenceAction;
-  return `<section class="reference-analysis" aria-labelledby="reference-analysis-title"><div><strong id="reference-analysis-title">${S.automaticReferenceTitle}</strong><p>${S.automaticReferenceIntro}</p></div><button class="button button-secondary" type="button" data-action="analyze-reference-pitches" data-reference-analysis-label="${analysisAction}">${analysisAction}</button><p data-reference-analysis-status role="status">${analysisCount > 0 ? S.analysisSaveHint : ''}</p></section>`;
-}
-
-// Brings the analysis action label and save hint up to date after analysis
-// finishes, without re-rendering the editor.
-function updateReferenceAnalysisSection(root: HTMLElement, events: readonly ReferencePitchEvent[], locale: AppLocale): void {
-  const analysisCount = analysedReferenceNoteCount(events);
-  const button = root.querySelector<HTMLButtonElement>('[data-action="analyze-reference-pitches"]');
-  if (button) {
-    button.dataset.referenceAnalysisLabel = analysisCount > 0 ? S.analyzeAgainAction : S.analyzeReferenceAction;
-  }
-  const status = root.querySelector<HTMLElement>('[data-reference-analysis-status]');
-  if (status) {
-    status.textContent = analysisCount > 0 ? localizeAppCopy(locale, S.analysisSaveHint) : '';
-  }
-}
-
-function updateReferenceAnalysisProgress(root: HTMLElement, ratio: number, locale: AppLocale): void {
-  const status = root.querySelector<HTMLElement>('[data-reference-analysis-status]');
-  if (status) {
-    status.textContent = `${localizeAppCopy(locale, S.analyzing)} ${Math.round(Math.max(0, Math.min(1, ratio)) * 100)}%`;
-  }
-}
-
-function waitForBrowserRender(): Promise<void> {
-  return new Promise((resolve) => {
-    const resolveAfterPaint = () => {
-      globalThis.setTimeout(resolve, 0);
-    };
-    if (typeof globalThis.requestAnimationFrame === 'function') {
-      globalThis.requestAnimationFrame(resolveAfterPaint);
-      return;
-    }
-    resolveAfterPaint();
-  });
-}
-
 function templateDeletionDialog(template: PracticeTemplate, failure: string | null): string {
   const failureLine = failure ? `<p class="dialog-message" role="alert">${escapeHtml(failure)}</p>` : '';
   return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-template-title" aria-describedby="delete-template-copy"><p class="kicker">${S.deleteLocalFileKicker}</p><h2 id="delete-template-title">${S.deleteTemplateTitle}</h2><p id="delete-template-copy"><span data-user-copy>${escapeHtml(template.name)}</span> ${S.deleteTemplateBody}</p>${failureLine}<div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-template">${S.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-template">${S.deleteAction}</button></div></section>`;
@@ -4459,48 +3712,6 @@ function writeStatusLine(root: HTMLElement, view: View, message: string): void {
   }
 }
 
-function setSegmentBoundary(root: HTMLElement, boundary: 'start' | 'end', currentTime: number, durationSec: number): void {
-  const startInput = root.querySelector<HTMLInputElement>('[data-waveform-boundary="start"]');
-  const endInput = root.querySelector<HTMLInputElement>('[data-waveform-boundary="end"]');
-  const start = Number(startInput?.value ?? 0);
-  const end = Number(endInput?.value ?? durationSec);
-  const value = boundary === 'start'
-    ? Math.min(Math.max(0, currentTime), end - 0.5)
-    : Math.max(Math.min(durationSec, currentTime), start + 0.5);
-  const rangeInput = boundary === 'start' ? startInput : endInput;
-  const numberInput = root.querySelector<HTMLInputElement>(`[name="segment-${boundary}"]`);
-  if (rangeInput) {
-    rangeInput.value = String(value);
-  }
-  if (numberInput) {
-    numberInput.value = formatPracticeTime(value);
-  }
-}
-
-function updateSourcePreviewPosition(root: HTMLElement, currentTime: number, durationSec: number): void {
-  const boundedTime = Math.max(0, Math.min(durationSec, currentTime));
-  const playhead = root.querySelector<SVGLineElement>('[data-waveform-playhead]');
-  const output = root.querySelector<HTMLOutputElement>('[data-waveform-current]');
-  const x = (320 * boundedTime) / Math.max(durationSec, 0.1);
-  if (playhead) {
-    playhead.setAttribute('x1', x.toFixed(2));
-    playhead.setAttribute('x2', x.toFixed(2));
-  }
-  if (output) {
-    output.textContent = formatPracticeTime(boundedTime);
-  }
-}
-
-function createSourcePreviewObjectUrl(source: File): string | null {
-  return typeof URL.createObjectURL === 'function' ? URL.createObjectURL(source) : null;
-}
-
-function revokeSourcePreviewObjectUrl(objectUrl: string | null): void {
-  if (objectUrl && typeof URL.revokeObjectURL === 'function') {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
 interface LiveJudgement {
   verdict: LiveVerdict | null;
   octaveNotice: OctaveNotice | null;
@@ -4606,153 +3817,6 @@ function updateCalibrationValue(root: HTMLElement, cents: number): void {
   }
 }
 
-function readPracticeStartInput(
-  root: HTMLElement,
-  source: File,
-  draft: SongEditorDraft,
-  referencePitches: readonly ReferencePitchEvent[]
-): PracticeStartInput {
-  const value = (name: string): string => root.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)?.value ?? '';
-  return {
-    source,
-    name: draft.name.trim(),
-    semitoneShift: draft.semitoneShift,
-    ...(draft.tempoRate === undefined ? {} : { tempoRate: draft.tempoRate }),
-    loopCount: draft.loopCount,
-    restSeconds: draft.restSeconds,
-    segmentStartSec: practiceTimeOrNull(value('segment-start')),
-    segmentEndSec: practiceTimeOrNull(value('segment-end')),
-    referencePitches: [...referencePitches]
-  };
-}
-
-function readTemplateUpdateInput(
-  root: HTMLElement,
-  draft: SongEditorDraft,
-  referencePitches: readonly ReferencePitchEvent[]
-): PracticeTemplateUpdateInput {
-  const value = (name: string): string => root.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)?.value ?? '';
-  return {
-    name: draft.name.trim(),
-    semitoneShift: draft.semitoneShift,
-    ...(draft.tempoRate === undefined ? {} : { tempoRate: draft.tempoRate }),
-    loopCount: draft.loopCount,
-    restSeconds: draft.restSeconds,
-    segmentStartSec: practiceTimeOrNull(value('segment-start')),
-    segmentEndSec: practiceTimeOrNull(value('segment-end')),
-    referencePitches: [...referencePitches]
-  };
-}
-
-const WARMUP_SETTING_FIELDS: readonly string[] = ['warmup-start', 'warmup-highest', 'warmup-interval', 'warmup-direction', 'warmup-bpm', 'warmup-passes', 'warmup-rest'];
-
-function defaultWarmupDraft(locale: AppLocale): WarmupEditorDraft {
-  const draft: WarmupEditorDraft = { startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up-down', bpm: 80, passes: 3, restSeconds: 2, name: '' };
-  return { ...draft, name: warmupDraftName(locale, draft) };
-}
-
-function warmupDraftFromTemplate(template: PracticeTemplate): WarmupEditorDraft {
-  const values = warmupEditorValues(template);
-  return {
-    startNote: normalizeNoteLabel(values.startNote),
-    highestNote: normalizeNoteLabel(values.highestNote),
-    stepDegrees: values.stepDegrees,
-    direction: values.direction,
-    bpm: values.bpm,
-    passes: values.passes,
-    restSeconds: values.restSeconds,
-    name: values.name
-  };
-}
-
-// The editor options spell sharps with '#'; generated names use the sign the scale itself uses.
-function warmupDraftName(locale: AppLocale, draft: Pick<WarmupEditorDraft, 'startNote' | 'highestNote' | 'stepDegrees' | 'direction'>): string {
-  const sharpSign = String.fromCodePoint(0x266f);
-  return warmupDefaultName(locale, {
-    startNote: draft.startNote.replaceAll('#', sharpSign),
-    highestNote: draft.highestNote.replaceAll('#', sharpSign),
-    stepDegrees: draft.stepDegrees,
-    direction: draft.direction
-  });
-}
-
-function readWarmupDraft(root: HTMLElement, name: string): WarmupEditorDraft {
-  const value = (field: string): string => root.querySelector<HTMLSelectElement>(`[name="${field}"]`)?.value ?? '';
-  return {
-    startNote: value('warmup-start'),
-    highestNote: value('warmup-highest'),
-    stepDegrees: Number(value('warmup-interval')),
-    direction: value('warmup-direction') as WarmupEditorDraft['direction'],
-    bpm: Number(value('warmup-bpm')),
-    passes: Number(value('warmup-passes')),
-    restSeconds: Number(value('warmup-rest')),
-    name
-  };
-}
-
-/** Reads the warm-up editor; an untouched or emptied name is the generated one for the current scale. */
-function readWarmupStartInput(root: HTMLElement, locale: AppLocale, nameEdited: boolean): WarmupTemplateInput {
-  const typedName = root.querySelector<HTMLInputElement>('[name="warmup-name"]')?.value.trim() ?? '';
-  const draft = readWarmupDraft(root, typedName);
-  return {
-    kind: 'scale',
-    startNote: draft.startNote,
-    highestNote: draft.highestNote,
-    stepDegrees: draft.stepDegrees,
-    direction: draft.direction,
-    bpm: draft.bpm,
-    passes: draft.passes,
-    restSeconds: draft.restSeconds,
-    name: nameEdited && typedName ? typedName : warmupDraftName(locale, draft)
-  };
-}
-
-// A maximum note at or below the start note cannot save (Piano scale warm-up contract 2).
-function isWarmupRangeValid(input: WarmupTemplateInput): boolean {
-  const startMidi = noteToMidi(input.startNote ?? '');
-  const highestMidi = noteToMidi(input.highestNote ?? '');
-  return startMidi === null || highestMidi === null || highestMidi > startMidi;
-}
-
-function practiceTimeOrNull(value: string): number | null {
-  return value.trim() === '' ? null : parsePracticeTime(value);
-}
-
-function resolveReferenceAnalysisRange(root: HTMLElement, sourceDurationSec: number): ReferenceAnalysisRange | null {
-  const rawStart = root.querySelector<HTMLInputElement>('[name="segment-start"]')?.value ?? '';
-  const rawEnd = root.querySelector<HTMLInputElement>('[name="segment-end"]')?.value ?? '';
-  if (rawStart === '' && rawEnd === '') {
-    return { kind: 'full' };
-  }
-  if (rawStart === '' || rawEnd === '') {
-    return null;
-  }
-  const startSec = parsePracticeTime(rawStart);
-  const endSec = parsePracticeTime(rawEnd);
-  if (
-    startSec === null
-    || endSec === null
-    || !Number.isFinite(startSec)
-    || !Number.isFinite(endSec)
-    || startSec < 0
-    || endSec > sourceDurationSec
-    || !isRangeLongEnough(startSec, endSec)
-  ) {
-    return null;
-  }
-  return { kind: 'segment', startSec, endSec };
-}
-
-function editorKeyStepper(locale: AppLocale, selected = 0): string {
-  const bounded = Math.max(-12, Math.min(12, selected));
-  return `<fieldset class="key-stepper"><legend>${S.keyControlLabel}</legend><div class="key-stepper-controls" role="group" aria-label="${S.keyControlLabel}"><button class="button button-secondary key-stepper-button" type="button" data-action="editor-shift-down" aria-label="${S.lowerKeyAction}">−</button><output data-editor-key>${formatLocalizedSemitone(bounded, locale)}</output><button class="button button-secondary key-stepper-button" type="button" data-action="editor-shift-up" aria-label="${S.raiseKeyAction}">+</button><button class="button button-quiet key-reset" type="button" data-action="editor-reset-key">${S.originalKey}</button></div><input name="semitone" type="hidden" value="${bounded}"></fieldset>`;
-}
-
-function editorTempoStepper(selectedRate = 1): string {
-  const percent = clampTempoPercent(Math.round(selectedRate * 100));
-  return `<fieldset class="tempo-stepper"><legend>${S.tempoControlLabel}</legend><div class="key-stepper-controls" role="group" aria-label="${S.tempoControlLabel}"><button class="button button-secondary key-stepper-button" type="button" data-action="editor-tempo-down" aria-label="${S.slowerTempoAction}">−</button><output data-editor-tempo>${percent}%</output><button class="button button-secondary key-stepper-button" type="button" data-action="editor-tempo-up" aria-label="${S.fasterTempoAction}">+</button><button class="button button-quiet key-reset" type="button" data-action="editor-reset-tempo">${S.originalTempo}</button></div><input name="tempo-rate" type="hidden" value="${percent / 100}"></fieldset>`;
-}
-
 function clampTempoPercent(percent: number): number {
   if (!Number.isFinite(percent)) {
     return TEMPO_PERCENT_MAX;
@@ -4789,45 +3853,6 @@ function pitchViewportHighestOptions(selectedMidi: number | null, noteName: (mid
 
 function isPracticeViewportHighestMidi(midi: number): midi is typeof PRACTICE_VIEWPORT_HIGHEST_MIDIS[number] {
   return (PRACTICE_VIEWPORT_HIGHEST_MIDIS as readonly number[]).includes(midi);
-}
-
-function warmupNoteOptions(selected: string): string {
-  const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-  return Array.from({ length: 49 }, (_, index) => {
-    const midi = 36 + index;
-    return `${names[midi % 12]}${Math.floor(midi / 12) - 1}`;
-  })
-    .map((note) => `<option value="${note}"${note === selected ? ' selected' : ''}>${note}</option>`)
-    .join('');
-}
-
-function warmupIntervalOptions(locale: AppLocale, selected = 2): string {
-  return [2, 3, 4, 5, 8]
-    .map((interval) => `<option value="${interval}"${interval === selected ? ' selected' : ''}>${warmupIntervalLabel(locale, interval)}</option>`)
-    .join('');
-}
-
-function warmupDirectionOptions(selected: NonNullable<WarmupTemplateInput['direction']> = 'up-down'): string {
-  const labels: Record<NonNullable<WarmupTemplateInput['direction']>, string> = {
-    up: S.ascending,
-    down: S.descending,
-    'up-down': S.ascendThenDescend
-  };
-  return (Object.entries(labels) as [NonNullable<WarmupTemplateInput['direction']>, string][])
-    .map(([direction, label]) => `<option value="${direction}"${direction === selected ? ' selected' : ''}>${label}</option>`)
-    .join('');
-}
-
-function warmupBpmOptions(selected = 80): string {
-  return Array.from({ length: 13 }, (_, index) => 60 + index * 5)
-    .map((bpm) => `<option value="${bpm}"${bpm === selected ? ' selected' : ''}>${bpm} BPM</option>`)
-    .join('');
-}
-
-function warmupPassOptions(selected = 3): string {
-  return Array.from({ length: MAX_WARMUP_PASSES }, (_, index) => index + 1)
-    .map((passes) => `<option value="${passes}"${passes === selected ? ' selected' : ''}>${passes}${S.unitRepeats}</option>`)
-    .join('');
 }
 
 function formatCalibration(value: number): string {
@@ -5150,13 +4175,6 @@ function updatePracticeKey(root: HTMLElement, semitoneShift: number, locale: App
   }
 }
 
-function updateEditorKey(root: HTMLElement, semitoneShift: number, locale: AppLocale): void {
-  const key = root.querySelector<HTMLOutputElement>('[data-editor-key]');
-  if (key) {
-    key.textContent = formatLocalizedSemitone(semitoneShift, locale);
-  }
-}
-
 function toPracticeViewTemplate(template: PracticeTemplate): PracticeViewTemplate {
   return {
     ...template,
@@ -5273,13 +4291,6 @@ function updatePracticeTempo(root: HTMLElement, percent: number, enabled: boolea
   const reset = root.querySelector<HTMLButtonElement>('[data-action="reset-tempo"]');
   if (reset) {
     reset.disabled = !enabled;
-  }
-}
-
-function updateEditorTempo(root: HTMLElement, percent: number): void {
-  const tempo = root.querySelector<HTMLOutputElement>('[data-editor-tempo]');
-  if (tempo) {
-    tempo.textContent = `${percent}%`;
   }
 }
 

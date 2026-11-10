@@ -1,58 +1,14 @@
 import {
   createStartPracticeHandler,
-  inspectLocalSource,
   LocalPracticeSession,
   type PracticeProgressEvent,
-  type PracticeStartInput,
-  updatePracticeTemplate
+  type PracticeStartInput
 } from '../src/app-runtime';
 import { LocalAudioEngine } from '../src/audio/engine';
 import { CatalogCopyError, type UiFeedbackMessageKey } from '../src/i18n/catalog';
 import type { PracticeTemplate } from '../src/storage/local-store';
 
 describe('local practice runtime', () => {
-  it('updates a saved template without replacing its locally retained source', async () => {
-    const updatePracticeTemplate = (await import('../src/app-runtime') as unknown as {
-      updatePracticeTemplate?: (template: PracticeTemplate, input: { name: string; semitoneShift: number; loopCount: number; restSeconds: number; segmentStartSec: number | null; segmentEndSec: number | null }, updatedAt: number) => PracticeTemplate;
-    }).updatePracticeTemplate;
-    const template: PracticeTemplate = {
-      id: 'template-1', name: '이전 구간', type: 'song',
-      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 180, sizeBytes: 20, decodeStatus: 'ready', blobKey: 'template-1:source' },
-      segment: { startSec: 40, endSec: 50, sourceDurationSec: 180 }, semitoneShift: 0, loopCount: 3, restSeconds: 2, createdAt: 1, updatedAt: 1
-    };
-
-    expect(typeof updatePracticeTemplate).toBe('function');
-    if (!updatePracticeTemplate) {
-      return;
-    }
-
-    expect(updatePracticeTemplate(template, {
-      name: '후렴 고음 반복', semitoneShift: -2, loopCount: 5, restSeconds: 1.5, segmentStartSec: 95, segmentEndSec: 112
-    }, 200)).toEqual({
-      ...template,
-      name: '후렴 고음 반복', semitoneShift: -2, loopCount: 5, restSeconds: 1.5,
-      segment: { startSec: 95, endSec: 112, sourceDurationSec: 180 }, updatedAt: 200
-    });
-  });
-
-  it('normalizes an edited template reference sequence and keeps it on the local template', () => {
-    const template: PracticeTemplate = {
-      id: 'template-reference', name: '원래 기준음', type: 'song',
-      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 180, sizeBytes: 20, decodeStatus: 'ready', blobKey: 'template-reference:source' },
-      segment: null, semitoneShift: 0, loopCount: 3, restSeconds: 2, createdAt: 1, updatedAt: 1
-    };
-
-    const updated = updatePracticeTemplate(template, {
-      name: '후렴 기준음', semitoneShift: -2, loopCount: 3, restSeconds: 2, segmentStartSec: null, segmentEndSec: null,
-      referencePitches: [{ timeSec: 4, midi: 69 }, { timeSec: 1, midi: 67 }, { timeSec: 4, midi: 71 }]
-    }, 2);
-
-    expect(updated.referencePitches).toEqual([
-      { timeSec: 1, midi: 67 },
-      { timeSec: 4, midi: 71 }
-    ]);
-  });
-
   it('creates a new local template with normalized manual reference pitches', async () => {
     const source = new File(['local source'], 'song.mp3', { type: 'audio/mpeg' });
     const saveTemplate = vi.fn(async (_template: PracticeTemplate, _blob?: Blob) => undefined);
@@ -72,42 +28,6 @@ describe('local practice runtime', () => {
       expect.objectContaining({ referencePitches: [{ timeSec: 2, midi: 62 }] }),
       source
     );
-  });
-
-  it('decodes a selected source locally for the waveform editor without saving it', async () => {
-    const inspectLocalSource = (await import('../src/app-runtime') as unknown as {
-      inspectLocalSource?: (source: Blob, audio: { load(source: Blob): Promise<number>; getWaveformPeaks(): number[] }) => Promise<{ durationSec: number; waveformPeaks: number[] }>;
-    }).inspectLocalSource;
-    const source = new File(['local source'], 'song.mp3', { type: 'audio/mpeg' });
-    const audio = { load: vi.fn(async () => 185), getWaveformPeaks: vi.fn(() => [0.1, 0.9]) };
-
-    expect(typeof inspectLocalSource).toBe('function');
-    if (!inspectLocalSource) {
-      return;
-    }
-
-    await expect(inspectLocalSource(source, audio)).resolves.toEqual({ durationSec: 185, waveformPeaks: [0.1, 0.9] });
-    expect(audio.load).toHaveBeenCalledWith(source);
-  });
-
-  it('rejects a source larger than 50 MB before decoding it in the waveform editor', async () => {
-    const { inspectLocalSource } = await import('../src/app-runtime');
-    const source = new File(['local source'], 'oversized.mp3', { type: 'audio/mpeg' });
-    Object.defineProperty(source, 'size', { value: 50 * 1024 * 1024 + 1 });
-    const audio = { load: vi.fn(async () => 185), getWaveformPeaks: vi.fn(() => [0.1, 0.9]) };
-
-    await expect(inspectLocalSource(source, audio)).rejects.toThrow('원곡 파일은 50MB 이하만 사용할 수 있습니다.');
-    expect(audio.load).not.toHaveBeenCalled();
-    expect(audio.getWaveformPeaks).not.toHaveBeenCalled();
-  });
-
-  it('rejects a decoded source longer than ten minutes before exposing waveform analysis', async () => {
-    const { inspectLocalSource } = await import('../src/app-runtime');
-    const source = new File(['local source'], 'too-long.mp3', { type: 'audio/mpeg' });
-    const audio = { load: vi.fn(async () => 601), getWaveformPeaks: vi.fn(() => [0.1, 0.9]) };
-
-    await expect(inspectLocalSource(source, audio)).rejects.toThrow('원곡 파일은 10분 이하만 사용할 수 있습니다.');
-    expect(audio.getWaveformPeaks).not.toHaveBeenCalled();
   });
 
   it('decodes a selected source locally and saves its template with the same local Blob', async () => {
@@ -1258,13 +1178,6 @@ describe('practice session system interruption (Playback lifecycle 12)', () => {
 
 describe('student guidance from the runtime is keyed catalog copy (Failure visibility 1)', () => {
   // A module without a locale throws the feedback key; the app shows it in the current locale.
-  const SONG: PracticeTemplate = {
-    id: 'template-1', name: 'Chorus', type: 'song',
-    source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 20, decodeStatus: 'ready', blobKey: 'template-1:source' },
-    segment: null, semitoneShift: 0, loopCount: 3, restSeconds: 2, createdAt: 1, updatedAt: 1
-  };
-  const EDIT = { name: 'Chorus', semitoneShift: 0, loopCount: 3, restSeconds: 2 };
-
   function oversized(): File {
     const source = new File(['local source'], 'oversized.mp3', { type: 'audio/mpeg' });
     Object.defineProperty(source, 'size', { value: 50 * 1024 * 1024 + 1 });
@@ -1278,8 +1191,6 @@ describe('student guidance from the runtime is keyed catalog copy (Failure visib
   const song = () => new File(['local source'], 'song.mp3', { type: 'audio/mpeg' });
 
   const RUNTIME_GUIDANCE: ReadonlyArray<readonly [string, UiFeedbackMessageKey, () => Promise<unknown>]> = [
-    ['inspecting a source over 50 MB', 'source-too-large', () => inspectLocalSource(oversized(), { load: vi.fn(async () => 120), getWaveformPeaks: vi.fn(() => []) })],
-    ['inspecting a source over ten minutes', 'source-too-long', () => inspectLocalSource(song(), { load: vi.fn(async () => 601), getWaveformPeaks: vi.fn(() => []) })],
     ['starting with a source over 50 MB', 'source-too-large', () => startHandler()(oversized())],
     ['starting with a source over ten minutes', 'source-too-long', () => startHandler(601)(song())],
     ['starting with only a segment start', 'segment-times-required', () => startHandler()({ source: song(), segmentStartSec: 10, segmentEndSec: null })],
@@ -1294,21 +1205,6 @@ describe('student guidance from the runtime is keyed catalog copy (Failure visib
     expect((failure as CatalogCopyError).key).toBe(key);
   });
 
-  it.each([
-    ['only a segment end', 'segment-times-required', { segmentStartSec: null, segmentEndSec: 20 }],
-    ['a segment past the source end', 'segment-outside-source', { segmentStartSec: 10, segmentEndSec: 130 }],
-    ['a segment under 0.5 s', 'segment-too-short', { segmentStartSec: 10, segmentEndSec: 10.2 }]
-  ] as const)('rejects a song edit with %s with the %s key', (_name, key, segment) => {
-    let failure: unknown = null;
-    try {
-      updatePracticeTemplate(SONG, { ...EDIT, ...segment }, 2);
-    } catch (error) {
-      failure = error;
-    }
-
-    expect(failure).toBeInstanceOf(CatalogCopyError);
-    expect((failure as CatalogCopyError).key).toBe(key);
-  });
 });
 
 describe('a moved practice range follows the next-pass rule (Practice range fine-tune 3)', () => {

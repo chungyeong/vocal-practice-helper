@@ -180,28 +180,7 @@ describe('slow practice tempo controls', () => {
     expect(tempoButton(root, 'tempo-up')?.disabled).toBe(false);
   });
 
-  it('uses an editor tempo stepper seeded at 100% that steps by 5 percentage points', () => {
-    const app = renderApp(root);
-    app.navigate('editor');
-
-    expect(root.querySelector('.tempo-stepper')).not.toBeNull();
-    expect(root.querySelector<HTMLOutputElement>('[data-editor-tempo]')?.textContent).toBe('100%');
-    expect(root.querySelector<HTMLInputElement>('[name="tempo-rate"]')?.value).toBe('1');
-
-    root.querySelector<HTMLButtonElement>('[data-action="editor-tempo-down"]')?.click();
-    expect(root.querySelector<HTMLInputElement>('[name="tempo-rate"]')?.value).toBe('0.95');
-    expect(root.querySelector<HTMLOutputElement>('[data-editor-tempo]')?.textContent).toBe('95%');
-
-    root.querySelector<HTMLButtonElement>('[data-action="editor-tempo-down"]')?.click();
-    expect(root.querySelector<HTMLInputElement>('[name="tempo-rate"]')?.value).toBe('0.9');
-    expect(root.querySelector<HTMLOutputElement>('[data-editor-tempo]')?.textContent).toBe('90%');
-
-    root.querySelector<HTMLButtonElement>('[data-action="editor-tempo-up"]')?.click();
-    expect(root.querySelector<HTMLInputElement>('[name="tempo-rate"]')?.value).toBe('0.95');
-    expect(root.querySelector<HTMLOutputElement>('[data-editor-tempo]')?.textContent).toBe('95%');
-  });
-
-  it.each(NON_KOREAN_LOCALES)('renders practice and editor tempo controls through the catalog without Korean leakage for %s', (locale) => {
+  it.each(NON_KOREAN_LOCALES)('renders the practice tempo controls through the catalog without Korean leakage for %s', (locale) => {
     const app = renderApp(root, { locale, languagePreference: locale } as Parameters<typeof renderApp>[1]);
     app.navigate('practice');
 
@@ -215,15 +194,6 @@ describe('slow practice tempo controls', () => {
     expect(tempoGroupLabel).not.toBe('');
     expect(tempoGroupLabel).not.toBe(root.querySelector('.practice-key-stepper')?.getAttribute('aria-label') ?? '');
     expectNoKoreanWithin(stepper);
-
-    app.navigate('editor');
-    const editorStepper = root.querySelector<HTMLElement>('.tempo-stepper');
-    expect(editorStepper).not.toBeNull();
-    if (!editorStepper) {
-      return;
-    }
-    expect(editorStepper.querySelector<HTMLOutputElement>('[data-editor-tempo]')?.textContent).toBe('100%');
-    expectNoKoreanWithin(editorStepper);
   });
 
   it.each(NON_KOREAN_LOCALES)('localizes the queued tempo message for %s', async (locale) => {

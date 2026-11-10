@@ -23,11 +23,6 @@ export interface WarmupTemplateDependencies {
   now?: () => number;
 }
 
-/** The values the warm-up editor shows for a saved warm-up. */
-export type WarmupEditorValues = Required<Pick<WarmupTemplateInput, 'startNote' | 'highestNote' | 'stepDegrees' | 'direction' | 'name'>>
-  & Pick<WarmupTemplateInput, 'bpm' | 'passes' | 'restSeconds'>
-  & { kind: 'scale' };
-
 export function createWarmupTemplate(
   input: WarmupTemplateInput,
   dependencies: WarmupTemplateDependencies
@@ -76,7 +71,7 @@ export function createWarmupTemplate(
 export const BUILTIN_WARMUP_ID = 'builtin-warmup';
 
 /**
- * The built-in warm-up: the warm-up editor default (C3–C4 by 2nds, up and
+ * The built-in warm-up: the scale the removed warm-up editor started from (C3–C4 by 2nds, up and
  * down, 80 BPM, 3 passes, 2 s rest) under the fixed id, named as given.
  */
 export function builtinWarmupTemplate(now: number, name: string): PracticeTemplate {
@@ -86,37 +81,4 @@ export function builtinWarmupTemplate(now: number, name: string): PracticeTempla
     { locale: 'en', createId: () => BUILTIN_WARMUP_ID, now: () => now }
   );
   return { ...template, name };
-}
-
-/** Rebuilds a saved warm-up from edited input; it keeps its id and creation time. */
-export function reviseWarmupTemplate(
-  existing: PracticeTemplate,
-  input: WarmupTemplateInput,
-  dependencies: Omit<WarmupTemplateDependencies, 'createId'>
-): PracticeTemplate {
-  const revised = createWarmupTemplate(input, { ...dependencies, createId: () => existing.id });
-  return { ...revised, createdAt: existing.createdAt };
-}
-
-/**
- * Reads the editor values of a saved warm-up: its scale as generated (a legacy
- * lip-trill or major-scale template as its one-octave up-and-down scale), its
- * actual pass count and rest, and its stored name.
- */
-export function warmupEditorValues(template: PracticeTemplate): WarmupEditorValues {
-  if (!template.warmup) {
-    throw new Error('워밍업 설정을 찾을 수 없습니다.');
-  }
-  const scale = buildWarmup({ ...template.warmup, passes: 1 });
-  return {
-    kind: 'scale',
-    startNote: scale.startNote,
-    highestNote: scale.highestNote,
-    stepDegrees: scale.stepDegrees,
-    direction: scale.direction,
-    bpm: template.warmup.bpm,
-    passes: template.loopCount,
-    restSeconds: template.restSeconds,
-    name: template.name
-  };
 }

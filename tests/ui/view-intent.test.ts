@@ -231,7 +231,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('a later template open or edit wins over an earlier one in the app itself (Playback lifecycle 11)', () => {
+describe('a later template open wins over an earlier one in the app itself (Playback lifecycle 11)', () => {
   function twoTemplateOpens() {
     const opens = new Map([['a', createDeferred<PracticeTemplate | null>()], ['b', createDeferred<PracticeTemplate | null>()]]);
     const { root, app } = mount({ onOpenTemplate: (templateId) => opens.get(templateId)?.promise ?? null });

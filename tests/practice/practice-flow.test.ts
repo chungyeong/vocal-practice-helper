@@ -186,9 +186,6 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
     },
     listTemplates: options.listTemplates ?? (async () => [...templates]),
     deleteTemplate: async () => undefined,
-    updateWarmupTemplate: async (): Promise<PracticeTemplate> => {
-      throw new Error('the practice flow edits no warm-up');
-    },
     // A range picked in My songs is saved before its song opens (redesign §4 R1-4).
     updateTemplateSegment: async (templateId: string, segment: PracticeTemplate['segment'], updatedAt: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), segment, updatedAt }),
     // Key, tempo and section saves succeed; this store's reads keep returning the templates it was given.
@@ -353,7 +350,7 @@ const VIEW_STATUS_LINES: Readonly<Record<string, string>> = {
 };
 
 /**
- * Text of the status line the current view renders, where a stale open or edit
+ * Text of the status line the current view renders, where a stale open
  * failure would become visible. Throws when the view renders none, so a check
  * can never pass only because the element is absent.
  */
@@ -539,7 +536,7 @@ describe('leaving the page supersedes a pending open (Playback lifecycle 11)', (
   });
 });
 
-describe('leaving Home supersedes a pending open or edit (Playback lifecycle 4 and 11)', () => {
+describe('leaving Home supersedes a pending open (Playback lifecycle 4 and 11)', () => {
   function recoveryFlow(templates: readonly PracticeTemplate[], recover: () => Promise<LocalRecording>) {
     vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:recovered'), revokeObjectURL: vi.fn() });
     const flow = createPracticeFlow(templates, { appOptions: { onRecoverRecording: recover } });

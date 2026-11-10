@@ -3,7 +3,7 @@ import type { AdIds } from './ads/admob-ids';
 import { createNativeAds, type NativeAds } from './ads/native-ads';
 import { deriveAppLaunchState } from './app-settings';
 import { createAppShell } from './app-shell';
-import { createStartPracticeHandler, LocalPracticeSession, updatePracticeTemplate } from './app-runtime';
+import { createStartPracticeHandler, LocalPracticeSession } from './app-runtime';
 import { LocalAudioEngine } from './audio/engine';
 import { LivePitchMonitor } from './audio/live-pitch-monitor';
 import { NextLivePitchMonitor } from './audio/next-live-pitch-monitor';
@@ -285,25 +285,6 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     ...settings.handlers,
     ...practice.handlers,
     ...recovery.handlers,
-    onAnalyzeReferencePitches: (onProgress, signal, range) => audio.analyzeReferencePitches({
-      onProgress: ({ ratio }) => onProgress(ratio),
-      signal,
-      ...(range.kind === 'segment' ? {
-        startSec: range.startSec,
-        endSec: range.endSec
-      } : {})
-    }),
-    onSaveTemplateEdit: async (templateId, input) => {
-      const existing = await store.getTemplate(templateId);
-      if (!existing) {
-        throw new Error('저장된 템플릿을 찾을 수 없습니다.');
-      }
-      const updated = updatePracticeTemplate(existing, input, Date.now());
-      await store.saveTemplate(updated);
-      practice.updateCurrentTemplate(updated);
-      app.setTemplates(await store.listTemplates());
-      return updated;
-    },
     // A name typed in My songs writes only the name (redesign §4 R1-4, renaming); a list that could not be reloaded
     // is no rename failure.
     onRenameTemplate: async (templateId, name) => {

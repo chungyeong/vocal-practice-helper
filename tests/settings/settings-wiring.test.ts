@@ -344,24 +344,22 @@ describe('one runtime locale shared by the settings and practice wiring', () => 
     return { root, practice };
   }
 
-  const SCALE = { kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 1, restSeconds: 0 } as const;
-
-  it('composes a warm-up name in the language picked in Settings', async () => {
+  it('names a new built-in warm-up in the language picked in Settings', async () => {
     const { root, practice } = await mountShared();
     click(root, '[data-language-option="es"]');
     await settle();
 
-    const started = await practice.handlers.onStartWarmup(SCALE);
+    const started = await practice.handlers.onStartBuiltinWarmup();
 
-    expect(started?.name).toBe('Escala de piano · C3–C4 · por segundas · ascendente');
+    expect(started?.name).toBe('Calentamiento básico');
   });
 
-  it('composes a warm-up name in the stored language before any change', async () => {
+  it('names a new built-in warm-up in the stored language before any change', async () => {
     const { practice } = await mountShared({ ...STORED, language: 'ja' });
 
-    const started = await practice.handlers.onStartWarmup(SCALE);
+    const started = await practice.handlers.onStartBuiltinWarmup();
 
-    expect(started?.name).toBe('ピアノスケール · C3–C4 · 2度 · 上行');
+    expect(started?.name).toBe('基本のウォームアップ');
   });
 });
 

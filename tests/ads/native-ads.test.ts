@@ -14,7 +14,7 @@ const IDS: AdIds = {
   bannerAdUnitId: 'ca-app-pub-1111111111111111/3333333333'
 };
 // Redesign 2026-11 §4 R1-4, §8: of the tabs only Home has the banner; My songs has none.
-const NON_AD_VIEWS: AppViewName[] = ['launch', 'ad-choice', 'editor', 'warmup-editor', 'my-songs', 'practice', 'result-audio', 'result-video'];
+const NON_AD_VIEWS: AppViewName[] = ['launch', 'ad-choice', 'my-songs', 'practice', 'result-audio', 'result-video'];
 
 interface FakeConsentInfo {
   status: AdmobConsentStatus;
@@ -441,8 +441,8 @@ describe('native ads: banner (items 2, 3, 5)', () => {
   it('shows the hidden banner again on returning to Home or Settings', async () => {
     const h = setup();
     await choose(h, 'accepted');
-    h.ads.beforeViewChange('editor');
-    h.ads.afterViewChange('editor');
+    h.ads.beforeViewChange('practice');
+    h.ads.afterViewChange('practice');
     await flush();
     h.ads.afterViewChange('settings');
     await flush();

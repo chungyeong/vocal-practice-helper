@@ -207,61 +207,15 @@ describe('template loader identity (Playback lifecycle 11)', () => {
     expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }), ENABLED);
   });
 
-  it('drops a pending open when the editor inspects another source', async () => {
+  it('drops a pending open when the built-in warm-up starts', async () => {
     const harness = createLoaderHarness();
 
     const openA = harness.loader.openTemplate('a');
-    await flush();
-    const inspect = harness.loader.inspectSource(new File(['x'], 'x.mp3'));
-    harness.loadDeferred('x').resolve(90);
-    await expect(inspect).resolves.toEqual({ durationSec: 90, waveformPeaks: [0.1] });
+    const warmup = await harness.loader.startBuiltinWarmup();
     harness.loadDeferred('a').resolve(120);
 
-    await expect(openA).resolves.toBeNull();
-    expect(harness.dependencies.activateSong).not.toHaveBeenCalled();
-  });
-
-  it('drops a pending source inspection that is superseded by opening a template', async () => {
-    const harness = createLoaderHarness();
-
-    const inspect = harness.loader.inspectSource(new File(['x'], 'x.mp3'));
-    const openA = harness.loader.openTemplate('a');
-    await flush();
-    harness.loadDeferred('x').resolve(90);
-
-    await expect(inspect).resolves.toBeNull();
-    harness.loadDeferred('a').resolve(120);
-    await flush();
-    harness.preflights[0]?.resolve(ENABLED);
-    await expect(openA).resolves.toMatchObject({ id: 'a' });
-  });
-
-  it('drops a pending open when a template source is loaded for editing', async () => {
-    const harness = createLoaderHarness();
-
-    const openA = harness.loader.openTemplate('a');
-    await flush();
-    const editB = harness.loader.loadSourceForEditing('b');
-    await flush();
-    harness.loadDeferred('b').resolve(120);
-    const file = await editB;
-    harness.loadDeferred('a').resolve(120);
-
-    expect(file).toBeInstanceOf(File);
-    expect(file instanceof File ? file.name : file).toBe('b.mp3');
-    await expect(openA).resolves.toBeNull();
-    expect(harness.dependencies.activateSong).not.toHaveBeenCalled();
-  });
-
-  it('drops a pending open when a new warm-up starts', async () => {
-    const harness = createLoaderHarness();
-
-    const openA = harness.loader.openTemplate('a');
-    const warmup = await harness.loader.startWarmup({ kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 2, restSeconds: 2 });
-    harness.loadDeferred('a').resolve(120);
-
-    expect(warmup).toMatchObject({ type: 'warmup' });
-    expect(harness.dependencies.store.saveTemplate).toHaveBeenCalledWith(warmup);
+    expect(warmup).toMatchObject({ type: 'warmup', id: BUILTIN_WARMUP_ID });
+    expect(harness.dependencies.store.ensureTemplate).toHaveBeenCalledWith(expect.objectContaining({ id: BUILTIN_WARMUP_ID }));
     expect(harness.dependencies.activateWarmup).toHaveBeenCalledWith(warmup);
     await expect(openA).resolves.toBeNull();
     expect(harness.dependencies.activateSong).not.toHaveBeenCalled();
@@ -272,45 +226,7 @@ async function loadedSourceTexts(harness: ReturnType<typeof createLoaderHarness>
   return Promise.all(vi.mocked(harness.dependencies.audio.load).mock.calls.map(([blob]) => blob.text()));
 }
 
-describe('template edits in the loader generation (Playback lifecycle 11)', () => {
-  it('starts the edit generation when the edit is requested, so an open requested in the same tick wins', async () => {
-    const harness = createLoaderHarness();
-
-    const editB = harness.loader.editTemplate('b');
-    const openA = harness.loader.openTemplate('a');
-
-    await expect(editB).resolves.toBe('superseded');
-    await flush();
-    harness.loadDeferred('a').resolve(120);
-    await flush();
-    harness.preflights[0]?.resolve(ENABLED);
-    await expect(openA).resolves.toMatchObject({ id: 'a' });
-    expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), ENABLED);
-  });
-
-  it('resolves a missing template to edit as null, not as superseded', async () => {
-    const harness = createLoaderHarness();
-
-    await expect(harness.loader.editTemplate('missing')).resolves.toBeNull();
-    await expect(harness.loader.editTemplate('b')).resolves.toMatchObject({ id: 'b' });
-  });
-
-  it('resolves an edit source load superseded by a later open as superseded, even when its load rejects', async () => {
-    const harness = createLoaderHarness();
-
-    const editB = harness.loader.loadSourceForEditing('b');
-    await flush();
-    const openA = harness.loader.openTemplate('a');
-    harness.loadDeferred('b').reject(Object.assign(new Error('superseded'), { reason: 'superseded' }));
-
-    await expect(editB).resolves.toBe('superseded');
-    await flush();
-    harness.loadDeferred('a').resolve(120);
-    await flush();
-    harness.preflights[0]?.resolve(ENABLED);
-    await expect(openA).resolves.toMatchObject({ id: 'a' });
-  });
-
+describe('template opens in the loader generation (Playback lifecycle 11)', () => {
   it('rejects opening a template whose saved source is missing with the guidance as catalog copy of the current locale', async () => {
     const harness = createLoaderHarness();
     vi.mocked(harness.dependencies.store.getSourceBlob).mockResolvedValueOnce(null);
@@ -320,28 +236,6 @@ describe('template edits in the loader generation (Playback lifecycle 11)', () =
     await expect(opening).rejects.toBeInstanceOf(CatalogCopyError);
     await expect(opening).rejects.toThrow('The saved song file could not be found. Create the template again with a new file.');
     expect(harness.dependencies.audio.load).not.toHaveBeenCalled();
-  });
-
-  it('resolves a current edit whose saved source is missing to null without loading anything', async () => {
-    const harness = createLoaderHarness();
-    vi.mocked(harness.dependencies.store.getSourceBlob).mockResolvedValueOnce(null);
-
-    await expect(harness.loader.loadSourceForEditing('b')).resolves.toBeNull();
-    expect(harness.dependencies.audio.load).not.toHaveBeenCalled();
-  });
-
-  it('resolves a pending edit as superseded when the student leaves the template list, even when its load rejects', async () => {
-    const harness = createLoaderHarness();
-
-    const editB = harness.loader.editTemplate('b');
-    harness.loader.cancelPending();
-    await expect(editB).resolves.toBe('superseded');
-
-    const editSourceB = harness.loader.loadSourceForEditing('b');
-    await flush();
-    harness.loader.cancelPending();
-    harness.loadDeferred('b').reject(new Error('decode failed'));
-    await expect(editSourceB).resolves.toBe('superseded');
   });
 
   it('drops a pending open when the student leaves the template list', async () => {
@@ -357,7 +251,7 @@ describe('template edits in the loader generation (Playback lifecycle 11)', () =
     expect(harness.dependencies.activateSong).not.toHaveBeenCalled();
   });
 
-  it('drops a pending open or edit of a template that is being deleted, but not of another template', async () => {
+  it('drops a pending open of a template that is being deleted, but not of another template', async () => {
     const harness = createLoaderHarness();
 
     const openA = harness.loader.openTemplate('a');
@@ -367,14 +261,6 @@ describe('template edits in the loader generation (Playback lifecycle 11)', () =
     harness.loadDeferred('a').resolve(120);
     await expect(openA).resolves.toBeNull();
     expect(harness.dependencies.activateSong).not.toHaveBeenCalled();
-
-    const editA = harness.loader.editTemplate('a');
-    harness.loader.cancelPending('a');
-    await expect(editA).resolves.toBe('superseded');
-
-    const editSourceA = harness.loader.loadSourceForEditing('a');
-    harness.loader.cancelPending('a');
-    await expect(editSourceA).resolves.toBe('superseded');
 
     const openB = harness.loader.openTemplate('b');
     await flush();
@@ -386,7 +272,7 @@ describe('template edits in the loader generation (Playback lifecycle 11)', () =
     expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }), ENABLED);
   });
 
-  it('keeps a practice start or a source inspection that superseded an open of A when A is deleted', async () => {
+  it('keeps a practice start that superseded an open of A when A is deleted', async () => {
     const harness = createLoaderHarness();
     const started = createDeferred<PracticeTemplate>();
     harness.startPractice.mockReturnValueOnce(started.promise);
@@ -399,28 +285,6 @@ describe('template edits in the loader generation (Playback lifecycle 11)', () =
     harness.preflights[0]?.resolve(ENABLED);
     await expect(startB).resolves.toMatchObject({ id: 'b' });
     expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }), ENABLED);
-
-    void harness.loader.openTemplate('a');
-    const inspect = harness.loader.inspectSource(new File(['x'], 'x.mp3'));
-    harness.loader.cancelPending('a');
-    await flush();
-    harness.loadDeferred('x').resolve(90);
-    await expect(inspect).resolves.toEqual({ durationSec: 90, waveformPeaks: [0.1] });
-  });
-
-  it('keeps a pending edit of B when another template A is deleted', async () => {
-    const harness = createLoaderHarness();
-
-    const editB = harness.loader.editTemplate('b');
-    harness.loader.cancelPending('a');
-    await expect(editB).resolves.toMatchObject({ id: 'b' });
-
-    const editSourceB = harness.loader.loadSourceForEditing('b');
-    harness.loader.cancelPending('a');
-    await flush();
-    harness.loadDeferred('b').resolve(120);
-    const file = await editSourceB;
-    expect(file instanceof File ? file.name : file).toBe('b.mp3');
   });
 
   it('releases the decoded song source when a warm-up becomes current', async () => {
@@ -428,7 +292,7 @@ describe('template edits in the loader generation (Playback lifecycle 11)', () =
 
     await expect(harness.loader.openTemplate('w')).resolves.toMatchObject({ id: 'w' });
     expect(harness.dependencies.audio.unload).toHaveBeenCalledOnce();
-    await harness.loader.startWarmup({ kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 2, restSeconds: 2 });
+    await harness.loader.startBuiltinWarmup();
     expect(harness.dependencies.audio.unload).toHaveBeenCalledTimes(2);
   });
 });
@@ -476,46 +340,6 @@ describe('stale loader work with a slow store read (Playback lifecycle 11)', () 
     expect(harness.dependencies.audio.unload).not.toHaveBeenCalled();
   });
 
-  it('never loads the source of a superseded edit whose template read finishes late', async () => {
-    const harness = createLoaderHarness();
-    const readB = createDeferred<PracticeTemplate | null>();
-    vi.mocked(harness.dependencies.store.getTemplate).mockImplementationOnce(() => readB.promise);
-
-    const editB = harness.loader.loadSourceForEditing('b');
-    const openA = harness.loader.openTemplate('a');
-    await flush();
-    readB.resolve(songTemplate('b'));
-    await flush();
-    harness.loadDeferred('a').resolve(120);
-    await flush();
-    harness.preflights[0]?.resolve(ENABLED);
-
-    await expect(openA).resolves.toMatchObject({ id: 'a' });
-    await expect(editB).resolves.toBe('superseded');
-    expect(harness.dependencies.store.getSourceBlob).not.toHaveBeenCalledWith('b');
-    await expect(loadedSourceTexts(harness)).resolves.toEqual(['a']);
-  });
-
-  it('never loads the source of a superseded edit whose source read finishes late', async () => {
-    const harness = createLoaderHarness();
-    const blobB = createDeferred<Blob | null>();
-    vi.mocked(harness.dependencies.store.getSourceBlob).mockImplementationOnce(() => blobB.promise);
-
-    const editB = harness.loader.loadSourceForEditing('b');
-    await flush();
-    const openA = harness.loader.openTemplate('a');
-    await flush();
-    blobB.resolve(new Blob(['b']));
-    await flush();
-    harness.loadDeferred('a').resolve(120);
-    await flush();
-    harness.preflights[0]?.resolve(ENABLED);
-
-    await expect(openA).resolves.toMatchObject({ id: 'a' });
-    harness.loadDeferred('b').resolve(120);
-    await expect(editB).resolves.toBe('superseded');
-    await expect(loadedSourceTexts(harness)).resolves.toEqual(['a']);
-  });
 });
 
 describe('an open or edit that waits for pending saves first (Practice range fine-tune 4)', () => {
@@ -557,14 +381,14 @@ describe('an open or edit that waits for pending saves first (Practice range fin
     expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }), ENABLED);
   });
 
-  it('drops a waiting open when a warm-up starts or the student leaves the list meanwhile', async () => {
+  it('drops a waiting open when the built-in warm-up starts or the student leaves the list meanwhile', async () => {
     for (const supersede of ['warm-up', 'cancel'] as const) {
       const harness = createLoaderHarness();
       const saves = createDeferred<void>();
 
       const openA = harness.loader.openTemplate('a', { awaitBefore: saves.promise });
       if (supersede === 'warm-up') {
-        await harness.loader.startWarmup({ kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up', bpm: 80, passes: 2, restSeconds: 2 });
+        await harness.loader.startBuiltinWarmup();
       } else {
         harness.loader.cancelPending();
       }
@@ -576,23 +400,6 @@ describe('an open or edit that waits for pending saves first (Practice range fin
     }
   });
 
-  it('reads the template to edit only after the awaited saves settle, unless a newer open wins', async () => {
-    const harness = createLoaderHarness();
-    const saves = createDeferred<void>();
-
-    const editA = harness.loader.editTemplate('a', { awaitBefore: saves.promise });
-    await flush();
-    expect(harness.dependencies.store.getTemplate).not.toHaveBeenCalled();
-    saves.resolve(undefined);
-    await expect(editA).resolves.toMatchObject({ id: 'a' });
-
-    const later = createDeferred<void>();
-    const editAgain = harness.loader.editTemplate('a', { awaitBefore: later.promise });
-    void harness.loader.openTemplate('b');
-    later.resolve(undefined);
-    await expect(editAgain).resolves.toBe('superseded');
-    expect(harness.dependencies.store.getTemplate).toHaveBeenCalledTimes(2);
-  });
 });
 
 describe('an open whose awaited work fails (redesign §4 R1-4 내 곡 구간 열기)', () => {
