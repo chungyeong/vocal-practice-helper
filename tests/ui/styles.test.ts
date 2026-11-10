@@ -20,28 +20,13 @@ describe('responsive style contract', () => {
     expect(css).not.toContain('Noto Serif KR');
   });
 
-  it('carries no styles for the removed manual reference-note editor', async () => {
+  // Redesign §4 R1-4: the song editor's analysis panel went with the editor; S4a's rerun is a plain sheet row.
+  it('carries no styles for the removed manual reference-note editor and the song editor analysis panel', async () => {
     const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
 
-    for (const selector of ['.reference-guide', '.reference-editor', '.reference-octave', '.reference-piano', '.reference-events', '.reference-empty', '.reference-event-list', '.reference-clear']) {
+    for (const selector of ['.reference-guide', '.reference-editor', '.reference-octave', '.reference-piano', '.reference-events', '.reference-empty', '.reference-event-list', '.reference-clear', '.reference-analysis', 'data-analysis-busy', 'data-reference-analysis-status', 'reference-analysis-spin']) {
       expect(css, selector).not.toContain(selector);
     }
-  });
-
-  it('gives local automatic reference analysis its own compact, token-based action panel', async () => {
-    const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
-
-    expect(css).toContain('.reference-analysis');
-    expect(css).toContain('border: var(--border-hairline) solid var(--color-line);');
-    expect(css).toContain('background: var(--color-surface-raised);');
-  });
-
-  it('shows a motion-safe spinner while local reference analysis is busy', async () => {
-    const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
-
-    expect(css).toContain('[data-analysis-busy="true"]::before');
-    expect(css).toContain('@keyframes reference-analysis-spin');
-    expect(css).toMatch(/prefers-reduced-motion:\s*reduce[\s\S]*data-analysis-busy="true"[\s\S]*animation:\s*none/);
   });
 
   // Redesign 2026-11 §5-3 "R1-2 구현 기준": the Practice lane draws a targeted frame within ±30 cents green and

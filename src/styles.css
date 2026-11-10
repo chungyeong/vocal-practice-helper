@@ -427,14 +427,6 @@ input, select {
 .practice-key-stepper output { display: grid; place-items: center; min-block-size: var(--control-height); color: var(--color-ink); font-size: var(--text-sm); font-weight: 800; white-space: nowrap; }
 .key-stepper-button { min-inline-size: var(--control-height); min-block-size: var(--control-height); padding-inline: 0; font-size: var(--text-lg); }
 .key-reset { min-block-size: var(--control-height); padding-inline: var(--space-2); color: var(--color-ink-muted); font-size: var(--text-xs); }
-.reference-analysis { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3) var(--space-5); align-items: center; padding: var(--space-5); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
-.reference-analysis strong { color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
-.reference-analysis p { margin: var(--space-1) 0 0; color: var(--color-ink-muted); font-size: var(--text-xs); line-height: var(--leading-body); }
-.reference-analysis > .button { min-inline-size: 9rem; }
-.reference-analysis > .button[data-analysis-busy="true"] { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); cursor: wait; }
-.reference-analysis > .button[data-analysis-busy="true"]::before { content: ""; flex: 0 0 auto; inline-size: 0.9rem; block-size: 0.9rem; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; animation: reference-analysis-spin 0.7s linear infinite; }
-.reference-analysis [data-reference-analysis-status] { grid-column: 1 / -1; min-block-size: 1.1rem; margin: 0; font-variant-numeric: tabular-nums; }
-@keyframes reference-analysis-spin { to { transform: rotate(1turn); } }
 .confirm-dialog { position: fixed; inset-inline: 50%; inset-block-end: calc(var(--space-6) + max(var(--native-ad-reserved), env(safe-area-inset-bottom, 0px))); z-index: 2; inline-size: min(calc(100% - var(--space-10)), 34rem); transform: translateX(-50%); padding: var(--space-6); border: var(--border-hairline) solid var(--color-line-strong); border-radius: var(--radius-xl); background: var(--color-surface-raised); box-shadow: var(--shadow-raised); }
 .confirm-dialog h2 { margin-block: var(--space-2); }
 .confirm-dialog p:not(.kicker) { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
@@ -684,11 +676,8 @@ input, select {
 
 @media (max-width: 25rem) {
   .app-shell { padding-inline: max(var(--space-4), env(safe-area-inset-left, 0px)) max(var(--space-4), env(safe-area-inset-right, 0px)); }
-  .reference-analysis { grid-template-columns: 1fr; }
-  .reference-analysis > .button { inline-size: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto; transition-duration: 0ms; }
-  .reference-analysis > .button[data-analysis-busy="true"]::before { animation: none; }
 }
