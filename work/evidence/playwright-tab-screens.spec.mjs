@@ -9,7 +9,39 @@ import { Buffer } from 'node:buffer';
 const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'];
 const BUNDLED_AUDIO = 'public/audio/piano/kawai-c4.mp3';
 
+/**
+ * Redesign §4 R1-5: a fresh profile opens on onboarding, and these tests start on Home, so the first load finds
+ * onboarding finished (and any other settings given). The store is created as the app creates it, the settings
+ * record put in the same upgrade, before the app opens it; a later load finds the store and changes nothing. A test
+ * may add settings to its beforeEach's: both scripts run before the upgrade does.
+ */
+function seedSettings(page, settings = {}) {
+  return page.addInitScript((extra) => {
+    // A browser back past the app lands on about:blank, which has no store.
+    if (location.protocol === 'about:') {
+      return;
+    }
+    if (window.__seededSettings) {
+      Object.assign(window.__seededSettings, extra);
+      return;
+    }
+    const record = { id: 'app-settings', onboardingCompleted: true, ...extra };
+    window.__seededSettings = record;
+    const request = indexedDB.open('vocal-practice-helper', 2);
+    request.addEventListener('upgradeneeded', () => {
+      const database = request.result;
+      for (const [name, keyPath] of [['templates', 'id'], ['blobs', 'key'], ['recordings', 'id'], ['activeRecordings', 'id'], ['appSettings', 'id']]) {
+        database.createObjectStore(name, { keyPath });
+      }
+      database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
+      request.transaction.objectStore('appSettings').put(record);
+    });
+    request.addEventListener('success', () => request.result.close());
+  }, settings);
+}
+
 test.beforeEach(async ({ page }) => {
+  await seedSettings(page);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['ko-KR'] });
   });
@@ -174,6 +206,31 @@ test('keeps the Home title, the tiles, the tabs and the My songs heading on one 
     await expect(page.locator('[data-song-row]')).toHaveCount(2);
     problems.push(...(await oneLineProblems(page, ['#my-songs-title', '.tab-button > span'])).map((problem) => `${locale} my songs: ${problem}`));
     await tab(page, 'open-home').click();
+  }
+  expect(problems).toEqual([]);
+});
+
+// Redesign §4 R1-5 (S11): the Settings group titles and the earphone guide sheet title stay on one line at 320 px.
+test('keeps the Settings group titles and the earphone sheet title on one line at 320 px in every locale', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/');
+  await expect(page.locator('[data-view="home"]')).toBeVisible();
+  const problems = [];
+  for (const locale of LOCALES) {
+    if (locale !== 'ko') {
+      await chooseLanguage(page, locale);
+    }
+    await page.locator('[data-action="open-settings"]').click();
+    await expect(page.locator('.settings-group-title')).toHaveCount(5);
+    problems.push(...(await oneLineProblems(page, ['.settings-group-title'])).map((problem) => `${locale} settings: ${problem}`));
+    await page.locator('[data-action="open-earphone-guide"]').click();
+    await expect(page.locator('[data-sheet-layer="earphone"]')).toBeVisible();
+    problems.push(...(await oneLineProblems(page, ['[data-sheet="earphone"] .sheet-header h2'])).map((problem) => `${locale} earphone sheet: ${problem}`));
+    await page.locator('[data-sheet="earphone"] [data-action="close-sheet"]').click();
+    await expect(page.locator('[data-sheet-layer="earphone"]')).toBeHidden();
+    await page.locator('[data-action="open-library"]').click();
+    await expect(page.locator('[data-view="home"]')).toBeVisible();
   }
   expect(problems).toEqual([]);
 });

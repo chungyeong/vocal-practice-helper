@@ -10,7 +10,39 @@ const MIN_TARGET_PX = 44;
 const TRANSPARENT = 'rgba(0, 0, 0, 0)';
 const BUNDLED_AUDIO = 'public/audio/piano/kawai-c4.mp3';
 
+/**
+ * Redesign §4 R1-5: a fresh profile opens on onboarding, and these tests start on Home, so the first load finds
+ * onboarding finished (and any other settings given). The store is created as the app creates it, the settings
+ * record put in the same upgrade, before the app opens it; a later load finds the store and changes nothing. A test
+ * may add settings to its beforeEach's: both scripts run before the upgrade does.
+ */
+function seedSettings(page, settings = {}) {
+  return page.addInitScript((extra) => {
+    // A browser back past the app lands on about:blank, which has no store.
+    if (location.protocol === 'about:') {
+      return;
+    }
+    if (window.__seededSettings) {
+      Object.assign(window.__seededSettings, extra);
+      return;
+    }
+    const record = { id: 'app-settings', onboardingCompleted: true, ...extra };
+    window.__seededSettings = record;
+    const request = indexedDB.open('vocal-practice-helper', 2);
+    request.addEventListener('upgradeneeded', () => {
+      const database = request.result;
+      for (const [name, keyPath] of [['templates', 'id'], ['blobs', 'key'], ['recordings', 'id'], ['activeRecordings', 'id'], ['appSettings', 'id']]) {
+        database.createObjectStore(name, { keyPath });
+      }
+      database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
+      request.transaction.objectStore('appSettings').put(record);
+    });
+    request.addEventListener('success', () => request.result.close());
+  }, settings);
+}
+
 test.beforeEach(async ({ page }) => {
+  await seedSettings(page);
   await page.setViewportSize({ width: 360, height: 800 });
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['en-US'] });
@@ -98,13 +130,15 @@ async function startBuiltinWarmup(page) {
   await expect(page.locator('[data-view="practice"]')).toBeVisible();
 }
 
-test('the Android first-launch ad choice screen', async ({ page }) => {
+// Redesign §4 R1-5 (S12): the Android ad choice sheet on Home once Practice was left.
+test('the Android ad choice sheet', async ({ page }) => {
+  await seedSettings(page, { practiceVisited: true });
   await page.addInitScript(() => {
     window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' };
   });
   await page.goto('/');
-  await expect(page.locator('[data-view="ad-choice"]')).toBeVisible();
-  await expect(page.locator('[data-privacy-policy]')).toBeVisible();
+  await expect(page.locator('[data-sheet-layer="ad-choice"]')).toBeVisible();
+  await expect(page.locator('[data-sheet="ad-choice"] [data-privacy-policy]')).toBeVisible();
 
   expect(await appFeelProblems(page)).toEqual([]);
 });
