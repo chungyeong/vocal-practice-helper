@@ -659,14 +659,21 @@ test('fits a song with 20 saved sections, its range sheet with the 20 chips open
   expect(problems).toEqual([]);
 });
 
-/** Reopens the song with `count` saved sections from Home after a reload, and opens its range sheet. */
-async function openRangeSheetWithSections(page, count) {
+/**
+ * Reopens the song with `count` saved sections from Home after a reload, and opens its range sheet; by default once
+ * the microphone is ready.
+ */
+async function openRangeSheetWithSections(page, count, { microphoneReady = true } = {}) {
   await page.locator('[data-action="open-library"]').click();
   await expect(page.locator('[data-view="home"]')).toBeVisible();
   await seedSavedSections(page, count);
   await page.reload();
   await page.locator('[data-action="open-template"]').first().click();
-  await waitForMicrophone(page);
+  if (microphoneReady) {
+    await waitForMicrophone(page);
+  } else {
+    await expect(page.locator('[data-practice-screen]')).toBeVisible();
+  }
   await openSheet(page, 'open-range-sheet', 'range');
   await expect(page.locator('[data-sheet="range"] .section-chip')).toHaveCount(count);
 }
@@ -748,6 +755,99 @@ test('scrolls each control of the range sheet the keyboard focuses into view abo
     }
     await page.setViewportSize({ width: 360, height: 800 });
     await closeSheet(page);
+  }
+  expect(problems).toEqual([]);
+});
+
+/** Presses Tab from the range sheet's close button until the control named `control` has the focus. */
+async function tabToRangeControl(page, control) {
+  await page.locator('[data-sheet="range"] .sheet-close').focus();
+  for (let step = 0; step < 40; step += 1) {
+    await page.keyboard.press('Tab');
+    if (await page.evaluate((name) => document.activeElement?.dataset?.sheetControl === name, control)) {
+      return;
+    }
+  }
+  throw new Error(`Tab never reached ${control} in the range sheet`);
+}
+
+// Redesign §4 R1-6: Practice re-renders under an open S4b (here when the microphone becomes ready) and gives the focus
+// back to the control that had it, near the end of the sheet body: it shows whole above the save row at once.
+test('keeps the focused range sheet control above its save row when Practice re-renders, in every viewport', async ({ page }) => {
+  test.setTimeout(180_000);
+  // The microphone answers only when the test releases it, so its answer re-renders Practice with the sheet open.
+  await page.addInitScript(() => {
+    const devices = navigator.mediaDevices;
+    const getUserMedia = devices.getUserMedia.bind(devices);
+    const waiting = [];
+    window.__releaseMicrophone = () => {
+      for (const answer of waiting.splice(0)) {
+        answer();
+      }
+    };
+    devices.getUserMedia = (constraints) => new Promise((resolve, reject) => {
+      waiting.push(() => getUserMedia(constraints).then(resolve, reject));
+    });
+  });
+  await createSongPractice(page);
+  const problems = [];
+  for (const count of [8, 20]) {
+    for (const [width, height] of VIEWPORTS) {
+      await openRangeSheetWithSections(page, count, { microphoneReady: false });
+      await page.setViewportSize({ width, height });
+      await tabToRangeControl(page, 'range-end-earlier');
+      await page.evaluate(() => window.__releaseMicrophone());
+      await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
+      await expect.poll(() => page.evaluate(() => document.activeElement?.dataset?.sheetControl)).toBe('range-end-earlier');
+      const problem = await focusedRangeControlProblem(page);
+      if (problem) {
+        problems.push(`${count} sections ${width}×${height}: ${problem}`);
+      }
+      await page.setViewportSize({ width: 360, height: 800 });
+      await closeSheet(page);
+    }
+  }
+  expect(problems).toEqual([]);
+});
+
+// Redesign §4 R1-6, §5-5: the failure line that appears in the footer as a section save fails, while the memo of the
+// chosen section near the end of the body has the focus, does not cover that field: the body scrolls it above.
+test('keeps the focused section memo above the footer a failed save makes appear, in every viewport', async ({ page }) => {
+  test.setTimeout(180_000);
+  await createSongPractice(page);
+  const problems = [];
+  for (const count of [12, 20]) {
+    for (const [width, height] of VIEWPORTS) {
+      await openRangeSheetWithSections(page, count);
+      await page.setViewportSize({ width, height });
+      // A chosen section: the save row and the failure line are hidden, so the footer is not shown.
+      await page.locator('[data-sheet="range"] [data-sheet-control="section-chip-0"]').click();
+      await expect(page.locator('[data-range-sheet-footer]')).toBeHidden();
+      await tabToRangeControl(page, 'section-memo');
+      await page.keyboard.type('x');
+      // The next write of the song's sections fails once.
+      await page.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (value, key) {
+          if (this.name === 'templates' && Array.isArray(value?.sections)) {
+            IDBObjectStore.prototype.put = put;
+            throw new DOMException('The section save failed in the test.', 'QuotaExceededError');
+          }
+          return put.call(this, value, key);
+        };
+      });
+      await page.keyboard.press('Enter');
+      await expect(page.locator('[data-sheet="range"] [data-failure-line]')).not.toBeEmpty();
+      await expect(page.locator('[data-range-sheet-footer]')).toBeVisible();
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      expect(await page.evaluate(() => document.activeElement?.dataset?.sheetControl)).toBe('section-memo');
+      const problem = await focusedRangeControlProblem(page);
+      if (problem) {
+        problems.push(`${count} sections ${width}×${height}: ${problem}`);
+      }
+      await page.setViewportSize({ width: 360, height: 800 });
+      await closeSheet(page);
+    }
   }
   expect(problems).toEqual([]);
 });

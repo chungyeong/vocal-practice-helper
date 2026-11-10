@@ -946,12 +946,21 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
   };
   // The range sheet's footer stays over the end of its body (redesign §4 R1-6): the body's end scroll padding follows
-  // its height, so a control the keyboard focuses is scrolled above the footer, not under it.
+  // its height, so a control the keyboard or the app focuses is scrolled above the footer, not under it. It is measured
+  // before the app gives a control the focus and again whenever the footer changes size; a footer that appeared or grew
+  // over the control that has the focus scrolls that control back above it.
   const fitRangeSheetScrollPadding = () => {
     const footer = root.querySelector<HTMLElement>('[data-range-sheet-footer]');
     const body = footer?.parentElement;
-    if (footer && body) {
-      body.style.setProperty('--range-sheet-footer-size', `${footer.getBoundingClientRect().height}px`);
+    if (!footer || !body) {
+      return;
+    }
+    const footerBox = footer.getBoundingClientRect();
+    body.style.setProperty('--range-sheet-footer-size', `${footerBox.height}px`);
+    const focused = root.ownerDocument.activeElement;
+    if (footerBox.height > 0 && focused instanceof HTMLElement && body.contains(focused) && !footer.contains(focused)
+      && focused.getBoundingClientRect().bottom > footerBox.top) {
+      focused.scrollIntoView({ block: 'nearest' });
     }
   };
   const rangeSheetFooterObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(fitRangeSheetScrollPadding) : null;
@@ -1078,6 +1087,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     const control = root.querySelector<HTMLElement>(`[data-sheet="${openSheet}"] [data-sheet-control="${focusedControl}"]`);
+    // A re-render made a new range sheet body: it takes the footer's height before the focus scrolls in it.
+    fitRangeSheetScrollPadding();
     control?.focus();
     if (selection && control instanceof HTMLInputElement) {
       control.setSelectionRange(selection.start, selection.end, selection.direction);
@@ -2972,6 +2983,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     const sheet = root.querySelector<HTMLElement>('[data-sheet="range"]');
     const control = sheet?.querySelector<HTMLElement>(`[data-sheet-control="${focusedControl}"]`) ?? (sheet ? sheetFocusables(sheet)[0] : undefined);
+    fitRangeSheetScrollPadding();
     control?.focus();
     if (selection && control instanceof HTMLInputElement) {
       control.setSelectionRange(selection.start, selection.end, selection.direction);
