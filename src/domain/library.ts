@@ -27,14 +27,18 @@ export function recentSongs(templates: readonly PracticeTemplate[], n: number): 
   return recentOrder(templates.filter((template) => template.type === 'song')).slice(0, Math.max(0, n));
 }
 
+// An extension is 1–5 ASCII letters or digits after the last dot; "Mr. Brightside" has none.
+const FILE_EXTENSION = /\.[A-Za-z0-9]{1,5}$/;
+
 /**
  * The name of a song added from a file (redesign §4 R1-4 곡 추가): the file
- * name without its last extension (a leading dot starts the name, not an
+ * name without its extension (a leading dot starts the name, not an
  * extension), trimmed, cut to 80 code points; `fallback` when nothing is left.
  */
 export function songNameFromFileName(fileName: string, fallback: string): string {
-  const dot = fileName.lastIndexOf('.');
-  const base = dot > 0 ? fileName.slice(0, dot) : fileName;
+  const trimmed = fileName.trimEnd();
+  const extension = FILE_EXTENSION.exec(trimmed);
+  const base = extension && extension.index > 0 ? trimmed.slice(0, extension.index) : trimmed;
   const name = truncateCodePoints(base.trim(), MAX_SONG_NAME_LENGTH);
   return name === '' ? fallback : name;
 }

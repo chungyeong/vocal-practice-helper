@@ -86,10 +86,24 @@ describe('recent songs', () => {
 });
 
 describe('song name from a file name', () => {
+  // Redesign §4 R1-4 곡 추가: the extension is the part after the last dot only when it is 1–5 ASCII letters or digits.
   it.each([
     ['a.b.mp3', 'a.b'],
-    ['song.', 'song'],
+    ['track.flac', 'track'],
+    ['take.MP3', 'take'],
+    ['clip.m4a', 'clip'],
+    ['Mr. Brightside', 'Mr. Brightside'],
+    ['Mr. Brightside.mp3', 'Mr. Brightside'],
+    ['v1.2 final', 'v1.2 final'],
+    ['x.verylongext', 'x.verylongext'],
+    ['x.abcde', 'x'],
+    ['x.abcdef', 'x.abcdef'],
+    ['x.mp-3', 'x.mp-3'],
+    ['x.ｍｐ３', 'x.ｍｐ３'],
+    ['song.', 'song.'],
     ['.hidden', '.hidden'],
+    // A leading dot starts the name, like a hidden file's (path.extname('.m4a') is '').
+    ['.m4a', '.m4a'],
     ['noext', 'noext'],
     ['  My Song  .m4a', 'My Song'],
     ['  noext  ', 'noext']
