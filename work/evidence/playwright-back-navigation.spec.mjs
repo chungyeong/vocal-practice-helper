@@ -5,7 +5,39 @@ import { test, expect } from '@playwright/test';
 // the app's own back action exactly as the native side does. The Android-only ad choice is covered by the unit tests
 // (tests/ui/back-navigation.test.ts) because the web build never shows it.
 
+/**
+ * Redesign §4 R1-5: a fresh profile opens on onboarding, and these tests start on Home, so the first load finds
+ * onboarding finished (and any other settings given). The store is created as the app creates it, the settings
+ * record put in the same upgrade, before the app opens it; a later load finds the store and changes nothing. A test
+ * may add settings to its beforeEach's: both scripts run before the upgrade does.
+ */
+function seedSettings(page, settings = {}) {
+  return page.addInitScript((extra) => {
+    // A browser back past the app lands on about:blank, which has no store.
+    if (location.protocol === 'about:') {
+      return;
+    }
+    if (window.__seededSettings) {
+      Object.assign(window.__seededSettings, extra);
+      return;
+    }
+    const record = { id: 'app-settings', onboardingCompleted: true, ...extra };
+    window.__seededSettings = record;
+    const request = indexedDB.open('vocal-practice-helper', 2);
+    request.addEventListener('upgradeneeded', () => {
+      const database = request.result;
+      for (const [name, keyPath] of [['templates', 'id'], ['blobs', 'key'], ['recordings', 'id'], ['activeRecordings', 'id'], ['appSettings', 'id']]) {
+        database.createObjectStore(name, { keyPath });
+      }
+      database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
+      request.transaction.objectStore('appSettings').put(record);
+    });
+    request.addEventListener('success', () => request.result.close());
+  }, settings);
+}
+
 test.beforeEach(async ({ page }) => {
+  await seedSettings(page);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['en-US'] });
   });
@@ -232,4 +264,92 @@ test('returns to Settings from a result opened from Settings', async ({ page, co
 
   await expect(currentView(page)).toHaveAttribute('data-view', 'settings');
   await expect(page.locator('[data-action="open-saved-recording"]')).toHaveCount(1);
+});
+
+// Redesign §4 "R1-5 구현 기준" (웹 뒤로가기): the web build keeps one browser history entry while a sheet, a dialog
+// or Practice is up, so the browser back runs the app's back action once; a close in the app removes the entry, and a
+// back without it leaves the page as before.
+test.describe('the browser back of the web build', () => {
+  const historyState = (page) => page.evaluate(() => history.state);
+
+  test('closes a practice sheet, then leaves Practice, then leaves the page', async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto('/');
+    const historyLength = await page.evaluate(() => history.length);
+    await startWarmupPractice(page);
+    await page.locator('[data-action="open-practice-settings"]').click();
+    await expect(page.locator('[data-sheet-layer="practice-settings"]')).toBeVisible();
+    expect(await page.evaluate(() => history.length)).toBe(historyLength + 1);
+
+    await page.goBack();
+
+    await expect(page.locator('[data-sheet-layer="practice-settings"]')).toBeHidden();
+    await expect(currentView(page)).toHaveAttribute('data-view', 'practice');
+    await expect.poll(() => historyState(page)).toEqual({ vocalDrill: 'guard' });
+
+    await page.goBack();
+
+    await expect(currentView(page)).toHaveAttribute('data-view', 'home');
+    await expect.poll(() => historyState(page)).toBeNull();
+    expect(await page.evaluate(() => history.length)).toBe(historyLength + 1);
+
+    await page.goBack();
+    await expect(page).toHaveURL('about:blank');
+    expect(errors).toEqual([]);
+  });
+
+  test('leaves the page on a back after a sheet was closed in the app, without reopening it', async ({ page }) => {
+    await page.goto('/');
+    await tab(page, 'open-my-songs').click();
+    await page.locator('[data-action="open-add-song-sheet"]').click();
+    await expect(page.locator('[data-sheet-layer="add-song"]')).toBeVisible();
+    // The open sheet holds the entry, so the back below would reach it if the close had not removed it.
+    await expect.poll(() => historyState(page)).toEqual({ vocalDrill: 'guard' });
+    await page.locator('[data-sheet="add-song"] [data-action="close-sheet"]').click();
+    await expect(page.locator('[data-sheet-layer="add-song"]')).toBeHidden();
+    await expect.poll(() => historyState(page)).toBeNull();
+
+    await page.goBack();
+
+    await expect(page).toHaveURL('about:blank');
+  });
+
+  test('tidies the entry Practice left when the page is reloaded and when forward lands on it', async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto('/');
+    await startWarmupPractice(page);
+    await expect.poll(() => historyState(page)).toEqual({ vocalDrill: 'guard' });
+
+    await page.reload();
+
+    await expect(currentView(page)).toHaveAttribute('data-view', 'home');
+    await expect.poll(() => historyState(page)).toBeNull();
+
+    await startWarmupPractice(page);
+    await page.locator('[data-action="open-library"]').click();
+    await expect(currentView(page)).toHaveAttribute('data-view', 'home');
+    await expect.poll(() => historyState(page)).toBeNull();
+
+    await page.goForward();
+
+    await expect.poll(() => historyState(page)).toBeNull();
+    await expect(currentView(page)).toHaveAttribute('data-view', 'home');
+    await expect(page.locator('[data-sheet-layer]:not([hidden])')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('keeps the history as it is while the tabs and Settings are switched', async ({ page }) => {
+    await page.goto('/');
+    const historyLength = await page.evaluate(() => history.length);
+
+    await tab(page, 'open-my-songs').click();
+    await tab(page, 'open-home').click();
+    await page.locator('[data-action="open-settings"]').click();
+    await expect(currentView(page)).toHaveAttribute('data-view', 'settings');
+    await page.locator('[data-action="open-library"]').click();
+    await expect(currentView(page)).toHaveAttribute('data-view', 'home');
+
+    expect(await page.evaluate(() => history.length)).toBe(historyLength);
+    expect(await historyState(page)).toBeNull();
+  });
 });

@@ -10,6 +10,8 @@ function createSettings(overrides: Partial<AppSettings> = {}): AppSettings {
     microphoneCalibrationCents: 0,
     noteNotation: 'both',
     showReference: true,
+    onboardingCompleted: false,
+    practiceVisited: false,
     ...overrides
   };
 }

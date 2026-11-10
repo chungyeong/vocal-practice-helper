@@ -30,7 +30,10 @@ function createDeferred<T>(): Deferred<T> {
 }
 
 const INTERNAL_ERROR_TEXT = 'IndexedDB internal detail';
-const STORED: AppSettings = { id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true };
+const STORED: AppSettings = {
+  id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
+  onboardingCompleted: true, practiceVisited: false
+};
 
 function mountSettings(
   stored: AppSettings = STORED,
@@ -156,7 +159,7 @@ describe('a settings change whose save fails is reverted and reported (Failure v
     expect(document.documentElement.lang).toBe('en');
     expect(runtime.language).toBe('en');
     expect(pressed(root, '[data-language-option="en"]')).toBe('true');
-    expect(root.querySelector('#settings-title')?.textContent).toBe('Display mode');
+    expect(root.querySelector('#settings-title')?.textContent).toBe('Settings');
     expect(settingsMessage(root)).toBe(uiFeedbackMessage('en', 'settings-language-save-failed'));
   });
 
@@ -410,6 +413,155 @@ describe('the ad choice the native ads follow', () => {
     await settle();
 
     expect(consents).toEqual([]);
+  });
+});
+
+// Redesign 2026-11 §4 R1-5 (광고 선택 S12): the choice made in the ad choice sheet is saved first; only a save that
+// succeeded hands it to the ads, which load and initialise the SDK for the first time then. A failed save leaves the
+// ads on the stored unknown choice without a call, so nothing is loaded.
+describe('the ad choice sheet hands the ads only a saved choice', () => {
+  function wireAdChoice(stored: AppSettings = { ...STORED, adConsent: 'unknown' }) {
+    const saves: Array<{ payload: AppSettings; result: Deferred<void> }> = [];
+    const store = {
+      saveAppSettings: vi.fn((payload: AppSettings) => {
+        const result = createDeferred<void>();
+        saves.push({ payload: { ...payload }, result });
+        return result.promise;
+      })
+    };
+    const consents: AdConsent[] = [];
+    const view = {
+      setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
+      setNoteNotation: vi.fn(), setShowReference: vi.fn(), showSettingsSaveFailure: vi.fn()
+    };
+    const settings = createSettingsWiring({
+      store,
+      stored,
+      view: () => view,
+      runtimeLocale: { update: () => undefined },
+      pitchMonitor: { setTuningOffsetCents: () => undefined },
+      ads: { setConsent: (consent) => consents.push(consent) }
+    });
+    return { handlers: settings.handlers, saves, consents, view };
+  }
+
+  it.each(['accepted', 'declined'] as const)('saves the %s choice before the ads hear of it, and hands it over once saved', async (consent) => {
+    const { handlers, saves, consents } = wireAdChoice();
+
+    const choosing = handlers.onAdChoice(consent);
+    await settle();
+    expect(saves.map((save) => save.payload.adConsent)).toEqual([consent]);
+    expect(consents).toEqual([]);
+
+    saves[0]?.result.resolve(undefined);
+
+    await expect(choosing).resolves.toBe(true);
+    expect(consents).toEqual([consent]);
+  });
+
+  it('never hands a choice whose save failed to the ads and says it was not saved', async () => {
+    const { handlers, saves, consents, view } = wireAdChoice();
+
+    const choosing = handlers.onAdChoice('accepted');
+    await settle();
+    saves[0]?.result.reject(new Error(INTERNAL_ERROR_TEXT));
+
+    await expect(choosing).resolves.toBe(false);
+    await settle();
+    expect(consents).toEqual([]);
+    expect(view.setAdConsent).toHaveBeenCalledWith('unknown');
+    expect(view.showSettingsSaveFailure).toHaveBeenCalledExactlyOnceWith('adConsent');
+  });
+
+  it('still returns the ads to the stored choice when a Settings change fails after a sheet choice failed', async () => {
+    const { handlers, saves, consents } = wireAdChoice();
+    void handlers.onAdChoice('accepted');
+    await settle();
+    saves[0]?.result.reject(new Error(INTERNAL_ERROR_TEXT));
+    await settle();
+
+    void handlers.onAdConsentChange('declined');
+    await settle();
+    saves[1]?.result.reject(new Error(INTERNAL_ERROR_TEXT));
+    await settle();
+
+    expect(consents).toEqual(['declined', 'unknown']);
+  });
+});
+
+// Redesign 2026-11 §4 R1-5: "onboarding finished" and "left Practice once" are app settings saved like the others;
+// a failure is said on the current view and leaves nothing to revert (this launch already went past onboarding,
+// and Practice was left).
+describe('the onboarding and practice visit settings', () => {
+  function wireFlags(stored: AppSettings = { ...STORED, onboardingCompleted: false }) {
+    const saves: Array<{ payload: AppSettings; result: Deferred<void> }> = [];
+    const store = {
+      saveAppSettings: vi.fn((payload: AppSettings) => {
+        const result = createDeferred<void>();
+        saves.push({ payload: { ...payload }, result });
+        return result.promise;
+      })
+    };
+    const view = {
+      setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
+      setNoteNotation: vi.fn(), setShowReference: vi.fn(), showSettingsSaveFailure: vi.fn()
+    };
+    const settings = createSettingsWiring({
+      store,
+      stored,
+      view: () => view,
+      runtimeLocale: { update: () => undefined },
+      pitchMonitor: { setTuningOffsetCents: () => undefined }
+    });
+    return { handlers: settings.handlers, saves, view };
+  }
+
+  it('saves the finished onboarding with the other stored settings', async () => {
+    const { handlers, saves } = wireFlags();
+
+    void handlers.onOnboardingCompleted();
+    await settle();
+
+    expect(saves.map((save) => save.payload)).toEqual([{ ...STORED, onboardingCompleted: true }]);
+  });
+
+  it('saves the first practice visit with the other stored settings', async () => {
+    const { handlers, saves } = wireFlags({ ...STORED });
+
+    void handlers.onPracticeVisited();
+    await settle();
+
+    expect(saves.map((save) => save.payload)).toEqual([{ ...STORED, practiceVisited: true }]);
+  });
+
+  it.each([
+    ['onOnboardingCompleted', 'onboardingCompleted'],
+    ['onPracticeVisited', 'practiceVisited']
+  ] as const)('reports a failed %s save on the current view and reverts no other setting', async (handler, field) => {
+    const { handlers, saves, view } = wireFlags();
+
+    void handlers[handler]();
+    await settle();
+    saves[0]?.result.reject(new Error(INTERNAL_ERROR_TEXT));
+    await settle();
+
+    expect(view.showSettingsSaveFailure).toHaveBeenCalledExactlyOnceWith(field);
+    for (const revert of [view.setTheme, view.setLanguagePreference, view.setAdConsent, view.setCalibrationCents, view.setNoteNotation, view.setShowReference]) {
+      expect(revert).not.toHaveBeenCalled();
+    }
+  });
+
+  it('keeps a saved practice visit in a later settings save', async () => {
+    const { handlers, saves } = wireFlags({ ...STORED });
+    void handlers.onPracticeVisited();
+    await settle();
+    saves[0]?.result.resolve(undefined);
+    await settle();
+
+    void handlers.onThemeChange('dark');
+    await settle();
+
+    expect(saves[1]?.payload).toEqual({ ...STORED, practiceVisited: true, theme: 'dark' });
   });
 });
 

@@ -7,7 +7,39 @@ import { Buffer } from 'node:buffer';
 
 const INSETS = { top: 48, bottom: 32, left: 28, right: 28 };
 
+/**
+ * Redesign §4 R1-5: a fresh profile opens on onboarding, and these tests start on Home, so the first load finds
+ * onboarding finished (and any other settings given). The store is created as the app creates it, the settings
+ * record put in the same upgrade, before the app opens it; a later load finds the store and changes nothing. A test
+ * may add settings to its beforeEach's: both scripts run before the upgrade does.
+ */
+function seedSettings(page, settings = {}) {
+  return page.addInitScript((extra) => {
+    // A browser back past the app lands on about:blank, which has no store.
+    if (location.protocol === 'about:') {
+      return;
+    }
+    if (window.__seededSettings) {
+      Object.assign(window.__seededSettings, extra);
+      return;
+    }
+    const record = { id: 'app-settings', onboardingCompleted: true, ...extra };
+    window.__seededSettings = record;
+    const request = indexedDB.open('vocal-practice-helper', 2);
+    request.addEventListener('upgradeneeded', () => {
+      const database = request.result;
+      for (const [name, keyPath] of [['templates', 'id'], ['blobs', 'key'], ['recordings', 'id'], ['activeRecordings', 'id'], ['appSettings', 'id']]) {
+        database.createObjectStore(name, { keyPath });
+      }
+      database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
+      request.transaction.objectStore('appSettings').put(record);
+    });
+    request.addEventListener('success', () => request.result.close());
+  }, settings);
+}
+
 test.beforeEach(async ({ page }) => {
+  await seedSettings(page);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['ko-KR'] });
   });

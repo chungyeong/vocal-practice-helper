@@ -656,6 +656,11 @@ input, select {
 .ad-consent-settings legend { padding-inline: var(--space-2); color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
 .ad-consent-settings p { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 .ad-consent-settings .theme-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Redesign 2026-11 §4 R1-5: the five Settings groups (S11), each a one-line title and its rows. */
+.settings-group { display: grid; gap: var(--space-4); }
+.settings-group-title { margin: 0; overflow: hidden; font-size: var(--text-lg); text-overflow: ellipsis; white-space: nowrap; }
+.settings-group .calibration-settings, .settings-group .ad-consent-settings { margin: 0; }
+.settings-count { color: var(--color-ink); font-weight: 750; }
 .privacy-note { padding-block-start: var(--space-6); border-block-start: var(--border-hairline) solid var(--color-line); }
 .privacy-note p { max-inline-size: 42ch; margin: var(--space-3) 0 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 
@@ -663,10 +668,24 @@ input, select {
 .launch-gate h1 { font-size: clamp(2.6rem, 11vw, 4.8rem); }
 .launch-ad-frame { overflow: hidden; border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); box-shadow: var(--shadow-raised); }
 .frame-label { margin: 0; padding: var(--space-3) var(--space-4); border-block-end: var(--border-hairline) solid var(--color-line); color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 750; letter-spacing: 0.08em; }
-.ad-choice { display: grid; gap: var(--space-6); padding-block: var(--space-16); }
-.ad-choice h1 { font-size: clamp(2.2rem, 9vw, 3.6rem); }
-.ad-choice .page-copy { margin: 0; }
+/* Redesign 2026-11 §4 R1-5: the ad choice sheet over Home (S12). */
 .ad-choice-actions { display: grid; gap: var(--space-3); }
+.sheet-header h2 { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-copy { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
+.sheet-body > p:has(> [data-privacy-policy]) { margin: 0; font-size: var(--text-sm); }
+
+/* Redesign 2026-11 §4 R1-5: onboarding (S1), three steps with the step marker and a skip on each. */
+.onboarding { display: grid; align-content: start; gap: var(--space-6); }
+.onboarding-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-block-size: var(--control-height); }
+.onboarding-progress { color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 750; font-variant-numeric: tabular-nums; }
+.onboarding-body { display: grid; gap: var(--space-4); }
+.onboarding-body h1 { max-inline-size: none; margin: 0; overflow: hidden; font-size: clamp(1rem, 5.2vw, 2.25rem); letter-spacing: -0.02em; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.onboarding-body .page-copy { margin: 0; }
+.onboarding-reasons { display: grid; gap: var(--space-2); margin: 0; padding-inline-start: var(--space-5); color: var(--color-ink); font-size: var(--text-base); line-height: var(--leading-body); }
+.onboarding-earphone, .onboarding-denied { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
+.onboarding-denied { color: var(--color-ink); font-weight: 650; }
+.onboarding-actions, .onboarding-options { display: grid; gap: var(--space-3); margin-block-start: var(--space-2); }
+.onboarding-message { min-block-size: var(--space-6); margin: 0; color: var(--color-danger); font-size: var(--text-sm); line-height: var(--leading-body); }
 .launch-ad-frame iframe { display: block; inline-size: 100%; block-size: 15rem; border: 0; background: var(--color-surface); }
 
 @media (min-width: 44rem) {

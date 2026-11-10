@@ -1,8 +1,9 @@
 import { findMatchingSection } from '../domain/sections';
 import { recentSongs } from '../domain/library';
 import { practiceRange } from '../domain/models';
-import { libraryCopy, sectionCopy, uiFeedbackMessage, type AppLocale, type LibraryCopy } from '../i18n/catalog';
+import { libraryCopy, nativeAdCopy, sectionCopy, uiFeedbackMessage, type AppLocale, type LibraryCopy } from '../i18n/catalog';
 import type { PracticeTemplate } from '../storage/local-store';
+import { bottomSheetMarkup } from './bottom-sheet';
 import { escapeAttribute, escapeHtml, rangeText } from './practice-screen';
 
 /**
@@ -120,4 +121,36 @@ function recentSongsMarkup(templates: readonly PracticeTemplate[], copy: Library
       + `<button class="round-play" type="button" data-action="open-template" data-template-id="${escapeAttribute(song.id)}" aria-label="${escapeAttribute(copy.openSong(song.name))}">${ICONS.play}</button></li>`;
   }).join('');
   return `<section class="recent-songs" data-recent-songs aria-labelledby="recent-title"><div class="tab-section-heading"><h2 id="recent-title" class="tab-section-title">${escapeHtml(copy.recentTitle)}</h2><button class="button button-quiet" type="button" data-action="open-my-songs">${escapeHtml(copy.seeAll)}</button></div><ul class="song-list">${rows}</ul></section>`;
+}
+
+export interface AdChoiceSheetState {
+  locale: AppLocale;
+  /** The choice is being saved: neither button takes a press. */
+  saving: boolean;
+  /** Why the last choice was not saved; '' when there is none. */
+  message: string;
+  /** The privacy policy link, built by the app for the platform. */
+  privacyLink: string;
+}
+
+/**
+ * The Android ad choice sheet over Home after the first practice (S12, redesign §4 R1-5): the first practice, how
+ * the app is free, the two choices told apart, the privacy policy and where the choice can be changed. It has no
+ * close button and its backdrop closes nothing; the app shows its layer while it asks.
+ */
+export function adChoiceSheetMarkup(state: AdChoiceSheetState): string {
+  const copy = nativeAdCopy(state.locale);
+  const disabled = state.saving ? ' disabled' : '';
+  const choice = (consent: 'accepted' | 'declined', label: string, style: string) => `<button class="button ${style} button-wide" type="button" data-action="choose-ad-consent" data-ad-consent="${consent}" data-sheet-control="${consent}"${disabled}>${escapeHtml(label)}</button>`;
+  return bottomSheetMarkup({
+    id: 'ad-choice',
+    title: escapeHtml(copy.sheetTitle),
+    closeLabel: '',
+    dismissible: false,
+    body: `<p class="sheet-copy">${escapeHtml(copy.sheetFreeBody)}</p><p class="sheet-copy">${escapeHtml(copy.sheetChoiceBody)}</p>`
+      + `<div class="ad-choice-actions" role="group" aria-label="${escapeAttribute(copy.choiceGroupLabel)}">${choice('accepted', copy.personalisedOption, 'button-primary')}${choice('declined', copy.nonPersonalisedOption, 'button-secondary')}</div>`
+      + `<p class="sheet-message" data-ad-choice-message role="alert">${escapeHtml(state.message)}</p>`
+      + state.privacyLink
+      + `<p class="sheet-hint">${escapeHtml(copy.sheetChangeLater)}</p>`
+  });
 }

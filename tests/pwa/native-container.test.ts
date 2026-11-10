@@ -975,7 +975,7 @@ describe('native Capacitor delivery', () => {
       readFile(new URL('../../ios/App/App/VocalBridgeViewController.swift', import.meta.url), 'utf8'),
       readFile(new URL('../../ios/App/App/Info.plist', import.meta.url), 'utf8'),
       readFile(new URL('../../android/app/src/main/res/values/strings.xml', import.meta.url), 'utf8'),
-      readFile(new URL('../../src/ui/app.ts', import.meta.url), 'utf8')
+      readFile(new URL('../../src/ui/onboarding-screen.ts', import.meta.url), 'utf8')
     ]);
 
     expect(launchScreen).toContain('Vocal Drill');
@@ -983,7 +983,7 @@ describe('native Capacitor delivery', () => {
     expect(iosPlist).toContain('<string>Vocal Drill</string>');
     expect(androidStrings).toContain('<string name="app_name">Vocal Drill</string>');
     expect(androidStrings).toContain('<string name="title_activity_main">Vocal Drill</string>');
-    // Home's title line is "Today's practice" since redesign §4 R1-4; the ad choice still names the product.
+    // Home's title line is "Today's practice" since redesign §4 R1-4; the first onboarding step names the product (R1-5).
     expect(appUi).toContain('<p class="kicker">Vocal Drill</p>');
     expect(launchScreen).not.toContain('image="Splash"');
     expect(bridgeViewController).toContain('backgroundColor');

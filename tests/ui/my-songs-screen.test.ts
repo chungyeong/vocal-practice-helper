@@ -606,16 +606,16 @@ describe('My songs and the add-song sheet (redesign §4 R1-4, S7 and S3)', () =>
 
     it('closes only the dialog on back and on a tap outside it, and reports it open and closed', async () => {
       const onDeleteTemplate = vi.fn();
-      const onDialogOpenChange = vi.fn();
-      const app = await openMySongs([createTemplate()], { onDeleteTemplate, onDialogOpenChange });
+      const onOverlayOpenChange = vi.fn();
+      const app = await openMySongs([createTemplate()], { onDeleteTemplate, onOverlayOpenChange });
       toggle('song-1');
 
       click('[data-song-row="song-1"] [data-action="request-delete-template"]');
-      expect(onDialogOpenChange).toHaveBeenLastCalledWith(true);
+      expect(onOverlayOpenChange).toHaveBeenLastCalledWith(true);
       expect(app.handleBack()).toBe('handled');
       expect(root.querySelector('[role="alertdialog"]')).toBeNull();
       expect(view()).toBe('my-songs');
-      expect(onDialogOpenChange).toHaveBeenLastCalledWith(false);
+      expect(onOverlayOpenChange).toHaveBeenLastCalledWith(false);
 
       click('[data-song-row="song-1"] [data-action="request-delete-template"]');
       click('[data-dialog-backdrop]');

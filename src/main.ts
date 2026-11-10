@@ -24,7 +24,7 @@ import {
   stopRecordingBeforePracticeTeardown,
   type RecordingOperationToken
 } from './practice/recording-lifecycle';
-import { markLaunchGateSeen, nativePlatform } from './privacy';
+import { isNativeApp, markLaunchGateSeen, nativePlatform } from './privacy';
 import { createSettingsWiring } from './settings/settings-wiring';
 import { isDeleteDatabaseBlockedError, LocalPracticeStore, type LocalRecording, type PracticeTemplate } from './storage/local-store';
 import { renderApp, type AppPlatform, type LocalPracticeApp, type RenderAppOptions } from './ui/app';
@@ -109,13 +109,37 @@ function createAppNativeAds(view: () => LocalPracticeApp): NativeAds {
 }
 
 /** The RenderAppOptions that connect the app to the Android ads controller. */
-function nativeAdsAppOptions(ads: NativeAds): Pick<RenderAppOptions, 'onBeforeViewChange' | 'onViewChange' | 'onDialogOpenChange' | 'onOpenAdPrivacyOptions'> {
+function nativeAdsAppOptions(ads: NativeAds): Pick<RenderAppOptions, 'onBeforeViewChange' | 'onViewChange' | 'onOverlayOpenChange' | 'onOpenAdPrivacyOptions'> {
   return {
     onBeforeViewChange: (next) => ads.beforeViewChange(next),
     onViewChange: (view) => ads.afterViewChange(view),
-    onDialogOpenChange: (open) => ads.setDialogOpen(open),
+    // Every sheet and dialog the app opens hides the banner while it is open (redesign §4 R1-5).
+    onOverlayOpenChange: (open) => ads.setOverlayOpen(open),
     onOpenAdPrivacyOptions: () => void ads.openPrivacyOptions()
   };
+}
+
+/**
+ * Onboarding ② asks for the microphone once and closes what it got at once (redesign §4 R1-5): Practice asks for it
+ * again when it starts listening. A refusal, and a browser without a microphone, settle with false; onboarding says
+ * then that it can be allowed in Practice.
+ */
+async function requestMicrophonePermission(): Promise<boolean> {
+  const mediaDevices = navigator.mediaDevices as MediaDevices | undefined;
+  if (typeof mediaDevices?.getUserMedia !== 'function') {
+    return false;
+  }
+  let stream: MediaStream;
+  try {
+    stream = await mediaDevices.getUserMedia({ audio: true });
+  } catch (error) {
+    console.warn('Vocal Drill: the microphone was not given during onboarding', error);
+    return false;
+  }
+  for (const track of stream.getTracks()) {
+    track.stop();
+  }
+  return true;
 }
 
 async function bootstrap(rootElement: HTMLElement): Promise<void> {
@@ -276,6 +300,11 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     showLaunchGate: launchState.showLaunchGate,
     launchAdFrame: launchState.launchAdFrame,
     onDismissLaunchGate: () => markLaunchGateSeen(window.sessionStorage),
+    showOnboarding: !appSettings.onboardingCompleted,
+    practiceVisited: appSettings.practiceVisited,
+    // Only the web build keeps a browser history entry; no Capacitor native platform does (redesign §4 R1-5, §9.1).
+    webBackHistory: !isNativeApp() && nativePlatform() === null,
+    onRequestMicrophone: requestMicrophonePermission,
     platform,
     onExitRequested: () => {
       void appShell.moveToBackground().catch((error: unknown) => warnAppShellFailure('moving the app to the background', error));

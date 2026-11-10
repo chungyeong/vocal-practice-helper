@@ -375,11 +375,13 @@ criterion 7 below applies to the web build.
    `android` platform; the web build never requests that chunk.
 2. Format and places: an anchored adaptive banner at the bottom of Home
    (including its saved-practice list; from R1-4 Home's recent songs, with the
-   tab bar right above the banner, and never on 내 곡) and Settings. No other view shows an
-   ad: not the first-launch ad choice, the startup failure screen, Template Editor, Warm-up Editor, Practice, Recording or Result. Navigation away from Home or Settings starts hiding the
+   tab bar right above the banner, and never on 내 곡). From R1-5
+   (`specs/redesign-2026-11.md` §4 "R1-5 구현 기준") Settings no longer shows the banner.
+   No other view shows an ad: not onboarding, the startup failure screen, 내 곡,
+   Practice, Recording, Result or Settings. Navigation away from Home starts hiding the
    banner before the next view is rendered; returning shows it again. While any
-   confirmation dialog is open on Home or Settings (delete a template, a
-   recording, or all data), the banner is hidden.
+   sheet or confirmation dialog is open on Home (the ad choice sheet included),
+   the banner is hidden.
 3. Layout: the banner sits in space the page reserves at the bottom (its
    reported height plus the bottom system-bar inset), so no control, fixed
    dialog included, sits under the ad. The reserved space stays until the
@@ -392,11 +394,15 @@ criterion 7 below applies to the web build.
    - The existing Settings ad choice is shown on Android as "personalised ads" /
      "non-personalised ads". The stored value `accepted` means personalised and
      `declined` means non-personalised.
-   - While the stored choice is `unknown`, the Android app opens on a
-     first-launch ad choice screen instead of Home. It says that practice media
-     stays on the device and that Google AdMob may process device data for ads,
-     links to the privacy policy, and offers both choices. Until the student
-     chooses, the app neither initialises the SDK nor requests an ad.
+   - While the stored choice is `unknown`, the Android app asks with the ad
+     choice sheet (S12) the first time Home appears after a Practice visit
+     ended (R1-5; the first-launch ad choice screen was removed). The sheet says
+     that practice is ad-free and the banner sits only on Home, explains
+     personalised and non-personalised ads, links to the privacy policy, and
+     offers both choices; it cannot be dismissed without a choice. The choice is
+     saved first and the SDK is initialised only after a successful save. Until
+     the student chooses, the app neither loads the plugin, requests consent
+     information, initialises the SDK nor requests an ad.
    - After the choice, the app requests Google UMP consent information and shows
      Google's consent form when UMP says it is required. It requests ads only
      while UMP reports `canRequestAds`.
@@ -448,9 +454,10 @@ criterion 7 below applies to the web build.
 11. Delete all local data: after the database is deleted and before the app
    reloads, the Android app, when the ad plugin is loaded in this app process,
    resets the Google consent information (UMP), so the next launch asks again
-   like a first launch. It never loads the plugin only to do this: once a choice is
-   made the plugin is loaded in every app process, and Settings cannot be
-   reached before the choice. A consent form already open finishes first, so
+   like a first launch (onboarding again, then the ad choice sheet after the
+   next Practice visit). It never loads the plugin only to do this: once a choice is
+   made the plugin is loaded in every app process, and before the choice the
+   plugin was never loaded, so there is no consent information to reset. A consent form already open finishes first, so
    the reset is the last consent write, and a consent flow that started
    before the deletion never opens the form afterwards. A failed reset is
    reported as a warning like any other ad failure and does not stop the

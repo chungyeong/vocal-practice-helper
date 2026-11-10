@@ -1,6 +1,6 @@
 import { appSourceCopy, bootstrapFailureCopy, nativeAdCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, newSongName, builtinWarmupName, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
-import { liveVerdictWords, practiceScreenCopy, practiceTargetStatus, sectionCopy } from '../../src/i18n/catalog';
+import { libraryCopy, liveVerdictWords, onboardingCopy, practiceScreenCopy, practiceTargetStatus, sectionCopy, settingsGroupCopy } from '../../src/i18n/catalog';
 import type { LiveVerdict } from '../../src/practice/live-verdict';
 import { readFileSync } from 'node:fs';
 
@@ -810,14 +810,16 @@ describe('the Practice live verdict copy', () => {
   });
 });
 
-// Native app ads (Android, Google AdMob) 5: the first-launch ad choice, the Android Settings labels and
-// the privacy options button, in all six app languages.
+// Native app ads (Android, Google AdMob) 5: the ad choice sheet after the first practice (redesign §4 R1-5 S12),
+// the Android Settings labels and the privacy options button, in all six app languages.
 describe('native app ad copy', () => {
   const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
   const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
   const FIELDS = [
-    'choiceTitle',
-    'choiceBody',
+    'sheetTitle',
+    'sheetFreeBody',
+    'sheetChoiceBody',
+    'sheetChangeLater',
     'choiceGroupLabel',
     'personalisedOption',
     'nonPersonalisedOption',
@@ -840,15 +842,16 @@ describe('native app ad copy', () => {
     }
   });
 
-  it.each(LOCALES)('names Google AdMob on the choice screen and tells the two choices apart in %s', (locale) => {
+  it.each(LOCALES)('names Google AdMob in the choice sheet and tells the two choices apart in %s', (locale) => {
     const copy = nativeAdCopy(locale);
 
-    expect(copy.choiceBody).toContain('Google AdMob');
+    expect(copy.sheetChoiceBody).toContain('Google AdMob');
+    expect(copy.settingsHint).toContain('Google AdMob');
     expect(copy.personalisedOption).not.toBe(copy.nonPersonalisedOption);
     expect(copy.privacyOptionsAction).not.toBe(settingsDataCopy(locale).privacyPolicyLinkLabel);
   });
 
-  // Native app ads 5: the choice screen says, in each language, that practice media stays on the device
+  // Native app ads 5: the choice sheet says, in each language, that practice media stays on the device
   // and that Google AdMob may process device data.
   it.each([
     ['ko', '이 기기에만 저장됩니다', '기기 데이터를 처리할 수 있습니다'],
@@ -857,8 +860,8 @@ describe('native app ad copy', () => {
     ['zh-CN', '只保存在此设备上', '可能会处理广告 ID 等设备数据'],
     ['zh-TW', '只會儲存在這部裝置上', '可能會處理廣告 ID 等裝置資料'],
     ['es', 'se quedan en este dispositivo', 'puede tratar datos del dispositivo']
-  ] as const)('says on the %s choice screen that media stays on the device and AdMob may process device data', (locale, onDevice, deviceData) => {
-    const body = nativeAdCopy(locale).choiceBody;
+  ] as const)('says in the %s choice sheet that media stays on the device and AdMob may process device data', (locale, onDevice, deviceData) => {
+    const body = nativeAdCopy(locale).sheetChoiceBody;
 
     expect(body).toContain(onDevice);
     expect(body).toContain(deviceData);
@@ -867,6 +870,128 @@ describe('native app ad copy', () => {
   it('labels the choices as personalised and non-personalised ads in English', () => {
     expect(nativeAdCopy('en').personalisedOption).toBe('Personalised ads');
     expect(nativeAdCopy('en').nonPersonalisedOption).toBe('Non-personalised ads');
+  });
+
+  // Redesign 2026-11 §4 R1-5: the sheet's Korean wording, and the banner is only on Home (no longer in Settings).
+  it('writes the sheet with the Korean wording of the SDD and names the Settings group it can be changed in', () => {
+    const copy = nativeAdCopy('ko');
+    expect(copy.sheetTitle).toBe('첫 연습을 마쳤어요');
+    expect(copy.sheetChangeLater).toBe('설정 → 광고·개인정보에서 언제든 바꿀 수 있어요');
+    expect(copy.sheetFreeBody).toContain('홈 화면 아래 배너');
+    expect(copy.sheetFreeBody).toContain('연습 화면에는 광고가 없어요');
+    expect(copy.settingsHint).toContain('홈 화면 하단에만');
+    for (const locale of LOCALES) {
+      expect(nativeAdCopy(locale).sheetChangeLater, locale).toContain(settingsGroupCopy(locale).privacy);
+    }
+  });
+
+  it.each(LOCALES)('names Home in the sheet and the Settings ad hint as the Home tab does in %s', (locale) => {
+    const home = libraryCopy(locale).homeTab;
+    expect(nativeAdCopy(locale).sheetFreeBody).toContain(home);
+    expect(nativeAdCopy(locale).settingsHint).toContain(home);
+  });
+
+  it.each([
+    ['ko', '홈과 설정'],
+    ['en', 'Home and Settings'],
+    ['ja', 'ホームと設定'],
+    ['zh-CN', '主页和设置'],
+    ['zh-TW', '首頁和設定'],
+    ['es', 'Inicio y Configuración']
+  ] as const)('no longer says in %s that the banner shows on Home and Settings', (locale, homeAndSettings) => {
+    expect(nativeAdCopy(locale).settingsHint).not.toContain(homeAndSettings);
+  });
+});
+
+// Redesign 2026-11 §4 R1-5: onboarding (S1), the Settings groups (S11) and the generic settings save failure, in all
+// six languages, with the Korean wording the SDD names.
+describe('onboarding and Settings group copy (redesign §4 R1-5)', () => {
+  const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+  const OTHER_LOCALES = ['ja', 'zh-CN', 'zh-TW', 'es'] as const;
+  const TEXT_FIELDS = ['skip', 'valueTitle', 'next', 'microphoneTitle', 'earphoneGuide', 'allowMicrophone', 'later', 'startTitle', 'microphoneDenied', 'homeOption'] as const;
+  const GROUP_FIELDS = ['general', 'audio', 'privacy', 'data', 'about', 'earphoneGuideAction', 'recordingCountUnknown'] as const;
+
+  it('writes the onboarding steps with the Korean wording of the SDD', () => {
+    const copy = onboardingCopy('ko');
+    expect(copy.valueTitle).toBe('내 음정을 보면서 연습해요');
+    expect(copy.valueLines).toHaveLength(2);
+    expect(copy.microphoneReasons).toHaveLength(2);
+    expect(copy.skip).toBe('건너뛰기');
+    expect(copy.next).toBe('다음');
+    expect(copy.allowMicrophone).toBe('마이크 허용');
+    expect(copy.later).toBe('나중에');
+    expect(copy.homeOption).toBe('홈으로');
+    expect(copy.microphoneDenied).toBe('연습 화면에서 다시 허용할 수 있어요');
+    expect(copy.earphoneGuide).toContain('이어폰');
+  });
+
+  it('writes every onboarding text in each language without Hangul or pasted English', () => {
+    const english = onboardingCopy('en');
+    for (const field of TEXT_FIELDS) {
+      expect(onboardingCopy('ko')[field], field).toMatch(KOREAN);
+      expect(english[field], field).not.toMatch(KOREAN);
+      for (const locale of OTHER_LOCALES) {
+        expect(onboardingCopy(locale)[field], `${locale} ${field}`).not.toMatch(KOREAN);
+        expect(onboardingCopy(locale)[field], `${locale} ${field}`).not.toBe(english[field]);
+      }
+    }
+    for (const locale of ['en', ...OTHER_LOCALES] as const) {
+      const copy = onboardingCopy(locale);
+      expect(copy.valueLines, locale).toHaveLength(2);
+      expect(copy.microphoneReasons, locale).toHaveLength(2);
+      expect([...copy.valueLines, ...copy.microphoneReasons].join(' '), locale).not.toMatch(KOREAN);
+    }
+  });
+
+  it('names the Settings groups as the SDD does in Korean, and in every language', () => {
+    const copy = settingsGroupCopy('ko');
+    expect([copy.general, copy.audio, copy.privacy, copy.data, copy.about]).toEqual(['일반', '오디오', '광고·개인정보', '데이터', '정보']);
+    expect(copy.earphoneGuideAction).toBe('이어폰 안내 다시 보기');
+    const english = settingsGroupCopy('en');
+    for (const field of GROUP_FIELDS) {
+      expect(english[field], field).not.toMatch(KOREAN);
+      for (const locale of OTHER_LOCALES) {
+        expect(settingsGroupCopy(locale)[field], `${locale} ${field}`).not.toMatch(KOREAN);
+        // Spanish writes "General" and "Audio" as English does.
+        if (locale !== 'es') {
+          expect(settingsGroupCopy(locale)[field], `${locale} ${field}`).not.toBe(english[field]);
+        }
+      }
+    }
+    expect(settingsGroupCopy('es').privacy).not.toBe(english.privacy);
+  });
+
+  it('writes no empty onboarding, ad choice sheet or Settings group text in any language', () => {
+    const LOCALES = ['ko', 'en', ...OTHER_LOCALES] as const;
+    for (const locale of LOCALES) {
+      const onboarding = onboardingCopy(locale);
+      const groups = settingsGroupCopy(locale);
+      const texts: Array<[string, string]> = [
+        ...TEXT_FIELDS.map((field): [string, string] => [`onboarding ${field}`, onboarding[field]]),
+        ...[...onboarding.valueLines, ...onboarding.microphoneReasons].map((line, index): [string, string] => [`onboarding line ${index}`, line]),
+        ['onboarding progressLabel', onboarding.progressLabel(1, 3)],
+        ...GROUP_FIELDS.map((field): [string, string] => [`group ${field}`, groups[field]]),
+        ['group recordingCount', groups.recordingCount(2)],
+        ...(['sheetTitle', 'sheetFreeBody', 'sheetChoiceBody', 'sheetChangeLater', 'choiceGroupLabel', 'personalisedOption', 'nonPersonalisedOption'] as const)
+          .map((field): [string, string] => [`ad choice ${field}`, nativeAdCopy(locale)[field]])
+      ];
+      for (const [name, text] of texts) {
+        expect(text.trim().length, `${locale} ${name}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('counts recordings with the plural forms of English and Spanish', () => {
+    expect([0, 1, 2].map((count) => settingsGroupCopy('en').recordingCount(count))).toEqual(['0 recordings', '1 recording', '2 recordings']);
+    expect([1, 5].map((count) => settingsGroupCopy('es').recordingCount(count))).toEqual(['1 grabación', '5 grabaciones']);
+    expect(settingsGroupCopy('ko').recordingCount(3)).toBe('녹음 3개');
+  });
+
+  it('says a settings save failed in the wording of the SDD', () => {
+    expect(uiFeedbackMessage('ko', 'settings-save-failed')).toBe('설정을 저장하지 못했어요');
+    for (const locale of ['en', ...OTHER_LOCALES] as const) {
+      expect(uiFeedbackMessage(locale, 'settings-save-failed'), locale).not.toMatch(KOREAN);
+    }
   });
 });
 

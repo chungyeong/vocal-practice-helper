@@ -41,6 +41,8 @@ The launch gate is the only ad-capable surface. It has a plainly labeled frame,
 one local privacy statement, and an always-available Continue button. It uses
 session-scoped state; closing it prevents a second appearance during that app
 session. If consent/configuration/network is absent, it is skipped.
+From R1-5 onboarding (`specs/redesign-2026-11.md` §4 "R1-5 구현 기준") opens
+after the launch gate on a first run.
 
 ### Home and library
 

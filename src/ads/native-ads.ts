@@ -21,13 +21,15 @@ export interface NativeAds {
   setConsent(consent: AdConsent): Promise<void>;
   beforeViewChange(next: AppViewName): void;
   afterViewChange(view: AppViewName): void;
-  setDialogOpen(open: boolean): void;
+  /** A sheet or dialog is open over the view (true) or none is any more (false); the banner hides meanwhile. */
+  setOverlayOpen(open: boolean): void;
   openPrivacyOptions(): Promise<void>;
   clearStoredData(): Promise<void>;
   dispose(): Promise<void>;
 }
 
-const AD_VIEWS: ReadonlySet<AppViewName> = new Set<AppViewName>(['home', 'settings']);
+// Redesign 2026-11 §4 R1-5, §8: the banner is on Home only.
+const AD_VIEWS: ReadonlySet<AppViewName> = new Set<AppViewName>(['home']);
 // The plugin's PrivacyOptionsRequirementStatus enum is not exported from its
 // entry point; the native side sends the UMP status name.
 const PRIVACY_OPTIONS_REQUIRED: string = 'REQUIRED';
@@ -44,7 +46,7 @@ class NativeAdsController implements NativeAds {
   private canRequestAds = false;
   private disposed = false;
   private onAdView = false;
-  private dialogOpen = false;
+  private overlayOpen = false;
   private banner: BannerState = 'none';
   private bannerNpa = false;
   // The consent form call in flight, so delete all local data can let it settle before the reset (Native app ads 11).
@@ -84,8 +86,8 @@ class NativeAdsController implements NativeAds {
     this.syncBanner();
   }
 
-  setDialogOpen(open: boolean): void {
-    this.dialogOpen = open;
+  setOverlayOpen(open: boolean): void {
+    this.overlayOpen = open;
     this.syncBanner();
   }
 
@@ -265,7 +267,7 @@ class NativeAdsController implements NativeAds {
       }
       return;
     }
-    if (!this.onAdView || this.dialogOpen) {
+    if (!this.onAdView || this.overlayOpen) {
       if (this.banner === 'shown') {
         this.hideBanner(mod);
       }
@@ -361,7 +363,7 @@ export function createNativeAds(deps: NativeAdsDeps): NativeAds {
     setConsent: (consent) => controller.setConsent(consent),
     beforeViewChange: (next) => controller.beforeViewChange(next),
     afterViewChange: (view) => controller.afterViewChange(view),
-    setDialogOpen: (open) => controller.setDialogOpen(open),
+    setOverlayOpen: (open) => controller.setOverlayOpen(open),
     openPrivacyOptions: () => controller.openPrivacyOptions(),
     clearStoredData: () => controller.clearStoredData(),
     dispose: () => controller.dispose()

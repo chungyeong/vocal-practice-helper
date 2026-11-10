@@ -2,7 +2,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { URL as NodeURL } from 'node:url';
-import { settingsDataCopy, uiFeedbackMessage, type UiFeedbackMessageKey } from '../../src/i18n/catalog';
+import { createTranslator, nativeAdCopy, onboardingCopy, settingsDataCopy, settingsGroupCopy, uiFeedbackMessage, type AppLocale, type UiFeedbackMessageKey } from '../../src/i18n/catalog';
 import { renderApp as renderProductionApp } from '../../src/ui/app';
 import { LocalPracticeStore, type LocalRecording, type RecordingSummary } from '../../src/storage/local-store';
 
@@ -342,8 +342,9 @@ describe('settings saved recordings and local data controls', () => {
     expect(contact?.getAttribute('href')).toContain(`subject=${encodeURIComponent('[Vocal Drill] Feedback')}`);
   });
 
-  // Privacy policy page: the web build links the same-origin page right beside the notices link.
-  it('links the same-origin privacy policy page beside the notices link in the web build', () => {
+  // Privacy policy page: the web build links the same-origin page. Redesign 2026-11 §4 R1-5 moves it to the ads and
+  // privacy group and the notices link to the about group.
+  it('links the same-origin privacy policy page in the ads and privacy group and the notices in the about group in the web build', () => {
     renderApp(root);
 
     openSettings(root);
@@ -351,8 +352,9 @@ describe('settings saved recordings and local data controls', () => {
     const notices = root.querySelector<HTMLAnchorElement>('[data-third-party-notices]');
     const privacy = root.querySelector<HTMLAnchorElement>('[data-privacy-policy]');
     expect(privacy).not.toBeNull();
-    expect(notices?.parentElement?.nextElementSibling).toBe(privacy?.parentElement);
-    expect(privacy?.closest('[data-local-data-controls]')).not.toBeNull();
+    expect(root.querySelectorAll('[data-privacy-policy]')).toHaveLength(1);
+    expect(privacy?.closest('[data-settings-group="privacy"]')).not.toBeNull();
+    expect(notices?.closest('[data-settings-group="about"]')).not.toBeNull();
     expect(privacy?.getAttribute('href')).toBe('/privacy/');
     expect(privacy?.getAttribute('target')).toBe('_blank');
     expect(privacy?.getAttribute('rel')).toContain('noopener');
@@ -689,5 +691,193 @@ describe('opening a saved recording from its Settings row (truthfulness 6)', () 
 
     expect(root.querySelector('[data-saved-recording-id="recording-1"]')).not.toBeNull();
     expect(deleteButton()?.disabled).toBe(false);
+  });
+});
+
+// Redesign 2026-11 §4 "R1-5 구현 기준", 설정 (S11): five groups from the top, each a title and its rows; the settings
+// that were there are only moved. The audio group shows the earphone guide of onboarding ② again in a sheet without
+// any permission request, and the data group says how many recordings are saved.
+describe('the Settings groups (S11)', () => {
+  const LOCALES: readonly AppLocale[] = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'];
+  const GROUPS = ['general', 'audio', 'privacy', 'data', 'about'] as const;
+  let root: HTMLDivElement;
+
+  beforeEach(() => {
+    root = document.createElement('div');
+    document.body.append(root);
+  });
+
+  afterEach(() => {
+    root.remove();
+    vi.unstubAllGlobals();
+  });
+
+  const group = (name: string) => root.querySelector<HTMLElement>(`[data-settings-group="${name}"]`);
+
+  it.each(LOCALES)('shows the five groups in order with their titles in %s', (locale) => {
+    renderApp(root, { locale, languagePreference: locale });
+    openSettings(root);
+    const copy = settingsGroupCopy(locale);
+
+    const groups = Array.from(root.querySelectorAll<HTMLElement>('[data-settings-group]'));
+    expect(groups.map((element) => element.dataset.settingsGroup)).toEqual([...GROUPS]);
+    expect(groups.map((element) => element.querySelector('.settings-group-title')?.textContent)).toEqual([
+      copy.general, copy.audio, copy.privacy, copy.data, copy.about
+    ]);
+    for (const element of groups) {
+      const title = element.querySelector('.settings-group-title');
+      expect(title?.id).not.toBe('');
+      expect(element.getAttribute('aria-labelledby')).toBe(title?.id);
+    }
+  });
+
+  it.each(LOCALES)('starts with the first group under a heading of the Settings title alone in %s', (locale) => {
+    renderApp(root, { locale, languagePreference: locale });
+    openSettings(root);
+    const page = root.querySelector<HTMLElement>('.settings-page');
+    const heading = page?.querySelector<HTMLElement>(':scope > h1');
+    const title = createTranslator(locale).t('navigation.settings');
+
+    expect(page?.getAttribute('aria-labelledby')).toBe('settings-title');
+    expect(heading?.id).toBe('settings-title');
+    expect(heading?.textContent).toBe(title);
+    expect(root.querySelector('.page-label')?.textContent).toBe(title);
+    // The header already shows the title, so the page heading is for assistive technology only.
+    expect(heading?.classList.contains('visually-hidden')).toBe(true);
+    const shown = Array.from(page?.children ?? []).filter((child) => child !== heading);
+    expect((shown[0] as HTMLElement | undefined)?.dataset.settingsGroup).toBe('general');
+    expect(page?.querySelector(':scope > .kicker, :scope > .page-copy')).toBeNull();
+  });
+
+  it('places every existing setting in its group', () => {
+    renderApp(root, { locale: 'ko', languagePreference: 'ko' });
+    openSettings(root);
+
+    expect(group('general')?.querySelector('.language-settings')).not.toBeNull();
+    expect(group('general')?.querySelector('.theme-settings [data-theme-option="dark"]')).not.toBeNull();
+    expect(group('general')?.querySelector('.notation-settings')).not.toBeNull();
+    expect(group('audio')?.querySelector('.calibration-settings input[name="microphone-calibration"]')).not.toBeNull();
+    expect(group('audio')?.querySelector('[data-action="open-earphone-guide"]')).not.toBeNull();
+    expect(group('privacy')?.querySelector('.ad-consent-settings')).not.toBeNull();
+    expect(group('privacy')?.querySelector('#privacy-title')).not.toBeNull();
+    expect(group('privacy')?.querySelector('[data-privacy-policy]')).not.toBeNull();
+    expect(group('data')?.querySelector('[data-saved-recordings]')).not.toBeNull();
+    expect(group('data')?.querySelector('[data-action="request-delete-all-data"]')).not.toBeNull();
+    expect(group('about')?.querySelector('[data-third-party-notices]')).not.toBeNull();
+    expect(group('about')?.querySelector('[data-contact-link]')).not.toBeNull();
+    // The language, theme and notation come first, in this order.
+    const general = Array.from(group('general')?.querySelectorAll('fieldset') ?? [], (fieldset) => fieldset.className);
+    expect(general).toEqual(['language-settings', 'theme-settings', 'theme-settings notation-settings']);
+  });
+
+  it('says on Android that the banner is only at the bottom of Home', () => {
+    for (const locale of LOCALES) {
+      expect(nativeAdCopy(locale).settingsHint, locale).not.toMatch(/설정|Settings|設定|设置|Configuración/);
+    }
+    expect(nativeAdCopy('ko').settingsHint).toContain('홈 화면 하단에만');
+    expect(nativeAdCopy('en').settingsHint).toContain('only at the bottom of Home');
+  });
+
+  describe('the earphone guide sheet', () => {
+    const layer = () => root.querySelector<HTMLElement>('[data-sheet-layer="earphone"]');
+
+    it.each(LOCALES)('shows the microphone and earphone guide of onboarding without a permission request in %s', (locale) => {
+      const onRequestMicrophone = vi.fn(async () => true);
+      renderApp(root, { locale, languagePreference: locale, onRequestMicrophone });
+      openSettings(root);
+      expect(layer()?.hidden).toBe(true);
+
+      root.querySelector<HTMLButtonElement>('[data-action="open-earphone-guide"]')?.click();
+
+      const copy = onboardingCopy(locale);
+      expect(layer()?.hidden).toBe(false);
+      expect(root.querySelector('[data-action="open-earphone-guide"]')?.textContent).toBe(settingsGroupCopy(locale).earphoneGuideAction);
+      expect(layer()?.querySelector('h2')?.textContent).toBe(copy.microphoneTitle);
+      for (const line of [...copy.microphoneReasons, copy.earphoneGuide]) {
+        expect(layer()?.textContent).toContain(line);
+      }
+      expect(layer()?.querySelector('[data-action="onboarding-allow-microphone"]')).toBeNull();
+      expect(layer()?.textContent).not.toContain(copy.allowMicrophone);
+      for (const button of layer()?.querySelectorAll<HTMLButtonElement>('button') ?? []) {
+        button.click();
+      }
+      expect(onRequestMicrophone).not.toHaveBeenCalled();
+    });
+
+    it('closes by its close button, an outside tap and back, and keeps Settings inert while open', () => {
+      const app = renderApp(root);
+      openSettings(root);
+      const open = () => root.querySelector<HTMLButtonElement>('[data-action="open-earphone-guide"]')?.click();
+
+      open();
+      expect(root.querySelector('.settings-page')?.hasAttribute('inert')).toBe(true);
+      expect(layer()?.contains(document.activeElement)).toBe(true);
+      layer()?.querySelector<HTMLElement>('[data-sheet="earphone"] [data-action="close-sheet"]')?.click();
+      expect(layer()?.hidden).toBe(true);
+      expect(root.querySelector('.settings-page')?.hasAttribute('inert')).toBe(false);
+      expect(document.activeElement?.getAttribute('data-action')).toBe('open-earphone-guide');
+
+      open();
+      layer()?.querySelector<HTMLElement>('.sheet-backdrop')?.click();
+      expect(layer()?.hidden).toBe(true);
+
+      open();
+      expect(app.handleBack()).toBe('handled');
+      expect(layer()?.hidden).toBe(true);
+      expect(root.querySelector<HTMLElement>('[data-view]')?.dataset.view).toBe('settings');
+    });
+
+    it('is closed when Settings opens again, and Settings takes no press behind it', () => {
+      const app = renderApp(root);
+      openSettings(root);
+      root.querySelector<HTMLButtonElement>('[data-action="open-earphone-guide"]')?.click();
+      root.querySelector<HTMLButtonElement>('[data-theme-option="dark"]')?.click();
+      expect(root.querySelector('[data-theme-option="dark"]')?.getAttribute('aria-pressed')).toBe('false');
+
+      app.navigate('home');
+      openSettings(root);
+
+      expect(layer()?.hidden).toBe(true);
+    });
+  });
+
+  describe('the saved recordings count', () => {
+    const count = () => root.querySelector('[data-saved-recordings-count]')?.textContent;
+
+    it.each([
+      ['en', 0, '0 recordings'],
+      ['en', 1, '1 recording'],
+      ['en', 2, '2 recordings'],
+      ['es', 1, '1 grabación'],
+      ['es', 3, '3 grabaciones'],
+      ['ko', 2, '녹음 2개'],
+      ['ja', 2, '録音 2件'],
+      ['zh-CN', 2, '2 条录音'],
+      ['zh-TW', 2, '2 筆錄音']
+    ] as const)('counts the saved recordings in %s: %s', async (locale, total, expected) => {
+      const recordings = Array.from({ length: total }, (_, index) => createSummary({ id: `recording-${index}` }));
+      renderApp(root, { locale, languagePreference: locale, onListRecordings: async () => recordings });
+      openSettings(root);
+
+      await vi.waitFor(() => expect(count()).toBe(expected));
+      expect(settingsGroupCopy(locale).recordingCount(total)).toBe(expected);
+      expect(root.querySelectorAll('[data-saved-recording-id]')).toHaveLength(total);
+    });
+
+    it('shows no count of 0 when the list cannot be loaded, and the count once it loads again', async () => {
+      const onListRecordings = vi.fn()
+        .mockRejectedValueOnce(new Error('IndexedDB internal detail'))
+        .mockResolvedValueOnce([createSummary()]);
+      renderApp(root, { locale: 'en', languagePreference: 'en', onListRecordings });
+      openSettings(root);
+
+      await vi.waitFor(() => expect(root.querySelector('.settings-message')?.textContent).toBe(settingsDataCopy('en').recordingsLoadFailed));
+      expect(count()).toBe(settingsGroupCopy('en').recordingCountUnknown);
+      expect(count()).not.toContain('0');
+
+      root.querySelector<HTMLButtonElement>('[data-action="open-library"]')?.click();
+      openSettings(root);
+      await vi.waitFor(() => expect(count()).toBe('1 recording'));
+    });
   });
 });

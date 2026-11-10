@@ -13,7 +13,7 @@ const PUBLIC_PAGE = 'https://vocal-drill.pages.dev/privacy/';
 const STYLESHEET_PATH = '/privacy/privacy.css';
 const CONTACT_ADDRESS = 'owner@example.com';
 const GOOGLE_PARTNER_POLICY = 'https://policies.google.com/technologies/partner-sites';
-const EFFECTIVE_DATE = '2026-11-08';
+const EFFECTIVE_DATE = '2026-11-10';
 const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 
 type PolicyLanguage = 'ko' | 'en';
@@ -24,7 +24,14 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
   ko: {
     1: ['개인 개발자', CONTACT_ADDRESS],
     2: ['원곡 오디오', '녹음', '영상', '피치 데이터', '템플릿', '설정', '기기에만 저장', '계정이 없', '서버도 없'],
-    3: ['마이크는 연습하는 목소리의 음높이를 분석', '카메라는 영상 녹음을 선택했을 때', '연습하거나 녹음하는 동안에만 사용'],
+    3: [
+      '마이크는 연습하는 목소리의 음높이를 분석',
+      '카메라는 영상 녹음을 선택했을 때',
+      // Redesign §4 R1-5 onboarding ②: one permission request, the microphone closed at once.
+      '처음 실행할 때 안내 화면에서 마이크 권한을 한 번 요청할 수 있으며',
+      '받은 마이크는 바로 닫습니다',
+      '연습하거나 녹음하는 동안에만 분석하거나 녹음'
+    ],
     4: [
       'Android 앱은 Google AdMob 광고를 표시합니다',
       'Google 모바일 광고 SDK는 다음 데이터를 자동으로 수집하고 공유합니다',
@@ -42,8 +49,8 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       '이 선택은 앱의 설정에서 언제든지 바꿀 수 있습니다',
       '동의가 필요한 지역의 사용자에게는 Google의 동의 양식이 표시됩니다',
       'Android 설정에서 재설정하거나 삭제',
-      // Native app ads 2, 5: where the app shows ads, and the privacy options button.
-      '배너 광고는 홈과 설정 화면 하단에만 표시',
+      // Native app ads 2, 5 and redesign §4 R1-5: the banner is on Home only, and the privacy options button.
+      '배너 광고는 홈 화면 하단에만 표시',
       '연습, 녹음, 결과 화면에는 광고가 없습니다',
       'Google이 요구하는 경우 설정에 개인정보 옵션 버튼이 표시'
     ],
@@ -55,6 +62,8 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       // Native app ads 11: delete-all resets the ad consent; what the Google SDKs keep goes only with the app's storage.
       '광고 동의 정보도 초기화',
       '광고 선택을 다시 묻습니다',
+      // Redesign §4 R1-5: the choice is asked after the first practice, not at the start.
+      '첫 연습을 마치면',
       'Google SDK가 자체적으로 보관하는 데이터',
       '앱을 삭제하거나 Android 설정에서 앱의 저장공간을 지워야만 삭제됩니다'
     ],
@@ -67,7 +76,10 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
     3: [
       'requests the microphone to analyse the pitch of your voice',
       'requests the camera to film your practice when you choose a video recording',
-      'used only while you practise or record'
+      // Redesign §4 R1-5 onboarding ②: one permission request, the microphone closed at once.
+      'may also ask for microphone permission once during first-run onboarding',
+      'closes the microphone right away',
+      'analysed or recorded only while you practise or record'
     ],
     4: [
       'The Android app shows ads from Google AdMob',
@@ -86,8 +98,8 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       "change the choice at any time in the app's Settings",
       "Users in regions that require it see Google's consent form",
       'reset or delete your advertising ID in Android settings',
-      // Native app ads 2, 5: where the app shows ads, and the privacy options button.
-      'A banner ad appears only at the bottom of Home and Settings',
+      // Native app ads 2, 5 and redesign §4 R1-5: the banner is on Home only, and the privacy options button.
+      'A banner ad appears only at the bottom of Home;',
       'Practice, Recording and Result show no ads',
       'When Google requires it, Settings shows a privacy options button'
     ],
@@ -99,6 +111,7 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       // Native app ads 11: delete-all resets the ad consent; what the Google SDKs keep goes only with the app's storage.
       'also resets your ad consent',
       'asks for your ad choice again',
+      'once you finish your first practice',
       'Data the Google SDKs in the Android app keep for themselves',
       "is removed only by uninstalling the app or by clearing the app's storage in Android settings"
     ],
@@ -111,13 +124,15 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
 const FORBIDDEN_PHRASES: Record<PolicyLanguage, readonly RegExp[]> = {
   ko: [
     /암호화되지 않/, /수집하지 않/, /공유하지 않/, /AdMob 광고를 표시하지 않/,
-    /배너 광고는 표시되지 않/, /앱\s*오프닝|앱\s*오픈|오프닝\s*광고/, /비맞춤형 광고를 선택한 경우에도/, /개인정보 옵션 버튼이 표시되지 않/
+    /배너 광고는 표시되지 않/, /앱\s*오프닝|앱\s*오픈|오프닝\s*광고/, /비맞춤형 광고를 선택한 경우에도/, /개인정보 옵션 버튼이 표시되지 않/,
+    /홈과 설정 화면/, /다시 시작되면 광고 선택을 다시 묻/
   ],
   en: [
     /not encrypted/i, /unencrypted/i, /does not collect/i, /does not share/i, /no ads from/i,
     /banner ads? (does|do) not appear/i, /app\s+open/i, /full[-\s]?screen\s+ads?\b/i, /when\s+you\s+return\s+to\s+the\s+app/i,
     /even with non-personalised ads/i,
-    /never shows a privacy options button/i
+    /never shows a privacy options button/i,
+    /Home and Settings/, /asks for your ad choice again when it restarts/
   ]
 };
 
