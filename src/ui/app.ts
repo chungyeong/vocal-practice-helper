@@ -104,7 +104,7 @@ import {
   type LanguagePreference
 } from '../i18n/catalog';
 
-type View = 'launch' | 'ad-choice' | 'home' | 'my-songs' | 'practice' | 'result-audio' | 'result-video' | 'settings';
+type View = 'launch' | 'ad-choice' | 'onboarding' | 'home' | 'my-songs' | 'practice' | 'result-audio' | 'result-video' | 'settings';
 export type AppViewName = View;
 /** 'android' is the Capacitor Android app, which shows Google AdMob ads (Native app ads); every other build is 'web'. */
 export type AppPlatform = 'web' | 'android';
@@ -180,7 +180,9 @@ const SETTINGS_SAVE_FAILURE_KEYS: Record<SettingsField, UiFeedbackMessageKey> = 
   adConsent: 'settings-ad-consent-save-failed',
   microphoneCalibrationCents: 'settings-calibration-save-failed',
   noteNotation: 'settings-notation-save-failed',
-  showReference: 'settings-reference-display-save-failed'
+  showReference: 'settings-reference-display-save-failed',
+  onboardingCompleted: 'settings-save-failed',
+  practiceVisited: 'settings-save-failed'
 };
 
 export interface LocalPracticeApp {
@@ -308,6 +310,15 @@ export interface RenderAppOptions {
   onLanguageChange?: (language: LanguagePreference) => Promise<void> | void;
   onCalibrationChange?: (cents: number) => Promise<void> | void;
   onAdConsentChange?: (consent: AdConsent) => Promise<void> | void;
+  /**
+   * The choice made in the Android ad choice sheet (redesign §4 R1-5 S12), saved before the ads hear of it; settles
+   * with whether it was saved.
+   */
+  onAdChoice?: (consent: Exclude<AdConsent, 'unknown'>) => Promise<boolean> | boolean;
+  /** Onboarding was finished or skipped (redesign §4 R1-5): it is saved so it is not shown again. */
+  onOnboardingCompleted?: () => Promise<void> | void;
+  /** The student left Practice for the first time (redesign §4 R1-5): saved, so the ad choice sheet asks after a restart. */
+  onPracticeVisited?: () => Promise<void> | void;
   /** Default 'both'. How note names are written on a Korean screen (redesign §5-2). */
   noteNotation?: NoteNotation;
   onNoteNotationChange?: (notation: NoteNotation) => Promise<void> | void;
@@ -1667,6 +1678,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         return 'handled';
       case 'home':
       case 'ad-choice':
+      case 'onboarding':
       case 'launch':
         // The app goes to the background: a template load still pending must not navigate there.
         // The ad choice stays unknown, so it is asked again.

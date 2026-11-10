@@ -32,6 +32,10 @@ export interface AppSettings {
   noteNotation: NoteNotation;
   /** Whether Practice shows the reference notes (redesign §5-1 S4a). */
   showReference: boolean;
+  /** Onboarding (S1) was finished or skipped, so it is not shown again (redesign §4 R1-5). */
+  onboardingCompleted: boolean;
+  /** The student has left Practice once: the Android ad choice sheet (S12) asks on the next Home (redesign §4 R1-5). */
+  practiceVisited: boolean;
 }
 
 export interface TemplateSource {
@@ -478,7 +482,9 @@ export class LocalPracticeStore {
       microphoneCalibrationCents: normalizeCalibration(saved?.microphoneCalibrationCents),
       // Settings stored before these fields, or holding a value this version does not know, read as the defaults.
       noteNotation: isNoteNotation(saved?.noteNotation) ? saved.noteNotation : 'both',
-      showReference: typeof saved?.showReference === 'boolean' ? saved.showReference : true
+      showReference: typeof saved?.showReference === 'boolean' ? saved.showReference : true,
+      onboardingCompleted: saved?.onboardingCompleted === true,
+      practiceVisited: saved?.practiceVisited === true
     };
   }
 

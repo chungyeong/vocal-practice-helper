@@ -243,17 +243,48 @@ describe('LocalPracticeStore', () => {
   });
 
   it('persists the local theme, language, and advertising-consent settings without a network request', async () => {
-    const settings: AppSettings = { id: 'app-settings', theme: 'dark', language: 'zh-TW', adConsent: 'accepted', microphoneCalibrationCents: 12, noteNotation: 'korean', showReference: false };
+    const settings: AppSettings = { id: 'app-settings', theme: 'dark', language: 'zh-TW', adConsent: 'accepted', microphoneCalibrationCents: 12, noteNotation: 'korean', showReference: false, onboardingCompleted: true, practiceVisited: true };
 
     await store.saveAppSettings(settings);
 
     await expect(store.getAppSettings()).resolves.toEqual(settings);
   });
 
-  it('defaults language, microphone calibration, note notation and the reference display for existing local settings', async () => {
+  it('defaults language, microphone calibration, note notation, the reference display, onboarding and the practice visit for existing local settings', async () => {
     await expect(store.getAppSettings()).resolves.toEqual({
-      id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true
+      id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
+      onboardingCompleted: false, practiceVisited: false
     });
+  });
+
+  // Redesign 2026-11 §4 R1-5: "onboarding finished" and "left Practice once" are app settings. An existing user's
+  // settings stored before them read as not finished and not visited, so they see onboarding once.
+  it('reads onboarding as not finished and Practice as not visited from settings stored before these fields', async () => {
+    await store.saveAppSettings({
+      id: 'app-settings', theme: 'dark', language: 'ko', adConsent: 'accepted', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true
+    } as unknown as AppSettings);
+
+    await expect(store.getAppSettings()).resolves.toMatchObject({ theme: 'dark', adConsent: 'accepted', onboardingCompleted: false, practiceVisited: false });
+  });
+
+  it('reads a non-boolean stored onboarding or practice visit as not finished and not visited', async () => {
+    for (const stored of ['yes', 1, null, 'true'] as const) {
+      await store.saveAppSettings({
+        id: 'app-settings', theme: 'system', language: 'ko', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
+        onboardingCompleted: stored, practiceVisited: stored
+      } as unknown as AppSettings);
+
+      await expect(store.getAppSettings(), String(stored)).resolves.toMatchObject({ onboardingCompleted: false, practiceVisited: false });
+    }
+  });
+
+  it('keeps a finished onboarding and a visited Practice apart', async () => {
+    const base = { id: 'app-settings', theme: 'system', language: 'ko', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true } as const;
+    await store.saveAppSettings({ ...base, onboardingCompleted: true, practiceVisited: false });
+    await expect(store.getAppSettings()).resolves.toMatchObject({ onboardingCompleted: true, practiceVisited: false });
+
+    await store.saveAppSettings({ ...base, onboardingCompleted: false, practiceVisited: true });
+    await expect(store.getAppSettings()).resolves.toMatchObject({ onboardingCompleted: false, practiceVisited: true });
   });
 
   // Redesign 2026-11 §5-2 and §5-1 (S4a): the notation and the reference display are app settings; settings
@@ -270,7 +301,8 @@ describe('LocalPracticeStore', () => {
   it('keeps each stored note notation and a hidden reference display', async () => {
     for (const noteNotation of ['both', 'korean', 'scientific'] as const) {
       await store.saveAppSettings({
-        id: 'app-settings', theme: 'system', language: 'ko', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation, showReference: false
+        id: 'app-settings', theme: 'system', language: 'ko', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation, showReference: false,
+        onboardingCompleted: true, practiceVisited: false
       });
 
       await expect(store.getAppSettings()).resolves.toMatchObject({ noteNotation, showReference: false });
@@ -1001,7 +1033,8 @@ describe('LocalPracticeStore', () => {
   // Redesign 2026-11 §5-5 "R1-3 구현 기준" (마지막 연습) and local-vocal-practice-pwa.md "Local data model".
   describe('last practice', () => {
     const defaultSettings: AppSettings = {
-      id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true
+      id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
+      onboardingCompleted: false, practiceVisited: false
     };
 
     it('reads no last practice song before one is stored', async () => {

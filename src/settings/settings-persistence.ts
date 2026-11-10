@@ -1,6 +1,14 @@
 import type { AppSettings, LocalPracticeStore } from '../storage/local-store';
 
-export type SettingsField = 'theme' | 'language' | 'adConsent' | 'microphoneCalibrationCents' | 'noteNotation' | 'showReference';
+export type SettingsField =
+  | 'theme'
+  | 'language'
+  | 'adConsent'
+  | 'microphoneCalibrationCents'
+  | 'noteNotation'
+  | 'showReference'
+  | 'onboardingCompleted'
+  | 'practiceVisited';
 
 export interface SettingsPersistenceDependencies {
   store: Pick<LocalPracticeStore, 'saveAppSettings'>;
@@ -15,9 +23,10 @@ export interface SettingsPersistenceDependencies {
 export interface SettingsPersistence {
   /**
    * Saves a change the app already applied. Settles once the save attempt is
-   * over; a failure is reverted and reported, never rejected.
+   * over with whether it was stored; a failure is reverted and reported, never
+   * rejected.
    */
-  change<K extends SettingsField>(field: K, value: AppSettings[K]): Promise<void>;
+  change<K extends SettingsField>(field: K, value: AppSettings[K]): Promise<boolean>;
 }
 
 /**
@@ -32,11 +41,11 @@ export function createSettingsPersistence(dependencies: SettingsPersistenceDepen
   let lastStored: AppSettings = { ...dependencies.stored };
   const requested: Partial<Pick<AppSettings, SettingsField>> = {};
   // Changes whose save has not started yet, by field.
-  const queued = new Map<SettingsField, Promise<void>>();
+  const queued = new Map<SettingsField, Promise<boolean>>();
   let queue: Promise<void> = Promise.resolve();
   let unsettledSaves = 0;
 
-  const save = async (field: SettingsField): Promise<void> => {
+  const save = async (field: SettingsField): Promise<boolean> => {
     queued.delete(field);
     const payload: AppSettings = { ...lastStored, [field]: requested[field] };
     try {
@@ -46,9 +55,10 @@ export function createSettingsPersistence(dependencies: SettingsPersistenceDepen
         dependencies.revert(field, lastStored);
         dependencies.reportFailure(field);
       }
-      return;
+      return false;
     }
     lastStored = payload;
+    return true;
   };
 
   return {
@@ -58,7 +68,7 @@ export function createSettingsPersistence(dependencies: SettingsPersistenceDepen
       if (pending) {
         return pending;
       }
-      let job: Promise<void>;
+      let job: Promise<boolean>;
       if (unsettledSaves === 0) {
         job = save(field);
       } else {

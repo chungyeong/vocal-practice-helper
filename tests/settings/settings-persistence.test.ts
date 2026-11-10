@@ -23,7 +23,10 @@ function createDeferred<T>(): Deferred<T> {
   return { promise, resolve: (value) => handlers.resolve(value), reject: (error) => handlers.reject(error) };
 }
 
-const STORED: AppSettings = { id: 'app-settings', theme: 'light', language: 'en', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true };
+const STORED: AppSettings = {
+  id: 'app-settings', theme: 'light', language: 'en', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
+  onboardingCompleted: false, practiceVisited: false
+};
 
 function createHarness() {
   const saves: Array<{ payload: AppSettings; result: Deferred<void> }> = [];
@@ -145,12 +148,39 @@ describe('settings persistence (Failure visibility 2)', () => {
     expect(stored().adConsent).toBe('accepted');
   });
 
-  it('settles every change without rejecting, so no failure goes unhandled', async () => {
+  it('settles every change without rejecting, so no failure goes unhandled, and says it was not saved', async () => {
     const { persistence, saves } = createHarness();
     const change = persistence.change('theme', 'dark');
     await settle();
     saves[0]?.result.reject(new Error('IndexedDB internal detail'));
 
-    await expect(change).resolves.toBeUndefined();
+    await expect(change).resolves.toBe(false);
+  });
+
+  // Redesign 2026-11 §4 R1-5: the ad choice sheet hands a choice to the ads only once it is stored.
+  it('settles a change whose value was stored with true', async () => {
+    const { persistence, saves } = createHarness();
+    const change = persistence.change('adConsent', 'accepted');
+    await settle();
+    saves[0]?.result.resolve(undefined);
+
+    await expect(change).resolves.toBe(true);
+  });
+
+  it('saves the finished onboarding and the practice visit like any other field', async () => {
+    const { persistence, saves, stored } = createHarness();
+    void persistence.change('onboardingCompleted', true);
+    void persistence.change('practiceVisited', true);
+    await settle();
+    saves[0]?.result.resolve(undefined);
+    await settle();
+    saves[1]?.result.resolve(undefined);
+    await settle();
+
+    expect(saves.map((save) => save.payload)).toEqual([
+      { ...STORED, onboardingCompleted: true },
+      { ...STORED, onboardingCompleted: true, practiceVisited: true }
+    ]);
+    expect(stored()).toEqual({ ...STORED, onboardingCompleted: true, practiceVisited: true });
   });
 });

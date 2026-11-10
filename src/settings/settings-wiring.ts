@@ -1,7 +1,7 @@
 import type { RuntimeLocale } from '../i18n/runtime-locale';
 import type { AdConsent, AppSettings } from '../storage/local-store';
 import type { LocalPracticeApp, RenderAppOptions } from '../ui/app';
-import { createSettingsPersistence, type SettingsPersistenceDependencies } from './settings-persistence';
+import { createSettingsPersistence, type SettingsField, type SettingsPersistenceDependencies } from './settings-persistence';
 
 export type SettingsWiringView = Pick<
   LocalPracticeApp,
@@ -23,7 +23,15 @@ export interface SettingsWiringDependencies {
 
 export type SettingsWiringHandlers = Required<Pick<
   RenderAppOptions,
-  'onThemeChange' | 'onLanguageChange' | 'onCalibrationChange' | 'onAdConsentChange' | 'onNoteNotationChange' | 'onShowReferenceChange'
+  | 'onThemeChange'
+  | 'onLanguageChange'
+  | 'onCalibrationChange'
+  | 'onAdConsentChange'
+  | 'onAdChoice'
+  | 'onNoteNotationChange'
+  | 'onShowReferenceChange'
+  | 'onOnboardingCompleted'
+  | 'onPracticeVisited'
 >>;
 
 /**
@@ -33,6 +41,12 @@ export type SettingsWiringHandlers = Required<Pick<
  */
 export function createSettingsWiring(dependencies: SettingsWiringDependencies): { handlers: SettingsWiringHandlers } {
   const { view } = dependencies;
+  // The choice the ads follow now: main.ts hands them the stored one at startup.
+  let adsConsent = dependencies.stored.adConsent;
+  const applyAdsConsent = (consent: AdConsent) => {
+    adsConsent = consent;
+    dependencies.ads?.setConsent(consent);
+  };
   const persistence = createSettingsPersistence({
     store: dependencies.store,
     stored: dependencies.stored,
@@ -46,7 +60,10 @@ export function createSettingsWiring(dependencies: SettingsWiringDependencies): 
           view().setLanguagePreference(stored.language);
           return;
         case 'adConsent':
-          dependencies.ads?.setConsent(stored.adConsent);
+          // A choice of the ad choice sheet reaches the ads only once saved, so a failed one left them on the stored value.
+          if (adsConsent !== stored.adConsent) {
+            applyAdsConsent(stored.adConsent);
+          }
           view().setAdConsent(stored.adConsent);
           return;
         case 'microphoneCalibrationCents':
@@ -59,27 +76,44 @@ export function createSettingsWiring(dependencies: SettingsWiringDependencies): 
         case 'showReference':
           view().setShowReference(stored.showReference);
           return;
+        // This launch already went past onboarding and Practice was left: there is nothing to take back.
+        case 'onboardingCompleted':
+        case 'practiceVisited':
+          return;
       }
     },
     reportFailure: (field) => view().showSettingsSaveFailure(field)
   });
+  // The app's handlers settle once a save is over; whether it was stored matters to the ad choice sheet only.
+  const save = <K extends SettingsField>(field: K, value: AppSettings[K]): Promise<void> => persistence.change(field, value).then(() => undefined);
   return {
     handlers: {
-      onThemeChange: (theme) => persistence.change('theme', theme),
+      onThemeChange: (theme) => save('theme', theme),
       onLanguageChange: (language) => {
         dependencies.runtimeLocale.update(language);
-        return persistence.change('language', language);
+        return save('language', language);
       },
       onCalibrationChange: (cents) => {
         dependencies.pitchMonitor.setTuningOffsetCents(cents);
-        return persistence.change('microphoneCalibrationCents', cents);
+        return save('microphoneCalibrationCents', cents);
       },
       onAdConsentChange: (consent) => {
-        dependencies.ads?.setConsent(consent);
-        return persistence.change('adConsent', consent);
+        applyAdsConsent(consent);
+        return save('adConsent', consent);
       },
-      onNoteNotationChange: (notation) => persistence.change('noteNotation', notation),
-      onShowReferenceChange: (show) => persistence.change('showReference', show)
+      // The ad choice sheet (redesign §4 R1-5 S12): the choice is saved first, and only a stored choice loads and
+      // initialises the SDK.
+      onAdChoice: async (consent) => {
+        const saved = await persistence.change('adConsent', consent);
+        if (saved) {
+          applyAdsConsent(consent);
+        }
+        return saved;
+      },
+      onNoteNotationChange: (notation) => save('noteNotation', notation),
+      onShowReferenceChange: (show) => save('showReference', show),
+      onOnboardingCompleted: () => save('onboardingCompleted', true),
+      onPracticeVisited: () => save('practiceVisited', true)
     }
   };
 }

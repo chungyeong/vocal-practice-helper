@@ -113,7 +113,7 @@ function nativeAdsAppOptions(ads: NativeAds): Pick<RenderAppOptions, 'onBeforeVi
   return {
     onBeforeViewChange: (next) => ads.beforeViewChange(next),
     onViewChange: (view) => ads.afterViewChange(view),
-    onDialogOpenChange: (open) => ads.setDialogOpen(open),
+    onDialogOpenChange: (open) => ads.setOverlayOpen(open),
     onOpenAdPrivacyOptions: () => void ads.openPrivacyOptions()
   };
 }

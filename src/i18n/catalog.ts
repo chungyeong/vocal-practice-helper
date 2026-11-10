@@ -67,6 +67,7 @@ export type UiFeedbackMessageKey =
   | 'settings-calibration-save-failed'
   | 'settings-notation-save-failed'
   | 'settings-reference-display-save-failed'
+  | 'settings-save-failed'
   | 'recording-storage-low'
   | 'template-source-missing'
   | 'recording-delete-missing'
@@ -1673,6 +1674,7 @@ export function uiFeedbackMessage(
       'settings-calibration-save-failed': '마이크 보정을 저장하지 못해 이전 값으로 되돌렸습니다. 다시 시도하세요.',
       'settings-notation-save-failed': '음 표기를 저장하지 못해 이전 값으로 되돌렸습니다. 다시 시도하세요.',
       'settings-reference-display-save-failed': '기준 음 표시를 저장하지 못해 이전 값으로 되돌렸습니다. 다시 시도하세요.',
+      'settings-save-failed': '설정을 저장하지 못했어요',
       'recording-storage-low': '녹음을 시작하려면 이 브라우저에 200MB 이상의 여유 공간이 필요합니다.',
       'template-source-missing': '저장된 원곡 파일을 찾을 수 없습니다. 새 파일로 템플릿을 다시 만드세요.',
       'recording-delete-missing': '삭제할 녹음을 찾을 수 없습니다. 녹음 목록을 다시 확인해 주세요.',
@@ -1732,6 +1734,7 @@ export function uiFeedbackMessage(
       'settings-calibration-save-failed': 'The microphone calibration was not saved and was set back. Try again.',
       'settings-notation-save-failed': 'The note notation was not saved and was set back. Try again.',
       'settings-reference-display-save-failed': 'The reference note display was not saved and was set back. Try again.',
+      'settings-save-failed': 'Your settings were not saved',
       'recording-storage-low': 'Recording needs at least 200 MB of free space in this browser.',
       'template-source-missing': 'The saved song file could not be found. Create the template again with a new file.',
       'recording-delete-missing': 'The recording to delete could not be found. Check the recording list again.',
@@ -1791,6 +1794,7 @@ export function uiFeedbackMessage(
       'settings-calibration-save-failed': 'マイク補正を保存できなかったため、元の値に戻しました。もう一度お試しください。',
       'settings-notation-save-failed': '音名の表記を保存できなかったため、元の値に戻しました。もう一度お試しください。',
       'settings-reference-display-save-failed': '基準音の表示を保存できなかったため、元の値に戻しました。もう一度お試しください。',
+      'settings-save-failed': '設定を保存できませんでした',
       'recording-storage-low': '録音を開始するには、このブラウザに200MB以上の空き容量が必要です。',
       'template-source-missing': '保存された原曲ファイルが見つかりません。新しいファイルでテンプレートを作り直してください。',
       'recording-delete-missing': '削除する録音が見つかりません。録音一覧をもう一度確認してください。',
@@ -1850,6 +1854,7 @@ export function uiFeedbackMessage(
       'settings-calibration-save-failed': '无法保存麦克风校准，已恢复为之前的值。请重试。',
       'settings-notation-save-failed': '无法保存音名记法，已恢复为之前的值。请重试。',
       'settings-reference-display-save-failed': '无法保存参考音显示设置，已恢复为之前的值。请重试。',
+      'settings-save-failed': '无法保存设置',
       'recording-storage-low': '开始录音需要此浏览器至少有 200MB 可用空间。',
       'template-source-missing': '找不到已保存的原曲文件。请使用新文件重新创建模板。',
       'recording-delete-missing': '找不到要删除的录音。请再次检查录音列表。',
@@ -1909,6 +1914,7 @@ export function uiFeedbackMessage(
       'settings-calibration-save-failed': '無法儲存麥克風校正，已恢復為先前的值。請再試一次。',
       'settings-notation-save-failed': '無法儲存音名記法，已恢復為先前的值。請再試一次。',
       'settings-reference-display-save-failed': '無法儲存參考音顯示設定，已恢復為先前的值。請再試一次。',
+      'settings-save-failed': '無法儲存設定',
       'recording-storage-low': '開始錄音需要此瀏覽器至少有 200MB 可用空間。',
       'template-source-missing': '找不到已儲存的原曲檔案。請使用新檔案重新建立範本。',
       'recording-delete-missing': '找不到要刪除的錄音。請再次檢查錄音清單。',
@@ -1968,6 +1974,7 @@ export function uiFeedbackMessage(
       'settings-calibration-save-failed': 'No se guardó la calibración del micrófono y se restableció el valor anterior. Inténtalo de nuevo.',
       'settings-notation-save-failed': 'No se guardó la notación de las notas y se restableció el valor anterior. Inténtalo de nuevo.',
       'settings-reference-display-save-failed': 'No se guardó la visualización de la referencia y se restableció el valor anterior. Inténtalo de nuevo.',
+      'settings-save-failed': 'No se guardó la configuración',
       'recording-storage-low': 'Para grabar, este navegador necesita al menos 200 MB de espacio libre.',
       'template-source-missing': 'No se encontró el archivo de origen guardado. Vuelve a crear la plantilla con un archivo nuevo.',
       'recording-delete-missing': 'No se encontró la grabación que quieres eliminar. Vuelve a revisar la lista de grabaciones.',

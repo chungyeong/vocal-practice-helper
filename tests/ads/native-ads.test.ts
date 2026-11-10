@@ -13,8 +13,8 @@ const IDS: AdIds = {
   androidAppId: 'ca-app-pub-1111111111111111~2222222222',
   bannerAdUnitId: 'ca-app-pub-1111111111111111/3333333333'
 };
-// Redesign 2026-11 §4 R1-4, §8: of the tabs only Home has the banner; My songs has none.
-const NON_AD_VIEWS: AppViewName[] = ['launch', 'ad-choice', 'my-songs', 'practice', 'result-audio', 'result-video'];
+// Redesign 2026-11 §4 R1-4, R1-5, §8: only Home has the banner; My songs, Settings and onboarding have none.
+const NON_AD_VIEWS: AppViewName[] = ['launch', 'onboarding', 'my-songs', 'practice', 'result-audio', 'result-video', 'settings'];
 
 interface FakeConsentInfo {
   status: AdmobConsentStatus;
@@ -169,9 +169,29 @@ describe('native ads: choice and consent (item 5)', () => {
     const h = setup();
     h.ads.afterViewChange('home');
     await h.ads.setConsent('unknown');
-    h.ads.setDialogOpen(false);
+    h.ads.setOverlayOpen(false);
     expect(h.loadPlugin).not.toHaveBeenCalled();
     expect(h.fake.log).toEqual([]);
+  });
+
+  // Redesign 2026-11 §4 R1-5 (S12): before the choice nothing about ads happens, however the student moves around:
+  // no plugin load, no consent information request, no initialisation and no ad request.
+  it('loads nothing while the choice is unknown across views, overlays and repeated unknown reports', async () => {
+    const h = setup();
+    for (const view of [...NON_AD_VIEWS, 'home'] as const) {
+      h.ads.beforeViewChange(view);
+      h.ads.afterViewChange(view);
+      h.ads.setOverlayOpen(true);
+      h.ads.setOverlayOpen(false);
+      await h.ads.setConsent('unknown');
+    }
+    await h.ads.openPrivacyOptions();
+    await h.ads.clearStoredData();
+    await flush();
+
+    expect(h.loadPlugin).not.toHaveBeenCalled();
+    expect(h.fake.log).toEqual([]);
+    expect(h.insets.every((px) => px === 0)).toBe(true);
   });
 
   it('loads the plugin and initialises the SDK once the choice is made', async () => {
@@ -228,7 +248,7 @@ describe('native ads: choice and consent (item 5)', () => {
     const h = setup();
     h.fake.state.consentInfo = { status: AdmobConsentStatus.OBTAINED, canRequestAds: false, privacyOptionsRequirementStatus: 'NOT_REQUIRED' };
     await choose(h, 'accepted');
-    h.ads.afterViewChange('settings');
+    h.ads.afterViewChange('home');
     await flush();
     expect(h.fake.plugin.showBanner).not.toHaveBeenCalled();
   });
@@ -307,7 +327,7 @@ describe('native ads: choice and consent (item 5)', () => {
     await flush();
     expect(h.fake.plugin.removeBanner).toHaveBeenCalledTimes(1);
     expect(h.inset()).toBe(0);
-    h.ads.afterViewChange('settings');
+    h.ads.afterViewChange('home');
     await flush();
     expect(h.fake.plugin.showBanner).toHaveBeenCalledTimes(1);
   });
@@ -315,7 +335,7 @@ describe('native ads: choice and consent (item 5)', () => {
   it('never opens the consent form for a choice rolled back to unknown while its consent information was pending', async () => {
     const h = setup();
     const info = holdConsentInfo(h);
-    h.ads.afterViewChange('settings');
+    h.ads.afterViewChange('home');
     const choosing = h.ads.setConsent('accepted');
     await flush();
     await h.ads.setConsent('unknown');
@@ -330,7 +350,7 @@ describe('native ads: choice and consent (item 5)', () => {
     const h = setup();
     h.fake.state.consentInfo = { ...REQUIRED_INFO };
     const info = holdConsentInfo(h);
-    h.ads.afterViewChange('settings');
+    h.ads.afterViewChange('home');
     const first = h.ads.setConsent('accepted');
     await flush();
     await h.ads.setConsent('declined');
@@ -346,7 +366,7 @@ describe('native ads: choice and consent (item 5)', () => {
   it('still opens the consent form when consent information for the current choice arrives late', async () => {
     const h = setup();
     const info = holdConsentInfo(h);
-    h.ads.afterViewChange('settings');
+    h.ads.afterViewChange('home');
     const choosing = h.ads.setConsent('accepted');
     await flush();
     expect(h.fake.plugin.showConsentForm).not.toHaveBeenCalled();
@@ -374,7 +394,7 @@ describe('native ads: banner (items 2, 3, 5)', () => {
     const h = setup();
     await choose(h, 'declined');
     h.fake.emit(BannerAdPluginEvents.FailedToLoad, { code: 3, message: 'No fill' });
-    h.ads.afterViewChange('settings');
+    h.ads.afterViewChange('home');
     await flush();
     expect(bannerOptions(h)).toHaveLength(2);
     expect(bannerOptions(h).every((options) => options.npa === true)).toBe(true);
@@ -403,9 +423,9 @@ describe('native ads: banner (items 2, 3, 5)', () => {
     expect(h.fake.plugin.resumeBanner).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['home', 'settings'] as const)('shows the banner on %s', async (view) => {
+  it('shows the banner on Home', async () => {
     const h = setup();
-    await choose(h, 'accepted', view);
+    await choose(h, 'accepted', 'home');
     expect(h.fake.plugin.showBanner).toHaveBeenCalledTimes(1);
   });
 
@@ -425,58 +445,85 @@ describe('native ads: banner (items 2, 3, 5)', () => {
     expect(h.fake.plugin.hideBanner).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the banner when navigating between Home and Settings', async () => {
+  // Redesign 2026-11 §4 R1-5: Settings has no banner any more; opening it from Home hides the banner before it renders.
+  it('hides the banner on the way to Settings and shows it again back on Home', async () => {
     const h = setup();
     await choose(h, 'accepted');
     h.ads.beforeViewChange('settings');
+    expect(h.fake.plugin.hideBanner).toHaveBeenCalledTimes(1);
     h.ads.afterViewChange('settings');
+    await flush();
+    expect(h.fake.plugin.resumeBanner).not.toHaveBeenCalled();
     h.ads.beforeViewChange('home');
     h.ads.afterViewChange('home');
     await flush();
-    expect(h.fake.plugin.hideBanner).not.toHaveBeenCalled();
     expect(h.fake.plugin.showBanner).toHaveBeenCalledTimes(1);
-    expect(h.fake.plugin.resumeBanner).not.toHaveBeenCalled();
+    expect(h.fake.plugin.resumeBanner).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the hidden banner again on returning to Home or Settings', async () => {
+  it('shows the hidden banner again on returning to Home', async () => {
     const h = setup();
     await choose(h, 'accepted');
     h.ads.beforeViewChange('practice');
     h.ads.afterViewChange('practice');
     await flush();
-    h.ads.afterViewChange('settings');
+    h.ads.afterViewChange('home');
     await flush();
     expect(h.fake.plugin.resumeBanner).toHaveBeenCalledTimes(1);
     expect(h.fake.plugin.showBanner).toHaveBeenCalledTimes(1);
   });
 
-  it('hides the banner while a confirmation dialog is open and shows it again when it closes', async () => {
+  // Redesign 2026-11 §4 R1-5: every sheet and dialog the app opens over Home reports itself through one input.
+  it('hides the banner while an overlay is open on Home and shows it again when it closes', async () => {
     const h = setup();
-    await choose(h, 'accepted', 'settings');
-    h.ads.setDialogOpen(true);
+    await choose(h, 'accepted');
+    h.ads.setOverlayOpen(true);
     expect(h.fake.plugin.hideBanner).toHaveBeenCalledTimes(1);
     await flush();
-    h.ads.setDialogOpen(false);
+    h.ads.setOverlayOpen(false);
     await flush();
     expect(h.fake.plugin.resumeBanner).toHaveBeenCalledTimes(1);
   });
 
-  it('does not show the banner when a dialog closes off Home and Settings', async () => {
+  it('requests no banner on Home while an overlay is already open when the ads become ready, and one once it closes', async () => {
+    const h = setup();
+    h.ads.afterViewChange('home');
+    h.ads.setOverlayOpen(true);
+    await h.ads.setConsent('accepted');
+    await flush();
+    expect(h.fake.plugin.showBanner).not.toHaveBeenCalled();
+
+    h.ads.setOverlayOpen(false);
+    await flush();
+    expect(h.fake.plugin.showBanner).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not show the banner when an overlay closes off Home', async () => {
     const h = setup();
     await choose(h, 'accepted');
-    h.ads.setDialogOpen(true);
+    h.ads.setOverlayOpen(true);
     await flush();
     h.ads.beforeViewChange('practice');
     h.ads.afterViewChange('practice');
-    h.ads.setDialogOpen(false);
+    h.ads.setOverlayOpen(false);
     await flush();
     expect(h.fake.plugin.resumeBanner).not.toHaveBeenCalled();
   });
 
-  it('does not show the banner on returning to Home while a dialog is still open', async () => {
+  it('does not show the banner when an overlay closes on Settings', async () => {
+    const h = setup();
+    await choose(h, 'accepted', 'settings');
+    h.ads.setOverlayOpen(true);
+    h.ads.setOverlayOpen(false);
+    await flush();
+    expect(h.fake.plugin.showBanner).not.toHaveBeenCalled();
+    expect(h.fake.plugin.resumeBanner).not.toHaveBeenCalled();
+  });
+
+  it('does not show the banner on returning to Home while an overlay is still open', async () => {
     const h = setup();
     await choose(h, 'accepted', 'practice');
-    h.ads.setDialogOpen(true);
+    h.ads.setOverlayOpen(true);
     h.ads.afterViewChange('home');
     await flush();
     expect(h.fake.plugin.showBanner).not.toHaveBeenCalled();
@@ -580,12 +627,12 @@ describe('native ads: no full-screen ads (Redesign 2026-11 §8)', () => {
   it.each(['accepted', 'declined'] as const)('never loads, checks or shows one after a %s choice, on any view, dialog or privacy options form', async (consent) => {
     const h = setup();
     await choose(h, consent);
-    for (const view of [...NON_AD_VIEWS, 'settings', 'home'] as const) {
+    for (const view of [...NON_AD_VIEWS, 'home'] as const) {
       h.ads.beforeViewChange(view);
       h.ads.afterViewChange(view);
     }
-    h.ads.setDialogOpen(true);
-    h.ads.setDialogOpen(false);
+    h.ads.setOverlayOpen(true);
+    h.ads.setOverlayOpen(false);
     await h.ads.openPrivacyOptions();
     await h.ads.setConsent(consent === 'accepted' ? 'declined' : 'accepted');
     await flush();
@@ -612,7 +659,7 @@ describe('native ads: privacy options (item 5)', () => {
     await flush();
     expect(h.fake.plugin.removeBanner).toHaveBeenCalledTimes(1);
     expect(h.inset()).toBe(0);
-    h.ads.afterViewChange('settings');
+    h.ads.afterViewChange('home');
     h.ads.afterViewChange('home');
     await flush();
     expect(h.fake.plugin.showBanner).toHaveBeenCalledTimes(1);
@@ -688,7 +735,7 @@ describe('native ads: failures (item 6)', () => {
     await choose(h, 'accepted');
     expectWarned(h, 'AdMob banner request failed');
     expect(h.inset()).toBe(0);
-    h.ads.afterViewChange('settings');
+    h.ads.afterViewChange('home');
     await flush();
     expect(h.fake.plugin.showBanner).toHaveBeenCalledTimes(2);
   });
@@ -762,7 +809,7 @@ describe('native ads: dispose (item 3)', () => {
     expect(h.inset()).toBe(0);
     expect(h.fake.listenerCount(BannerAdPluginEvents.SizeChanged)).toBe(0);
     await h.ads.setConsent('declined');
-    h.ads.afterViewChange('settings');
+    h.ads.afterViewChange('home');
     await flush();
     expect(h.fake.plugin.showBanner).toHaveBeenCalledTimes(1);
   });
@@ -812,7 +859,7 @@ describe('native ads: delete all local data (item 11)', () => {
   it('never opens the consent form when consent information for a flow started before the clear arrives after it', async () => {
     const h = setup();
     const info = holdConsentInfo(h);
-    h.ads.afterViewChange('settings');
+    h.ads.afterViewChange('home');
     const choosing = h.ads.setConsent('accepted');
     await flush();
     await h.ads.clearStoredData();
@@ -826,7 +873,7 @@ describe('native ads: delete all local data (item 11)', () => {
   it('never opens the consent form when that consent information arrives after the clear and dispose before the reload', async () => {
     const h = setup();
     const info = holdConsentInfo(h);
-    h.ads.afterViewChange('settings');
+    h.ads.afterViewChange('home');
     const choosing = h.ads.setConsent('declined');
     await flush();
     await h.ads.clearStoredData();
@@ -841,7 +888,7 @@ describe('native ads: delete all local data (item 11)', () => {
   it('never opens the consent form when that consent information arrives after a dispose', async () => {
     const h = setup();
     const info = holdConsentInfo(h);
-    h.ads.afterViewChange('settings');
+    h.ads.afterViewChange('home');
     const choosing = h.ads.setConsent('accepted');
     await flush();
     await h.ads.dispose();
@@ -856,7 +903,7 @@ describe('native ads: delete all local data (item 11)', () => {
     const h = setup();
     h.fake.state.consentInfo = { ...REQUIRED_INFO };
     const form = holdConsentForm(h);
-    h.ads.afterViewChange('settings');
+    h.ads.afterViewChange('home');
     const choosing = h.ads.setConsent('accepted');
     await flush();
     expect(h.fake.log).toEqual(['requestConsentInfo', 'showConsentForm']);

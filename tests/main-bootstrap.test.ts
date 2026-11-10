@@ -135,7 +135,7 @@ vi.mock('../src/ads/native-ads', async (importOriginal) => {
         setConsent: async (consent) => record(`consent:${consent}`),
         beforeViewChange: (next) => record(`before:${next}`),
         afterViewChange: (view) => record(`after:${view}`),
-        setDialogOpen: (open) => record(`dialog:${open}`),
+        setOverlayOpen: (open) => record(`overlay:${open}`),
         openPrivacyOptions: async () => record('privacy-options'),
         clearStoredData: async () => {
           record('clear');
@@ -404,8 +404,12 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
   };
 });
 
+// A returning student by default: onboarding was finished before (redesign §4 R1-5); a test of onboarding stores none.
 function storedSettings(overrides: Partial<AppSettings> = {}): AppSettings {
-  return { id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true, ...overrides };
+  return {
+    id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
+    onboardingCompleted: true, practiceVisited: false, ...overrides
+  };
 }
 
 function warmupTemplate(): PracticeTemplate {
@@ -1876,7 +1880,7 @@ describe('main.ts: the Android ads wiring (Native app ads 1-11)', () => {
     await openPractice(root);
 
     expect(adsHarness.calls).toEqual([
-      'before:settings', 'after:settings', 'dialog:true', 'dialog:false',
+      'before:settings', 'after:settings', 'overlay:true', 'overlay:false',
       'before:home', 'after:home', 'before:my-songs', 'after:my-songs', 'before:practice', 'after:practice'
     ]);
   });
