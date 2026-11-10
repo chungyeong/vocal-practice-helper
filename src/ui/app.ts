@@ -63,6 +63,7 @@ import {
   songMediaMarkup,
   updateAbButtons,
   updateKeyPending,
+  updateLaneReference,
   updatePracticeMedia,
   updateRecordingControls,
   updateTransportPlayback,
@@ -3159,7 +3160,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       practiceTemplate = { ...practiceTemplate, referencePitches: [...pitches], practiceReferencePitches: dropShortReferenceExcursions(pitches) };
       if (view === 'practice') {
-        render();
+        // In place: a redraw would replace an open sheet's fields and break a name being typed (redesign §5-5 R1-3).
+        const { hasReference, hasAnalysisReference } = laneReferenceOf(practiceTemplate);
+        updateLaneReference(root, locale, hasReference && showReference, hasAnalysisReference && showReference);
+        updateLivePitchChart();
+        updateRestDisplay();
       }
     },
     showPracticeVisitFailure: (failure) => {
@@ -3394,6 +3399,14 @@ interface PracticeViewOptions {
   recordingMode: RecordingMode;
 }
 
+/** Whether a template's reference draws in the lane and is the automatic analysis's estimate. */
+function laneReferenceOf(template: Pick<PracticeViewTemplate, 'referencePitches'>): { hasReference: boolean; hasAnalysisReference: boolean } {
+  // Gaps alone hold no note: such a song shows no reference and no badge (redesign §4 R1-4, automatic reference).
+  const hasReference = template.referencePitches?.some((event) => event.midi !== null) ?? false;
+  const hasAnalysisReference = hasReference && (template.referencePitches?.some((event) => event.origin === 'analysis') ?? false);
+  return { hasReference, hasAnalysisReference };
+}
+
 /**
  * The practice screen (redesign §5-1 R1-1): the top line, the media area, the lane, one status line and the
  * transport, then S4a and, for a song, the range sheet. Free sing has no media area and no reference (redesign §4
@@ -3404,9 +3417,7 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
   const isSong = template.type === 'song';
   const isWarmup = template.type === 'warmup';
   const range = practiceRangeOf(template);
-  // Gaps alone hold no note: such a song shows no reference and no badge (redesign §4 R1-4, automatic reference).
-  const hasReference = template.referencePitches?.some((event) => event.midi !== null) ?? false;
-  const hasAnalysisReference = hasReference && (template.referencePitches?.some((event) => event.origin === 'analysis') ?? false);
+  const { hasReference, hasAnalysisReference } = laneReferenceOf(template);
   const frame = laneFrameOf(display.laneSize, locale, display.notation);
   const noteName = (midi: number) => formatNoteName(midi, { locale, notation: display.notation });
   const lane = practiceLaneMarkup({

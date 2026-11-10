@@ -412,6 +412,42 @@ test('keeps the open row and the name being typed, with an open composition, whe
   await expect(page.locator('[data-song-name]')).toHaveText('새 이름 하');
 });
 
+// Redesign §4 R1-4 자동 기준 분석 and §5-5 R1-3: the reference made while a section name is being composed shows at
+// once and leaves the field, its focus and the open composition as they were. The melody is long, so the analysis is
+// still running when the composition opens.
+test('keeps a section name being composed in the range sheet when the automatic reference is ready', async ({ page }) => {
+  test.setTimeout(120_000);
+  const longMelody = {
+    name: 'long-melody.wav',
+    mimeType: 'audio/wav',
+    buffer: createMelodyWav(Array.from({ length: 390 }, (_, index) => [220, 247, 262, 294, 330][index % 5]))
+  };
+  await page.goto('/');
+  await addSong(page, longMelody);
+  await expect(page.locator('[data-microphone-gate]')).toHaveCount(0);
+  await page.locator('[data-action="open-range-sheet"]').click();
+  const field = page.locator('[name="section-new-name"]');
+  await field.focus();
+  // A property, not an attribute: a redraw of the sheet would bring a new field without it.
+  await field.evaluate((input) => {
+    input.keptProbe = true;
+  });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.insertText', { text: '구간' });
+  await cdp.send('Input.imeSetComposition', { text: 'ㅎ', selectionStart: 1, selectionEnd: 1 });
+  await expect(page.locator('[data-reference-estimate-badge]')).toHaveCount(0);
+  await expect(page.locator('.practice-screen > .practice-message')).toHaveText(/^기준 만드는 중 \d+%$/);
+
+  await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible({ timeout: 90_000 });
+
+  await expect(page.locator('.practice-screen > .practice-message')).toHaveText('');
+  expect(await page.evaluate(() => document.activeElement?.keptProbe === true)).toBe(true);
+  await expect(page.locator('[data-sheet-layer="range"]')).toBeVisible();
+  await cdp.send('Input.imeSetComposition', { text: '후', selectionStart: 1, selectionEnd: 1 });
+  await cdp.send('Input.insertText', { text: '후' });
+  await expect(field).toHaveValue('구간후');
+});
+
 test('shows the built-in warm-up under its name in the language, outside the warm-ups of My songs and without a delete', async ({ page }) => {
   await page.goto('/');
   await chooseLanguage(page, 'en');

@@ -2126,6 +2126,95 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
     });
   });
 
+  // Redesign §4 R1-4 자동 기준 분석 and §5-5 R1-3: a reference made while practising shows at once, and a redraw never
+  // breaks a value being typed, so its arrival changes the lane in place.
+  describe('a reference that arrives while practising', () => {
+    const ESTIMATE = [
+      { timeSec: 95, midi: 64, origin: 'analysis', confidence: 0.9 },
+      { timeSec: 100, midi: 67, origin: 'analysis', confidence: 0.9 }
+    ] as const;
+    const GAPS_ONLY = [{ timeSec: 95, midi: null, origin: 'analysis', confidence: 0.9 }] as const;
+    const badges = () => root.querySelectorAll('[data-reference-estimate-badge]');
+
+    it('keeps the page, the open sheet and the field typed in with its focus, value and caret, and shows the badge and the lane reference', async () => {
+      const { app, onPracticeSectionsChange } = await openSong(createTemplate({ sections: [], referencePitches: [] }));
+      const page = root.querySelector('[data-practice-screen]');
+      const typing = field('section-new-name');
+      typing.focus();
+      type(typing, '구간');
+      typing.setSelectionRange(1, 1);
+      app.setLivePitch({ timestampMs: 0, sourceTimeSec: 95, note: 'D4', cents: 0, confidence: 0.92, voiced: true });
+      expect(badges()).toHaveLength(0);
+      expect(root.querySelector('[data-reference-curve]')).toBeNull();
+
+      app.setPracticeReference('template-1', ESTIMATE);
+
+      expect(field('section-new-name')).toBe(typing);
+      expect(document.activeElement).toBe(typing);
+      expect(typing.value).toBe('구간');
+      expect(typing.selectionStart).toBe(1);
+      expect(root.querySelector('[data-practice-screen]')).toBe(page);
+      expect(sheetOpen()).toBe(true);
+      expect(onPracticeSectionsChange).not.toHaveBeenCalled();
+      expect(root.querySelector('[data-practice-lane] .lane-note-row [data-reference-estimate-badge]')?.textContent).toBe('추정 기준');
+      expect(badges()).toHaveLength(1);
+      // The reference draws behind the live curve, as a page drawn with it does.
+      const curve = root.querySelector('[data-lane-chart] [data-reference-curve]');
+      expect(curve?.nextElementSibling?.hasAttribute('data-reference-blocks')).toBe(true);
+      expect(curve?.nextElementSibling?.nextElementSibling?.hasAttribute('data-live-curve')).toBe(true);
+      // Drawn at once around the voice already sung, not only from the next frame.
+      expect(root.querySelector('[data-reference-curve] path')).not.toBeNull();
+      expect(root.querySelector('[data-reference-blocks] [data-reference-block]')).not.toBeNull();
+    });
+
+    it('names the first note of the arrived reference, at the song key, in a rest shown now', async () => {
+      const { app } = await openSong(createTemplate({ sections: [], referencePitches: [] }));
+      app.setRestCountdown({ nextPass: 2, remainingMs: 1_000, totalMs: 2_000 });
+      const note = root.querySelector<HTMLElement>('[data-rest-first-note]');
+      expect(note?.hidden).toBe(true);
+
+      app.setPracticeReference('template-1', ESTIMATE);
+
+      expect(root.querySelector('[data-rest-first-note]')).toBe(note);
+      expect(note?.hidden).toBe(false);
+      expect(note?.textContent).toContain('D4');
+    });
+
+    it('keeps one badge and one reference line when a new estimate replaces the one shown', async () => {
+      const { app } = await openSong(createTemplate({ sections: [], referencePitches: [...ESTIMATE] }));
+      expect(badges()).toHaveLength(1);
+
+      app.setPracticeReference('template-1', [{ timeSec: 95, midi: 69, origin: 'analysis', confidence: 0.9 }]);
+
+      expect(badges()).toHaveLength(1);
+      expect(root.querySelectorAll('[data-reference-curve]')).toHaveLength(1);
+      expect(root.querySelectorAll('[data-reference-blocks]')).toHaveLength(1);
+    });
+
+    it('takes the badge and the reference line away when the new estimate holds gaps only', async () => {
+      const { app } = await openSong(createTemplate({ sections: [], referencePitches: [...ESTIMATE] }));
+      const typing = field('section-new-name');
+      type(typing, '구간');
+
+      app.setPracticeReference('template-1', GAPS_ONLY);
+
+      expect(badges()).toHaveLength(0);
+      expect(root.querySelector('[data-reference-curve]')).toBeNull();
+      expect(root.querySelector('[data-reference-blocks]')).toBeNull();
+      expect(field('section-new-name')).toBe(typing);
+    });
+
+    it('shows neither the badge nor the line for a reference that arrives while the reference display is off', async () => {
+      const { app } = await openSong(createTemplate({ sections: [], referencePitches: [] }));
+      app.setShowReference(false);
+
+      app.setPracticeReference('template-1', ESTIMATE);
+
+      expect(badges()).toHaveLength(0);
+      expect(root.querySelector('[data-reference-curve]')).toBeNull();
+    });
+  });
+
   describe('renaming, the memo and deleting', () => {
     it('saves a new name when the input ends with Enter, not during a Korean composition, and keeps the sheet open', async () => {
       const { onPracticeSectionsChange, onTogglePlayback } = await openSong();

@@ -160,11 +160,46 @@ export interface PracticeLaneOptions {
 export function practiceLaneMarkup(options: PracticeLaneOptions): string {
   const copy = practiceScreenCopy(options.locale);
   const nowX = laneNowX(options.frame).toFixed(2);
-  const badge = options.estimateBadge ? `<span class="lane-badge" data-reference-estimate-badge>${escapeHtml(copy.estimateBadge)}</span>` : '';
+  const badge = options.estimateBadge ? estimateBadgeMarkup(options.locale) : '';
   const reference = options.drawsReference ? '<g data-reference-curve></g><g data-reference-blocks></g>' : '';
   const chart = `<div class="lane-chart-box" data-lane-chart-box><svg class="live-pitch-chart" data-lane-chart viewBox="0 0 ${options.laneSize.width} ${options.laneSize.height}" role="img" aria-label="${escapeAttribute(copy.laneAria)}"><g data-pitch-axis data-axis-viewport="${options.axisKey}">${options.axis}</g>${options.targetLane}${reference}<g data-live-curve></g><line class="lane-now" data-lane-now x1="${nowX}" x2="${nowX}" y1="${options.frame.top}" y2="${options.frame.top + options.frame.height}"/></svg></div>`;
   const rest = '<div class="lane-rest" data-rest-countdown hidden aria-live="polite"><strong class="lane-rest-note" data-rest-first-note hidden></strong><p data-rest-label></p></div>';
   return `<section class="practice-lane" data-practice-lane><div class="lane-heading"><div class="lane-note-row"><strong class="lane-note" data-live-note>${S.notDetected}</strong>${badge}</div><span class="status-pill" data-live-status>${S.waitingForInput}</span></div>${chart}${rest}${microphoneGateMarkup(options.locale, options.microphone)}</section>`;
+}
+
+function estimateBadgeMarkup(locale: AppLocale): string {
+  return `<span class="lane-badge" data-reference-estimate-badge>${escapeHtml(practiceScreenCopy(locale).estimateBadge)}</span>`;
+}
+
+/**
+ * Shows or hides the reference line, its upcoming blocks and the estimate badge of a drawn lane in place. A reference
+ * that arrives while practising (redesign §4 R1-4, automatic reference) changes only these, so an open sheet keeps its
+ * fields, focus and composition.
+ */
+export function updateLaneReference(root: HTMLElement, locale: AppLocale, drawsReference: boolean, estimateBadge: boolean): void {
+  const noteRow = root.querySelector<HTMLElement>('[data-practice-lane] .lane-note-row');
+  const badge = noteRow?.querySelector('[data-reference-estimate-badge]') ?? null;
+  if (!estimateBadge) {
+    badge?.remove();
+  } else if (noteRow && !badge) {
+    noteRow.insertAdjacentHTML('beforeend', estimateBadgeMarkup(locale));
+  }
+  const chart = root.querySelector<SVGSVGElement>('[data-practice-lane] [data-lane-chart]');
+  const curve = chart?.querySelector('[data-reference-curve]') ?? null;
+  if (!drawsReference) {
+    curve?.remove();
+    chart?.querySelector('[data-reference-blocks]')?.remove();
+    return;
+  }
+  const liveCurve = chart?.querySelector('[data-live-curve]') ?? null;
+  if (chart && liveCurve && !curve) {
+    // The reference draws behind the live curve, as in the markup.
+    for (const name of ['data-reference-curve', 'data-reference-blocks']) {
+      const group = chart.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'g');
+      group.setAttribute(name, '');
+      chart.insertBefore(group, liveCurve);
+    }
+  }
 }
 
 function microphoneGateMarkup(locale: AppLocale, state: PracticeMicrophoneState): string {
