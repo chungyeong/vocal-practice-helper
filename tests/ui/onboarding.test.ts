@@ -413,6 +413,23 @@ describe('onboarding (redesign §4 R1-5 S1)', () => {
       expect(root.querySelector('[data-onboarding-microphone-denied]')).toBeNull();
     });
 
+    // A disabled button takes no click(), but a press dispatched to it (assistive technology, a synthetic event) still
+    // reaches the app while the first request is open.
+    it('asks once when a second press reaches the busy allow button', async () => {
+      const answer = createDeferred<boolean>();
+      const onRequestMicrophone = vi.fn(() => answer.promise);
+      mount({ onRequestMicrophone });
+      click('[data-action="onboarding-next"]');
+      click('[data-action="onboarding-allow-microphone"]');
+
+      element('[data-action="onboarding-allow-microphone"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+      expect(onRequestMicrophone).toHaveBeenCalledOnce();
+      answer.resolve(true);
+      await settle();
+      expect(step()).toBe('3');
+    });
+
     it.each([
       ['refused', () => Promise.resolve(false)],
       ['failed', () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError'))],

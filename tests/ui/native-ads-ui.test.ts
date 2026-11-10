@@ -312,6 +312,34 @@ describe('the ad choice sheet after the first practice (S12)', () => {
     expect(onPracticeVisited).not.toHaveBeenCalled();
   });
 
+  it('does not save the practice visit while Practice is still open, so a restart in Practice does not ask', async () => {
+    const onPracticeVisited = vi.fn();
+    renderAndroid({ onPracticeVisited });
+
+    click(root, '[data-action="start-free-sing"]');
+    expect(currentView(root)).toBe('practice');
+    expect(onPracticeVisited).not.toHaveBeenCalled();
+
+    click(root, '[data-action="open-library"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+    expect(onPracticeVisited).toHaveBeenCalledOnce();
+  });
+
+  // The choice buttons are disabled while one is saved; a press dispatched to them still reaches the app.
+  it('saves one choice when a second press reaches the sheet while the first is saved', async () => {
+    const saving = createDeferred<boolean>();
+    const onAdChoice = vi.fn(() => saving.promise);
+    renderAndroid({ practiceVisited: true, onAdChoice });
+    click(root, '[data-action="choose-ad-consent"][data-ad-consent="accepted"]');
+
+    root.querySelector('[data-action="choose-ad-consent"][data-ad-consent="declined"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+    expect(onAdChoice).toHaveBeenCalledExactlyOnceWith('accepted');
+    saving.resolve(true);
+    await vi.waitFor(() => expect(sheet()).toBeNull());
+    expect(onAdChoice).toHaveBeenCalledOnce();
+  });
+
   it('saves the practice visit only the first time Practice is left', async () => {
     const onPracticeVisited = vi.fn();
     renderAndroid({ adConsent: 'declined', onPracticeVisited });
