@@ -259,11 +259,14 @@ function textFitProblems(page, { oneLine = [], wraps = [] }) {
       }
       return extra ? [...rects, extra.getBoundingClientRect()] : rects;
     };
+    // A rect starts a new line when its middle is below the bottom of the line above. The glyph boxes of two lines
+    // overlap when the line-height is at most the font's box (.button has line-height 1, the large h1 1.05), so an
+    // overlap alone does not make one line; the 1 px spacer sits on the baseline, inside its line's glyph box.
     const lineCount = (rects) => {
       let lines = 0;
       let lineBottom = -Infinity;
       for (const rect of [...rects].sort((a, b) => a.top - b.top)) {
-        if (rect.top >= lineBottom - 1) {
+        if (rect.top + rect.height / 2 > lineBottom) {
           lines += 1;
           lineBottom = rect.bottom;
         } else {
@@ -333,31 +336,47 @@ function textFitProblems(page, { oneLine = [], wraps = [] }) {
   }, { oneLineSelectors: oneLine, wrapSelectors: wraps });
 }
 
-// Redesign §4 R1-6 6개 언어 문구 맞춤 at 320 and 360 px: the ad choice sheet's body and buttons, and the rows of the
-// Android Settings (the ad personalisation choice). The device privacy options button shows only when Google's
-// consent SDK reports the form required, which the plugin's web fallback here never does (checked on the emulator).
+// Redesign §4 R1-6 6개 언어 문구 맞춤 at 320 and 360 px: the ad choice sheet's body and buttons, its failure line
+// (the practice visit not saved as the sheet opened), and the rows of the Android Settings: the ad personalisation
+// choice and the device privacy options button. The plugin's web fallback answers the consent calls here with the
+// privacy options form required (@capacitor-community/admob web.js), so that button shows after the choice.
 for (const locale of LOCALES) {
   test(`fits the ad choice sheet and the Android Settings rows at 320 and 360 px in ${locale}`, async ({ page }) => {
-    await seedSettings(page, { practiceVisited: true, language: locale });
+    await seedSettings(page, { language: locale });
     await useAndroidBridge(page);
     await page.goto('/');
+    await expect(page.locator('[data-view="home"]')).toBeVisible();
+    // The settings record saved as Practice is left, which says it was visited, fails once.
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (this.name === 'appSettings' && value?.practiceVisited === true) {
+          IDBObjectStore.prototype.put = put;
+          throw new DOMException('The practice visit save failed in the test.', 'QuotaExceededError');
+        }
+        return put.call(this, value, key);
+      };
+    });
+    await visitPractice(page);
     await expect(adChoiceSheet(page)).toBeVisible();
+    await expect(page.locator('[data-ad-choice-message]')).not.toBeEmpty();
     const problems = [];
     for (const width of [320, 360]) {
       await page.setViewportSize({ width, height: 640 });
       problems.push(...(await textFitProblems(page, {
         oneLine: ['[data-sheet="ad-choice"] .sheet-header h2', '[data-sheet="ad-choice"] [data-action="choose-ad-consent"]'],
-        wraps: ['[data-sheet="ad-choice"] .sheet-body p']
+        wraps: ['[data-sheet="ad-choice"] .sheet-body p', '[data-ad-choice-message]']
       })).map((problem) => `${width} ad choice: ${problem}`));
     }
     await page.locator('[data-action="choose-ad-consent"][data-ad-consent="declined"]').click();
     await expect(adChoiceSheet(page)).toBeHidden();
     await page.locator('[data-action="open-settings"]').click();
     await expect(page.locator('[data-action="set-ad-consent"]')).toHaveCount(2);
+    await expect(page.locator('[data-action="open-ad-privacy-options"]')).toBeVisible();
     for (const width of [320, 360]) {
       await page.setViewportSize({ width, height: 640 });
       problems.push(...(await textFitProblems(page, {
-        oneLine: ['.ad-consent-settings legend', '.ad-consent-settings .theme-option', '.settings-group .privacy-note > h3', '.settings-group .button'],
+        oneLine: ['.ad-consent-settings legend', '.ad-consent-settings .theme-option', '.settings-group .privacy-note > h3', '.settings-group .button', '[data-action="open-ad-privacy-options"]'],
         wraps: ['.ad-consent-settings > p', '.settings-group .privacy-note p']
       })).map((problem) => `${width} Android settings: ${problem}`));
     }

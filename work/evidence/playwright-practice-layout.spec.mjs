@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { Buffer } from 'node:buffer';
+import { practicePassLabel, practiceRestLabel, practiceRuntimeMessage, uiFeedbackMessage } from '../../src/i18n/catalog.ts';
 
 // Redesign 2026-11 §5-1 "R1-1 구현 기준", §5-2 and §10 R1 "360×800에서 연습 화면 스크롤 0, 트랜스포트·레인이 항상
 // 보임": in every practice state the page fits the screen without scrolling, the lane keeps at least 200 px
@@ -219,8 +220,9 @@ function practiceLayoutProblems(page, { media: hasMedia = true } = {}) {
       problems.push(`the open sheet [${sheet.left.toFixed(1)}, ${sheet.top.toFixed(1)}, ${sheet.right.toFixed(1)}, ${sheet.bottom.toFixed(1)}] leaves the screen`);
     }
     if (openSheet) {
-      // Redesign §4 R1-6: the close button shows at once; the save row of the range sheet is on screen once the sheet
-      // body, which scrolls when its content is long, is scrolled to it — never behind the screen edge.
+      // Redesign §4 R1-6: the close button and, in the range sheet while no saved section is the current range, the
+      // save row with its limit notice show at once, without scrolling: the save row stays at the sheet's bottom and
+      // only the content above it scrolls in the sheet body.
       const hits = (element) => {
         const { left, top, width, height } = element.getBoundingClientRect();
         const hit = document.elementFromPoint(left + width / 2, top + height / 2);
@@ -235,15 +237,23 @@ function practiceLayoutProblems(page, { media: hasMedia = true } = {}) {
       if (body && body.scrollWidth > body.clientWidth + 0.5) {
         problems.push(`the sheet body scrolls sideways: ${body.scrollWidth} px in ${body.clientWidth} px`);
       }
-      const save = openSheet.querySelector('.section-save:not([hidden]) [data-action="save-section"]');
-      if (body && save) {
-        const scrolled = body.scrollTop;
-        save.scrollIntoView({ block: 'nearest' });
-        const saveMiss = hits(save);
-        if (saveMiss) {
-          problems.push(`a tap on the sheet's save button reaches ${saveMiss}`);
+      if (openSheet.dataset.sheet === 'range' && !openSheet.querySelector('[data-section-chips] [aria-pressed="true"]')) {
+        const row = openSheet.querySelector('[data-section-save]');
+        const parts = row ? Array.from(row.querySelectorAll('[data-sheet-control="section-new-name"], [data-action="save-section"], [data-section-limit]')) : [];
+        if (!row || row.hidden || row.getBoundingClientRect().height < 1 || parts.length === 0) {
+          problems.push('the range sheet shows no save row');
         }
-        body.scrollTop = scrolled;
+        for (const part of parts) {
+          const miss = hits(part);
+          if (miss) {
+            problems.push(`a tap on the save row's ${part.dataset.sheetControl ?? 'limit notice'} reaches ${miss}`);
+          }
+        }
+        const rowBox = row?.getBoundingClientRect();
+        const bodyBox = body?.getBoundingClientRect();
+        if (rowBox && bodyBox && rowBox.height >= 1 && Math.abs(rowBox.bottom - bodyBox.bottom) > 1) {
+          problems.push(`the save row ends at ${rowBox.bottom.toFixed(1)} px, not at the sheet body's bottom ${bodyBox.bottom.toFixed(1)} px`);
+        }
       }
     }
     return problems;
@@ -607,7 +617,7 @@ function seedSavedSections(page) {
 }
 
 test('fits a song with 20 saved sections, its range sheet with the 20 chips open and closed again, in every viewport', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   await createSongPractice(page, { analysed: true });
   await page.locator('[data-action="open-library"]').click();
   await expect(page.locator('[data-view="home"]')).toBeVisible();
@@ -622,6 +632,20 @@ test('fits a song with 20 saved sections, its range sheet with the 20 chips open
   // The whole song is no saved section: the save row shows, its button off at the limit.
   await expect(page.locator('[data-sheet="range"] [data-action="save-section"]')).toBeDisabled();
   problems.push(...(await problemsAtEveryViewport(page, 'range sheet with 20 chips open')));
+  // A wheel turned over the chips scrolls the sheet body, not the page, and the save row stays where it was.
+  const body = page.locator('[data-sheet="range"] .sheet-body');
+  for (const [width, height] of VIEWPORTS) {
+    await page.setViewportSize({ width, height });
+    await body.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    const chips = await page.locator('[data-sheet="range"] [data-section-chips]').boundingBox();
+    await page.mouse.move(chips.x + chips.width / 2, chips.y + 24);
+    await page.mouse.wheel(0, 600);
+    await expect.poll(() => body.evaluate((element) => element.scrollTop), { message: `${width}×${height} sheet body scrollTop` }).toBeGreaterThan(0);
+    expect(await page.evaluate(() => document.scrollingElement.scrollTop), `${width}×${height} page scrollTop`).toBe(0);
+    problems.push(...(await practiceLayoutProblems(page)).map((problem) => `range sheet with 20 chips scrolled ${width}×${height}: ${problem}`));
+  }
   await closeSheet(page);
   problems.push(...(await problemsAtEveryViewport(page, 'range sheet with 20 chips closed')));
   expect(problems).toEqual([]);
@@ -680,15 +704,18 @@ async function titleProblemsAtEveryViewport(page, state) {
   return problems;
 }
 
-// Redesign §4 R1-4: a name made from a file name is cut to 80 code points. Emoji (one a ZWJ sequence) and combining
-// marks make a cut that may fall inside a grapheme; a code point cut never leaves half a surrogate pair.
-const LONG_NAME = `${'Canción larga de práctica '.repeat(3)}é 🎤 👩‍👩‍👧 ñ `.repeat(2);
+// Redesign §4 R1-4: a name made from a file name is cut to 80 code points. A combining mark (o + U+0301) comes first,
+// then 78 more UTF-16 units, so the 80th code point is an emoji whose surrogate pair spans UTF-16 units 79 and 80:
+// a cut at 80 UTF-16 units would leave half of it; a code point cut keeps it whole. A ZWJ family follows the cut.
+const LONG_NAME = `Cancio\u0301n larga de pr\u00e1ctica ${'Canci\u00f3n larga de pr\u00e1ctica '.repeat(2)}\u{1F3A4} \u{1F469}\u200D\u{1F469}\u200D\u{1F467} \u00f1 ${'Canci\u00f3n larga de pr\u00e1ctica '.repeat(2)}`;
 const LONG_NAME_80 = Array.from(LONG_NAME.trim()).slice(0, 80).join('');
 
 test('fits an 80-character song name with emoji and combining marks, also while a Spanish Practice records, in every viewport', async ({ page, context }, testInfo) => {
   test.setTimeout(120_000);
   await grantMicrophone(context, testInfo);
   expect(Array.from(LONG_NAME.trim()).length).toBeGreaterThan(80);
+  expect(Array.from(LONG_NAME_80).at(-1)).toBe('\u{1F3A4}');
+  expect(LONG_NAME.trim().slice(0, 80).isWellFormed()).toBe(false);
   await createSongPractice(page, { source: { ...MELODY, name: `${LONG_NAME}.wav` } });
   const title = page.locator('[data-practice-title]');
   await expect(title).toHaveText(LONG_NAME_80.trim());
@@ -742,11 +769,14 @@ function textFitProblems(page, { oneLine = [], wraps = [] }) {
       }
       return extra ? [...rects, extra.getBoundingClientRect()] : rects;
     };
+    // A rect starts a new line when its middle is below the bottom of the line above. The glyph boxes of two lines
+    // overlap when the line-height is at most the font's box (.button has line-height 1, the large h1 1.05), so an
+    // overlap alone does not make one line; the 1 px spacer sits on the baseline, inside its line's glyph box.
     const lineCount = (rects) => {
       let lines = 0;
       let lineBottom = -Infinity;
       for (const rect of [...rects].sort((a, b) => a.top - b.top)) {
-        if (rect.top >= lineBottom - 1) {
+        if (rect.top + rect.height / 2 > lineBottom) {
           lines += 1;
           lineBottom = rect.bottom;
         } else {
@@ -817,19 +847,21 @@ function textFitProblems(page, { oneLine = [], wraps = [] }) {
 }
 
 /**
- * The longest copy of each locale the practice status lines take (the catalog's wording): the rest before pass 20,
- * pass 20 playing, the analysis at 99 %, the transport's "20/20" (redesign §4 R1-6: one line each), the lane's rest
- * "20/20 · 10" and the stale-list notice of a repeat save on the failure line (both may wrap). Reaching pass 20 or 99 % takes minutes of audio, so
- * each line is given its longest text in place and measured where the app shows it.
+ * The longest copy of each locale the practice status lines take, from the catalog: the rest before pass 20, pass 20
+ * playing, the analysis at 99 %, the transport's "20/20" (redesign §4 R1-6: one line each), the lane's rest
+ * "20/20 · 10" and the stale-list notice of a repeat save on the failure line (both may wrap). Reaching pass 20 or
+ * 99 % takes minutes of audio, so each line is given its longest text in place and measured where the app shows it.
  */
-const LONGEST_PRACTICE_COPY = {
-  ko: { rest: '다음 20회차 전 휴식', playing: '20회차 재생 중', progress: '기준 만드는 중 99%', stage: '20/20회', restLabel: '20/20회 · 다음 시작까지 10', repeatListStale: '반복 설정을 저장했지만 목록을 새로 고치지 못했어요' },
-  en: { rest: 'Rest before pass 20.', playing: 'Playing pass 20.', progress: 'Building the reference 99%', stage: 'Rep 20/20', restLabel: 'Rep 20/20 · starts in 10', repeatListStale: 'The repeat settings were saved, but the list could not be refreshed' },
-  ja: { rest: '次の20回目まで休憩', playing: '20回目を再生中です。', progress: '基準を作成中 99%', stage: '20/20回', restLabel: '20/20回 · 開始まで10', repeatListStale: '繰り返し設定を保存しましたが、一覧を更新できませんでした' },
-  'zh-CN': { rest: '第 20 次前休息', playing: '正在播放第 20 次。', progress: '正在生成参考 99%', stage: '20/20次', restLabel: '20/20次 · 10 秒后开始', repeatListStale: '已保存重复设置，但无法刷新列表' },
-  'zh-TW': { rest: '第 20 次前休息', playing: '正在播放第 20 次。', progress: '正在產生參考 99%', stage: '20/20次', restLabel: '20/20次 · 10 秒後開始', repeatListStale: '已儲存重複設定，但無法重新整理清單' },
-  es: { rest: 'Descanso antes de la repetición 20.', playing: 'Reproduciendo repetición 20.', progress: 'Creando la referencia 99%', stage: 'Rep. 20/20', restLabel: 'Rep. 20/20 · empieza en 10', repeatListStale: 'Se guardó la configuración de repetición, pero no se pudo actualizar la lista' }
-};
+function longestPracticeCopy(locale) {
+  return {
+    rest: practiceRuntimeMessage(locale, 'rest', { nextPass: 20 }),
+    playing: practiceRuntimeMessage(locale, 'playing', { pass: 20 }),
+    progress: uiFeedbackMessage(locale, 'reference-analysis-progress', { percent: 99 }),
+    stage: practicePassLabel(locale, 20, 20),
+    restLabel: practiceRestLabel(locale, 20, 20, 10),
+    repeatListStale: uiFeedbackMessage(locale, 'repeat-settings-list-stale')
+  };
+}
 
 /** Writes a text into a practice line in place, as the app would, and shows the line. */
 function writeLine(page, selector, text) {
@@ -851,7 +883,7 @@ test('keeps the longest status line, repeat count and rest copy of every locale 
     await waitForMicrophone(page);
     // The analysis writes its progress on the status line until it is done.
     await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible({ timeout: 20_000 });
-    const copy = LONGEST_PRACTICE_COPY[locale];
+    const copy = longestPracticeCopy(locale);
     for (const [selector, text] of [
       ['.practice-screen > .practice-message', copy.rest],
       ['.practice-screen > .practice-message', copy.playing],

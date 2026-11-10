@@ -220,11 +220,14 @@ function textFitProblems(page, { oneLine = [], wraps = [] }) {
       }
       return extra ? [...rects, extra.getBoundingClientRect()] : rects;
     };
+    // A rect starts a new line when its middle is below the bottom of the line above. The glyph boxes of two lines
+    // overlap when the line-height is at most the font's box (.button has line-height 1, the large h1 1.05), so an
+    // overlap alone does not make one line; the 1 px spacer sits on the baseline, inside its line's glyph box.
     const lineCount = (rects) => {
       let lines = 0;
       let lineBottom = -Infinity;
       for (const rect of [...rects].sort((a, b) => a.top - b.top)) {
-        if (rect.top >= lineBottom - 1) {
+        if (rect.top + rect.height / 2 > lineBottom) {
           lines += 1;
           lineBottom = rect.bottom;
         } else {
@@ -682,6 +685,8 @@ async function recordFreeSingTake(page) {
 }
 
 const FIT_WIDTHS = [320, 360];
+// Settings also at 412 px: the saved-recording row's buttons once broke one glyph per line beside a long row.
+const SETTINGS_FIT_WIDTHS = [...FIT_WIDTHS, 412];
 const SETTINGS_ONE_LINE = [
   '.notebook-header .button',
   '.notebook-header .page-label',
@@ -697,7 +702,7 @@ const RESULT_ONE_LINE = ['.notebook-header .button', '.notebook-header .page-lab
 const RESULT_WRAPS = ['.result-page .kicker', '.result-page .page-copy', '[data-result-media-status]'];
 
 // Redesign §4 R1-6 6개 언어 문구 맞춤 at 320 and 360 px: every Settings row title and button, with a saved recording
-// listed and, in Korean, the notation row; the result screen of that take opened from Settings.
+// listed and, in Korean, the notation row (also at 412 px); the result screen of that take opened from Settings.
 test('fits every Settings row title and button, and the result screen of a saved take, at 320 and 360 px in every locale', async ({ page, context }, testInfo) => {
   test.setTimeout(150_000);
   await context.grantPermissions(['microphone'], { origin: new URL(testInfo.project.use.baseURL).origin });
@@ -713,7 +718,7 @@ test('fits every Settings row title and button, and the result screen of a saved
     await page.locator('[data-action="open-settings"]').click();
     await expect(page.locator('[data-saved-recording-id]')).toHaveCount(1);
     await expect(page.locator('[data-action="set-note-notation"]')).toHaveCount(locale === 'ko' ? 3 : 0);
-    for (const width of FIT_WIDTHS) {
+    for (const width of SETTINGS_FIT_WIDTHS) {
       await page.setViewportSize({ width, height: 640 });
       problems.push(...(await textFitProblems(page, { oneLine: SETTINGS_ONE_LINE, wraps: SETTINGS_WRAPS })).map((problem) => `${locale} ${width} settings: ${problem}`));
     }

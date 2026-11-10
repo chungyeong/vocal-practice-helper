@@ -406,7 +406,7 @@ h2 {
 .recovery-section h2 { margin-block: var(--space-1); }
 .recovery-section p:not(.kicker) { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 .recovery-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block-start: var(--space-4); border-block-start: var(--border-hairline) solid var(--color-line); color: var(--color-ink-muted); font-size: var(--text-xs); }
-.recovery-row > div { display: flex; gap: var(--space-2); }
+.recovery-row > div { display: flex; flex: none; gap: var(--space-2); }
 .recovery-row .button { min-block-size: var(--control-height); padding-inline: var(--space-3); }
 
 
@@ -619,7 +619,9 @@ input, select {
 .section-times { margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .section-delete { justify-self: start; }
 .section-delete[data-confirming="true"] { color: var(--color-focus-record); }
-.section-save { display: grid; gap: var(--space-2); }
+/* Redesign §4 R1-6: the save row and its limit notice stay at the sheet's bottom edge, seen without scrolling; only
+   the rows above it scroll in the sheet body, under it. It covers the body's end padding, which it keeps inside. */
+.section-save { position: sticky; inset-block-end: calc(-1 * var(--space-6)); display: grid; gap: var(--space-2); margin-block-end: calc(-1 * var(--space-6)); padding-block: var(--space-3) var(--space-6); border-block-start: var(--border-hairline) solid var(--color-line); background: var(--color-surface-raised); }
 .section-save-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
 
 .result-page > .page-copy { margin-block-end: var(--space-6); }

@@ -824,7 +824,7 @@ const nativeAdMessages: Record<AppLocale, NativeAdCopy> = {
     nonPersonalisedOption: 'Anuncios no personalizados',
     settingsLegend: 'Anuncios',
     settingsHint: 'Los anuncios de Google AdMob solo aparecen en la parte inferior de Inicio. Los anuncios no personalizados no se basan en tu actividad anterior, pero siguen usando datos del dispositivo para limitar la frecuencia y prevenir el fraude.',
-    privacyOptionsAction: 'Opciones de privacidad de anuncios'
+    privacyOptionsAction: 'Privacidad de anuncios'
   }
 };
 
@@ -930,7 +930,7 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '연습 결과': 'Practice result',
     '카메라와 피치 결과': 'Camera and pitch result',
     '오디오 전용 결과': 'Audio-only result',
-    '방금 부른 흐름': 'What you just sang',
+    '방금 부른 흐름': 'Your take',
     '카메라 영상, 목소리, 피치 오버레이를 이 기기에 저장하고 재생 준비를 확인합니다.': 'Saves the camera video, your voice, and the pitch overlay on this device and checks playback readiness.',
     '카메라를 허용하지 않아 목소리와 피치 정보를 이 기기에 저장하고 재생 준비를 확인합니다.': 'Camera access was not allowed, so your voice and pitch data are saved on this device and playback readiness is checked.',
     '파일로 내보내기': 'Export as file',
@@ -1298,7 +1298,7 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '연습 결과': 'Resultado',
     '카메라와 피치 결과': 'Resultado de cámara y tono',
     '오디오 전용 결과': 'Resultado solo de audio',
-    '방금 부른 흐름': 'Lo que acabas de cantar',
+    '방금 부른 흐름': 'Tu toma',
     '카메라 영상, 목소리, 피치 오버레이를 이 기기에 저장하고 재생 준비를 확인합니다.': 'Guarda el vídeo de la cámara, tu voz y la superposición de tono en este dispositivo y comprueba que se pueda reproducir.',
     '카메라를 허용하지 않아 목소리와 피치 정보를 이 기기에 저장하고 재생 준비를 확인합니다.': 'No se permitió la cámara, así que tu voz y los datos de tono se guardan en este dispositivo y se comprueba que se puedan reproducir.',
     '파일로 내보내기': 'Exportar como archivo',

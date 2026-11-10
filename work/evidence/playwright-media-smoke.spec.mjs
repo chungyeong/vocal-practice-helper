@@ -1209,11 +1209,11 @@ test('sets the range end with B while the song plays, keeps the playing pass and
 });
 
 /**
- * The song seconds the engine plays per second of wall time (redesign §4 R1-6: the resumed tempo is heard, not only
- * shown): the playhead, which marks the source position, is read on two animation frames `windowMs` apart within one
- * pass, as a share of the `durationSec` song.
+ * The song seconds the playhead moves per second of wall time (redesign §4 R1-6: the resumed tempo is used, not only
+ * shown). The playhead marks the source position the engine derives from its playback rate; the sound itself is not
+ * measured. It is read on two animation frames `windowMs` apart within one pass, as a share of the `durationSec` song.
  */
-function observedPlaybackRate(page, durationSec, windowMs = 1_200) {
+function playheadRate(page, durationSec, windowMs = 1_200) {
   return page.evaluate(({ song, span }) => new Promise((resolve) => {
     const share = () => Number.parseFloat(document.querySelector('[data-practice-playhead]')?.style.left || '0');
     requestAnimationFrame(() => {
@@ -1291,14 +1291,15 @@ test('drags a range handle, saves and picks named sections, and resumes the song
   await expect(page.locator('[data-practice-tempo]')).toHaveText('90%');
   await closeSheet(page);
 
-  // The resumed song plays at the stored tempo: 0.9 song seconds per second, within ±10 %.
+  // The resumed song's playhead moves at the stored tempo: 0.9 song seconds per second, within ±3 %, so the next
+  // tempo step (95 %) or no tempo (100 %) is told apart.
   await expect(play).toBeEnabled();
   await play.click();
   await expect(play).toHaveAttribute('data-playback-state', 'playing');
   await expect.poll(() => playheadShare(page), { timeout: 15_000 }).toBeGreaterThan(1);
-  const rate = await observedPlaybackRate(page, 6);
-  expect(rate).toBeGreaterThan(0.9 * 0.9);
-  expect(rate).toBeLessThan(0.9 * 1.1);
+  const rate = await playheadRate(page, 6);
+  expect(rate).toBeGreaterThan(0.9 * 0.97);
+  expect(rate).toBeLessThan(0.9 * 1.03);
 
   // A reload while the song plays opens Home; the resume card opens the same range, key and tempo again.
   await page.reload();

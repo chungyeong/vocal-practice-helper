@@ -326,11 +326,14 @@ function textFitProblems(page, { oneLine = [], wraps = [] }) {
       }
       return extra ? [...rects, extra.getBoundingClientRect()] : rects;
     };
+    // A rect starts a new line when its middle is below the bottom of the line above. The glyph boxes of two lines
+    // overlap when the line-height is at most the font's box (.button has line-height 1, the large h1 1.05), so an
+    // overlap alone does not make one line; the 1 px spacer sits on the baseline, inside its line's glyph box.
     const lineCount = (rects) => {
       let lines = 0;
       let lineBottom = -Infinity;
       for (const rect of [...rects].sort((a, b) => a.top - b.top)) {
-        if (rect.top >= lineBottom - 1) {
+        if (rect.top + rect.height / 2 > lineBottom) {
           lines += 1;
           lineBottom = rect.bottom;
         } else {
