@@ -43,6 +43,8 @@ const harness = vi.hoisted(() => ({
   /** While set, a recovery-list load waits for it before it reads the store. */
   recoverableListGate: null as Promise<void> | null,
   failSettingsSaves: false,
+  /** While set, an app settings save waits for it before it reaches the store. */
+  settingsSaveGate: null as Promise<void> | null,
   monitors: [] as FakePitchMonitor[],
   /** While set, the worklet monitor's start fails: its worklet is unavailable, or the microphone is denied. */
   workletStartFailure: null as 'unavailable' | 'denied' | null,
@@ -348,6 +350,9 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
             adsHarness.calls.push('database-deleted');
           },
           saveAppSettings: async (settings: AppSettings) => {
+            if (harness.settingsSaveGate) {
+              await harness.settingsSaveGate;
+            }
             if (harness.failSettingsSaves) {
               throw new Error(INTERNAL_ERROR_TEXT);
             }
@@ -488,9 +493,9 @@ vi.setConfig({ testTimeout: 15_000 });
 
 /**
  * Runs src/main.ts against a fresh store and resolves once its first recovery-list load settled and the
- * view the app opens on (Home, or the ad choice in the session it is first made) is rendered.
+ * view the app opens on (Home, or onboarding while it was never finished) is rendered.
  */
-async function boot(entryView: 'home' | 'ad-choice' = 'home'): Promise<HTMLElement> {
+async function boot(entryView: 'home' | 'onboarding' = 'home'): Promise<HTMLElement> {
   vi.resetModules();
   document.body.innerHTML = '<div id="app"></div>';
   await import('../src/main');
@@ -591,6 +596,7 @@ let fakeAdMob: ReturnType<typeof createFakeAdMob> | null = null;
 let visibilityListeners: EventListenerOrEventListenerObject[] = [];
 let addDocumentListener: { mockRestore(): void } | null = null;
 let backListeners: EventListenerOrEventListenerObject[] = [];
+let popStateListeners: EventListenerOrEventListenerObject[] = [];
 let addWindowListener: { mockRestore(): void } | null = null;
 
 beforeEach(() => {
@@ -610,6 +616,7 @@ beforeEach(() => {
   harness.recoverableListLoads = 0;
   harness.recoverableListGate = null;
   harness.failSettingsSaves = false;
+  harness.settingsSaveGate = null;
   harness.monitors = [];
   harness.workletStartFailure = null;
   harness.recordingStarts = [];
@@ -660,10 +667,15 @@ beforeEach(() => {
     EventTarget.prototype.addEventListener.apply(this, args);
   });
   backListeners = [];
+  popStateListeners = [];
+  window.history.replaceState(null, '');
   const addToWindow = window.addEventListener;
   addWindowListener = vi.spyOn(window, 'addEventListener').mockImplementation((...args: Parameters<Window['addEventListener']>) => {
     if (args[0] === 'vocaldrill:back') {
       backListeners.push(args[1]);
+    }
+    if (args[0] === 'popstate') {
+      popStateListeners.push(args[1]);
     }
     Reflect.apply(addToWindow, window, args);
   });
@@ -681,6 +693,10 @@ afterEach(() => {
   addWindowListener?.mockRestore();
   for (const listener of backListeners) {
     window.removeEventListener('vocaldrill:back', listener);
+  }
+  // The web build's back history listens on the shared jsdom window too (redesign §4 R1-5).
+  for (const listener of popStateListeners) {
+    window.removeEventListener('popstate', listener);
   }
   Reflect.deleteProperty(document, 'visibilityState');
 });
@@ -1853,19 +1869,103 @@ describe('main.ts: the Android ads wiring (Native app ads 1-11)', () => {
     expect(adsHarness.calls).toEqual(['after:home', 'consent:accepted']);
   });
 
-  it('opens on the ad choice in the session the choice is first made and hands the choice to the controller', async () => {
+  // Redesign 2026-11 §4 R1-5 (S12): no startup ad choice; the first Home after Practice was left asks in a sheet. The
+  // choice is saved first and handed to the controller only once stored.
+  async function leavePracticeToHome(root: HTMLElement): Promise<void> {
+    await openPractice(root);
+    click(root, '[data-action="open-library"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('my-songs'));
+    click(root, '[data-tab-bar] [data-action="open-home"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+  }
+
+  const adChoiceSheet = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-sheet-layer="ad-choice"]:not([hidden])');
+
+  it('opens on Home with an unknown choice and asks in the sheet on the first Home after a practice visit', async () => {
     stubBridge('android');
     harness.stored = storedSettings({ adConsent: 'unknown' });
-    const root = await boot('ad-choice');
+    const root = await boot();
 
-    expect(currentView(root)).toBe('ad-choice');
-    expect(adsHarness.calls).toEqual(['after:ad-choice', 'consent:unknown']);
+    expect(adsHarness.calls).toEqual(['after:home', 'consent:unknown']);
+    expect(adChoiceSheet(root)).toBeNull();
+
+    await leavePracticeToHome(root);
+
+    expect(adChoiceSheet(root)).not.toBeNull();
+    expect(adsHarness.calls.slice(-2)).toEqual(['overlay:true', 'after:home']);
+    await vi.waitFor(async () => expect((await harness.realStore?.getAppSettings())?.practiceVisited).toBe(true));
+  });
+
+  it.each(['accepted', 'declined'] as const)('saves the %s sheet choice and only then hands it to the controller', async (consent) => {
+    stubBridge('android');
+    harness.stored = storedSettings({ adConsent: 'unknown', practiceVisited: true });
+    const root = await boot();
+    expect(adChoiceSheet(root)).not.toBeNull();
+    let openGate = () => undefined as void;
+    harness.settingsSaveGate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+
+    click(root, `[data-action="choose-ad-consent"][data-ad-consent="${consent}"]`);
+    await settle();
+    expect(adsHarness.calls).not.toContain(`consent:${consent}`);
+    expect(adChoiceSheet(root)).not.toBeNull();
+
+    openGate();
+    await vi.waitFor(() => expect(adsHarness.calls).toContain(`consent:${consent}`));
+    expect((await harness.realStore?.getAppSettings())?.adConsent).toBe(consent);
+    await vi.waitFor(() => expect(adChoiceSheet(root)).toBeNull());
+    expect(adsHarness.calls.slice(-2)).toEqual([`consent:${consent}`, 'overlay:false']);
+  });
+
+  it('keeps the sheet with the reason and never hands a choice whose save failed to the controller', async () => {
+    stubBridge('android');
+    harness.stored = storedSettings({ adConsent: 'unknown', practiceVisited: true });
+    const root = await boot();
+    harness.failSettingsSaves = true;
+    adsHarness.calls = [];
 
     click(root, '[data-action="choose-ad-consent"][data-ad-consent="accepted"]');
+    await vi.waitFor(() => expect(adChoiceSheet(root)?.querySelector('[data-ad-choice-message]')?.textContent).toBe(uiFeedbackMessage('en', 'settings-ad-consent-save-failed')));
     await settle();
 
-    expect(currentView(root)).toBe('home');
-    expect(adsHarness.calls.slice(2)).toEqual(['consent:accepted', 'before:home', 'after:home']);
+    expect(adsHarness.calls.filter((call) => call.startsWith('consent:'))).toEqual([]);
+    expect(adChoiceSheet(root)).not.toBeNull();
+    expect((await harness.realStore?.getAppSettings())?.adConsent).toBe('unknown');
+  });
+
+  it('loads no plugin before the sheet choice however the student moves around, and loads it once after', async () => {
+    stubBridge('android');
+    adsHarness.realController = true;
+    harness.stored = storedSettings({ adConsent: 'unknown' });
+    const root = await boot();
+
+    await openSettings(root);
+    click(root, '[data-action="request-delete-all-data"]');
+    click(root, '[data-action="cancel-delete-all-data"]');
+    click(root, '[data-action="open-library"]');
+    await leavePracticeToHome(root);
+    expect(adChoiceSheet(root)).not.toBeNull();
+    window.dispatchEvent(new CustomEvent('vocaldrill:back'));
+    await settle(30);
+    expect(adsHarness.pluginImports).toBe(0);
+    expect(adsHarness.calls).toEqual([]);
+
+    click(root, '[data-action="choose-ad-consent"][data-ad-consent="declined"]');
+    await vi.waitFor(() => expect(adsHarness.calls).toContain('showBanner:home'), COLD_BOOT_WAIT);
+
+    expect(adsHarness.pluginImports).toBe(1);
+    expect(adsHarness.calls.indexOf('initialize')).toBeLessThan(adsHarness.calls.indexOf('showBanner:home'));
+  });
+
+  it('asks again on Home after a restart once Practice was left before', async () => {
+    stubBridge('android');
+    harness.stored = storedSettings({ adConsent: 'unknown', practiceVisited: true });
+
+    const root = await boot();
+
+    expect(adChoiceSheet(root)).not.toBeNull();
+    expect(adsHarness.calls).toEqual(['overlay:true', 'after:home', 'consent:unknown']);
   });
 
   it('forwards view changes and the Settings confirmation dialog', async () => {
@@ -2732,5 +2832,138 @@ describe('My songs through main.ts (redesign §4 R1-4 내 곡)', () => {
     expect((await harness.realStore?.getTemplate('s1'))?.name).toBe('Verse');
     expect(root.querySelector('[data-song-row="s1"] [data-song-name]')?.textContent).toBe('Verse');
     expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
+  });
+});
+
+// Redesign 2026-11 §4 "R1-5 구현 기준": onboarding on the first launch, saved once finished; ② asks for the microphone
+// once and closes what it got; the web build keeps its back history, the native apps do not.
+describe('main.ts: onboarding and the web back history (redesign §4 R1-5)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(navigator, 'mediaDevices');
+  });
+
+  function stubMicrophone(getUserMedia: (constraints: MediaStreamConstraints) => Promise<MediaStream>): void {
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+  }
+
+  function fakeStream(): { stream: MediaStream; stops: ReturnType<typeof vi.fn>[] } {
+    const stops = [vi.fn(), vi.fn()];
+    const tracks = stops.map((stop) => ({ stop }));
+    return { stream: { getTracks: () => tracks } as unknown as MediaStream, stops };
+  }
+
+  async function toMicrophoneStep(): Promise<HTMLElement> {
+    harness.stored = storedSettings({ onboardingCompleted: false });
+    const root = await boot('onboarding');
+    click(root, '[data-action="onboarding-next"]');
+    return root;
+  }
+
+  it('opens a new profile on onboarding and, once skipped, saves it and opens Home', async () => {
+    harness.stored = null;
+    const root = await boot('onboarding');
+
+    click(root, '[data-action="onboarding-skip"]');
+
+    expect(currentView(root)).toBe('home');
+    await vi.waitFor(async () => expect((await harness.realStore?.getAppSettings())?.onboardingCompleted).toBe(true));
+  });
+
+  it('shows onboarding once to an existing student whose settings never stored it', async () => {
+    harness.stored = storedSettings({ onboardingCompleted: false });
+
+    const root = await boot('onboarding');
+
+    expect(root.querySelector('[data-onboarding-step="1"]')).not.toBeNull();
+  });
+
+  it('opens Home and says the settings were not saved when saving the finished onboarding fails', async () => {
+    harness.stored = storedSettings({ onboardingCompleted: false });
+    const root = await boot('onboarding');
+    harness.failSettingsSaves = true;
+
+    click(root, '[data-action="onboarding-skip"]');
+
+    await vi.waitFor(() => expect(root.querySelector('.home-message')?.textContent).toBe(uiFeedbackMessage('en', 'settings-save-failed')));
+    expect(currentView(root)).toBe('home');
+  });
+
+  it('asks for the microphone once on allow and stops every track it got at once', async () => {
+    const { stream, stops } = fakeStream();
+    const getUserMedia = vi.fn(async () => stream);
+    stubMicrophone(getUserMedia);
+    const root = await toMicrophoneStep();
+    expect(getUserMedia).not.toHaveBeenCalled();
+
+    click(root, '[data-action="onboarding-allow-microphone"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-onboarding-step="3"]')).not.toBeNull());
+
+    expect(getUserMedia).toHaveBeenCalledExactlyOnceWith({ audio: true });
+    for (const stop of stops) {
+      expect(stop).toHaveBeenCalledOnce();
+    }
+    expect(root.querySelector('[data-onboarding-microphone-denied]')).toBeNull();
+    // Practice starts its own pitch monitor later; onboarding started none.
+    expect(harness.monitors.every((monitor) => monitor.starts === 0)).toBe(true);
+  });
+
+  it('stops the tracks of a microphone given after the student already skipped', async () => {
+    const { stream, stops } = fakeStream();
+    let grant = () => undefined as void;
+    stubMicrophone(() => new Promise<MediaStream>((resolve) => {
+      grant = () => resolve(stream);
+    }));
+    const root = await toMicrophoneStep();
+    click(root, '[data-action="onboarding-allow-microphone"]');
+    click(root, '[data-action="onboarding-skip"]');
+
+    grant();
+    await settle();
+
+    expect(currentView(root)).toBe('home');
+    for (const stop of stops) {
+      expect(stop).toHaveBeenCalledOnce();
+    }
+  });
+
+  it.each([
+    ['refused', () => stubMicrophone(async () => {
+      throw new DOMException('Permission denied', 'NotAllowedError');
+    })],
+    ['missing', () => Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined })]
+  ] as const)('says on step 3 that it can be allowed in Practice when the microphone is %s', async (_case, stub) => {
+    stub();
+    const root = await toMicrophoneStep();
+
+    click(root, '[data-action="onboarding-allow-microphone"]');
+
+    await vi.waitFor(() => expect(root.querySelector('[data-onboarding-microphone-denied]')).not.toBeNull());
+    expect(root.querySelector('[data-onboarding-step="3"]')).not.toBeNull();
+  });
+
+  it('keeps the back history in the web build', async () => {
+    await boot();
+    expect(harness.appOptions?.webBackHistory).toBe(true);
+  });
+
+  it.each(['android', 'ios'])('keeps no back history in the %s app', async (platform) => {
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => platform });
+    await boot();
+    expect(harness.appOptions?.webBackHistory).toBe(false);
+  });
+
+  it('adds the app entry for Practice in the web build and never in the Android app', async () => {
+    const pushState = vi.spyOn(window.history, 'pushState');
+    const root = await boot();
+    await openPractice(root);
+    expect(pushState).toHaveBeenCalledOnce();
+
+    pushState.mockClear();
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'android' });
+    const android = await boot();
+    await openPractice(android);
+    expect(pushState).not.toHaveBeenCalled();
+    pushState.mockRestore();
   });
 });

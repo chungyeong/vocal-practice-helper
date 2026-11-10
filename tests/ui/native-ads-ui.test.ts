@@ -1,17 +1,30 @@
 // @vitest-environment jsdom
 
-import { nativeAdCopy, settingsDataCopy } from '../../src/i18n/catalog';
+import { nativeAdCopy, settingsDataCopy, uiFeedbackMessage } from '../../src/i18n/catalog';
 import type { PracticeTemplate } from '../../src/storage/local-store';
 import { renderApp as renderProductionApp, type AppViewName, type RenderAppOptions } from '../../src/ui/app';
 
 // The app side of "Native app ads (Android, Google AdMob)" items 2, 5 and
-// validation criterion 7: the first-launch ad choice, the Android ad choice
-// labels in Settings, the privacy options button, and the view and dialog
-// reports the native ads controller follows. The web build keeps its
-// launch-gate behaviour.
+// validation criterion 7: the ad choice sheet after the first practice
+// (redesign §4 R1-5 S12), the Android ad choice labels in Settings, the
+// privacy options button, and the view and overlay reports the native ads
+// controller follows. The web build keeps its launch-gate behaviour.
 
 function renderApp(root: HTMLElement, options: RenderAppOptions = {}) {
   return renderProductionApp(root, { onStartPitchMonitor: () => undefined, locale: 'en', languagePreference: 'en', ...options });
+}
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve(value: T): void;
+}
+
+function createDeferred<T>(): Deferred<T> {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve: (value) => resolve(value) };
 }
 
 function currentView(root: HTMLElement): string | undefined {
@@ -59,95 +72,271 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('the first-launch ad choice (Native app ads 5)', () => {
-  it('opens the Android app on the ad choice instead of Home while the stored choice is unknown', () => {
-    renderApp(root, { platform: 'android', adConsent: 'unknown' });
-    const copy = nativeAdCopy('en');
+// Redesign 2026-11 §4 "R1-5 구현 기준", 광고 선택 (S12, Android only): no startup ad choice screen any more. While the
+// choice is unknown, the first Home shown after a Practice visit ended (any kind, also through its result) asks in
+// a bottom sheet that does not close by an outside tap, a close button or back. The flag is stored, so Home asks
+// again after a restart. The web build never shows it.
+describe('the ad choice sheet after the first practice (S12)', () => {
+  const sheet = () => root.querySelector<HTMLElement>('[data-sheet-layer="ad-choice"]');
+  const sheetShown = () => {
+    const layer = sheet();
+    return layer !== null && !layer.hidden;
+  };
 
-    expect(currentView(root)).toBe('ad-choice');
-    expect(root.querySelector('[data-action="open-settings"]')).toBeNull();
-    expect(root.textContent).toContain(copy.choiceTitle);
-    expect(root.textContent).toContain(copy.choiceBody);
-    expect(root.querySelector('[data-action="choose-ad-consent"][data-ad-consent="accepted"]')?.textContent).toBe(copy.personalisedOption);
-    expect(root.querySelector('[data-action="choose-ad-consent"][data-ad-consent="declined"]')?.textContent).toBe(copy.nonPersonalisedOption);
-    expect(root.querySelector('[data-privacy-policy]')?.textContent).toBe(settingsDataCopy('en').privacyPolicyLinkLabel);
+  function renderAndroid(options: RenderAppOptions = {}) {
+    return renderApp(root, { platform: 'android', adConsent: 'unknown', onLeavePractice: () => true, ...options });
+  }
+
+  async function visitFreeSing(): Promise<void> {
+    click(root, '[data-action="start-free-sing"]');
+    expect(currentView(root)).toBe('practice');
+    click(root, '[data-action="open-library"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+  }
+
+  it('opens the Android app on Home with no ad choice while Practice was never left', () => {
+    const onViewChange = vi.fn();
+    renderAndroid({ onViewChange });
+
+    expect(currentView(root)).toBe('home');
+    expect(onViewChange).toHaveBeenCalledExactlyOnceWith('home');
+    expect(sheet()).toBeNull();
+    expect(root.querySelector('[data-action="choose-ad-consent"]')).toBeNull();
   });
 
-  it('says on the choice screen that practice media stays on the device and Google AdMob may process device data', () => {
-    for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
-      root.replaceChildren();
-      renderApp(root, { platform: 'android', adConsent: 'unknown', locale, languagePreference: locale });
+  it('asks on the first Home after free sing ended and saves the visit once', async () => {
+    const onPracticeVisited = vi.fn();
+    renderAndroid({ onPracticeVisited });
 
-      expect(root.textContent, locale).toContain('Google AdMob');
-      expect(root.textContent, locale).toContain(nativeAdCopy(locale).choiceBody);
-    }
-    expect(nativeAdCopy('en').choiceBody).toMatch(/stay on (this|your) device/);
-    expect(nativeAdCopy('en').choiceBody).toMatch(/device data/);
+    await visitFreeSing();
+
+    expect(sheetShown()).toBe(true);
+    expect(onPracticeVisited).toHaveBeenCalledOnce();
   });
 
-  it('links the public privacy policy page from the choice screen in the native app', () => {
+  it('asks on the first Home after the built-in warm-up ended', async () => {
+    renderAndroid({ onStartBuiltinWarmup: async () => warmupTemplate() });
+
+    click(root, '[data-action="start-builtin-warmup"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
+    expect(sheet()).toBeNull();
+    click(root, '[data-action="open-library"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+
+    expect(sheetShown()).toBe(true);
+  });
+
+  it('asks on the Home a result goes back to after a recording in Practice', async () => {
+    const app = renderAndroid({ onStartBuiltinWarmup: async () => warmupTemplate() });
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:take'), revokeObjectURL: vi.fn() });
+    click(root, '[data-action="start-builtin-warmup"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
+
+    app.showRecording({
+      id: 'take-1', templateId: 'w1', mimeType: 'audio/webm', hasVideo: false, width: null, height: null, frameRate: null,
+      audioBitrate: 128_000, durationMs: 1_000, createdAt: 1, isFinal: true, blob: new Blob(['take'], { type: 'audio/webm' }), pitchSamples: []
+    });
+    expect(currentView(root)).toBe('result-audio');
+    expect(sheet()).toBeNull();
+    click(root, '[data-action="open-library"]');
+
+    expect(currentView(root)).toBe('home');
+    expect(sheetShown()).toBe(true);
+  });
+
+  it('waits for Home when Practice was left to My songs', async () => {
+    const app = renderAndroid({ onOpenTemplate: async () => warmupTemplate() });
+    app.setTemplates([warmupTemplate()]);
+    click(root, '[data-action="open-my-songs"]');
+    click(root, '[data-warmup-row="w1"] [data-action="open-template"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
+
+    click(root, '[data-action="open-library"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('my-songs'));
+    expect(sheet()).toBeNull();
+
+    click(root, '[data-tab-bar] [data-action="open-home"]');
+    expect(sheetShown()).toBe(true);
+  });
+
+  it('asks on Home at once when the stored settings say Practice was left before (a restart)', () => {
+    renderAndroid({ practiceVisited: true });
+
+    expect(currentView(root)).toBe('home');
+    expect(sheetShown()).toBe(true);
+  });
+
+  it.each(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)('shows in %s the first practice, how the app is free, both choices, the policy and where to change it', (locale) => {
+    renderAndroid({ practiceVisited: true, locale, languagePreference: locale });
+    const copy = nativeAdCopy(locale);
+    const layer = sheet();
+
+    expect(layer?.querySelector('h2')?.textContent).toBe(copy.sheetTitle);
+    expect(layer?.textContent).toContain(copy.sheetFreeBody);
+    expect(layer?.textContent).toContain(copy.sheetChoiceBody);
+    expect(layer?.textContent).toContain(copy.sheetChangeLater);
+    expect(layer?.querySelector('[data-action="choose-ad-consent"][data-ad-consent="accepted"]')?.textContent).toBe(copy.personalisedOption);
+    expect(layer?.querySelector('[data-action="choose-ad-consent"][data-ad-consent="declined"]')?.textContent).toBe(copy.nonPersonalisedOption);
+    expect(layer?.querySelector('[data-privacy-policy]')?.textContent).toBe(settingsDataCopy(locale).privacyPolicyLinkLabel);
+    expect(copy.sheetChoiceBody).toContain('Google AdMob');
+  });
+
+  it('says that practice media stays on the device and that Google AdMob may process device data', () => {
+    expect(nativeAdCopy('en').sheetChoiceBody).toMatch(/stay on (this|your) device/);
+    expect(nativeAdCopy('en').sheetChoiceBody).toMatch(/device data/);
+    expect(nativeAdCopy('en').sheetFreeBody).toMatch(/Home/);
+    expect(nativeAdCopy('en').sheetFreeBody).toMatch(/no ads in Practice|Practice has no ads/);
+  });
+
+  it('links the public privacy policy page from the sheet in the native app', () => {
     vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'android' });
-    renderApp(root, { platform: 'android', adConsent: 'unknown' });
+    renderAndroid({ practiceVisited: true });
 
-    const privacy = root.querySelector<HTMLAnchorElement>('[data-privacy-policy]');
+    const privacy = sheet()?.querySelector<HTMLAnchorElement>('[data-privacy-policy]');
     expect(privacy?.getAttribute('href')).toBe('https://vocal-drill.pages.dev/privacy/');
     expect(privacy?.hasAttribute('target')).toBe(false);
   });
 
-  it('shows the ad choice instead of the launch gate on Android even with an approved frame', () => {
-    renderApp(root, { platform: 'android', adConsent: 'unknown', showLaunchGate: true, launchAdFrame: LAUNCH_FRAME });
+  it('has no close button and stays open on an outside tap, Escape or a press behind it', () => {
+    const onStartFreeSing = vi.fn();
+    renderAndroid({ practiceVisited: true, onStartFreeSing });
 
-    expect(currentView(root)).toBe('ad-choice');
-    expect(root.querySelector(AD_CONTAINER)).toBeNull();
-  });
-
-  it.each(['accepted', 'declined'] as const)('opens the Android app on Home once the stored choice is %s', (adConsent) => {
-    renderApp(root, { platform: 'android', adConsent, showLaunchGate: true, launchAdFrame: LAUNCH_FRAME });
+    expect(sheet()?.querySelector('[data-action="close-sheet"]')).toBeNull();
+    sheet()?.querySelector<HTMLElement>('.sheet-backdrop')?.click();
+    sheet()?.querySelector<HTMLElement>('[data-sheet="ad-choice"]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    for (const behind of ['[data-action="open-settings"]', '[data-action="start-free-sing"]', '[data-tab-bar] [data-action="open-my-songs"]']) {
+      click(root, behind);
+    }
 
     expect(currentView(root)).toBe('home');
-    expect(root.querySelector(AD_CONTAINER)).toBeNull();
+    expect(sheetShown()).toBe(true);
+    expect(onStartFreeSing).not.toHaveBeenCalled();
+    expect(root.querySelector('[data-home-screen]')?.hasAttribute('inert')).toBe(true);
+    expect(root.querySelector('[data-tab-bar]')?.hasAttribute('inert')).toBe(true);
   });
 
-  it('keeps the web build on Home with an unknown choice, and on its launch gate when one is approved', () => {
-    renderApp(root, { adConsent: 'unknown' });
-    expect(currentView(root)).toBe('home');
+  it('moves the focus into the sheet', () => {
+    renderAndroid({ practiceVisited: true });
 
-    root.replaceChildren();
-    renderApp(root, { platform: 'web', adConsent: 'accepted', showLaunchGate: true, launchAdFrame: LAUNCH_FRAME });
-    expect(currentView(root)).toBe('launch');
-    expect(root.querySelector('[data-launch-ad-frame]')).not.toBeNull();
+    expect(sheet()?.contains(document.activeElement)).toBe(true);
   });
 
-  it.each(['accepted', 'declined'] as const)('saves the %s choice through the Settings handler and then opens Home', (consent) => {
-    const calls: string[] = [];
-    renderApp(root, {
-      platform: 'android',
-      adConsent: 'unknown',
-      onAdConsentChange: (value) => {
-        calls.push(`consent:${value}:${currentView(root)}`);
-      },
-      onBeforeViewChange: (next) => {
-        calls.push(`before:${next}`);
-      },
-      onViewChange: (view) => {
-        calls.push(`after:${view}`);
-      }
-    });
+  it('asks to go to the background on back and keeps the sheet and the unknown choice', () => {
+    const onAdChoice = vi.fn();
+    const onExitRequested = vi.fn();
+    const app = renderAndroid({ practiceVisited: true, onAdChoice, onExitRequested });
+
+    expect(app.handleBack()).toBe('exit');
+    window.dispatchEvent(new CustomEvent('vocaldrill:back'));
+
+    expect(onExitRequested).toHaveBeenCalledOnce();
+    expect(sheetShown()).toBe(true);
+    expect(onAdChoice).not.toHaveBeenCalled();
+  });
+
+  it.each(['accepted', 'declined'] as const)('saves the %s choice and closes only once it was saved', async (consent) => {
+    const saving = createDeferred<boolean>();
+    const onAdChoice = vi.fn(() => saving.promise);
+    const onAdConsentChange = vi.fn();
+    renderAndroid({ practiceVisited: true, onAdChoice, onAdConsentChange });
 
     click(root, `[data-action="choose-ad-consent"][data-ad-consent="${consent}"]`);
+    expect(onAdChoice).toHaveBeenCalledExactlyOnceWith(consent);
+    expect(onAdConsentChange).not.toHaveBeenCalled();
+    expect(sheetShown()).toBe(true);
+    const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-action="choose-ad-consent"]'));
+    expect(buttons.every((button) => button.disabled)).toBe(true);
+    click(root, '[data-action="choose-ad-consent"][data-ad-consent="accepted"]');
+    expect(onAdChoice).toHaveBeenCalledOnce();
 
-    expect(currentView(root)).toBe('home');
-    expect(calls).toEqual(['after:ad-choice', `consent:${consent}:ad-choice`, 'before:home', 'after:home']);
+    saving.resolve(true);
+    await vi.waitFor(() => expect(sheet()).toBeNull());
+
+    click(root, '[data-action="open-settings"]');
+    expect(root.querySelector(`[data-action="set-ad-consent"][data-ad-consent="${consent}"]`)?.getAttribute('aria-pressed')).toBe('true');
+    click(root, '[data-action="open-library"]');
+    expect(sheet()).toBeNull();
   });
 
-  it('shows the saved choice as selected when Settings opens after the choice', () => {
-    renderApp(root, { platform: 'android', adConsent: 'unknown', onAdConsentChange: () => undefined });
+  it.each([
+    ['not saved', () => Promise.resolve(false)],
+    ['rejected', () => Promise.reject(new Error('IndexedDB internal detail'))],
+    ['thrown', () => {
+      throw new Error('IndexedDB internal detail');
+    }]
+  ] as const)('keeps the sheet with the reason in it when the choice was %s, and takes another choice', async (_case, failingChoice) => {
+    const onAdChoice = vi.fn<(consent: 'accepted' | 'declined') => Promise<boolean> | boolean>(failingChoice);
+    renderAndroid({ practiceVisited: true, onAdChoice });
+
+    click(root, '[data-action="choose-ad-consent"][data-ad-consent="accepted"]');
+    await vi.waitFor(() => expect(sheet()?.querySelector('[data-ad-choice-message]')?.textContent).toBe(uiFeedbackMessage('en', 'settings-ad-consent-save-failed')));
+
+    expect(sheetShown()).toBe(true);
+    expect(root.querySelector('.home-message')?.textContent).toBe('');
+    const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-action="choose-ad-consent"]'));
+    expect(buttons.some((button) => button.disabled)).toBe(false);
+
+    onAdChoice.mockImplementation(async () => true);
+    click(root, '[data-action="choose-ad-consent"][data-ad-consent="declined"]');
+    await vi.waitFor(() => expect(sheet()).toBeNull());
+    expect(onAdChoice).toHaveBeenLastCalledWith('declined');
+  });
+
+  it('shows a settings failure the wiring reports for the sheet choice in the sheet, not behind it', () => {
+    const app = renderAndroid({ practiceVisited: true, onAdChoice: () => new Promise<boolean>(() => undefined) });
+    click(root, '[data-action="choose-ad-consent"][data-ad-consent="declined"]');
+
+    app.showSettingsSaveFailure('adConsent');
+
+    expect(sheet()?.querySelector('[data-ad-choice-message]')?.textContent).toBe(uiFeedbackMessage('en', 'settings-ad-consent-save-failed'));
+    expect(root.querySelector('.home-message')?.textContent).toBe('');
+  });
+
+  it.each(['accepted', 'declined'] as const)('never asks once the stored choice is %s', async (adConsent) => {
+    renderAndroid({ adConsent, practiceVisited: true });
+    expect(sheet()).toBeNull();
+
+    await visitFreeSing();
+    expect(sheet()).toBeNull();
+  });
+
+  it('never asks in the web build, even with an unknown choice after a practice visit', async () => {
+    const onPracticeVisited = vi.fn();
+    renderApp(root, { adConsent: 'unknown', practiceVisited: true, onPracticeVisited, onLeavePractice: () => true });
+    expect(sheet()).toBeNull();
+
+    await visitFreeSing();
+
+    expect(sheet()).toBeNull();
+    expect(root.querySelector('[data-action="choose-ad-consent"]')).toBeNull();
+    expect(onPracticeVisited).not.toHaveBeenCalled();
+  });
+
+  it('saves the practice visit only the first time Practice is left', async () => {
+    const onPracticeVisited = vi.fn();
+    renderAndroid({ adConsent: 'declined', onPracticeVisited });
+
+    await visitFreeSing();
+    await visitFreeSing();
+
+    expect(onPracticeVisited).toHaveBeenCalledOnce();
+  });
+
+  it('reports the sheet as an overlay, so the banner stays hidden while it is open', async () => {
+    const onOverlayOpenChange = vi.fn();
+    renderAndroid({ practiceVisited: true, onOverlayOpenChange, onAdChoice: async () => true });
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true]]);
 
     click(root, '[data-action="choose-ad-consent"][data-ad-consent="declined"]');
-    click(root, '[data-action="open-settings"]');
+    await vi.waitFor(() => expect(sheet()).toBeNull());
 
-    expect(root.querySelector('[data-action="set-ad-consent"][data-ad-consent="declined"]')?.getAttribute('aria-pressed')).toBe('true');
-    expect(root.querySelector('[data-action="set-ad-consent"][data-ad-consent="accepted"]')?.getAttribute('aria-pressed')).toBe('false');
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('shows no ad container in the sheet', () => {
+    renderAndroid({ practiceVisited: true });
+
+    expect(root.querySelector(AD_CONTAINER)).toBeNull();
   });
 });
 
@@ -165,6 +354,17 @@ describe('the Settings ad choice per platform (Native app ads 5)', () => {
     expect(fieldset?.querySelector('[data-ad-consent="declined"]')?.textContent).toBe(copy.nonPersonalisedOption);
     expect(fieldset?.querySelector('[data-ad-consent="accepted"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(fieldset?.textContent).not.toContain('Launch ad');
+  });
+
+  // Redesign 2026-11 §4 R1-5 (S11): the choice and the privacy options sit in the ads and privacy group.
+  it('keeps the Android ad choice and the privacy options in the ads and privacy group', () => {
+    const app = renderApp(root, { platform: 'android', adConsent: 'accepted' });
+    app.setAdPrivacyOptionsAvailable(true);
+    click(root, '[data-action="open-settings"]');
+
+    const group = root.querySelector('[data-settings-group="privacy"]');
+    expect(group?.querySelector('.ad-consent-settings legend')?.textContent).toBe(nativeAdCopy('en').settingsLegend);
+    expect(group?.querySelector('[data-action="open-ad-privacy-options"]')).not.toBeNull();
   });
 
   it('keeps the web launch-ad labels', () => {
@@ -292,47 +492,47 @@ describe('the view reports the native ads controller follows (Native app ads 2)'
   });
 });
 
-describe('the confirmation dialog reports (Native app ads 2)', () => {
+describe('the overlay reports: every sheet and dialog (Native app ads 2, redesign §4 R1-5)', () => {
   it('reports the delete-all-data dialog opening and closing in Settings', () => {
-    const onDialogOpenChange = vi.fn();
-    renderApp(root, { platform: 'android', adConsent: 'accepted', onDialogOpenChange });
+    const onOverlayOpenChange = vi.fn();
+    renderApp(root, { platform: 'android', adConsent: 'accepted', onOverlayOpenChange });
     click(root, '[data-action="open-settings"]');
 
     click(root, '[data-action="request-delete-all-data"]');
     expect(root.querySelector('.confirm-dialog')).not.toBeNull();
-    expect(onDialogOpenChange.mock.calls).toEqual([[true]]);
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true]]);
 
     click(root, '[data-action="cancel-delete-all-data"]');
     expect(root.querySelector('.confirm-dialog')).toBeNull();
-    expect(onDialogOpenChange.mock.calls).toEqual([[true], [false]]);
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true], [false]]);
   });
 
   it('reports the Settings dialog closed when the student leaves Settings while it is open', () => {
-    const onDialogOpenChange = vi.fn();
-    renderApp(root, { platform: 'android', adConsent: 'accepted', onDialogOpenChange });
+    const onOverlayOpenChange = vi.fn();
+    renderApp(root, { platform: 'android', adConsent: 'accepted', onOverlayOpenChange });
     click(root, '[data-action="open-settings"]');
     click(root, '[data-action="request-delete-all-data"]');
 
     click(root, '[data-action="open-library"]');
 
     expect(currentView(root)).toBe('home');
-    expect(onDialogOpenChange.mock.calls).toEqual([[true], [false]]);
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true], [false]]);
   });
 
   it('reports the saved-recording deletion dialog opening and closing in Settings', async () => {
-    const onDialogOpenChange = vi.fn();
+    const onOverlayOpenChange = vi.fn();
     const recording = { id: 'r1', templateId: 'w1', templateName: 'Morning scale', hasVideo: false, durationMs: 1_000, sizeBytes: 10, createdAt: 1 };
-    renderApp(root, { platform: 'android', adConsent: 'accepted', onDialogOpenChange, onListRecordings: async () => [recording] });
+    renderApp(root, { platform: 'android', adConsent: 'accepted', onOverlayOpenChange, onListRecordings: async () => [recording] });
     click(root, '[data-action="open-settings"]');
     await vi.waitFor(() => expect(root.querySelector('[data-saved-recording-id="r1"]')).not.toBeNull());
 
     click(root, '[data-action="request-delete-saved-recording"][data-recording-id="r1"]');
     expect(root.querySelector('.confirm-dialog')).not.toBeNull();
-    expect(onDialogOpenChange.mock.calls).toEqual([[true]]);
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true]]);
 
     click(root, '[data-action="cancel-delete-saved-recording"]');
     expect(root.querySelector('.confirm-dialog')).toBeNull();
-    expect(onDialogOpenChange.mock.calls).toEqual([[true], [false]]);
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true], [false]]);
   });
 
   it('reports the dialog open before it is rendered', () => {
@@ -340,7 +540,7 @@ describe('the confirmation dialog reports (Native app ads 2)', () => {
     renderApp(root, {
       platform: 'android',
       adConsent: 'accepted',
-      onDialogOpenChange: () => shownAtReport.push(root.querySelector('.confirm-dialog') !== null)
+      onOverlayOpenChange: () => shownAtReport.push(root.querySelector('.confirm-dialog') !== null)
     });
     click(root, '[data-action="open-settings"]');
 
@@ -350,29 +550,93 @@ describe('the confirmation dialog reports (Native app ads 2)', () => {
   });
 
   it('reports the template deletion dialog on My songs, and its close when the student leaves My songs', () => {
-    const onDialogOpenChange = vi.fn();
-    const app = renderApp(root, { platform: 'android', adConsent: 'accepted', onDialogOpenChange });
+    const onOverlayOpenChange = vi.fn();
+    const app = renderApp(root, { platform: 'android', adConsent: 'accepted', onOverlayOpenChange });
     app.setTemplates([warmupTemplate()]);
     click(root, '[data-action="open-my-songs"]');
 
     click(root, '[data-action="request-delete-template"][data-template-id="w1"]');
-    expect(onDialogOpenChange.mock.calls).toEqual([[true]]);
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true]]);
 
     click(root, '[data-tab-bar] [data-action="open-home"]');
     expect(root.querySelector('.confirm-dialog')).toBeNull();
-    expect(onDialogOpenChange.mock.calls).toEqual([[true], [false]]);
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true], [false]]);
   });
 
   it('does not report again while the open dialog re-renders', () => {
-    const onDialogOpenChange = vi.fn();
-    const app = renderApp(root, { platform: 'android', adConsent: 'accepted', onDialogOpenChange });
+    const onOverlayOpenChange = vi.fn();
+    const app = renderApp(root, { platform: 'android', adConsent: 'accepted', onOverlayOpenChange });
     app.setTemplates([warmupTemplate()]);
     click(root, '[data-action="open-my-songs"]');
     click(root, '[data-action="request-delete-template"][data-template-id="w1"]');
 
     app.setTemplates([warmupTemplate()]);
 
-    expect(onDialogOpenChange).toHaveBeenCalledOnce();
+    expect(onOverlayOpenChange).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the overlay reports of the sheets (redesign §4 R1-5 배너)', () => {
+  it('reports the add-song sheet of My songs opening and closing', () => {
+    const onOverlayOpenChange = vi.fn();
+    renderApp(root, { platform: 'android', adConsent: 'accepted', onOverlayOpenChange });
+    click(root, '[data-action="open-my-songs"]');
+
+    click(root, '[data-action="open-add-song-sheet"]');
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true]]);
+
+    click(root, '[data-sheet="add-song"] [data-action="close-sheet"]');
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('reports the practice sheets opening and closing, by their close button and by back', () => {
+    const onOverlayOpenChange = vi.fn();
+    const app = renderApp(root, { platform: 'android', adConsent: 'accepted', onOverlayOpenChange });
+    click(root, '[data-action="start-free-sing"]');
+    expect(onOverlayOpenChange).not.toHaveBeenCalled();
+
+    click(root, '[data-action="open-practice-settings"]');
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true]]);
+    click(root, '[data-sheet="practice-settings"] [data-action="close-sheet"]');
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true], [false]]);
+
+    click(root, '[data-action="open-practice-settings"]');
+    expect(app.handleBack()).toBe('handled');
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true], [false], [true], [false]]);
+  });
+
+  it('reports the headphones check before a recording', () => {
+    const onOverlayOpenChange = vi.fn();
+    renderApp(root, { platform: 'android', adConsent: 'accepted', onOverlayOpenChange });
+    click(root, '[data-action="start-free-sing"]');
+
+    click(root, '[data-action="toggle-recording"]');
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true]]);
+    click(root, '[data-action="cancel-recording-preflight"]');
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('reports the earphone guide sheet of Settings', () => {
+    const onOverlayOpenChange = vi.fn();
+    renderApp(root, { platform: 'android', adConsent: 'accepted', onOverlayOpenChange });
+    click(root, '[data-action="open-settings"]');
+
+    click(root, '[data-action="open-earphone-guide"]');
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true]]);
+    click(root, '[data-sheet="earphone"] [data-action="close-sheet"]');
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('reports a sheet closed by a navigation away from its screen', () => {
+    const onOverlayOpenChange = vi.fn();
+    const app = renderApp(root, { platform: 'android', adConsent: 'accepted', onOverlayOpenChange });
+    click(root, '[data-action="start-free-sing"]');
+    click(root, '[data-action="open-practice-settings"]');
+
+    app.navigate('home');
+
+    expect(currentView(root)).toBe('home');
+    expect(onOverlayOpenChange.mock.calls).toEqual([[true], [false]]);
   });
 });
 

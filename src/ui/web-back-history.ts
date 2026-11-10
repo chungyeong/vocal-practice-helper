@@ -1,5 +1,5 @@
 /**
- * The browser history of the web build (redesign §4 "R1-5 구현 기준", 웹 뒤로가기). While a sheet, a dialog or
+ * The browser history of the web build (redesign §4 R1-5, web back). While a sheet, a dialog or
  * Practice is up the page keeps one app entry, marked in `history.state`, on top of its own; otherwise it keeps
  * none. A browser back that removes the entry runs the app's back action once, and the entry comes back if the app
  * still needs one afterwards. An in-app close removes the entry with `history.back()`, whose popstate is the app's

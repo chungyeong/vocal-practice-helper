@@ -42,8 +42,8 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       '이 선택은 앱의 설정에서 언제든지 바꿀 수 있습니다',
       '동의가 필요한 지역의 사용자에게는 Google의 동의 양식이 표시됩니다',
       'Android 설정에서 재설정하거나 삭제',
-      // Native app ads 2, 5: where the app shows ads, and the privacy options button.
-      '배너 광고는 홈과 설정 화면 하단에만 표시',
+      // Native app ads 2, 5 and redesign §4 R1-5: the banner is on Home only, and the privacy options button.
+      '배너 광고는 홈 화면 하단에만 표시',
       '연습, 녹음, 결과 화면에는 광고가 없습니다',
       'Google이 요구하는 경우 설정에 개인정보 옵션 버튼이 표시'
     ],
@@ -55,6 +55,8 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       // Native app ads 11: delete-all resets the ad consent; what the Google SDKs keep goes only with the app's storage.
       '광고 동의 정보도 초기화',
       '광고 선택을 다시 묻습니다',
+      // Redesign §4 R1-5: the choice is asked after the first practice, not at the start.
+      '첫 연습을 마치면',
       'Google SDK가 자체적으로 보관하는 데이터',
       '앱을 삭제하거나 Android 설정에서 앱의 저장공간을 지워야만 삭제됩니다'
     ],
@@ -86,8 +88,8 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       "change the choice at any time in the app's Settings",
       "Users in regions that require it see Google's consent form",
       'reset or delete your advertising ID in Android settings',
-      // Native app ads 2, 5: where the app shows ads, and the privacy options button.
-      'A banner ad appears only at the bottom of Home and Settings',
+      // Native app ads 2, 5 and redesign §4 R1-5: the banner is on Home only, and the privacy options button.
+      'A banner ad appears only at the bottom of Home;',
       'Practice, Recording and Result show no ads',
       'When Google requires it, Settings shows a privacy options button'
     ],
@@ -99,6 +101,7 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       // Native app ads 11: delete-all resets the ad consent; what the Google SDKs keep goes only with the app's storage.
       'also resets your ad consent',
       'asks for your ad choice again',
+      'once you finish your first practice',
       'Data the Google SDKs in the Android app keep for themselves',
       "is removed only by uninstalling the app or by clearing the app's storage in Android settings"
     ],
@@ -111,13 +114,15 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
 const FORBIDDEN_PHRASES: Record<PolicyLanguage, readonly RegExp[]> = {
   ko: [
     /암호화되지 않/, /수집하지 않/, /공유하지 않/, /AdMob 광고를 표시하지 않/,
-    /배너 광고는 표시되지 않/, /앱\s*오프닝|앱\s*오픈|오프닝\s*광고/, /비맞춤형 광고를 선택한 경우에도/, /개인정보 옵션 버튼이 표시되지 않/
+    /배너 광고는 표시되지 않/, /앱\s*오프닝|앱\s*오픈|오프닝\s*광고/, /비맞춤형 광고를 선택한 경우에도/, /개인정보 옵션 버튼이 표시되지 않/,
+    /홈과 설정 화면/, /다시 시작되면 광고 선택을 다시 묻/
   ],
   en: [
     /not encrypted/i, /unencrypted/i, /does not collect/i, /does not share/i, /no ads from/i,
     /banner ads? (does|do) not appear/i, /app\s+open/i, /full[-\s]?screen\s+ads?\b/i, /when\s+you\s+return\s+to\s+the\s+app/i,
     /even with non-personalised ads/i,
-    /never shows a privacy options button/i
+    /never shows a privacy options button/i,
+    /Home and Settings/, /asks for your ad choice again when it restarts/
   ]
 };
 

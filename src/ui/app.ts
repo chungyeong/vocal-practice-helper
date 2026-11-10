@@ -76,7 +76,9 @@ import {
   type PracticeSheet,
   type SectionPanelState
 } from './practice-screen';
-import { homeScreenMarkup, tabBarMarkup, type TabView } from './home-screen';
+import { adChoiceSheetMarkup, homeScreenMarkup, tabBarMarkup, type TabView } from './home-screen';
+import { earphoneSheetMarkup, onboardingScreenMarkup, type OnboardingMicrophone, type OnboardingScreenState, type OnboardingStep } from './onboarding-screen';
+import { createWebBackHistory } from './web-back-history';
 import { addSongSheetMarkup, mySongsScreenMarkup, type SongTakes } from './my-songs-screen';
 import { formatPracticeTime } from './time';
 import {
@@ -96,6 +98,7 @@ import {
   resolveAppLocale,
   sectionCopy,
   settingsDataCopy,
+  settingsGroupCopy,
   takeSummaryCopy,
   uiFeedbackMessage,
   type SettingsDataCopy,
@@ -104,7 +107,7 @@ import {
   type LanguagePreference
 } from '../i18n/catalog';
 
-type View = 'launch' | 'ad-choice' | 'onboarding' | 'home' | 'my-songs' | 'practice' | 'result-audio' | 'result-video' | 'settings';
+type View = 'launch' | 'onboarding' | 'home' | 'my-songs' | 'practice' | 'result-audio' | 'result-video' | 'settings';
 export type AppViewName = View;
 /** 'android' is the Capacitor Android app, which shows Google AdMob ads (Native app ads); every other build is 'web'. */
 export type AppPlatform = 'web' | 'android';
@@ -167,6 +170,7 @@ const RESULT_MEDIA_STATUS: Record<ResultMediaState, string> = {
   error: S.resultPreviewUnavailable
 };
 const STATUS_LINE_SELECTORS: Partial<Record<View, string>> = {
+  onboarding: '.onboarding-message',
   home: '.home-message',
   'my-songs': '.my-songs-message',
   practice: '.practice-message',
@@ -186,7 +190,7 @@ const SETTINGS_SAVE_FAILURE_KEYS: Record<SettingsField, UiFeedbackMessageKey> = 
 };
 
 export interface LocalPracticeApp {
-  navigate(view: Exclude<View, 'launch' | 'ad-choice' | 'settings'>): void;
+  navigate(view: Exclude<View, 'launch' | 'onboarding' | 'settings'>): void;
   setPlaybackState(state: PlaybackState): void;
   setPracticePass(pass: number, totalPasses?: number): void;
   setPlaybackFailure(reason: PlaybackFailureReason): void;
@@ -242,8 +246,9 @@ export interface LocalPracticeApp {
   /**
    * The app's back action (Redesign 2026-11 §4, §9.1): closes an open dialog
    * like its cancel control, or does what the view's back control does.
-   * 'exit' means the app has nothing left to go back to (Home, the ad choice,
-   * the launch gate) and should go to the background; the view stays.
+   * 'exit' means the app has nothing left to go back to (Home, the ad choice
+   * sheet, the first onboarding step, the launch gate) and should go to the
+   * background; the view stays.
    */
   handleBack(): 'handled' | 'exit';
   destroy(): void;
@@ -304,6 +309,23 @@ export interface RenderAppOptions {
   showLaunchGate?: boolean;
   launchAdFrame?: IsolatedAdFrame | null;
   onDismissLaunchGate?: () => Promise<void> | void;
+  /** Default false. Onboarding (S1) was never finished: it opens first, after the web launch gate (redesign §4 R1-5). */
+  showOnboarding?: boolean;
+  /**
+   * Default false. The student left Practice before: the Android ad choice sheet asks on Home while the choice is
+   * unknown (redesign §4 R1-5 S12).
+   */
+  practiceVisited?: boolean;
+  /**
+   * Default false. The web build keeps one browser history entry while a sheet, a dialog or Practice is up, so the
+   * browser back runs the app's back action (redesign §4 R1-5); the native apps leave the history alone.
+   */
+  webBackHistory?: boolean;
+  /**
+   * Asks for the microphone on onboarding ② and closes what it got at once (redesign §4 R1-5); settles with whether
+   * it was given.
+   */
+  onRequestMicrophone?: () => Promise<boolean> | boolean;
   onThemeChange?: (theme: ThemePreference) => Promise<void> | void;
   locale?: AppLocale;
   languagePreference?: LanguagePreference;
@@ -391,14 +413,14 @@ export interface RenderAppOptions {
   // Reads a saved recording from local storage for its result view; null means it is missing.
   onOpenSavedRecording?: (recordingId: string) => Promise<LocalRecording | null> | LocalRecording | null;
   onDeleteAllData?: () => Promise<void> | void;
-  /** Default 'web'. 'android' opens on the ad choice while the choice is unknown and labels it for AdMob. */
+  /** Default 'web'. 'android' asks for the ad choice in a sheet after the first practice and labels it for AdMob. */
   platform?: AppPlatform;
   /** A navigation is about to render another view (Native app ads 2). */
   onBeforeViewChange?: (next: AppViewName) => void;
   /** The initial view, and every view a navigation changed to, has been rendered. */
   onViewChange?: (view: AppViewName) => void;
-  /** A confirmation dialog on My songs or Settings opened (true) or the open one closed (false). */
-  onDialogOpenChange?: (open: boolean) => void;
+  /** A sheet or a confirmation dialog opened over the view (true), or the last one closed (false) (redesign §4 R1-5). */
+  onOverlayOpenChange?: (open: boolean) => void;
   /** The student asked for Google's ad privacy options form in Settings. */
   onOpenAdPrivacyOptions?: () => void;
   /** A back action found nothing left to go back to: the app should go to the background (§9.1). */
@@ -414,6 +436,15 @@ export interface RenderAppOptions {
 interface NativeAdsViewState {
   platform: AppPlatform;
   privacyOptionsAvailable: boolean;
+  /** The ad choice sheet over Home (S12): null while it does not ask. */
+  adChoice: { saving: boolean; message: string } | null;
+}
+
+/** What Settings renders beyond the settings renderView already takes (redesign §4 R1-5 S11). */
+interface SettingsViewState {
+  earphoneSheetOpen: boolean;
+  /** The saved recordings could not be listed: their count is not shown as 0. */
+  savedRecordingsFailed: boolean;
 }
 
 interface RecordingViewState {
@@ -605,8 +636,23 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let hasStartedPracticeRun = false;
   let restCountdown: RestCountdownView | null = null;
   let adPrivacyOptionsAvailable = false;
-  // The last state reported through onDialogOpenChange.
-  let dialogOpenReported = false;
+  // The last state reported through onOverlayOpenChange.
+  let overlayOpenReported = false;
+  // Onboarding (redesign §4 R1-5 S1): whether it still opens after the launch gate, its step and its microphone
+  // request; a request answered after the student moved on is told apart by its attempt.
+  let onboardingPending = options.showOnboarding ?? false;
+  let onboardingStep: OnboardingStep = 1;
+  let onboardingMicrophone: OnboardingMicrophone = 'idle';
+  let onboardingAttempt = 0;
+  // The Android ad choice sheet (S12): whether Practice was left once, and a choice being saved or not saved.
+  let practiceVisited = options.practiceVisited ?? false;
+  let adChoiceSaving = false;
+  let adChoiceMessage = '';
+  // Settings (S11): the earphone guide sheet, and whether the saved recordings could not be listed.
+  let earphoneSheetOpen = false;
+  let savedRecordingsFailed = false;
+  // The web build's browser history entry (redesign §4 R1-5); the native apps leave the history alone.
+  const backHistory = createWebBackHistory({ win: window, enabled: options.webBackHistory ?? false, onBack: () => onBackEvent() });
   // Set from the warm-up engine's run events, and cleared by a stop of practice or a failed play, which the engine
   // reports no event for: the warm-up transport stays idle while a run plays.
   let warmupRunActive = false;
@@ -616,14 +662,27 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // A superseded open shows no busy row; only the latest view intent is loading for the student.
   const openingSavedRecordingId = () => (savedRecordingOpening?.isLatest() ? savedRecordingOpening.recordingId : null);
 
-  // Reports a confirmation dialog on My songs or Settings opening or closing, before the page shows the change.
-  const reportDialogOpen = () => {
-    const open = (view === 'my-songs' && pendingTemplateDeletion !== null)
-      || (view === 'settings' && (pendingSavedRecordingDeletion !== null || allDataDeletionPending));
-    if (open !== dialogOpenReported) {
-      dialogOpenReported = open;
-      options.onDialogOpenChange?.(open);
+  /** The Android ad choice sheet asks on Home while the choice is unknown once Practice was left (redesign §4 R1-5 S12). */
+  const adChoiceShown = () => platform === 'android' && view === 'home' && adConsent === 'unknown' && practiceVisited;
+
+  // Every sheet and confirmation dialog the app shows over a view (redesign §4 R1-5): the banner hides meanwhile.
+  const overlayOpen = () => (view === 'practice' && (openSheet !== null || recordingPreflightVisible))
+    || (view === 'my-songs' && (addSongSheetOpen || pendingTemplateDeletion !== null))
+    || adChoiceShown()
+    || (isResultView(view) && pendingRecordingDeletion !== null)
+    || (view === 'settings' && (earphoneSheetOpen || pendingSavedRecordingDeletion !== null || allDataDeletionPending));
+
+  /**
+   * Reports a sheet or dialog opening or the last one closing, before the page shows the change, and keeps the web
+   * history entry while an overlay or Practice is up.
+   */
+  const reportOverlayState = () => {
+    const open = overlayOpen();
+    if (open !== overlayOpenReported) {
+      overlayOpenReported = open;
+      options.onOverlayOpenChange?.(open);
     }
+    backHistory.sync(open || view === 'practice');
   };
 
   // Reports song playback, a recording or a warm-up run starting while none ran, or the last of them stopping.
@@ -645,7 +704,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const libraryView = (): LibraryViewState => ({ lastTab, addingSong, addSongSheetOpen, addSongMessage, expandedTemplateId, renaming, songTakes });
 
   const render = () => {
-    reportDialogOpen();
+    reportOverlayState();
     reportPracticeActivity();
     document.documentElement.lang = locale;
     document.title = localizedDocumentTitle(locale);
@@ -656,7 +715,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       openingId: openingSavedRecordingId(),
       deletingIds: recordingDeletionsInFlight,
       pendingDeletionId: pendingSavedRecordingDeletion?.id ?? null
-    }, { platform, privacyOptionsAvailable: adPrivacyOptionsAvailable }, practiceDisplay(), { lastPracticeTemplateId, lastPracticeReadFailed }, libraryView()));
+    }, {
+      platform,
+      privacyOptionsAvailable: adPrivacyOptionsAvailable,
+      adChoice: adChoiceShown() ? { saving: adChoiceSaving, message: adChoiceMessage } : null
+    }, practiceDisplay(), { lastPracticeTemplateId, lastPracticeReadFailed }, libraryView(), {
+      locale,
+      step: onboardingStep,
+      microphone: onboardingMicrophone,
+      busy: addingSong
+    }, { earphoneSheetOpen, savedRecordingsFailed }));
     replacingPage = false;
     localizeRenderedCopy(root, locale);
     if (statusMessage?.view === view) {
@@ -664,6 +732,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (isTabView(view)) {
       applyTabScreenState();
+    }
+    if (view === 'settings') {
+      applySettingsSheetState();
     }
     if (view === 'practice') {
       observeLane();
@@ -708,14 +779,49 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (layer) {
       layer.hidden = !addSongSheetOpen;
     }
-    for (const behind of root.querySelectorAll('[data-my-songs-screen], [data-tab-bar]')) {
-      behind.toggleAttribute('inert', addSongSheetOpen);
+    // The ad choice sheet is rendered only while it asks; Home and the tab bar wait behind it (S12).
+    const adChoice = root.querySelector<HTMLElement>('[data-sheet-layer="ad-choice"]');
+    if (adChoice) {
+      adChoice.hidden = false;
+    }
+    for (const behind of root.querySelectorAll('[data-my-songs-screen], [data-home-screen], [data-tab-bar]')) {
+      behind.toggleAttribute('inert', addSongSheetOpen || adChoice !== null);
+    }
+    const adChoiceSheet = adChoice?.querySelector<HTMLElement>('[data-sheet="ad-choice"]');
+    if (adChoiceSheet && !adChoiceSheet.contains(root.ownerDocument.activeElement)) {
+      sheetFocusables(adChoiceSheet)[0]?.focus();
     }
     if (addingSong) {
       root.querySelectorAll<HTMLButtonElement>('[data-tab-screen] button, [data-tab-bar] button, [data-sheet-layer] button').forEach((button) => {
         button.disabled = true;
       });
     }
+  };
+
+  /** The earphone guide sheet shows over an inert Settings (redesign §4 R1-5 S11). */
+  const applySettingsSheetState = () => {
+    const layer = root.querySelector<HTMLElement>('[data-sheet-layer="earphone"]');
+    if (layer) {
+      layer.hidden = !earphoneSheetOpen;
+    }
+    for (const behind of root.querySelectorAll('.notebook-header, .settings-page')) {
+      behind.toggleAttribute('inert', earphoneSheetOpen);
+    }
+  };
+
+  const openEarphoneSheet = () => {
+    earphoneSheetOpen = true;
+    render();
+    const sheet = root.querySelector<HTMLElement>('[data-sheet="earphone"]');
+    if (sheet) {
+      sheetFocusables(sheet)[0]?.focus();
+    }
+  };
+
+  const closeEarphoneSheet = () => {
+    earphoneSheetOpen = false;
+    render();
+    root.querySelector<HTMLElement>('[data-action="open-earphone-guide"]')?.focus();
   };
 
   /** The status line text of the running reference analysis, or '' when none runs (redesign §4 R1-4). */
@@ -737,7 +843,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     statusMessage = text ? { view, text, recoveryListStale } : null;
     writeStatusLine(root, view, text);
   };
-  const setMessage = (message: string) => showViewMessage(['home', 'my-songs'], message);
+  // Home, My songs and onboarding ③, where a song is added and the warm-up started (redesign §4 R1-4, R1-5).
+  const setMessage = (message: string) => showViewMessage(['home', 'my-songs', 'onboarding'], message);
   const setPracticeMessage = (message: string, notice = false) => {
     if (notice && message) {
       practiceNoticeTexts.add(message);
@@ -760,8 +867,27 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     ? uiFeedbackMessage(locale, 'recording-delete-missing')
     : messageFromError(error, settingsDataCopy(locale).recordingDeleteFailed, locale));
 
+  /** Says in the ad choice sheet that the choice was not saved; the sheet keeps asking (redesign §4 R1-5 S12). */
+  const showAdChoiceFailure = () => {
+    adChoiceMessage = uiFeedbackMessage(locale, 'settings-ad-consent-save-failed');
+    const line = root.querySelector<HTMLElement>('[data-ad-choice-message]');
+    if (line) {
+      line.textContent = adChoiceMessage;
+    }
+  };
+
   const showSettingsSaveFailure = (field: SettingsField) => {
-    showCurrentViewMessage(uiFeedbackMessage(locale, SETTINGS_SAVE_FAILURE_KEYS[field]));
+    if (field === 'adConsent' && adChoiceShown()) {
+      showAdChoiceFailure();
+      return;
+    }
+    const message = uiFeedbackMessage(locale, SETTINGS_SAVE_FAILURE_KEYS[field]);
+    // The finished onboarding may have opened Practice: Practice says it on its failure line (redesign §4 R1-5).
+    if (view === 'practice' && (field === 'onboardingCompleted' || field === 'practiceVisited')) {
+      showPracticeFailure(message);
+      return;
+    }
+    showCurrentViewMessage(message);
   };
 
   /**
@@ -936,6 +1062,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     openSheet = sheet;
+    reportOverlayState();
     applySheetState();
     const opened = root.querySelector<HTMLElement>(`[data-sheet="${sheet}"]`);
     if (opened) {
@@ -957,6 +1084,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       commitSectionDrafts();
     }
     openSheet = null;
+    reportOverlayState();
     applySheetState();
     root.querySelector<HTMLElement>(`[data-action="${closing === 'range' ? 'open-range-sheet' : 'open-practice-settings'}"]`)?.focus();
     return true;
@@ -1054,12 +1182,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     void Promise.resolve(options.onListRecordings())
       .then((recordings) => {
         savedRecordings = [...recordings];
+        savedRecordingsFailed = false;
         if (view === 'settings') {
           render();
         }
       })
       .catch((error: unknown) => {
+        savedRecordingsFailed = true;
         if (view === 'settings') {
+          render();
           setSettingsMessage(messageFromError(error, settingsDataCopy(locale).recordingsLoadFailed, locale));
         }
       });
@@ -1096,6 +1227,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     // The add-song sheet belongs to the My songs page it was opened on; a song name typed there is still saved.
     addSongSheetOpen = false;
     addSongMessage = '';
+    // The earphone guide sheet belongs to the Settings page it was opened on.
+    earphoneSheetOpen = false;
     const leftRename = view === 'my-songs' && nextView !== 'my-songs' ? renaming : null;
     renaming = null;
     practiceLeavePending = false;
@@ -1144,10 +1277,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       // Every way out of Practice ends its visit: End practice, back, a recording's result (redesign §4 R1-4).
       options.onPracticeVisitEnded?.();
     }
+    // The first time Practice is left the Android ad choice sheet may ask on Home, also after a restart (S12).
+    const firstPracticeLeave = leavesPractice && platform === 'android' && !practiceVisited;
+    if (firstPracticeLeave) {
+      practiceVisited = true;
+    }
     if (leftRename) {
       commitRename(leftRename, leftRename.draft);
     }
     render();
+    if (firstPracticeLeave) {
+      persistSetting('practiceVisited', () => options.onPracticeVisited?.());
+    }
     if (changesView) {
       options.onViewChange?.(view);
     }
@@ -1379,6 +1520,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       cancelRecordingDeletion();
       return true;
     }
+    if (view === 'settings' && earphoneSheetOpen) {
+      closeEarphoneSheet();
+      return true;
+    }
     if (view === 'settings' && allDataDeletionPending) {
       cancelAllDataDeletion();
       return true;
@@ -1426,10 +1571,96 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   // Every open of a stored template ends here: Practice shows it and its visit starts (redesign §4 R1-4).
   const openInPractice = (template: PracticeTemplate) => {
+    const fromOnboarding = view === 'onboarding';
     setPracticeTemplate(template);
     activeReferenceSemitoneShift = template.semitoneShift;
     navigate('practice');
     reportPracticeOpened(template);
+    if (fromOnboarding) {
+      completeOnboarding();
+    }
+  };
+
+  /**
+   * Onboarding is over for this launch and is saved as finished (redesign §4 R1-5); a failed save is said on the
+   * view it opened, and onboarding may show again on the next launch.
+   */
+  const completeOnboarding = () => {
+    onboardingPending = false;
+    onboardingAttempt += 1;
+    persistSetting('onboardingCompleted', () => options.onOnboardingCompleted?.());
+  };
+
+  /** Skip and Home end onboarding on Home. */
+  const leaveOnboardingToHome = () => {
+    beginViewIntent();
+    navigate('home');
+    completeOnboarding();
+  };
+
+  /** Shows an onboarding step; a microphone answer or a warm-up open started on another step no longer applies. */
+  const showOnboardingStep = (step: OnboardingStep) => {
+    beginViewIntent();
+    onboardingAttempt += 1;
+    onboardingStep = step;
+    if (step === 2) {
+      onboardingMicrophone = 'idle';
+    }
+    statusMessage = null;
+    render();
+  };
+
+  /**
+   * Onboarding ②: asks for the microphone once, the handler closing what it got, and goes to ③; a refusal or a device
+   * without a microphone says on ③ that it can be allowed in Practice. An answer after the student moved on is dropped.
+   */
+  const requestOnboardingMicrophone = () => {
+    if (onboardingStep !== 2 || onboardingMicrophone === 'requesting') {
+      return;
+    }
+    const attempt = ++onboardingAttempt;
+    onboardingMicrophone = 'requesting';
+    render();
+    void new Promise<boolean>((resolve) => {
+      resolve(options.onRequestMicrophone ? options.onRequestMicrophone() : false);
+    })
+      .catch(() => false)
+      .then((granted) => {
+        if (attempt !== onboardingAttempt || view !== 'onboarding') {
+          return;
+        }
+        onboardingMicrophone = granted ? 'granted' : 'denied';
+        onboardingStep = 3;
+        render();
+      });
+  };
+
+  /**
+   * The choice of the ad choice sheet (S12): saved first; the sheet closes only once it was saved, and a choice that
+   * was not saved is said in the sheet, which asks again.
+   */
+  const chooseAdConsent = (chosen: Exclude<AdConsent, 'unknown'>) => {
+    if (!adChoiceShown() || adChoiceSaving) {
+      return;
+    }
+    adChoiceSaving = true;
+    adChoiceMessage = '';
+    render();
+    void new Promise<boolean>((resolve) => {
+      resolve(options.onAdChoice ? options.onAdChoice(chosen) : true);
+    })
+      .catch(() => false)
+      .then((saved) => {
+        adChoiceSaving = false;
+        if (saved) {
+          adConsent = chosen;
+        } else {
+          adChoiceMessage = uiFeedbackMessage(locale, 'settings-ad-consent-save-failed');
+        }
+        if (view === 'home') {
+          render();
+        }
+      });
   };
 
   /**
@@ -1437,14 +1668,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
    * no other press, and no back, is taken; once saved its Practice opens without playing. A failure is said where the
    * file was picked, and the same file can be picked again.
    */
-  const addSongFromFile = (file: File, from: 'home' | 'sheet') => {
+  const addSongFromFile = (file: File, from: 'home' | 'sheet' | 'onboarding') => {
     clearViewMessage();
     const isLatestIntent = beginTemplateLoadIntent();
     const preparing = uiFeedbackMessage(locale, 'song-preparing');
     addingSong = true;
     addSongMessage = from === 'sheet' ? preparing : '';
     render();
-    if (from === 'home') {
+    if (from !== 'sheet') {
       setMessage(preparing);
     }
     void new Promise<PracticeTemplate | SavedWithStaleList | null>((resolve) => {
@@ -1478,7 +1709,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         addingSong = false;
         addSongMessage = from === 'sheet' ? message : '';
         render();
-        setMessage(from === 'home' ? message : '');
+        setMessage(from === 'sheet' ? '' : message);
       });
   };
 
@@ -1489,7 +1720,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (statusMessage?.text === uiFeedbackMessage(locale, 'song-preparing')) {
       statusMessage = null;
     }
-    if (isTabView(view)) {
+    if (isTabView(view) || view === 'onboarding') {
       render();
     }
   };
@@ -1521,6 +1752,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
    * the settings; the song shown before is not current any more and its visit ends.
    */
   const startFreeSing = () => {
+    const fromOnboarding = view === 'onboarding';
     clearViewMessage();
     beginViewIntent();
     options.onStartFreeSing?.();
@@ -1535,6 +1767,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     endSectionDeleteConfirm();
     activeReferenceSemitoneShift = 0;
     navigate('practice');
+    if (fromOnboarding) {
+      completeOnboarding();
+    }
   };
 
   /**
@@ -1652,10 +1887,23 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (addingSong) {
       return 'handled';
     }
+    // The ad choice is not skipped: the app goes to the background and the sheet stays to ask again (S12).
+    if (adChoiceShown()) {
+      beginViewIntent();
+      return 'exit';
+    }
     if (closeOpenDialog()) {
       return 'handled';
     }
     switch (view) {
+      case 'onboarding':
+        // ② and ③ go back a step; ① has nothing before it (redesign §4 R1-5).
+        if (onboardingStep === 1) {
+          beginViewIntent();
+          return 'exit';
+        }
+        showOnboardingStep(onboardingStep === 3 ? 2 : 1);
+        return 'handled';
       case 'my-songs':
         goToTab('home');
         return 'handled';
@@ -1677,11 +1925,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         }
         return 'handled';
       case 'home':
-      case 'ad-choice':
-      case 'onboarding':
       case 'launch':
         // The app goes to the background: a template load still pending must not navigate there.
-        // The ad choice stays unknown, so it is asked again.
         beginViewIntent();
         return 'exit';
     }
@@ -1695,6 +1940,27 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
     } catch (error) {
       console.warn('Vocal Drill back action failed', error);
+    }
+  };
+
+  /** The presses of the onboarding steps (redesign §4 R1-5); ③'s starts are Home's. Returns whether it took the press. */
+  const onboardingAction = (action: string): boolean => {
+    switch (action) {
+      case 'onboarding-next':
+        showOnboardingStep(2);
+        return true;
+      case 'onboarding-later':
+        showOnboardingStep(3);
+        return true;
+      case 'onboarding-allow-microphone':
+        requestOnboardingMicrophone();
+        return true;
+      case 'onboarding-skip':
+      case 'onboarding-home':
+        leaveOnboardingToHome();
+        return true;
+      default:
+        return false;
     }
   };
 
@@ -1780,8 +2046,19 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (!action) {
       return;
     }
-    // While a song is being prepared, Home and My songs take no press at all (redesign §4 R1-4, adding a song).
-    if (addingSong && isTabView(view)) {
+    // While a song is being prepared, Home, My songs and onboarding take no press at all (redesign §4 R1-4, R1-5).
+    if (addingSong && (isTabView(view) || view === 'onboarding')) {
+      return;
+    }
+    // Only the ad choice sheet takes a press while it asks, and only the earphone sheet while it is open, also where
+    // the browser has no inert support.
+    if (adChoiceShown() && !target.closest('[data-sheet="ad-choice"]')) {
+      return;
+    }
+    if (view === 'settings' && earphoneSheetOpen && !target.closest('[data-sheet-layer="earphone"]')) {
+      return;
+    }
+    if (view === 'onboarding' && onboardingAction(action)) {
       return;
     }
     if (libraryAction(action, target)) {
@@ -1807,7 +2084,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         closeAddSongSheet();
         return;
       }
+      if (view === 'settings') {
+        closeEarphoneSheet();
+        return;
+      }
       closePracticeSheet();
+      return;
+    }
+    if (action === 'open-earphone-guide') {
+      openEarphoneSheet();
       return;
     }
     if (action === 'rerun-reference-analysis') {
@@ -1838,16 +2123,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (action === 'dismiss-launch-gate') {
       rememberLaunchGateDismissal();
       beginViewIntent();
-      navigate('home');
+      // Onboarding follows the launch gate on a first launch (redesign §4 R1-5).
+      navigate(onboardingPending ? 'onboarding' : 'home');
       return;
     }
     if (action === 'choose-ad-consent') {
       const chosen = target.closest<HTMLElement>('[data-ad-consent]')?.dataset.adConsent;
-      if (view === 'ad-choice' && (chosen === 'accepted' || chosen === 'declined')) {
-        adConsent = chosen;
-        persistSetting('adConsent', () => options.onAdConsentChange?.(chosen));
-        beginViewIntent();
-        navigate('home');
+      if (chosen === 'accepted' || chosen === 'declined') {
+        chooseAdConsent(chosen);
       }
       return;
     }
@@ -2835,7 +3118,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const file = input.files?.[0] ?? null;
       input.value = '';
       if (file && !addingSong) {
-        addSongFromFile(file, view === 'my-songs' ? 'sheet' : 'home');
+        addSongFromFile(file, view === 'my-songs' ? 'sheet' : view === 'onboarding' ? 'onboarding' : 'home');
       }
       return;
     }
@@ -2920,7 +3203,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   const onKeydown = (event: KeyboardEvent) => {
-    const openedSheet = openSheet ?? (view === 'my-songs' && addSongSheetOpen ? 'add-song' : null);
+    const openedSheet = openSheet
+      ?? (view === 'my-songs' && addSongSheetOpen ? 'add-song' : null)
+      ?? (adChoiceShown() ? 'ad-choice' : null)
+      ?? (view === 'settings' && earphoneSheetOpen ? 'earphone' : null);
     const sheet = openedSheet ? root.querySelector<HTMLElement>(`[data-sheet="${openedSheet}"]`) : null;
     if (sheet && trapSheetFocus(event, sheet)) {
       return;
@@ -3238,6 +3524,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       root.removeEventListener('pointercancel', onPointerEnd);
       root.removeEventListener('lostpointercapture', onLostPointerCapture);
       window.removeEventListener('vocaldrill:back', onBackEvent);
+      backHistory.dispose();
       endSectionDeleteConfirm();
       laneObserver?.disconnect();
       releaseRecording();
@@ -3280,7 +3567,9 @@ function renderView(
   nativeAds: NativeAdsViewState,
   practiceDisplay: PracticeDisplayState,
   lastPractice: { lastPracticeTemplateId: string | null; lastPracticeReadFailed: boolean },
-  library: LibraryViewState
+  library: LibraryViewState,
+  onboarding: OnboardingScreenState,
+  settingsView: SettingsViewState
 ): HTMLElement {
   const container = document.createElement('main');
   container.className = 'app-shell';
@@ -3303,13 +3592,16 @@ function renderView(
     `;
   }
 
-  if (view === 'ad-choice') {
-    container.innerHTML = adChoiceScreen(locale);
+  if (view === 'onboarding') {
+    container.innerHTML = onboardingScreenMarkup(onboarding);
   }
 
   if (view === 'home') {
     const recovery = recoveryListUnavailable ? recoveryUnavailableSection(locale) : recoverableRecordings.length > 0 ? recoverySection(recoverableRecordings, locale) : '';
-    container.innerHTML = homeScreenMarkup({ locale, templates, lastPractice, recovery, addingSong: library.addingSong }) + tabBarMarkup(locale, 'home');
+    const adChoice = nativeAds.adChoice
+      ? adChoiceSheetMarkup({ locale, saving: nativeAds.adChoice.saving, message: nativeAds.adChoice.message, privacyLink: privacyPolicyLink(settingsDataCopy(locale)) })
+      : '';
+    container.innerHTML = homeScreenMarkup({ locale, templates, lastPractice, recovery, addingSong: library.addingSong }) + tabBarMarkup(locale, 'home') + adChoice;
   }
 
   if (view === 'my-songs') {
@@ -3361,7 +3653,7 @@ function renderView(
   if (view === 'settings') {
     container.innerHTML = `
       ${subpageHeader(S.settings, 'open-library', tabLabel)}
-      <section class="settings-page" aria-labelledby="settings-title"><p class="kicker">${S.browserOnlyKicker}</p><h1 id="settings-title">${S.displayModeTitle}</h1><p class="page-copy">${S.displayModeHint}</p><fieldset class="language-settings"><legend>${S.languageLegend}</legend><div class="theme-options" role="group" aria-label="${S.languageLegend}">${languageOption('system', S.deviceLanguageOption, languagePreference)}${languageOption('ko', S.koreanLanguageName, languagePreference)}${languageOption('en', 'English', languagePreference)}${languageOption('ja', '日本語', languagePreference)}${languageOption('zh-CN', '简体中文', languagePreference)}${languageOption('zh-TW', '繁體中文', languagePreference)}${languageOption('es', 'Español', languagePreference)}</div></fieldset>${noteNotationSettings(practiceDisplay.notation, locale)}<fieldset class="theme-settings"><legend>${S.themeLegend}</legend><div class="theme-options" role="group" aria-label="${S.themeLegend}"><button class="theme-option" type="button" data-action="set-theme" data-theme-option="system" aria-pressed="${theme === 'system'}">${S.themeSystem}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="light" aria-pressed="${theme === 'light'}">${S.themeLight}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="dark" aria-pressed="${theme === 'dark'}">${S.themeDark}</button></div></fieldset><fieldset class="calibration-settings"><legend>${S.microphoneCalibrationLegend}</legend><p>${S.microphoneCalibrationHint}</p><label>${S.calibrationValueLabel} <output data-calibration-value>${formatCalibration(calibrationCents)}</output><input name="microphone-calibration" type="range" min="-100" max="100" step="1" value="${calibrationCents}" aria-label="${S.microphoneCalibrationAria}"></label></fieldset>${adConsentSettings(adConsent, nativeAds, locale)}<section class="privacy-note" aria-labelledby="privacy-title"><h2 id="privacy-title">${S.localProcessingTitle}</h2><p>${S.localProcessingHint}</p></section>${settingsDataSections(savedRecordings, locale, savedRecordingControls)}</section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale), locale) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}
+      <section class="settings-page" aria-labelledby="settings-title"><p class="kicker">${S.browserOnlyKicker}</p><h1 id="settings-title">${S.displayModeTitle}</h1><p class="page-copy">${S.displayModeHint}</p>${settingsGroupsMarkup({ locale, theme, languagePreference, calibrationCents, adConsent, nativeAds, notation: practiceDisplay.notation, savedRecordings, savedRecordingControls, savedRecordingsFailed: settingsView.savedRecordingsFailed })}<p class="settings-message" role="status"></p></section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale), locale) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}${earphoneSheetMarkup(locale)}
     `;
   }
 
@@ -3369,17 +3661,47 @@ function renderView(
 }
 
 function initialView(platform: AppPlatform, options: RenderAppOptions): View {
-  if (platform === 'android') {
-    // The Android app asks for the ad choice before anything else and never shows the web launch gate (Native app ads 5).
-    return (options.adConsent ?? 'unknown') === 'unknown' ? 'ad-choice' : 'home';
+  // The Android app never shows the web launch gate (Native app ads 5); onboarding opens after it (redesign §4 R1-5).
+  if (platform === 'web' && options.showLaunchGate && options.launchAdFrame) {
+    return 'launch';
   }
-  return options.showLaunchGate && options.launchAdFrame ? 'launch' : 'home';
+  return options.showOnboarding ? 'onboarding' : 'home';
 }
 
-function adChoiceScreen(locale: AppLocale): string {
-  const copy = nativeAdCopy(locale);
-  const choice = (consent: AdConsent, label: string) => `<button class="button button-secondary button-wide" type="button" data-action="choose-ad-consent" data-ad-consent="${consent}">${label}</button>`;
-  return `<section class="ad-choice" aria-labelledby="ad-choice-title"><p class="kicker">Vocal Drill</p><h1 id="ad-choice-title">${copy.choiceTitle}</h1><p class="page-copy">${copy.choiceBody}</p>${privacyPolicyLink(settingsDataCopy(locale))}<div class="ad-choice-actions" role="group" aria-label="${copy.choiceGroupLabel}">${choice('accepted', copy.personalisedOption)}${choice('declined', copy.nonPersonalisedOption)}</div></section>`;
+interface SettingsGroupsState {
+  locale: AppLocale;
+  theme: ThemePreference;
+  languagePreference: LanguagePreference;
+  calibrationCents: number;
+  adConsent: AdConsent;
+  nativeAds: NativeAdsViewState;
+  notation: NoteNotation;
+  savedRecordings: readonly RecordingSummary[];
+  savedRecordingControls: SavedRecordingControls;
+  savedRecordingsFailed: boolean;
+}
+
+/**
+ * The five Settings groups from the top (redesign §4 R1-5 S11): general, audio, ads and privacy, data, about. The
+ * settings that were there keep their controls and saving; only their place changed.
+ */
+function settingsGroupsMarkup(state: SettingsGroupsState): string {
+  const { locale } = state;
+  const copy = settingsGroupCopy(locale);
+  const data = settingsDataCopy(locale);
+  const group = (name: string, title: string, rows: string) => `<section class="settings-group" data-settings-group="${name}" aria-labelledby="settings-group-${name}"><h2 class="settings-group-title" id="settings-group-${name}">${escapeHtml(title)}</h2>${rows}</section>`;
+  const language = `<fieldset class="language-settings"><legend>${S.languageLegend}</legend><div class="theme-options" role="group" aria-label="${S.languageLegend}">${languageOption('system', S.deviceLanguageOption, state.languagePreference)}${languageOption('ko', S.koreanLanguageName, state.languagePreference)}${languageOption('en', 'English', state.languagePreference)}${languageOption('ja', '日本語', state.languagePreference)}${languageOption('zh-CN', '简体中文', state.languagePreference)}${languageOption('zh-TW', '繁體中文', state.languagePreference)}${languageOption('es', 'Español', state.languagePreference)}</div></fieldset>`;
+  const theme = `<fieldset class="theme-settings"><legend>${S.themeLegend}</legend><div class="theme-options" role="group" aria-label="${S.themeLegend}"><button class="theme-option" type="button" data-action="set-theme" data-theme-option="system" aria-pressed="${state.theme === 'system'}">${S.themeSystem}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="light" aria-pressed="${state.theme === 'light'}">${S.themeLight}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="dark" aria-pressed="${state.theme === 'dark'}">${S.themeDark}</button></div></fieldset>`;
+  const calibration = `<fieldset class="calibration-settings"><legend>${S.microphoneCalibrationLegend}</legend><p>${S.microphoneCalibrationHint}</p><label>${S.calibrationValueLabel} <output data-calibration-value>${formatCalibration(state.calibrationCents)}</output><input name="microphone-calibration" type="range" min="-100" max="100" step="1" value="${state.calibrationCents}" aria-label="${S.microphoneCalibrationAria}"></label></fieldset>`;
+  const earphone = `<div class="settings-row"><button class="button button-secondary" type="button" data-action="open-earphone-guide">${escapeHtml(copy.earphoneGuideAction)}</button></div>`;
+  const privacy = `${adConsentSettings(state.adConsent, state.nativeAds, locale)}<section class="privacy-note" aria-labelledby="privacy-title"><h3 id="privacy-title">${S.localProcessingTitle}</h3><p>${S.localProcessingHint}</p>${privacyPolicyLink(data)}</section>`;
+  const about = `<section class="privacy-note" data-about-links><p><a data-third-party-notices href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener noreferrer">${data.noticesLinkLabel}</a></p></section>`
+    + `<section class="privacy-note" data-contact-section aria-labelledby="contact-title"><h3 id="contact-title">${data.contactTitle}</h3><p>${data.contactDescription}</p><a class="button button-secondary" data-contact-link href="${CONTACT_MAILTO_HREF}">${data.contactAction}</a></section>`;
+  return group('general', copy.general, `${language}${theme}${noteNotationSettings(state.notation, locale)}`)
+    + group('audio', copy.audio, `${calibration}${earphone}`)
+    + group('privacy', copy.privacy, privacy)
+    + group('data', copy.data, settingsDataSections(state))
+    + group('about', copy.about, about);
 }
 
 // The web build asks about its launch-gate ad; the Android app labels the same stored choice for AdMob (Native app ads 5).
@@ -3558,15 +3880,17 @@ function recoveryUnavailableSection(locale: AppLocale): string {
 
 const CONTACT_MAILTO_HREF = `mailto:owner@example.com?subject=${encodeURIComponent('[Vocal Drill] Feedback')}`;
 
-function settingsDataSections(recordings: readonly RecordingSummary[], locale: AppLocale, controls: SavedRecordingControls): string {
+/** The data group: the saved recordings with their count and list, and deleting all local data. */
+function settingsDataSections(state: Pick<SettingsGroupsState, 'locale' | 'savedRecordings' | 'savedRecordingControls' | 'savedRecordingsFailed'>): string {
+  const { locale, savedRecordings: recordings } = state;
   const copy = settingsDataCopy(locale);
+  const groups = settingsGroupCopy(locale);
+  const count = state.savedRecordingsFailed ? groups.recordingCountUnknown : groups.recordingCount(recordings.length);
   const rows = recordings.length > 0
-    ? recordings.map((recording) => savedRecordingRow(recording, copy, locale, controls)).join('')
+    ? recordings.map((recording) => savedRecordingRow(recording, copy, locale, state.savedRecordingControls)).join('')
     : `<p class="empty-state" data-saved-recordings-empty>${copy.recordingsEmpty}</p>`;
-  return `<section class="privacy-note" data-saved-recordings aria-labelledby="saved-recordings-title"><h2 id="saved-recordings-title">${copy.recordingsTitle}</h2><p>${copy.recordingsDescription}</p>${rows}</section>`
-    + `<section class="privacy-note" data-local-data-controls aria-labelledby="local-data-title"><h2 id="local-data-title">${copy.deleteAllTitle}</h2><p>${copy.deleteAllDescription}</p><button class="button button-danger" type="button" data-action="request-delete-all-data">${copy.deleteAllAction}</button><p><a data-third-party-notices href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener noreferrer">${copy.noticesLinkLabel}</a></p>${privacyPolicyLink(copy)}</section>`
-    + `<section class="privacy-note" data-contact-section aria-labelledby="contact-title"><h2 id="contact-title">${copy.contactTitle}</h2><p>${copy.contactDescription}</p><a class="button button-secondary" data-contact-link href="${CONTACT_MAILTO_HREF}">${copy.contactAction}</a></section>`
-    + '<p class="settings-message" role="status"></p>';
+  return `<section class="privacy-note" data-saved-recordings aria-labelledby="saved-recordings-title"><h3 id="saved-recordings-title">${copy.recordingsTitle}</h3><p class="settings-count" data-saved-recordings-count>${escapeHtml(count)}</p><p>${copy.recordingsDescription}</p>${rows}</section>`
+    + `<section class="privacy-note" data-local-data-controls aria-labelledby="local-data-title"><h3 id="local-data-title">${copy.deleteAllTitle}</h3><p>${copy.deleteAllDescription}</p><button class="button button-danger" type="button" data-action="request-delete-all-data">${copy.deleteAllAction}</button></section>`;
 }
 
 // Privacy policy page: the web build opens the same-origin page in a new window; the native app links the

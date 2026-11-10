@@ -157,8 +157,8 @@ describe('the app back action (§4 back rules, §9.1)', () => {
   describe('a dialog-like state closes like its cancel control and the view stays', () => {
     it('closes the My songs template deletion dialog without deleting', () => {
       const onDeleteTemplate = vi.fn();
-      const onDialogOpenChange = vi.fn();
-      const app = renderApp({ onDeleteTemplate, onDialogOpenChange });
+      const onOverlayOpenChange = vi.fn();
+      const app = renderApp({ onDeleteTemplate, onOverlayOpenChange });
       app.setTemplates([createTemplate()]);
       click('[data-action="open-my-songs"]');
       click('[data-action="toggle-song-row"]');
@@ -170,7 +170,7 @@ describe('the app back action (§4 back rules, §9.1)', () => {
       expect(root.querySelector('[data-action="cancel-delete-template"]')).toBeNull();
       expect(currentView()).toBe('my-songs');
       expect(onDeleteTemplate).not.toHaveBeenCalled();
-      expect(onDialogOpenChange).toHaveBeenLastCalledWith(false);
+      expect(onOverlayOpenChange).toHaveBeenLastCalledWith(false);
     });
 
     it('closes the Settings saved-recording deletion dialog without deleting', async () => {
@@ -335,17 +335,32 @@ describe('the app back action (§4 back rules, §9.1)', () => {
       expect(currentView()).toBe('home');
     });
 
-    // Bypass (c): the ad choice is not skipped; it stays unknown and asks again.
-    it('exits from the Android ad choice without recording a consent choice', () => {
+    // Bypass (c): the ad choice is not skipped; it stays unknown and asks again (redesign §4 R1-5: the S12 sheet).
+    it('exits from the Android ad choice sheet without recording a consent choice, and the sheet stays', () => {
       const onAdConsentChange = vi.fn();
-      const app = renderApp({ platform: 'android', adConsent: 'unknown', onAdConsentChange });
-      expect(currentView()).toBe('ad-choice');
+      const onAdChoice = vi.fn();
+      const app = renderApp({ platform: 'android', adConsent: 'unknown', practiceVisited: true, onAdConsentChange, onAdChoice });
+      expect(currentView()).toBe('home');
+      expect(root.querySelector<HTMLElement>('[data-sheet-layer="ad-choice"]')?.hidden).toBe(false);
+
+      expect(app.handleBack()).toBe('exit');
+      expect(app.handleBack()).toBe('exit');
+
+      expect(currentView()).toBe('home');
+      expect(root.querySelector<HTMLElement>('[data-sheet-layer="ad-choice"]')?.hidden).toBe(false);
+      expect(onAdConsentChange).not.toHaveBeenCalled();
+      expect(onAdChoice).not.toHaveBeenCalled();
+      expect(root.querySelectorAll('[data-action="choose-ad-consent"]').length).toBe(2);
+    });
+
+    it('exits from step 1 of onboarding and keeps it', () => {
+      const onOnboardingCompleted = vi.fn();
+      const app = renderApp({ showOnboarding: true, onOnboardingCompleted });
 
       expect(app.handleBack()).toBe('exit');
 
-      expect(currentView()).toBe('ad-choice');
-      expect(onAdConsentChange).not.toHaveBeenCalled();
-      expect(root.querySelectorAll('[data-action="choose-ad-consent"]').length).toBeGreaterThan(0);
+      expect(currentView()).toBe('onboarding');
+      expect(onOnboardingCompleted).not.toHaveBeenCalled();
     });
 
     it('exits from the web launch gate', () => {

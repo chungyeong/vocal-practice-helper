@@ -280,11 +280,14 @@ describe('responsive style contract', () => {
       }
     });
 
-    it('styles the first-launch ad choice screen', async () => {
+    // Redesign 2026-11 §4 R1-5: the ad choice sheet (S12), onboarding (S1) and the Settings groups (S11).
+    it('styles the ad choice sheet, onboarding and the Settings groups', async () => {
       const all = await rules();
 
-      expect(all.some((rule) => rule.selectors.includes('.ad-choice'))).toBe(true);
-      expect(all.some((rule) => rule.selectors.includes('.ad-choice-actions'))).toBe(true);
+      for (const selector of ['.ad-choice-actions', '.onboarding', '.onboarding-options', '.settings-group', '.settings-group-title']) {
+        expect(all.some((rule) => rule.selectors.includes(selector)), selector).toBe(true);
+      }
+      expect(all.some((rule) => rule.selectors.includes('.ad-choice'))).toBe(false);
     });
   });
 });

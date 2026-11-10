@@ -732,10 +732,18 @@ export function settingsDataCopy(locale: AppLocale): SettingsDataCopy {
   return settingsDataMessages[locale];
 }
 
-/** The Android app's ad copy (Native app ads 5): the first-launch ad choice and its Settings controls. */
+/**
+ * The Android app's ad copy (Native app ads 5): the ad choice sheet after the first practice (redesign §4 R1-5 S12)
+ * and its Settings controls.
+ */
 export interface NativeAdCopy {
-  choiceTitle: string;
-  choiceBody: string;
+  sheetTitle: string;
+  /** How the app stays free: a banner at the bottom of Home, no ads in Practice. */
+  sheetFreeBody: string;
+  /** The two choices told apart, practice media on the device and the device data Google AdMob may process. */
+  sheetChoiceBody: string;
+  /** Where the choice can be changed later. */
+  sheetChangeLater: string;
   choiceGroupLabel: string;
   personalisedOption: string;
   nonPersonalisedOption: string;
@@ -746,63 +754,75 @@ export interface NativeAdCopy {
 
 const nativeAdMessages: Record<AppLocale, NativeAdCopy> = {
   ko: {
-    choiceTitle: '광고 설정을 선택하세요',
-    choiceBody: '연습 녹음, 원곡 파일, 템플릿은 이 기기에만 저장됩니다. Vocal Drill은 Google AdMob 광고를 표시하며, Google AdMob은 광고를 표시하고 측정하기 위해 광고 ID 같은 기기 데이터를 처리할 수 있습니다. 이 선택은 나중에 설정에서 바꿀 수 있습니다.',
+    sheetTitle: '첫 연습을 마쳤어요',
+    sheetFreeBody: 'Vocal Drill은 광고로 무료로 운영돼요. 광고는 홈 화면 아래 배너로만 나오고, 연습 화면에는 광고가 없어요.',
+    sheetChoiceBody: '맞춤형 광고는 관심사에 맞춘 광고를, 비맞춤형 광고는 과거 활동을 쓰지 않는 광고를 보여 줍니다. 연습 녹음과 곡 파일은 이 기기에만 저장됩니다. Google AdMob은 광고를 표시하고 측정하기 위해 광고 ID 같은 기기 데이터를 처리할 수 있습니다.',
+    sheetChangeLater: '설정 → 광고·개인정보에서 언제든 바꿀 수 있어요',
     choiceGroupLabel: '광고 맞춤 설정',
     personalisedOption: '맞춤형 광고',
     nonPersonalisedOption: '비맞춤형 광고',
     settingsLegend: '광고',
-    settingsHint: 'Google AdMob 광고는 홈과 설정 화면 하단에만 표시됩니다. 비맞춤형 광고는 과거 활동을 기반으로 하지 않지만, 노출 빈도 제한과 부정 행위 방지를 위해 기기 데이터를 사용합니다.',
+    settingsHint: 'Google AdMob 광고는 홈 화면 하단에만 표시됩니다. 비맞춤형 광고는 과거 활동을 기반으로 하지 않지만, 노출 빈도 제한과 부정 행위 방지를 위해 기기 데이터를 사용합니다.',
     privacyOptionsAction: '광고 개인정보 옵션'
   },
   en: {
-    choiceTitle: 'Choose your ad setting',
-    choiceBody: 'Your practice recordings, source files and templates stay on this device. Vocal Drill shows ads from Google AdMob, which may process device data such as an advertising ID to show and measure ads. You can change this choice later in Settings.',
+    sheetTitle: 'First practice done',
+    sheetFreeBody: 'Vocal Drill is free thanks to ads: a banner at the bottom of Home, and no ads in Practice.',
+    sheetChoiceBody: 'Personalised ads are picked for your interests; non-personalised ads are not based on your past activity. Your practice recordings and song files stay on this device. Google AdMob may process device data such as an advertising ID to show and measure ads.',
+    sheetChangeLater: 'You can change this anytime in Settings → Ads & privacy',
     choiceGroupLabel: 'Ad personalisation',
     personalisedOption: 'Personalised ads',
     nonPersonalisedOption: 'Non-personalised ads',
     settingsLegend: 'Ads',
-    settingsHint: 'Ads from Google AdMob appear only at the bottom of Home and Settings. Non-personalised ads are not based on your past activity, but still use device data to limit how often an ad is shown and to prevent fraud.',
+    settingsHint: 'Ads from Google AdMob appear only at the bottom of Home. Non-personalised ads are not based on your past activity, but still use device data to limit how often an ad is shown and to prevent fraud.',
     privacyOptionsAction: 'Ad privacy options'
   },
   ja: {
-    choiceTitle: '広告の設定を選んでください',
-    choiceBody: '練習の録音、原曲ファイル、テンプレートはこのデバイスにのみ保存されます。Vocal Drill は Google AdMob の広告を表示します。Google AdMob は広告の表示と測定のため、広告 ID などのデバイスデータを処理することがあります。この選択は後から設定で変更できます。',
+    sheetTitle: '初めての練習が終わりました',
+    sheetFreeBody: 'Vocal Drill は広告で無料提供しています。広告はホーム画面下部のバナーだけで、練習画面には広告はありません。',
+    sheetChoiceBody: 'パーソナライズド広告は興味に合わせた広告、非パーソナライズド広告は過去の行動に基づかない広告です。練習の録音と曲のファイルはこのデバイスにのみ保存されます。Google AdMob は広告の表示と測定のため、広告 ID などのデバイスデータを処理することがあります。',
+    sheetChangeLater: '設定 → 広告とプライバシーでいつでも変更できます',
     choiceGroupLabel: '広告のパーソナライズ',
     personalisedOption: 'パーソナライズド広告',
     nonPersonalisedOption: '非パーソナライズド広告',
     settingsLegend: '広告',
-    settingsHint: 'Google AdMob の広告はホームと設定の下部にのみ表示されます。非パーソナライズド広告は過去の行動に基づきませんが、表示回数の制限や不正防止のためにデバイスデータを使用します。',
+    settingsHint: 'Google AdMob の広告はホーム画面の下部にのみ表示されます。非パーソナライズド広告は過去の行動に基づきませんが、表示回数の制限や不正防止のためにデバイスデータを使用します。',
     privacyOptionsAction: '広告のプライバシー設定'
   },
   'zh-CN': {
-    choiceTitle: '选择广告设置',
-    choiceBody: '练习录音、原曲文件和模板只保存在此设备上。Vocal Drill 会显示 Google AdMob 广告，Google AdMob 可能会处理广告 ID 等设备数据，用于展示和衡量广告。你可以稍后在设置中更改此选择。',
+    sheetTitle: '你完成了第一次练习',
+    sheetFreeBody: 'Vocal Drill 依靠广告免费提供：广告只是主页底部的横幅，练习界面没有广告。',
+    sheetChoiceBody: '个性化广告会根据你的兴趣展示，非个性化广告不基于你过去的活动。练习录音和歌曲文件只保存在此设备上。Google AdMob 可能会处理广告 ID 等设备数据，用于展示和衡量广告。',
+    sheetChangeLater: '可随时在 设置 → 广告与隐私 中更改',
     choiceGroupLabel: '广告个性化',
     personalisedOption: '个性化广告',
     nonPersonalisedOption: '非个性化广告',
     settingsLegend: '广告',
-    settingsHint: 'Google AdMob 广告只显示在主页和设置页底部。非个性化广告不基于你过去的活动，但仍会使用设备数据来限制展示频率和防止欺诈。',
+    settingsHint: 'Google AdMob 广告只显示在主页底部。非个性化广告不基于你过去的活动，但仍会使用设备数据来限制展示频率和防止欺诈。',
     privacyOptionsAction: '广告隐私选项'
   },
   'zh-TW': {
-    choiceTitle: '選擇廣告設定',
-    choiceBody: '練習錄音、原曲檔案和範本只會儲存在這部裝置上。Vocal Drill 會顯示 Google AdMob 廣告，Google AdMob 可能會處理廣告 ID 等裝置資料，用於顯示和評估廣告。你可以稍後在設定中變更這個選擇。',
+    sheetTitle: '你完成了第一次練習',
+    sheetFreeBody: 'Vocal Drill 靠廣告免費提供：廣告只是首頁底部的橫幅，練習畫面沒有廣告。',
+    sheetChoiceBody: '個人化廣告會依你的興趣顯示，非個人化廣告不會根據你過去的活動。練習錄音和歌曲檔案只會儲存在這部裝置上。Google AdMob 可能會處理廣告 ID 等裝置資料，用於顯示和評估廣告。',
+    sheetChangeLater: '可隨時在 設定 → 廣告與隱私 中變更',
     choiceGroupLabel: '廣告個人化',
     personalisedOption: '個人化廣告',
     nonPersonalisedOption: '非個人化廣告',
     settingsLegend: '廣告',
-    settingsHint: 'Google AdMob 廣告只會顯示在首頁和設定頁底部。非個人化廣告不會根據你過去的活動，但仍會使用裝置資料來限制顯示頻率及防範詐騙。',
+    settingsHint: 'Google AdMob 廣告只會顯示在首頁底部。非個人化廣告不會根據你過去的活動，但仍會使用裝置資料來限制顯示頻率及防範詐騙。',
     privacyOptionsAction: '廣告隱私權選項'
   },
   es: {
-    choiceTitle: 'Elige tu configuración de anuncios',
-    choiceBody: 'Tus grabaciones de práctica, archivos de origen y plantillas se quedan en este dispositivo. Vocal Drill muestra anuncios de Google AdMob, que puede tratar datos del dispositivo, como un ID de publicidad, para mostrar y medir anuncios. Puedes cambiar esta opción más tarde en Configuración.',
+    sheetTitle: '¡Primera práctica lista!',
+    sheetFreeBody: 'Vocal Drill es gratis gracias a los anuncios: un banner al pie de Inicio y ningún anuncio en la práctica.',
+    sheetChoiceBody: 'Los anuncios personalizados se eligen según tus intereses; los no personalizados no se basan en tu actividad anterior. Tus grabaciones de práctica y archivos de canciones se quedan en este dispositivo. Google AdMob puede tratar datos del dispositivo, como un ID de publicidad, para mostrar y medir anuncios.',
+    sheetChangeLater: 'Puedes cambiarlo cuando quieras en Configuración → Anuncios y privacidad',
     choiceGroupLabel: 'Personalización de anuncios',
     personalisedOption: 'Anuncios personalizados',
     nonPersonalisedOption: 'Anuncios no personalizados',
     settingsLegend: 'Anuncios',
-    settingsHint: 'Los anuncios de Google AdMob solo aparecen en la parte inferior de Inicio y Configuración. Los anuncios no personalizados no se basan en tu actividad anterior, pero siguen usando datos del dispositivo para limitar la frecuencia y prevenir el fraude.',
+    settingsHint: 'Los anuncios de Google AdMob solo aparecen en la parte inferior de Inicio. Los anuncios no personalizados no se basan en tu actividad anterior, pero siguen usando datos del dispositivo para limitar la frecuencia y prevenir el fraude.',
     privacyOptionsAction: 'Opciones de privacidad de anuncios'
   }
 };
@@ -2514,6 +2534,202 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
 
 export function libraryCopy(locale: AppLocale): LibraryCopy {
   return libraryMessages[locale];
+}
+
+/** Onboarding (S1, redesign §4 R1-5): the value, the microphone and earphones, and how to start. */
+export interface OnboardingCopy {
+  /** The accessible name of the step marker n/3. */
+  progressLabel(step: number, total: number): string;
+  skip: string;
+  valueTitle: string;
+  valueLines: [string, string];
+  next: string;
+  microphoneTitle: string;
+  /** Why the microphone is needed: measured on the device only, nothing saved before recording. */
+  microphoneReasons: [string, string];
+  earphoneGuide: string;
+  allowMicrophone: string;
+  later: string;
+  startTitle: string;
+  microphoneDenied: string;
+  homeOption: string;
+}
+
+const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
+  ko: {
+    progressLabel: (step, total) => `${total}단계 중 ${step}단계`,
+    skip: '건너뛰기',
+    valueTitle: '내 음정을 보면서 연습해요',
+    valueLines: ['반주에 맞춰 부르면 내 음높이와 기준이 함께 보여요.', '녹음해서 다시 들어 볼 수 있어요.'],
+    next: '다음',
+    microphoneTitle: '마이크와 이어폰',
+    microphoneReasons: ['마이크로 내 목소리의 음높이를 이 기기 안에서만 재요.', '녹음 버튼을 누르기 전에는 아무것도 저장하지 않아요.'],
+    earphoneGuide: '이어폰을 끼면 반주가 마이크로 새지 않아 음정이 더 정확해요.',
+    allowMicrophone: '마이크 허용',
+    later: '나중에',
+    startTitle: '어떻게 시작할까요?',
+    microphoneDenied: '연습 화면에서 다시 허용할 수 있어요',
+    homeOption: '홈으로'
+  },
+  en: {
+    progressLabel: (step, total) => `Step ${step} of ${total}`,
+    skip: 'Skip',
+    valueTitle: 'See your pitch as you sing',
+    valueLines: ['Sing along and see your pitch next to the reference.', 'Record yourself and listen back.'],
+    next: 'Next',
+    microphoneTitle: 'Microphone and earphones',
+    microphoneReasons: ['The microphone measures the pitch of your voice on this device only.', 'Nothing is saved until you press record.'],
+    earphoneGuide: 'With earphones the backing track does not leak into the microphone, so your pitch is read more accurately.',
+    allowMicrophone: 'Allow microphone',
+    later: 'Later',
+    startTitle: 'Choose how to start',
+    microphoneDenied: 'You can allow it again in Practice',
+    homeOption: 'Go to Home'
+  },
+  ja: {
+    progressLabel: (step, total) => `${total}ステップ中${step}`,
+    skip: 'スキップ',
+    valueTitle: '自分の音程を見ながら練習',
+    valueLines: ['伴奏に合わせて歌うと、自分の音の高さと基準が一緒に見えます。', '録音して聴き直せます。'],
+    next: '次へ',
+    microphoneTitle: 'マイクとイヤホン',
+    microphoneReasons: ['マイクで声の高さをこのデバイスの中だけで測ります。', '録音ボタンを押すまで何も保存しません。'],
+    earphoneGuide: 'イヤホンを使うと伴奏がマイクに入らず、音程がより正確に測れます。',
+    allowMicrophone: 'マイクを許可',
+    later: 'あとで',
+    startTitle: 'はじめ方を選ぶ',
+    microphoneDenied: '練習画面でもう一度許可できます',
+    homeOption: 'ホームへ'
+  },
+  'zh-CN': {
+    progressLabel: (step, total) => `第 ${step} 步，共 ${total} 步`,
+    skip: '跳过',
+    valueTitle: '看着音准来练习',
+    valueLines: ['跟着伴奏唱，就能同时看到你的音高和参考音。', '可以录音后再回听。'],
+    next: '下一步',
+    microphoneTitle: '麦克风和耳机',
+    microphoneReasons: ['麦克风只在此设备上测量你声音的音高。', '在你按下录音之前不会保存任何内容。'],
+    earphoneGuide: '戴上耳机，伴奏不会漏进麦克风，音准测得更准确。',
+    allowMicrophone: '允许使用麦克风',
+    later: '稍后',
+    startTitle: '选择开始方式',
+    microphoneDenied: '可以在练习界面重新允许',
+    homeOption: '前往首页'
+  },
+  'zh-TW': {
+    progressLabel: (step, total) => `第 ${step} 步，共 ${total} 步`,
+    skip: '略過',
+    valueTitle: '看著音準來練習',
+    valueLines: ['跟著伴奏唱，就能同時看到你的音高和參考音。', '可以錄音後再回聽。'],
+    next: '下一步',
+    microphoneTitle: '麥克風和耳機',
+    microphoneReasons: ['麥克風只在這部裝置上測量你聲音的音高。', '在你按下錄音之前不會儲存任何內容。'],
+    earphoneGuide: '戴上耳機，伴奏不會漏進麥克風，音準測得更準確。',
+    allowMicrophone: '允許使用麥克風',
+    later: '稍後',
+    startTitle: '選擇開始方式',
+    microphoneDenied: '可以在練習畫面重新允許',
+    homeOption: '前往首頁'
+  },
+  es: {
+    progressLabel: (step, total) => `Paso ${step} de ${total}`,
+    skip: 'Omitir',
+    valueTitle: 'Practica viendo tu tono',
+    valueLines: ['Canta con la pista y verás tu tono junto a la referencia.', 'Grábate y vuelve a escucharte.'],
+    next: 'Siguiente',
+    microphoneTitle: 'Micrófono y auriculares',
+    microphoneReasons: ['El micrófono mide el tono de tu voz solo en este dispositivo.', 'No se guarda nada hasta que pulses grabar.'],
+    earphoneGuide: 'Con auriculares la pista no se cuela en el micrófono y tu afinación se mide mejor.',
+    allowMicrophone: 'Permitir micrófono',
+    later: 'Más tarde',
+    startTitle: '¿Cómo quieres empezar?',
+    microphoneDenied: 'Puedes permitirlo de nuevo en la práctica',
+    homeOption: 'Ir a Inicio'
+  }
+};
+
+export function onboardingCopy(locale: AppLocale): OnboardingCopy {
+  return onboardingMessages[locale];
+}
+
+/** The titles of the Settings groups (S11, redesign §4 R1-5), the earphone guide row and the saved recordings count. */
+export interface SettingsGroupCopy {
+  general: string;
+  audio: string;
+  privacy: string;
+  data: string;
+  about: string;
+  earphoneGuideAction: string;
+  recordingCount(count: number): string;
+  /** The count when the saved recordings could not be read: never 0. */
+  recordingCountUnknown: string;
+}
+
+const settingsGroupMessages: Record<AppLocale, SettingsGroupCopy> = {
+  ko: {
+    general: '일반',
+    audio: '오디오',
+    privacy: '광고·개인정보',
+    data: '데이터',
+    about: '정보',
+    earphoneGuideAction: '이어폰 안내 다시 보기',
+    recordingCount: (count) => `녹음 ${count}개`,
+    recordingCountUnknown: '녹음 —'
+  },
+  en: {
+    general: 'General',
+    audio: 'Audio',
+    privacy: 'Ads & privacy',
+    data: 'Data',
+    about: 'About',
+    earphoneGuideAction: 'Show earphone guide again',
+    recordingCount: (count) => `${count} ${pluralOf('en', count) === 'one' ? 'recording' : 'recordings'}`,
+    recordingCountUnknown: '— recordings'
+  },
+  ja: {
+    general: '一般',
+    audio: 'オーディオ',
+    privacy: '広告とプライバシー',
+    data: 'データ',
+    about: '情報',
+    earphoneGuideAction: 'イヤホンの案内をもう一度見る',
+    recordingCount: (count) => `録音 ${count}件`,
+    recordingCountUnknown: '録音 —件'
+  },
+  'zh-CN': {
+    general: '通用',
+    audio: '音频',
+    privacy: '广告与隐私',
+    data: '数据',
+    about: '关于',
+    earphoneGuideAction: '再看一次耳机说明',
+    recordingCount: (count) => `${count} 条录音`,
+    recordingCountUnknown: '— 条录音'
+  },
+  'zh-TW': {
+    general: '一般',
+    audio: '音訊',
+    privacy: '廣告與隱私',
+    data: '資料',
+    about: '關於',
+    earphoneGuideAction: '再看一次耳機說明',
+    recordingCount: (count) => `${count} 筆錄音`,
+    recordingCountUnknown: '— 筆錄音'
+  },
+  es: {
+    general: 'General',
+    audio: 'Audio',
+    privacy: 'Anuncios y privacidad',
+    data: 'Datos',
+    about: 'Información',
+    earphoneGuideAction: 'Ver la guía de auriculares',
+    recordingCount: (count) => `${count} ${pluralOf('es', count) === 'one' ? 'grabación' : 'grabaciones'}`,
+    recordingCountUnknown: '— grabaciones'
+  }
+};
+
+export function settingsGroupCopy(locale: AppLocale): SettingsGroupCopy {
+  return settingsGroupMessages[locale];
 }
 
 const KOREAN_SOLFEGE_BY_PITCH_CLASS = ['도', '도♯', '레', '레♯', '미', '파', '파♯', '솔', '솔♯', '라', '라♯', '시'] as const;
