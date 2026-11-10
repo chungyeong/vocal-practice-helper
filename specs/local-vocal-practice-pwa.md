@@ -14,7 +14,8 @@ An optional, separately hosted ad frame may make Google AdSense requests only
 inside a single launch gate. It appears at most once per browser app session,
 before the local library opens. In the web build, ads are excluded from Home,
 Template Library, Template Editor, Practice, Recording, and Result screens (the
-Android app follows "Native app ads" instead).
+Android app follows "Native app ads" instead). (From R1-4 the Template Library
+and Editor are replaced by the 내 곡 tab, which is also ad-free.)
 
 ## Product branding
 
@@ -373,7 +374,8 @@ criterion 7 below applies to the web build.
    loads it with a dynamic import only when the Capacitor bridge reports the
    `android` platform; the web build never requests that chunk.
 2. Format and places: an anchored adaptive banner at the bottom of Home
-   (including its saved-practice list) and Settings. No other view shows an
+   (including its saved-practice list; from R1-4 Home's recent songs, with the
+   tab bar right above the banner, and never on 내 곡) and Settings. No other view shows an
    ad: not the first-launch ad choice, the startup failure screen, Template Editor, Warm-up Editor, Practice, Recording or Result. Navigation away from Home or Settings starts hiding the
    banner before the next view is rendered; returning shows it again. While any
    confirmation dialog is open on Home or Settings (delete a template, a
@@ -494,7 +496,7 @@ criterion 7 below applies to the web build.
 5. The note label and pitch curve respond to a test tone and microphone input.
 6. A recording can be previewed, exported, and deleted locally.
 7. In the web build, ad containers are absent from Home, Template Library,
-   Template Editor, Practice, Recording, and Result; an approved isolated ad
+   Template Editor (from R1-4: Home, 내 곡), Practice, Recording, and Result; an approved isolated ad
    frame can appear only once in the launch gate per browser app session. The
    Android app follows "Native app ads" above.
 8. Permission-denied, missing-file, and full-storage paths leave existing local

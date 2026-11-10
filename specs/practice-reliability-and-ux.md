@@ -41,7 +41,9 @@ paths as production-ready.
    IndexedDB.
 3. Existing Chromium entries that contain the previous direct-`Blob` form
    remain readable. Failed persistence must keep the editor open with a clear
-   error and must not claim that a template was saved.
+   error and must not claim that a template was saved. (From R1-4 the editor is
+   gone: a failed add-song save shows the reason where the file was picked and
+   saves nothing, `specs/redesign-2026-11.md` §4.)
 4. Automated checks prove a newly saved local source has no direct `Blob`
    payload, can be reopened as an equivalent `Blob`, and lets a reference-pitch
    template reach Practice in WebKit.

@@ -10,7 +10,7 @@ server, account, music catalogue, lyric import, or source-melody extraction.
 
 | Gate | Required user-visible behavior | Acceptance evidence |
 | --- | --- | --- |
-| Template workflow | A user can filter local templates, create or reopen one, choose a range from an accessible waveform control, edit its settings, and deliberately delete it. | Unit/UI tests cover filters, range conversion, editing, and confirmation; browser flow uses a local audio fixture. |
+| Template workflow | A user can filter local templates, create or reopen one, choose a range from an accessible waveform control, edit its settings, and deliberately delete it. (Superseded from R1-4: songs are added from a file and managed in 내 곡; ranges, key, tempo, repeats and rest are set in Practice — `specs/redesign-2026-11.md` §4 "R1-4 구현 기준".) | Unit/UI tests cover filters, range conversion, editing, and confirmation; browser flow uses a local audio fixture. |
 | Recording durability | Before capture, the app shows a headphone notice and checks available quota when supported. It caps capture at ten minutes; quota failure preserves a recoverable partial result, which the user can export or discard. | Unit tests simulate quota and recovery; browser tests cover the visible states. |
 | Vocal feedback | Generated warm-ups render the current target note. The user can save a local A4 calibration offset; imported songs show the user's live pitch against an optional automatic reference estimate that is labelled as an estimate (practice-reliability-and-ux.md "Target-note feedback and take summary"). | Detector, settings, and UI tests cover target and calibrated note labels. |
 | Key shift | Key controls are enabled only after local capability and short processing preflight succeed. A failed preflight leaves unshifted playback usable and explains why. | Deterministic preflight tests plus manual tone/duration and two-minute target-device checklist. |
@@ -18,6 +18,8 @@ server, account, music catalogue, lyric import, or source-melody extraction.
 | Native delivery | The same compiled web bundle can be delivered in chosen iOS and Android containers without a separate media or cloud implementation. | Capacitor configuration, both native projects, and simulator build/install evidence. |
 
 ## Template workflow
+
+(Superseded from R1-4 by `specs/redesign-2026-11.md` §4 "R1-4 구현 기준": the editor, its waveform range inputs and the Home filters are gone. Range rules live in Practice (S4b, `specs/practice-reliability-and-ux.md` "Practice range fine-tune"); 내 곡 reopens, renames and deletes songs with a confirmation; deleting a song still removes its local source Blob only after confirmation.)
 
 1. After a song is decoded locally, the editor receives a normalized peak list
    and source duration. It renders an SVG waveform with two labelled range

@@ -68,6 +68,8 @@ choice never leaves the browser.
 
 ## Piano scale reference
 
+(From R1-4 the explicit warm-up controls are gone with the warm-up editor; Home starts one built-in warm-up, `specs/redesign-2026-11.md` §4 "R1-4 구현 기준". R4 brings the warm-up program.)
+
 Warm-up is a configurable piano scale: start note, maximum note, interval, and
 direction are explicit controls rather than hidden behind a routine label.
 Every scale uses a local bank of real CC0 Kawai piano recordings, with only a
