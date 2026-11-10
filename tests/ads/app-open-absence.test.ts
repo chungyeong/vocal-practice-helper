@@ -69,7 +69,7 @@ const SETTINGS_HINTS: Record<(typeof APP_LOCALES)[number], string> = {
   ko: 'Google AdMob 광고는 홈 화면 하단에만 표시됩니다. 비맞춤형 광고는 과거 활동을 기반으로 하지 않지만, 노출 빈도 제한과 부정 행위 방지를 위해 기기 데이터를 사용합니다.',
   en: 'Ads from Google AdMob appear only at the bottom of Home. Non-personalised ads are not based on your past activity, but still use device data to limit how often an ad is shown and to prevent fraud.',
   ja: 'Google AdMob の広告はホーム画面の下部にのみ表示されます。非パーソナライズド広告は過去の行動に基づきませんが、表示回数の制限や不正防止のためにデバイスデータを使用します。',
-  'zh-CN': 'Google AdMob 广告只显示在主页底部。非个性化广告不基于你过去的活动，但仍会使用设备数据来限制展示频率和防止欺诈。',
+  'zh-CN': 'Google AdMob 广告只显示在首页底部。非个性化广告不基于你过去的活动，但仍会使用设备数据来限制展示频率和防止欺诈。',
   'zh-TW': 'Google AdMob 廣告只會顯示在首頁底部。非個人化廣告不會根據你過去的活動，但仍會使用裝置資料來限制顯示頻率及防範詐騙。',
   es: 'Los anuncios de Google AdMob solo aparecen en la parte inferior de Inicio. Los anuncios no personalizados no se basan en tu actividad anterior, pero siguen usando datos del dispositivo para limitar la frecuencia y prevenir el fraude.'
 };

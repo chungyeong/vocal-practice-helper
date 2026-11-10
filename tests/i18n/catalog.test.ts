@@ -1,6 +1,6 @@
 import { appSourceCopy, bootstrapFailureCopy, nativeAdCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, newSongName, builtinWarmupName, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
-import { liveVerdictWords, onboardingCopy, practiceScreenCopy, practiceTargetStatus, sectionCopy, settingsGroupCopy } from '../../src/i18n/catalog';
+import { libraryCopy, liveVerdictWords, onboardingCopy, practiceScreenCopy, practiceTargetStatus, sectionCopy, settingsGroupCopy } from '../../src/i18n/catalog';
 import type { LiveVerdict } from '../../src/practice/live-verdict';
 import { readFileSync } from 'node:fs';
 
@@ -883,6 +883,12 @@ describe('native app ad copy', () => {
     for (const locale of LOCALES) {
       expect(nativeAdCopy(locale).sheetChangeLater, locale).toContain(settingsGroupCopy(locale).privacy);
     }
+  });
+
+  it.each(LOCALES)('names Home in the sheet and the Settings ad hint as the Home tab does in %s', (locale) => {
+    const home = libraryCopy(locale).homeTab;
+    expect(nativeAdCopy(locale).sheetFreeBody).toContain(home);
+    expect(nativeAdCopy(locale).settingsHint).toContain(home);
   });
 
   it.each([

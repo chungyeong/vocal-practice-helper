@@ -791,14 +791,14 @@ const nativeAdMessages: Record<AppLocale, NativeAdCopy> = {
   },
   'zh-CN': {
     sheetTitle: '你完成了第一次练习',
-    sheetFreeBody: 'Vocal Drill 依靠广告免费提供：广告只是主页底部的横幅，练习界面没有广告。',
+    sheetFreeBody: 'Vocal Drill 依靠广告免费提供：广告只是首页底部的横幅，练习界面没有广告。',
     sheetChoiceBody: '个性化广告会根据你的兴趣展示，非个性化广告不基于你过去的活动。练习录音和歌曲文件只保存在此设备上。Google AdMob 可能会处理广告 ID 等设备数据，用于展示和衡量广告。',
     sheetChangeLater: '可随时在 设置 → 广告与隐私 中更改',
     choiceGroupLabel: '广告个性化',
     personalisedOption: '个性化广告',
     nonPersonalisedOption: '非个性化广告',
     settingsLegend: '广告',
-    settingsHint: 'Google AdMob 广告只显示在主页底部。非个性化广告不基于你过去的活动，但仍会使用设备数据来限制展示频率和防止欺诈。',
+    settingsHint: 'Google AdMob 广告只显示在首页底部。非个性化广告不基于你过去的活动，但仍会使用设备数据来限制展示频率和防止欺诈。',
     privacyOptionsAction: '广告隐私选项'
   },
   'zh-TW': {
