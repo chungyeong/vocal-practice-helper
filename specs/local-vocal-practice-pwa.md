@@ -248,6 +248,8 @@ file again. The app must never silently delete a user's recording.
 
 ### Piano scale warm-up contract
 
+(Amended 2026-11-10: from R1-4 there is no warm-up editor: Home's 목 풀기 starts one built-in warm-up (C3–C4, 2nd, up-down, 80 BPM, 3 passes, rest 2 s) stored once under a fixed id, and warm-ups made earlier can be opened or deleted from 내 곡 (`specs/redesign-2026-11.md` §4). Items about creating or editing a warm-up describe the removed editor; R4 replaces them with the warm-up program)
+
 1. A warm-up template is a configurable local piano scale, not a fixed
    lip-trill or triangle-wave preset. It stores a start note, a maximum note,
    a diatonic step interval (2nd, 3rd, 4th, 5th, or octave), and a direction:

@@ -177,7 +177,8 @@ paths as production-ready.
 
 1. Every student action that fails shows an actionable message, in catalog
    copy (never raw error text), on the view the student is on when it fails
-   (Home, Editor, Warm-up editor, Practice, Result, Settings). A failure is
+   (Home, 내 곡, Practice, Result, Settings; the Editor and Warm-up editor were
+   removed in R1-4, `specs/redesign-2026-11.md` §4). A failure is
    never only logged, swallowed, or written to an element the current view
    does not render, and a message survives unrelated re-renders of the same
    view until the student navigates or starts another action. Exception: the
@@ -228,6 +229,8 @@ single-buffer cache, pending semantics, and failure degradation.
 
 ## Practice range fine-tune
 
+(Amended 2026-11-10: the Editor named below was removed in R1-4; its time format and range rules now apply to Practice, the S4b sheet and 내 곡 sections (`specs/redesign-2026-11.md` §4, §5-5). Reference analysis runs on the whole song (§4 "자동 기준 분석"))
+
 1. Practice of a saved song shows its practice range start and end in the
    Editor's time format with controls that move either one by 0.1 s. A song
    without a saved range starts from the whole source. Warm-ups have no range
@@ -268,6 +271,8 @@ single-buffer cache, pending semantics, and failure degradation.
    changes which of them fall inside it.
 
 ## Editor: source and range selection
+
+(Amended 2026-11-10: superseded — the editor was removed in R1-4. A song is added from a file with defaults and opened in Practice; key, tempo, repeats, rest and the range live in S4a/S4b; the name lives in 내 곡 (`specs/redesign-2026-11.md` §4 "R1-4 구현 기준"). The clauses below are kept for history only)
 
 1. File selection is a centred, keyboard-accessible drop/pick control. After a
    source is decoded it becomes a file summary with filename, duration, and a
@@ -556,6 +561,8 @@ single-buffer cache, pending semantics, and failure degradation.
 
 ## Local reference-pitch templates
 
+(Amended 2026-11-10: clauses that describe the source editor (explicit analysis action, editor lane, editor sequence) are superseded by `specs/redesign-2026-11.md` §4 "자동 기준 분석": analysis starts when a song with no stored reference opens in Practice, and S4a offers "기준 다시 만들기". Rules on event storage, gaps, the dashed reference line and key shift still apply)
+
 1. A song template may contain an optional local reference-pitch sequence. Each
    event stores source-song time, either a MIDI note or an explicit unvoiced
    gap, and an origin of `manual` or `analysis`. A legacy event without an
@@ -628,6 +635,8 @@ single-buffer cache, pending semantics, and failure degradation.
 
 ## UX/UI and accessibility contract
 
+(Amended 2026-11-10: references to the editor below now mean the Home, 내 곡 and add-song screens that replaced it in R1-4)
+
 1. The visual direction is a calm, precise studio control surface: one primary
    action per state, compact supporting controls, restrained cobalt for the
    primary action, and no decorative card stack.
@@ -682,6 +691,8 @@ single-buffer cache, pending semantics, and failure degradation.
    back safely without preventing the app from opening.
 
 ## Localization acceptance criteria
+
+(Amended 2026-11-10: "editor" evidence below is replaced by Home, 내 곡 and the add-song sheet from R1-4)
 
 1. Unit tests prove supported-locale normalization, browser-language fallback,
    and the absence of a persisted preference all resolve deterministically.
