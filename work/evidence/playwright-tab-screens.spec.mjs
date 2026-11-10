@@ -42,6 +42,22 @@ function createMelodyWav(frequenciesHz, secondsPerNote = 1.5) {
 
 const MELODY = { name: 'melody.wav', mimeType: 'audio/wav', buffer: createMelodyWav([220, 247, 262, 294]) };
 
+/** The reference events stored for every song, read from the app's own store. */
+function storedReferenceCounts(page) {
+  return page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('vocal-practice-helper');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const all = request.result.transaction('templates', 'readonly').objectStore('templates').getAll();
+      all.onerror = () => reject(all.error);
+      all.onsuccess = () => {
+        request.result.close();
+        resolve(all.result.filter((template) => template.type === 'song').map((template) => template.referencePitches?.length ?? 0));
+      };
+    };
+  }));
+}
+
 function tab(page, action) {
   return page.locator(`[data-tab-bar] [data-action="${action}"]`);
 }
@@ -225,14 +241,29 @@ test('keeps the automatic reference and the resume card of a fresh melody song a
   await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible({ timeout: 20_000 });
   await page.locator('[data-action="open-library"]').click();
 
+  // The result is stored on the song: one song, with the reference events the analysis found.
+  await expect.poll(async () => (await storedReferenceCounts(page))[0] ?? 0, { timeout: 10_000 }).toBeGreaterThan(0);
+  const [stored] = await storedReferenceCounts(page);
+
   await page.reload();
+  expect(await storedReferenceCounts(page)).toEqual([stored]);
   await expect(page.locator('[data-resume-name]')).toHaveText('melody');
   await expect(page.locator('[data-resume-range]')).toHaveText('곡 전체');
   await expect(page.locator('[data-resume-summary]')).toHaveText('원키');
+  await page.evaluate(() => {
+    window.__analysing = false;
+    new MutationObserver(() => {
+      if (document.querySelector('.practice-screen > .practice-message')?.textContent?.includes('기준 만드는 중')) {
+        window.__analysing = true;
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
   await page.locator('[data-action="resume-practice"]').click();
 
   await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible();
-  await expect(page.locator('.practice-screen > .practice-message')).not.toContainText('기준 만드는 중');
+  await page.waitForTimeout(1_000);
+  expect(await page.evaluate(() => window.__analysing)).toBe(false);
+  expect(await storedReferenceCounts(page)).toEqual([stored]);
 });
 
 // Redesign §4 R1-4: while a picked file is prepared, no tile, tab, row, resume, Settings or back is taken, and the

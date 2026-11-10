@@ -1004,6 +1004,22 @@ describe('practice pitch display', () => {
 
       expect(root.querySelector('[data-reference-curve]')?.innerHTML).toBe((await practiceView(WITHOUT_BLIP)).reference);
     });
+
+    // A reference made for another song (one left before its analysis ended) never draws in the song Practice shows.
+    it('ignores a reference that arrives for another song than the one Practice shows', async () => {
+      const saved = createTemplate({ referencePitches: [{ timeSec: 0, midi: 64, origin: 'manual' }] });
+      const app = renderApp(root, { onOpenTemplate: async () => saved });
+      app.setTemplates([saved]);
+      click(root, '[data-template-id="template-1"]');
+      await vi.waitFor(() => expect(root.querySelector('[data-reference-curve]')).not.toBeNull());
+      const shown = root.querySelector('[data-reference-curve]')?.innerHTML;
+      expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
+
+      app.setPracticeReference('another-song', [{ timeSec: 0, midi: 67, origin: 'analysis', confidence: 0.9 }, { timeSec: 4, midi: 69, origin: 'analysis', confidence: 0.9 }]);
+
+      expect(root.querySelector('[data-reference-curve]')?.innerHTML).toBe(shown);
+      expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
+    });
   });
 
   describe('bounded live chart work', () => {

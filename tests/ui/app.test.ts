@@ -2445,7 +2445,7 @@ describe('saved sections, the resume row and the key and tempo saves (redesign Â
     });
 
     it('keeps the in-memory sections when two repeat saves resolve with an older list', async () => {
-      const { saves } = await openSong(createTemplate({ sections: [] }), {
+      const { app, saves } = await openSong(createTemplate({ sections: [] }), {
         onPracticeRepeatSettingsChange: async ({ loopCount, restSeconds }) => createTemplate({ loopCount, restSeconds, sections: [] })
       });
       button('save-section').click();
@@ -2462,6 +2462,9 @@ describe('saved sections, the resume row and the key and tempo saves (redesign Â
 
       expect(chips().map((element) => element.dataset.sectionId)).toEqual([saves[0]?.sections[0]?.id]);
       expect(saveRow().hidden).toBe(true);
+      // Drawn again, Practice still lists the section the student saved.
+      app.setShowReference(true);
+      expect(chips().map((element) => element.dataset.sectionId)).toEqual([saves[0]?.sections[0]?.id]);
     });
 
     it('keeps a newer range listed on Home when an older section save settles with the range it was saved with', async () => {
