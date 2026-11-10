@@ -451,7 +451,7 @@ test('analyses the whole song automatically and keeps the absolute timeline posi
 /**
  * Lets the test park the local analysis at the event-loop yield after its batches (a zero-delay timeout called while
  * the status line shows a progress of at least `window.__parkAnalysisAt`), so it is still running when the test
- * looks, whatever the machine's load. `__resumeAnalysis` runs the parked yields and `__releaseAnalysis` stops parking.
+ * looks, whatever the machine's load. `__releaseAnalysis` stops parking and runs the parked yields.
  */
 async function parkAnalysisYields(page) {
   await page.addInitScript(() => {
@@ -466,17 +466,18 @@ async function parkAnalysisYields(page) {
       }
       return timeout(handler, delay, ...args);
     };
-    window.__resumeAnalysis = () => parked.splice(0).forEach((run) => run());
     window.__releaseAnalysis = () => {
       window.__parkAnalysisAt = undefined;
-      window.__resumeAnalysis();
+      parked.splice(0).forEach((run) => run());
     };
   });
 }
 
 // Redesign §4 R1-4: the status line says "기준 만드는 중 n%" while the analysis runs, the page stays responsive, and S4a's
-// "기준 다시 만들기" is off with the progress until it ends. The analysis is parked at its first yield and again at 50%,
-// so it runs while the page is checked and the rerun is looked at.
+// "기준 다시 만들기" is off with the progress until it ends. The analysis is parked at its first yield and released; a
+// 10 ms heartbeat notes the progress it sees above the released one, and once it has ticked at two growing progresses
+// below 100% it parks the analysis 2 points further on, so the rerun is looked at while the analysis still runs. The
+// heartbeat only counts ticks at progresses the analysis reached after the release, never ticks during a park.
 test('paints the automatic analysis progress, keeps the page heartbeat responsive and turns the rerun off while it runs, for a long local source', async ({ page }) => {
   await parkAnalysisYields(page);
   await page.addInitScript(() => {
@@ -484,27 +485,35 @@ test('paints the automatic analysis progress, keeps the page heartbeat responsiv
   });
   await page.goto('/');
   await page.evaluate(() => {
-    window.__analysisHeartbeat = 0;
+    window.__analysisHeartbeatProgresses = [];
     window.__analysisHeartbeatTimer = window.setInterval(() => {
-      window.__analysisHeartbeat += 1;
+      const shown = /^기준 만드는 중 (\d+)%$/.exec(document.querySelector('.practice-screen > .practice-message')?.textContent ?? '')?.[1];
+      if (window.__analysisReleasedAt === undefined || window.__analysisParkedAgainAt !== undefined || shown === undefined) {
+        return;
+      }
+      const progress = Number(shown);
+      const seen = window.__analysisHeartbeatProgresses;
+      if (progress > window.__analysisReleasedAt && progress < 100 && progress > (seen.at(-1) ?? -1)) {
+        seen.push(progress);
+      }
+      if (seen.length >= 2) {
+        window.__analysisParkedAgainAt = progress + 2;
+        window.__parkAnalysisAt = progress + 2;
+      }
     }, 10);
   });
   await addSong(page, { name: 'two-minute-tone.wav', mimeType: 'audio/wav', buffer: createToneWav(2 * 60) });
 
   const status = page.locator('.practice-screen > .practice-message');
   await expect(status).toHaveText(/^기준 만드는 중 (?:[1-9]|[1-9]\d)%$/, { timeout: 15_000 });
-  const progressOf = () => page.evaluate(() => Number(/(\d+)%/.exec(document.querySelector('.practice-screen > .practice-message')?.textContent ?? '')?.[1] ?? 0));
-  const activeBaseline = { heartbeat: await page.evaluate(() => window.__analysisHeartbeat), progress: await progressOf() };
   await page.evaluate(() => {
-    window.__parkAnalysisAt = 50;
-    window.__resumeAnalysis();
+    window.__analysisReleasedAt = Number(/(\d+)%/.exec(document.querySelector('.practice-screen > .practice-message')?.textContent ?? '')?.[1] ?? 0);
+    window.__releaseAnalysis();
   });
-  await expect.poll(async () => {
-    const progress = await progressOf();
-    const heartbeat = await page.evaluate(() => window.__analysisHeartbeat);
-    return heartbeat >= activeBaseline.heartbeat + 2 && progress > activeBaseline.progress && progress < 100;
-  }, { intervals: [10], timeout: 10_000 }).toBe(true);
-  await expect(status).toHaveText('기준 만드는 중 50%');
+  await expect.poll(() => page.evaluate(() => window.__analysisParkedAgainAt ?? null), { timeout: 10_000 }).not.toBeNull();
+  const parkedAgainAt = await page.evaluate(() => window.__analysisParkedAgainAt);
+  expect(parkedAgainAt).toBeLessThan(100);
+  await expect(status).toHaveText(`기준 만드는 중 ${parkedAgainAt}%`);
 
   await openPracticeSettings(page);
   const rerun = page.locator('[data-action="rerun-reference-analysis"]');
