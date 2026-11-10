@@ -807,6 +807,51 @@ describe('local practice app views', () => {
       expect(root.textContent).not.toContain(uiFeedbackMessage('en', 'repeat-settings-save-failed'));
     });
 
+    // Redesign §4 R1-6: the stale-list notice goes once the list is read again.
+    it('drops the stale-list notice when a later repeat save reads the list again', async () => {
+      let listFails = true;
+      await openSong(async (settings) => {
+        const template = createTemplate({ ...settings });
+        return listFails ? { template, listRefresh: 'list-refresh-failed' } : template;
+      });
+      const failureLine = () => root.querySelector<HTMLElement>('[data-practice-failure]');
+
+      await pickLoopCount(5);
+      expect(failureLine()?.textContent).toBe(uiFeedbackMessage('en', 'repeat-settings-list-stale'));
+
+      listFails = false;
+      await pickLoopCount(6);
+
+      expect(loopSelect()?.value).toBe('6');
+      expect(failureLine()?.textContent).toBe('');
+      expect(failureLine()?.hidden).toBe(true);
+    });
+
+    // A save made in one Practice visit and settled in the next one says nothing there.
+    it('leaves a new Practice visit untouched by the stale-list result of a save made in the visit before', async () => {
+      const save = createDeferredValue<{ template: PracticeTemplate; listRefresh: 'list-refresh-failed' }>();
+      await openSong(() => save.promise);
+      const select = loopSelect();
+      if (!select) {
+        throw new Error('Practice repeat control is unavailable.');
+      }
+      select.value = '5';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      root.querySelector<HTMLButtonElement>('.practice-header [data-action="open-library"]')?.click();
+      const openAgain = '[data-action="open-template"][data-template-id="template-1"]';
+      await vi.waitFor(() => expect(root.querySelector(openAgain)).not.toBeNull());
+      root.querySelector<HTMLButtonElement>(openAgain)?.click();
+      await vi.waitFor(() => expect(root.querySelector('[data-practice-screen]')).not.toBeNull());
+
+      save.resolve({ template: createTemplate({ loopCount: 5, restSeconds: 2 }), listRefresh: 'list-refresh-failed' });
+      await save.promise;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(root.querySelector('[data-practice-screen]')).not.toBeNull();
+      expect(root.querySelector('[data-practice-failure]')?.textContent).toBe('');
+      expect(root.textContent).not.toContain(uiFeedbackMessage('en', 'repeat-settings-list-stale'));
+    });
+
     it('reverts a count whose save itself failed and says it was not saved', async () => {
       const { app } = await openSong(async () => {
         throw new Error('IndexedDB internal detail');

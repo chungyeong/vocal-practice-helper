@@ -3192,8 +3192,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           currentPracticePass = normalizePracticePass(currentPracticePass, visibleTotalPasses);
           updatePracticeStage(root, visibleTotalPasses, currentPracticePass, locale);
           updateRestDisplay();
-          if (staleList && page === viewGeneration) {
-            showPracticeFailure(uiFeedbackMessage(locale, 'repeat-settings-list-stale'));
+          if (page !== viewGeneration) {
+            return;
+          }
+          const staleNotice = uiFeedbackMessage(locale, 'repeat-settings-list-stale');
+          if (staleList) {
+            showPracticeFailure(staleNotice);
+          } else if (practiceFailureMessage === staleNotice) {
+            // The list was read again after this save, so its stale notice no longer applies (redesign §4 R1-6).
+            showPracticeFailure('');
           }
         })
         .catch((error: unknown) => {
