@@ -412,6 +412,7 @@ export interface RenderAppOptions {
   onListRecordings?: () => Promise<readonly RecordingSummary[]> | readonly RecordingSummary[];
   // Reads a saved recording from local storage for its result view; null means it is missing.
   onOpenSavedRecording?: (recordingId: string) => Promise<LocalRecording | null> | LocalRecording | null;
+  /** Resolves once everything was deleted and the page reload into the initial state was asked for. */
   onDeleteAllData?: () => Promise<void> | void;
   /** Default 'web'. 'android' asks for the ad choice in a sheet after the first practice and labels it for AdMob. */
   platform?: AppPlatform;
@@ -2233,6 +2234,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       beginViewIntent();
       void Promise.resolve(options.onDeleteAllData?.())
         .then(() => {
+          // The page is reloading into its initial state (launch readiness LR-6). A history traversal from here would
+          // cancel that reload in the browser, so the web history entry stays for the next load to tidy.
+          backHistory.dispose();
           allDataDeletionPending = false;
           savedRecordings = [];
           render();

@@ -72,6 +72,10 @@ function storedOnboardingCompleted(page) {
   }));
 }
 
+function historyState(page) {
+  return page.evaluate(() => history.state);
+}
+
 function onboardingStep(page, step) {
   return page.locator(`[data-view="onboarding"] [data-onboarding-step="${step}"]`);
 }
@@ -234,6 +238,37 @@ test('adds a song from a file picked on step 3 and opens its Practice', async ({
   await expect(page.locator('[data-view="practice"]')).toBeVisible({ timeout: 15_000 });
   await expectHomeAfterReload(page);
   await expect(page.locator('[data-action="open-template"]')).toHaveCount(1);
+});
+
+// Launch readiness LR-6 and redesign §4 R1-5 S11: deleting all data reloads the page into its initial state, which
+// opens onboarding again on an empty store. The confirmation dialog holds the web history entry when it is confirmed.
+test('reloads into onboarding on an empty store after all data was deleted in Settings', async ({ page }) => {
+  await useLanguage(page, 'en-US');
+  let loads = 0;
+  page.on('load', () => {
+    loads += 1;
+  });
+  await page.goto('/');
+  await page.locator('[data-action="onboarding-skip"]').click();
+  await expect(page.locator('[data-view="home"]')).toBeVisible();
+  await expect.poll(() => storedOnboardingCompleted(page)).toBe(true);
+  await page.locator('[data-action="open-settings"]').click();
+  await page.locator('[data-action="request-delete-all-data"]').click();
+  await expect(page.locator('[data-action="confirm-delete-all-data"]')).toBeVisible();
+  expect(await historyState(page)).toEqual({ vocalDrill: 'guard' });
+  await page.evaluate(() => {
+    window.__beforeDeletion = true;
+  });
+  expect(loads).toBe(1);
+
+  await page.locator('[data-action="confirm-delete-all-data"]').click();
+
+  await expect.poll(() => loads).toBe(2);
+  await expect(onboardingStep(page, 1)).toBeVisible();
+  expect(await page.evaluate(() => window.__beforeDeletion ?? null)).toBeNull();
+  expect(await storedOnboardingCompleted(page)).toBeNull();
+  // The next load tidied the entry the dialog left.
+  await expect.poll(() => historyState(page)).toBeNull();
 });
 
 for (const [locale, language] of LOCALES) {

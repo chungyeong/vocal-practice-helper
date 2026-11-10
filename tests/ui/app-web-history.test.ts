@@ -186,6 +186,53 @@ describe('the web browser history of the app (redesign §4 R1-5 웹 뒤로가기
     expect(window.history.state).toBeNull();
   });
 
+  // Launch readiness LR-6: once everything was deleted the page reloads into its initial state. A history traversal
+  // started after the reload was asked for cancels it in Chromium, so the app leaves the history as it is; the next
+  // load tidies the entry.
+  it('leaves the history alone once everything was deleted, so the reload that follows is not cancelled', async () => {
+    const onDeleteAllData = vi.fn(async () => undefined);
+    mount({ onDeleteAllData });
+    click('[data-action="open-settings"]');
+    click('[data-action="request-delete-all-data"]');
+    expect(onEntry()).toBe(true);
+    const back = vi.spyOn(window.history, 'back');
+    const pushState = vi.spyOn(window.history, 'pushState');
+
+    click('[data-action="confirm-delete-all-data"]');
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="confirm-delete-all-data"]')).toBeNull());
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+    expect(onDeleteAllData).toHaveBeenCalledOnce();
+    expect(back).not.toHaveBeenCalled();
+    expect(pushState).not.toHaveBeenCalled();
+  });
+
+  it('removes the entry and keeps following the history when another tab blocks the deletion', async () => {
+    const onDeleteAllData = vi.fn(async () => {
+      const error = new Error('blocked by another tab');
+      error.name = 'DeleteDatabaseBlockedError';
+      throw error;
+    });
+    mount({ onDeleteAllData });
+    click('[data-action="open-settings"]');
+    click('[data-action="request-delete-all-data"]');
+    click('[data-action="confirm-delete-all-data"]');
+
+    await vi.waitFor(() => expect(root.querySelector('.settings-message')?.textContent).toBe('Close this app in your other tabs, then try deleting again.'));
+    expect(root.querySelector('[data-action="confirm-delete-all-data"]')).toBeNull();
+    await vi.waitFor(() => expect(window.history.state).toBeNull());
+
+    click('[data-action="request-delete-all-data"]');
+    expect(onEntry()).toBe(true);
+    browserBack();
+
+    await vi.waitFor(() => expect(root.querySelector('[data-action="cancel-delete-all-data"]')).toBeNull());
+    expect(view()).toBe('settings');
+    expect(window.history.state).toBeNull();
+  });
+
   it('tidies an entry an earlier load left behind when it opens on Home', async () => {
     window.history.pushState(GUARD, '');
     const back = vi.spyOn(window.history, 'back');
