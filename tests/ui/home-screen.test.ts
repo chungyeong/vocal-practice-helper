@@ -405,6 +405,27 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
       expect(view()).toBe('home');
     });
 
+    it('says why a file was not added, and takes presses and back again, when the add throws at once', async () => {
+      const onAddSongFile = vi.fn((_file: File): Promise<PracticeTemplate> => {
+        throw new Error('EncodingError');
+      });
+      const onStartFreeSing = vi.fn();
+      const app = mount({ onAddSongFile, onStartFreeSing, onListRecordings: async () => [] });
+
+      pickFile(song);
+
+      await vi.waitFor(() => expect(homeMessage()).toBe('원곡 파일을 이 기기에서 열 수 없습니다.'));
+      expect(onAddSongFile).toHaveBeenCalledTimes(1);
+      expect(root.querySelector('[data-add-song-busy]')).toBeNull();
+      expect(Array.from(root.querySelectorAll<HTMLButtonElement>('[data-tab-screen] button, [data-tab-bar] button')).filter((button) => button.disabled)).toEqual([]);
+      click('[data-action="open-my-songs"]');
+      expect(view()).toBe('my-songs');
+      expect(app.handleBack()).toBe('handled');
+      expect(view()).toBe('home');
+      click('[data-new-start] [data-action="start-free-sing"]');
+      expect(onStartFreeSing).toHaveBeenCalledTimes(1);
+    });
+
     it('processes the same file again when it is picked again after a failure', async () => {
       const onAddSongFile = vi.fn(async () => {
         throw CatalogCopyError.keyed('source-too-long');
@@ -609,6 +630,20 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
       click('[data-action="open-practice-settings"]');
 
       expect(Array.from(root.querySelectorAll<HTMLElement>('[data-sheet="practice-settings"] [data-sheet-row]')).map((row) => row.dataset.sheetRow)).toEqual(['reference', 'graph-range', 'recording-mode']);
+    });
+
+    // Redesign §4 R1-4 그냥 불러 보기: free sing does not change the last practice song.
+    it('keeps the resume card on the last practice song after a free sing', async () => {
+      const app = mount({ lastPracticeTemplateId: 'song-1', onStartFreeSing: () => undefined, onLeavePractice: async () => true });
+      app.setTemplates([createTemplate()]);
+      expect(element('[data-resume-card] [data-resume-name]').textContent).toBe('Chorus');
+
+      click('[data-action="start-free-sing"]');
+      click('[data-action="open-library"]');
+      await vi.waitFor(() => expect(view()).toBe('home'));
+
+      expect(element('[data-resume-card] [data-resume-name]').textContent).toBe('Chorus');
+      expect(element('[data-resume-card] [data-action="resume-practice"]')).not.toBeNull();
     });
 
     it('shows a song opened afterwards as that song again', async () => {

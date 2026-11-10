@@ -97,6 +97,8 @@ const harness = vi.hoisted(() => ({
   failReferenceSaves: false,
   /** While set, saving the recent practice time of a template fails. */
   failLastPracticedWrites: false,
+  /** While set, listing the templates fails. */
+  failTemplateLists: false,
   /** The options main.ts rendered the app with, for a handler no view calls yet (redesign §4 R1-4). */
   appOptions: null as RenderAppOptions | null
 }));
@@ -389,6 +391,12 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
               throw new Error(INTERNAL_ERROR_TEXT);
             }
             return real.updateTemplateLastPracticedAt(...args);
+          },
+          listTemplates: async () => {
+            if (harness.failTemplateLists) {
+              throw new Error(INTERNAL_ERROR_TEXT);
+            }
+            return real.listTemplates();
           }
         });
       }
@@ -625,6 +633,7 @@ beforeEach(() => {
   harness.analyses = [];
   harness.failReferenceSaves = false;
   harness.failLastPracticedWrites = false;
+  harness.failTemplateLists = false;
   harness.appOptions = null;
   // Registered per test like the AdMob plugin, so the app module main.ts renders shares its module graph.
   vi.doMock('../src/ui/app', async (importOriginal) => {
@@ -2695,5 +2704,29 @@ describe('My songs through main.ts (redesign §4 R1-4 내 곡)', () => {
     expect(await harness.realStore?.getTemplate('s1')).toMatchObject({ segment: { startSec: 1, endSec: 5 }, semitoneShift: -2 });
     await vi.waitFor(() => expect(root.querySelector('[data-song-row="s1"] [data-song-name]')?.textContent).toBe('Verse'));
     expect(root.querySelector('.my-songs-message')?.textContent ?? '').toBe('');
+  });
+
+  // Redesign §4 R1-4 이름 바꾸기 and Failure visibility 1: a name the store saved stays; only the list refresh failed.
+  it('keeps a saved name and says the list was not refreshed when the list reload after the rename fails', async () => {
+    harness.templates = [songTemplate()];
+    const root = await boot();
+    click(root, '[data-action="open-my-songs"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('my-songs'));
+    click(root, '[data-song-row="s1"] [data-action="toggle-song-row"]');
+    click(root, '[data-song-row="s1"] [data-action="rename-song"]');
+    const input = root.querySelector<HTMLInputElement>('[data-song-row="s1"] input[name="song-name"]');
+    if (!input) {
+      throw new Error('My songs shows no name field');
+    }
+    harness.failTemplateLists = true;
+
+    input.value = 'Verse';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('.my-songs-message')?.textContent).toBe(uiFeedbackMessage('en', 'song-rename-list-stale')));
+    expect((await harness.realStore?.getTemplate('s1'))?.name).toBe('Verse');
+    expect(root.querySelector('[data-song-row="s1"] [data-song-name]')?.textContent).toBe('Verse');
+    expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
   });
 });

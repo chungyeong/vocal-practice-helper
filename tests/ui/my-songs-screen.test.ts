@@ -530,6 +530,52 @@ describe('My songs and the add-song sheet (redesign §4 R1-4, S7 and S3)', () =>
       expect(row('song-1').querySelector('[data-song-name]')?.textContent).toBe('Chorus');
     });
 
+    it('says the name was not saved, shows the old name and takes presses and back again when the rename throws at once', async () => {
+      const onRenameTemplate = vi.fn((): Promise<PracticeTemplate> => {
+        throw new Error('write failed');
+      });
+      const { app, input } = await startRename({ onRenameTemplate });
+
+      type(input, 'Lost');
+      enter(input);
+
+      await vi.waitFor(() => expect(message()).toBe('이름을 바꾸지 못했어요'));
+      expect(onRenameTemplate).toHaveBeenCalledTimes(1);
+      expect(row('song-1').querySelector('[data-song-name]')?.textContent).toBe('Chorus');
+      expect(root.querySelector('input[name="song-name"]')).toBeNull();
+      toggle('song-2');
+      expect(row('song-2').querySelector('[data-song-detail]')).not.toBeNull();
+      expect(app.handleBack()).toBe('handled');
+      expect(view()).toBe('home');
+    });
+
+    // Redesign §4 R1-4 이름 바꾸기 writes only the name: a rename that resolves with the record as it was before newer
+    // range, section, key and tempo saves changes nothing the list shows but the name.
+    it('changes only the listed name when the rename resolves with an older record of the song', async () => {
+      const current = createTemplate({ segment: { startSec: 50, endSec: 60, sourceDurationSec: 180 }, sections: [CHORUS, VERSE], semitoneShift: -2, tempoRate: 0.9 });
+      const older = createTemplate({ name: 'Renamed', segment: null, sections: [], semitoneShift: 0, tempoRate: 1 });
+      await openMySongs([current], { lastPracticeTemplateId: 'song-1', onRenameTemplate: async () => older });
+      const summary = () => element('[data-song-row="song-1"] [data-song-summary]').textContent;
+      const listedSummary = summary();
+      toggle('song-1');
+      click('[data-song-row="song-1"] [data-action="rename-song"]');
+      const input = element<HTMLInputElement>('[data-song-row="song-1"] input[name="song-name"]');
+
+      type(input, 'Renamed');
+      enter(input);
+
+      await vi.waitFor(() => expect(row('song-1').querySelector('[data-song-name]')?.textContent).toBe('Renamed'));
+      await settle();
+      expect(summary()).toBe(listedSummary);
+      expect(listedSummary).toContain('구간 2개');
+      expect(row('song-1').querySelectorAll('[data-action="open-section"]')).toHaveLength(2);
+      click('[data-action="open-home"]');
+      expect(view()).toBe('home');
+      expect(element('[data-resume-card] [data-resume-name]').textContent).toBe('Renamed');
+      expect(element('[data-resume-card] [data-resume-range]').textContent).toBe('0:50.0–1:00.0');
+      expect(element('[data-resume-card] [data-resume-summary]').textContent).toBe('키 −2 · 속도 90%');
+    });
+
     it('shows the saved name and says the list could not be refreshed when the refresh failed', async () => {
       const stale: SavedWithStaleList = { template: createTemplate({ name: 'Saved' }), listRefresh: 'list-refresh-failed' };
       const { input } = await startRename({ onRenameTemplate: async () => stale });
