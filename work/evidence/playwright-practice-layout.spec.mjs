@@ -133,9 +133,12 @@ function settle(page) {
   return page.evaluate(() => document.documentElement.getBoundingClientRect().height);
 }
 
-/** Every rule of the practice layout the current state breaks at the current viewport. */
-function practiceLayoutProblems(page) {
-  return page.evaluate(() => {
+/**
+ * Every rule of the practice layout the current state breaks at the current viewport. Free sing has no media area
+ * (redesign §4 R1-4): `media: false` asserts there is none; every other practice has one of at most 96 px.
+ */
+function practiceLayoutProblems(page, { media: hasMedia = true } = {}) {
+  return page.evaluate((expectMedia) => {
     const problems = [];
     const box = (selector) => document.querySelector(selector)?.getBoundingClientRect() ?? null;
     const scroller = document.scrollingElement;
@@ -151,7 +154,11 @@ function practiceLayoutProblems(page) {
       problems.push(`the lane is ${lane?.height.toFixed(1)} px high, below ${minimumLane} px`);
     }
     const media = box('[data-practice-media]');
-    if (!media || media.height > 96) {
+    if (!expectMedia) {
+      if (media) {
+        problems.push('free sing shows a media area');
+      }
+    } else if (!media || media.height > 96) {
       problems.push(`the media area is ${media?.height.toFixed(1)} px high`);
     }
     const transport = box('[data-practice-transport]');
@@ -183,13 +190,20 @@ function practiceLayoutProblems(page) {
         problems.push(`${selector} [${overlay.left.toFixed(1)}, ${overlay.top.toFixed(1)}, ${overlay.right.toFixed(1)}, ${overlay.bottom.toFixed(1)}] leaves the lane [${lane.left.toFixed(1)}, ${lane.top.toFixed(1)}, ${lane.right.toFixed(1)}, ${lane.bottom.toFixed(1)}]`);
       }
     }
-    // Without an open sheet nothing covers the transport: a tap at the centre of each control reaches it.
+    const reaches = (hit) => (hit ? `${hit.tagName.toLowerCase()}.${hit.className}` : 'nothing');
+    // Without an open sheet nothing covers the transport or the lane: a tap at the centre of each reaches it.
     if (!document.querySelector('[data-sheet-layer]:not([hidden])')) {
       for (const control of document.querySelectorAll('[data-practice-transport] button')) {
         const { left, top, width, height } = control.getBoundingClientRect();
         const hit = document.elementFromPoint(left + width / 2, top + height / 2);
         if (hit?.closest('button') !== control) {
-          problems.push(`a tap on ${control.dataset.action} reaches ${hit ? `${hit.tagName.toLowerCase()}.${hit.className}` : 'nothing'}`);
+          problems.push(`a tap on ${control.dataset.action} reaches ${reaches(hit)}`);
+        }
+      }
+      if (lane) {
+        const hit = document.elementFromPoint(lane.left + lane.width / 2, lane.top + lane.height / 2);
+        if (!hit?.closest('[data-practice-lane]')) {
+          problems.push(`a tap at the lane centre reaches ${reaches(hit)}`);
         }
       }
     }
@@ -199,20 +213,49 @@ function practiceLayoutProblems(page) {
         problems.push(`${control.dataset.action} is ${width.toFixed(1)}×${height.toFixed(1)} px`);
       }
     }
-    const sheet = document.querySelector('[data-sheet-layer]:not([hidden]) [data-sheet]')?.getBoundingClientRect();
+    const openSheet = document.querySelector('[data-sheet-layer]:not([hidden]) [data-sheet]');
+    const sheet = openSheet?.getBoundingClientRect();
     if (sheet && (sheet.top < 0 || sheet.bottom > innerHeight + 0.5 || sheet.left < 0 || sheet.right > innerWidth + 0.5)) {
       problems.push(`the open sheet [${sheet.left.toFixed(1)}, ${sheet.top.toFixed(1)}, ${sheet.right.toFixed(1)}, ${sheet.bottom.toFixed(1)}] leaves the screen`);
     }
+    if (openSheet) {
+      // Redesign §4 R1-6: the close button shows at once; the save row of the range sheet is on screen once the sheet
+      // body, which scrolls when its content is long, is scrolled to it — never behind the screen edge.
+      const hits = (element) => {
+        const { left, top, width, height } = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+        return hit === element || element.contains(hit) ? null : reaches(hit);
+      };
+      const close = openSheet.querySelector('.sheet-close');
+      const closeMiss = close ? hits(close) : 'no close button';
+      if (closeMiss) {
+        problems.push(`a tap on the sheet's close button reaches ${closeMiss}`);
+      }
+      const body = openSheet.querySelector('.sheet-body');
+      if (body && body.scrollWidth > body.clientWidth + 0.5) {
+        problems.push(`the sheet body scrolls sideways: ${body.scrollWidth} px in ${body.clientWidth} px`);
+      }
+      const save = openSheet.querySelector('.section-save:not([hidden]) [data-action="save-section"]');
+      if (body && save) {
+        const scrolled = body.scrollTop;
+        save.scrollIntoView({ block: 'nearest' });
+        const saveMiss = hits(save);
+        if (saveMiss) {
+          problems.push(`a tap on the sheet's save button reaches ${saveMiss}`);
+        }
+        body.scrollTop = scrolled;
+      }
+    }
     return problems;
-  });
+  }, hasMedia);
 }
 
-async function problemsAtEveryViewport(page, state) {
+async function problemsAtEveryViewport(page, state, options = {}) {
   const problems = [];
   for (const [width, height] of VIEWPORTS) {
     await page.setViewportSize({ width, height });
     await settle(page);
-    problems.push(...(await practiceLayoutProblems(page)).map((problem) => `${state} ${width}×${height}: ${problem}`));
+    problems.push(...(await practiceLayoutProblems(page, options)).map((problem) => `${state} ${width}×${height}: ${problem}`));
   }
   return problems;
 }
@@ -473,6 +516,197 @@ test('fits a running recording and keeps it running while S4a is open', async ({
   problems.push(...(await problemsAtEveryViewport(page, 'recording with S4a open')));
   await closeSheet(page);
   await expect(record).toHaveAttribute('data-recording-active', 'true');
+  expect(problems).toEqual([]);
+});
+
+// Redesign §4 R1-6 연습 화면 스크롤 없음: the states the earlier tests leave out, at the seven viewports, with the sheet
+// open (inside the screen, its close button and save row reachable, the page not scrolled) and closed again (the
+// transport and the lane reachable again).
+test('fits free sing without a media area, with its S4a open and closed again, in every viewport', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  await page.locator('[data-action="start-free-sing"]').click();
+  await expect(page.locator('[data-practice-screen]')).toBeVisible();
+  await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('[data-practice-media]')).toHaveCount(0);
+  const problems = await problemsAtEveryViewport(page, 'free sing', { media: false });
+
+  await openSheet(page, 'open-practice-settings', 'practice-settings');
+  problems.push(...(await problemsAtEveryViewport(page, 'free sing S4a open', { media: false })));
+  await closeSheet(page);
+  problems.push(...(await problemsAtEveryViewport(page, 'free sing S4a closed', { media: false })));
+  expect(problems).toEqual([]);
+});
+
+/** Starts a take in Practice and waits until it records. */
+async function startTake(page) {
+  const record = page.locator('[data-action="toggle-recording"]');
+  await record.click();
+  await page.locator('[data-action="confirm-start-recording"]').click();
+  await expect(record).toHaveAttribute('data-recording-active', 'true', { timeout: 10_000 });
+}
+
+async function grantMicrophone(context, testInfo) {
+  const configuredBaseURL = testInfo.project.use.baseURL;
+  if (typeof configuredBaseURL !== 'string') {
+    throw new Error('The recording layout tests require a configured Playwright baseURL.');
+  }
+  await context.grantPermissions(['microphone'], { origin: new URL(configuredBaseURL).origin });
+}
+
+test('fits a song while it records, with its S4a open and closed again, in every viewport', async ({ page, context }, testInfo) => {
+  test.setTimeout(90_000);
+  await grantMicrophone(context, testInfo);
+  await createSongPractice(page);
+  await waitForMicrophone(page);
+  await startTake(page);
+  const problems = await problemsAtEveryViewport(page, 'song recording');
+
+  await openSheet(page, 'open-practice-settings', 'practice-settings');
+  problems.push(...(await problemsAtEveryViewport(page, 'song recording S4a open')));
+  await closeSheet(page);
+  problems.push(...(await problemsAtEveryViewport(page, 'song recording S4a closed')));
+  await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('data-recording-active', 'true');
+  expect(problems).toEqual([]);
+});
+
+/**
+ * Stores the most sections a song keeps (redesign §5-5 R1-3: 20), each with a 30-character name and a 60-character
+ * memo, in the app's own store for the only song; the app reads them when the song opens again.
+ */
+function seedSavedSections(page) {
+  return page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('vocal-practice-helper');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const transaction = database.transaction('templates', 'readwrite');
+      const store = transaction.objectStore('templates');
+      const all = store.getAll();
+      all.onsuccess = () => {
+        const song = all.result.find((template) => template.type === 'song');
+        song.sections = Array.from({ length: 20 }, (_, index) => {
+          const number = String(index + 1).padStart(2, '0');
+          return {
+            id: `seeded-${number}`,
+            name: `Long saved section name ${number} `.padEnd(30, 'x'),
+            startSec: index * 0.25,
+            endSec: index * 0.25 + 0.5,
+            memo: `Memo ${number} `.padEnd(60, 'm')
+          };
+        });
+        store.put(song);
+      };
+      transaction.oncomplete = () => {
+        database.close();
+        resolve(undefined);
+      };
+      transaction.onerror = () => reject(transaction.error);
+    };
+  }));
+}
+
+test('fits a song with 20 saved sections, its range sheet with the 20 chips open and closed again, in every viewport', async ({ page }) => {
+  test.setTimeout(90_000);
+  await createSongPractice(page, { analysed: true });
+  await page.locator('[data-action="open-library"]').click();
+  await expect(page.locator('[data-view="home"]')).toBeVisible();
+  await seedSavedSections(page);
+  await page.reload();
+  await page.locator('[data-action="open-template"]').first().click();
+  await waitForMicrophone(page);
+  const problems = await problemsAtEveryViewport(page, 'song with 20 sections');
+
+  await openSheet(page, 'open-range-sheet', 'range');
+  await expect(page.locator('[data-sheet="range"] .section-chip')).toHaveCount(20);
+  // The whole song is no saved section: the save row shows, its button off at the limit.
+  await expect(page.locator('[data-sheet="range"] [data-action="save-section"]')).toBeDisabled();
+  problems.push(...(await problemsAtEveryViewport(page, 'range sheet with 20 chips open')));
+  await closeSheet(page);
+  problems.push(...(await problemsAtEveryViewport(page, 'range sheet with 20 chips closed')));
+  expect(problems).toEqual([]);
+});
+
+test('fits a song playing and paused in every locale and viewport', async ({ page }) => {
+  test.setTimeout(240_000);
+  const problems = [];
+  for (const locale of LOCALES) {
+    await chooseLanguage(page, locale);
+    await page.locator('[data-action="open-library"]').first().click();
+    await page.locator('[data-song-file-input]').setInputFiles(MELODY);
+    await waitForMicrophone(page);
+    const transport = page.locator('[data-action="toggle-playback"]');
+    await transport.click();
+    await expect(transport).toHaveAttribute('data-playback-state', 'playing');
+    problems.push(...(await problemsAtEveryViewport(page, `${locale} playing`)));
+    await transport.click();
+    await expect(transport).toHaveAttribute('data-playback-state', 'paused');
+    problems.push(...(await problemsAtEveryViewport(page, `${locale} paused`)));
+    await page.setViewportSize({ width: 360, height: 800 });
+  }
+  expect(problems).toEqual([]);
+});
+
+/** Whether the song name shows on one line of the top line, inside the screen, beside the end button. */
+function titleProblems(page) {
+  return page.evaluate(() => {
+    const problems = [];
+    const title = document.querySelector('[data-practice-title]');
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    const lines = new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+    if (lines !== 1) {
+      problems.push(`the song name takes ${lines} lines`);
+    }
+    const box = title.getBoundingClientRect();
+    const back = document.querySelector('.practice-header [data-action="open-library"]').getBoundingClientRect();
+    if (box.left < back.right - 0.5 || box.right > innerWidth + 0.5) {
+      problems.push(`the song name [${box.left.toFixed(1)}, ${box.right.toFixed(1)}] leaves the top line beside the end button at ${back.right.toFixed(1)} px`);
+    }
+    if (Math.abs(box.top + box.height / 2 - (back.top + back.height / 2)) > 8) {
+      problems.push('the song name is not on the line of the end button');
+    }
+    return problems;
+  });
+}
+
+async function titleProblemsAtEveryViewport(page, state) {
+  const problems = [];
+  for (const [width, height] of VIEWPORTS) {
+    await page.setViewportSize({ width, height });
+    await settle(page);
+    problems.push(...(await titleProblems(page)).map((problem) => `${state} ${width}×${height}: ${problem}`));
+  }
+  return problems;
+}
+
+// Redesign §4 R1-4: a name made from a file name is cut to 80 code points. Emoji (one a ZWJ sequence) and combining
+// marks make a cut that may fall inside a grapheme; a code point cut never leaves half a surrogate pair.
+const LONG_NAME = `${'Canción larga de práctica '.repeat(3)}é 🎤 👩‍👩‍👧 ñ `.repeat(2);
+const LONG_NAME_80 = Array.from(LONG_NAME.trim()).slice(0, 80).join('');
+
+test('fits an 80-character song name with emoji and combining marks, also while a Spanish Practice records, in every viewport', async ({ page, context }, testInfo) => {
+  test.setTimeout(120_000);
+  await grantMicrophone(context, testInfo);
+  expect(Array.from(LONG_NAME.trim()).length).toBeGreaterThan(80);
+  await createSongPractice(page, { source: { ...MELODY, name: `${LONG_NAME}.wav` } });
+  const title = page.locator('[data-practice-title]');
+  await expect(title).toHaveText(LONG_NAME_80.trim());
+  expect(await title.evaluate((element) => element.textContent.isWellFormed())).toBe(true);
+  await waitForMicrophone(page);
+  const problems = await problemsAtEveryViewport(page, '80-character name');
+  problems.push(...(await titleProblemsAtEveryViewport(page, '80-character name')));
+
+  await chooseLanguage(page, 'es');
+  await page.locator('[data-action="open-library"]').first().click();
+  await page.locator('[data-action="open-template"]').first().click();
+  await waitForMicrophone(page);
+  await expect(title).toHaveText(LONG_NAME_80.trim());
+  await startTake(page);
+  problems.push(...(await problemsAtEveryViewport(page, 'es 80-character name recording')));
+  problems.push(...(await titleProblemsAtEveryViewport(page, 'es 80-character name recording')));
+  await openSheet(page, 'open-practice-settings', 'practice-settings');
+  problems.push(...(await problemsAtEveryViewport(page, 'es 80-character name recording S4a open')));
   expect(problems).toEqual([]);
 });
 
