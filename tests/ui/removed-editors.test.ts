@@ -24,7 +24,7 @@ const WARMUP: PracticeTemplate = {
   id: 'warmup-1',
   name: 'Old scale',
   type: 'warmup',
-  source: { ...SONG.source, name: 'Old scale', blobKey: 'warmup-1:source' },
+  source: { name: 'Old scale', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 10, decodeStatus: 'ready', blobKey: 'warmup-1:source' },
   warmup: { kind: 'scale', root: 'C3', bpm: 80, passes: 3, startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up' }
 };
 

@@ -313,7 +313,7 @@ describe('non-Korean locale coverage for the tabs, dialogs, result, and recovery
   // microphone gate in the lane and both sheets carry no Korean in another locale.
   it.each(NON_KOREAN_LOCALES)('localizes the practice screen, its rest display and both sheets for %s', async (locale) => {
     const template = createTemplate({
-      source: { ...createTemplate().source, waveformPeaks: [0.2, 0.8, 0.4] },
+      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 180, sizeBytes: 10, decodeStatus: 'ready', blobKey: 'template-1:source', waveformPeaks: [0.2, 0.8, 0.4] },
       referencePitches: [{ timeSec: 95, midi: 64, origin: 'analysis' }, { timeSec: 100, midi: 67, origin: 'analysis' }]
     });
     let finishMicrophone: () => void = () => undefined;

@@ -8,6 +8,8 @@ import {
   type RecordingDraft
 } from '../../src/storage/local-store';
 import type { SavedSection } from '../../src/domain/sections';
+import { youtubeVideoName } from '../../src/i18n/catalog';
+import { isYouTubeTemplate } from '../../src/storage/local-store';
 
 // The store rejects an update of a missing template with an error of this name.
 const isTemplateNotFoundError = (error: unknown): boolean => error instanceof Error && error.name === 'TemplateNotFoundError';
@@ -233,7 +235,7 @@ describe('LocalPracticeStore', () => {
   it('keeps a settings-only template but marks playback as unavailable until the source is selected', async () => {
     const template = createTemplate({
       id: 'settings-only',
-      source: { ...createTemplate().source, blobKey: null, decodeStatus: 'needs-selection' }
+      source: { name: 'practice.m4a', mimeType: 'audio/mp4', durationSec: 180, sizeBytes: 4_000, blobKey: null, decodeStatus: 'needs-selection' }
     });
 
     await store.saveTemplate(template);
@@ -1350,6 +1352,178 @@ describe('LocalPracticeStore', () => {
           { id: 'of-deleted-song', templateId: 'deleted-song', templateName: null },
           { id: 'without-song', templateId: null, templateName: null }
         ]);
+      });
+    });
+  });
+  describe('YouTube songs (redesign §7 R2-1)', () => {
+    const VIDEO_ID = 'dQw4w9WgXcQ';
+
+    function createYouTubeSong(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
+      return createTemplate({
+        id: 'youtube-song',
+        name: youtubeVideoName('ko'),
+        source: { kind: 'youtube', videoId: VIDEO_ID, title: '', durationSec: 0, blobKey: null },
+        segment: null,
+        semitoneShift: 0,
+        tempoRate: 1,
+        createdAt: 3,
+        updatedAt: 3,
+        ...overrides
+      });
+    }
+
+    it('keeps a YouTube song with only its video id, title and length, and no source Blob', async () => {
+      const song = createYouTubeSong({ source: { kind: 'youtube', videoId: VIDEO_ID, title: 'A title', durationSec: 212.5, blobKey: null } });
+
+      await store.saveTemplate(song);
+
+      await expect(store.getTemplate(song.id)).resolves.toEqual(song);
+      await expect(store.listTemplates()).resolves.toEqual([song]);
+      await expect(store.getSourceBlob(song.id)).resolves.toBeNull();
+      expect(isYouTubeTemplate(song)).toBe(true);
+    });
+
+    it('reads a song saved before YouTube songs as a file song, as it was stored', async () => {
+      const legacy = createTemplate();
+      expect('kind' in legacy.source).toBe(false);
+      await store.saveTemplate(legacy, new Blob(['bytes'], { type: 'audio/mp4' }));
+
+      const read = await store.getTemplate(legacy.id);
+
+      expect(read).toEqual(legacy);
+      expect(read && isYouTubeTemplate(read)).toBe(false);
+    });
+
+    it('deletes a YouTube song, which has no Blob, and clears it as the last practice song', async () => {
+      await store.saveTemplate(createYouTubeSong());
+      await store.setLastPracticeTemplateId('youtube-song');
+
+      await store.deleteTemplate('youtube-song');
+
+      await expect(store.getTemplate('youtube-song')).resolves.toBeNull();
+      await expect(store.getLastPracticeTemplateId()).resolves.toBeNull();
+    });
+
+    describe('adding a song for a video', () => {
+      it('creates the song once and opens the existing one for the same video id', async () => {
+        const first = await store.ensureYouTubeTemplate(createYouTubeSong({ id: 'first' }));
+        const again = await store.ensureYouTubeTemplate(createYouTubeSong({ id: 'second', name: 'other' }));
+
+        expect(first).toEqual({ template: createYouTubeSong({ id: 'first' }), created: true });
+        expect(again).toEqual({ template: createYouTubeSong({ id: 'first' }), created: false });
+        await expect(store.listTemplates()).resolves.toHaveLength(1);
+      });
+
+      it('makes one song of two adds of the same video asked at once', async () => {
+        const [left, right] = await Promise.all([
+          store.ensureYouTubeTemplate(createYouTubeSong({ id: 'left' })),
+          store.ensureYouTubeTemplate(createYouTubeSong({ id: 'right' }))
+        ]);
+
+        expect([left.created, right.created].filter(Boolean)).toHaveLength(1);
+        expect(left.template.id).toBe(right.template.id);
+        await expect(store.listTemplates()).resolves.toHaveLength(1);
+      });
+
+      it('makes a new song for another video, and is not fooled by a file song', async () => {
+        await store.saveTemplate(createTemplate({ id: 'file-song' }), new Blob(['bytes']));
+        await store.ensureYouTubeTemplate(createYouTubeSong({ id: 'a' }));
+
+        const other = await store.ensureYouTubeTemplate(createYouTubeSong({ id: 'b', source: { kind: 'youtube', videoId: 'AAAAAAAAAAA', title: '', durationSec: 0, blobKey: null } }));
+
+        expect(other.created).toBe(true);
+        await expect(store.listTemplates()).resolves.toHaveLength(3);
+      });
+
+      it('refuses a template that is no YouTube song', async () => {
+        await expect(store.ensureYouTubeTemplate(createTemplate())).rejects.toThrow();
+        await expect(store.listTemplates()).resolves.toEqual([]);
+      });
+    });
+
+    describe('the length and title the player and oEmbed tell', () => {
+      it('saves the first length above 0 and nothing else of the song', async () => {
+        await store.saveTemplate(createYouTubeSong({ semitoneShift: 0, tempoRate: 0.75, loopCount: 5, updatedAt: 9 }));
+
+        const updated = await store.updateYouTubeSource('youtube-song', { durationSec: 201.3 });
+
+        expect(updated).toEqual(createYouTubeSong({
+          tempoRate: 0.75,
+          loopCount: 5,
+          updatedAt: 9,
+          source: { kind: 'youtube', videoId: VIDEO_ID, title: '', durationSec: 201.3, blobKey: null }
+        }));
+        await expect(store.getTemplate('youtube-song')).resolves.toEqual(updated);
+      });
+
+      it('keeps a length already saved, and ignores a length of 0 or one that is not finite', async () => {
+        await store.saveTemplate(createYouTubeSong());
+        await store.updateYouTubeSource('youtube-song', { durationSec: 0 });
+        await store.updateYouTubeSource('youtube-song', { durationSec: Number.NaN });
+        await expect(store.getTemplate('youtube-song')).resolves.toMatchObject({ source: { durationSec: 0 } });
+
+        await store.updateYouTubeSource('youtube-song', { durationSec: 180 });
+        await store.updateYouTubeSource('youtube-song', { durationSec: 181 });
+
+        await expect(store.getTemplate('youtube-song')).resolves.toMatchObject({ source: { durationSec: 180 } });
+      });
+
+      it('saves a title once, and names a song still called "YouTube video" in any language after it', async () => {
+        for (const locale of ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+          await store.saveTemplate(createYouTubeSong({ name: youtubeVideoName(locale) }));
+
+          await store.updateYouTubeSource('youtube-song', { title: '  아이유 - 좋은 날  ' });
+
+          await expect(store.getTemplate('youtube-song'), locale).resolves.toMatchObject({ name: '아이유 - 좋은 날', source: { title: '아이유 - 좋은 날' } });
+        }
+        await store.updateYouTubeSource('youtube-song', { title: 'Another title' });
+        await expect(store.getTemplate('youtube-song')).resolves.toMatchObject({ name: '아이유 - 좋은 날', source: { title: '아이유 - 좋은 날' } });
+      });
+
+      it('never overwrites a name the student gave, and cuts a name from a long title to 80 code points', async () => {
+        await store.saveTemplate(createYouTubeSong({ name: 'My own name' }));
+        await store.updateYouTubeSource('youtube-song', { title: 'Title' });
+        await expect(store.getTemplate('youtube-song')).resolves.toMatchObject({ name: 'My own name', source: { title: 'Title' } });
+
+        const long = 'x'.repeat(90);
+        await store.saveTemplate(createYouTubeSong({ id: 'long', source: { kind: 'youtube', videoId: 'AAAAAAAAAAA', title: '', durationSec: 0, blobKey: null } }));
+        await store.updateYouTubeSource('long', { title: long });
+        await expect(store.getTemplate('long')).resolves.toMatchObject({ name: 'x'.repeat(80), source: { title: long } });
+      });
+
+      it('ignores an empty title', async () => {
+        await store.saveTemplate(createYouTubeSong());
+        await store.updateYouTubeSource('youtube-song', { title: '   ' });
+        await expect(store.getTemplate('youtube-song')).resolves.toEqual(createYouTubeSong());
+      });
+
+      it('refuses a missing song and a file song', async () => {
+        await store.saveTemplate(createTemplate());
+        await expect(store.updateYouTubeSource('missing', { durationSec: 3 })).rejects.toSatisfy(isTemplateNotFoundError);
+        await expect(store.updateYouTubeSource('song-template', { durationSec: 3 })).rejects.toSatisfy(isTemplateNotFoundError);
+        await expect(store.getTemplate('song-template')).resolves.toEqual(createTemplate());
+      });
+
+      // Redesign §7 R2-1: the length is a partial save; a section, tempo or name save racing it keeps both.
+      it.each(['length first', 'other save first'] as const)('keeps a section, tempo and name save racing the length save (%s)', async (order) => {
+        await store.saveTemplate(createYouTubeSong({ source: { kind: 'youtube', videoId: VIDEO_ID, title: '', durationSec: 0, blobKey: null } }));
+        const lengthSave = () => store.updateYouTubeSource('youtube-song', { durationSec: 200 });
+        const otherSaves = () => [
+          store.updateTemplatePlayback('youtube-song', { tempoRate: 0.5 }, 11),
+          store.updateTemplateTitle('youtube-song', 'Renamed', 12),
+          store.updateTemplateSegment('youtube-song', { startSec: 10, endSec: 20, sourceDurationSec: 200 }, 13)
+        ];
+
+        await Promise.all(order === 'length first' ? [lengthSave(), ...otherSaves()] : [...otherSaves(), lengthSave()]);
+        await store.updateTemplateSections('youtube-song', [{ id: 's', name: 'Verse', startSec: 10, endSec: 20, memo: '' }], 14);
+
+        await expect(store.getTemplate('youtube-song')).resolves.toMatchObject({
+          name: 'Renamed',
+          tempoRate: 0.5,
+          segment: { startSec: 10, endSec: 20 },
+          sections: [{ id: 's', name: 'Verse', startSec: 10, endSec: 20, memo: '' }],
+          source: { kind: 'youtube', videoId: VIDEO_ID, durationSec: 200 }
+        });
       });
     });
   });

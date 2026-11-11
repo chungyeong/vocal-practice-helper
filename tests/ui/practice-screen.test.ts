@@ -142,7 +142,7 @@ describe('the practice screen (redesign §5-1 R1-1)', () => {
 
     it('shows only the range bar for a song without waveform peaks', async () => {
       const template = createTemplate();
-      await openPractice({ ...template, source: { ...template.source, waveformPeaks: undefined } });
+      await openPractice({ ...template, source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 10, decodeStatus: 'ready', blobKey: 'song-1:source' } });
 
       const media = root.querySelector<HTMLElement>('[data-practice-media]');
       expect(media?.querySelector('[data-practice-waveform]')).toBeNull();

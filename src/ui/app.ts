@@ -4595,7 +4595,7 @@ function toPracticeViewTemplate(template: PracticeTemplate): PracticeViewTemplat
     ...template,
     practiceReferencePitches: dropShortReferenceExcursions(template.referencePitches ?? []),
     sourceDurationSec: template.source.durationSec,
-    waveformPeaks: template.source.waveformPeaks ?? []
+    waveformPeaks: template.source.kind === 'youtube' ? [] : template.source.waveformPeaks ?? []
   };
 }
 

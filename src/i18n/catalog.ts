@@ -2193,6 +2193,23 @@ export function newSongName(locale: AppLocale): string {
   return names[locale];
 }
 
+const youtubeVideoNames: Record<AppLocale, string> = {
+  ko: 'YouTube 영상',
+  en: 'YouTube video',
+  ja: 'YouTube動画',
+  'zh-CN': 'YouTube 视频',
+  'zh-TW': 'YouTube 影片',
+  es: 'Vídeo de YouTube'
+};
+
+/** The name of a YouTube song whose title could not be read (redesign §7 R2-1 제목). */
+export function youtubeVideoName(locale: AppLocale): string {
+  return youtubeVideoNames[locale];
+}
+
+/** That name in all six languages: a song still named so was not renamed by the student. */
+export const YOUTUBE_VIDEO_NAMES: readonly string[] = APP_LOCALES.map((locale) => youtubeVideoNames[locale]);
+
 /** The name of the built-in warm-up (redesign §4 R1-4 목 풀기 시작). */
 export function builtinWarmupName(locale: AppLocale): string {
   const names: Record<AppLocale, string> = {
