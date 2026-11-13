@@ -2,11 +2,13 @@
 // by a route so no test reaches the network. It behaves like the real API where the app depends on it: the player's
 // methods exist only from onReady on (destroy from the start), a state the app asks for arrives a moment later, the
 // first play loads with UNSTARTED, BUFFERING, UNSTARTED and later BUFFERING, PLAYING, and a pause during that load ends
-// it with nothing told, a later play buffers before PLAYING, a pause of a stopped video tells nothing, a cue tells
-// UNSTARTED then CUED, getCurrentTime tells the old time for a few reads after a seek, getDuration is 0 until the
-// video first played, a seek from ENDED or CUED plays, the end of the video is told with a late ENDED, and a tap inside
-// the embed (the fake embed page posts 'fake-youtube-tap') pauses or plays it as the student's own action. A test
-// configures it through window.__fakeYouTube before the app loads:
+// it with nothing told, a later play (also one after that load ended) buffers before PLAYING, a pause of a stopped
+// video tells nothing, a cue tells UNSTARTED then CUED, getCurrentTime tells the old time for a few reads after a seek,
+// getDuration is 0 until the video first played, a seek from ENDED or CUED plays, the end of the video is told with a
+// late ENDED, and a tap inside the embed (the fake embed page posts 'fake-youtube-tap') pauses a playing or buffering
+// video or plays a stopped one, buffering first, as the student's own action. After a pause ended the first load the
+// measured desktop embed ignores a tap (fix4/real-app-tap-after-dip-pause.json); the fake plays the video as a player
+// that takes the tap would. A test configures it through window.__fakeYouTube before the app loads:
 // { durationSec, rates, errors: { [videoId]: code }, readyDelayMs, stallAtSec } (stallAtSec: the video buffers once
 // there in the middle of playing); every call lands in window.__fakeYouTubeLog.
 (() => {
@@ -32,6 +34,8 @@
       this.since = performance.now();
       this.rate = 1;
       this.played = false;
+      this.loadStarted = false;
+      this.loading = false;
       this.destroyed = false;
       this.ending = false;
       this.stalled = false;
@@ -43,7 +47,11 @@
       this.onMessage = (event) => {
         if (event.source === iframe.contentWindow && event.data === 'fake-youtube-tap') {
           this.record('tap');
-          this.change(this.state === STATE.PLAYING ? STATE.PAUSED : STATE.PLAYING);
+          if (this.state === STATE.PLAYING || this.state === STATE.BUFFERING) {
+            this.change(STATE.PAUSED);
+          } else {
+            this.buffer();
+          }
         }
       };
       window.addEventListener('message', this.onMessage);
@@ -104,6 +112,7 @@
       this.state = state;
       if (state === STATE.PLAYING) {
         this.played = true;
+        this.loading = false;
       }
       this.events.onStateChange({ target: this, data: state });
     }
@@ -112,10 +121,17 @@
       setTimeout(() => !this.destroyed && change(), LATENCY_MS);
     }
 
+    // It buffers, then plays unless it was paused meanwhile.
+    buffer() {
+      this.change(STATE.BUFFERING);
+      setTimeout(() => !this.destroyed && this.state === STATE.BUFFERING && this.change(STATE.PLAYING), BUFFERING_MS);
+    }
+
     _playVideo() {
       this.record('playVideo');
-      if (!this.played) {
-        this.loadCancelled = false;
+      if (!this.loadStarted) {
+        this.loadStarted = true;
+        this.loading = true;
         this.later(() => {
           this.change(STATE.UNSTARTED);
           this.change(STATE.BUFFERING);
@@ -134,16 +150,17 @@
         if (this.state === STATE.PLAYING || this.state === STATE.BUFFERING) {
           return;
         }
-        this.change(STATE.BUFFERING);
-        setTimeout(() => !this.destroyed && this.state === STATE.BUFFERING && this.change(STATE.PLAYING), BUFFERING_MS);
+        this.buffer();
       });
     }
 
     _pauseVideo() {
       this.record('pauseVideo');
-      if (!this.played) {
-        // A pause during the first load ends it with nothing told.
+      if (this.loading) {
+        // A pause during the first load ends it with nothing told: the video is left unstarted.
+        this.loading = false;
         this.loadCancelled = true;
+        this.state = STATE.UNSTARTED;
         return;
       }
       this.later(() => {

@@ -38,6 +38,10 @@ class FakeYTPlayer implements YTPlayer {
   destroyed = false;
   /** onReady was called: the API methods exist from then on. */
   isReady = false;
+  /** The first play began its load (the real player loads once: a play after that load ended buffers, then plays). */
+  private loadStarted = false;
+  /** The first load runs: a pause in it ends it with nothing told (fix4/real-unstarted-repause.json S1, S2). */
+  private loading = false;
   /** A pause during the first load cancelled it (the real player then tells nothing more). */
   private loadCancelled = false;
   /** The video getVideoUrl tells: the cued one, at once or (staleUrlAfterCueMs) a while after its CUED. */
@@ -92,11 +96,16 @@ class FakeYTPlayer implements YTPlayer {
   emit(state: number): void {
     this.freeze();
     this.state = state;
+    if (state === YT_STATE.PLAYING) {
+      this.loading = false;
+    }
     if (state === YT_STATE.PLAYING && !this.durationShown) {
       this.durationShown = true;
       this.durationShownAt = Date.now();
     }
-    this.options.events.onStateChange({ target: this, data: state });
+    if (this.fake.tellsStates) {
+      this.options.events.onStateChange({ target: this, data: state });
+    }
   }
 
   private later(change: () => void): void {
@@ -119,8 +128,9 @@ class FakeYTPlayer implements YTPlayer {
   playVideo(): void {
     this.api('playVideo');
     this.calls.push('play');
-    if (!this.durationShown && this.fake.firstLoadDipMs > 0) {
-      this.loadCancelled = false;
+    if (!this.loadStarted && this.fake.firstLoadDipMs > 0) {
+      this.loadStarted = true;
+      this.loading = true;
       this.firstLoad();
       return;
     }
@@ -145,10 +155,11 @@ class FakeYTPlayer implements YTPlayer {
   pauseVideo(): void {
     this.api('pauseVideo');
     this.calls.push('pause');
-    if (!this.durationShown && this.fake.firstLoadDipMs > 0 && !(this.loadCancelled && this.fake.loadGoesOnAfterPause)) {
+    if (this.loading && !this.loadCancelled) {
       // A pause during the first load stops it with no state told (where the load goes on all the same, a later
       // pause pauses it as usual).
       this.loadCancelled = true;
+      this.loading = this.fake.loadGoesOnAfterPause;
       return;
     }
     this.later(() => {
@@ -258,6 +269,8 @@ class FakeYouTube {
   loadGoesOnAfterPause = false;
   /** How long after a cue's CUED getVideoUrl still tells the video before it. */
   staleUrlAfterCueMs = 0;
+  /** Whether the player tells its state changes: with false the video still plays and pauses, with nothing told. */
+  tellsStates = true;
   staleReadsAfterSeek = 3;
   availableRates = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -295,6 +308,8 @@ interface Harness {
   studentPlays: number;
   /** What the practice answers to a student play: whether it resumes with it (true unless a test sets it). */
   studentPlayResumes: boolean;
+  /** How the practice resumes with a student play it resumes with, as main.ts resumes the session (none by default). */
+  resumeWith: (() => void) | null;
   /** The IFrame API script elements the player appended. */
   scripts(): HTMLScriptElement[];
   /** Answers the latest script: the API loads (and installs the fake) or fails. */
@@ -307,7 +322,12 @@ function setup(options: { apiLoaded?: boolean } = {}): Harness {
   const win: YouTubeApiWindow = {};
   const host = document.createElement('div');
   document.body.append(host);
-  const counts = { pauses: 0, plays: 0, resumes: true };
+  const counts: { pauses: number; plays: number; resumes: boolean; resumeWith: (() => void) | null } = {
+    pauses: 0,
+    plays: 0,
+    resumes: true,
+    resumeWith: null
+  };
   const statuses: YouTubePlayerStatus[] = [];
   const durations: number[] = [];
   if (options.apiLoaded) {
@@ -324,6 +344,9 @@ function setup(options: { apiLoaded?: boolean } = {}): Harness {
     },
     onStudentPlay: () => {
       counts.plays += 1;
+      if (counts.resumes) {
+        counts.resumeWith?.();
+      }
       return counts.resumes;
     }
   });
@@ -346,6 +369,12 @@ function setup(options: { apiLoaded?: boolean } = {}): Harness {
     },
     set studentPlayResumes(resumes: boolean) {
       counts.resumes = resumes;
+    },
+    get resumeWith() {
+      return counts.resumeWith;
+    },
+    set resumeWith(resume: (() => void) | null) {
+      counts.resumeWith = resume;
     },
     scripts,
     loadApi: () => fake.install(win),
@@ -373,6 +402,19 @@ async function advance(ms: number): Promise<void> {
 }
 
 const range = (startSec: number, endSec: number) => ({ startSec, endSec, sourceDurationSec: 180 });
+
+/**
+ * The student taps the stopped video to play it. After a pause ended the first load, a play buffers, then plays unless
+ * it was paused meanwhile, as a play from a pause does (fix3 H2, fix4/real-unstarted-repause.json S1, S2). The measured
+ * desktop embed ignores a tap there (fix4/real-app-tap-after-dip-pause.json); these tests take a player that plays.
+ */
+async function tapToPlay(harness: Harness): Promise<void> {
+  harness.fake.last.emit(YT_STATE.BUFFERING);
+  await advance(70);
+  if (harness.fake.last.state === YT_STATE.BUFFERING) {
+    harness.fake.last.emit(YT_STATE.PLAYING);
+  }
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
@@ -1123,6 +1165,163 @@ describe('the real player\'s event orders (redesign §7 R2-1; fix3/real-raw-play
     expect(harness.fake.last.state).not.toBe(YT_STATE.PLAYING);
   });
 
+  it('tells the student\'s tap on the video 5 s after the app\'s pause in the first load, and plays the pass from it', async () => {
+    const { harness } = await firstLoad();
+    harness.resumeWith = () => void harness.player.resume();
+    harness.player.pause();
+    await advance(5_000);
+    const calls = harness.fake.last.calls.length;
+
+    await tapToPlay(harness);
+    await advance(200);
+
+    expect(harness.studentPlays).toBe(1);
+    expect(harness.fake.last.calls.slice(calls)).not.toContain('pause');
+    expect(harness.player.playbackPositionSec).not.toBeNull();
+  });
+
+  it('takes the student\'s tap after a pause that came before the first load was told as the student\'s, and stops at B', async () => {
+    const harness = await readyPlayer();
+    harness.fake.firstLoadDipMs = 400;
+    harness.fake.bufferingMs = 70;
+    harness.resumeWith = () => void harness.player.resume();
+    const onEnded = vi.fn();
+    void harness.player.play({ segment: range(10, 13), tempoRate: 1, onEnded });
+    // A pause in the same moment as the play: the load's UNSTARTED, BUFFERING, UNSTARTED still come after it (S2).
+    harness.player.pause();
+    await advance(3_000);
+    expect(harness.fake.last.state).toBe(YT_STATE.UNSTARTED);
+    expect(harness.studentPlays).toBe(0);
+    const calls = harness.fake.last.calls.length;
+
+    harness.fake.last.emit(YT_STATE.BUFFERING);
+    // Buffering counts as playing: the tap is the student's play from its BUFFERING on.
+    expect(harness.studentPlays).toBe(1);
+    await advance(70);
+    harness.fake.last.emit(YT_STATE.PLAYING);
+
+    expect(harness.studentPlays).toBe(1);
+    expect(harness.fake.last.calls.slice(calls)).not.toContain('pause');
+    await advance(4_000);
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    expect(harness.fake.last.calls.at(-1)).toBe('pause');
+  });
+
+  it('awaits the answer to its pause of a first load that plays all the same, and tells no student pause on a resume just after', async () => {
+    const { harness } = await firstLoad();
+    harness.player.pause();
+    await advance(100);
+    // The load plays all the same (not so on the measured desktop player): the app pauses it again.
+    harness.fake.last.emit(YT_STATE.PLAYING);
+    expect(harness.fake.last.calls.at(-1)).toBe('pause');
+
+    const resumed = harness.player.resume();
+    await advance(500);
+
+    await expect(resumed).resolves.toBe('started');
+    expect(harness.studentPauses).toBe(0);
+    expect(harness.fake.last.state).toBe(YT_STATE.PLAYING);
+  });
+
+  it('starts a pass only once its video plays: neither a seek told late nor the time of a paused video is a start', async () => {
+    const harness = await readyPlayer();
+    harness.fake.bufferingMs = 200;
+    void harness.player.play({ segment: range(5, 9.5), tempoRate: 1, onEnded: vi.fn() });
+    await advance(6_000);
+    expect(harness.fake.last.state).toBe(YT_STATE.PAUSED);
+    let started = false;
+    // The seek to A is told late: the time read first is that of the last pass end just before A, then A.
+    void harness.player.play({ segment: range(10, 20), tempoRate: 1, onEnded: vi.fn() }).then(() => {
+      started = true;
+    });
+    await advance(210);
+    expect(started).toBe(false);
+    await advance(100);
+    expect(started).toBe(true);
+
+    await advance(1_000);
+    harness.player.pause();
+    await advance(100);
+    harness.fake.bufferingMs = 500;
+    started = false;
+    // The time read while it buffers is where it paused, later than any read of the start before.
+    void harness.player.resume().then(() => {
+      started = true;
+    });
+    await advance(400);
+    expect(started).toBe(false);
+    expect(harness.player.playbackPositionSec).toBeNull();
+    await advance(300);
+    expect(started).toBe(true);
+  });
+
+  it('keeps the student\'s play after a tap that the video answers with UNSTARTED, also on the next tap', async () => {
+    const { harness } = await firstLoad();
+    harness.resumeWith = () => void harness.player.resume();
+    harness.player.pause();
+    await advance(5_000);
+
+    harness.fake.last.emit(YT_STATE.BUFFERING);
+    expect(harness.studentPlays).toBe(1);
+    harness.fake.last.emit(YT_STATE.UNSTARTED);
+    await advance(1_000);
+    await tapToPlay(harness);
+    await advance(200);
+
+    expect(harness.studentPlays).toBe(1);
+    expect(harness.studentPauses).toBe(0);
+    expect(harness.player.playbackPositionSec).not.toBeNull();
+  });
+
+  it('pauses the video for the app\'s background pause after the student played it following a pause in the first load', async () => {
+    const harness = await readyPlayer();
+    harness.fake.firstLoadDipMs = 400;
+    harness.fake.bufferingMs = 70;
+    harness.resumeWith = () => void harness.player.resume();
+    void harness.player.play({ segment: range(10, 40), tempoRate: 1, onEnded: vi.fn() });
+    harness.player.pause();
+    await advance(3_000);
+    await tapToPlay(harness);
+    await advance(500);
+    const calls = harness.fake.last.calls.length;
+
+    harness.player.pause();
+    await advance(100);
+
+    expect(harness.fake.last.calls.slice(calls)).toEqual(['pause']);
+    expect(harness.fake.last.state).toBe(YT_STATE.PAUSED);
+  });
+
+  it('ends the pass at B when the app resumes a video the student already plays, which tells nothing for the resume', async () => {
+    const harness = await readyPlayer();
+    harness.fake.firstLoadDipMs = 400;
+    harness.fake.bufferingMs = 70;
+    const onEnded = vi.fn();
+    void harness.player.play({ segment: range(10, 13), tempoRate: 1, onEnded });
+    harness.player.pause();
+    await advance(3_000);
+    await tapToPlay(harness);
+
+    const resumed = harness.player.resume();
+    await advance(4_000);
+
+    await expect(resumed).resolves.toBe('started');
+    expect(onEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a pass at B by the video time when the player tells no state for the app\'s play or seek', async () => {
+    const harness = await readyPlayer();
+    harness.fake.tellsStates = false;
+    const onEnded = vi.fn();
+
+    const started = harness.player.play({ segment: range(10, 12), tempoRate: 1, onEnded });
+    await advance(3_000);
+
+    await expect(started).resolves.toBe('started');
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    expect(harness.fake.last.calls.at(-1)).toBe('pause');
+  });
+
   it('tells a student pause after it went back to the song video, also when the player tells the old video at its CUED', async () => {
     const harness = await readyPlayer();
     harness.fake.staleUrlAfterCueMs = 200;
@@ -1201,6 +1400,28 @@ describe('the song session over the YouTube player', () => {
     expect(events.filter((event) => event.type === 'play')).toHaveLength(2);
     expect(events.at(-1)?.type).toBe('complete');
     expect(harness.studentPauses).toBe(0);
+  });
+
+  it('resumes the practice with the student\'s tap on the video after a background trip in the first load, and rests at B', async () => {
+    const harness = await readyPlayer();
+    harness.fake.firstLoadDipMs = 400;
+    harness.fake.bufferingMs = 70;
+    const events: PracticeProgressEvent[] = [];
+    const session = new LocalPracticeSession(harness.player, vi.fn(), (event) => events.push(event));
+    harness.resumeWith = () => void session.resume();
+    session.setTemplate(youtubeSong({ segment: range(10, 13) }));
+    await session.start();
+    await advance(50);
+    expect(harness.fake.last.state).toBe(YT_STATE.UNSTARTED);
+    await session.pauseForBackground();
+    await advance(4_000);
+
+    await tapToPlay(harness);
+
+    expect(harness.studentPlays).toBe(1);
+    expect(session.playbackState).toBe('playing');
+    await advance(3_500);
+    expect(events.map((event) => event.type).filter((type) => type !== 'rest-progress').slice(-2)).toEqual(['playback-started', 'rest']);
   });
 
   it('stops during a rest without another pass', async () => {

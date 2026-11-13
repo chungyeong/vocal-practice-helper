@@ -3161,6 +3161,13 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     static created: FakeMainPlayer[] = [];
     /** Whether a new player becomes ready by itself. */
     static becomesReady = true;
+    /**
+     * Whether the first play loads as on the real player: UNSTARTED, BUFFERING, UNSTARTED, then 300 ms later BUFFERING
+     * and PLAYING; a pause in that load ends it with nothing told (fix4/real-unstarted-repause.json).
+     */
+    static firstLoadDips = false;
+    private loadStarted = false;
+    private loading = false;
     state = -1;
     timeSec = 0;
     isReady = false;
@@ -3185,6 +3192,9 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     /** The student taps the video: it changes its state itself. */
     tap(state: number): void {
       this.state = state;
+      if (state === 1) {
+        this.loading = false;
+      }
       this.options.events.onStateChange({ target: this, data: state });
     }
 
@@ -3195,12 +3205,32 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     playVideo(): void {
       this.api('playVideo');
       this.calls.push('play');
+      if (FakeMainPlayer.firstLoadDips && !this.loadStarted) {
+        this.loadStarted = true;
+        this.loading = true;
+        setTimeout(() => {
+          this.tap(-1);
+          this.tap(3);
+          this.tap(-1);
+          setTimeout(() => {
+            if (this.loading) {
+              this.tap(3);
+              this.tap(1);
+            }
+          }, 300);
+        }, 0);
+        return;
+      }
       this.later(1);
     }
 
     pauseVideo(): void {
       this.api('pauseVideo');
       this.calls.push('pause');
+      if (this.loading) {
+        this.loading = false;
+        return;
+      }
       this.later(2);
     }
 
@@ -3257,6 +3287,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
   beforeEach(() => {
     FakeMainPlayer.created = [];
     FakeMainPlayer.becomesReady = true;
+    FakeMainPlayer.firstLoadDips = false;
     (window as Window & YouTubeApiWindow).YT = { Player: FakeMainPlayer };
   });
 
@@ -3468,6 +3499,39 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     player().tap(0);
     await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toMatch(/2\/3/), { timeout: 6_000 });
   });
+
+  it('resumes the practice with the student\'s tap on the video after an engine interruption in the video\'s first load', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+    FakeMainPlayer.firstLoadDips = true;
+    const root = await boot();
+    await addFromLink(root);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    const transport = () => root.querySelector<HTMLElement>('[data-action="toggle-playback"]')?.dataset.playbackState;
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(player().calls).toContain('play'));
+    await settle();
+
+    for (const interrupt of harness.songInterruptions) {
+      interrupt();
+    }
+    await settle();
+    expect(transport()).toBe('paused');
+    expect(player().calls.at(-1)).toBe('pause');
+    // Seconds later the student taps the stopped video: it buffers, then plays unless it was paused meanwhile.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 2_500);
+    });
+    player().tap(3);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 70);
+    });
+    if (player().state === 3) {
+      player().tap(1);
+    }
+
+    await vi.waitFor(() => expect(transport()).toBe('playing'));
+    expect(player().state).toBe(1);
+  }, 10_000);
 
   it('saves a take of a YouTube song under the song', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => {
