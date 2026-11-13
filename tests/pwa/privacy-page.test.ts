@@ -13,7 +13,10 @@ const PUBLIC_PAGE = 'https://vocal-drill.pages.dev/privacy/';
 const STYLESHEET_PATH = '/privacy/privacy.css';
 const CONTACT_ADDRESS = 'owner@example.com';
 const GOOGLE_PARTNER_POLICY = 'https://policies.google.com/technologies/partner-sites';
-const EFFECTIVE_DATE = '2026-11-10';
+// Redesign §7 R2-1 개인정보처리방침: playing a YouTube video falls under these two (YouTube API Services developer policies).
+const YOUTUBE_TERMS = 'https://www.youtube.com/t/terms';
+const GOOGLE_PRIVACY_POLICY = 'https://policies.google.com/privacy';
+const EFFECTIVE_DATE = '2026-11-13';
 const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 
 type PolicyLanguage = 'ko' | 'en';
@@ -28,7 +31,10 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       // Redesign §7 R2-1: YouTube (Google) receives what playing a video needs; links, titles and sections stay on the device.
       'YouTube 곡을 열면 YouTube(Google)가 영상 재생에 필요한 데이터를 받습니다',
       '영상 제목도 YouTube에서 가져옵니다',
-      'YouTube 곡의 링크, 제목, 구간은 기기에만 저장'
+      'YouTube 곡의 링크, 제목, 구간은 기기에만 저장',
+      'YouTube API 서비스(IFrame 플레이어, oEmbed)를 사용',
+      'YouTube 서비스 약관',
+      'Google 개인정보처리방침'
     ],
     3: [
       '마이크는 연습하는 목소리의 음높이를 분석',
@@ -82,7 +88,10 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       'source audio', 'recordings', 'video', 'pitch data', 'templates', 'settings', 'stay on your device', 'no account', 'no server',
       'When you open a YouTube song, YouTube (Google) receives the data it needs to play the video',
       'The video title is also read from YouTube',
-      'link, title and sections are stored only on your device'
+      'link, title and sections are stored only on your device',
+      'uses YouTube API Services (the IFrame player and oEmbed)',
+      'YouTube Terms of Service',
+      'Google Privacy Policy'
     ],
     3: [
       'requests the microphone to analyse the pitch of your voice',
@@ -258,9 +267,9 @@ describe('static privacy policy page', () => {
     }
   });
 
-  it('links out only to its own sections, the contact address, and Google partner policy', async () => {
+  it('links out only to its own sections, the contact address, Google partner policy, the YouTube Terms and the Google Privacy Policy', async () => {
     const { document } = await loadPage();
-    const allowed = new Set([`mailto:${CONTACT_ADDRESS}`, GOOGLE_PARTNER_POLICY]);
+    const allowed = new Set([`mailto:${CONTACT_ADDRESS}`, GOOGLE_PARTNER_POLICY, YOUTUBE_TERMS, GOOGLE_PRIVACY_POLICY]);
 
     for (const element of document.querySelectorAll('a[href], area[href], link[href], form[action]')) {
       const reference = element.getAttribute(element.localName === 'form' ? 'action' : 'href') ?? '';
@@ -304,6 +313,8 @@ describe('static privacy policy page', () => {
     const item = (number: number): Element | null => section.querySelector(`[data-policy-item="${number}"]`);
     expect(item(1)?.querySelector(`a[href="mailto:${CONTACT_ADDRESS}"]`)).not.toBeNull();
     expect(item(4)?.querySelector(`a[href="${GOOGLE_PARTNER_POLICY}"]`)).not.toBeNull();
+    expect(item(2)?.querySelector(`a[href="${YOUTUBE_TERMS}"]`), `${language} YouTube Terms link`).not.toBeNull();
+    expect(item(2)?.querySelector(`a[href="${GOOGLE_PRIVACY_POLICY}"]`), `${language} Google Privacy Policy link`).not.toBeNull();
     expect(item(8)?.querySelector(`time[datetime="${EFFECTIVE_DATE}"]`)).not.toBeNull();
     const times = [...section.querySelectorAll('time')];
     expect(times.length).toBeGreaterThan(0);
