@@ -17,6 +17,7 @@ const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const YOUTUBE_HOSTS: ReadonlySet<string> = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be']);
 // A link of a share text: an optional http(s) scheme, the host as written, then the path, the query and a fragment.
 const LINK = /^(?:(https?):\/\/)?([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/i;
+const HTTP_SCHEME = /https?:\/\//i;
 // Characters around a link in a share text: before it anything but a letter or digit, after it closing punctuation
 // and any character a link never ends with.
 const LEADING_NOISE = /^[^A-Za-z0-9]+/;
@@ -40,7 +41,10 @@ export function parseYouTubeLink(text: string): YouTubeLinkResult {
     return { ok: false, reason: 'empty' };
   }
   for (const token of tokens) {
-    const link = youtubeLinkOf(token.replace(LEADING_NOISE, '').replace(TRAILING_NOISE, ''));
+    const trimmed = token.replace(LEADING_NOISE, '').replace(TRAILING_NOISE, '');
+    // Text glued before a link, as in "Watch:https://…", is left out from the link's http(s) scheme on.
+    const scheme = HTTP_SCHEME.exec(trimmed);
+    const link = youtubeLinkOf(scheme ? trimmed.slice(scheme.index) : trimmed);
     if (link) {
       return videoOf(link);
     }

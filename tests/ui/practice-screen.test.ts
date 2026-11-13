@@ -1420,6 +1420,26 @@ describe('the practice screen of a YouTube song (redesign §7 R2-1)', () => {
     expect(root.querySelector('[data-youtube-panel]')).toBeNull();
   });
 
+  it('shows a status told after Practice was left on no later YouTube song', async () => {
+    const first = youtubeSong({ id: 'yt-1' });
+    const second = youtubeSong({ id: 'yt-2', name: 'Other Song' }, { title: 'Other Song' });
+    second.source = { ...second.source, kind: 'youtube', videoId: 'AAAAAAAAAAA' } as typeof second.source;
+    let opening = first;
+    const { app, mounts } = await openYouTube(first, { onOpenTemplate: async () => opening });
+    app.setTemplates([first, second]);
+    element('[data-action="open-library"]').click();
+    await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).toBeNull());
+
+    app.setYouTubePlayerStatus('blocked', []);
+    opening = second;
+    app.setTemplates([first, second]);
+    root.querySelector<HTMLButtonElement>('[data-action="open-template"][data-template-id="yt-2"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+
+    expect(root.querySelector('[data-youtube-panel]')).toBeNull();
+    expect(mounts.at(-1)?.videoId).toBe('AAAAAAAAAAA');
+  });
+
   it('gives S4a a key hint in place of the key row, only the tempos the player offers, and no reference to make again', async () => {
     const onTempoRateChange = vi.fn(() => youtubeSong({ tempoRate: 0.75 }));
     const { app } = await openYouTube(youtubeSong(), { onTempoRateChange });

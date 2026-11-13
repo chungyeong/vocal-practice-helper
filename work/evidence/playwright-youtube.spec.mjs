@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { practicePassLabel, youtubeCopy } from '../../src/i18n/catalog.ts';
+import { playbackFailureMessage, practicePassLabel, youtubeCopy } from '../../src/i18n/catalog.ts';
 
 // Redesign 2026-11 §7 "R2-1 구현 기준" in the production build under its CSP, against a fake IFrame API, a fake embed
 // page and a fake oEmbed served by routes: no request leaves the machine. A pasted link opens Practice on the song
@@ -261,6 +261,54 @@ test('pauses and resumes the practice with the student\'s taps on the video, and
   expect(await page.evaluate(() => document.querySelector('[data-youtube-player-host] iframe').__shown)).toBe(true);
   expect(embeds).toHaveLength(1);
   await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
+});
+
+test('leaves Practice while the video still loads, with nothing failed said and no page error', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await routeYouTube(page, { config: { readyDelayMs: 5_000 } });
+  await seedStore(page, { templates: [youtubeSong('yt-slow')] });
+  await page.goto('/');
+  await openFromHome(page, 'yt-slow');
+  await waitForMicrophone(page);
+  // Play while it loads: the pass waits for the player, nothing fails.
+  await page.locator('[data-action="toggle-playback"]').click();
+  await page.waitForTimeout(500);
+  await expect(page.locator('.practice-message')).not.toHaveText(playbackFailureMessage('ko', 'unknown'));
+
+  await page.locator('[data-action="open-library"]').click();
+
+  await expect(page.locator('[data-practice-screen]')).toHaveCount(0, { timeout: 3_000 });
+  expect(errors).toEqual([]);
+  // It was never ready: the app called nothing on it.
+  expect((await fakeLog(page)).map((entry) => entry.call)).toEqual(['create', 'destroy']);
+});
+
+test('pauses the video with the app\'s pause and plays it with its play, and a stall while it plays pauses nothing', async ({ page }) => {
+  await routeYouTube(page, { config: { durationSec: 60, stallAtSec: 11 } });
+  await seedStore(page, { templates: [youtubeSong('yt-stall', { segment: { startSec: 10, endSec: 13, sourceDurationSec: 60 }, loopCount: 1, restSeconds: 0 }, { durationSec: 60 })] });
+  await page.goto('/');
+  await openFromHome(page, 'yt-stall');
+  await waitForMicrophone(page);
+  const transport = page.locator('[data-action="toggle-playback"]');
+  const videoState = () => page.evaluate(() => window.__fakeYouTubePlayers.at(-1).state);
+
+  await transport.click();
+  await expect(transport).toHaveAttribute('data-playback-state', 'playing');
+  // The video buffers at 0:11 for a moment; the practice plays on and ends its pass at B once.
+  await expect.poll(async () => (await fakeLog(page)).some((entry) => entry.call === 'pauseVideo' && entry.timeSec > 12.5), { timeout: 8_000 }).toBe(true);
+  await expect(transport).toHaveAttribute('data-playback-state', 'idle');
+  const passEnd = (await fakeLog(page)).find((entry) => entry.call === 'pauseVideo' && entry.timeSec > 12.5);
+  expect(Math.abs(passEnd.timeSec - 13)).toBeLessThanOrEqual(0.3);
+
+  await transport.click();
+  await expect.poll(videoState).toBe(1);
+  await transport.click();
+  await expect(transport).toHaveAttribute('data-playback-state', 'paused');
+  await expect.poll(videoState).toBe(2);
+  await transport.click();
+  await expect(transport).toHaveAttribute('data-playback-state', 'playing');
+  await expect.poll(videoState).toBe(1);
 });
 
 test('shows why an embed-blocked video does not play, with the MR search, another link and the own file', async ({ page }) => {

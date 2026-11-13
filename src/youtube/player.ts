@@ -23,7 +23,6 @@ export interface YTPlayer {
   cueVideoById(options: { videoId: string; startSeconds?: number }): void;
   getCurrentTime(): number;
   getDuration(): number;
-  getPlayerState(): number;
   getVideoUrl(): string;
   setPlaybackRate(rate: number): void;
   getAvailablePlaybackRates(): number[];
@@ -103,6 +102,8 @@ interface Pass {
   onEnded: () => void;
   /** A time of the new position was read since the last seek. */
   settled: boolean;
+  /** The tempo, the seek to its start and the play were sent to the player. */
+  begun: boolean;
 }
 
 /** The embed address of a video with the parameters of redesign §7 R2-1: no autoplay, controls or related videos. */
@@ -129,7 +130,14 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
   let host: HTMLElement | null = null;
   let videoId: string | null = null;
   let title = '';
+  // The player made for this mount, and the same player once it is ready: before onReady only destroy may be called.
   let player: YTPlayer | null = null;
+  let api: YTPlayer | null = null;
+  // The state the app last asked the video for, whether the video has told it since, and the state it last told:
+  // until it tells the asked-for state, the states it tells come from the app's own earlier calls.
+  let target: 'playing' | 'paused' = 'paused';
+  let targetReached = true;
+  let reportedState: number = YT_STATE.UNSTARTED;
   let status: YouTubePlayerStatus | null = null;
   let rates: number[] = [];
   let durationReported = false;
@@ -198,6 +206,10 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
     pass = null;
     player?.destroy();
     player = null;
+    api = null;
+    target = 'paused';
+    targetReached = true;
+    reportedState = YT_STATE.UNSTARTED;
     rates = [];
   };
 
@@ -208,16 +220,32 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
     setStatus(failure);
   };
 
-  // The app pauses the video: at the pass end, for a rest, a pause or a stop. The state it leads to is the app's.
+  // Buffering counts as playing (redesign §7 R2-1); any other state is a stopped video.
+  const isPlayingState = (state: number) => state === YT_STATE.PLAYING || state === YT_STATE.BUFFERING;
+  const reaches = (state: number, wanted: 'playing' | 'paused') => (wanted === 'playing') === isPlayingState(state);
+
+  // The app asks the video for a state; it already has it only when it told so and no other call of the app is on the way.
+  const aim = (wanted: 'playing' | 'paused') => {
+    targetReached = targetReached && reaches(reportedState, wanted);
+    target = wanted;
+  };
+
+  // The app pauses the video: at the pass end, for a rest, a pause or a stop. Before the player is ready there is
+  // nothing to pause. Once it is, the pause is sent whatever state the player's getter tells, unless the player told
+  // a stopped video itself with no call of the app on the way (the student's own pause): a pause sent then could
+  // land after the student's next tap.
   const pauseVideo = () => {
-    const state = player?.getPlayerState();
-    if (state === YT_STATE.PLAYING || state === YT_STATE.BUFFERING) {
-      player?.pauseVideo();
+    if (!api) {
+      return;
+    }
+    aim('paused');
+    if (!targetReached) {
+      api.pauseVideo();
     }
   };
 
   const reportDuration = () => {
-    const durationSec = player?.getDuration() ?? 0;
+    const durationSec = api?.getDuration() ?? 0;
     if (!durationReported && Number.isFinite(durationSec) && durationSec > 0) {
       durationReported = true;
       dependencies.onDuration(durationSec);
@@ -234,11 +262,11 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
   };
 
   const poll = () => {
-    if (!player || mode !== 'playing' || !pass) {
+    if (!api || mode !== 'playing' || !pass) {
       return;
     }
     reportDuration();
-    const timeSec = player.getCurrentTime();
+    const timeSec = api.getCurrentTime();
     if (!pass.settled) {
       // Just after a seek the player may still tell the old time: it never ends a pass.
       if (timeSec < pass.startSec - SEEK_SETTLE_SEC || (pass.endSec !== null && timeSec >= pass.endSec)) {
@@ -260,17 +288,19 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
 
   // Starts the requested pass once the player is ready: the tempo, a seek to A, and play.
   const beginPass = () => {
-    if (!player || !pass) {
+    if (!api || !pass) {
       return;
     }
-    player.setPlaybackRate(rateFor(pass.tempoRate));
-    player.seekTo(pass.startSec, true);
-    player.playVideo();
+    pass.begun = true;
+    api.setPlaybackRate(rateFor(pass.tempoRate));
+    api.seekTo(pass.startSec, true);
+    aim('playing');
+    api.playVideo();
     startPolling();
   };
 
   const playingVideoId = (): string | null => {
-    const url = player?.getVideoUrl() ?? '';
+    const url = api?.getVideoUrl() ?? '';
     const match = /[?&]v=([^&#]+)/.exec(url);
     return match ? match[1] : null;
   };
@@ -279,11 +309,12 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
   // song's video at the time it was at, and a running pass pauses as if the student had paused it.
   const restoreVideo = (): boolean => {
     const playing = playingVideoId();
-    if (!player || videoId === null || playing === null || playing === videoId) {
+    if (!api || videoId === null || playing === null || playing === videoId) {
       return false;
     }
     const startSeconds = pass?.startSec ?? 0;
-    player.cueVideoById({ videoId, startSeconds });
+    aim('paused');
+    api.cueVideoById({ videoId, startSeconds });
     if (pass) {
       pass.settled = false;
     }
@@ -294,23 +325,38 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
   };
 
   const onStateChange = (state: number) => {
-    if ((state === YT_STATE.PLAYING || state === YT_STATE.BUFFERING || state === YT_STATE.CUED) && restoreVideo()) {
+    reportedState = state;
+    if ((isPlayingState(state) || state === YT_STATE.CUED) && restoreVideo()) {
       return;
     }
-    if (state === YT_STATE.PLAYING) {
-      reportDuration();
-      if (mode === 'starting') {
-        mode = 'playing';
-        finishStart('started');
-      } else if (mode === 'paused') {
+    // A state told before the one the app last asked for comes from the app's own earlier call, not the student.
+    const fromApp = !targetReached;
+    if (reaches(state, target)) {
+      targetReached = true;
+    }
+    if (isPlayingState(state)) {
+      if (state === YT_STATE.PLAYING) {
+        reportDuration();
+      }
+      if (target === 'playing') {
+        if (state === YT_STATE.PLAYING && mode === 'starting') {
+          mode = 'playing';
+          finishStart('started');
+        }
+        return;
+      }
+      if (fromApp || state === YT_STATE.BUFFERING) {
+        return;
+      }
+      if (mode === 'paused') {
         dependencies.onStudentPlay();
       } else if (mode === 'resting' || mode === 'idle') {
         // A tap on the video during a rest, or with no run, does not play it: the rest goes on.
-        player?.pauseVideo();
+        pauseVideo();
       }
       return;
     }
-    if (state === YT_STATE.PAUSED && mode === 'playing') {
+    if (state === YT_STATE.PAUSED && target === 'playing' && !fromApp && (mode === 'playing' || mode === 'starting')) {
       dependencies.onStudentPause();
       return;
     }
@@ -340,7 +386,8 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
             return;
           }
           clearReadyTimer();
-          rates = player.getAvailablePlaybackRates()
+          api = player;
+          rates = api.getAvailablePlaybackRates()
             .filter((rate) => rate >= MIN_RATE && rate <= MAX_RATE)
             .sort((left, right) => left - right);
           if (!rates.includes(1)) {
@@ -431,15 +478,14 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
         endSec: request.segment?.endSec ?? null,
         tempoRate: request.tempoRate,
         onEnded: request.onEnded,
-        settled: false
+        settled: false,
+        begun: false
       };
       mode = 'starting';
       const started = new Promise<YouTubeStartResult>((resolve) => {
         pendingStart = resolve;
       });
-      if (status === 'ready') {
-        beginPass();
-      }
+      beginPass();
       return started;
     },
     pause: () => {
@@ -459,20 +505,26 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
       const started = new Promise<YouTubeStartResult>((resolve) => {
         pendingStart = resolve;
       });
-      if (!player) {
+      if (!api) {
         // Paused before the player was ready: the pass begins once it is.
+        return started;
+      }
+      if (!pass.begun) {
+        // Paused before the player was ready, resumed after: the pass begins now.
+        beginPass();
         return started;
       }
       startPolling();
       if (!pass.settled) {
-        player.seekTo(pass.startSec, true);
+        api.seekTo(pass.startSec, true);
       }
-      if (player.getPlayerState() === YT_STATE.PLAYING) {
+      aim('playing');
+      if (targetReached) {
         // The student's tap already plays it.
         mode = 'playing';
         finishStart('started');
       } else {
-        player.playVideo();
+        api.playVideo();
       }
       return started;
     },
@@ -487,10 +539,10 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
       return status;
     },
     get playbackPositionSec() {
-      if (!player || mode !== 'playing' || !pass?.settled) {
+      if (!api || mode !== 'playing' || !pass?.settled) {
         return null;
       }
-      return player.getCurrentTime();
+      return api.getCurrentTime();
     },
     get playbackRates() {
       return rates;

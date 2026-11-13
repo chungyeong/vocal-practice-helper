@@ -3150,16 +3150,33 @@ describe('main.ts: onboarding and the web back history (redesign §4 R1-5)', () 
 describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
   const VIDEO = 'dQw4w9WgXcQ';
 
-  /** A fake IFrame API player: it is ready, plays and pauses a moment after the app asks, and is 200 s long once it played. */
+  /**
+   * A fake IFrame API player: it is ready, plays and pauses a moment after the app asks, and is 200 s long once it
+   * played. As on the real player, its methods (all but destroy) cannot be called before onReady.
+   */
   class FakeMainPlayer {
     static created: FakeMainPlayer[] = [];
+    /** Whether a new player becomes ready by itself. */
+    static becomesReady = true;
     state = -1;
     timeSec = 0;
+    isReady = false;
     readonly calls: string[] = [];
 
     constructor(readonly iframe: HTMLIFrameElement, readonly options: YTPlayerOptions) {
       FakeMainPlayer.created.push(this);
-      setTimeout(() => options.events.onReady({ target: this }), 0);
+      if (FakeMainPlayer.becomesReady) {
+        setTimeout(() => {
+          this.isReady = true;
+          options.events.onReady({ target: this });
+        }, 0);
+      }
+    }
+
+    private api(name: string): void {
+      if (!this.isReady) {
+        throw new TypeError(`player.${name} is not a function`);
+      }
     }
 
     /** The student taps the video: it changes its state itself. */
@@ -3173,45 +3190,55 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     }
 
     playVideo(): void {
+      this.api('playVideo');
       this.calls.push('play');
       this.later(1);
     }
 
     pauseVideo(): void {
+      this.api('pauseVideo');
       this.calls.push('pause');
       this.later(2);
     }
 
     seekTo(seconds: number): void {
+      this.api('seekTo');
       this.calls.push(`seek:${seconds}`);
       this.timeSec = seconds;
     }
 
     cueVideoById(): void {
+      this.api('cueVideoById');
       this.calls.push('cue');
     }
 
     getCurrentTime(): number {
+      this.api('getCurrentTime');
       return this.timeSec;
     }
 
     getDuration(): number {
+      this.api('getDuration');
       return this.state === 1 ? 200 : 0;
     }
 
     getPlayerState(): number {
+      this.api('getPlayerState');
       return this.state;
     }
 
     getVideoUrl(): string {
+      this.api('getVideoUrl');
       return `https://www.youtube.com/watch?v=${VIDEO}`;
     }
 
     setPlaybackRate(rate: number): void {
+      this.api('setPlaybackRate');
       this.calls.push(`rate:${rate}`);
     }
 
     getAvailablePlaybackRates(): number[] {
+      this.api('getAvailablePlaybackRates');
       return [0.25, 0.5, 0.75, 1, 1.5, 2];
     }
 
@@ -3226,6 +3253,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
 
   beforeEach(() => {
     FakeMainPlayer.created = [];
+    FakeMainPlayer.becomesReady = true;
     (window as Window & YouTubeApiWindow).YT = { Player: FakeMainPlayer };
   });
 
@@ -3336,14 +3364,53 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     await vi.waitFor(() => expect(transport()).toBe('paused'));
     player().tap(1);
     await vi.waitFor(() => expect(transport()).toBe('playing'));
+    const songStopsBeforeError = harness.songStops;
     player().error(150);
 
     await vi.waitFor(() => expect(transport()).toBe('idle'));
+    // The run itself ended, not only its transport: the session's stop reached the playback.
+    expect(harness.songStops).toBeGreaterThan(songStopsBeforeError);
     expect(root.querySelector('[data-youtube-panel="blocked"]')).not.toBeNull();
     expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(true);
     // Without a title the panel asks for the link again instead of an MR search.
     expect(root.querySelector('[data-youtube-search]')).toBeNull();
     expect(root.querySelector('[data-youtube-repaste-hint]')).not.toBeNull();
+  });
+
+  it('leaves Practice while the video still loads: the page changes, the microphone closes, and no failure is said', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+    FakeMainPlayer.becomesReady = false;
+    const root = await boot();
+    await addFromLink(root);
+    await vi.waitFor(() => expect(FakeMainPlayer.created).toHaveLength(1));
+    await vi.waitFor(() => expect(startedMonitor().onPitch).not.toBeNull());
+    const monitorStops = startedMonitor().stops;
+
+    click(root, '[data-action="open-library"]');
+
+    await vi.waitFor(() => expect(currentView(root)).not.toBe('practice'));
+    expect(startedMonitor().stops).toBe(monitorStops + 1);
+    expect(root.textContent).not.toContain(uiFeedbackMessage('en', 'leave-recording-failed'));
+    // Never ready: the app only removed it.
+    expect(player().calls).toEqual(['destroy']);
+  });
+
+  it('pauses the YouTube video when the practice stops while it plays, before the player goes', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+    const root = await boot();
+    await addFromLink(root);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(player().state).toBe(1));
+    await settle();
+    const callsWhilePlaying = player().calls.length;
+
+    click(root, '[data-action="open-library"]');
+
+    await vi.waitFor(() => expect(player().calls).toContain('destroy'));
+    const afterStop = player().calls.slice(callsWhilePlaying);
+    expect(afterStop.indexOf('pause')).toBeGreaterThanOrEqual(0);
+    expect(afterStop.indexOf('pause')).toBeLessThan(afterStop.indexOf('destroy'));
   });
 
   it('saves a take of a YouTube song under the song', async () => {

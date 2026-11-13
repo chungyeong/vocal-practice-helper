@@ -53,6 +53,18 @@ describe('parseYouTubeLink accepts the links the SDD allows', () => {
     expect(parseYouTubeLink(`「https://youtu.be/${ID}」`)).toEqual({ ok: true, videoId: ID });
   });
 
+  it('finds a link glued to the text before it, ASCII letters included, from its http(s) scheme on', () => {
+    expect(parseYouTubeLink(`Watch:https://youtu.be/${ID}`)).toEqual({ ok: true, videoId: ID });
+    expect(parseYouTubeLink(`링크:https://www.youtube.com/watch?v=${ID}`)).toEqual({ ok: true, videoId: ID });
+    expect(parseYouTubeLink(`Song->HTTPS://m.youtube.com/watch?v=${ID}`)).toEqual({ ok: true, videoId: ID });
+    // Only the video id is taken from a text, whatever comes before its link.
+    expect(parseYouTubeLink(`javascript:alert('https://youtu.be/${ID}')`)).toEqual({ ok: true, videoId: ID });
+    expect(parseYouTubeLink(`data:text/html,https://youtu.be/${ID}`)).toEqual({ ok: true, videoId: ID });
+    // A link without a scheme is still a link.
+    expect(parseYouTubeLink(`youtu.be/${ID}`)).toEqual({ ok: true, videoId: ID });
+    expect(parseYouTubeLink(`see youtube.com/watch?v=${ID}`)).toEqual({ ok: true, videoId: ID });
+  });
+
   it('uses the first YouTube link of a text: a link to another site before it does not count', () => {
     const second = 'AAAAAAAAAAA';
     expect(parseYouTubeLink(`https://youtu.be/${ID} https://youtu.be/${second}`)).toEqual({ ok: true, videoId: ID });
@@ -87,9 +99,9 @@ describe('parseYouTubeLink refuses every other address with its reason', () => {
     [`https://youtube.com@evil.example/watch?v=${ID}`],
     [`https://www.yоutube.com/watch?v=${ID}`],
     [`https://ｙoutube.com/watch?v=${ID}`],
-    [`javascript:alert('https://youtu.be/${ID}')`],
     [`ftp://youtube.com/watch?v=${ID}`],
-    [`data:text/html,https://youtu.be/${ID}`],
+    [`ftp:youtube.com/watch?v=${ID}`],
+    [`https://example.com/?next=https://youtu.be/${ID}`],
     ['just some words'],
     ['https://example.com/']
   ])('%s is no YouTube link', (link) => {
