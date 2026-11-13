@@ -1147,17 +1147,20 @@ describe('practice pitch display', () => {
       return countArrayElementWork(() => app.setLivePitch(liveFrame(frames)));
     }
 
-    it('does no more array work for one live update after 90 s of samples than after 30 s', async () => {
+    // Both sessions outlast every window that bounds the live chart: the 6 s past lane (LANE_PAST_MS, pitch-chart.ts:248,
+    // which app.ts setLivePitch trims pitchHistory to) and the 0.5 s verdict and octave-notice windows (live-verdict.ts:5,
+    // target-pitch.ts:19). An 8 s session is past the trim; the 24 s one has three times the samples.
+    it('does no more array work for one live update after 24 s of samples than after 8 s', async () => {
       const longRoot = document.createElement('div');
       document.body.append(longRoot);
 
-      const afterShortSession = await oneLiveUpdateWorkAfter(root, 30);
-      const afterLongSession = await oneLiveUpdateWorkAfter(longRoot, 90);
+      const afterShortSession = await oneLiveUpdateWorkAfter(root, 8);
+      const afterLongSession = await oneLiveUpdateWorkAfter(longRoot, 24);
 
       longRoot.remove();
       expect(root.querySelector('[data-reference-curve] path')).not.toBeNull();
       expect(afterShortSession).toBeGreaterThan(0);
-      expect(afterLongSession, `${afterLongSession} elements after 90 s vs ${afterShortSession} after 30 s`)
+      expect(afterLongSession, `${afterLongSession} elements after 24 s vs ${afterShortSession} after 8 s`)
         .toBeLessThanOrEqual(afterShortSession);
     }, 60_000);
 
