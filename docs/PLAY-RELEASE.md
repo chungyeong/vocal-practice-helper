@@ -115,8 +115,8 @@ npm run bundle:android
 ### 3-3. 데이터 보안(Data safety)
 
 앱 자체는 서버가 없고 원곡·녹음·피치·템플릿을 기기 밖으로 보내지 않습니다. 마이크·카메라
-입력은 기기 안에서만 처리합니다. 따라서 수집·공유 항목은 **Google Mobile Ads SDK가 하는 것만**
-적습니다(동의 관리용 UMP SDK와 측정 API도 같은 Google 광고 스택에 속합니다). 아래 데이터
+입력은 기기 안에서만 처리합니다. 따라서 아래 표의 수집·공유 항목은 **Google Mobile Ads SDK가 하는 것만**
+적습니다. YouTube 곡의 데이터 흐름은 표 아래 문단에 따로 적습니다(동의 관리용 UMP SDK와 측정 API도 같은 Google 광고 스택에 속합니다). 아래 데이터
 유형 매핑은 Google의 "Play 데이터 공개" 페이지
 (developers.google.com/admob/android/privacy/play-data-disclosure) 설명을 Play 양식 항목에
 맞춘 것으로, 페이지에 직접 매핑표가 있는 것은 아닙니다. 제출 전에 그 페이지와 UMP SDK의
@@ -139,9 +139,9 @@ npm run bundle:android
 넣지 않습니다.
 
 YouTube 곡(R2): 학생이 YouTube 곡을 열면 앱의 WebView가 공식 IFrame 플레이어
-(`www.youtube.com`)를 불러오고, 제목은 oEmbed(`www.youtube.com/oembed`)로 한 번 가져옵니다.
-이때 YouTube(Google)는 영상 재생에 필요한 데이터(IP 주소, 기기·브라우저 정보, 재생 기록)를
-받습니다. 앱은 영상 ID·제목·길이·구간만 기기에 저장하고 영상·썸네일·오디오는 저장하지
+(`www.youtube.com`)를 불러오고, 제목은 oEmbed(`www.youtube.com/oembed`)로 가져옵니다(못 가져오면 다음에 열 때 다시 시도).
+이때 YouTube(Google)는 영상 재생에 필요한 데이터를 받습니다(어떤 항목인지는 Google 개인정보처리방침과
+YouTube API 서비스 안내를 기준으로 제출 전에 확인합니다). 앱은 영상 ID·제목·길이·구간만 기기에 저장하고 영상·썸네일·오디오는 저장하지
 않으며, 영상 소리를 녹음하지 않습니다. 이 데이터 흐름은 위 표의 대략적인 위치, 앱 상호작용,
 진단 항목과 겹친다고 보지만, 임베드 플레이어가 Data safety 양식에서 어떻게 다뤄지는지는
 제출 전에 Play 고객센터의 데이터 보안 안내와 YouTube API 서비스 개발자 정책을 다시 확인합니다.
