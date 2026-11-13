@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'none'; form-action 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' blob: https://www.youtube.com https://s.ytimg.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self' https://www.youtube.com; worker-src 'self' blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; form-action 'self'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#111318" />
     <link rel="stylesheet" href="/privacy/privacy.css" />
@@ -22,6 +22,7 @@
         <section data-policy-item="2" aria-labelledby="ko-local-data">
           <h2 id="ko-local-data">기기에 남는 데이터</h2>
           <p>원곡 오디오, 녹음, 영상, 피치 데이터, 템플릿과 설정은 모두 사용자의 기기에만 저장됩니다. Vocal Drill에는 계정이 없으며, 이 데이터를 받는 서버도 없습니다.</p>
+          <p>YouTube 곡을 열면 YouTube(Google)가 영상 재생에 필요한 데이터를 받습니다. 영상 제목도 YouTube에서 가져옵니다. YouTube 곡의 링크, 제목, 구간은 기기에만 저장되며, 영상, 썸네일, 오디오는 저장하지 않습니다.</p>
         </section>
 
         <section data-policy-item="3" aria-labelledby="ko-permissions">
@@ -78,6 +79,7 @@
         <section data-policy-item="2" aria-labelledby="en-local-data">
           <h2 id="en-local-data">Data that stays on your device</h2>
           <p>Your source audio, recordings, video, pitch data, templates and settings stay on your device. There is no account, and the app has no server that receives this data.</p>
+          <p>When you open a YouTube song, YouTube (Google) receives the data it needs to play the video. The video title is also read from YouTube. A YouTube song’s link, title and sections are stored only on your device; its video, thumbnail and audio are never stored.</p>
         </section>
 
         <section data-policy-item="3" aria-labelledby="en-permissions">

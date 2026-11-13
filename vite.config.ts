@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin, type ViteUserConfig } from 'vitest/config';
 import { GOOGLE_TEST_IDS, resolveAdIds, validateReleaseAdIds, type AdIds } from './src/ads/admob-ids';
 
-const PRODUCTION_CSP = "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'none'; form-action 'self'";
+const PRODUCTION_CSP = "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' blob: https://www.youtube.com https://s.ytimg.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self' https://www.youtube.com; worker-src 'self' blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; form-action 'self'";
 
 // Android asset packaging drops dot-named files, so a chunk named after a `.dist` directory loses its leading dots.
 export function chunkFileName(chunk: { name: string }): string {

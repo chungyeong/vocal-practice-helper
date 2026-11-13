@@ -23,7 +23,13 @@ type PolicyLanguage = 'ko' | 'en';
 const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>> = {
   ko: {
     1: ['개인 개발자', CONTACT_ADDRESS],
-    2: ['원곡 오디오', '녹음', '영상', '피치 데이터', '템플릿', '설정', '기기에만 저장', '계정이 없', '서버도 없'],
+    2: [
+      '원곡 오디오', '녹음', '영상', '피치 데이터', '템플릿', '설정', '기기에만 저장', '계정이 없', '서버도 없',
+      // Redesign §7 R2-1: YouTube (Google) receives what playing a video needs; links, titles and sections stay on the device.
+      'YouTube 곡을 열면 YouTube(Google)가 영상 재생에 필요한 데이터를 받습니다',
+      '영상 제목도 YouTube에서 가져옵니다',
+      'YouTube 곡의 링크, 제목, 구간은 기기에만 저장'
+    ],
     3: [
       '마이크는 연습하는 목소리의 음높이를 분석',
       '카메라는 영상 녹음을 선택했을 때',
@@ -72,7 +78,12 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
   },
   en: {
     1: ['individual developer', CONTACT_ADDRESS],
-    2: ['source audio', 'recordings', 'video', 'pitch data', 'templates', 'settings', 'stay on your device', 'no account', 'no server'],
+    2: [
+      'source audio', 'recordings', 'video', 'pitch data', 'templates', 'settings', 'stay on your device', 'no account', 'no server',
+      'When you open a YouTube song, YouTube (Google) receives the data it needs to play the video',
+      'The video title is also read from YouTube',
+      'link, title and sections are stored only on your device'
+    ],
     3: [
       'requests the microphone to analyse the pitch of your voice',
       'requests the camera to film your practice when you choose a video recording',
