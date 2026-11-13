@@ -1210,4 +1210,14 @@ describe('Android clipboard copy of the add-song sheet (redesign §7 R2-2)', () 
       expect(youtubeCopy(locale)[field], locale).not.toBe(youtubeCopy(locale).openCopied);
     }
   });
+
+  // No language borrows another's line: Spanish is no Japanese, Traditional Chinese no Simplified Chinese.
+  it.each([
+    ['openCopiedText', (locale: AppLocale) => youtubeCopy(locale).openCopiedText],
+    ['noCopiedText', (locale: AppLocale) => youtubeCopy(locale).noCopiedText],
+    ['youtubeOptionNote', (locale: AppLocale) => onboardingCopy(locale).youtubeOptionNote]
+  ] as const)('writes %s differently in each of the six languages', (_field, line) => {
+    const lines = (['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const).map((locale) => line(locale));
+    expect(new Set(lines).size).toBe(6);
+  });
 });

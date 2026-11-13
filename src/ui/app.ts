@@ -165,6 +165,16 @@ const TEMPO_PERCENT_STEP = 5;
 const SECTION_DELETE_CONFIRM_MS = 3_000;
 // A shared text is cut to this many code points before it fills the link row (redesign §7 R2-2).
 const MAX_SHARED_TEXT_LENGTH = 2_000;
+
+/**
+ * A shared or copied text as one line for the link row: a text input drops line breaks without a space in their
+ * place, so the text checked as the sheet opens, the one in the field and the one Open reads stay the same (redesign §7
+ * R2-2).
+ */
+function singleLineText(text: string): string {
+  return text.replace(/[\r\n]+/g, ' ');
+}
+
 const PRACTICE_RANGE_MOVES = new Map<string, { edge: SegmentEdge; direction: -1 | 1 }>([
   ['range-start-earlier', { edge: 'start', direction: -1 }],
   ['range-start-later', { edge: 'start', direction: 1 }],
@@ -638,6 +648,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // (redesign §7 R2-2).
   let pendingShare: string | null = null;
   let shareCheckQueued = false;
+  // How often a share started End practice on this Practice page: one that failed or kept Practice is tried once more,
+  // then the share waits for the next page.
+  let shareLeaveAttempts = 0;
+  // All data was deleted, or could not be, and the page reloads: a share waits for the reload, which drops it.
+  let pageReloading = false;
+  // Onboarding ③'s YouTube item opens Home's add-song sheet once the ad choice it found due was saved (redesign §7
+  // R2-2).
+  let linkSheetAfterAdChoice = false;
   // The player of the YouTube song in Practice (redesign §7 R2-1, player): its host lies beside the page, over the
   // media area, so a render never reloads the video; its status and the rates it offers.
   let youtubeHost: { element: HTMLElement; templateId: string; videoId: string } | null = null;
@@ -1519,6 +1537,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const leftRename = view === 'my-songs' && nextView !== 'my-songs' ? renaming : null;
     renaming = null;
     practiceLeavePending = false;
+    shareLeaveAttempts = 0;
+    linkSheetAfterAdChoice = false;
     statusMessage = null;
     practiceFailureMessage = '';
     endSectionDeleteConfirm();
@@ -1773,12 +1793,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           navigate(tab ?? lastTab);
         } else {
           practiceLeavePending = false;
+          scheduleShareProcessing();
         }
       })
       .catch((error: unknown) => {
         if (isLatestIntent()) {
           practiceLeavePending = false;
           setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'leave-recording-failed'), locale));
+          scheduleShareProcessing();
         }
       });
   };
@@ -1953,6 +1975,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         if (view === 'home') {
           render();
         }
+        if (linkSheetAfterAdChoice && !adChoiceShown()) {
+          linkSheetAfterAdChoice = false;
+          openAddSongSheet('link');
+        }
         scheduleShareProcessing();
       });
   };
@@ -2096,13 +2122,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   /**
    * Opens the add-song sheet over Home, My songs or a YouTube song's Practice (redesign §7 R2-1, entry), with the focus on
-   * its first control or, from Home's YouTube tile, on the link field; the clipboard is read once for this open.
+   * its first control or, from Home's YouTube tile, on the link field; the clipboard is looked at once for this open.
    */
   const openAddSongSheet = (focus: 'first' | 'link' = 'first', linkText = '') => {
     addSongMessage = '';
     // A shared text fills the link row, checked at once: a text that opens no video says why (redesign §7 R2-2).
-    youtubeLinkDraft = linkText;
-    youtubeLinkMessage = linkText === '' ? '' : youtubeLinkRejection(linkText);
+    youtubeLinkDraft = singleLineText(linkText);
+    youtubeLinkMessage = linkText === '' ? '' : youtubeLinkRejection(youtubeLinkDraft);
     copiedVideoId = null;
     copiedTextAvailable = false;
     copiedTextReading = false;
@@ -2135,9 +2161,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const addSongSheetShown = () => (isTabView(view) && addSongSheetOpen) || (view === 'practice' && openSheet === 'add-song');
 
   /**
-   * Reads the clipboard for this open of the add-song sheet (redesign §7 R2-1, entry): a YouTube video link on it gets
-   * the one-tap open, shown in place so the field being typed keeps its focus. A read that settles after the sheet
-   * closed, or for an earlier open, shows nothing.
+   * Looks at the clipboard for this open of the add-song sheet. On the web it is read (redesign §7 R2-1, entry): a
+   * YouTube video link on it gets the one-tap open, shown in place so the field being typed keeps its focus, and a read
+   * that settles after the sheet closed, or for an earlier open, shows nothing. The Android app only asks whether it
+   * holds text (redesign §7 R2-2).
    */
   const readCopiedLink = (opening: number) => {
     if (options.nativeClipboard) {
@@ -2212,8 +2239,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   /**
    * Reads the Android clipboard on the tap of its copied link open (redesign §7 R2-2), once however often it is
-   * tapped: its text fills the link row and opens as Open does; an empty clipboard, and a read that failed, say no link
-   * was copied. A read that ends after its sheet closed changes nothing.
+   * tapped: its text fills the link row and opens as Open does, or says why not; an empty clipboard, and a read that
+   * failed, say no link was copied. A read that ends after its sheet closed changes nothing.
    */
   const openCopiedText = () => {
     const clipboard = options.nativeClipboard;
@@ -2234,16 +2261,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         }
         copiedTextReading = false;
         showCopiedTextReading(false);
-        if (text === null || text.trim() === '') {
+        if (text === null || text === '') {
           showYouTubeLinkMessage(youtubeCopy(locale).noCopiedText);
           return;
         }
-        youtubeLinkDraft = text;
+        youtubeLinkDraft = singleLineText(text);
         const input = root.querySelector<HTMLInputElement>('[data-sheet="add-song"] input[name="youtube-link"]');
         if (input) {
-          input.value = text;
+          input.value = youtubeLinkDraft;
         }
-        openYouTubeLink(text);
+        openYouTubeLink(youtubeLinkDraft);
       });
   };
 
@@ -2275,10 +2302,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   /**
    * The app is busy with something a share must not cut short (redesign §7 R2-2, when a share is handled): onboarding
    * or the launch gate, the ad choice, a recording or its start and stop, a song being prepared, a result, End practice
-   * tearing down, or an open in flight.
+   * tearing down, an open in flight, or the reload after all data was deleted.
    */
   const shareWaits = () => view === 'launch' || view === 'onboarding' || isResultView(view) || adChoiceShown()
-    || recordingActive || recordingToggling || addingSong || practiceLeavePending || viewOpening?.() === true;
+    || recordingActive || recordingToggling || addingSong || practiceLeavePending || viewOpening?.() === true
+    || pageReloading;
 
   /**
    * Handles the waiting share once the app is free (redesign §7 R2-2): Practice ends as End practice does and goes Home;
@@ -2292,6 +2320,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (view === 'practice') {
       // The share is handled on the Home the teardown ends on.
+      if (shareLeaveAttempts >= 2) {
+        return;
+      }
+      shareLeaveAttempts += 1;
       openLibrary('home');
       return;
     }
@@ -2520,9 +2552,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         leaveOnboardingToHome();
         return true;
       case 'onboarding-youtube-link':
-        // As Home's YouTube tile does: the add-song sheet on Home, on its link field (redesign §7 R2-2).
+        // As Home's YouTube tile does: the add-song sheet on Home, on its link field; a due ad choice asks first
+        // (redesign §7 R2-2).
         leaveOnboardingToHome();
-        openAddSongSheet('link');
+        if (adChoiceShown()) {
+          linkSheetAfterAdChoice = true;
+        } else {
+          openAddSongSheet('link');
+        }
         return true;
       default:
         return false;
@@ -2838,7 +2875,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'confirm-delete-all-data') {
       // Deleting everything supersedes a pending saved-recording open (truthfulness 6). A share waits through the
-      // reload that follows, and is lost with the page (redesign §7 R2-2), or until the deletion failed.
+      // reload that follows a deletion or a failed one, and is lost with the page (redesign §7 R2-2); a blocked
+      // deletion keeps the page, and the share is handled then.
       const isLatestIntent = beginViewIntent();
       viewOpening = isLatestIntent;
       void Promise.resolve(options.onDeleteAllData?.())
@@ -2846,12 +2884,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           // The page is reloading into its initial state (launch readiness LR-6). A history traversal from here would
           // cancel that reload in the browser, so the web history entry stays for the next load to tidy.
           backHistory.dispose();
+          pageReloading = true;
           allDataDeletionPending = false;
           savedRecordings = [];
           render();
         })
         .catch((error: unknown) => {
-          endViewOpening(isLatestIntent);
+          if (isDeleteDatabaseBlockedError(error)) {
+            endViewOpening(isLatestIntent);
+          } else {
+            pageReloading = true;
+          }
           allDataDeletionPending = false;
           render();
           const copy = settingsDataCopy(locale);

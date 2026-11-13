@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { onboardingCopy, youtubeCopy } from '../../src/i18n/catalog';
+import { onboardingCopy, settingsDataCopy, youtubeCopy } from '../../src/i18n/catalog';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
 import { renderApp as renderProductionApp, type LocalPracticeApp, type NativeClipboard, type RenderAppOptions } from '../../src/ui/app';
 
@@ -353,6 +353,45 @@ describe('Android share and clipboard (redesign §7 R2-2)', () => {
       expect(Array.from(linkInput().value)).toHaveLength(2_000);
       expect(linkInput().value.endsWith('a😀')).toBe(true);
     });
+
+    it('trims the shared text before it keeps the first 2,000 code points', async () => {
+      const app = mount();
+
+      app.receiveSharedText(`   ${'a'.repeat(2_000)}b`);
+      await settle();
+
+      expect(linkInput().value).toBe('a'.repeat(2_000));
+    });
+
+    it.each([
+      ['a line break after the link', `${LINK}\nGreat song`, `${LINK} Great song`],
+      ['a Windows line break after the link', `${LINK}\r\nGreat song`, `${LINK} Great song`],
+      ['another link on the line before', `Shared from https://example.com\n\n${LINK}`, `Shared from https://example.com ${LINK}`]
+    ])('puts a shared text with %s on one line, so Open opens the video the sheet checked', async (_case, shared, shown) => {
+      const onAddYouTubeSong = vi.fn(async () => youtubeSong());
+      const app = mount({ onAddYouTubeSong });
+
+      app.receiveSharedText(shared);
+      await settle();
+      expectSharedSheet(shown);
+
+      click('[data-action="open-youtube-link"]');
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      expect(onAddYouTubeSong).toHaveBeenCalledExactlyOnceWith(VIDEO);
+    });
+
+    it('opens the video a shared text of several lines was checked for on Enter too', async () => {
+      const onAddYouTubeSong = vi.fn(async () => youtubeSong());
+      const app = mount({ onAddYouTubeSong });
+
+      app.receiveSharedText(`Shared from https://example.com\n${LINK}`);
+      await settle();
+      expectSharedSheet(`Shared from https://example.com ${LINK}`);
+
+      linkInput().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      expect(onAddYouTubeSong).toHaveBeenCalledExactlyOnceWith(VIDEO);
+    });
   });
 
   describe('a share that waits until the app is free', () => {
@@ -607,7 +646,7 @@ describe('Android share and clipboard (redesign §7 R2-2)', () => {
       expect(view()).toBe('result-audio');
     });
 
-    it('waits while all data is deleted, and opens the sheet when the deletion failed', async () => {
+    it('waits while all data is deleted, and through the reload that follows a failed deletion', async () => {
       const deleting = createDeferred<void>();
       const app = mount({ onDeleteAllData: () => deleting.promise });
       click('[data-action="open-settings"]');
@@ -620,6 +659,178 @@ describe('Android share and clipboard (redesign §7 R2-2)', () => {
       expect(sheetOpen()).toBe(false);
 
       deleting.reject(new Error('disk'));
+      await settle();
+      expect(view()).toBe('settings');
+      expect(sheetOpen()).toBe(false);
+      expect(root.textContent).toContain(settingsDataCopy('ko').deleteAllFailed);
+
+      // The page reloads after such a failure; nothing that changes before that hands the share over.
+      app.setRecordingActive(false);
+      await settle();
+      expect(view()).toBe('settings');
+      expect(sheetOpen()).toBe(false);
+      app.navigate('home');
+      await settle();
+      expect(view()).toBe('home');
+      expect(sheetOpen()).toBe(false);
+    });
+
+    it('waits through the reload that follows a deletion, whatever changes before it', async () => {
+      const app = mount({ onDeleteAllData: async () => undefined });
+      click('[data-action="open-settings"]');
+      click('[data-action="request-delete-all-data"]');
+      click('[data-action="confirm-delete-all-data"]');
+      await settle();
+
+      app.receiveSharedText(LINK);
+      app.navigate('home');
+      await settle();
+
+      expect(view()).toBe('home');
+      expect(sheetOpen()).toBe(false);
+    });
+
+    it('opens the sheet when a deletion was blocked, which keeps the page', async () => {
+      const deleting = createDeferred<void>();
+      const app = mount({ onDeleteAllData: () => deleting.promise });
+      click('[data-action="open-settings"]');
+      click('[data-action="request-delete-all-data"]');
+      click('[data-action="confirm-delete-all-data"]');
+      app.receiveSharedText(LINK);
+      await settle();
+      expect(sheetOpen()).toBe(false);
+
+      const blocked = new Error('another tab');
+      blocked.name = 'DeleteDatabaseBlockedError';
+      deleting.reject(blocked);
+      await settle();
+      expectSharedSheet(LINK);
+    });
+
+    it('tears Practice down once for a second share that comes while the first share\'s End practice runs', async () => {
+      const leaving = createDeferred<boolean>();
+      const onLeavePractice = vi.fn(() => leaving.promise);
+      const app = await openPracticeFrom('home', { onLeavePractice });
+      app.receiveSharedText('https://youtu.be/AAAAAAAAAAA');
+      await settle();
+      app.receiveSharedText(LINK);
+      await settle();
+      expect(view()).toBe('practice');
+
+      leaving.resolve(true);
+      await settle();
+
+      expect(onLeavePractice).toHaveBeenCalledOnce();
+      expectSharedSheet(LINK);
+    });
+
+    it.each([
+      ['failed', () => Promise.reject(new Error('save failed'))],
+      ['kept Practice', () => Promise.resolve(false)]
+    ])('tries an End practice of a share that %s once more, and opens the sheet when that one ends Practice', async (_case, leave) => {
+      const onLeavePractice = vi.fn<() => Promise<boolean>>().mockImplementationOnce(leave).mockResolvedValue(true);
+      const app = await openPracticeFrom('home', { onLeavePractice });
+
+      app.receiveSharedText(LINK);
+      await settle(10);
+
+      expect(onLeavePractice).toHaveBeenCalledTimes(2);
+      expectSharedSheet(LINK);
+    });
+
+    it.each([
+      ['fails', () => Promise.reject(new Error('save failed'))],
+      ['stays in Practice', () => Promise.resolve(false)]
+    ])('stops trying when End practice of a share %s twice, and opens the sheet once the student ends Practice', async (_case, leave) => {
+      const onLeavePractice = vi.fn<() => Promise<boolean>>(leave);
+      const app = await openPracticeFrom('home', { onLeavePractice });
+
+      app.receiveSharedText(LINK);
+      await settle(10);
+      app.setRecordingActive(false);
+      await settle(10);
+
+      expect(onLeavePractice).toHaveBeenCalledTimes(2);
+      expect(view()).toBe('practice');
+      expect(sheetOpen()).toBe(false);
+
+      onLeavePractice.mockResolvedValue(true);
+      click('[data-action="open-library"]');
+      await settle(10);
+      expect(onLeavePractice).toHaveBeenCalledTimes(3);
+      expectSharedSheet(LINK);
+
+      // A later Practice page tries again for a later share.
+      click('[data-sheet="add-song"] [data-action="close-sheet"]');
+      onLeavePractice.mockImplementation(leave);
+      click('[data-action="open-template"][data-template-id="song-1"]');
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      app.receiveSharedText('https://youtu.be/AAAAAAAAAAA');
+      await settle(10);
+      expect(onLeavePractice).toHaveBeenCalledTimes(5);
+    });
+
+    it('waits while the built-in warm-up opens, and opens the sheet once it could not', async () => {
+      const open = createDeferred<PracticeTemplate | null>();
+      const app = mount({ onStartBuiltinWarmup: () => open.promise });
+      click('[data-action="start-builtin-warmup"]');
+
+      app.receiveSharedText(LINK);
+      await settle();
+      expect(sheetOpen()).toBe(false);
+
+      open.reject(new Error('gone'));
+      await settle();
+      expectSharedSheet(LINK);
+    });
+
+    it('waits while a song opens from its row in My songs, and opens the sheet once it could not', async () => {
+      const open = createDeferred<PracticeTemplate | null>();
+      const app = mount({ onOpenTemplateWithRange: () => open.promise });
+      app.setTemplates([createTemplate()]);
+      click('[data-action="open-my-songs"]');
+      click('[data-song-row="song-1"] [data-action="toggle-song-row"]');
+      click('[data-song-row="song-1"] [data-action="open-whole-song"]');
+
+      app.receiveSharedText(LINK);
+      await settle();
+      expect(sheetOpen()).toBe(false);
+
+      open.reject(new Error('gone'));
+      await settle();
+      expectSharedSheet(LINK);
+    });
+
+    it('waits while a stopped recording is recovered, and opens the sheet once none was found', async () => {
+      const recovering = createDeferred<LocalRecording | null>();
+      const app = mount({ onRecoverRecording: () => recovering.promise });
+      app.setRecoverableRecordings([createRecording({ id: 'partial-1', isFinal: false })]);
+      click('[data-action="recover-recording"][data-recording-id="partial-1"]');
+
+      app.receiveSharedText(LINK);
+      await settle();
+      expect(sheetOpen()).toBe(false);
+
+      recovering.resolve(null);
+      await settle();
+      expectSharedSheet(LINK);
+    });
+
+    it.each([
+      ['could not be added', (added: Deferred<PracticeTemplate | null>) => added.reject(new Error('decode'))],
+      ['was added as no song', (added: Deferred<PracticeTemplate | null>) => added.resolve(null)]
+    ])('waits while a song file is prepared, and opens the sheet once it %s', async (_case, end) => {
+      const added = createDeferred<PracticeTemplate | null>();
+      const app = mount({ onAddSongFile: () => added.promise });
+      const input = element<HTMLInputElement>('input[type="file"][data-song-file-input]');
+      Object.defineProperty(input, 'files', { value: [new File(['x'], 'x.mp3', { type: 'audio/mpeg' })], configurable: true });
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+
+      app.receiveSharedText(LINK);
+      await settle();
+      expect(sheetOpen()).toBe(false);
+
+      end(added);
       await settle();
       expectSharedSheet(LINK);
     });
@@ -700,7 +911,6 @@ describe('Android share and clipboard (redesign §7 R2-2)', () => {
 
     it.each([
       ['an empty clipboard', async () => ''],
-      ['a blank clipboard', async () => '  \n'],
       ['no text', async () => null],
       ['a failed read', async () => {
         throw new Error('SecurityException');
@@ -717,6 +927,110 @@ describe('Android share and clipboard (redesign §7 R2-2)', () => {
       expect(linkMessage()).toBe(COPY.noCopiedText);
       expect(onAddYouTubeSong).not.toHaveBeenCalled();
       expect(copiedTextButton()?.disabled).toBe(false);
+    });
+
+    it('fills the link row with a blank copied text and asks for a link, as the link check does', async () => {
+      const onAddYouTubeSong = vi.fn(async () => youtubeSong());
+      mount({ nativeClipboard: fakeClipboard('  \t'), onAddYouTubeSong });
+      click('[data-action="open-youtube-link-sheet"]');
+      await settle();
+
+      copiedTextButton()?.click();
+      await settle();
+
+      expect(linkInput().value).toBe('  \t');
+      expect(linkMessage()).toBe(COPY.rejection.empty);
+      expect(onAddYouTubeSong).not.toHaveBeenCalled();
+    });
+
+    it('puts a copied text of several lines on one line in the link row, and opens its video', async () => {
+      const added = createDeferred<PracticeTemplate>();
+      const onAddYouTubeSong = vi.fn(() => added.promise);
+      mount({ nativeClipboard: fakeClipboard(`${LINK}\r\nGreat song`), onAddYouTubeSong });
+      click('[data-action="open-youtube-link-sheet"]');
+      await settle();
+
+      copiedTextButton()?.click();
+      await settle();
+
+      expect(linkInput().value).toBe(`${LINK} Great song`);
+      expect(addSongMessage()).toBe('곡 준비 중…');
+      added.resolve(youtubeSong());
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      expect(onAddYouTubeSong).toHaveBeenCalledExactlyOnceWith(VIDEO);
+    });
+
+    it('ignores a read of an earlier sheet that ends while a later sheet is open', async () => {
+      const reads: Array<Deferred<string | null>> = [];
+      const clipboard = { hasText: vi.fn(async () => true), readText: vi.fn(() => {
+        const read = createDeferred<string | null>();
+        reads.push(read);
+        return read.promise;
+      }) };
+      const onAddYouTubeSong = vi.fn(async () => youtubeSong());
+      mount({ nativeClipboard: clipboard, onAddYouTubeSong });
+      click('[data-action="open-youtube-link-sheet"]');
+      await settle();
+      copiedTextButton()?.click();
+      click('[data-sheet="add-song"] [data-action="close-sheet"]');
+      click('[data-action="open-youtube-link-sheet"]');
+      await settle();
+
+      reads[0].resolve(LINK);
+      await settle();
+
+      expect(onAddYouTubeSong).not.toHaveBeenCalled();
+      expect(linkInput().value).toBe('');
+      expect(linkMessage()).toBe('');
+      expect(view()).toBe('home');
+      expect(copiedTextButton()?.disabled).toBe(false);
+    });
+
+    it('ignores an answer of an earlier sheet that ends while a later sheet is open', async () => {
+      const answers: Array<Deferred<boolean>> = [];
+      const clipboard = { hasText: vi.fn(() => {
+        const answer = createDeferred<boolean>();
+        answers.push(answer);
+        return answer.promise;
+      }), readText: vi.fn(async () => LINK) };
+      mount({ nativeClipboard: clipboard });
+      click('[data-action="open-youtube-link-sheet"]');
+      click('[data-sheet="add-song"] [data-action="close-sheet"]');
+      click('[data-action="open-youtube-link-sheet"]');
+
+      answers[0].resolve(true);
+      await settle();
+      expect(copiedTextButton()).toBeNull();
+      answers[1].resolve(false);
+      await settle();
+      expect(copiedTextButton()).toBeNull();
+    });
+
+    it('shows one button however often the clipboard says it holds text', async () => {
+      vi.mocked(document.hasFocus).mockReturnValue(false);
+      const clipboard = fakeClipboard();
+      mount({ nativeClipboard: clipboard });
+      click('[data-action="open-youtube-link-sheet"]');
+      window.dispatchEvent(new Event('focus'));
+      await settle();
+
+      expect(clipboard.hasText).toHaveBeenCalledTimes(2);
+      expect(root.querySelectorAll('[data-action="open-copied-text"]')).toHaveLength(1);
+    });
+
+    it('shows no button for an answer that comes while a song is prepared', async () => {
+      const answer = createDeferred<boolean>();
+      const clipboard = { hasText: vi.fn(() => answer.promise), readText: vi.fn(async () => LINK) };
+      mount({ nativeClipboard: clipboard, onAddYouTubeSong: () => new Promise<PracticeTemplate>(() => undefined) });
+      click('[data-action="open-youtube-link-sheet"]');
+      type(linkInput(), LINK);
+      click('[data-action="open-youtube-link"]');
+
+      answer.resolve(true);
+      await settle();
+
+      expect(addSongMessage()).toBe('곡 준비 중…');
+      expect(copiedTextButton()).toBeNull();
     });
 
     it('ignores a read that ends after the sheet closed, and reads again in the next sheet', async () => {
@@ -878,6 +1192,43 @@ describe('Android share and clipboard (redesign §7 R2-2)', () => {
       expect(view()).toBe('home');
       expect(sheetOpen()).toBe(true);
       expect(document.activeElement).toBe(linkInput());
+    });
+
+    it('lets a due ad choice ask first, and opens Home\'s sheet on the link field once it was saved', async () => {
+      const saving = createDeferred<boolean>();
+      const onOnboardingCompleted = vi.fn();
+      mount({ showOnboarding: true, onOnboardingCompleted, adConsent: 'unknown', practiceVisited: true, onAdChoice: () => saving.promise });
+      toStep3();
+
+      click('[data-action="onboarding-youtube-link"]');
+      await settle();
+      expect(onOnboardingCompleted).toHaveBeenCalledOnce();
+      expect(view()).toBe('home');
+      expect(adChoice()).not.toBeNull();
+      expect(sheetOpen()).toBe(false);
+
+      click('[data-sheet="ad-choice"] [data-action="choose-ad-consent"]');
+      await settle();
+      expect(sheetOpen()).toBe(false);
+      saving.resolve(true);
+      await settle();
+
+      expect(adChoice()).toBeNull();
+      expect(sheetOpen()).toBe(true);
+      expect(document.activeElement).toBe(linkInput());
+    });
+
+    it('keeps the sheet shut while an ad choice that could not be saved still asks', async () => {
+      mount({ showOnboarding: true, onOnboardingCompleted: vi.fn(), adConsent: 'unknown', practiceVisited: true, onAdChoice: async () => false });
+      toStep3();
+      click('[data-action="onboarding-youtube-link"]');
+      await settle();
+
+      click('[data-sheet="ad-choice"] [data-action="choose-ad-consent"]');
+      await settle();
+
+      expect(adChoice()).not.toBeNull();
+      expect(sheetOpen()).toBe(false);
     });
 
     it.each(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)('writes the YouTube item and its line in %s', (locale) => {
