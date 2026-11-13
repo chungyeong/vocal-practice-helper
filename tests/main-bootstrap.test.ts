@@ -3484,3 +3484,184 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     expect(harness.recordingStarts[0]?.templateId).toBe(song.id);
   });
 });
+
+// Redesign 2026-11 §7 "R2-2 구현 기준": main.ts listens for the AppShell plugin's share announcement before it reports
+// the share handler ready on the booted first screen, takes the one kept share on each announcement and on the ready
+// answer, and hands it to the app; on Android the add-song sheet asks the plugin's clipboard, never the web clipboard.
+describe('main.ts: the Android share and clipboard (redesign §7 R2-2)', () => {
+  const LINK = 'https://youtu.be/dQw4w9WgXcQ';
+  let shellCalls: Array<{ call: string; screen: string }> = [];
+  // The share the fake plugin keeps, and the clipboard it answers for.
+  let kept: string | null = null;
+  let clipboard: { has: boolean; text: string | null } = { has: false, text: null };
+  let failTake = false;
+  let nativePromise = vi.fn();
+
+  beforeEach(() => {
+    shellCalls = [];
+    kept = null;
+    clipboard = { has: false, text: null };
+    failTake = false;
+  });
+
+  afterEach(() => {
+    // Each booted app listens for the share announcement on the shared jsdom window; a later test never hears it.
+    for (const [type, listener] of vi.mocked(window.addEventListener).mock.calls) {
+      if (type === 'vocaldrill:share' && listener) {
+        window.removeEventListener(type, listener);
+      }
+    }
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(navigator, 'permissions');
+    Reflect.deleteProperty(navigator, 'clipboard');
+  });
+
+  /** The Android bridge with the AppShell plugin, which keeps one share and announces it once the app is ready, as native does. */
+  function stubAndroidShell(): void {
+    let shareReady = false;
+    const announce = () => {
+      if (shareReady && kept !== null) {
+        window.dispatchEvent(new Event('vocaldrill:share'));
+      }
+    };
+    nativePromise = vi.fn(async (plugin: string, method: string, options?: { ready?: boolean }) => {
+      shellCalls.push({ call: `${plugin}.${method}:${JSON.stringify(options)}`, screen: bannerScreen() });
+      switch (method) {
+        case 'setShareHandlerReady':
+          shareReady = options?.ready === true;
+          announce();
+          return undefined;
+        case 'takeSharedText': {
+          if (failTake) {
+            throw new Error('plugin gone');
+          }
+          const text = kept;
+          kept = null;
+          return text === null ? {} : { text };
+        }
+        case 'hasClipboardText':
+          return { value: clipboard.has };
+        case 'readClipboardText':
+          return clipboard.text === null ? {} : { text: clipboard.text };
+        default:
+          return undefined;
+      }
+    });
+    vi.stubGlobal('Capacitor', {
+      isNativePlatform: () => true,
+      getPlatform: () => 'android',
+      isPluginAvailable: (name: string) => name === 'AppShell',
+      nativePromise
+    });
+    shareNow = (text) => {
+      kept = text;
+      announce();
+    };
+  }
+
+  // A share arriving while the app runs, announced as native announces it.
+  let shareNow: (text: string) => void = () => undefined;
+  function share(text: string): void {
+    shareNow(text);
+  }
+
+  const callsOf = (method: string) => shellCalls.filter((entry) => entry.call.startsWith(`AppShell.${method}:`));
+  const linkField = (root: HTMLElement) => root.querySelector<HTMLInputElement>('[data-sheet="add-song"] input[name="youtube-link"]');
+  const sheetShown = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-sheet-layer="add-song"]')?.hidden === false;
+
+  it('listens first, reports the share handler ready once on the booted Home, and opens a share kept before it on Home\'s sheet', async () => {
+    stubAndroidShell();
+    kept = LINK;
+
+    const root = await boot();
+    await vi.waitFor(() => expect(sheetShown(root)).toBe(true));
+
+    expect(callsOf('setShareHandlerReady')).toEqual([{ call: 'AppShell.setShareHandlerReady:{"ready":true}', screen: 'home' }]);
+    const listening = vi.mocked(window.addEventListener).mock.calls.findIndex(([type]) => type === 'vocaldrill:share');
+    const ready = nativePromise.mock.calls.findIndex(([, method]) => method === 'setShareHandlerReady');
+    expect(vi.mocked(window.addEventListener).mock.invocationCallOrder[listening]).toBeLessThan(nativePromise.mock.invocationCallOrder[ready]);
+    expect(currentView(root)).toBe('home');
+    expect(linkField(root)?.value).toBe(LINK);
+    // The announcement and the ready answer each took once; only one of them found the share.
+    await settle();
+    expect(callsOf('takeSharedText')).toHaveLength(2);
+    expect(callsOf('hasClipboardText')).toHaveLength(1);
+  });
+
+  it('opens a share announced later, and an announcement whose share was already taken changes nothing', async () => {
+    stubAndroidShell();
+    const root = await boot();
+    expect(sheetShown(root)).toBe(false);
+
+    share(`Watch ${LINK}`);
+    await vi.waitFor(() => expect(linkField(root)?.value).toBe(`Watch ${LINK}`));
+    const field = linkField(root);
+    if (!field) {
+      throw new Error('no link field');
+    }
+    field.value = 'typed by the student';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    window.dispatchEvent(new Event('vocaldrill:share'));
+    await settle();
+
+    expect(linkField(root)?.value).toBe('typed by the student');
+    expect(callsOf('hasClipboardText')).toHaveLength(1);
+  });
+
+  it('says a failed take and opens nothing', async () => {
+    stubAndroidShell();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const root = await boot();
+    failTake = true;
+
+    share(LINK);
+    await settle();
+
+    expect(sheetShown(root)).toBe(false);
+    expect(warn).toHaveBeenCalledWith('Vocal Drill app shell: taking the shared text failed', expect.objectContaining({ message: 'AppShell.takeSharedText failed: plugin gone' }));
+  });
+
+  it('never listens for a share in the web build', async () => {
+    const root = await boot();
+
+    expect(vi.mocked(window.addEventListener).mock.calls.some(([type]) => type === 'vocaldrill:share')).toBe(false);
+    window.dispatchEvent(new Event('vocaldrill:share'));
+    await settle();
+    expect(sheetShown(root)).toBe(false);
+  });
+
+  it('asks only the plugin clipboard on Android: whether it holds text as the sheet opens, its text on the tap', async () => {
+    stubAndroidShell();
+    clipboard = { has: true, text: 'https://example.com/' };
+    const query = vi.fn(async () => {
+      throw new Error('navigator.permissions must not be asked');
+    });
+    const readText = vi.fn(async () => {
+      throw new Error('navigator.clipboard must not be read');
+    });
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query } });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
+    const root = await boot();
+    expect(harness.appOptions?.onReadClipboardText).toBeUndefined();
+
+    click(root, '[data-action="open-youtube-link-sheet"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-action="open-copied-text"]')).not.toBeNull());
+    expect(callsOf('hasClipboardText')).toEqual([{ call: 'AppShell.hasClipboardText:{}', screen: 'home' }]);
+    expect(callsOf('readClipboardText')).toEqual([]);
+    click(root, '[data-action="open-copied-text"]');
+    await vi.waitFor(() => expect(linkField(root)?.value).toBe('https://example.com/'));
+
+    expect(callsOf('readClipboardText')).toHaveLength(1);
+    expect(root.querySelector('[data-youtube-link-message]')?.textContent).not.toBe('');
+    expect(query).not.toHaveBeenCalled();
+    expect(readText).not.toHaveBeenCalled();
+  });
+
+  it('gives the web build the web clipboard read and no app clipboard', async () => {
+    await boot();
+
+    expect(harness.appOptions?.onReadClipboardText).toBeTypeOf('function');
+    expect(harness.appOptions?.nativeClipboard).toBeUndefined();
+  });
+});

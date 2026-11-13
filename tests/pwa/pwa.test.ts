@@ -555,6 +555,14 @@ describe('PWA registration', () => {
     ]));
   });
 
+  // Redesign 2026-11 §7 R2-2: only the Android app receives shares; the web build is no Web Share Target.
+  it('declares no share target for the web app', async () => {
+    const manifest = JSON.parse(await readFile(new URL('../../public/manifest.webmanifest', import.meta.url), 'utf8')) as Record<string, unknown>;
+
+    expect(Object.keys(manifest)).not.toContain('share_target');
+    expect(JSON.stringify(manifest)).not.toMatch(/share/i);
+  });
+
   it('shows a static local preparation state before asynchronous app bootstrap replaces it', async () => {
     const index = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
 

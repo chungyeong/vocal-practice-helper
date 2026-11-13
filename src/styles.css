@@ -727,9 +727,11 @@ input, select {
 .onboarding-body h1 { max-inline-size: none; margin: 0; overflow: hidden; font-size: clamp(1rem, 5.2vw, 2.25rem); letter-spacing: -0.02em; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 .onboarding-body .page-copy { margin: 0; }
 .onboarding-reasons { display: grid; gap: var(--space-2); margin: 0; padding-inline-start: var(--space-5); color: var(--color-ink); font-size: var(--text-base); line-height: var(--leading-body); }
-.onboarding-earphone, .onboarding-denied { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
+.onboarding-earphone, .onboarding-denied, .onboarding-option-note { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 .onboarding-denied { color: var(--color-ink); font-weight: 650; }
 .onboarding-actions, .onboarding-options { display: grid; gap: var(--space-3); margin-block-start: var(--space-2); }
+/* The line under the YouTube item belongs to it, so it sits closer to it than to the next item. */
+.onboarding-option-note { margin-block-start: calc(var(--space-2) - var(--space-3)); }
 .onboarding-message { min-block-size: var(--space-6); margin: 0; color: var(--color-danger); font-size: var(--text-sm); line-height: var(--leading-body); }
 .launch-ad-frame iframe { display: block; inline-size: 100%; block-size: 15rem; border: 0; background: var(--color-surface); }
 

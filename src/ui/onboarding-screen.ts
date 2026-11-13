@@ -1,12 +1,13 @@
-import { libraryCopy, onboardingCopy, practiceScreenCopy, type AppLocale, type OnboardingCopy } from '../i18n/catalog';
+import { libraryCopy, onboardingCopy, practiceScreenCopy, youtubeCopy, type AppLocale, type OnboardingCopy } from '../i18n/catalog';
 import { bottomSheetMarkup } from './bottom-sheet';
 import { songFileInputMarkup } from './home-screen';
 import { escapeAttribute, escapeHtml } from './practice-screen';
 
 /**
  * Markup of onboarding (S1, redesign §4 R1-5): three full-screen steps, each with the step marker n/3
- * and a skip. ① the value, ② the microphone and earphones with the permission request, ③ how to start. It has no
- * tab bar and no banner. The earphone guide of ② is shown again from Settings in a sheet without the request.
+ * and a skip. ① the value, ② the microphone and earphones with the permission request, ③ how to start, a YouTube link
+ * first (§7 R2-2). It has no tab bar and no banner. The earphone guide of ② is shown again from Settings in a sheet
+ * without the request.
  */
 
 export type OnboardingStep = 1 | 2 | 3;
@@ -57,12 +58,14 @@ function microphoneStepMarkup(copy: OnboardingCopy, state: OnboardingScreenState
 
 function startStepMarkup(state: OnboardingScreenState, copy: OnboardingCopy, disabled: string): string {
   const library = libraryCopy(state.locale);
-  const option = (action: string, label: string, busy = false) => `<button class="button button-secondary button-wide" type="button" data-action="${action}"${busy ? ' aria-busy="true"' : ''}${disabled}>${escapeHtml(label)}</button>`;
+  const option = (action: string, label: string, busy = false, describedBy = '') => `<button class="button button-secondary button-wide" type="button" data-action="${action}"${busy ? ' aria-busy="true"' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''}${disabled}>${escapeHtml(label)}</button>`;
   const denied = state.microphone === 'denied'
     ? `<p class="onboarding-denied" data-onboarding-microphone-denied>${escapeHtml(copy.microphoneDenied)}</p>`
     : '';
   return `<h1 id="onboarding-title">${escapeHtml(copy.startTitle)}</h1>${denied}`
     + '<div class="onboarding-options">'
+    + option('onboarding-youtube-link', youtubeCopy(state.locale).linkTile, false, 'onboarding-youtube-note')
+    + `<p class="onboarding-option-note" id="onboarding-youtube-note" data-onboarding-youtube-note>${escapeHtml(copy.youtubeOptionNote)}</p>`
     + option('pick-song-file', library.fileTile, state.busy)
     + option('start-builtin-warmup', library.warmupTile)
     + option('start-free-sing', library.freeSingTile)
