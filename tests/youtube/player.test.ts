@@ -353,6 +353,16 @@ describe('the YouTube player iframe and the IFrame API', () => {
     await advance(1);
 
     expect(harness.statuses).toEqual(['loading', 'unreachable']);
+
+    // The half-loaded script is replaced on retry, and the player is made once the new one is ready.
+    const halfLoaded = harness.scripts()[0];
+    harness.player.retry();
+    expect(harness.scripts()).toHaveLength(1);
+    expect(harness.scripts()[0]).not.toBe(halfLoaded);
+    harness.loadApi();
+    await flushMicrotasks();
+    harness.fake.last.ready();
+    expect(harness.statuses).toEqual(['loading', 'unreachable', 'loading', 'ready']);
   });
 
   it('says the video could not be played when the player is not ready in 15 s', async () => {
@@ -397,6 +407,32 @@ describe('the YouTube player iframe and the IFrame API', () => {
 
     expect(harness.statuses).toEqual(['loading']);
     expect(harness.host.querySelector('iframe')).toBeNull();
+  });
+
+  it('ignores a late ready, state or error of the video it showed before the one it shows now', async () => {
+    const harness = setup({ apiLoaded: true });
+    harness.player.mount(harness.host, VIDEO, 'YouTube player');
+    await flushMicrotasks();
+    const first = harness.fake.last;
+    harness.player.mount(harness.host, OTHER_VIDEO, 'YouTube player');
+    await flushMicrotasks();
+    const second = harness.fake.last;
+    expect(second).not.toBe(first);
+
+    first.ready();
+    expect(harness.statuses).toEqual(['loading', 'loading']);
+    second.ready();
+    const onEnded = vi.fn();
+    void harness.player.play({ segment: range(10, 20), tempoRate: 1, onEnded });
+    await advance(500);
+    first.emit(YT_STATE.PAUSED);
+    first.emit(YT_STATE.ENDED);
+    first.error(150);
+
+    expect(harness.studentPauses).toBe(0);
+    expect(onEnded).not.toHaveBeenCalled();
+    expect(harness.statuses).toEqual(['loading', 'loading', 'ready']);
+    expect(harness.player.playbackPositionSec).toBeCloseTo(10.44, 1);
   });
 
   it('makes only the latest video when the song changes while the API loads', async () => {
@@ -453,7 +489,10 @@ describe('a pass from A to B', () => {
     harness.fake.staleReadsAfterSeek = 6;
     const secondEnd = vi.fn();
     void harness.player.play({ segment: range(10, 12), tempoRate: 1, onEnded: secondEnd });
-    await advance(400);
+    await advance(100);
+    // Nor is the old time told as the play position.
+    expect(harness.player.playbackPositionSec).toBeNull();
+    await advance(300);
     expect(secondEnd).not.toHaveBeenCalled();
     expect(harness.player.playbackPositionSec).toBeGreaterThanOrEqual(10);
 
@@ -478,6 +517,22 @@ describe('a pass from A to B', () => {
     expect(whole).not.toHaveBeenCalled();
     harness.fake.last.end();
     expect(whole).toHaveBeenCalledTimes(1);
+  });
+
+  it('never ends the next pass on an ENDED of the video end that arrives after it was asked', async () => {
+    const harness = await readyPlayer();
+    harness.fake.last.durationSec = 20;
+    void harness.player.play({ segment: range(18, 25), tempoRate: 1, onEnded: vi.fn() });
+    await advance(500);
+    harness.fake.last.end();
+
+    const next = vi.fn();
+    void harness.player.play({ segment: range(5, 8), tempoRate: 1, onEnded: next });
+    harness.fake.last.emit(YT_STATE.ENDED);
+    await advance(1_000);
+    expect(next).not.toHaveBeenCalled();
+    await advance(2_400);
+    expect(next).toHaveBeenCalledTimes(1);
   });
 
   it('plays a pass at the tempo when the player offers it, and at 1 otherwise', async () => {

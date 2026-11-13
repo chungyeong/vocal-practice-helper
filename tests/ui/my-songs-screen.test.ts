@@ -952,6 +952,21 @@ describe('My songs and the add-song sheet (redesign §4 R1-4, S7 and S3)', () =>
       expect(root.querySelector('[data-action="open-copied-youtube-link"]')).toBeNull();
     });
 
+    it('shows no copied video for the read of an earlier open that answers after the sheet opened again', async () => {
+      const reads: Array<(text: string | null) => void> = [];
+      await openMySongs([createTemplate()], { onReadClipboardText: () => new Promise((resolve) => reads.push(resolve)) });
+      click('[data-action="open-add-song-sheet"]');
+      click('[data-sheet="add-song"] [data-action="close-sheet"]');
+      click('[data-action="open-add-song-sheet"]');
+
+      reads[0](`https://youtu.be/${VIDEO}`);
+      await settle();
+      expect(root.querySelector('[data-action="open-copied-youtube-link"]')).toBeNull();
+      reads[1](`https://youtu.be/${VIDEO}`);
+      await settle();
+      expect(root.querySelectorAll('[data-action="open-copied-youtube-link"]')).toHaveLength(1);
+    });
+
     it('shows the YouTube badge on a YouTube song row', async () => {
       await openMySongs([createTemplate(), youtubeSong()]);
 

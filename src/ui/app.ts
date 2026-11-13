@@ -2047,6 +2047,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     copiedVideoId = null;
     const opening = ++addSongSheetOpening;
     if (view === 'practice') {
+      // Practice keeps its sheets in the page: the add-song sheet is drawn again, so nothing of an earlier open shows.
+      const layer = root.querySelector<HTMLElement>('[data-sheet-layer="add-song"]');
+      layer?.insertAdjacentHTML('beforebegin', addSongSheetMarkup(addSongSheetState(locale, libraryView(), true)));
+      layer?.remove();
       openPracticeSheet('add-song');
     } else {
       addSongSheetOpen = true;
@@ -4084,7 +4088,8 @@ function renderView(
       ? adChoiceSheetMarkup({ locale, saving: nativeAds.adChoice.saving, message: nativeAds.adChoice.message, privacyLink: privacyPolicyLink(settingsDataCopy(locale)) })
       : '';
     container.innerHTML = homeScreenMarkup({ locale, templates, lastPractice, recovery, addingSong: library.addingSong }) + tabBarMarkup(locale, 'home')
-      + addSongSheetMarkup(addSongSheetState(locale, library, false)) + adChoice;
+      // Home renders the add-song sheet only while it is open, as its ad choice sheet; its file tile keeps its own input.
+      + (library.addSongSheetOpen ? addSongSheetMarkup(addSongSheetState(locale, library, false)) : '') + adChoice;
   }
 
   if (view === 'my-songs') {

@@ -494,8 +494,9 @@ input, select {
    back) and 16:9 but at least 200 px high; the app lays the player over it from beside the page, so a render never
    loads the video again. Below it the range bar without a waveform, or the hint that playing lets a range be chosen.
    A video that cannot play shows why in its place, wrapped and as high as its text and buttons need. */
-.practice-media-youtube { gap: var(--space-2); }
-.youtube-slot { display: grid; min-block-size: 12.5rem; margin-inline: calc(var(--space-4) * -1); aspect-ratio: 16 / 9; background: var(--color-focus-status); }
+.practice-media-youtube { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+/* The column and the place take the screen's width; their 16:9 height never widens them past it. */
+.youtube-slot { display: grid; inline-size: calc(100% + 2 * var(--space-4)); min-inline-size: 0; min-block-size: 12.5rem; margin-inline: calc(var(--space-4) * -1); aspect-ratio: 16 / 9; background: var(--color-focus-status); }
 .practice-media-youtube:not([data-youtube-status="loading"]):not([data-youtube-status="ready"]) .youtube-slot { aspect-ratio: auto; }
 .youtube-panel { display: grid; align-content: center; gap: var(--space-3); padding: var(--space-4); }
 .youtube-panel-message { margin: 0; color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; line-height: var(--leading-body); }

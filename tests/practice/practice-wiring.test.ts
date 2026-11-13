@@ -2788,8 +2788,10 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
     await vi.waitFor(async () => expect(await harness.stored(song.id)).toMatchObject({ tempoRate: 0.75, source: { durationSec: 212.5 } }));
     await vi.waitFor(() => expect(harness.view.updatePracticeSong).toHaveBeenCalledWith(expect.objectContaining({ source: expect.objectContaining({ durationSec: 212.5 }) })));
     // The length is known now: a later report of the player saves nothing.
+    const shown = harness.view.updatePracticeSong.mock.calls.length;
     harness.wiring.youtubeDurationKnown(300);
     await flushPromises();
+    expect(harness.view.updatePracticeSong).toHaveBeenCalledTimes(shown);
     expect((await harness.stored(song.id)).source.durationSec).toBe(212.5);
     expect(harness.wiring.currentTemplate()).toMatchObject({ source: { durationSec: 212.5 } });
   });

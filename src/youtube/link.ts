@@ -17,7 +17,6 @@ const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const YOUTUBE_HOSTS: ReadonlySet<string> = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be']);
 // A link of a share text: an optional http(s) scheme, the host as written, then the path, the query and a fragment.
 const LINK = /^(?:(https?):\/\/)?([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/i;
-const OTHER_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 // Characters around a link in a share text: before it anything but a letter or digit, after it closing punctuation
 // and any character a link never ends with.
 const LEADING_NOISE = /^[^A-Za-z0-9]+/;
@@ -55,11 +54,11 @@ interface YouTubeLinkParts {
   query: string;
 }
 
-/** The parts of a link naming an allowed YouTube host; null for any other text or address. */
+/**
+ * The parts of a link naming an allowed YouTube host; null for any other text or address. Another scheme leaves its
+ * colon in the host part, so no allowed host matches it.
+ */
 function youtubeLinkOf(token: string): YouTubeLinkParts | null {
-  if (!/^https?:\/\//i.test(token) && OTHER_SCHEME.test(token)) {
-    return null;
-  }
   const parts = LINK.exec(token);
   if (!parts) {
     return null;

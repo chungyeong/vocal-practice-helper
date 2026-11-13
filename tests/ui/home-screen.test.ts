@@ -784,7 +784,8 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
       // Home keeps one file input, beside its file tile.
       expect(root.querySelectorAll('input[data-song-file-input]')).toHaveLength(1);
       back();
-      expect(element<HTMLElement>('[data-sheet-layer="add-song"]').hidden).toBe(true);
+      // Home renders the sheet only while it is open.
+      expect(root.querySelector('[data-sheet-layer="add-song"]')).toBeNull();
       expect(view()).toBe('home');
       expect(overlay).toEqual([true, false]);
     });

@@ -100,6 +100,9 @@ describe('parseYouTubeLink refuses every other address with its reason', () => {
     expect(parseYouTubeLink('https://www.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG')).toEqual({ ok: false, reason: 'playlist-only' });
     expect(parseYouTubeLink('https://www.youtube.com/watch?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG')).toEqual({ ok: false, reason: 'playlist-only' });
     expect(parseYouTubeLink('https://music.youtube.com/playlist?list=OLAK5uy_abc')).toEqual({ ok: false, reason: 'playlist-only' });
+    // The embed of a playlist names it where a video id goes, in 11 characters.
+    expect(parseYouTubeLink('https://www.youtube.com/embed/videoseries?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG')).toEqual({ ok: false, reason: 'playlist-only' });
+    expect(parseYouTubeLink('https://www.youtube.com/embed/videoseries')).toEqual({ ok: false, reason: 'no-video-id' });
   });
 
   it.each([

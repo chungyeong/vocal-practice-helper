@@ -1511,6 +1511,55 @@ describe('the practice screen of a YouTube song (redesign §7 R2-1)', () => {
     expect(overlay).toEqual([true, false]);
   });
 
+  it('opens the add-song sheet over Practice afresh each time: no copied video, link or line of the last open', async () => {
+    const reads = [`https://youtu.be/${VIDEO}`, null];
+    const { app } = await openYouTube(youtubeSong(), { onReadClipboardText: async () => reads.shift() ?? null, onAddYouTubeSong: async () => null });
+    app.setYouTubePlayerStatus('blocked', []);
+    const sheet = () => element<HTMLElement>('[data-sheet="add-song"]');
+
+    element('[data-youtube-panel] [data-action="open-add-song-sheet"]').click();
+    await vi.waitFor(() => expect(sheet().querySelector('[data-action="open-copied-youtube-link"]')).not.toBeNull());
+    const input = sheet().querySelector<HTMLInputElement>('input[name="youtube-link"]');
+    if (!input) {
+      throw new Error('the link field is missing');
+    }
+    input.value = 'not a link';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    element('[data-sheet="add-song"] [data-action="open-youtube-link"]').click();
+    expect(element('[data-youtube-link-message]').textContent).not.toBe('');
+    expect(app.handleBack()).toBe('handled');
+
+    element('[data-youtube-panel] [data-action="open-add-song-sheet"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(sheet().querySelector('[data-action="open-copied-youtube-link"]')).toBeNull();
+    expect(sheet().querySelector<HTMLInputElement>('input[name="youtube-link"]')?.value).toBe('');
+    expect(element('[data-youtube-link-message]').textContent).toBe('');
+  });
+
+  it('shows no copied video in Practice when the clipboard answers after the sheet closed, or for an earlier open', async () => {
+    const reads: Array<(text: string | null) => void> = [];
+    const { app } = await openYouTube(youtubeSong(), { onReadClipboardText: () => new Promise((resolve) => reads.push(resolve)) });
+    app.setYouTubePlayerStatus('blocked', []);
+    const copied = () => root.querySelectorAll('[data-sheet="add-song"] [data-action="open-copied-youtube-link"]');
+
+    element('[data-youtube-panel] [data-action="open-add-song-sheet"]').click();
+    expect(app.handleBack()).toBe('handled');
+    reads[0](`https://youtu.be/${VIDEO}`);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(copied()).toHaveLength(0);
+
+    element('[data-youtube-panel] [data-action="open-add-song-sheet"]').click();
+    expect(app.handleBack()).toBe('handled');
+    element('[data-youtube-panel] [data-action="open-add-song-sheet"]').click();
+    reads[1](`https://youtu.be/${VIDEO}`);
+    reads[2](`https://youtu.be/${VIDEO}`);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // Only the read of this open shows its copied video.
+    expect(copied()).toHaveLength(1);
+  });
+
   it('makes the player take no press while S4a or the recording check is open', async () => {
     const { app } = await openYouTube(youtubeSong());
     app.setYouTubePlayerStatus('ready', [1]);
