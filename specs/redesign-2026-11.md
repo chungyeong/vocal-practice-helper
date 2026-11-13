@@ -278,7 +278,7 @@
   - 백그라운드로 가면 일시정지한다(지금 규칙). 녹음은 내 목소리(와 카메라)만 저장하고 영상 소리는 녹음하지 않는다. 녹음의 곡 id는 YouTube 곡 id다.
   - 내 곡과 홈: 내 곡과 홈 최근 곡 줄의 소스 배지는 "YouTube"이고 키 요약은 보이지 않는다. 홈 최근 곡·이어서 연습 카드에 YouTube 곡 제목이 보이면 그 홈 화면에는 배너를 두지 않는다(§8; 곡 목록을 읽기 전에는 배너를 요청하지 않는다). 시트가 닫혀도 YouTube 제목이 보이는 동안에는 배너가 다시 나오지 않는다. 썸네일은 보이지 않는다.
   - CSP(웹·Android, 다섯 곳 모두): `frame-src https://www.youtube.com https://www.youtube-nocookie.com`, `script-src`에 `https://www.youtube.com https://s.ytimg.com`, `connect-src`에 `https://www.youtube.com`(oEmbed). 다른 출처는 더하지 않는다.
-  - 개인정보처리방침(ko·en)과 docs/PLAY-RELEASE.md Data safety 메모: YouTube 곡을 열면 YouTube(Google)가 영상 재생에 필요한 데이터를 받는다. 링크·제목·구간은 기기에만 저장한다.
+  - 개인정보처리방침(ko·en)과 docs/PLAY-RELEASE.md Data safety 메모: YouTube 곡을 열면 YouTube(Google)가 영상 재생에 필요한 데이터를 받는다. 링크·제목·구간은 기기에만 저장한다. 방침의 YouTube 문단은 앱이 YouTube API 서비스(IFrame 플레이어, oEmbed)를 쓴다는 점과, YouTube 영상을 재생하면 YouTube 서비스 약관(`https://www.youtube.com/t/terms`)이 적용되고 Google 개인정보처리방침(`https://policies.google.com/privacy`)에 따라 처리된다는 점을 두 링크와 함께 적는다(YouTube API 서비스 개발자 정책). 방침 내용이 바뀌므로 시행일을 2026-11-13으로 바꾼다(2026-11-13 오케스트레이터 개정).
   - 6개 언어 문구, 320px 한 줄 규칙, 안전 영역 규칙을 새 문구와 화면에 적용한다.
 
 ## 8. 광고(Android)
