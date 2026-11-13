@@ -1,8 +1,8 @@
 import { findMatchingSection } from '../domain/sections';
 import { recentSongs } from '../domain/library';
 import { practiceRange } from '../domain/models';
-import { libraryCopy, nativeAdCopy, sectionCopy, uiFeedbackMessage, type AppLocale, type LibraryCopy } from '../i18n/catalog';
-import type { PracticeTemplate } from '../storage/local-store';
+import { libraryCopy, nativeAdCopy, sectionCopy, uiFeedbackMessage, youtubeCopy, type AppLocale, type LibraryCopy } from '../i18n/catalog';
+import { isYouTubeTemplate, type PracticeTemplate } from '../storage/local-store';
 import { bottomSheetMarkup } from './bottom-sheet';
 import { escapeAttribute, escapeHtml, rangeText } from './practice-screen';
 
@@ -37,6 +37,7 @@ const ICONS = {
   file: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
   warmup: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l5-5 4 4 8-8"/><path d="M15 8h5v5"/></svg>',
   freeSing: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+  youtube: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg>',
   play: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
   home: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>',
   songs: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>'
@@ -48,8 +49,8 @@ export function homeScreenMarkup(state: HomeScreenState): string {
     + `<header class="tab-header"><h1 id="home-title" class="tab-title">${escapeHtml(copy.homeTitle)}</h1><button class="button button-quiet icon-button" type="button" data-action="open-settings" aria-label="${escapeAttribute(copy.settingsAction)}">${ICONS.settings}</button></header>`
     + '<p class="home-message" role="status"></p>'
     + resumeCardMarkup(state.templates, state.lastPractice, state.locale)
-    + newStartMarkup(copy, state.addingSong)
-    + recentSongsMarkup(state.templates, copy)
+    + newStartMarkup(copy, state.locale, state.addingSong)
+    + recentSongsMarkup(state.templates, state.locale, copy)
     + state.recovery
     + '</div>';
 }
@@ -76,6 +77,40 @@ export function keyAndTempoSummary(template: PracticeTemplate, copy: LibraryCopy
   return tempoPercent === 100 ? key : `${key} · ${copy.tempoSummary(tempoPercent)}`;
 }
 
+/** The song of the resume card: the last practice song when it is listed, none when it could not be read. */
+function resumeSongOf(templates: readonly PracticeTemplate[], lastPractice: LastPracticeState): PracticeTemplate | null {
+  if (lastPractice.lastPracticeReadFailed) {
+    return null;
+  }
+  return templates.find((listed) => listed.id === lastPractice.lastPracticeTemplateId && listed.type === 'song') ?? null;
+}
+
+/** The resume card's summary: a YouTube song has no key, only its tempo when it is not 100% (redesign §7 R2-1). */
+function resumeSummary(template: PracticeTemplate, copy: LibraryCopy): string {
+  if (!isYouTubeTemplate(template)) {
+    return keyAndTempoSummary(template, copy);
+  }
+  const tempoPercent = Math.round((template.tempoRate ?? 1) * 100);
+  return tempoPercent === 100 ? '' : copy.tempoSummary(tempoPercent);
+}
+
+/** The source badge of a song in My songs and on Home: YouTube or a file (redesign §7 R2-1, My songs and Home). */
+export function sourceBadgeText(song: PracticeTemplate, locale: AppLocale): string {
+  return isYouTubeTemplate(song) ? youtubeCopy(locale).badge : libraryCopy(locale).fileBadge;
+}
+
+/**
+ * Whether Home shows the title of a YouTube song, in the resume card or a recent row (redesign §8, §7 R2-1): that
+ * Home has no banner. Before the song list was read it may show one, so it counts as shown.
+ */
+export function homeShowsYouTubeTitle(templates: readonly PracticeTemplate[] | null, lastPractice: LastPracticeState): boolean {
+  if (templates === null) {
+    return true;
+  }
+  const resume = resumeSongOf(templates, lastPractice);
+  return (resume !== null && isYouTubeTemplate(resume)) || recentSongs(templates, 3).some(isYouTubeTemplate);
+}
+
 /**
  * The resume card: the last practice song with its current range, named by the saved section equal to it, as the
  * whole song, or by its times, its key and tempo, and the button that opens it. Without such a song a short hint
@@ -86,7 +121,7 @@ function resumeCardMarkup(templates: readonly PracticeTemplate[], lastPractice: 
     return `<p class="resume-card resume-card-failure" data-resume-read-failure role="status">${escapeHtml(uiFeedbackMessage(locale, 'last-practice-read-failed'))}</p>`;
   }
   const copy = libraryCopy(locale);
-  const template = templates.find((listed) => listed.id === lastPractice.lastPracticeTemplateId && listed.type === 'song');
+  const template = resumeSongOf(templates, lastPractice);
   if (!template) {
     return `<p class="resume-card resume-card-empty" data-resume-empty>${escapeHtml(copy.resumeEmpty)}</p>`;
   }
@@ -95,14 +130,18 @@ function resumeCardMarkup(templates: readonly PracticeTemplate[], lastPractice: 
   const range = section ? section.name : template.segment === null ? sectionCopy(locale).wholeSong : rangeText(practiceRange(template.segment, durationSec));
   return `<section class="resume-card" data-resume-card aria-labelledby="resume-title"><p class="kicker" id="resume-title">${escapeHtml(copy.resumeTitle)}</p>`
     + `<strong class="resume-name" data-resume-name data-user-copy>${escapeHtml(template.name)}</strong>`
-    + `<p class="resume-meta"><span data-resume-range data-user-copy>${escapeHtml(range)}</span><span data-resume-summary>${escapeHtml(keyAndTempoSummary(template, copy))}</span></p>`
+    + `<p class="resume-meta"><span data-resume-range data-user-copy>${escapeHtml(range)}</span><span data-resume-summary>${escapeHtml(resumeSummary(template, copy))}</span></p>`
     + `<button class="button button-primary button-wide" type="button" data-action="resume-practice" data-resume-template-id="${escapeAttribute(template.id)}">${escapeHtml(copy.resumeAction)}</button></section>`;
 }
 
-/** The three new start tiles: a file opens the system file picker at once, a warm-up or free sing opens Practice. */
-function newStartMarkup(copy: LibraryCopy, addingSong: boolean): string {
+/**
+ * The four new start tiles: a YouTube link opens the add-song sheet at its link row (redesign §7 R2-1, entry), a file
+ * opens the system file picker at once, a warm-up or free sing opens Practice.
+ */
+function newStartMarkup(copy: LibraryCopy, locale: AppLocale, addingSong: boolean): string {
   const tile = (action: string, icon: string, label: string, busy = false) => `<button class="start-tile" type="button" data-action="${action}"${busy ? ' aria-busy="true"' : ''}>${icon}<span>${escapeHtml(label)}</span></button>`;
   return `<section class="new-start" data-new-start aria-labelledby="new-start-title"><h2 id="new-start-title" class="tab-section-title">${escapeHtml(copy.newStartTitle)}</h2><div class="start-tiles">`
+    + tile('open-youtube-link-sheet', ICONS.youtube, youtubeCopy(locale).linkTile)
     + tile('pick-song-file', ICONS.file, copy.fileTile, addingSong)
     + tile('start-builtin-warmup', ICONS.warmup, copy.warmupTile)
     + tile('start-free-sing', ICONS.freeSing, copy.freeSingTile)
@@ -110,13 +149,15 @@ function newStartMarkup(copy: LibraryCopy, addingSong: boolean): string {
 }
 
 /** The three most recently practised songs, each with its summary and a play button that opens it; none without songs. */
-function recentSongsMarkup(templates: readonly PracticeTemplate[], copy: LibraryCopy): string {
+function recentSongsMarkup(templates: readonly PracticeTemplate[], locale: AppLocale, copy: LibraryCopy): string {
   const songs = recentSongs(templates, 3);
   if (songs.length === 0) {
     return '';
   }
   const rows = songs.map((song) => {
-    const summary = `${copy.fileBadge} · ${copy.sectionCount(song.sections?.length ?? 0)} · ${copy.keySummary(song.semitoneShift)}`;
+    // A YouTube song has no key to sum up (redesign §7 R2-1, My songs and Home).
+    const parts = [sourceBadgeText(song, locale), copy.sectionCount(song.sections?.length ?? 0)];
+    const summary = (isYouTubeTemplate(song) ? parts : [...parts, copy.keySummary(song.semitoneShift)]).join(' · ');
     return `<li class="recent-song" data-recent-song><span class="row-main"><strong data-recent-name data-user-copy>${escapeHtml(song.name)}</strong><small data-recent-summary>${escapeHtml(summary)}</small></span>`
       + `<button class="round-play" type="button" data-action="open-template" data-template-id="${escapeAttribute(song.id)}" aria-label="${escapeAttribute(copy.openSong(song.name))}">${ICONS.play}</button></li>`;
   }).join('');

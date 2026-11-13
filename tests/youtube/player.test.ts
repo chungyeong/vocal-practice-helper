@@ -1,0 +1,709 @@
+// @vitest-environment jsdom
+
+import { LocalPracticeSession, type PracticeProgressEvent } from '../../src/app-runtime';
+import {
+  createYouTubePlayer,
+  IFRAME_API_URL,
+  YOUTUBE_READY_TIMEOUT_MS,
+  YT_STATE,
+  type YouTubeApiWindow,
+  type YouTubePlayer,
+  type YouTubePlayerStatus,
+  type YTPlayer,
+  type YTPlayerOptions
+} from '../../src/youtube/player';
+import type { PracticeTemplate } from '../../src/storage/local-store';
+
+// Redesign 2026-11 §7 "R2-1 구현 기준" 플레이어, 재생·구간, 속도, 차단·오류, 백그라운드 against a fake IFrame API that
+// behaves like the real one where it matters: a state change the app asks for arrives later, getDuration is 0 until
+// the first PLAYING, getCurrentTime tells the old time for a few reads after a seek, a seek from ENDED or CUED plays,
+// and BUFFERING comes before PLAYING.
+
+const VIDEO = 'dQw4w9WgXcQ';
+const OTHER_VIDEO = 'AAAAAAAAAAA';
+const ORIGIN = 'https://localhost';
+
+class FakeYTPlayer implements YTPlayer {
+  state: number = YT_STATE.UNSTARTED;
+  /** The video time at `since` (Date.now(), faked), advancing at the rate while PLAYING. */
+  private timeSec = 0;
+  private since = 0;
+  rate = 1;
+  durationSec = 180;
+  private durationShown = false;
+  /** Reads of getCurrentTime still telling the time before the last seek. */
+  staleReads = 0;
+  private staleTimeSec = 0;
+  videoId: string;
+  readonly calls: Array<string | [string, number]> = [];
+  destroyed = false;
+
+  constructor(readonly iframe: HTMLIFrameElement, readonly options: YTPlayerOptions, private readonly fake: FakeYouTube) {
+    this.videoId = /embed\/([^?]+)/.exec(iframe.src)?.[1] ?? '';
+  }
+
+  private now(): number {
+    if (this.state !== YT_STATE.PLAYING) {
+      return this.timeSec;
+    }
+    return Math.min(this.durationSec, this.timeSec + ((Date.now() - this.since) / 1000) * this.rate);
+  }
+
+  private freeze(): void {
+    this.timeSec = this.now();
+    this.since = Date.now();
+  }
+
+  /** A state change the player reports itself, at once. */
+  emit(state: number): void {
+    this.freeze();
+    this.state = state;
+    if (state === YT_STATE.PLAYING) {
+      this.durationShown = true;
+    }
+    this.options.events.onStateChange({ target: this, data: state });
+  }
+
+  private later(change: () => void): void {
+    setTimeout(() => {
+      if (!this.destroyed) {
+        change();
+      }
+    }, this.fake.latencyMs);
+  }
+
+  ready(): void {
+    this.options.events.onReady({ target: this });
+  }
+
+  error(code: number): void {
+    this.options.events.onError({ target: this, data: code });
+  }
+
+  playVideo(): void {
+    this.calls.push('play');
+    this.later(() => {
+      if (this.state !== YT_STATE.PLAYING) {
+        this.emit(YT_STATE.BUFFERING);
+        this.emit(YT_STATE.PLAYING);
+      }
+    });
+  }
+
+  pauseVideo(): void {
+    this.calls.push('pause');
+    this.later(() => {
+      if (this.state === YT_STATE.PLAYING || this.state === YT_STATE.BUFFERING) {
+        this.emit(YT_STATE.PAUSED);
+      }
+    });
+  }
+
+  seekTo(seconds: number): void {
+    this.calls.push(['seek', seconds]);
+    this.staleTimeSec = this.now();
+    this.staleReads = this.fake.staleReadsAfterSeek;
+    this.timeSec = seconds;
+    this.since = Date.now();
+    // A seek from the end or a cued video plays it.
+    if (this.state === YT_STATE.ENDED || this.state === YT_STATE.CUED) {
+      this.later(() => {
+        this.emit(YT_STATE.BUFFERING);
+        this.emit(YT_STATE.PLAYING);
+      });
+    }
+  }
+
+  cueVideoById(options: { videoId: string; startSeconds?: number }): void {
+    this.calls.push(['cue', options.startSeconds ?? 0]);
+    this.videoId = options.videoId;
+    this.timeSec = options.startSeconds ?? 0;
+    this.later(() => this.emit(YT_STATE.CUED));
+  }
+
+  /** The video reaches its end by itself. */
+  end(): void {
+    this.timeSec = this.durationSec;
+    this.emit(YT_STATE.ENDED);
+  }
+
+  getCurrentTime(): number {
+    if (this.staleReads > 0) {
+      this.staleReads -= 1;
+      return this.staleTimeSec;
+    }
+    return this.now();
+  }
+
+  getDuration(): number {
+    return this.durationShown ? this.durationSec : 0;
+  }
+
+  getPlayerState(): number {
+    return this.state;
+  }
+
+  getVideoUrl(): string {
+    return `https://www.youtube.com/watch?v=${this.videoId}`;
+  }
+
+  setPlaybackRate(rate: number): void {
+    this.calls.push(['rate', rate]);
+    this.freeze();
+    this.rate = rate;
+  }
+
+  getAvailablePlaybackRates(): number[] {
+    return [...this.fake.availableRates];
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+  }
+}
+
+class FakeYouTube {
+  readonly players: FakeYTPlayer[] = [];
+  latencyMs = 30;
+  staleReadsAfterSeek = 3;
+  availableRates = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+
+  install(win: YouTubeApiWindow): void {
+    const fake = this;
+    win.YT = {
+      Player: class {
+        constructor(iframe: HTMLIFrameElement, options: YTPlayerOptions) {
+          const player = new FakeYTPlayer(iframe, options, fake);
+          fake.players.push(player);
+          return player;
+        }
+      } as unknown as NonNullable<YouTubeApiWindow['YT']>['Player']
+    };
+    win.onYouTubeIframeAPIReady?.();
+  }
+
+  get last(): FakeYTPlayer {
+    const player = this.players.at(-1);
+    if (!player) {
+      throw new Error('no player was created');
+    }
+    return player;
+  }
+}
+
+interface Harness {
+  player: YouTubePlayer;
+  fake: FakeYouTube;
+  win: YouTubeApiWindow;
+  host: HTMLElement;
+  statuses: YouTubePlayerStatus[];
+  durations: number[];
+  studentPauses: number;
+  studentPlays: number;
+  /** The IFrame API script elements the player appended. */
+  scripts(): HTMLScriptElement[];
+  /** Answers the latest script: the API loads (and installs the fake) or fails. */
+  loadApi(): void;
+  failApi(): void;
+}
+
+function setup(options: { apiLoaded?: boolean } = {}): Harness {
+  const fake = new FakeYouTube();
+  const win: YouTubeApiWindow = {};
+  const host = document.createElement('div');
+  document.body.append(host);
+  const counts = { pauses: 0, plays: 0 };
+  const statuses: YouTubePlayerStatus[] = [];
+  const durations: number[] = [];
+  if (options.apiLoaded) {
+    fake.install(win);
+  }
+  const player = createYouTubePlayer({
+    window: win,
+    document,
+    origin: ORIGIN,
+    onStatus: (status) => statuses.push(status),
+    onDuration: (durationSec) => durations.push(durationSec),
+    onStudentPause: () => {
+      counts.pauses += 1;
+    },
+    onStudentPlay: () => {
+      counts.plays += 1;
+    }
+  });
+  const scripts = () => Array.from(document.head.querySelectorAll<HTMLScriptElement>(`script[src="${IFRAME_API_URL}"]`));
+  return {
+    player,
+    fake,
+    win,
+    host,
+    statuses,
+    durations,
+    get studentPauses() {
+      return counts.pauses;
+    },
+    get studentPlays() {
+      return counts.plays;
+    },
+    scripts,
+    loadApi: () => fake.install(win),
+    failApi: () => scripts().at(-1)?.dispatchEvent(new Event('error'))
+  };
+}
+
+/** Mounts the video on an already loaded API and makes the player ready. */
+async function readyPlayer(options: { videoId?: string } = {}): Promise<Harness> {
+  const harness = setup({ apiLoaded: true });
+  harness.player.mount(harness.host, options.videoId ?? VIDEO, 'YouTube player');
+  await flushMicrotasks();
+  harness.fake.last.ready();
+  return harness;
+}
+
+async function flushMicrotasks(): Promise<void> {
+  for (let index = 0; index < 5; index += 1) {
+    await Promise.resolve();
+  }
+}
+
+async function advance(ms: number): Promise<void> {
+  await vi.advanceTimersByTimeAsync(ms);
+}
+
+const range = (startSec: number, endSec: number) => ({ startSec, endSec, sourceDurationSec: 180 });
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+  document.head.replaceChildren();
+  document.body.replaceChildren();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('the YouTube player iframe and the IFrame API', () => {
+  it('creates one iframe of the official embed with the parameters and attributes of the SDD', async () => {
+    const { host, fake, statuses } = await readyPlayer();
+
+    const frames = host.querySelectorAll('iframe');
+    expect(frames).toHaveLength(1);
+    const frame = frames[0];
+    const src = new URL(frame.src);
+    expect(`${src.origin}${src.pathname}`).toBe(`https://www.youtube.com/embed/${VIDEO}`);
+    expect(Object.fromEntries(src.searchParams)).toEqual({
+      enablejsapi: '1',
+      origin: ORIGIN,
+      playsinline: '1',
+      rel: '0',
+      controls: '0',
+      disablekb: '1',
+      fs: '0'
+    });
+    expect(src.searchParams.has('autoplay')).toBe(false);
+    expect(frame.getAttribute('referrerpolicy')).toBe('strict-origin-when-cross-origin');
+    expect(frame.getAttribute('allow')).toBe('autoplay; encrypted-media');
+    expect(frame.title).toBe('YouTube player');
+    expect(fake.players).toHaveLength(1);
+    expect(fake.last.iframe).toBe(frame);
+    expect(statuses).toEqual(['loading', 'ready']);
+  });
+
+  it('loads the IFrame API once, from www.youtube.com, and makes the player when it is ready', async () => {
+    const harness = setup();
+    harness.player.mount(harness.host, VIDEO, 'YouTube player');
+    expect(harness.scripts()).toHaveLength(1);
+    expect(harness.fake.players).toHaveLength(0);
+
+    harness.loadApi();
+    await flushMicrotasks();
+    expect(harness.fake.players).toHaveLength(1);
+
+    harness.player.mount(harness.host, OTHER_VIDEO, 'YouTube player');
+    await flushMicrotasks();
+    expect(harness.scripts()).toHaveLength(1);
+    expect(harness.fake.players).toHaveLength(2);
+    expect(harness.fake.players[0].destroyed).toBe(true);
+    expect(harness.host.querySelectorAll('iframe')).toHaveLength(1);
+  });
+
+  it('says YouTube could not be reached when the API script fails, and loads it again on retry', async () => {
+    const harness = setup();
+    harness.player.mount(harness.host, VIDEO, 'YouTube player');
+    harness.failApi();
+    await flushMicrotasks();
+    expect(harness.statuses).toEqual(['loading', 'unreachable']);
+
+    harness.player.retry();
+    expect(harness.scripts()).toHaveLength(1);
+    expect(harness.statuses.at(-1)).toBe('loading');
+    harness.loadApi();
+    await flushMicrotasks();
+    harness.fake.last.ready();
+
+    expect(harness.statuses).toEqual(['loading', 'unreachable', 'loading', 'ready']);
+  });
+
+  it('says YouTube could not be reached when the API never becomes ready in 15 s', async () => {
+    const harness = setup();
+    harness.player.mount(harness.host, VIDEO, 'YouTube player');
+
+    await advance(YOUTUBE_READY_TIMEOUT_MS - 1);
+    expect(harness.statuses).toEqual(['loading']);
+    await advance(1);
+
+    expect(harness.statuses).toEqual(['loading', 'unreachable']);
+  });
+
+  it('says the video could not be played when the player is not ready in 15 s', async () => {
+    const harness = setup({ apiLoaded: true });
+    harness.player.mount(harness.host, VIDEO, 'YouTube player');
+    await flushMicrotasks();
+
+    await advance(YOUTUBE_READY_TIMEOUT_MS);
+    harness.fake.last.ready();
+
+    expect(harness.statuses).toEqual(['loading', 'failed']);
+  });
+
+  it.each([
+    [101, 'blocked'],
+    [150, 'blocked'],
+    [100, 'removed'],
+    [2, 'failed'],
+    [5, 'failed'],
+    [153, 'failed']
+  ] as const)('tells error %i as %s, and a pending pass does not start', async (code, status) => {
+    const harness = await readyPlayer();
+    const started = harness.player.play({ segment: null, tempoRate: 1, onEnded: vi.fn() });
+
+    harness.fake.last.error(code);
+
+    await expect(started).resolves.toBe('cancelled');
+    expect(harness.statuses.at(-1)).toBe(status);
+    await expect(harness.player.play({ segment: null, tempoRate: 1, onEnded: vi.fn() })).rejects.toThrow();
+  });
+
+  it('ignores a late ready, error or time-out of a video it no longer shows', async () => {
+    const harness = setup({ apiLoaded: true });
+    harness.player.mount(harness.host, VIDEO, 'YouTube player');
+    await flushMicrotasks();
+    const first = harness.fake.last;
+    harness.player.unmount();
+
+    first.ready();
+    first.error(150);
+    await advance(YOUTUBE_READY_TIMEOUT_MS * 2);
+
+    expect(harness.statuses).toEqual(['loading']);
+    expect(harness.host.querySelector('iframe')).toBeNull();
+  });
+
+  it('makes only the latest video when the song changes while the API loads', async () => {
+    const harness = setup();
+    harness.player.mount(harness.host, VIDEO, 'YouTube player');
+    harness.player.mount(harness.host, OTHER_VIDEO, 'YouTube player');
+
+    harness.loadApi();
+    await flushMicrotasks();
+
+    expect(harness.fake.players.map((player) => player.videoId)).toEqual([OTHER_VIDEO]);
+    harness.player.unmount();
+    harness.player.mount(harness.host, VIDEO, 'YouTube player');
+    harness.player.unmount();
+    await flushMicrotasks();
+    expect(harness.fake.players).toHaveLength(1);
+  });
+});
+
+describe('a pass from A to B', () => {
+  it('seeks to A, plays, and ends at B within 0.3 s and not before', async () => {
+    const harness = await readyPlayer();
+    const onEnded = vi.fn();
+    const started = harness.player.play({ segment: range(10, 14), tempoRate: 1, onEnded });
+
+    expect(harness.fake.last.calls).toEqual([['rate', 1], ['seek', 10], 'play']);
+    await advance(100);
+    await expect(started).resolves.toBe('started');
+    await advance(3_800);
+    expect(onEnded).not.toHaveBeenCalled();
+
+    let endedAt: number | null = null;
+    onEnded.mockImplementation(() => {
+      endedAt = harness.fake.last.getCurrentTime();
+    });
+    await advance(400);
+
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    expect(endedAt).not.toBeNull();
+    expect(endedAt! - 14).toBeGreaterThanOrEqual(0);
+    expect(endedAt! - 14).toBeLessThanOrEqual(0.3);
+    // The rest keeps the video paused, without a seek.
+    expect(harness.fake.last.calls.slice(3)).toEqual(['pause']);
+  });
+
+  it('never ends a pass on the old time the player tells just after the seek', async () => {
+    const harness = await readyPlayer();
+    const firstEnd = vi.fn();
+    void harness.player.play({ segment: range(10, 12), tempoRate: 1, onEnded: firstEnd });
+    await advance(2_200);
+    expect(firstEnd).toHaveBeenCalledTimes(1);
+
+    // The next pass: the first reads after its seek still tell the end of the last one, past B.
+    harness.fake.staleReadsAfterSeek = 6;
+    const secondEnd = vi.fn();
+    void harness.player.play({ segment: range(10, 12), tempoRate: 1, onEnded: secondEnd });
+    await advance(400);
+    expect(secondEnd).not.toHaveBeenCalled();
+    expect(harness.player.playbackPositionSec).toBeGreaterThanOrEqual(10);
+
+    await advance(1_800);
+    expect(secondEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a pass when the video ends before B, and a whole-song pass only at the video end', async () => {
+    const harness = await readyPlayer();
+    harness.fake.last.durationSec = 20;
+    const beforeB = vi.fn();
+    void harness.player.play({ segment: range(18, 25), tempoRate: 1, onEnded: beforeB });
+    await advance(500);
+    harness.fake.last.end();
+    expect(beforeB).toHaveBeenCalledTimes(1);
+
+    const whole = vi.fn();
+    void harness.player.play({ segment: null, tempoRate: 1, onEnded: whole });
+    await advance(100);
+    expect(harness.fake.last.calls.slice(-2)).toEqual([['seek', 0], 'play']);
+    await advance(19_000);
+    expect(whole).not.toHaveBeenCalled();
+    harness.fake.last.end();
+    expect(whole).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays a pass at the tempo when the player offers it, and at 1 otherwise', async () => {
+    const harness = await readyPlayer();
+    harness.fake.availableRates = [0.25, 0.5, 1, 2];
+
+    expect(harness.player.playbackRates).toEqual([0.5, 0.75, 1]);
+    void harness.player.play({ segment: null, tempoRate: 0.75, onEnded: vi.fn() });
+    void harness.player.play({ segment: null, tempoRate: 0.85, onEnded: vi.fn() });
+    void harness.player.play({ segment: null, tempoRate: 0.25, onEnded: vi.fn() });
+
+    expect(harness.fake.last.calls.filter((call) => Array.isArray(call) && call[0] === 'rate')).toEqual([['rate', 0.75], ['rate', 1], ['rate', 1]]);
+  });
+
+  it('offers only the rates from 0.5 to 1 the player returns', async () => {
+    const harness = setup({ apiLoaded: true });
+    harness.fake.availableRates = [1, 0.5, 2, 0.25, 0.75];
+    harness.player.mount(harness.host, VIDEO, 'YouTube player');
+    expect(harness.player.playbackRates).toEqual([]);
+    await flushMicrotasks();
+    harness.fake.last.ready();
+
+    expect(harness.player.playbackRates).toEqual([0.5, 0.75, 1]);
+  });
+
+  it('starts one pass when play is asked twice while the player loads', async () => {
+    const harness = setup({ apiLoaded: true });
+    harness.player.mount(harness.host, VIDEO, 'YouTube player');
+    const first = harness.player.play({ segment: range(5, 9), tempoRate: 1, onEnded: vi.fn() });
+    const second = harness.player.play({ segment: range(6, 9), tempoRate: 1, onEnded: vi.fn() });
+    await flushMicrotasks();
+
+    harness.fake.last.ready();
+    await advance(100);
+
+    await expect(first).resolves.toBe('cancelled');
+    await expect(second).resolves.toBe('started');
+    expect(harness.fake.last.calls).toEqual([['rate', 1], ['seek', 6], 'play']);
+  });
+
+  it('tells the length once the player knows it, after the first PLAYING', async () => {
+    const harness = await readyPlayer();
+    expect(harness.durations).toEqual([]);
+
+    void harness.player.play({ segment: null, tempoRate: 1, onEnded: vi.fn() });
+    await advance(1_000);
+
+    expect(harness.durations).toEqual([180]);
+  });
+
+  it('tells the play position only while a pass sounds', async () => {
+    const harness = await readyPlayer();
+    expect(harness.player.playbackPositionSec).toBeNull();
+    void harness.player.play({ segment: range(30, 31), tempoRate: 1, onEnded: vi.fn() });
+    expect(harness.player.playbackPositionSec).toBeNull();
+    await advance(500);
+    expect(harness.player.playbackPositionSec).toBeCloseTo(30.47, 1);
+
+    await advance(700);
+    expect(harness.player.playbackPositionSec).toBeNull();
+  });
+});
+
+describe('what the app did and what the student did', () => {
+  it('pauses and resumes a pass where it was without telling a student pause', async () => {
+    const harness = await readyPlayer();
+    const onEnded = vi.fn();
+    void harness.player.play({ segment: range(10, 20), tempoRate: 1, onEnded });
+    await advance(2_000);
+
+    harness.player.pause();
+    await advance(5_000);
+    const resumed = harness.player.resume();
+    await advance(100);
+
+    await expect(resumed).resolves.toBe('started');
+    expect(harness.studentPauses).toBe(0);
+    expect(harness.fake.last.calls.filter((call) => Array.isArray(call) && call[0] === 'seek')).toEqual([['seek', 10]]);
+    await advance(8_200);
+    expect(onEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it('pauses with the session when it pauses for the background or stops, and never tells a student pause for it', async () => {
+    const harness = await readyPlayer();
+    void harness.player.play({ segment: range(10, 12), tempoRate: 1, onEnded: vi.fn() });
+    await advance(2_500);
+    void harness.player.play({ segment: range(10, 20), tempoRate: 1, onEnded: vi.fn() });
+    await advance(500);
+    harness.player.pause();
+    await advance(500);
+    void harness.player.resume();
+    await advance(500);
+    harness.player.stop();
+    await advance(500);
+
+    expect(harness.studentPauses).toBe(0);
+    expect(harness.studentPlays).toBe(0);
+    expect(harness.fake.last.state).toBe(YT_STATE.PAUSED);
+  });
+
+  it('tells a pause the student made on the video during a pass', async () => {
+    const harness = await readyPlayer();
+    void harness.player.play({ segment: range(10, 20), tempoRate: 1, onEnded: vi.fn() });
+    await advance(1_000);
+
+    harness.fake.last.emit(YT_STATE.PAUSED);
+
+    expect(harness.studentPauses).toBe(1);
+  });
+
+  it('tells a play the student made on the video while the practice is paused, and resumes from it', async () => {
+    const harness = await readyPlayer();
+    void harness.player.play({ segment: range(10, 20), tempoRate: 1, onEnded: vi.fn() });
+    await advance(1_000);
+    harness.player.pause();
+    await advance(100);
+
+    harness.fake.last.emit(YT_STATE.PLAYING);
+    expect(harness.studentPlays).toBe(1);
+    await expect(harness.player.resume()).resolves.toBe('started');
+    expect(harness.player.playbackPositionSec).not.toBeNull();
+  });
+
+  it('pauses the video again when the student plays it during a rest, and the rest goes on', async () => {
+    const harness = await readyPlayer();
+    const onEnded = vi.fn();
+    void harness.player.play({ segment: range(10, 11), tempoRate: 1, onEnded });
+    await advance(1_200);
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    const callsAtRest = harness.fake.last.calls.length;
+
+    harness.fake.last.emit(YT_STATE.PLAYING);
+    await advance(100);
+
+    expect(harness.fake.last.calls.slice(callsAtRest)).toEqual(['pause']);
+    expect(harness.fake.last.state).toBe(YT_STATE.PAUSED);
+    expect(harness.studentPlays).toBe(0);
+    expect(harness.studentPauses).toBe(0);
+  });
+
+  it('goes back to the song video when another one plays, pausing the pass', async () => {
+    const harness = await readyPlayer();
+    void harness.player.play({ segment: range(10, 20), tempoRate: 1, onEnded: vi.fn() });
+    await advance(1_000);
+
+    harness.fake.last.videoId = OTHER_VIDEO;
+    harness.fake.last.emit(YT_STATE.BUFFERING);
+
+    expect(harness.fake.last.calls.at(-1)).toEqual(['cue', 10]);
+    expect(harness.fake.last.videoId).toBe(VIDEO);
+    expect(harness.studentPauses).toBe(1);
+  });
+});
+
+describe('the song session over the YouTube player', () => {
+  function youtubeSong(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
+    return {
+      id: 'youtube-song',
+      name: 'Song',
+      type: 'song',
+      source: { kind: 'youtube', videoId: VIDEO, title: 'Song', durationSec: 180, blobKey: null },
+      segment: range(10, 12),
+      semitoneShift: 0,
+      tempoRate: 1,
+      loopCount: 3,
+      restSeconds: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      ...overrides
+    };
+  }
+
+  it('repeats the range with the rest between passes, paused, and completes after the repeat count', async () => {
+    const harness = await readyPlayer();
+    const events: PracticeProgressEvent[] = [];
+    const session = new LocalPracticeSession(harness.player, vi.fn(), (event) => events.push(event));
+    session.setTemplate(youtubeSong());
+
+    await session.start();
+    await advance(2_300);
+    expect(events.map((event) => event.type).filter((type) => type !== 'rest-progress')).toEqual(['play', 'playback-started', 'rest']);
+    await advance(500);
+    expect(harness.fake.last.state).toBe(YT_STATE.PAUSED);
+    await advance(6_000);
+
+    expect(events.filter((event) => event.type === 'play')).toHaveLength(3);
+    expect(events.at(-1)?.type).toBe('complete');
+    expect(session.playbackState).toBe('idle');
+    expect(harness.fake.last.calls.filter((call) => Array.isArray(call) && call[0] === 'seek')).toEqual([['seek', 10], ['seek', 10], ['seek', 10]]);
+    expect(harness.studentPauses).toBe(0);
+  });
+
+  it('pauses for the background and resumes to finish the same pass count', async () => {
+    const harness = await readyPlayer();
+    const events: PracticeProgressEvent[] = [];
+    const session = new LocalPracticeSession(harness.player, vi.fn(), (event) => events.push(event));
+    session.setTemplate(youtubeSong({ loopCount: 2, restSeconds: 0 }));
+
+    await session.start();
+    await advance(1_000);
+    await session.pauseForBackground();
+    await advance(10_000);
+    expect(events.filter((event) => event.type === 'play')).toHaveLength(1);
+    expect(events.at(-1)?.type).toBe('playback-backgrounded');
+
+    void session.resume();
+    await advance(5_000);
+
+    expect(events.filter((event) => event.type === 'play')).toHaveLength(2);
+    expect(events.at(-1)?.type).toBe('complete');
+    expect(harness.studentPauses).toBe(0);
+  });
+
+  it('stops during a rest without another pass', async () => {
+    const harness = await readyPlayer();
+    const events: PracticeProgressEvent[] = [];
+    const session = new LocalPracticeSession(harness.player, vi.fn(), (event) => events.push(event));
+    session.setTemplate(youtubeSong({ restSeconds: 2 }));
+
+    await session.start();
+    await advance(2_500);
+    expect(events.filter((event) => event.type !== 'rest-progress').at(-1)?.type).toBe('rest');
+    session.stop();
+    await advance(10_000);
+
+    expect(events.filter((event) => event.type === 'play')).toHaveLength(1);
+    expect(harness.fake.last.state).toBe(YT_STATE.PAUSED);
+  });
+});

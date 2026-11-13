@@ -754,4 +754,102 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
       expect(view()).toBe('my-songs');
     });
   });
+
+  // Redesign 2026-11 §7 "R2-1 구현 기준" 진입, 내 곡과 홈 and §8: Home's first tile opens the add-song sheet at the link
+  // row, a YouTube song is badged without a key, and a Home that shows a YouTube title has no banner.
+  describe('YouTube songs on Home (redesign §7 R2-1, §8)', () => {
+    const youtubeSong = (id: string, overrides: Partial<PracticeTemplate> = {}): PracticeTemplate => createTemplate({
+      id,
+      name: `Video ${id}`,
+      source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: `Video ${id}`, durationSec: 200, blobKey: null },
+      ...overrides
+    });
+
+    it('starts the new start tiles with the YouTube link, which opens the add-song sheet with the focus in the link field', () => {
+      const overlay: boolean[] = [];
+      mount({ onOverlayOpenChange: (open) => overlay.push(open) });
+
+      expect(Array.from(root.querySelectorAll<HTMLElement>('[data-new-start] .start-tile')).map((tile) => [tile.dataset.action, tile.textContent?.trim()])).toEqual([
+        ['open-youtube-link-sheet', 'YouTube 링크'],
+        ['pick-song-file', '내 파일'],
+        ['start-builtin-warmup', '목 풀기'],
+        ['start-free-sing', '그냥 불러 보기']
+      ]);
+      click('[data-action="open-youtube-link-sheet"]');
+
+      expect(element<HTMLElement>('[data-sheet-layer="add-song"]').hidden).toBe(false);
+      expect(document.activeElement).toBe(element('[data-sheet="add-song"] input[name="youtube-link"]'));
+      expect(element<HTMLElement>('[data-home-screen]').hasAttribute('inert')).toBe(true);
+      expect(overlay).toEqual([true]);
+      // Home keeps one file input, beside its file tile.
+      expect(root.querySelectorAll('input[data-song-file-input]')).toHaveLength(1);
+      back();
+      expect(element<HTMLElement>('[data-sheet-layer="add-song"]').hidden).toBe(true);
+      expect(view()).toBe('home');
+      expect(overlay).toEqual([true, false]);
+    });
+
+    it('keeps a link being typed on Home, with its focus, through a redraw behind the sheet', () => {
+      const app = mount();
+      click('[data-action="open-youtube-link-sheet"]');
+      const input = element<HTMLInputElement>('[data-sheet="add-song"] input[name="youtube-link"]');
+      input.value = 'https://youtu.be/dQw';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.setSelectionRange(5, 5);
+
+      app.setTemplates([createTemplate()]);
+
+      const redrawn = element<HTMLInputElement>('[data-sheet="add-song"] input[name="youtube-link"]');
+      expect(redrawn).not.toBe(input);
+      expect(redrawn.value).toBe('https://youtu.be/dQw');
+      expect(document.activeElement).toBe(redrawn);
+      expect(redrawn.selectionStart).toBe(5);
+    });
+
+    it('badges a recent YouTube song without its key, and sums up the resume card with only a changed tempo', () => {
+      const app = mount({ lastPracticeTemplateId: 'yt-1' });
+      app.setTemplates([
+        youtubeSong('yt-1', { lastPracticedAt: 30, tempoRate: 0.75, sections: [] }),
+        createTemplate({ id: 'file', lastPracticedAt: 20, semitoneShift: -2 })
+      ]);
+
+      const summaries = Array.from(root.querySelectorAll<HTMLElement>('[data-recent-summary]')).map((summary) => summary.textContent);
+      expect(summaries).toEqual(['YouTube · 구간 0개', '파일 · 구간 0개 · 키 −2']);
+      expect(element<HTMLElement>('[data-resume-summary]').textContent).toBe('속도 75%');
+      app.setTemplates([youtubeSong('yt-1', { lastPracticedAt: 30, tempoRate: 1 })]);
+      expect(element<HTMLElement>('[data-resume-summary]').textContent).toBe('');
+    });
+
+    it('reports a YouTube title on Home before the list is read, and while the resume card or a recent row shows one', () => {
+      const shown: boolean[] = [];
+      const app = mount({ lastPracticeTemplateId: 'resume', onHomeYouTubeTitleChange: (value) => shown.push(value) });
+      expect(shown).toEqual([true]);
+      const files = ['a', 'b', 'c'].map((id, index) => createTemplate({ id, lastPracticedAt: 100 - index }));
+
+      // Only file songs: no YouTube title, the banner may show.
+      app.setTemplates([...files, createTemplate({ id: 'resume', lastPracticedAt: 1 })]);
+      expect(shown).toEqual([true, false]);
+      // A YouTube song fourth in recent order and not the resume card is not on Home.
+      app.setTemplates([...files, createTemplate({ id: 'resume', lastPracticedAt: 1 }), youtubeSong('yt-4', { lastPracticedAt: 50 })]);
+      expect(shown).toEqual([true, false]);
+      // The same song as the resume card only.
+      app.setTemplates([...files, youtubeSong('resume', { lastPracticedAt: 1 })]);
+      expect(shown).toEqual([true, false, true]);
+      // As a recent row only.
+      app.setTemplates([files[0] as PracticeTemplate, youtubeSong('yt-2', { lastPracticedAt: 99.5 }), createTemplate({ id: 'resume', lastPracticedAt: 1 })]);
+      expect(shown).toEqual([true, false, true]);
+      app.setTemplates([...files, createTemplate({ id: 'resume', lastPracticedAt: 1 })]);
+      expect(shown).toEqual([true, false, true, false]);
+    });
+
+    it('reports no YouTube title for a resume card that could not be read', () => {
+      const shown: boolean[] = [];
+      const app = mount({ lastPracticeTemplateId: 'yt-1', lastPracticeReadFailed: true, onHomeYouTubeTitleChange: (value) => shown.push(value) });
+
+      app.setTemplates([youtubeSong('yt-1', { lastPracticedAt: 1 }), ...['a', 'b', 'c'].map((id, index) => createTemplate({ id, lastPracticedAt: 100 - index }))]);
+
+      expect(root.querySelector('[data-resume-card]')).toBeNull();
+      expect(shown).toEqual([true, false]);
+    });
+  });
 });

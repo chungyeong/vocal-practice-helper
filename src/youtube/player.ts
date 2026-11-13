@@ -1,0 +1,499 @@
+import type { Segment } from '../domain/models';
+
+/**
+ * The YouTube song player behind the song session's playback port (redesign 2026-11 §7 "R2-1 구현 기준" 플레이어,
+ * 재생·구간, 속도, 차단·오류): the official IFrame API in an iframe the app creates, a pass from A until B or the
+ * video's end watched with getCurrentTime, the rest paused, and the student's own taps on the video told apart from
+ * what the app asked for.
+ */
+
+/** The player's state the media area shows. */
+export type YouTubePlayerStatus = 'loading' | 'ready' | 'blocked' | 'removed' | 'failed' | 'unreachable';
+
+export type YouTubeStartResult = 'started' | 'cancelled';
+
+/** The IFrame API's player states (https://developers.google.com/youtube/iframe_api_reference). */
+export const YT_STATE = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 } as const;
+
+/** The part of the IFrame API player this app uses. */
+export interface YTPlayer {
+  playVideo(): void;
+  pauseVideo(): void;
+  seekTo(seconds: number, allowSeekAhead: boolean): void;
+  cueVideoById(options: { videoId: string; startSeconds?: number }): void;
+  getCurrentTime(): number;
+  getDuration(): number;
+  getPlayerState(): number;
+  getVideoUrl(): string;
+  setPlaybackRate(rate: number): void;
+  getAvailablePlaybackRates(): number[];
+  destroy(): void;
+}
+
+export interface YTPlayerOptions {
+  events: {
+    onReady(event: { target: YTPlayer }): void;
+    onStateChange(event: { target: YTPlayer; data: number }): void;
+    onError(event: { target: YTPlayer; data: number }): void;
+  };
+}
+
+/** The window of the page: the IFrame API puts its namespace there and calls its ready callback. */
+export interface YouTubeApiWindow {
+  YT?: { Player: new (element: HTMLIFrameElement, options: YTPlayerOptions) => YTPlayer };
+  onYouTubeIframeAPIReady?: () => void;
+}
+
+export interface YouTubePlayerDependencies {
+  window: YouTubeApiWindow;
+  document: Document;
+  /** The page's origin, given to the embed so the API's messages reach it. */
+  origin: string;
+  /** The status of the mounted video changed. */
+  onStatus(status: YouTubePlayerStatus): void;
+  /** The player told the video's length for the first time on this mount (above 0). */
+  onDuration(durationSec: number): void;
+  /** The student paused the video by tapping it during a pass, or it changed to another video. */
+  onStudentPause(): void;
+  /** The student played the video by tapping it while the practice was paused. */
+  onStudentPlay(): void;
+}
+
+export interface YouTubePlayRequest {
+  segment: Segment | null;
+  tempoRate: number;
+  onEnded: () => void;
+}
+
+export interface YouTubePlayer {
+  /** Shows the video in the host: an iframe of the official embed, created once for this mount. */
+  mount(host: HTMLElement, videoId: string, frameTitle: string): void;
+  /** Removes the player; nothing of an earlier mount reports any more. */
+  unmount(): void;
+  /** Loads the IFrame API again after it could not be loaded, and shows the video again. */
+  retry(): void;
+  /** Plays a pass of the request's range from its start: it ends at its end or the video's end. */
+  play(request: YouTubePlayRequest): Promise<YouTubeStartResult>;
+  pause(): void;
+  resume(): Promise<YouTubeStartResult>;
+  stop(): void;
+  readonly status: YouTubePlayerStatus | null;
+  /** The video time while a pass sounds, or null (resting, paused, stopped or just after a seek). */
+  readonly playbackPositionSec: number | null;
+  /** The tempo rates the player offers between 0.5 and 1, ascending; empty until it is ready. */
+  readonly playbackRates: readonly number[];
+}
+
+export const IFRAME_API_URL = 'https://www.youtube.com/iframe_api';
+/** How long a mounted video may take to become ready. */
+export const YOUTUBE_READY_TIMEOUT_MS = 15_000;
+// How often the pass end is looked for: the loop point is to be within 0.3 s (redesign §7).
+const POLL_INTERVAL_MS = 50;
+// A time read after a seek counts as the new position once it is this close before the range start or later.
+const SEEK_SETTLE_SEC = 1;
+const MIN_RATE = 0.5;
+const MAX_RATE = 1;
+
+type Mode = 'idle' | 'starting' | 'playing' | 'paused' | 'resting';
+
+interface Pass {
+  startSec: number;
+  endSec: number | null;
+  tempoRate: number;
+  onEnded: () => void;
+  /** A time of the new position was read since the last seek. */
+  settled: boolean;
+}
+
+/** The embed address of a video with the parameters of redesign §7 R2-1: no autoplay, controls or related videos. */
+export function youtubeEmbedUrl(videoId: string, origin: string): string {
+  const parameters = new URLSearchParams({
+    enablejsapi: '1',
+    origin,
+    playsinline: '1',
+    rel: '0',
+    controls: '0',
+    disablekb: '1',
+    fs: '0'
+  });
+  return `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?${parameters.toString()}`;
+}
+
+export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): YouTubePlayer {
+  const { window: win, document: doc } = dependencies;
+  let apiLoad: Promise<void> | null = null;
+  let apiScript: HTMLScriptElement | null = null;
+  let apiReady = false;
+  // Counts mounts; a callback of an earlier mount, or of the API load it started, changes nothing.
+  let generation = 0;
+  let host: HTMLElement | null = null;
+  let videoId: string | null = null;
+  let title = '';
+  let player: YTPlayer | null = null;
+  let status: YouTubePlayerStatus | null = null;
+  let rates: number[] = [];
+  let durationReported = false;
+  let readyTimer: ReturnType<typeof setTimeout> | null = null;
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let mode: Mode = 'idle';
+  let pass: Pass | null = null;
+  let pendingStart: ((result: YouTubeStartResult) => void) | null = null;
+
+  const loadApi = (): Promise<void> => {
+    if (apiReady || win.YT?.Player) {
+      apiReady = true;
+      return Promise.resolve();
+    }
+    apiLoad ??= new Promise<void>((resolve, reject) => {
+      const previous = win.onYouTubeIframeAPIReady;
+      win.onYouTubeIframeAPIReady = () => {
+        apiReady = true;
+        previous?.();
+        resolve();
+      };
+      const script = doc.createElement('script');
+      script.src = IFRAME_API_URL;
+      script.async = true;
+      script.addEventListener('error', () => {
+        apiLoad = null;
+        reject(new Error('The YouTube IFrame API could not be loaded'));
+      }, { once: true });
+      apiScript = script;
+      doc.head.append(script);
+    });
+    return apiLoad;
+  };
+
+  const setStatus = (next: YouTubePlayerStatus) => {
+    status = next;
+    dependencies.onStatus(next);
+  };
+
+  const finishStart = (result: YouTubeStartResult) => {
+    const resolve = pendingStart;
+    pendingStart = null;
+    resolve?.(result);
+  };
+
+  const stopPolling = () => {
+    if (pollTimer !== null) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  };
+
+  const clearReadyTimer = () => {
+    if (readyTimer !== null) {
+      clearTimeout(readyTimer);
+      readyTimer = null;
+    }
+  };
+
+  const teardown = () => {
+    generation += 1;
+    clearReadyTimer();
+    stopPolling();
+    finishStart('cancelled');
+    mode = 'idle';
+    pass = null;
+    player?.destroy();
+    player = null;
+    rates = [];
+  };
+
+  // The media area shows why in place of the player: the player goes, and nothing it reports later counts.
+  const fail = (failure: Exclude<YouTubePlayerStatus, 'loading' | 'ready'>) => {
+    teardown();
+    host?.replaceChildren();
+    setStatus(failure);
+  };
+
+  // The app pauses the video: at the pass end, for a rest, a pause or a stop. The state it leads to is the app's.
+  const pauseVideo = () => {
+    const state = player?.getPlayerState();
+    if (state === YT_STATE.PLAYING || state === YT_STATE.BUFFERING) {
+      player?.pauseVideo();
+    }
+  };
+
+  const reportDuration = () => {
+    const durationSec = player?.getDuration() ?? 0;
+    if (!durationReported && Number.isFinite(durationSec) && durationSec > 0) {
+      durationReported = true;
+      dependencies.onDuration(durationSec);
+    }
+  };
+
+  const endPass = () => {
+    const ended = pass;
+    stopPolling();
+    mode = 'resting';
+    pass = null;
+    pauseVideo();
+    ended?.onEnded();
+  };
+
+  const poll = () => {
+    if (!player || mode !== 'playing' || !pass) {
+      return;
+    }
+    reportDuration();
+    const timeSec = player.getCurrentTime();
+    if (!pass.settled) {
+      // Just after a seek the player may still tell the old time: it never ends a pass.
+      if (timeSec < pass.startSec - SEEK_SETTLE_SEC || (pass.endSec !== null && timeSec >= pass.endSec)) {
+        return;
+      }
+      pass.settled = true;
+    }
+    if (pass.endSec !== null && timeSec >= pass.endSec) {
+      endPass();
+    }
+  };
+
+  const startPolling = () => {
+    stopPolling();
+    pollTimer = setInterval(poll, POLL_INTERVAL_MS);
+  };
+
+  const rateFor = (tempoRate: number) => (rates.some((rate) => Math.abs(rate - tempoRate) < 1e-6) ? tempoRate : 1);
+
+  // Starts the requested pass once the player is ready: the tempo, a seek to A, and play.
+  const beginPass = () => {
+    if (!player || !pass) {
+      return;
+    }
+    player.setPlaybackRate(rateFor(pass.tempoRate));
+    player.seekTo(pass.startSec, true);
+    player.playVideo();
+    startPolling();
+  };
+
+  const playingVideoId = (): string | null => {
+    const url = player?.getVideoUrl() ?? '';
+    const match = /[?&]v=([^&#]+)/.exec(url);
+    return match ? match[1] : null;
+  };
+
+  // Another video plays than the one the app shows (an end screen or a link in the player): it goes back to the
+  // song's video at the time it was at, and a running pass pauses as if the student had paused it.
+  const restoreVideo = (): boolean => {
+    const playing = playingVideoId();
+    if (!player || videoId === null || playing === null || playing === videoId) {
+      return false;
+    }
+    const startSeconds = pass?.startSec ?? 0;
+    player.cueVideoById({ videoId, startSeconds });
+    if (pass) {
+      pass.settled = false;
+    }
+    if (mode === 'playing' || mode === 'starting') {
+      dependencies.onStudentPause();
+    }
+    return true;
+  };
+
+  const onStateChange = (state: number) => {
+    if ((state === YT_STATE.PLAYING || state === YT_STATE.BUFFERING || state === YT_STATE.CUED) && restoreVideo()) {
+      return;
+    }
+    if (state === YT_STATE.PLAYING) {
+      reportDuration();
+      if (mode === 'starting') {
+        mode = 'playing';
+        finishStart('started');
+      } else if (mode === 'paused') {
+        dependencies.onStudentPlay();
+      } else if (mode === 'resting' || mode === 'idle') {
+        // A tap on the video during a rest, or with no run, does not play it: the rest goes on.
+        player?.pauseVideo();
+      }
+      return;
+    }
+    if (state === YT_STATE.PAUSED && mode === 'playing') {
+      dependencies.onStudentPause();
+      return;
+    }
+    if (state === YT_STATE.ENDED && (mode === 'playing' || mode === 'starting') && pass?.settled !== false) {
+      endPass();
+    }
+  };
+
+  const createPlayer = (own: number) => {
+    const Player = win.YT?.Player;
+    if (!Player || !host || videoId === null) {
+      fail('unreachable');
+      return;
+    }
+    const iframe = doc.createElement('iframe');
+    iframe.src = youtubeEmbedUrl(videoId, dependencies.origin);
+    // The page sends no referrer; the embed needs the app's origin as one (no Error 153).
+    iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    iframe.setAttribute('allow', 'autoplay; encrypted-media');
+    iframe.title = title;
+    iframe.dataset.youtubePlayer = '';
+    host.replaceChildren(iframe);
+    player = new Player(iframe, {
+      events: {
+        onReady: () => {
+          if (own !== generation || !player) {
+            return;
+          }
+          clearReadyTimer();
+          rates = player.getAvailablePlaybackRates()
+            .filter((rate) => rate >= MIN_RATE && rate <= MAX_RATE)
+            .sort((left, right) => left - right);
+          if (!rates.includes(1)) {
+            rates.push(1);
+          }
+          setStatus('ready');
+          if (mode === 'starting') {
+            beginPass();
+          }
+        },
+        onStateChange: (event) => {
+          if (own === generation) {
+            onStateChange(event.data);
+          }
+        },
+        onError: (event) => {
+          if (own !== generation) {
+            return;
+          }
+          const code = event.data;
+          fail(code === 101 || code === 150 ? 'blocked' : code === 100 ? 'removed' : 'failed');
+        }
+      }
+    });
+  };
+
+  const start = () => {
+    const own = ++generation;
+    durationReported = false;
+    rates = [];
+    setStatus('loading');
+    readyTimer = setTimeout(() => {
+      if (own === generation) {
+        fail(apiReady ? 'failed' : 'unreachable');
+      }
+    }, YOUTUBE_READY_TIMEOUT_MS);
+    loadApi().then(
+      () => {
+        if (own === generation) {
+          createPlayer(own);
+        }
+      },
+      () => {
+        if (own === generation) {
+          fail('unreachable');
+        }
+      }
+    );
+  };
+
+  return {
+    mount: (nextHost, nextVideoId, frameTitle) => {
+      teardown();
+      host?.replaceChildren();
+      host = nextHost;
+      videoId = nextVideoId;
+      title = frameTitle;
+      start();
+    },
+    unmount: () => {
+      teardown();
+      host?.replaceChildren();
+      host = null;
+      videoId = null;
+      status = null;
+    },
+    retry: () => {
+      if (!host || videoId === null) {
+        return;
+      }
+      teardown();
+      if (!apiReady) {
+        // A half-loaded API does not load its player script again while its namespace is there.
+        apiScript?.remove();
+        apiScript = null;
+        apiLoad = null;
+        win.YT = undefined;
+      }
+      start();
+    },
+    play: (request) => {
+      finishStart('cancelled');
+      if (status !== 'loading' && status !== 'ready') {
+        return Promise.reject(new Error('The YouTube video cannot be played'));
+      }
+      pass = {
+        startSec: request.segment?.startSec ?? 0,
+        endSec: request.segment?.endSec ?? null,
+        tempoRate: request.tempoRate,
+        onEnded: request.onEnded,
+        settled: false
+      };
+      mode = 'starting';
+      const started = new Promise<YouTubeStartResult>((resolve) => {
+        pendingStart = resolve;
+      });
+      if (status === 'ready') {
+        beginPass();
+      }
+      return started;
+    },
+    pause: () => {
+      if (mode !== 'playing' && mode !== 'starting') {
+        return;
+      }
+      mode = 'paused';
+      stopPolling();
+      finishStart('cancelled');
+      pauseVideo();
+    },
+    resume: () => {
+      if (mode !== 'paused' || !pass) {
+        return Promise.resolve('cancelled');
+      }
+      mode = 'starting';
+      const started = new Promise<YouTubeStartResult>((resolve) => {
+        pendingStart = resolve;
+      });
+      if (!player) {
+        // Paused before the player was ready: the pass begins once it is.
+        return started;
+      }
+      startPolling();
+      if (!pass.settled) {
+        player.seekTo(pass.startSec, true);
+      }
+      if (player.getPlayerState() === YT_STATE.PLAYING) {
+        // The student's tap already plays it.
+        mode = 'playing';
+        finishStart('started');
+      } else {
+        player.playVideo();
+      }
+      return started;
+    },
+    stop: () => {
+      finishStart('cancelled');
+      stopPolling();
+      mode = 'idle';
+      pass = null;
+      pauseVideo();
+    },
+    get status() {
+      return status;
+    },
+    get playbackPositionSec() {
+      if (!player || mode !== 'playing' || !pass?.settled) {
+        return null;
+      }
+      return player.getCurrentTime();
+    },
+    get playbackRates() {
+      return rates;
+    }
+  };
+}

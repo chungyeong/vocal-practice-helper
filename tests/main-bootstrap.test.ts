@@ -6,7 +6,8 @@ import type { NativeAds, NativeAdsDeps } from '../src/ads/native-ads';
 import { decimatePitchSamples, type DetectedPitch } from '../src/audio/pitch';
 import { playbackFailureMessage, practiceRuntimeMessage, recordingRecoveryMessage, uiFeedbackMessage } from '../src/i18n/catalog';
 import type { ActiveLocalRecording, StartRecordingOptions } from '../src/media/recording';
-import type { AppSettings, LocalPracticeStore, LocalRecording, PracticeTemplate } from '../src/storage/local-store';
+import { isYouTubeTemplate, type AppSettings, type LocalPracticeStore, type LocalRecording, type PracticeTemplate } from '../src/storage/local-store';
+import type { YouTubeApiWindow, YTPlayerOptions } from '../src/youtube/player';
 import type { ReferencePitchEvent } from '../src/practice/reference-pitch';
 import type { RenderAppOptions } from '../src/ui/app';
 
@@ -140,6 +141,7 @@ vi.mock('../src/ads/native-ads', async (importOriginal) => {
         beforeViewChange: (next) => record(`before:${next}`),
         afterViewChange: (view) => record(`after:${view}`),
         setOverlayOpen: (open) => record(`overlay:${open}`),
+        setHomeYouTubeTitleShown: (shown) => record(`youtube-title:${shown}`),
         openPrivacyOptions: async () => record('privacy-options'),
         clearStoredData: async () => {
           record('clear');
@@ -203,8 +205,16 @@ vi.mock('../src/audio/engine', () => ({
         throw new Error(INTERNAL_ERROR_TEXT);
       }
     }
+    // A resumed pass plays on, as a started one does.
+    async resume() {
+      return undefined;
+    }
     stop() {
       harness.songStops += 1;
+    }
+    // No system interruption happens in these tests.
+    onInterrupted() {
+      return undefined;
     }
     analyzeReferencePitches(options?: { signal?: AbortSignal; onProgress?: (progress: { completedFrames: number; totalFrames: number; ratio: number }) => void }) {
       return new Promise<ReferencePitchEvent[]>((resolve, reject) => {
@@ -2014,7 +2024,8 @@ describe('main.ts: the Android ads wiring (Native app ads 1-11)', () => {
     const root = await boot();
 
     expect(currentView(root)).toBe('home');
-    expect(adsHarness.calls).toEqual(['after:home', 'consent:accepted']);
+    // Before the song list is read Home may show a YouTube title, so no banner is asked for (redesign §8, §7 R2-1).
+    expect(adsHarness.calls).toEqual(['youtube-title:true', 'after:home', 'consent:accepted', 'youtube-title:false']);
   });
 
   // Redesign 2026-11 §4 R1-5 (S12): no startup ad choice; the first Home after Practice was left asks in a sheet. The
@@ -2034,7 +2045,7 @@ describe('main.ts: the Android ads wiring (Native app ads 1-11)', () => {
     harness.stored = storedSettings({ adConsent: 'unknown' });
     const root = await boot();
 
-    expect(adsHarness.calls).toEqual(['after:home', 'consent:unknown']);
+    expect(adsHarness.calls).toEqual(['youtube-title:true', 'after:home', 'consent:unknown', 'youtube-title:false']);
     expect(adChoiceSheet(root)).toBeNull();
 
     await leavePracticeToHome(root);
@@ -2131,7 +2142,7 @@ describe('main.ts: the Android ads wiring (Native app ads 1-11)', () => {
     const root = await boot();
 
     expect(adChoiceSheet(root)).not.toBeNull();
-    expect(adsHarness.calls).toEqual(['overlay:true', 'after:home', 'consent:unknown']);
+    expect(adsHarness.calls).toEqual(['overlay:true', 'youtube-title:true', 'after:home', 'consent:unknown', 'youtube-title:false']);
   });
 
   it('forwards view changes and the Settings confirmation dialog', async () => {
@@ -3131,5 +3142,222 @@ describe('main.ts: onboarding and the web back history (redesign §4 R1-5)', () 
     await openPractice(android);
     expect(pushState).not.toHaveBeenCalled();
     pushState.mockRestore();
+  });
+});
+
+// Redesign 2026-11 §7 "R2-1 구현 기준": main.ts reads the clipboard only where the browser lets it without asking,
+// names a song from its oEmbed title, and plays a YouTube song in the YouTube player with its position as the song's.
+describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
+  const VIDEO = 'dQw4w9WgXcQ';
+
+  /** A fake IFrame API player: it is ready, plays and pauses a moment after the app asks, and is 200 s long once it played. */
+  class FakeMainPlayer {
+    static created: FakeMainPlayer[] = [];
+    state = -1;
+    timeSec = 0;
+    readonly calls: string[] = [];
+
+    constructor(readonly iframe: HTMLIFrameElement, readonly options: YTPlayerOptions) {
+      FakeMainPlayer.created.push(this);
+      setTimeout(() => options.events.onReady({ target: this }), 0);
+    }
+
+    /** The student taps the video: it changes its state itself. */
+    tap(state: number): void {
+      this.state = state;
+      this.options.events.onStateChange({ target: this, data: state });
+    }
+
+    private later(state: number): void {
+      setTimeout(() => this.tap(state), 0);
+    }
+
+    playVideo(): void {
+      this.calls.push('play');
+      this.later(1);
+    }
+
+    pauseVideo(): void {
+      this.calls.push('pause');
+      this.later(2);
+    }
+
+    seekTo(seconds: number): void {
+      this.calls.push(`seek:${seconds}`);
+      this.timeSec = seconds;
+    }
+
+    cueVideoById(): void {
+      this.calls.push('cue');
+    }
+
+    getCurrentTime(): number {
+      return this.timeSec;
+    }
+
+    getDuration(): number {
+      return this.state === 1 ? 200 : 0;
+    }
+
+    getPlayerState(): number {
+      return this.state;
+    }
+
+    getVideoUrl(): string {
+      return `https://www.youtube.com/watch?v=${VIDEO}`;
+    }
+
+    setPlaybackRate(rate: number): void {
+      this.calls.push(`rate:${rate}`);
+    }
+
+    getAvailablePlaybackRates(): number[] {
+      return [0.25, 0.5, 0.75, 1, 1.5, 2];
+    }
+
+    destroy(): void {
+      this.calls.push('destroy');
+    }
+
+    error(code: number): void {
+      this.options.events.onError({ target: this, data: code });
+    }
+  }
+
+  beforeEach(() => {
+    FakeMainPlayer.created = [];
+    (window as Window & YouTubeApiWindow).YT = { Player: FakeMainPlayer };
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'YT');
+    Reflect.deleteProperty(navigator, 'permissions');
+    Reflect.deleteProperty(navigator, 'clipboard');
+    vi.unstubAllGlobals();
+  });
+
+  function player(): FakeMainPlayer {
+    const [created] = FakeMainPlayer.created;
+    if (FakeMainPlayer.created.length !== 1 || !created) {
+      throw new Error(`expected one YouTube player, found ${FakeMainPlayer.created.length}`);
+    }
+    return created;
+  }
+
+  function stubClipboard(permission: () => Promise<{ state: string }>, text = `https://youtu.be/${VIDEO}`) {
+    const query = vi.fn(permission);
+    const readText = vi.fn(async () => text);
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query } });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
+    return { query, readText };
+  }
+
+  async function readClipboard(): Promise<string | null> {
+    const read = harness.appOptions?.onReadClipboardText;
+    if (!read) {
+      throw new Error('main.ts gave the app no clipboard read');
+    }
+    return read();
+  }
+
+  it('reads the clipboard only when its permission is already granted', async () => {
+    await boot();
+
+    const granted = stubClipboard(async () => ({ state: 'granted' }));
+    await expect(readClipboard()).resolves.toBe(`https://youtu.be/${VIDEO}`);
+    expect(granted.query).toHaveBeenCalledWith({ name: 'clipboard-read' });
+    for (const state of ['prompt', 'denied']) {
+      const asked = stubClipboard(async () => ({ state }));
+      await expect(readClipboard()).resolves.toBeNull();
+      expect(asked.readText).not.toHaveBeenCalled();
+    }
+    const failing = stubClipboard(async () => {
+      throw new TypeError('clipboard-read is not a valid permission name');
+    });
+    await expect(readClipboard()).resolves.toBeNull();
+    expect(failing.readText).not.toHaveBeenCalled();
+    Reflect.deleteProperty(navigator, 'permissions');
+    await expect(readClipboard()).resolves.toBeNull();
+  });
+
+  async function addFromLink(root: HTMLElement): Promise<PracticeTemplate> {
+    click(root, '[data-action="open-youtube-link-sheet"]');
+    const input = root.querySelector<HTMLInputElement>('input[name="youtube-link"]');
+    if (!input) {
+      throw new Error('no link field');
+    }
+    input.value = `Watch: https://www.youtube.com/watch?v=${VIDEO}&t=30s`;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    click(root, '[data-action="open-youtube-link"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'), COLD_BOOT_WAIT);
+    const song = (await harness.realStore?.listTemplates())?.find(isYouTubeTemplate);
+    if (!song) {
+      throw new Error('no YouTube song was stored');
+    }
+    return song;
+  }
+
+  it('adds a song from a link named by its oEmbed title, and plays it in the YouTube player with its position as the song position', async () => {
+    const fetchTitle = vi.fn(async () => new Response(JSON.stringify({ title: 'Real Song (Official Video)' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchTitle);
+    const root = await boot();
+
+    const song = await addFromLink(root);
+
+    await vi.waitFor(() => expect(root.querySelector('[data-practice-title]')?.textContent).toBe('Real Song (Official Video)'));
+    expect(fetchTitle).toHaveBeenCalledExactlyOnceWith(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${VIDEO}`)}&format=json`, { credentials: 'omit' });
+    expect(await harness.realStore?.getTemplate(song.id)).toMatchObject({ name: 'Real Song (Official Video)', source: { kind: 'youtube', videoId: VIDEO, title: 'Real Song (Official Video)' } });
+    await vi.waitFor(() => expect(player().iframe.src).toContain(`https://www.youtube.com/embed/${VIDEO}?`));
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+
+    click(root, '[data-action="toggle-playback"]');
+
+    await vi.waitFor(() => expect(player().calls).toContain('play'));
+    expect(harness.playedSegments).toEqual([]);
+    // The length the player told after it played is saved, and the range bar follows the player's time.
+    await vi.waitFor(async () => expect((await harness.realStore?.getTemplate(song.id))?.source.durationSec).toBe(200));
+    await vi.waitFor(() => expect(root.querySelector('[data-practice-playhead]')).not.toBeNull());
+    player().timeSec = 50;
+    startedMonitor().onPitch?.({ timestampMs: 9_000, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
+    expect(root.querySelector<HTMLElement>('[data-practice-playhead]')?.style.left).toBe('25%');
+  });
+
+  it('pauses and resumes the practice with the student\'s own taps on the video, and ends the run when the video fails', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+    const root = await boot();
+    await addFromLink(root);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    const transport = () => root.querySelector<HTMLElement>('[data-action="toggle-playback"]')?.dataset.playbackState;
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(player().state).toBe(1));
+    await settle();
+
+    player().tap(2);
+    await vi.waitFor(() => expect(transport()).toBe('paused'));
+    player().tap(1);
+    await vi.waitFor(() => expect(transport()).toBe('playing'));
+    player().error(150);
+
+    await vi.waitFor(() => expect(transport()).toBe('idle'));
+    expect(root.querySelector('[data-youtube-panel="blocked"]')).not.toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(true);
+    // Without a title the panel asks for the link again instead of an MR search.
+    expect(root.querySelector('[data-youtube-search]')).toBeNull();
+    expect(root.querySelector('[data-youtube-repaste-hint]')).not.toBeNull();
+  });
+
+  it('saves a take of a YouTube song under the song', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new TypeError('offline');
+    }));
+    const root = await boot();
+    const song = await addFromLink(root);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.disabled).toBe(false));
+
+    click(root, '[data-action="toggle-recording"]');
+    click(root, '[data-action="confirm-start-recording"]');
+
+    await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(1));
+    expect(harness.recordingStarts[0]?.templateId).toBe(song.id);
   });
 });

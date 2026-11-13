@@ -485,6 +485,41 @@ describe('native ads: banner (items 2, 3, 5)', () => {
     expect(h.fake.plugin.resumeBanner).toHaveBeenCalledTimes(1);
   });
 
+  // Redesign 2026-11 §8, §7 R2-1: a Home that shows a YouTube song's title has no banner; it is its own input, apart
+  // from the overlays, so a sheet closing over such a Home brings no banner back.
+  it('requests no banner on a Home that shows a YouTube title, also after a sheet over it closes, and one once none shows', async () => {
+    const h = setup();
+    h.ads.setHomeYouTubeTitleShown(true);
+    await choose(h, 'accepted');
+    expect(h.fake.plugin.showBanner).not.toHaveBeenCalled();
+    h.ads.setOverlayOpen(true);
+    h.ads.setOverlayOpen(false);
+    await flush();
+    expect(h.fake.plugin.showBanner).not.toHaveBeenCalled();
+
+    h.ads.setHomeYouTubeTitleShown(false);
+    await flush();
+    expect(h.fake.plugin.showBanner).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides a shown banner when Home starts to show a YouTube title, and shows it again when it no longer does', async () => {
+    const h = setup();
+    await choose(h, 'accepted');
+    expect(h.fake.plugin.showBanner).toHaveBeenCalledTimes(1);
+
+    h.ads.setHomeYouTubeTitleShown(true);
+    expect(h.fake.plugin.hideBanner).toHaveBeenCalledTimes(1);
+    await flush();
+    h.ads.setOverlayOpen(true);
+    h.ads.setOverlayOpen(false);
+    await flush();
+    expect(h.fake.plugin.resumeBanner).not.toHaveBeenCalled();
+    h.ads.setHomeYouTubeTitleShown(false);
+    await flush();
+    expect(h.fake.plugin.resumeBanner).toHaveBeenCalledTimes(1);
+    expect(h.fake.plugin.showBanner).toHaveBeenCalledTimes(1);
+  });
+
   it('requests no banner on Home while an overlay is already open when the ads become ready, and one once it closes', async () => {
     const h = setup();
     h.ads.afterViewChange('home');

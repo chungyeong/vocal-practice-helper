@@ -309,6 +309,7 @@ describe('one runtime locale shared by the settings and practice wiring', () => 
     });
     const practice = createPracticeWiring({
       store,
+      fetchYouTubeTitle: async () => null,
       // No analysis result: an opened song without a reference stays without one (redesign §4 R1-4).
       audio: { load: async () => 0, unload: () => undefined, preflightPitchShift: async () => ({ enabled: true, reason: null, standardPlaybackEnabled: true }), analyzeReferencePitches: async () => [] },
       session: {

@@ -10,6 +10,11 @@ import { stopRecordingBeforePracticeTeardown } from '../../src/practice/recordin
 import type { LocalRecording, PracticeTemplate, RecordingSummary } from '../../src/storage/local-store';
 import { renderApp as renderProductionApp, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
 
+// The store calls of YouTube songs, which these tests never make.
+const noYouTubeSong = async (): Promise<never> => {
+  throw new Error('This test has no YouTube song');
+};
+
 // Redesign 2026-11 §4 (Android back rules), §9.1 (the app's back action) and §9.2 (the practice activity signal).
 
 function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
@@ -690,7 +695,9 @@ describe('the practice activity signal (§9.2)', () => {
           setLastPracticeTemplateId: async () => undefined,
           updateTemplateLastPracticedAt: async () => template,
           updateTemplateReferencePitches: async () => template,
-          ensureTemplate: async () => template
+          ensureTemplate: async () => template,
+          ensureYouTubeTemplate: noYouTubeSong,
+          updateYouTubeSource: noYouTubeSong
         },
         audio: {
           load: vi.fn(async () => 0),
@@ -716,6 +723,7 @@ describe('the practice activity signal (§9.2)', () => {
         startPractice: vi.fn(async () => template),
         stopRecordingIfActive: vi.fn(async () => false),
         runtimeLocale: { current: () => 'en' },
+        fetchYouTubeTitle: async () => null,
         view,
         progress: () => presenter
       });
@@ -825,7 +833,9 @@ describe('the practice activity signal (§9.2)', () => {
           setLastPracticeTemplateId: async () => undefined,
           updateTemplateLastPracticedAt: async () => template,
           updateTemplateReferencePitches: async () => template,
-          ensureTemplate: async () => template
+          ensureTemplate: async () => template,
+          ensureYouTubeTemplate: noYouTubeSong,
+          updateYouTubeSource: noYouTubeSong
         },
         audio: {
           load: vi.fn(async () => 180),
@@ -840,6 +850,7 @@ describe('the practice activity signal (§9.2)', () => {
         startPractice: vi.fn(async () => template),
         stopRecordingIfActive: vi.fn(async () => false),
         runtimeLocale: { current: () => 'en' },
+        fetchYouTubeTitle: async () => null,
         view,
         progress
       });

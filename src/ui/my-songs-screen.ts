@@ -1,9 +1,9 @@
 import { recentOrder, relativeDayLabel } from '../domain/library';
 import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
-import { libraryCopy, practiceScreenCopy, type AppLocale, type LibraryCopy } from '../i18n/catalog';
+import { libraryCopy, practiceScreenCopy, youtubeCopy, type AppLocale, type LibraryCopy } from '../i18n/catalog';
 import type { PracticeTemplate, RecordingSummary } from '../storage/local-store';
 import { bottomSheetMarkup } from './bottom-sheet';
-import { songFileInputMarkup } from './home-screen';
+import { songFileInputMarkup, sourceBadgeText } from './home-screen';
 import { escapeAttribute, escapeHtml, rangeText } from './practice-screen';
 
 /**
@@ -45,15 +45,44 @@ export function mySongsScreenMarkup(state: MySongsScreenState): string {
   return `<div class="tab-screen my-songs-screen" data-tab-screen data-my-songs-screen>${header}${message}${songsPart}${warmupGroupMarkup(state.templates, copy)}</div>`;
 }
 
-/** The add-song sheet: in R1 only the file row; its line says why a file was not added, or that one is prepared. */
-export function addSongSheetMarkup(locale: AppLocale, message: string): string {
-  const copy = libraryCopy(locale);
+export interface AddSongSheetState {
+  locale: AppLocale;
+  /** Says why a file was not added, or that a song is prepared; '' when there is nothing to say. */
+  message: string;
+  /** The link typed in the link row, kept across redraws. */
+  linkDraft: string;
+  /** Why the link typed opens no video, said under the link row; '' when there is nothing to say. */
+  linkMessage: string;
+  /** Whether the clipboard holds a YouTube video link the sheet offers to open in one tap. */
+  copiedLink: boolean;
+  /** Whether the sheet holds the page's one file input; Home's is beside its file tile. */
+  fileInput: boolean;
+}
+
+/**
+ * The add-song sheet (S3, redesign §4 R1-4, §7 R2-1, entry): the copied video in one tap when the clipboard holds one,
+ * the link row with why a link opens no video, the karaoke channel hint, and the file row; its line says why a file
+ * was not added, or that a song is prepared.
+ */
+export function addSongSheetMarkup(state: AddSongSheetState): string {
+  const copy = libraryCopy(state.locale);
+  const youtube = youtubeCopy(state.locale);
+  const copied = state.copiedLink ? copiedLinkButtonMarkup(state.locale) : '';
+  const link = `<div class="youtube-link-row" data-youtube-link-row><label class="youtube-link-field"><span class="visually-hidden">${escapeHtml(youtube.linkLabel)}</span><input name="youtube-link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="${escapeAttribute(youtube.linkPlaceholder)}" value="${escapeAttribute(state.linkDraft)}" data-sheet-control="youtube-link"></label>`
+    + `<button class="button button-secondary" type="button" data-action="open-youtube-link" data-sheet-control="open-youtube-link">${escapeHtml(youtube.openLink)}</button></div>`
+    + `<p class="sheet-message" data-youtube-link-message role="alert">${escapeHtml(state.linkMessage)}</p>`
+    + `<p class="sheet-hint" data-karaoke-hint>${escapeHtml(youtube.karaokeHint)}</p>`;
   return bottomSheetMarkup({
     id: 'add-song',
     title: escapeHtml(copy.addSong),
-    closeLabel: escapeAttribute(practiceScreenCopy(locale).closeSheet),
-    body: `<p class="sheet-message" data-add-song-message role="status">${escapeHtml(message)}</p><button class="button button-secondary button-wide" type="button" data-action="pick-song-file" data-sheet-control="pick-song-file">${escapeHtml(copy.pickFile)}</button>${songFileInputMarkup()}`
+    closeLabel: escapeAttribute(practiceScreenCopy(state.locale).closeSheet),
+    body: `<p class="sheet-message" data-add-song-message role="status">${escapeHtml(state.message)}</p>${copied}${link}<button class="button button-secondary button-wide" type="button" data-action="pick-song-file" data-sheet-control="pick-song-file">${escapeHtml(copy.pickFile)}</button>${state.fileInput ? songFileInputMarkup() : ''}`
   });
+}
+
+/** The add-song sheet's one-tap open of the YouTube video whose link the clipboard holds. */
+export function copiedLinkButtonMarkup(locale: AppLocale): string {
+  return `<button class="button button-primary button-wide" type="button" data-action="open-copied-youtube-link" data-sheet-control="open-copied-link">${escapeHtml(youtubeCopy(locale).openCopied)}</button>`;
 }
 
 function songRowMarkup(song: PracticeTemplate, state: MySongsScreenState, copy: LibraryCopy): string {
@@ -62,7 +91,7 @@ function songRowMarkup(song: PracticeTemplate, state: MySongsScreenState, copy: 
   const takes = Array.isArray(state.takes) ? state.takes.filter((take) => take.templateId === song.id) : null;
   const takeCount = takes ? copy.takeCount(takes.length) : copy.takeCountUnknown;
   const summary = `${copy.sectionCount(song.sections?.length ?? 0)} · ${takeCount} · ${dayLabel(song.lastPracticedAt, state.now, state.locale, copy)}`;
-  const meta = `<span class="song-row-meta"><span class="source-badge" data-source-badge>${escapeHtml(copy.fileBadge)}</span><span data-song-summary>${escapeHtml(summary)}</span></span>`;
+  const meta = `<span class="song-row-meta"><span class="source-badge" data-source-badge>${escapeHtml(sourceBadgeText(song, state.locale))}</span><span data-song-summary>${escapeHtml(summary)}</span></span>`;
   const head = state.renaming?.templateId === song.id
     ? `<div class="song-row-head song-row-renaming"><label class="song-rename"><span class="visually-hidden">${escapeHtml(copy.renameLabel)}</span><input name="song-name" value="${escapeAttribute(state.renaming.draft)}" autocomplete="off" enterkeyhint="done"></label>${meta}</div>`
     : `<button class="song-row-head song-row-toggle" type="button" data-action="toggle-song-row" aria-expanded="${expanded}"><span class="row-main"><strong data-song-name data-user-copy>${escapeHtml(song.name)}</strong>${meta}</span>${ICONS.chevron}</button>`;
