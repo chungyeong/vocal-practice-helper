@@ -2564,6 +2564,8 @@ export interface OnboardingCopy {
   startTitle: string;
   microphoneDenied: string;
   homeOption: string;
+  /** The line under the YouTube item of ③ (redesign §7 R2-2), whose label is the Home tile's. */
+  youtubeOptionNote: string;
 }
 
 const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
@@ -2580,7 +2582,8 @@ const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
     later: '나중에',
     startTitle: '어떻게 시작할까요?',
     microphoneDenied: '연습 화면에서 다시 허용할 수 있어요',
-    homeOption: '홈으로'
+    homeOption: '홈으로',
+    youtubeOptionNote: 'YouTube에서 복사한 링크로 연습해요'
   },
   en: {
     progressLabel: (step, total) => `Step ${step} of ${total}`,
@@ -2595,7 +2598,8 @@ const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
     later: 'Later',
     startTitle: 'Choose how to start',
     microphoneDenied: 'You can allow it again in Practice',
-    homeOption: 'Go to Home'
+    homeOption: 'Go to Home',
+    youtubeOptionNote: 'Practise with a link copied from YouTube.'
   },
   ja: {
     progressLabel: (step, total) => `${total}ステップ中${step}`,
@@ -2610,7 +2614,8 @@ const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
     later: 'あとで',
     startTitle: 'はじめ方を選ぶ',
     microphoneDenied: '練習画面でもう一度許可できます',
-    homeOption: 'ホームへ'
+    homeOption: 'ホームへ',
+    youtubeOptionNote: 'YouTubeでコピーしたリンクで練習します。'
   },
   'zh-CN': {
     progressLabel: (step, total) => `第 ${step} 步，共 ${total} 步`,
@@ -2625,7 +2630,8 @@ const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
     later: '稍后',
     startTitle: '选择开始方式',
     microphoneDenied: '可以在练习界面重新允许',
-    homeOption: '前往首页'
+    homeOption: '前往首页',
+    youtubeOptionNote: '用从 YouTube 复制的链接练习。'
   },
   'zh-TW': {
     progressLabel: (step, total) => `第 ${step} 步，共 ${total} 步`,
@@ -2640,7 +2646,8 @@ const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
     later: '稍後',
     startTitle: '選擇開始方式',
     microphoneDenied: '可以在練習畫面重新允許',
-    homeOption: '前往首頁'
+    homeOption: '前往首頁',
+    youtubeOptionNote: '用從 YouTube 複製的連結練習。'
   },
   es: {
     progressLabel: (step, total) => `Paso ${step} de ${total}`,
@@ -2655,7 +2662,8 @@ const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
     later: 'Más tarde',
     startTitle: '¿Cómo quieres empezar?',
     microphoneDenied: 'Puedes permitirlo de nuevo en la práctica',
-    homeOption: 'Ir a Inicio'
+    homeOption: 'Ir a Inicio',
+    youtubeOptionNote: 'Practica con un enlace copiado de YouTube.'
   }
 };
 
@@ -3067,6 +3075,9 @@ export interface YouTubeCopy {
   linkPlaceholder: string;
   openLink: string;
   openCopied: string;
+  /** The Android sheet's open of the copied text, read only when it is tapped, and its notice (redesign §7 R2-2). */
+  openCopiedText: string;
+  noCopiedText: string;
   karaokeHint: string;
   rejection: Record<YouTubeLinkRejectionKey, string>;
   badge: string;
@@ -3093,6 +3104,8 @@ const youtubeMessages: Record<AppLocale, YouTubeCopy> = {
     linkPlaceholder: '링크를 붙여넣으세요',
     openLink: '열기',
     openCopied: '복사한 영상 열기',
+    openCopiedText: '복사한 링크로 열기',
+    noCopiedText: '복사한 링크가 없어요',
     karaokeHint: '노래방 공식 채널 영상은 대부분 다른 앱에서 재생이 막혀 있어요',
     rejection: {
       empty: '링크를 붙여넣어 주세요',
@@ -3122,6 +3135,8 @@ const youtubeMessages: Record<AppLocale, YouTubeCopy> = {
     linkPlaceholder: 'Paste a link',
     openLink: 'Open',
     openCopied: 'Open copied video',
+    openCopiedText: 'Open copied link',
+    noCopiedText: 'There is no copied link.',
     karaokeHint: 'Most official karaoke channel videos cannot be played in other apps.',
     rejection: {
       empty: 'Paste a link first.',
@@ -3151,6 +3166,8 @@ const youtubeMessages: Record<AppLocale, YouTubeCopy> = {
     linkPlaceholder: 'リンクを貼り付け',
     openLink: '開く',
     openCopied: 'コピーした動画を開く',
+    openCopiedText: 'コピーしたリンクで開く',
+    noCopiedText: 'コピーしたリンクがありません。',
     karaokeHint: 'カラオケ公式チャンネルの動画は、ほとんど他のアプリで再生できません。',
     rejection: {
       empty: 'リンクを貼り付けてください。',
@@ -3180,6 +3197,8 @@ const youtubeMessages: Record<AppLocale, YouTubeCopy> = {
     linkPlaceholder: '粘贴链接',
     openLink: '打开',
     openCopied: '打开复制的视频',
+    openCopiedText: '打开复制的链接',
+    noCopiedText: '没有复制的链接。',
     karaokeHint: '大多数卡拉OK官方频道的视频无法在其他应用中播放。',
     rejection: {
       empty: '请先粘贴链接。',
@@ -3209,6 +3228,8 @@ const youtubeMessages: Record<AppLocale, YouTubeCopy> = {
     linkPlaceholder: '貼上連結',
     openLink: '開啟',
     openCopied: '開啟複製的影片',
+    openCopiedText: '開啟複製的連結',
+    noCopiedText: '沒有複製的連結。',
     karaokeHint: '大多數卡拉OK官方頻道的影片無法在其他應用程式中播放。',
     rejection: {
       empty: '請先貼上連結。',
@@ -3238,6 +3259,8 @@ const youtubeMessages: Record<AppLocale, YouTubeCopy> = {
     linkPlaceholder: 'Pega un enlace',
     openLink: 'Abrir',
     openCopied: 'Abrir vídeo copiado',
+    openCopiedText: 'Abrir enlace copiado',
+    noCopiedText: 'No hay ningún enlace copiado.',
     karaokeHint: 'La mayoría de los vídeos de canales oficiales de karaoke no se pueden reproducir en otras apps.',
     rejection: {
       empty: 'Pega primero un enlace.',

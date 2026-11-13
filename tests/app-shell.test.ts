@@ -37,6 +37,11 @@ describe('createAppShell', () => {
     await expect(shell.setBackHandlerReady(true)).resolves.toBeUndefined();
     await expect(shell.moveToBackground()).resolves.toBeUndefined();
     await expect(shell.setKeepScreenOn(true)).resolves.toBeUndefined();
+    // Redesign §7 R2-2: the web build has no share and no app clipboard.
+    await expect(shell.setShareHandlerReady(true)).resolves.toBeUndefined();
+    await expect(shell.takeSharedText()).resolves.toBeNull();
+    await expect(shell.hasClipboardText()).resolves.toBe(false);
+    await expect(shell.readClipboardText()).resolves.toBeNull();
   });
 
   it('passes each method and its options to the AppShell plugin', async () => {
@@ -91,5 +96,73 @@ describe('createAppShell', () => {
     const call = shell.moveToBackground();
 
     await expect(call).rejects.toThrow('AppShell.moveToBackground failed: bridge gone');
+  });
+
+  // Redesign 2026-11 §7 "R2-2 구현 기준": the share handed over once, and the clipboard asked without reading it or read.
+  describe('the share and the clipboard (redesign §7 R2-2)', () => {
+    it('passes the share and clipboard methods and their options to the AppShell plugin', async () => {
+      const bridge = fakeBridge();
+      const shell = createAppShell(bridge.capacitor);
+
+      await shell.setShareHandlerReady(true);
+      await shell.setShareHandlerReady(false);
+      await shell.takeSharedText();
+      await shell.hasClipboardText();
+      await shell.readClipboardText();
+
+      expect(bridge.calls).toEqual([
+        { plugin: 'AppShell', method: 'setShareHandlerReady', options: { ready: true } },
+        { plugin: 'AppShell', method: 'setShareHandlerReady', options: { ready: false } },
+        { plugin: 'AppShell', method: 'takeSharedText', options: {} },
+        { plugin: 'AppShell', method: 'hasClipboardText', options: {} },
+        { plugin: 'AppShell', method: 'readClipboardText', options: {} }
+      ]);
+    });
+
+    it('gives the text the plugin answers with, the empty text included', async () => {
+      const shell = createAppShell(fakeBridge(async () => ({ text: '' })).capacitor);
+      await expect(shell.takeSharedText()).resolves.toBe('');
+      await expect(shell.readClipboardText()).resolves.toBe('');
+
+      const shared = createAppShell(fakeBridge(async () => ({ text: 'https://youtu.be/dQw4w9WgXcQ' })).capacitor);
+      await expect(shared.takeSharedText()).resolves.toBe('https://youtu.be/dQw4w9WgXcQ');
+      await expect(shared.readClipboardText()).resolves.toBe('https://youtu.be/dQw4w9WgXcQ');
+    });
+
+    // The plugin leaves the key out for no text: JSObject drops a null value.
+    it.each([
+      ['no key', {}],
+      ['a null text', { text: null }],
+      ['a number', { text: 5 }],
+      ['an object', { text: { value: 'x' } }],
+      ['no object', undefined],
+      ['a string answer', 'https://youtu.be/dQw4w9WgXcQ']
+    ])('reads %s as no text', async (_label, answer) => {
+      const shell = createAppShell(fakeBridge(async () => answer).capacitor);
+
+      await expect(shell.takeSharedText()).resolves.toBeNull();
+      await expect(shell.readClipboardText()).resolves.toBeNull();
+    });
+
+    it('says the clipboard holds text only for a true value', async () => {
+      await expect(createAppShell(fakeBridge(async () => ({ value: true })).capacitor).hasClipboardText()).resolves.toBe(true);
+      for (const answer of [{ value: false }, { value: 'true' }, { value: 1 }, {}, undefined, true]) {
+        await expect(createAppShell(fakeBridge(async () => answer).capacitor).hasClipboardText(), JSON.stringify(answer)).resolves.toBe(false);
+      }
+    });
+
+    it.each(['setShareHandlerReady', 'takeSharedText', 'hasClipboardText', 'readClipboardText'] as const)(
+      'rejects %s with the method name and the native reason when the plugin rejects',
+      async (method) => {
+        const reason = new Error('plugin gone');
+        const shell = createAppShell(fakeBridge(async () => {
+          throw reason;
+        }).capacitor);
+
+        const failure = await (method === 'setShareHandlerReady' ? shell.setShareHandlerReady(true) : shell[method]()).then(() => null, (error: unknown) => error);
+
+        expect(failure).toMatchObject({ message: `AppShell.${method} failed: plugin gone`, cause: reason });
+      }
+    );
   });
 });

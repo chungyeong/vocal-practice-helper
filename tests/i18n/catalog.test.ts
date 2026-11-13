@@ -1,6 +1,6 @@
 import { appSourceCopy, bootstrapFailureCopy, nativeAdCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, newSongName, builtinWarmupName, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
-import { libraryCopy, liveVerdictWords, onboardingCopy, practiceScreenCopy, practiceTargetStatus, sectionCopy, settingsGroupCopy } from '../../src/i18n/catalog';
+import { libraryCopy, liveVerdictWords, onboardingCopy, practiceScreenCopy, practiceTargetStatus, sectionCopy, settingsGroupCopy, youtubeCopy } from '../../src/i18n/catalog';
 import type { LiveVerdict } from '../../src/practice/live-verdict';
 import { readFileSync } from 'node:fs';
 
@@ -943,6 +943,18 @@ describe('onboarding and Settings group copy (redesign §4 R1-5)', () => {
     }
   });
 
+  // Redesign 2026-11 §7 R2-2 문구: the onboarding ③ YouTube item's line.
+  it('writes the YouTube item line of step 3 as the SDD does in Korean, and in every language', () => {
+    expect(onboardingCopy('ko').youtubeOptionNote).toBe('YouTube에서 복사한 링크로 연습해요');
+    const english = onboardingCopy('en').youtubeOptionNote;
+    expect(english).not.toMatch(KOREAN);
+    for (const locale of OTHER_LOCALES) {
+      expect(onboardingCopy(locale).youtubeOptionNote, locale).not.toMatch(KOREAN);
+      expect(onboardingCopy(locale).youtubeOptionNote, locale).not.toBe(english);
+      expect(onboardingCopy(locale).youtubeOptionNote.trim(), locale).not.toBe('');
+    }
+  });
+
   it('names the Settings groups as the SDD does in Korean, and in every language', () => {
     const copy = settingsGroupCopy('ko');
     expect([copy.general, copy.audio, copy.privacy, copy.data, copy.about]).toEqual(['일반', '오디오', '광고·개인정보', '데이터', '정보']);
@@ -1173,5 +1185,39 @@ describe('Home, My songs, add song and free sing copy (redesign §4 R1-4)', () =
       expect(settingsDataCopy(locale).recordingFreeSingName, locale).not.toMatch(KOREAN);
       expect(settingsDataCopy(locale).recordingNameFallback, locale).not.toMatch(KOREAN);
     }
+  });
+});
+
+// Redesign 2026-11 §7 R2-2 문구: the Android add-song sheet's open of the copied link and its empty clipboard notice.
+describe('Android clipboard copy of the add-song sheet (redesign §7 R2-2)', () => {
+  const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+  const OTHER_LOCALES = ['ja', 'zh-CN', 'zh-TW', 'es'] as const;
+
+  it('writes the copied link open and its notice as the SDD does in Korean', () => {
+    expect(youtubeCopy('ko').openCopiedText).toBe('복사한 링크로 열기');
+    expect(youtubeCopy('ko').noCopiedText).toBe('복사한 링크가 없어요');
+  });
+
+  it.each(['openCopiedText', 'noCopiedText'] as const)('writes %s in each language without Hangul or pasted English', (field) => {
+    const english = youtubeCopy('en')[field];
+    expect(english).not.toMatch(KOREAN);
+    expect(english).not.toBe(youtubeCopy('en').openCopied);
+    for (const locale of OTHER_LOCALES) {
+      expect(youtubeCopy(locale)[field], locale).not.toMatch(KOREAN);
+      expect(youtubeCopy(locale)[field], locale).not.toBe(english);
+      expect(youtubeCopy(locale)[field].trim(), locale).not.toBe('');
+      // The copied link is no copied video: the web build's one-tap open keeps its own words.
+      expect(youtubeCopy(locale)[field], locale).not.toBe(youtubeCopy(locale).openCopied);
+    }
+  });
+
+  // No language borrows another's line: Spanish is no Japanese, Traditional Chinese no Simplified Chinese.
+  it.each([
+    ['openCopiedText', (locale: AppLocale) => youtubeCopy(locale).openCopiedText],
+    ['noCopiedText', (locale: AppLocale) => youtubeCopy(locale).noCopiedText],
+    ['youtubeOptionNote', (locale: AppLocale) => onboardingCopy(locale).youtubeOptionNote]
+  ] as const)('writes %s differently in each of the six languages', (_field, line) => {
+    const lines = (['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const).map((locale) => line(locale));
+    expect(new Set(lines).size).toBe(6);
   });
 });

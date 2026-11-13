@@ -83,7 +83,7 @@ import {
 import { adChoiceSheetMarkup, homeScreenMarkup, homeShowsYouTubeTitle, tabBarMarkup, type TabView } from './home-screen';
 import { earphoneSheetMarkup, onboardingScreenMarkup, type OnboardingMicrophone, type OnboardingScreenState, type OnboardingStep } from './onboarding-screen';
 import { createWebBackHistory } from './web-back-history';
-import { addSongSheetMarkup, copiedLinkButtonMarkup, mySongsScreenMarkup, type SongTakes } from './my-songs-screen';
+import { addSongSheetMarkup, copiedLinkButtonMarkup, mySongsScreenMarkup, type CopiedLink, type SongTakes } from './my-songs-screen';
 import { mrSearchUrl, parseYouTubeLink } from '../youtube/link';
 import type { YouTubePlayerStatus } from '../youtube/player';
 import { formatPracticeTime } from './time';
@@ -163,6 +163,18 @@ const TEMPO_PERCENT_MAX = 100;
 const TEMPO_PERCENT_STEP = 5;
 // How long the delete button of a saved section asks to confirm (redesign §5-5 R1-3).
 const SECTION_DELETE_CONFIRM_MS = 3_000;
+// A shared text is cut to this many code points before it fills the link row (redesign §7 R2-2).
+const MAX_SHARED_TEXT_LENGTH = 2_000;
+
+/**
+ * A shared or copied text as one line for the link row: a text input drops line breaks without a space in their
+ * place, so the text checked as the sheet opens, the one in the field and the one Open reads stay the same (redesign §7
+ * R2-2).
+ */
+function singleLineText(text: string): string {
+  return text.replace(/[\r\n]+/g, ' ');
+}
+
 const PRACTICE_RANGE_MOVES = new Map<string, { edge: SegmentEdge; direction: -1 | 1 }>([
   ['range-start-earlier', { edge: 'start', direction: -1 }],
   ['range-start-later', { edge: 'start', direction: 1 }],
@@ -267,7 +279,19 @@ export interface LocalPracticeApp {
    * background; the view stays.
    */
   handleBack(): 'handled' | 'exit';
+  /**
+   * A text shared to the Android app (redesign §7 R2-2): Home's add-song sheet opens with it in the link row, at once
+   * where the app is free, or once the onboarding, the ad choice, a recording, a song being prepared, a result or an
+   * open in flight is over. Only the latest share waits; a blank one is ignored.
+   */
+  receiveSharedText(text: string): void;
   destroy(): void;
+}
+
+/** The Android app's clipboard (redesign §7 R2-2): whether it holds text, asked without reading it, and its text. */
+export interface NativeClipboard {
+  hasText(): Promise<boolean>;
+  readText(): Promise<string | null>;
 }
 
 /** A deletion or discard that succeeded but whose list could not be reloaded. */
@@ -411,6 +435,11 @@ export interface RenderAppOptions {
    * the add-song sheet asks once each time it opens.
    */
   onReadClipboardText?: () => Promise<string | null>;
+  /**
+   * The Android app's clipboard (redesign §7 R2-2): the add-song sheet asks whether it holds text as it opens and reads
+   * it only on the tap of its copied link open; with it, onReadClipboardText is not used.
+   */
+  nativeClipboard?: NativeClipboard;
   /** Shows the video of the YouTube song in Practice in the host, which the app keeps across renders (redesign §7 R2-1). */
   onYouTubePlayerMount?: (host: HTMLElement, videoId: string, frameTitle: string) => void;
   /** The YouTube song left Practice: its player goes. */
@@ -533,7 +562,8 @@ interface LibraryViewState {
   addSongMessage: string;
   youtubeLinkDraft: string;
   youtubeLinkMessage: string;
-  copiedLink: boolean;
+  copiedLink: CopiedLink | null;
+  copiedLinkReading: boolean;
   expandedTemplateId: string | null;
   renaming: { templateId: string; draft: string } | null;
   songTakes: SongTakes;
@@ -609,6 +639,23 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let youtubeLinkMessage = '';
   let copiedVideoId: string | null = null;
   let addSongSheetOpening = 0;
+  // The Android clipboard holds text for this open of the add-song sheet, and is being read for its tap; the focus
+  // listener that asks it again for a sheet opened without the window focus (redesign §7 R2-2).
+  let copiedTextAvailable = false;
+  let copiedTextReading = false;
+  let stopClipboardFocusCheck: (() => void) | null = null;
+  // The text shared to the Android app that waits until the app is free, and whether a check for it is queued
+  // (redesign §7 R2-2).
+  let pendingShare: string | null = null;
+  let shareCheckQueued = false;
+  // How often a share started End practice on this Practice page: one that failed or kept Practice is tried once more,
+  // then the share waits for the next page.
+  let shareLeaveAttempts = 0;
+  // All data was deleted, or could not be, and the page reloads: a share waits for the reload, which drops it.
+  let pageReloading = false;
+  // Onboarding ③'s YouTube item opens Home's add-song sheet once the ad choice it found due was saved (redesign §7
+  // R2-2).
+  let linkSheetAfterAdChoice = false;
   // The player of the YouTube song in Practice (redesign §7 R2-1, player): its host lies beside the page, over the
   // media area, so a render never reloads the video; its status and the rates it offers.
   let youtubeHost: { element: HTMLElement; templateId: string; videoId: string } | null = null;
@@ -646,6 +693,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // The saved recording being read for its result view, owned by the open's view intent.
   let savedRecordingOpening: { recordingId: string; isLatest: () => boolean } | null = null;
   let recordingActive = false;
+  // A recording start or stop is being handled; recordingActive tells only once it settled.
+  let recordingToggling = false;
   let recordingMode: RecordingMode = 'audio';
   let recordingPreflightVisible = false;
   let templates: PracticeTemplate[] = [];
@@ -687,6 +736,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // completion navigates or reports a failure only while that intent is still
   // the latest, so an older action never overrides a newer one.
   let viewIntent = 0;
+  // The view intent of an open in flight (a song, the built-in warm-up, a saved or recovered recording, a delete-all and
+  // its reload) while it is the latest: a share waits for it (redesign §7 R2-2).
+  let viewOpening: (() => boolean) | null = null;
   // End practice was tapped and its teardown is still running: nothing on the
   // Practice page may start playback, a recording or the microphone again.
   let practiceLeavePending = false;
@@ -781,7 +833,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     addSongMessage,
     youtubeLinkDraft,
     youtubeLinkMessage,
-    copiedLink: copiedVideoId !== null,
+    copiedLink: copiedVideoId !== null ? 'video' : copiedTextAvailable ? 'text' : null,
+    copiedLinkReading: copiedTextReading,
     expandedTemplateId,
     renaming,
     songTakes
@@ -1433,6 +1486,20 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     return beginTemplateLoadIntent();
   };
 
+  /** An open in flight is over: a share that waited for it is handled once the app is free (redesign §7 R2-2). */
+  const endViewOpening = (isLatest: () => boolean) => {
+    if (viewOpening === isLatest) {
+      viewOpening = null;
+    }
+    scheduleShareProcessing();
+  };
+
+  /** A share waits while the open of a view runs for the latest view intent (redesign §7 R2-2). */
+  const trackViewOpening = (isLatest: () => boolean, opening: Promise<unknown>) => {
+    viewOpening = isLatest;
+    void opening.finally(() => endViewOpening(isLatest));
+  };
+
   /** The run state of the template entering Practice: no pass, pitch, rest or playhead of an earlier run. */
   const resetPracticeRun = () => {
     resetPracticePitchState();
@@ -1463,11 +1530,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     youtubeLinkDraft = '';
     youtubeLinkMessage = '';
     copiedVideoId = null;
+    copiedTextAvailable = false;
+    copiedTextReading = false;
     // The earphone guide sheet belongs to the Settings page it was opened on.
     earphoneSheetOpen = false;
     const leftRename = view === 'my-songs' && nextView !== 'my-songs' ? renaming : null;
     renaming = null;
     practiceLeavePending = false;
+    shareLeaveAttempts = 0;
+    linkSheetAfterAdChoice = false;
     statusMessage = null;
     practiceFailureMessage = '';
     endSectionDeleteConfirm();
@@ -1532,6 +1603,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       // Entering Home retries the recovery list once (Failure visibility 4).
       options.onRetryRecoverableRecordings?.();
     }
+    scheduleShareProcessing();
   };
 
   // Releases the object URL of the shown recording once and drops the recording from the app.
@@ -1587,7 +1659,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const isLatestIntent = beginViewIntent();
     savedRecordingOpening = { recordingId, isLatest: isLatestIntent };
     render();
-    void new Promise<LocalRecording | null>((resolve) => {
+    trackViewOpening(isLatestIntent, new Promise<LocalRecording | null>((resolve) => {
       if (!options.onOpenSavedRecording) {
         throw new Error('No reader for saved recordings.');
       }
@@ -1624,7 +1696,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         savedRecordingOpening = null;
         render();
         setRecordingListMessage(messageFromError(error, uiFeedbackMessage(locale, 'recording-open-failed'), locale));
-      });
+      }));
   };
 
   const runRecordingToggle = () => {
@@ -1632,6 +1704,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (button) {
       button.disabled = true;
     }
+    recordingToggling = true;
     void Promise.resolve(options.onToggleRecording?.(recordingMode))
       .then((active) => {
         recordingActive = active ?? false;
@@ -1654,6 +1727,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         if (current) {
           current.disabled = !recordingActive && practiceMicrophoneState !== 'ready';
         }
+        recordingToggling = false;
+        scheduleShareProcessing();
       });
   };
 
@@ -1699,13 +1774,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   /**
-   * Goes back to the tab shown last (redesign §4 R1-4); leaving Practice first waits for its teardown, which may show a
-   * stopped recording's result instead.
+   * Goes back to the tab shown last (redesign §4 R1-4), or to the given tab; leaving Practice first waits for its
+   * teardown, which may show a stopped recording's result instead.
    */
-  const openLibrary = () => {
+  const openLibrary = (tab?: TabView) => {
     const isLatestIntent = beginViewIntent();
     if (view !== 'practice') {
-      navigate(lastTab);
+      navigate(tab ?? lastTab);
       return;
     }
     practiceLeavePending = true;
@@ -1715,15 +1790,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           return;
         }
         if (shouldNavigate ?? true) {
-          navigate(lastTab);
+          navigate(tab ?? lastTab);
         } else {
           practiceLeavePending = false;
+          scheduleShareProcessing();
         }
       })
       .catch((error: unknown) => {
         if (isLatestIntent()) {
           practiceLeavePending = false;
           setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'leave-recording-failed'), locale));
+          scheduleShareProcessing();
         }
       });
   };
@@ -1898,6 +1975,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         if (view === 'home') {
           render();
         }
+        if (linkSheetAfterAdChoice && !adChoiceShown()) {
+          linkSheetAfterAdChoice = false;
+          openAddSongSheet('link');
+        }
+        scheduleShareProcessing();
       });
   };
 
@@ -1948,6 +2030,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         } else {
           setMessage(from === 'sheet' ? '' : message);
         }
+        scheduleShareProcessing();
       });
   };
 
@@ -1961,13 +2044,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (isTabView(view) || view === 'onboarding' || view === 'practice') {
       render();
     }
+    scheduleShareProcessing();
   };
 
   /** Opens the built-in warm-up, made once on its first start (redesign §4 R1-4, the built-in warm-up). */
   const startBuiltinWarmup = () => {
     clearViewMessage();
     const isLatestIntent = beginTemplateLoadIntent();
-    void new Promise<PracticeTemplate | null>((resolve) => {
+    trackViewOpening(isLatestIntent, new Promise<PracticeTemplate | null>((resolve) => {
       if (!options.onStartBuiltinWarmup) {
         throw new Error('No built-in warm-up.');
       }
@@ -1982,7 +2066,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         if (isLatestIntent()) {
           setMessage(messageFromError(error, uiFeedbackMessage(locale, 'warmup-open-failed'), locale));
         }
-      });
+      }));
   };
 
   /**
@@ -2017,7 +2101,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const openTemplateWithRange = (templateId: string, segment: Segment | null) => {
     clearViewMessage();
     const isLatestIntent = beginTemplateLoadIntent();
-    void new Promise<PracticeTemplate | null>((resolve) => {
+    trackViewOpening(isLatestIntent, new Promise<PracticeTemplate | null>((resolve) => {
       if (!options.onOpenTemplateWithRange) {
         throw new Error('No song can be opened with a range.');
       }
@@ -2033,18 +2117,21 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         if (isLatestIntent()) {
           setMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
         }
-      });
+      }));
   };
 
   /**
    * Opens the add-song sheet over Home, My songs or a YouTube song's Practice (redesign §7 R2-1, entry), with the focus on
-   * its first control or, from Home's YouTube tile, on the link field; the clipboard is read once for this open.
+   * its first control or, from Home's YouTube tile, on the link field; the clipboard is looked at once for this open.
    */
-  const openAddSongSheet = (focus: 'first' | 'link' = 'first') => {
+  const openAddSongSheet = (focus: 'first' | 'link' = 'first', linkText = '') => {
     addSongMessage = '';
-    youtubeLinkDraft = '';
-    youtubeLinkMessage = '';
+    // A shared text fills the link row, checked at once: a text that opens no video says why (redesign §7 R2-2).
+    youtubeLinkDraft = singleLineText(linkText);
+    youtubeLinkMessage = linkText === '' ? '' : youtubeLinkRejection(youtubeLinkDraft);
     copiedVideoId = null;
+    copiedTextAvailable = false;
+    copiedTextReading = false;
     const opening = ++addSongSheetOpening;
     if (view === 'practice') {
       // Practice keeps its sheets in the page: the add-song sheet is drawn again, so nothing of an earlier open shows.
@@ -2074,11 +2161,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const addSongSheetShown = () => (isTabView(view) && addSongSheetOpen) || (view === 'practice' && openSheet === 'add-song');
 
   /**
-   * Reads the clipboard for this open of the add-song sheet (redesign §7 R2-1, entry): a YouTube video link on it gets
-   * the one-tap open, shown in place so the field being typed keeps its focus. A read that settles after the sheet
-   * closed, or for an earlier open, shows nothing.
+   * Looks at the clipboard for this open of the add-song sheet. On the web it is read (redesign §7 R2-1, entry): a
+   * YouTube video link on it gets the one-tap open, shown in place so the field being typed keeps its focus, and a read
+   * that settles after the sheet closed, or for an earlier open, shows nothing. The Android app only asks whether it
+   * holds text (redesign §7 R2-2).
    */
   const readCopiedLink = (opening: number) => {
+    if (options.nativeClipboard) {
+      checkCopiedText(opening, options.nativeClipboard);
+      return;
+    }
     const readClipboard = options.onReadClipboardText;
     if (!readClipboard) {
       return;
@@ -2093,22 +2185,167 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           return;
         }
         copiedVideoId = parsed.videoId;
-        root.querySelector('[data-sheet="add-song"] [data-youtube-link-row]')?.insertAdjacentHTML('beforebegin', copiedLinkButtonMarkup(locale));
+        root.querySelector('[data-sheet="add-song"] [data-youtube-link-row]')?.insertAdjacentHTML('beforebegin', copiedLinkButtonMarkup(locale, 'video'));
       });
+  };
+
+  /**
+   * Asks the Android clipboard for this open of the add-song sheet whether it holds text, without reading it, so no
+   * paste notice shows (redesign §7 R2-2): text gets the one-tap open of the copied link. Android 10 and later answer
+   * only a focused window, so a sheet opened without the focus, or while the page is hidden, asks once more when the
+   * window gets the focus.
+   */
+  const checkCopiedText = (opening: number, clipboard: NativeClipboard) => {
+    stopClipboardFocusCheck?.();
+    stopClipboardFocusCheck = null;
+    const ask = () => {
+      // The wiring reports a failed call; it offers nothing here.
+      void new Promise<boolean>((resolve) => {
+        resolve(clipboard.hasText());
+      })
+        .catch(() => false)
+        .then((hasText) => {
+          if (!hasText || copiedTextAvailable || opening !== addSongSheetOpening || !addSongSheetShown() || addingSong) {
+            return;
+          }
+          copiedTextAvailable = true;
+          root.querySelector('[data-sheet="add-song"] [data-youtube-link-row]')?.insertAdjacentHTML('beforebegin', copiedLinkButtonMarkup(locale, 'text', copiedTextReading));
+        });
+    };
+    ask();
+    const documentRef = root.ownerDocument;
+    if (documentRef.hasFocus() && documentRef.visibilityState !== 'hidden') {
+      return;
+    }
+    const askOnFocus = () => {
+      stopClipboardFocusCheck?.();
+      stopClipboardFocusCheck = null;
+      if (opening === addSongSheetOpening && addSongSheetShown()) {
+        ask();
+      }
+    };
+    window.addEventListener('focus', askOnFocus);
+    stopClipboardFocusCheck = () => window.removeEventListener('focus', askOnFocus);
+  };
+
+  /** The open of the copied link takes no tap while the Android clipboard is read for it. */
+  const showCopiedTextReading = (reading: boolean) => {
+    const button = root.querySelector<HTMLButtonElement>('[data-sheet="add-song"] [data-action="open-copied-text"]');
+    if (button) {
+      button.disabled = reading;
+      button.toggleAttribute('aria-busy', reading);
+    }
+  };
+
+  /**
+   * Reads the Android clipboard on the tap of its copied link open (redesign §7 R2-2), once however often it is
+   * tapped: its text fills the link row and opens as Open does, or says why not; an empty clipboard, and a read that
+   * failed, say no link was copied. A read that ends after its sheet closed changes nothing.
+   */
+  const openCopiedText = () => {
+    const clipboard = options.nativeClipboard;
+    if (!clipboard || copiedTextReading || addingSong) {
+      return;
+    }
+    const opening = addSongSheetOpening;
+    copiedTextReading = true;
+    showCopiedTextReading(true);
+    // The wiring reports a failed read; it says no link was copied here.
+    void new Promise<string | null>((resolve) => {
+      resolve(clipboard.readText());
+    })
+      .catch(() => null)
+      .then((text) => {
+        if (opening !== addSongSheetOpening || !addSongSheetShown()) {
+          return;
+        }
+        copiedTextReading = false;
+        showCopiedTextReading(false);
+        if (text === null || text === '') {
+          showYouTubeLinkMessage(youtubeCopy(locale).noCopiedText);
+          return;
+        }
+        youtubeLinkDraft = singleLineText(text);
+        const input = root.querySelector<HTMLInputElement>('[data-sheet="add-song"] input[name="youtube-link"]');
+        if (input) {
+          input.value = youtubeLinkDraft;
+        }
+        openYouTubeLink(youtubeLinkDraft);
+      });
+  };
+
+  /** Why a link opens no video, or '' when it opens one. */
+  const youtubeLinkRejection = (text: string): string => {
+    const parsed = parseYouTubeLink(text);
+    return parsed.ok ? '' : youtubeCopy(locale).rejection[parsed.reason];
+  };
+
+  /** Says under the link row of the add-song sheet why it opens no video, or that no link was copied. */
+  const showYouTubeLinkMessage = (message: string) => {
+    youtubeLinkMessage = message;
+    const line = root.querySelector<HTMLElement>('[data-youtube-link-message]');
+    if (line) {
+      line.textContent = youtubeLinkMessage;
+    }
   };
 
   /** Opens the video of a link typed or pasted in the add-song sheet; a link that opens none says why under it. */
   const openYouTubeLink = (text: string) => {
     const parsed = parseYouTubeLink(text);
     if (!parsed.ok) {
-      youtubeLinkMessage = youtubeCopy(locale).rejection[parsed.reason];
-      const line = root.querySelector<HTMLElement>('[data-youtube-link-message]');
-      if (line) {
-        line.textContent = youtubeLinkMessage;
-      }
+      showYouTubeLinkMessage(youtubeCopy(locale).rejection[parsed.reason]);
       return;
     }
     addYouTubeSong(parsed.videoId);
+  };
+
+  /**
+   * The app is busy with something a share must not cut short (redesign §7 R2-2, when a share is handled): onboarding
+   * or the launch gate, the ad choice, a recording or its start and stop, a song being prepared, a result, End practice
+   * tearing down, an open in flight, or the reload after all data was deleted.
+   */
+  const shareWaits = () => view === 'launch' || view === 'onboarding' || isResultView(view) || adChoiceShown()
+    || recordingActive || recordingToggling || addingSong || practiceLeavePending || viewOpening?.() === true
+    || pageReloading;
+
+  /**
+   * Handles the waiting share once the app is free (redesign §7 R2-2): Practice ends as End practice does and goes Home;
+   * any other screen closes its sheets and dialogs and goes Home; the ad choice asks first when it is due; then Home's
+   * add-song sheet opens with the shared text in its link row.
+   */
+  const processPendingShare = () => {
+    const text = pendingShare;
+    if (text === null || shareWaits()) {
+      return;
+    }
+    if (view === 'practice') {
+      // The share is handled on the Home the teardown ends on.
+      if (shareLeaveAttempts >= 2) {
+        return;
+      }
+      shareLeaveAttempts += 1;
+      openLibrary('home');
+      return;
+    }
+    beginViewIntent();
+    navigate('home');
+    if (adChoiceShown()) {
+      return;
+    }
+    pendingShare = null;
+    openAddSongSheet('first', text);
+  };
+
+  /** Checks for a waiting share once the action that just changed the app's state has finished. */
+  const scheduleShareProcessing = () => {
+    if (pendingShare === null || shareCheckQueued) {
+      return;
+    }
+    shareCheckQueued = true;
+    queueMicrotask(() => {
+      shareCheckQueued = false;
+      processPendingShare();
+    });
   };
 
   /**
@@ -2148,6 +2385,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         addingSong = false;
         addSongMessage = messageFromError(error, youtubeCopy(locale).addFailed, locale);
         render();
+        scheduleShareProcessing();
       });
   };
 
@@ -2313,6 +2551,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       case 'onboarding-home':
         leaveOnboardingToHome();
         return true;
+      case 'onboarding-youtube-link':
+        // As Home's YouTube tile does: the add-song sheet on Home, on its link field; a due ad choice asks first
+        // (redesign §7 R2-2).
+        leaveOnboardingToHome();
+        if (adChoiceShown()) {
+          linkSheetAfterAdChoice = true;
+        } else {
+          openAddSongSheet('link');
+        }
+        return true;
       default:
         return false;
     }
@@ -2350,6 +2598,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         if (copiedVideoId !== null) {
           addYouTubeSong(copiedVideoId);
         }
+        return true;
+      case 'open-copied-text':
+        openCopiedText();
         return true;
       default:
         return songRowAction(action, target);
@@ -2623,18 +2874,27 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'confirm-delete-all-data') {
-      // Deleting everything supersedes a pending saved-recording open (truthfulness 6).
-      beginViewIntent();
+      // Deleting everything supersedes a pending saved-recording open (truthfulness 6). A share waits through the
+      // reload that follows a deletion or a failed one, and is lost with the page (redesign §7 R2-2); a blocked
+      // deletion keeps the page, and the share is handled then.
+      const isLatestIntent = beginViewIntent();
+      viewOpening = isLatestIntent;
       void Promise.resolve(options.onDeleteAllData?.())
         .then(() => {
           // The page is reloading into its initial state (launch readiness LR-6). A history traversal from here would
           // cancel that reload in the browser, so the web history entry stays for the next load to tidy.
           backHistory.dispose();
+          pageReloading = true;
           allDataDeletionPending = false;
           savedRecordings = [];
           render();
         })
         .catch((error: unknown) => {
+          if (isDeleteDatabaseBlockedError(error)) {
+            endViewOpening(isLatestIntent);
+          } else {
+            pageReloading = true;
+          }
           allDataDeletionPending = false;
           render();
           const copy = settingsDataCopy(locale);
@@ -2758,7 +3018,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         // is found; one opened after it is the newer intent and keeps Practice.
         clearViewMessage();
         const isLatestIntent = beginViewIntent();
-        void Promise.resolve(options.onRecoverRecording?.(recordingId))
+        trackViewOpening(isLatestIntent, Promise.resolve(options.onRecoverRecording?.(recordingId))
           .then((partial) => {
             if (partial && isLatestIntent()) {
               showRecording(partial, URL.createObjectURL(partial.blob), 'tab');
@@ -2768,7 +3028,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             if (isLatestIntent()) {
               setMessage(messageFromError(error, uiFeedbackMessage(locale, 'recording-recover-failed'), locale));
             }
-          });
+          }));
       }
       return;
     }
@@ -3025,7 +3285,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const openTemplateInPractice = (templateId: string) => {
     clearViewMessage();
     const isLatestIntent = beginTemplateLoadIntent();
-    void Promise.resolve(options.onOpenTemplate?.(templateId))
+    trackViewOpening(isLatestIntent, Promise.resolve(options.onOpenTemplate?.(templateId))
       .then((template) => {
         if (!template || !isLatestIntent()) {
           return;
@@ -3039,7 +3299,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         if (isLatestIntent()) {
           setMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
         }
-      });
+      }));
   };
 
   // Tells the wiring that this Practice visit shows the template, so its visit starts; a song is also stored as the
@@ -3978,6 +4238,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         record.disabled = true;
       }
       reportPracticeActivity();
+      scheduleShareProcessing();
     },
     setWarmupRunActive: (isActive) => {
       warmupRunActive = isActive;
@@ -3987,7 +4248,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       beginViewIntent();
       showRecording(localRecording, URL.createObjectURL(localRecording.blob), 'tab');
     },
+    receiveSharedText: (text) => {
+      const shared = truncateCodePoints(text.trim(), MAX_SHARED_TEXT_LENGTH);
+      if (shared === '') {
+        return;
+      }
+      pendingShare = shared;
+      processPendingShare();
+    },
     destroy: () => {
+      pendingShare = null;
+      stopClipboardFocusCheck?.();
       root.removeEventListener('click', onClick);
       root.removeEventListener('change', onChange);
       root.removeEventListener('input', onInput);
@@ -4161,6 +4432,7 @@ function addSongSheetState(locale: AppLocale, library: LibraryViewState, fileInp
     linkDraft: library.youtubeLinkDraft,
     linkMessage: library.youtubeLinkMessage,
     copiedLink: library.copiedLink,
+    copiedLinkReading: library.copiedLinkReading,
     fileInput
   };
 }

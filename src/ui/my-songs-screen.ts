@@ -45,6 +45,9 @@ export function mySongsScreenMarkup(state: MySongsScreenState): string {
   return `<div class="tab-screen my-songs-screen" data-tab-screen data-my-songs-screen>${header}${message}${songsPart}${warmupGroupMarkup(state.templates, copy)}</div>`;
 }
 
+/** What the add-song sheet offers to open from the clipboard in one tap. */
+export type CopiedLink = 'video' | 'text';
+
 export interface AddSongSheetState {
   locale: AppLocale;
   /** Says why a file was not added, or that a song is prepared; '' when there is nothing to say. */
@@ -53,8 +56,13 @@ export interface AddSongSheetState {
   linkDraft: string;
   /** Why the link typed opens no video, said under the link row; '' when there is nothing to say. */
   linkMessage: string;
-  /** Whether the clipboard holds a YouTube video link the sheet offers to open in one tap. */
-  copiedLink: boolean;
+  /**
+   * The one-tap open of the clipboard the sheet offers: 'video' for the YouTube video link the web build read from it,
+   * 'text' for the text the Android app's clipboard holds, read only when tapped (redesign §7 R2-2); null for none.
+   */
+  copiedLink: CopiedLink | null;
+  /** The Android clipboard is being read for the tap: its open takes no other tap. */
+  copiedLinkReading: boolean;
   /** Whether the sheet holds the page's one file input; Home's is beside its file tile. */
   fileInput: boolean;
 }
@@ -67,7 +75,7 @@ export interface AddSongSheetState {
 export function addSongSheetMarkup(state: AddSongSheetState): string {
   const copy = libraryCopy(state.locale);
   const youtube = youtubeCopy(state.locale);
-  const copied = state.copiedLink ? copiedLinkButtonMarkup(state.locale) : '';
+  const copied = state.copiedLink ? copiedLinkButtonMarkup(state.locale, state.copiedLink, state.copiedLinkReading) : '';
   const link = `<div class="youtube-link-row" data-youtube-link-row><label class="youtube-link-field"><span class="visually-hidden">${escapeHtml(youtube.linkLabel)}</span><input name="youtube-link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="${escapeAttribute(youtube.linkPlaceholder)}" value="${escapeAttribute(state.linkDraft)}" data-sheet-control="youtube-link"></label>`
     + `<button class="button button-secondary" type="button" data-action="open-youtube-link" data-sheet-control="open-youtube-link">${escapeHtml(youtube.openLink)}</button></div>`
     + `<p class="sheet-message" data-youtube-link-message role="alert">${escapeHtml(state.linkMessage)}</p>`
@@ -80,9 +88,15 @@ export function addSongSheetMarkup(state: AddSongSheetState): string {
   });
 }
 
-/** The add-song sheet's one-tap open of the YouTube video whose link the clipboard holds. */
-export function copiedLinkButtonMarkup(locale: AppLocale): string {
-  return `<button class="button button-primary button-wide" type="button" data-action="open-copied-youtube-link" data-sheet-control="open-copied-link">${escapeHtml(youtubeCopy(locale).openCopied)}</button>`;
+/**
+ * The add-song sheet's one-tap open of the clipboard: the YouTube video whose link the web build read from it, or the
+ * text the Android clipboard holds, disabled while it is read.
+ */
+export function copiedLinkButtonMarkup(locale: AppLocale, copied: CopiedLink, reading = false): string {
+  const copy = youtubeCopy(locale);
+  return copied === 'video'
+    ? `<button class="button button-primary button-wide" type="button" data-action="open-copied-youtube-link" data-sheet-control="open-copied-link">${escapeHtml(copy.openCopied)}</button>`
+    : `<button class="button button-primary button-wide" type="button" data-action="open-copied-text" data-sheet-control="open-copied-link"${reading ? ' aria-busy="true" disabled' : ''}>${escapeHtml(copy.openCopiedText)}</button>`;
 }
 
 function songRowMarkup(song: PracticeTemplate, state: MySongsScreenState, copy: LibraryCopy): string {

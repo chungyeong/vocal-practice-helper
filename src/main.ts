@@ -27,7 +27,7 @@ import {
 import { isNativeApp, markLaunchGateSeen, nativePlatform } from './privacy';
 import { createSettingsWiring } from './settings/settings-wiring';
 import { isDeleteDatabaseBlockedError, isYouTubeTemplate, LocalPracticeStore, type LocalRecording, type PracticeTemplate } from './storage/local-store';
-import { renderApp, type AppPlatform, type LocalPracticeApp, type RenderAppOptions } from './ui/app';
+import { renderApp, type AppPlatform, type LocalPracticeApp, type NativeClipboard, type RenderAppOptions } from './ui/app';
 import { renderBootstrapFailure } from './ui/bootstrap-error';
 import { registerPwa } from './pwa';
 import { CatalogCopyError, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage } from './i18n/catalog';
@@ -158,6 +158,43 @@ async function readGrantedClipboardText(): Promise<string | null> {
     console.warn('Vocal Drill: the clipboard could not be read', error);
     return null;
   }
+}
+
+/**
+ * The Android app's clipboard through the AppShell plugin (redesign §7 R2-2): the add-song sheet asks whether it holds
+ * text without reading it, and reads it only on the tap. A failed call is reported and answers as an empty clipboard.
+ */
+function appShellClipboard(): NativeClipboard {
+  return {
+    hasText: () => appShell.hasClipboardText().catch((error: unknown) => {
+      warnAppShellFailure('checking the clipboard', error);
+      return false;
+    }),
+    readText: () => appShell.readClipboardText().catch((error: unknown) => {
+      warnAppShellFailure('reading the clipboard', error);
+      return null;
+    })
+  };
+}
+
+/**
+ * Hands every text shared to the Android app to the booted app (redesign §7 R2-2): the listener is added before the
+ * plugin hears the app is ready, and each announcement, and the ready answer, takes the one share the plugin keeps, so a
+ * share kept before is taken once.
+ */
+function receiveShares(app: LocalPracticeApp): void {
+  const takeShare = () => {
+    void appShell.takeSharedText()
+      .then((text) => {
+        if (text !== null) {
+          app.receiveSharedText(text);
+        }
+      })
+      .catch((error: unknown) => warnAppShellFailure('taking the shared text', error));
+  };
+  window.addEventListener('vocaldrill:share', takeShare);
+  void appShell.setShareHandlerReady(true)
+    .then(takeShare, (error: unknown) => warnAppShellFailure('reporting the share handler ready', error));
 }
 
 /**
@@ -400,7 +437,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     lastPracticeTemplateId,
     lastPracticeReadFailed,
     playbackSourceSec: playbackPositionSec,
-    onReadClipboardText: readGrantedClipboardText,
+    // The Android app reads its clipboard only through the plugin, never through the web clipboard (redesign §7 R2-2).
+    ...(platform === 'android' ? { nativeClipboard: appShellClipboard() } : { onReadClipboardText: readGrantedClipboardText }),
     onYouTubePlayerMount: (host, videoId, frameTitle) => youtube.mount(host, videoId, frameTitle),
     onYouTubePlayerUnmount: () => youtube.unmount(),
     onRetryYouTubePlayer: () => youtube.retry(),
@@ -608,4 +646,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   await recovery.loadInitial();
   // Only a booted app takes native BACK; before this, and on the startup failure screen, BACK goes to the background.
   void appShell.setBackHandlerReady(true).catch((error: unknown) => warnAppShellFailure('reporting the back handler ready', error));
+  // A booted app showing its first screen takes shares; the web and iOS builds receive none (redesign §7 R2-2).
+  if (appShell.available) {
+    receiveShares(app);
+  }
 }

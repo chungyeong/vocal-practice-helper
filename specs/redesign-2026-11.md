@@ -246,7 +246,7 @@
 
 - 진입 경로는 세 가지다.
   - Android 공유 인텐트(YouTube 앱 → Vocal Drill)
-  - S3 링크 붙여넣기(클립보드에 YouTube 링크가 있으면 "복사한 영상 열기" 1탭)
+  - S3 링크 붙여넣기(웹: 클립보드에 YouTube 링크가 있으면 "복사한 영상 열기" 1탭. Android 앱: 클립보드에 글자가 있으면 "복사한 링크로 열기", 누를 때 읽는다 — R2-2 구현 기준)
   - 홈 첫 타일
 - 허용 링크: `youtube.com/watch?v=`, `youtu.be/`, `youtube.com/shorts/`, `m.youtube.com`. 그 밖의 링크는 거절하고 이유를 알린다.
 - 플레이어: 공식 IFrame API, `playsinline=1`. 전체 폭 16:9로 두고, 200×200px 이상을 유지하며, 항상 보이게 한다. 플레이어 위에 다른 요소를 겹치지 않는다.
@@ -280,6 +280,39 @@
   - CSP(웹·Android, CSP를 정의하는 네 곳 모두: vite.config.ts의 PRODUCTION_CSP(빌드된 index.html과 Android 앱이 이것을 쓴다), public/_headers, docker/nginx.conf의 모든 add_header, 개인정보 페이지 meta; 2026-11-13 "다섯 곳"에서 고침): `frame-src https://www.youtube.com https://www.youtube-nocookie.com`, `script-src`에 `https://www.youtube.com https://s.ytimg.com`, `connect-src`에 `https://www.youtube.com`(oEmbed). 다른 출처는 더하지 않는다.
   - 개인정보처리방침(ko·en)과 docs/PLAY-RELEASE.md Data safety 메모: YouTube 곡을 열면 YouTube(Google)가 영상 재생에 필요한 데이터를 받는다. 링크·제목·구간은 기기에만 저장한다. 방침의 YouTube 문단은 앱이 YouTube API 서비스(IFrame 플레이어, oEmbed)를 쓴다는 점과, YouTube 영상을 재생하면 YouTube 서비스 약관(`https://www.youtube.com/t/terms`)이 적용되고 Google 개인정보처리방침(`https://policies.google.com/privacy`)에 따라 처리된다는 점을 두 링크와 함께 적는다(YouTube API 서비스 개발자 정책). 방침 내용이 바뀌므로 시행일을 2026-11-13으로 바꾼다(2026-11-13 오케스트레이터 개정).
   - 6개 언어 문구, 320px 한 줄 규칙, 안전 영역 규칙을 새 문구와 화면에 적용한다.
+- R2-2 구현 기준(2026-11-13, 계획 리뷰 1·2 반영) — Android 공유로 열기, Android 클립보드, 온보딩 ③ YouTube 항목
+  - 공유 받기(Android 앱만): MainActivity의 intent-filter는 `ACTION_SEND` + `category.DEFAULT` + `mimeType="text/plain"` 하나다(`SEND_MULTIPLE`·다른 MIME·파일은 받지 않는다). 그래서 YouTube 앱의 공유 목록에 앱이 보인다(암시적 intent로 확인한다). 새 의존성 없이 앱 안 플러그인(AppShell)으로 넘긴다. 앱이 꺼져 있다가 공유로 켜진 경우와 이미 떠 있던 경우(singleTask, onNewIntent) 모두 공유 문구를 플러그인이 하나만 보관한다(새 공유가 이전 것을 덮는다).
+    - 공유 문구는 `EXTRA_TEXT`를 CharSequence로 읽어 문자열로 바꾼 것이다(Spanned도 받는다). 이 extra가 없으면 공유가 없는 것으로 본다(오류 없이). 웹 앱은 받은 문구의 앞뒤 공백을 JavaScript `trim()`으로 지워 빈 문자열이면 무시하고, 앞 2,000 코드 포인트만 쓴다.
+    - 같은 공유를 두 번 처리하지 않는다: 플러그인이 공유를 보관하면 Activity의 intent를 공유가 아닌 intent(`ACTION_MAIN`)로 바꾼다(null로 두지 않는다). MainActivity는 `super.onCreate` 전에, savedInstanceState가 있거나(같은 프로세스의 재생성, 프로세스 종료 뒤 복원) intent에 `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`가 있으면 그 intent를 `ACTION_MAIN`으로 바꾼다. 이 규칙은 onCreate가 다시 쓰는 그 intent에만 적용한다. 그 뒤에 onNewIntent로 오는 새 공유는 언제나 처리한다(복원 직후의 새 공유 포함). launchMode는 singleTask 그대로다.
+    - 보관과 읽어 가기(take)는 스레드 사이에서 원자적이다(보관된 공유를 잃거나 두 번 내주지 않는다). 웹 앱은 "vocaldrill:share" 창 이벤트 리스너를 먼저 단 뒤 공유 처리 준비를 알린다. 플러그인은 준비 뒤의 새 공유마다, 그리고 준비를 알리는 순간 보관된 공유가 있으면 한 번 이벤트를 보낸다. 웹 앱은 이벤트를 받거나 준비를 마치면 take를 부르고, 플러그인은 내준 공유를 지운다(없으면 "없음").
+    - 플러그인 메서드는 Android 예외를 앱 밖으로 던지지 않는다(실패하면 "없음"·false로 답한다).
+    - 웹 빌드와 iOS에는 공유 받기가 없다(웹 앱 매니페스트에 `share_target`을 두지 않는다).
+  - 공유 처리: 공유를 처리하면 앱은 홈으로 간다(연습 화면에서 왔든, 내 곡이나 설정에서 왔든, S3가 다른 화면 위에 열려 있었든 홈이다. 연습 화면을 내 곡에서 열었어도 내 곡이 아니라 홈이다). 그리고 S3 곡 추가 시트를 링크 줄에 공유 문구를 채운 채 연다. 곡을 바로 만들지 않는다. 학생이 "열기"를 누르면 R2-1 규칙대로 곡을 만들거나(같은 영상 ID의 곡이 있으면 그 곡) 연습 화면에 연다. 링크 검사는 시트를 열 때 바로 해서, 거절이면 그 이유를, 허용이면 아무 안내도 보이지 않는다(곡 준비 중 표시, 실패 줄, 배너 숨김, 뒤로가기, 웹 history는 R2-1·R1-4·R1-5의 S3 규칙 그대로다).
+  - 처리 시점
+    - 바로 처리하는 상태: 홈, 내 곡, 설정, 그리고 녹음 중이 아닌 연습 화면이다.
+      - 다른 시트·확인 창(S3 포함)이 열려 있으면 먼저 닫는다. 새로 연 S3에는 이전 시도의 문구·안내·실패 줄이 없다.
+      - 연습 화면에서는 "연습 끝내기"와 같은 정리를 하고 홈으로 간다. 정리는 재생 멈춤, "연습 끝내기"가 하는 저장(이어서 연습 위치 등), practiceVisited 저장이다.
+      - 그때 광고 선택 시트(S12)가 열려야 하면 S12가 먼저다. 공유는 S12가 닫힌 뒤 처리한다.
+    - 미루는 상태: 실행 게이트·온보딩(처음 실행), 광고 선택 시트, 녹음 중(시작과 정지를 처리하는 동안 포함), 곡 준비 중(어느 화면이든), 결과 화면, 그리고 화면을 여는 비동기 작업이 진행 중일 때(곡이나 저장된 녹음 열기, 모든 데이터 삭제와 다시 불러오기)다. 공유는 하나만 보관한다. 웹 앱이 보관한 공유는 페이지가 다시 불러와지면 사라진다(알려진 한계).
+      - 그 상태가 끝나 바로 처리하는 상태가 되면 처리한다.
+      - 녹음은 끊지 않는다. 녹음을 마치면 결과 화면이 열리고, 학생이 결과 화면을 떠나면 처리한다.
+      - 온보딩 중에 받은 공유는 온보딩을 마친 것으로 저장하지 않는다. 온보딩이 끝나면(마침·건너뛰기·③의 선택) 처리한다. ③에서 고른 화면이 연습이면 연습 화면이 열린 뒤 그 연습 화면에서 위 규칙대로 처리한다(정리, practiceVisited, S12 먼저).
+    - 웹 앱은 첫 화면(홈 또는 온보딩)을 그린 뒤 공유 처리 준비를 알린다.
+  - Android 클립보드(S3)
+    - S3가 열릴 때(어느 화면에서 열려도, 연습 화면의 차단 패널에서 열린 S3 포함) 클립보드 내용은 읽지 않는다. 플러그인으로 "글자가 있는지"만 본다: `getPrimaryClipDescription()`이 `text/*`를 가지는지다. 이것은 Android의 붙여넣기 알림을 띄우지 않는다. Android 10 이상은 창 초점이 없으면 답을 주지 않으므로, 시트를 열 때 문서에 초점이 없으면(`document.hasFocus()`가 false이거나 문서가 보이지 않으면) 시트가 열려 있는 동안 창이 초점을 받을 때(`focus` 이벤트) 한 번 더 본다.
+    - 글자가 있으면 링크 줄에 "복사한 링크로 열기" 버튼을 보인다. 누르면 그때 클립보드 글자를 읽는다(Android가 붙여넣기 알림을 띄울 수 있다). 읽은 글자를 링크 줄에 채우고 링크 검사를 한다. 허용이면 "열기"와 같이 곡을 열고, 거절이면 이유를 보인다. 클립보드가 비었거나(빈 문자열 포함) 읽지 못하면 "복사한 링크가 없어요"를 보인다. 읽는 동안과 곡 준비 중에는 버튼을 누를 수 없다(두 번 눌러도 한 번만 읽는다). 시트가 닫힌 뒤 늦게 끝난 읽기는 무시한다.
+    - Android 앱에서는 웹 클립보드 API(`navigator.clipboard`, `navigator.permissions`의 clipboard-read)를 쓰지 않는다. 웹의 R2-1 규칙은 웹 빌드에서 그대로다: 권한이 이미 granted일 때만 읽어, 허용 링크면 "복사한 영상 열기"를 보인다.
+  - 온보딩 ③: 첫 항목으로 "YouTube 링크"를 더한다(내 파일 위, 설명 한 줄 "YouTube에서 복사한 링크로 연습해요"). 고르면 온보딩을 마친 것으로 저장하고, 홈에 S3 시트를 링크 줄에 초점을 둔 채 연다(홈 새로 시작의 "YouTube 링크" 타일과 같다). 웹·Android 모두다. ③의 내 파일이 곡을 준비하는 동안에는 다른 항목처럼 이 항목도 누를 수 없다. ③의 다른 항목·이어폰 안내·건너뛰기·뒤로가기 규칙(§4 R1-5)은 그대로다.
+  - 6개 언어 문구를 더한다: "복사한 링크로 열기", "복사한 링크가 없어요", 온보딩 "YouTube 링크" 항목과 설명이다. 320px 한 줄 규칙을 적용한다(Android 전용 버튼·안내 포함).
+  - README에 Android 공유로 링크 열기를 적는다.
+  - 확인
+    - 웹 쪽은 단위·e2e로 본다. 가짜 AppShell 이벤트·클립보드 플러그인을 써서 바로 처리와 미룸(상태별), 거절 이유, 두 번 온 이벤트, S12 먼저, 온보딩, 클립보드 확인·읽기·실패·늦은 결과, Android에서 웹 클립보드 API를 부르지 않음을 확인한다.
+    - 네이티브 쪽은 Android 에뮬레이터에서 확인한다.
+      - 암시적 공유 대상: `cmd package query-activities --query-flags 0x10000 -a android.intent.action.SEND -t text/plain`(DEFAULT만)에 앱이 나온다.
+      - `am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '<문구>' com.vocaldrill.app`(컴포넌트 지정 없이 패키지만)으로 꺼진 상태(force-stop 뒤)와 떠 있는 상태 공유가 홈 S3에 채워지는지 본다. 텍스트 없는 SEND, 공백 문구, 2,000자보다 긴 문구에서 앱이 꺼지지 않는지 본다.
+      - 재처리 없음: 공유 뒤 font_scale을 실제로 바꿨다가 되돌려 Activity가 다시 만들어진 것(로그)을 확인한다. 그리고 백그라운드에서 프로세스를 죽인 뒤(pid가 바뀐 것을 확인) 최근 앱에서 복원해, 페이지가 준비된 뒤 S3가 다시 열리지 않는지 본다. 복원 직후 새 공유는 처리되는지 본다. `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`(`-f 0x00100000`)를 단 SEND는 처리하지 않는지 본다.
+      - 클립보드: 에뮬레이터 WebView에서 AppShell의 클립보드 메서드를 브리지로 불러, 빈 클립보드와 글자가 있는 클립보드에서 응답 모양과 값을 확인한다.
+    - 클립보드 알림과 실제 YouTube 앱 공유는 실기기 점검 항목으로 둔다.
 
 ## 8. 광고(Android)
 
