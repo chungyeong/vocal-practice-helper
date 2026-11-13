@@ -407,7 +407,7 @@ const ONBOARDING_ONE_LINE = ['#onboarding-title', '[data-onboarding-progress]', 
 const ONBOARDING_WRAPS = {
   1: ['[data-view="onboarding"] .kicker', '[data-onboarding-line]'],
   2: ['.onboarding-reasons li', '.onboarding-earphone'],
-  3: ['[data-onboarding-microphone-denied]', '[data-onboarding-earphone]']
+  3: ['[data-onboarding-microphone-denied]', '[data-onboarding-youtube-note]', '[data-onboarding-earphone]']
 };
 
 // Redesign §4 R1-6 6개 언어 문구 맞춤: every step's body and buttons at 320 and 360 px, with the refused-microphone line.
