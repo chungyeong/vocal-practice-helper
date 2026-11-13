@@ -4,7 +4,7 @@ import { createNativeAds, type NativeAds } from './ads/native-ads';
 import { deriveAppLaunchState } from './app-settings';
 import { createAppShell } from './app-shell';
 import { createStartPracticeHandler, LocalPracticeSession } from './app-runtime';
-import { LocalAudioEngine } from './audio/engine';
+import { LocalAudioEngine, type PlayRequest } from './audio/engine';
 import { LivePitchMonitor } from './audio/live-pitch-monitor';
 import { NextLivePitchMonitor } from './audio/next-live-pitch-monitor';
 import { browserSupportsAudioWorklet, FallbackPitchMonitor } from './audio/pitch-monitor-fallback';
@@ -26,13 +26,15 @@ import {
 } from './practice/recording-lifecycle';
 import { isNativeApp, markLaunchGateSeen, nativePlatform } from './privacy';
 import { createSettingsWiring } from './settings/settings-wiring';
-import { isDeleteDatabaseBlockedError, LocalPracticeStore, type LocalRecording, type PracticeTemplate } from './storage/local-store';
+import { isDeleteDatabaseBlockedError, isYouTubeTemplate, LocalPracticeStore, type LocalRecording, type PracticeTemplate } from './storage/local-store';
 import { renderApp, type AppPlatform, type LocalPracticeApp, type RenderAppOptions } from './ui/app';
 import { renderBootstrapFailure } from './ui/bootstrap-error';
 import { registerPwa } from './pwa';
 import { CatalogCopyError, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage } from './i18n/catalog';
 import { createRuntimeLocale } from './i18n/runtime-locale';
 import { selectPitchPipeline } from './pitch-pipeline-preview';
+import { youtubeOEmbedUrl } from './youtube/link';
+import { createYouTubePlayer, type YouTubeApiWindow, type YouTubePlayer } from './youtube/player';
 
 const root = document.querySelector<HTMLElement>('#app');
 if (!root) {
@@ -109,13 +111,78 @@ function createAppNativeAds(view: () => LocalPracticeApp): NativeAds {
 }
 
 /** The RenderAppOptions that connect the app to the Android ads controller. */
-function nativeAdsAppOptions(ads: NativeAds): Pick<RenderAppOptions, 'onBeforeViewChange' | 'onViewChange' | 'onOverlayOpenChange' | 'onOpenAdPrivacyOptions'> {
+function nativeAdsAppOptions(ads: NativeAds): Pick<RenderAppOptions, 'onBeforeViewChange' | 'onViewChange' | 'onOverlayOpenChange' | 'onOpenAdPrivacyOptions' | 'onHomeYouTubeTitleChange'> {
   return {
     onBeforeViewChange: (next) => ads.beforeViewChange(next),
     onViewChange: (view) => ads.afterViewChange(view),
     // Every sheet and dialog the app opens hides the banner while it is open (redesign §4 R1-5).
     onOverlayOpenChange: (open) => ads.setOverlayOpen(open),
+    // A Home that shows a YouTube song's title has no banner (redesign §8).
+    onHomeYouTubeTitleChange: (shown) => ads.setHomeYouTubeTitleShown(shown),
     onOpenAdPrivacyOptions: () => void ads.openPrivacyOptions()
+  };
+}
+
+/**
+ * The title of a YouTube video from YouTube's oEmbed (redesign §7 R2-1 제목), or null when it could not be read; the
+ * song keeps its placeholder name then.
+ */
+async function fetchYouTubeTitle(videoId: string): Promise<string | null> {
+  try {
+    const response = await fetch(youtubeOEmbedUrl(videoId), { credentials: 'omit' });
+    if (!response.ok) {
+      console.warn(`Vocal Drill: the YouTube title could not be read (HTTP ${response.status})`);
+      return null;
+    }
+    const body: unknown = await response.json();
+    const title = typeof body === 'object' && body !== null && 'title' in body ? body.title : null;
+    return typeof title === 'string' ? title : null;
+  } catch (error) {
+    console.warn('Vocal Drill: the YouTube title could not be read', error);
+    return null;
+  }
+}
+
+/**
+ * The clipboard text, only where the browser already lets the page read it without asking (redesign §7 R2-1 진입):
+ * a permission that is not granted, or a browser without the query or the clipboard, reads nothing.
+ */
+async function readGrantedClipboardText(): Promise<string | null> {
+  try {
+    const permission = await navigator.permissions.query({ name: 'clipboard-read' as PermissionName });
+    if (permission.state !== 'granted') {
+      return null;
+    }
+    return await navigator.clipboard.readText();
+  } catch (error) {
+    console.warn('Vocal Drill: the clipboard could not be read', error);
+    return null;
+  }
+}
+
+/**
+ * The song session's playback (redesign §7 R2-1): a YouTube song plays in its player, any other song in the audio
+ * engine. A stop stops both, so a song left for another never keeps sounding. A system interruption of the audio
+ * engine pauses the run as a whole (Playback lifecycle): with a YouTube song the video is paused with it, as for the
+ * background, so the run and the video agree and Resume plays it again.
+ */
+function createSongPlayback(audio: LocalAudioEngine, youtube: YouTubePlayer, youtubeSongCurrent: () => boolean) {
+  return {
+    play: (request: PlayRequest & { tempoRate: number }) => (youtubeSongCurrent()
+      ? youtube.play({ segment: request.segment, tempoRate: request.tempoRate, onEnded: request.onEnded })
+      : audio.play(request)),
+    stop: () => {
+      youtube.stop();
+      audio.stop();
+    },
+    pause: () => (youtubeSongCurrent() ? youtube.pause() : audio.pause()),
+    resume: () => (youtubeSongCurrent() ? youtube.resume() : audio.resume()),
+    onInterrupted: (listener: () => void) => audio.onInterrupted(() => {
+      if (youtubeSongCurrent()) {
+        youtube.pause();
+      }
+      listener();
+    })
   };
 }
 
@@ -171,8 +238,43 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   const ads = platform === 'android' ? createAppNativeAds(() => app) : null;
   nativeAds = ads;
   let progressPresenter: PracticeProgressPresenter;
+  // The YouTube song in Practice plays in its player; its position is the song's position (redesign §7 R2-1).
+  const youtubeSongCurrent = () => {
+    const current = practice.currentTemplate();
+    return current !== null && isYouTubeTemplate(current);
+  };
+  const playbackPositionSec = () => (youtubeSongCurrent() ? youtube.playbackPositionSec : audio.playbackPositionSec);
+  const youtube = createYouTubePlayer({
+    window: window as Window & YouTubeApiWindow,
+    document,
+    origin: window.location.origin,
+    onStatus: (status) => {
+      // A video that stops playing ends the run; the media area says why.
+      if (status !== 'loading' && status !== 'ready' && youtubeSongCurrent() && session.playbackState !== 'idle') {
+        session.stop();
+        progressPresenter.handleSessionEvent({ type: 'playback-failed', reason: 'unknown' });
+      }
+      app.setYouTubePlayerStatus(status, youtube.playbackRates);
+    },
+    onDuration: (durationSec) => practice.youtubeDurationKnown(durationSec),
+    // The student's own tap on the video pauses or resumes the practice with it.
+    onStudentPause: () => {
+      if (session.playbackState === 'playing') {
+        void session.pause().then(() => app.setPlaybackState(session.playbackState));
+      }
+    },
+    // In the background the practice stays paused, and the video is paused again.
+    onStudentPlay: () => {
+      if (session.playbackState !== 'paused' || document.visibilityState === 'hidden') {
+        return false;
+      }
+      void session.resume().catch(() => app.setPlaybackFailure('unknown'));
+      app.setPlaybackState(session.playbackState);
+      return true;
+    }
+  });
   const session = new LocalPracticeSession(
-    audio,
+    createSongPlayback(audio, youtube, youtubeSongCurrent),
     (reason) => {
       app.setPitchShiftCapability(audio.getPitchShiftCapability());
       app.setPlaybackFailure(reason);
@@ -216,7 +318,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     runtimeLocale,
     view: () => app,
     progress: () => progressPresenter,
-    activeSemitoneShift: () => session.activeSemitoneShift
+    activeSemitoneShift: () => session.activeSemitoneShift,
+    fetchYouTubeTitle
   });
   let recordingLimitTimer: { token: RecordingOperationToken; timerId: number } | null = null;
   let latestPitch: DetectedPitch | null = null;
@@ -246,7 +349,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   // Each frame's target is decided once and shown in Practice, on the
   // recording overlay and in the stored recording alike (Target-note feedback 1).
   const reportLivePitch = (pitch: DetectedPitch) => {
-    const sourceTimeSec = audio.playbackPositionSec;
+    const sourceTimeSec = playbackPositionSec();
     const targeted: DetectedPitch = { ...pitch, target: practice.frameTarget(sourceTimeSec) };
     latestPitch = targeted;
     if (currentRecordingToken && recordingCoordinator.isActive(currentRecordingToken)) {
@@ -296,7 +399,11 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     pitchShiftReason: pitchShiftCapability.reason,
     lastPracticeTemplateId,
     lastPracticeReadFailed,
-    playbackSourceSec: () => audio.playbackPositionSec,
+    playbackSourceSec: playbackPositionSec,
+    onReadClipboardText: readGrantedClipboardText,
+    onYouTubePlayerMount: (host, videoId, frameTitle) => youtube.mount(host, videoId, frameTitle),
+    onYouTubePlayerUnmount: () => youtube.unmount(),
+    onRetryYouTubePlayer: () => youtube.retry(),
     showLaunchGate: launchState.showLaunchGate,
     launchAdFrame: launchState.launchAdFrame,
     onDismissLaunchGate: () => markLaunchGateSeen(window.sessionStorage),

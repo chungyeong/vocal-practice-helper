@@ -9,6 +9,11 @@ import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
 import { renderApp, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
 
+// The store calls of YouTube songs, which these tests never make.
+const noYouTubeSong = async (): Promise<never> => {
+  throw new Error('This test has no YouTube song');
+};
+
 interface Deferred<T> {
   promise: Promise<T>;
   resolve(value: T): void;
@@ -195,7 +200,9 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
     // The recent practice time and reference saves succeed the same way (redesign §4 R1-4).
     updateTemplateLastPracticedAt: async (templateId: string, at: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), lastPracticedAt: at }),
     updateTemplateReferencePitches: async (templateId: string, referencePitches: ReferencePitchEvent[], updatedAt: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), referencePitches, updatedAt }),
-    ensureTemplate: options.ensureTemplate ?? (async (template: PracticeTemplate): Promise<PracticeTemplate> => byId.get(template.id) ?? template)
+    ensureTemplate: options.ensureTemplate ?? (async (template: PracticeTemplate): Promise<PracticeTemplate> => byId.get(template.id) ?? template),
+    ensureYouTubeTemplate: noYouTubeSong,
+    updateYouTubeSource: noYouTubeSong
   };
   const audio = new LocalAudioEngine();
   let createdTemplates = 0;
@@ -225,6 +232,7 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
     }),
     stopRecordingIfActive: async () => false,
     runtimeLocale: { current: () => 'en' },
+    fetchYouTubeTitle: async () => null,
     view: () => {
       if (!app) {
         throw new Error('the app is not rendered yet');

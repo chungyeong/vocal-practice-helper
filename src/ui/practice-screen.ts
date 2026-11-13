@@ -9,8 +9,10 @@ import {
   pitchShiftCapabilityMessage,
   practiceScreenCopy,
   sectionCopy,
+  youtubeCopy,
   type AppLocale
 } from '../i18n/catalog';
+import type { YouTubePlayerStatus } from '../youtube/player';
 import { bottomSheetMarkup } from './bottom-sheet';
 import type { NoteNotation } from './note-notation';
 import { laneNowX, pitchAxisLabels, type LaneFrame, type PitchViewport } from './pitch-chart';
@@ -22,7 +24,7 @@ import { formatPracticeTime } from './time';
  * them; copy is Korean source copy the app localizes after rendering, or already written for the locale.
  */
 
-export type PracticeSheet = 'practice-settings' | 'range';
+export type PracticeSheet = 'practice-settings' | 'range' | 'add-song';
 /** What Practice shows: a song, a warm-up, or free sing without a song (redesign §4 R1-4, free sing). */
 export type PracticeKind = 'song' | 'warmup' | 'free';
 export type PracticeMicrophoneState = 'idle' | 'requesting' | 'ready' | 'denied' | 'failed';
@@ -82,14 +84,94 @@ export function songMediaMarkup(locale: AppLocale, waveformPeaks: readonly numbe
       return `<rect data-waveform-peak x="${index * 4 + 1}" y="${(24 - height / 2).toFixed(1)}" width="2" height="${height.toFixed(1)}" rx="1"/>`;
     }).join('')}</svg>`
     : '';
+  return `<section class="practice-media" data-practice-media aria-label="${escapeAttribute(copy.mediaAria)}">${rangeBarMarkup(locale, peaks, range)}</section>`;
+}
+
+/** The range bar of a song: the track with the range window, the playhead and the handles, and the A/B row below. */
+function rangeBarMarkup(locale: AppLocale, peaks: string, range: Segment | null): string {
   const track = `<div class="practice-media-track">${peaks}<span class="practice-range-bar" aria-hidden="true"></span><span class="practice-range-window" data-practice-range-window aria-hidden="true"></span><span class="practice-playhead" data-practice-playhead aria-hidden="true"></span></div>`;
   if (!range) {
-    return `<section class="practice-media" data-practice-media aria-label="${escapeAttribute(copy.mediaAria)}"><div class="practice-range-track" data-practice-range-track>${track}</div></section>`;
+    return `<div class="practice-range-track" data-practice-range-track>${track}</div>`;
   }
   const handles = '<span class="practice-range-handle" data-range-handle="start" aria-hidden="true"></span><span class="practice-range-handle" data-range-handle="end" aria-hidden="true"></span>';
   const sections = sectionCopy(locale);
   const tap = (edge: SegmentEdge, label: string) => `<button class="button button-secondary practice-ab" type="button" data-action="tap-range-${edge}" aria-label="${escapeAttribute(label)}" disabled>${abLabel(range, edge)}</button>`;
-  return `<section class="practice-media" data-practice-media aria-label="${escapeAttribute(copy.mediaAria)}"><div class="practice-range-track" data-practice-range-track>${track}${handles}</div><div class="practice-ab-row">${tap('start', sections.tapStartLabel)}${tap('end', sections.tapEndLabel)}</div></section>`;
+  return `<div class="practice-range-track" data-practice-range-track>${track}${handles}</div><div class="practice-ab-row">${tap('start', sections.tapStartLabel)}${tap('end', sections.tapEndLabel)}</div>`;
+}
+
+export interface YouTubeMediaOptions {
+  locale: AppLocale;
+  /** The range the bar moves; null while the video's length is unknown. */
+  range: Segment | null;
+  status: YouTubePlayerStatus;
+  /** The YouTube search for an MR of the song, made from its source title; null without one. */
+  searchUrl: string | null;
+}
+
+/**
+ * The media area of a YouTube song (redesign §7 R2-1): the place of the player, full width and 16:9 but at least
+ * 200 px high, where the app lays the player it keeps across renders, and below it the range bar without a waveform,
+ * or while the length is unknown the hint that playing lets a range be chosen. A video that cannot be played shows
+ * why and what to do instead of the player.
+ */
+export function youtubeMediaMarkup(options: YouTubeMediaOptions): string {
+  const copy = youtubeCopy(options.locale);
+  const showsPlayer = options.status === 'loading' || options.status === 'ready';
+  const slot = `<div class="youtube-slot" data-youtube-slot>${showsPlayer ? '' : youtubePanelMarkup(options)}</div>`;
+  const bar = options.range
+    ? rangeBarMarkup(options.locale, '', options.range)
+    : `<p class="practice-media-hint" data-youtube-range-hint>${escapeHtml(copy.rangeHint)}</p>`;
+  return `<section class="practice-media practice-media-youtube" data-practice-media data-youtube-media data-youtube-status="${options.status}" aria-label="${escapeAttribute(practiceScreenCopy(options.locale).mediaAria)}">${slot}${bar}</section>`;
+}
+
+/**
+ * Why the video does not play, in place of the player (redesign §7 R2-1, blocked videos and errors): YouTube that could not be reached
+ * with a retry, or the blocked, removed or failed video with the MR search (or, without a source title, the hint to
+ * paste the link again), another link and the student's own file.
+ */
+function youtubePanelMarkup(options: YouTubeMediaOptions): string {
+  const copy = youtubeCopy(options.locale);
+  if (options.status === 'unreachable') {
+    return `<div class="youtube-panel" data-youtube-panel="unreachable" role="alert"><p class="youtube-panel-message">${escapeHtml(copy.unreachable)}</p><div class="youtube-panel-actions"><button class="button button-primary button-wide" type="button" data-action="retry-youtube-player">${escapeHtml(copy.retry)}</button></div></div>`;
+  }
+  const message = options.status === 'blocked' ? copy.blocked : options.status === 'removed' ? copy.removed : copy.failed;
+  // The search opens outside the app, as the app's other outside links do; Android hands it to the YouTube app.
+  const search = options.searchUrl
+    ? `<a class="button button-primary button-wide" href="${escapeAttribute(options.searchUrl)}" target="_blank" rel="noopener noreferrer" data-youtube-search>${escapeHtml(copy.searchMr)}</a>`
+    : `<p class="youtube-panel-hint" data-youtube-repaste-hint>${escapeHtml(copy.repasteHint)}</p>`;
+  return `<div class="youtube-panel" data-youtube-panel="${options.status}" role="alert"><p class="youtube-panel-message">${escapeHtml(message)}</p><div class="youtube-panel-actions">${search}`
+    + `<button class="button button-secondary button-wide" type="button" data-action="open-add-song-sheet" aria-haspopup="dialog">${escapeHtml(copy.otherLink)}</button>`
+    + `<button class="button button-secondary button-wide" type="button" data-action="pick-song-file">${escapeHtml(copy.practiceWithFile)}</button></div></div>`;
+}
+
+/** The S4a line a YouTube song has in place of the key row (redesign §7 R2-1, key). */
+export function youtubeKeyHintRowMarkup(locale: AppLocale): string {
+  return `<div class="sheet-row" data-sheet-row="key"><span class="sheet-row-title">${S.keyLabel}</span><p class="sheet-hint" data-youtube-key-hint>${escapeHtml(youtubeCopy(locale).keyHint)}</p></div>`;
+}
+
+/**
+ * The S4a tempo choices of a YouTube song: only the rates its player offers from 0.5 to 1 (redesign §7 R2-1, tempo),
+ * the one in use pressed. Until the player is ready only the tempo in use shows.
+ */
+export function youtubeTempoRowMarkup(locale: AppLocale, rates: readonly number[], percent: number): string {
+  const percents = rates.length > 0 ? rates.map((rate) => Math.round(rate * 100)) : [percent];
+  const shown = youtubeTempoShown(percents, percent);
+  const choices = percents.map((choice) => `<button class="theme-option" type="button" data-action="set-tempo-rate" data-tempo-percent="${choice}" data-sheet-control="tempo-${choice}" aria-pressed="${choice === shown}"${rates.length > 0 ? '' : ' disabled'}>${choice}%</button>`).join('');
+  return `<div class="sheet-row" data-sheet-row="tempo"><span class="sheet-row-title">${S.tempoLabel}</span><div class="theme-options youtube-tempo-options" role="group" aria-label="${escapeAttribute(youtubeCopy(locale).tempoChoices)}" data-youtube-tempo>${choices}</div></div>`;
+}
+
+/** The YouTube tempo choice shown in use: a saved tempo the player does not offer plays at 100% (redesign §7 R2-1, tempo). */
+function youtubeTempoShown(percents: readonly number[], percent: number): number {
+  return percents.includes(percent) ? percent : 100;
+}
+
+/** Marks the tempo in use among the YouTube tempo choices, in place. */
+export function updateYouTubeTempo(root: HTMLElement, percent: number): void {
+  const choices = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-action="set-tempo-rate"]'));
+  const shown = youtubeTempoShown(choices.map((choice) => Number(choice.dataset.tempoPercent)), percent);
+  for (const choice of choices) {
+    choice.setAttribute('aria-pressed', String(Number(choice.dataset.tempoPercent) === shown));
+  }
 }
 
 /** The text of the A or B button: the letter and the edge time, without a leading zero minute digit. */
@@ -242,6 +324,8 @@ export interface PracticeTransportOptions {
   playbackState: PlaybackState;
   microphone: PracticeMicrophoneState;
   recordingActive: boolean;
+  /** The song's video cannot be played (redesign §7 R2-1, blocked videos and errors): play takes no press. */
+  songUnplayable?: boolean;
 }
 
 /**
@@ -253,12 +337,13 @@ export interface PracticeTransportOptions {
 export function practiceTransportMarkup(options: PracticeTransportOptions): string {
   const copy = practiceScreenCopy(options.locale);
   const microphoneWait = options.microphone === 'ready' ? '' : ' disabled';
+  const playWait = options.songUnplayable ? ' disabled' : microphoneWait;
   const recordWait = options.recordingActive ? '' : microphoneWait;
   const section = options.kind === 'song'
     ? `<button class="transport-button transport-section" type="button" data-action="open-range-sheet" aria-haspopup="dialog"${options.range ? '' : ' disabled'}><span class="visually-hidden">${escapeHtml(copy.sectionLabel)}</span><span class="transport-range" data-transport-range>${options.range ? rangeText(options.range) : ''}</span><span class="practice-stage"></span></button>`
     : '<span class="transport-spacer" aria-hidden="true"></span>';
   const songState = options.kind === 'song' ? ` data-playback-state="${options.playbackState}"` : '';
-  const play = `<button class="transport-play" type="button" data-action="toggle-playback"${songState}${microphoneWait}><svg class="transport-icon" data-transport-icon viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">${options.kind === 'song' && options.playbackState === 'playing' ? ICONS.pause : ICONS.play}</svg><span class="visually-hidden" data-transport-label>${playbackLabel(options.kind, options.playbackState)}</span></button>`;
+  const play = `<button class="transport-play" type="button" data-action="toggle-playback"${songState}${playWait}><svg class="transport-icon" data-transport-icon viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">${options.kind === 'song' && options.playbackState === 'playing' ? ICONS.pause : ICONS.play}</svg><span class="visually-hidden" data-transport-label>${playbackLabel(options.kind, options.playbackState)}</span></button>`;
   const record = `<button class="transport-button transport-record" type="button" data-action="toggle-recording" data-recording-active="${options.recordingActive}" aria-label="${options.recordingActive ? S.saveRecordingAction : S.startRecordingAction}"${recordWait}><span class="record-indicator" aria-hidden="true"></span><span class="transport-label" aria-hidden="true">${escapeHtml(options.recordingActive ? copy.recordingLabel : copy.recordLabel)}</span></button>`;
   const settings = `<button class="transport-button" type="button" data-action="open-practice-settings" aria-haspopup="dialog">${ICONS.settings}<span class="transport-label">${escapeHtml(copy.settingsLabel)}</span></button>`;
   if (options.kind === 'free') {
@@ -335,6 +420,8 @@ export interface PracticeSettingsSheetOptions {
   recordingActive: boolean;
   /** The progress text of the song's running reference analysis, or null when none runs. */
   referenceProgress: string | null;
+  /** Default true: a song has the row that makes its reference again; a YouTube song has none. */
+  referenceRerun?: boolean;
 }
 
 /**
@@ -349,7 +436,7 @@ export function practiceSettingsSheetMarkup(options: PracticeSettingsSheetOption
   const locked = options.recordingActive ? ' disabled' : '';
   const modeButton = (mode: 'audio' | 'camera', label: string) => `<button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="${mode}" data-sheet-control="recording-mode-${mode}" aria-pressed="${options.recordingMode === mode}"${locked}>${label}</button>`;
   const recording = `<div class="sheet-row" data-sheet-row="recording-mode"><span class="sheet-row-title">${S.recordingModeLegend}</span><div class="theme-options" role="group" aria-label="${S.recordingModeLegend}">${modeButton('audio', S.voicePlusPitchOption)}${modeButton('camera', S.includeCameraOption)}</div><p class="sheet-hint">${options.recordingMode === 'audio' ? S.audioModeHint : S.cameraModeHint}</p></div>`;
-  const rerun = options.kind === 'song' ? referenceRerunRowMarkup(options.locale, options.referenceProgress) : '';
+  const rerun = options.kind === 'song' && options.referenceRerun !== false ? referenceRerunRowMarkup(options.locale, options.referenceProgress) : '';
   return bottomSheetMarkup({
     id: 'practice-settings',
     title: escapeHtml(copy.settingsSheetTitle),

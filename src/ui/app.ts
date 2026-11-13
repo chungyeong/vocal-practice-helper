@@ -17,7 +17,7 @@ import {
 import { MAX_SONG_NAME_LENGTH } from '../domain/library';
 import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
 import type { SettingsField } from '../settings/settings-persistence';
-import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, type AdConsent, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
+import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isYouTubeTemplate, type AdConsent, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
 import type { PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
 import { dropShortReferenceExcursions, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
@@ -69,6 +69,10 @@ import {
   updateTransportPlayback,
   warmupMediaMarkup,
   updateReferenceRerun,
+  youtubeKeyHintRowMarkup,
+  youtubeMediaMarkup,
+  youtubeTempoRowMarkup,
+  updateYouTubeTempo,
   type LaneSize,
   type PlaybackState,
   type PracticeKind,
@@ -76,10 +80,12 @@ import {
   type PracticeSheet,
   type SectionPanelState
 } from './practice-screen';
-import { adChoiceSheetMarkup, homeScreenMarkup, tabBarMarkup, type TabView } from './home-screen';
+import { adChoiceSheetMarkup, homeScreenMarkup, homeShowsYouTubeTitle, tabBarMarkup, type TabView } from './home-screen';
 import { earphoneSheetMarkup, onboardingScreenMarkup, type OnboardingMicrophone, type OnboardingScreenState, type OnboardingStep } from './onboarding-screen';
 import { createWebBackHistory } from './web-back-history';
-import { addSongSheetMarkup, mySongsScreenMarkup, type SongTakes } from './my-songs-screen';
+import { addSongSheetMarkup, copiedLinkButtonMarkup, mySongsScreenMarkup, type SongTakes } from './my-songs-screen';
+import { mrSearchUrl, parseYouTubeLink } from '../youtube/link';
+import type { YouTubePlayerStatus } from '../youtube/player';
 import { formatPracticeTime } from './time';
 import {
   appSourceCopy,
@@ -101,6 +107,7 @@ import {
   settingsGroupCopy,
   takeSummaryCopy,
   uiFeedbackMessage,
+  youtubeCopy,
   type SettingsDataCopy,
   type UiFeedbackMessageKey,
   type AppLocale,
@@ -125,6 +132,8 @@ type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'semitoneShift' | 't
   sourceDurationSec?: number;
   /** The stored waveform of a song, drawn in the practice media area (redesign §5-1 R1-1). */
   waveformPeaks?: readonly number[];
+  /** The video of a YouTube song and its source title, '' when it was not read (redesign §7 R2-1). */
+  youtube?: { videoId: string; title: string };
 };
 /**
  * The outcome of a practice save of the range, the saved sections, the key or the tempo; 'superseded' means a newer
@@ -243,6 +252,13 @@ export interface LocalPracticeApp {
   setPracticeReference(templateId: string, pitches: readonly ReferencePitchEvent[]): void;
   /** A save or the analysis of the Practice visit failed; the visit says so on its failure line (redesign §4 R1-4). */
   showPracticeVisitFailure(failure: PracticeVisitFailure): void;
+  /**
+   * The YouTube player of the song in Practice changed its status, with the playback rates from 0.5 to 1 it offers
+   * once ready (redesign §7 R2-1): a video that cannot play shows why in the media area, and S4a offers those rates.
+   */
+  setYouTubePlayerStatus(status: YouTubePlayerStatus, playbackRates: readonly number[]): void;
+  /** The length or the title of a YouTube song was saved: Practice and the lists show the stored song (redesign §7 R2-1). */
+  updatePracticeSong(template: PracticeTemplate): void;
   /**
    * The app's back action (Redesign 2026-11 §4, §9.1): closes an open dialog
    * like its cancel control, or does what the view's back control does.
@@ -385,6 +401,24 @@ export interface RenderAppOptions {
    * nothing was saved.
    */
   onAddSongFile?: (file: File) => Promise<PracticeTemplate | SavedWithStaleList | null>;
+  /**
+   * Opens the song of a YouTube video, adding it when none is stored for the video (redesign §7 R2-1, entry), and makes it
+   * current; null means a newer open superseded it. A rejection means nothing was saved.
+   */
+  onAddYouTubeSong?: (videoId: string) => Promise<PracticeTemplate | SavedWithStaleList | null>;
+  /**
+   * The text on the clipboard where the app may read it without the browser asking, or null (redesign §7 R2-1, entry);
+   * the add-song sheet asks once each time it opens.
+   */
+  onReadClipboardText?: () => Promise<string | null>;
+  /** Shows the video of the YouTube song in Practice in the host, which the app keeps across renders (redesign §7 R2-1). */
+  onYouTubePlayerMount?: (host: HTMLElement, videoId: string, frameTitle: string) => void;
+  /** The YouTube song left Practice: its player goes. */
+  onYouTubePlayerUnmount?: () => void;
+  /** The student asked to connect to YouTube again after it could not be reached. */
+  onRetryYouTubePlayer?: () => void;
+  /** Home shows the title of a YouTube song (true) or none any more (false): that Home has no banner (redesign §8). */
+  onHomeYouTubeTitleChange?: (shown: boolean) => void;
   /** Saves a song name typed in My songs (redesign §4 R1-4, renaming); a rejection means it was not saved. */
   onRenameTemplate?: (templateId: string, name: string) => Promise<PracticeTemplate | SavedWithStaleList>;
   /** Practice without a song or reference (redesign §4 R1-4, free sing); no template is current any more. */
@@ -485,6 +519,9 @@ interface PracticeDisplayState {
   laneSize: LaneSize;
   /** The progress text of the running automatic reference analysis, or null when none runs (redesign §4 R1-4). */
   referenceProgress: string | null;
+  /** The status of the YouTube player and the playback rates it offers from 0.5 to 1 (redesign §7 R2-1). */
+  youtubeStatus: YouTubePlayerStatus;
+  youtubeRates: readonly number[];
 }
 
 /** What Home, My songs and the add-song sheet render beyond the lists renderView already takes (redesign §4 R1-4). */
@@ -494,6 +531,9 @@ interface LibraryViewState {
   addingSong: boolean;
   addSongSheetOpen: boolean;
   addSongMessage: string;
+  youtubeLinkDraft: string;
+  youtubeLinkMessage: string;
+  copiedLink: boolean;
   expandedTemplateId: string | null;
   renaming: { templateId: string; draft: string } | null;
   songTakes: SongTakes;
@@ -563,6 +603,20 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let addingSong = false;
   let addSongSheetOpen = false;
   let addSongMessage = '';
+  // The link typed in the add-song sheet and why it opens no video, and the video of a YouTube link the clipboard held
+  // when the sheet opened (redesign §7 R2-1, entry); each open of the sheet reads the clipboard once.
+  let youtubeLinkDraft = '';
+  let youtubeLinkMessage = '';
+  let copiedVideoId: string | null = null;
+  let addSongSheetOpening = 0;
+  // The player of the YouTube song in Practice (redesign §7 R2-1, player): its host lies beside the page, over the
+  // media area, so a render never reloads the video; its status and the rates it offers.
+  let youtubeHost: { element: HTMLElement; templateId: string; videoId: string } | null = null;
+  let youtubePlayerStatus: YouTubePlayerStatus = 'loading';
+  let youtubePlaybackRates: readonly number[] = [];
+  // Whether the song list was set, and what was last reported of Home showing a YouTube title (redesign §8).
+  let templatesListed = false;
+  let homeYouTubeTitleReported: boolean | null = null;
   let expandedTemplateId: string | null = null;
   let renaming: { templateId: string; draft: string } | null = null;
   // The latest rename of each song, with the saved name a failure of it lists again; an earlier rename that settles
@@ -673,7 +727,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   // Every sheet and confirmation dialog the app shows over a view (redesign §4 R1-5): the banner hides meanwhile.
   const overlayOpen = () => (view === 'practice' && (openSheet !== null || recordingPreflightVisible))
-    || (view === 'my-songs' && (addSongSheetOpen || pendingTemplateDeletion !== null))
+    || (isTabView(view) && addSongSheetOpen)
+    || (view === 'my-songs' && pendingTemplateDeletion !== null)
     || adChoiceShown()
     || (isResultView(view) && pendingRecordingDeletion !== null)
     || (view === 'settings' && (earphoneSheetOpen || pendingSavedRecordingDeletion !== null || allDataDeletionPending));
@@ -689,6 +744,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       options.onOverlayOpenChange?.(open);
     }
     backHistory.sync(open || view === 'practice');
+    reportHomeYouTubeTitle();
+  };
+
+  /** Reports Home starting or ending to show a YouTube song's title; before the list was read it may show one (redesign §8). */
+  const reportHomeYouTubeTitle = () => {
+    const shown = homeShowsYouTubeTitle(templatesListed ? templates : null, { lastPracticeTemplateId, lastPracticeReadFailed });
+    if (shown !== homeYouTubeTitleReported) {
+      homeYouTubeTitleReported = shown;
+      options.onHomeYouTubeTitleChange?.(shown);
+    }
   };
 
   // Reports song playback, a recording or a warm-up run starting while none ran, or the last of them stopping.
@@ -704,18 +769,33 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     notation: noteNotation,
     showReference,
     laneSize,
-    referenceProgress: referenceProgressText() || null
+    referenceProgress: referenceProgressText() || null,
+    youtubeStatus: youtubePlayerStatus,
+    youtubeRates: youtubePlaybackRates
   });
 
-  const libraryView = (): LibraryViewState => ({ lastTab, addingSong, addSongSheetOpen, addSongMessage, expandedTemplateId, renaming, songTakes });
+  const libraryView = (): LibraryViewState => ({
+    lastTab,
+    addingSong,
+    addSongSheetOpen,
+    addSongMessage,
+    youtubeLinkDraft,
+    youtubeLinkMessage,
+    copiedLink: copiedVideoId !== null,
+    expandedTemplateId,
+    renaming,
+    songTakes
+  });
 
   const render = () => {
     reportOverlayState();
     reportPracticeActivity();
     document.documentElement.lang = locale;
     document.title = localizedDocumentTitle(locale);
-    const focusedSheetControl = openSheet ? focusedSheetControlOf(root) : null;
-    const focusedSelection = openSheet ? focusedTextSelectionOf(root) : null;
+    const sheetShown = openSheet !== null || (isTabView(view) && addSongSheetOpen);
+    const focusedSheetControl = sheetShown ? focusedSheetControlOf(root) : null;
+    const focusedSelection = sheetShown ? focusedTextSelectionOf(root) : null;
+    releaseYouTubePlayer();
     replacingPage = true;
     showView(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, resultOrigin === 'settings', {
       openingId: openingSavedRecordingId(),
@@ -737,7 +817,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       writeStatusLine(root, view, statusMessage.text);
     }
     if (isTabView(view)) {
-      applyTabScreenState();
+      applyTabScreenState(focusedSheetControl, focusedSelection);
     }
     if (view === 'settings') {
       applySettingsSheetState();
@@ -756,7 +836,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       refreshAbButtons();
       updatePracticeKeyPending();
       applySheetState(focusedSheetControl, focusedSelection);
+      if (addingSong) {
+        disableAddSongControls();
+      }
     }
+    mountYouTubePlayer();
     updateLivePitchChart();
     if (latestPitch) {
       updateLivePitch(root, latestPitch, locale, { verdict: latestVerdict, octaveNotice: latestOctaveNotice }, noteNotation);
@@ -774,17 +858,112 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       patchNode(current, next);
       return;
     }
-    root.replaceChildren(next);
+    const host = youtubeHost?.element;
+    if (!host) {
+      root.replaceChildren(next);
+      return;
+    }
+    // The YouTube player's host stays where it is: moving its iframe would load the video again (redesign §7 R2-1).
+    for (const child of Array.from(root.children)) {
+      if (child !== host) {
+        child.remove();
+      }
+    }
+    root.insertBefore(next, host);
+  };
+
+  /** The YouTube song Practice shows now, if any. */
+  const practiceYouTubeSong = (): { templateId: string; videoId: string } | null => (view === 'practice' && practiceTemplate.youtube && practiceTemplate.id
+    ? { templateId: practiceTemplate.id, videoId: practiceTemplate.youtube.videoId }
+    : null);
+
+  /**
+   * Before a render: the player of a YouTube song that is no longer in Practice goes, so the next song's media area
+   * starts loading its own (redesign §7 R2-1); a late report of the old player changes nothing.
+   */
+  const releaseYouTubePlayer = () => {
+    const song = practiceYouTubeSong();
+    if (!youtubeHost || (song && song.templateId === youtubeHost.templateId && song.videoId === youtubeHost.videoId)) {
+      return;
+    }
+    options.onYouTubePlayerUnmount?.();
+    youtubeHost.element.remove();
+    youtubeHost = null;
+    youtubePlayerStatus = 'loading';
+    youtubePlaybackRates = [];
+  };
+
+  /** After a render: a YouTube song in Practice gets its player once, laid over its media area. */
+  const mountYouTubePlayer = () => {
+    const song = practiceYouTubeSong();
+    if (song && !youtubeHost) {
+      const element = document.createElement('div');
+      element.className = 'youtube-player-host';
+      element.dataset.youtubePlayerHost = '';
+      root.append(element);
+      youtubeHost = { element, ...song };
+      youtubePlayerStatus = 'loading';
+      youtubePlaybackRates = [];
+      options.onYouTubePlayerMount?.(element, song.videoId, youtubeCopy(locale).playerTitle);
+    }
+    placeYouTubePlayer();
+    observeYouTubeSlot();
+  };
+
+  /**
+   * Lays the player over the media area's place for it and keeps the sheets below it (redesign §7 R2-1): it shows
+   * while the video loads or plays, and takes no press while a sheet or a dialog is open over Practice.
+   */
+  const placeYouTubePlayer = () => {
+    const host = youtubeHost?.element;
+    const slot = root.querySelector<HTMLElement>('[data-youtube-slot]');
+    const shell = root.querySelector<HTMLElement>('.app-shell[data-view="practice"]');
+    if (!host || !slot || !shell) {
+      return;
+    }
+    const box = slot.getBoundingClientRect();
+    host.style.setProperty('inset-block-start', `${box.top}px`);
+    host.style.setProperty('inset-inline-start', `${box.left}px`);
+    host.style.setProperty('inline-size', `${box.width}px`);
+    host.style.setProperty('block-size', `${box.height}px`);
+    host.hidden = youtubePlayerStatus !== 'loading' && youtubePlayerStatus !== 'ready';
+    host.toggleAttribute('inert', openSheet !== null || recordingPreflightVisible);
+    shell.style.setProperty('--practice-media-bottom', `${Math.max(0, box.bottom)}px`);
+  };
+  // The media area moves with the page's size, the viewport and the lane's own scrolling.
+  const youtubeSlotObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => placeYouTubePlayer()) : null;
+  const observeYouTubeSlot = () => {
+    youtubeSlotObserver?.disconnect();
+    const slot = root.querySelector<HTMLElement>('[data-youtube-slot]');
+    const shell = root.querySelector<HTMLElement>('.app-shell[data-view="practice"]');
+    if (slot && shell && youtubeHost) {
+      youtubeSlotObserver?.observe(slot);
+      youtubeSlotObserver?.observe(shell);
+    }
+  };
+  const onViewportChange = () => {
+    if (youtubeHost) {
+      placeYouTubePlayer();
+    }
   };
 
   /**
    * The add-song sheet shows over an inert My songs and tab bar; while a song is being prepared no control of the tab
    * screen, the tab bar or the sheet takes a press (redesign §4 R1-4, adding a song).
    */
-  const applyTabScreenState = () => {
+  const applyTabScreenState = (focusedControl: string | null = null, selection: TextSelection | null = null) => {
     const layer = root.querySelector<HTMLElement>('[data-sheet-layer="add-song"]');
     if (layer) {
       layer.hidden = !addSongSheetOpen;
+    }
+    // A redraw of Home behind the open add-song sheet gives the focus back to the control that had it, a link being
+    // typed with its caret; My songs keeps its page in place.
+    const control = addSongSheetOpen && focusedControl ? layer?.querySelector<HTMLElement>(`[data-sheet-control="${focusedControl}"]`) : null;
+    if (control && control !== root.ownerDocument.activeElement) {
+      control.focus();
+      if (selection && control instanceof HTMLInputElement) {
+        control.setSelectionRange(selection.start, selection.end, selection.direction);
+      }
     }
     // The ad choice sheet is rendered only while it asks; Home and the tab bar wait behind it (S12).
     const adChoice = root.querySelector<HTMLElement>('[data-sheet-layer="ad-choice"]');
@@ -1083,6 +1262,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       layer.hidden = layer.dataset.sheetLayer !== openSheet;
     }
     root.querySelector('[data-practice-screen]')?.toggleAttribute('inert', openSheet !== null);
+    // A YouTube song's player is out of reach under the sheet too.
+    placeYouTubePlayer();
     if (!openSheet || !focusedControl) {
       return;
     }
@@ -1124,7 +1305,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     openSheet = null;
     reportOverlayState();
     applySheetState();
-    root.querySelector<HTMLElement>(`[data-action="${closing === 'range' ? 'open-range-sheet' : 'open-practice-settings'}"]`)?.focus();
+    const opener = closing === 'range' ? 'open-range-sheet' : closing === 'add-song' ? 'open-add-song-sheet' : 'open-practice-settings';
+    root.querySelector<HTMLElement>(`[data-action="${opener}"]`)?.focus();
     return true;
   };
 
@@ -1251,6 +1433,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     return beginTemplateLoadIntent();
   };
 
+  /** The run state of the template entering Practice: no pass, pitch, rest or playhead of an earlier run. */
+  const resetPracticeRun = () => {
+    resetPracticePitchState();
+    currentPracticePass = 1;
+    activePracticeTotalPasses = null;
+    hasStartedPracticeRun = false;
+    practiceTempoPercent = clampTempoPercent(Math.round((practiceTemplate.tempoRate ?? 1) * 100));
+    activeReferenceTempoRate = practiceTempoPercent / 100;
+    activeRangeEndSec = null;
+    playheadSourceSec = null;
+  };
+
   const navigate = (nextView: View) => {
     const changesView = nextView !== view;
     const leavesPractice = view === 'practice' && nextView !== 'practice';
@@ -1262,9 +1456,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       commitSectionDrafts();
     }
     openSheet = null;
-    // The add-song sheet belongs to the My songs page it was opened on; a song name typed there is still saved.
+    // The add-song sheet belongs to the page it was opened on; a song name typed in My songs is still saved.
     addSongSheetOpen = false;
+    addSongSheetOpening += 1;
     addSongMessage = '';
+    youtubeLinkDraft = '';
+    youtubeLinkMessage = '';
+    copiedVideoId = null;
     // The earphone guide sheet belongs to the Settings page it was opened on.
     earphoneSheetOpen = false;
     const leftRename = view === 'my-songs' && nextView !== 'my-songs' ? renaming : null;
@@ -1290,15 +1488,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       releaseRecording();
     }
     if (nextView === 'practice' && view !== 'practice') {
-      resetPracticePitchState();
-      currentPracticePass = 1;
-      activePracticeTotalPasses = null;
-      hasStartedPracticeRun = false;
+      resetPracticeRun();
       practiceMicrophoneState = 'idle';
-      practiceTempoPercent = clampTempoPercent(Math.round((practiceTemplate.tempoRate ?? 1) * 100));
-      activeReferenceTempoRate = practiceTempoPercent / 100;
-      activeRangeEndSec = null;
-      playheadSourceSec = null;
     }
     if (nextView !== 'practice') {
       microphoneAttempt += 1;
@@ -1546,7 +1737,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       cancelTemplateDeletion();
       return true;
     }
-    if (view === 'my-songs' && addSongSheetOpen) {
+    if (isTabView(view) && addSongSheetOpen) {
       closeAddSongSheet();
       return true;
     }
@@ -1610,7 +1801,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // Every open of a stored template ends here: Practice shows it and its visit starts (redesign §4 R1-4).
   const openInPractice = (template: PracticeTemplate) => {
     const fromOnboarding = view === 'onboarding';
+    // A song added from Practice (a YouTube song's panel) starts a run of its own, as entering Practice does.
+    if (view === 'practice') {
+      transportCommand += 1;
+      playbackState = 'idle';
+      restCountdown = null;
+    }
     setPracticeTemplate(template);
+    if (view === 'practice') {
+      resetPracticeRun();
+    }
     activeReferenceSemitoneShift = template.semitoneShift;
     navigate('practice');
     reportPracticeOpened(template);
@@ -1706,14 +1906,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
    * no other press, and no back, is taken; once saved its Practice opens without playing. A failure is said where the
    * file was picked, and the same file can be picked again.
    */
-  const addSongFromFile = (file: File, from: 'home' | 'sheet' | 'onboarding') => {
+  const addSongFromFile = (file: File, from: 'home' | 'sheet' | 'onboarding' | 'practice') => {
     clearViewMessage();
     const isLatestIntent = beginTemplateLoadIntent();
     const preparing = uiFeedbackMessage(locale, 'song-preparing');
     addingSong = true;
     addSongMessage = from === 'sheet' ? preparing : '';
     render();
-    if (from !== 'sheet') {
+    if (from === 'practice') {
+      setPracticeMessage(preparing);
+    } else if (from !== 'sheet') {
       setMessage(preparing);
     }
     void new Promise<PracticeTemplate | SavedWithStaleList | null>((resolve) => {
@@ -1729,14 +1931,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         }
         addingSong = false;
         addSongMessage = '';
-        const staleList = 'listRefresh' in added;
-        const template = staleList ? added.template : added;
-        // The app lists the saved song itself, also when the list could not be reloaded.
-        templates = [...templates.filter((listed) => listed.id !== template.id), template];
-        openInPractice(template);
-        if (staleList) {
-          showPracticeFailure(uiFeedbackMessage(locale, 'song-add-list-stale'));
-        }
+        openAddedSong(added);
       })
       .catch((error: unknown) => {
         if (!isLatestIntent()) {
@@ -1747,7 +1942,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         addingSong = false;
         addSongMessage = from === 'sheet' ? message : '';
         render();
-        setMessage(from === 'sheet' ? '' : message);
+        // Practice, where the file was picked from a YouTube song's panel, says it on its failure line.
+        if (from === 'practice') {
+          showPracticeFailure(message);
+        } else {
+          setMessage(from === 'sheet' ? '' : message);
+        }
       });
   };
 
@@ -1758,7 +1958,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (statusMessage?.text === uiFeedbackMessage(locale, 'song-preparing')) {
       statusMessage = null;
     }
-    if (isTabView(view) || view === 'onboarding') {
+    if (isTabView(view) || view === 'onboarding' || view === 'practice') {
       render();
     }
   };
@@ -1836,21 +2036,137 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       });
   };
 
-  const openAddSongSheet = () => {
-    addSongSheetOpen = true;
+  /**
+   * Opens the add-song sheet over Home, My songs or a YouTube song's Practice (redesign §7 R2-1, entry), with the focus on
+   * its first control or, from Home's YouTube tile, on the link field; the clipboard is read once for this open.
+   */
+  const openAddSongSheet = (focus: 'first' | 'link' = 'first') => {
     addSongMessage = '';
-    render();
-    const sheet = root.querySelector<HTMLElement>('[data-sheet="add-song"]');
-    if (sheet) {
-      sheetFocusables(sheet)[0]?.focus();
+    youtubeLinkDraft = '';
+    youtubeLinkMessage = '';
+    copiedVideoId = null;
+    const opening = ++addSongSheetOpening;
+    if (view === 'practice') {
+      // Practice keeps its sheets in the page: the add-song sheet is drawn again, so nothing of an earlier open shows.
+      const layer = root.querySelector<HTMLElement>('[data-sheet-layer="add-song"]');
+      layer?.insertAdjacentHTML('beforebegin', addSongSheetMarkup(addSongSheetState(locale, libraryView(), true)));
+      layer?.remove();
+      openPracticeSheet('add-song');
+    } else {
+      addSongSheetOpen = true;
+      render();
     }
+    const sheet = root.querySelector<HTMLElement>('[data-sheet="add-song"]');
+    const control = focus === 'link' ? sheet?.querySelector<HTMLElement>('input[name="youtube-link"]') : sheet ? sheetFocusables(sheet)[0] : null;
+    control?.focus();
+    readCopiedLink(opening);
   };
 
   const closeAddSongSheet = () => {
+    addSongSheetOpening += 1;
     addSongSheetOpen = false;
     addSongMessage = '';
     render();
     root.querySelector<HTMLElement>('[data-action="open-add-song-sheet"]')?.focus();
+  };
+
+  /** The add-song sheet is open on the current view. */
+  const addSongSheetShown = () => (isTabView(view) && addSongSheetOpen) || (view === 'practice' && openSheet === 'add-song');
+
+  /**
+   * Reads the clipboard for this open of the add-song sheet (redesign §7 R2-1, entry): a YouTube video link on it gets
+   * the one-tap open, shown in place so the field being typed keeps its focus. A read that settles after the sheet
+   * closed, or for an earlier open, shows nothing.
+   */
+  const readCopiedLink = (opening: number) => {
+    const readClipboard = options.onReadClipboardText;
+    if (!readClipboard) {
+      return;
+    }
+    void new Promise<string | null>((resolve) => {
+      resolve(readClipboard());
+    })
+      .catch(() => null)
+      .then((text) => {
+        const parsed = text === null ? null : parseYouTubeLink(text);
+        if (opening !== addSongSheetOpening || !addSongSheetShown() || !parsed?.ok || addingSong) {
+          return;
+        }
+        copiedVideoId = parsed.videoId;
+        root.querySelector('[data-sheet="add-song"] [data-youtube-link-row]')?.insertAdjacentHTML('beforebegin', copiedLinkButtonMarkup(locale));
+      });
+  };
+
+  /** Opens the video of a link typed or pasted in the add-song sheet; a link that opens none says why under it. */
+  const openYouTubeLink = (text: string) => {
+    const parsed = parseYouTubeLink(text);
+    if (!parsed.ok) {
+      youtubeLinkMessage = youtubeCopy(locale).rejection[parsed.reason];
+      const line = root.querySelector<HTMLElement>('[data-youtube-link-message]');
+      if (line) {
+        line.textContent = youtubeLinkMessage;
+      }
+      return;
+    }
+    addYouTubeSong(parsed.videoId);
+  };
+
+  /**
+   * Adds the song of a YouTube video, or finds the one stored for it, and opens its Practice (redesign §7 R2-1, entry):
+   * while it is prepared the sheet takes no press, so a second tap adds nothing; a failure is said in the sheet.
+   */
+  const addYouTubeSong = (videoId: string) => {
+    if (addingSong) {
+      return;
+    }
+    clearViewMessage();
+    const isLatestIntent = beginTemplateLoadIntent();
+    addingSong = true;
+    youtubeLinkMessage = '';
+    addSongMessage = uiFeedbackMessage(locale, 'song-preparing');
+    render();
+    void new Promise<PracticeTemplate | SavedWithStaleList | null>((resolve) => {
+      if (!options.onAddYouTubeSong) {
+        throw new Error('No YouTube song can be added.');
+      }
+      resolve(options.onAddYouTubeSong(videoId));
+    })
+      .then((added) => {
+        if (!added || !isLatestIntent()) {
+          endAddSongBusy();
+          return;
+        }
+        addingSong = false;
+        addSongMessage = '';
+        openAddedSong(added);
+      })
+      .catch((error: unknown) => {
+        if (!isLatestIntent()) {
+          endAddSongBusy();
+          return;
+        }
+        addingSong = false;
+        addSongMessage = messageFromError(error, youtubeCopy(locale).addFailed, locale);
+        render();
+      });
+  };
+
+  /** A song just added or found is listed by the app itself, also when the list could not be reloaded, and opens. */
+  const openAddedSong = (added: PracticeTemplate | SavedWithStaleList) => {
+    const staleList = 'listRefresh' in added;
+    const template = staleList ? added.template : added;
+    templates = [...templates.filter((listed) => listed.id !== template.id), template];
+    openInPractice(template);
+    if (staleList) {
+      showPracticeFailure(uiFeedbackMessage(locale, 'song-add-list-stale'));
+    }
+  };
+
+  // While a song is being prepared in Practice, its add-song sheet takes no press (redesign §4 R1-4, adding a song).
+  const disableAddSongControls = () => {
+    root.querySelectorAll<HTMLButtonElement | HTMLInputElement>('[data-sheet-layer="add-song"] button, [data-sheet-layer="add-song"] input').forEach((control) => {
+      control.disabled = true;
+    });
   };
 
   /**
@@ -2024,6 +2340,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       case 'open-add-song-sheet':
         openAddSongSheet();
         return true;
+      case 'open-youtube-link-sheet':
+        openAddSongSheet('link');
+        return true;
+      case 'open-youtube-link':
+        openYouTubeLink(root.querySelector<HTMLInputElement>('[data-sheet="add-song"] input[name="youtube-link"]')?.value ?? '');
+        return true;
+      case 'open-copied-youtube-link':
+        if (copiedVideoId !== null) {
+          addYouTubeSong(copiedVideoId);
+        }
+        return true;
       default:
         return songRowAction(action, target);
     }
@@ -2073,6 +2400,30 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
   };
 
+  /** The presses of a YouTube song's Practice (redesign §7 R2-1): its panel's retry and its S4a tempo choices. */
+  const youtubeAction = (action: string, target: HTMLElement): boolean => {
+    switch (action) {
+      case 'retry-youtube-player':
+        options.onRetryYouTubePlayer?.();
+        return true;
+      case 'set-tempo-rate': {
+        const percent = Number(target.closest<HTMLElement>('[data-tempo-percent]')?.dataset.tempoPercent);
+        if (!youtubePlaybackRates.some((rate) => Math.round(rate * 100) === percent) || percent === practiceTempoPercent) {
+          return true;
+        }
+        practiceTempoPercent = percent;
+        updatePracticeTempo(root, practiceTempoPercent, pitchShiftEnabled);
+        if (playbackState === 'playing') {
+          setPracticeMessage(uiFeedbackMessage(locale, 'queued-tempo', { tempoPercent: practiceTempoPercent }), true);
+        }
+        savePracticePlayback('tempo', options.onTempoRateChange?.(practiceTempoPercent / 100));
+        return true;
+      }
+      default:
+        return false;
+    }
+  };
+
   const onClick = (event: Event) => {
     const target = event.target as HTMLElement;
     // Any other press takes the delete question of a saved section back; the press itself works as usual.
@@ -2084,8 +2435,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (!action) {
       return;
     }
-    // While a song is being prepared, Home, My songs and onboarding take no press at all (redesign §4 R1-4, R1-5).
-    if (addingSong && (isTabView(view) || view === 'onboarding')) {
+    // While a song is being prepared, Home, My songs, onboarding and Practice (where a YouTube song's panel adds one)
+    // take no press at all (redesign §4 R1-4, R1-5, §7 R2-1).
+    if (addingSong && (isTabView(view) || view === 'onboarding' || view === 'practice')) {
       return;
     }
     // Only the ad choice sheet takes a press while it asks, and only the earphone sheet while it is open, also where
@@ -2099,14 +2451,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (view === 'onboarding' && onboardingAction(action)) {
       return;
     }
+    // The screen behind an open practice sheet takes no taps, also where the browser has no inert support; nor does a
+    // YouTube song's panel, whose buttons open the add-song sheet and the file picker.
+    if (openSheet !== null && target.closest('[data-practice-screen]')) {
+      return;
+    }
     if (libraryAction(action, target)) {
       return;
     }
     if (practiceLeavePending && (action === 'toggle-playback' || action === 'retry-microphone' || action === 'toggle-recording' || action === 'confirm-start-recording')) {
       return;
     }
-    // The screen behind an open practice sheet takes no taps, also where the browser has no inert support.
-    if (openSheet !== null && target.closest('[data-practice-screen]')) {
+    if (youtubeAction(action, target)) {
       return;
     }
     if (action === 'open-practice-settings') {
@@ -2118,7 +2474,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'close-sheet') {
-      if (view === 'my-songs') {
+      if (isTabView(view)) {
         closeAddSongSheet();
         return;
       }
@@ -3160,7 +3516,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const file = input.files?.[0] ?? null;
       input.value = '';
       if (file && !addingSong) {
-        addSongFromFile(file, view === 'my-songs' ? 'sheet' : view === 'onboarding' ? 'onboarding' : 'home');
+        addSongFromFile(file, addSongSheetShown() ? 'sheet' : view === 'onboarding' ? 'onboarding' : view === 'practice' ? 'practice' : 'home');
       }
       return;
     }
@@ -3267,11 +3623,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       newSectionNameDraft = input.value;
       return;
     }
+    if (input.name === 'youtube-link') {
+      youtubeLinkDraft = input.value;
+      return;
+    }
   };
 
   const onKeydown = (event: KeyboardEvent) => {
     const openedSheet = openSheet
-      ?? (view === 'my-songs' && addSongSheetOpen ? 'add-song' : null)
+      ?? (isTabView(view) && addSongSheetOpen ? 'add-song' : null)
       ?? (adChoiceShown() ? 'ad-choice' : null)
       ?? (view === 'settings' && earphoneSheetOpen ? 'earphone' : null);
     const sheet = openedSheet ? root.querySelector<HTMLElement>(`[data-sheet="${openedSheet}"]`) : null;
@@ -3289,6 +3649,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       event.preventDefault();
       commitSectionField(input.name === 'section-name' ? 'name' : 'memo', input.value);
+      return;
+    }
+    if (input.name === 'youtube-link') {
+      if (event.isComposing || event.keyCode === 229 || addingSong) {
+        return;
+      }
+      event.preventDefault();
+      openYouTubeLink(input.value);
       return;
     }
     if (input.name === 'song-name' && renaming) {
@@ -3352,6 +3720,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   root.addEventListener('pointercancel', onPointerEnd);
   root.addEventListener('lostpointercapture', onLostPointerCapture);
   window.addEventListener('vocaldrill:back', onBackEvent);
+  window.addEventListener('resize', onViewportChange);
+  root.addEventListener('scroll', onViewportChange, true);
   render();
   options.onViewChange?.(view);
   return {
@@ -3418,8 +3788,48 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       updateRestDisplay();
       refreshAbButtons();
     },
+    setYouTubePlayerStatus: (status, playbackRates) => {
+      const sameRates = playbackRates.length === youtubePlaybackRates.length && playbackRates.every((rate, index) => rate === youtubePlaybackRates[index]);
+      if (status === youtubePlayerStatus && sameRates) {
+        return;
+      }
+      youtubePlayerStatus = status;
+      youtubePlaybackRates = [...playbackRates];
+      if (practiceYouTubeSong()) {
+        render();
+      }
+    },
+    updatePracticeSong: (template) => {
+      // Only what was saved here changes: the name, the length and the title of its source.
+      templates = templates.map((listed) => (listed.id === template.id ? { ...listed, name: template.name, source: template.source } : listed));
+      if (isTabView(view)) {
+        render();
+      }
+      if (view !== 'practice' || practiceTemplate.id !== template.id) {
+        return;
+      }
+      const lengthKnown = !(practiceTemplate.sourceDurationSec !== undefined && practiceTemplate.sourceDurationSec > 0) && template.source.durationSec > 0;
+      const titleRead = practiceTemplate.youtube?.title === '' && isYouTubeTemplate(template) && template.source.title !== '';
+      practiceTemplate = {
+        ...practiceTemplate,
+        name: template.name,
+        sourceDurationSec: template.source.durationSec,
+        youtube: isYouTubeTemplate(template) ? { videoId: template.source.videoId, title: template.source.title } : practiceTemplate.youtube
+      };
+      // The length lets the range be chosen and the title the MR search; the name shows in place otherwise.
+      if (lengthKnown || titleRead) {
+        render();
+        return;
+      }
+      const title = root.querySelector<HTMLElement>('.practice-title');
+      if (title) {
+        title.textContent = practiceTitleOf(practiceTemplate, locale);
+      }
+    },
     setTemplates: (nextTemplates) => {
       templates = [...nextTemplates];
+      templatesListed = true;
+      reportHomeYouTubeTitle();
       if (expandedTemplateId !== null && !templates.some((listed) => listed.id === expandedTemplateId)) {
         expandedTemplateId = null;
       }
@@ -3591,6 +4001,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       root.removeEventListener('pointercancel', onPointerEnd);
       root.removeEventListener('lostpointercapture', onLostPointerCapture);
       window.removeEventListener('vocaldrill:back', onBackEvent);
+      window.removeEventListener('resize', onViewportChange);
+      root.removeEventListener('scroll', onViewportChange, true);
+      youtubeSlotObserver?.disconnect();
+      if (youtubeHost) {
+        options.onYouTubePlayerUnmount?.();
+        youtubeHost.element.remove();
+        youtubeHost = null;
+      }
       backHistory.dispose();
       endSectionDeleteConfirm();
       laneObserver?.disconnect();
@@ -3669,7 +4087,9 @@ function renderView(
     const adChoice = nativeAds.adChoice
       ? adChoiceSheetMarkup({ locale, saving: nativeAds.adChoice.saving, message: nativeAds.adChoice.message, privacyLink: privacyPolicyLink(settingsDataCopy(locale)) })
       : '';
-    container.innerHTML = homeScreenMarkup({ locale, templates, lastPractice, recovery, addingSong: library.addingSong }) + tabBarMarkup(locale, 'home') + adChoice;
+    container.innerHTML = homeScreenMarkup({ locale, templates, lastPractice, recovery, addingSong: library.addingSong }) + tabBarMarkup(locale, 'home')
+      // Home renders the add-song sheet only while it is open, as its ad choice sheet; its file tile keeps its own input.
+      + (library.addSongSheetOpen ? addSongSheetMarkup(addSongSheetState(locale, library, false)) : '') + adChoice;
   }
 
   if (view === 'my-songs') {
@@ -3677,7 +4097,7 @@ function renderView(
       ? `<div class="dialog-backdrop" data-dialog-backdrop data-action="cancel-delete-template" aria-hidden="true"></div>${templateDeletionDialog(pendingTemplateDeletion, templateDeletionFailure)}`
       : '';
     container.innerHTML = mySongsScreenMarkup({ locale, templates, takes: library.songTakes, expandedTemplateId: library.expandedTemplateId, renaming: library.renaming, now: Date.now() })
-      + tabBarMarkup(locale, 'my-songs') + addSongSheetMarkup(locale, library.addSongMessage) + deletion;
+      + tabBarMarkup(locale, 'my-songs') + addSongSheetMarkup(addSongSheetState(locale, library, true)) + deletion;
   }
 
 
@@ -3697,7 +4117,12 @@ function renderView(
       warmupTargetNote,
       recordingActive,
       recordingMode
-    }) + (recordingPreflightVisible ? recordingPreflightDialog() : '');
+    }) + (practiceTemplate.youtube ? addSongSheetMarkup(addSongSheetState(locale, library, true)) : '')
+      + (recordingPreflightVisible ? recordingPreflightDialog() : '');
+    if (practiceTemplate.youtube) {
+      // The sheets and dialogs of a YouTube song start below its player (redesign §7 R2-1, player).
+      container.dataset.youtubePlayer = '';
+    }
   }
 
   if (view === 'result-audio' || view === 'result-video') {
@@ -3726,6 +4151,18 @@ function renderView(
   }
 
   return container;
+}
+
+/** The add-song sheet as a page renders it; only one of a page's file inputs is in the sheet (Home has its own). */
+function addSongSheetState(locale: AppLocale, library: LibraryViewState, fileInput: boolean) {
+  return {
+    locale,
+    message: library.addSongMessage,
+    linkDraft: library.youtubeLinkDraft,
+    linkMessage: library.youtubeLinkMessage,
+    copiedLink: library.copiedLink,
+    fileInput
+  };
 }
 
 function initialView(platform: AppPlatform, options: RenderAppOptions): View {
@@ -3833,14 +4270,20 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
     estimateBadge: hasAnalysisReference && display.showReference,
     microphone: options.microphone
   });
-  const media = isSong ? songMediaMarkup(locale, template.waveformPeaks ?? [], range) : isWarmup ? warmupMediaMarkup(locale) : '';
-  const screen = `<div class="practice-screen" data-practice-screen data-practice-kind="${template.type}">${practiceHeaderMarkup(practiceTitleOf(template, locale))}${media}${lane}<p class="practice-message" role="status"></p>${practiceFailureLineMarkup('screen')}${practiceTransportMarkup({
+  const youtube = isSong ? template.youtube : undefined;
+  const media = youtube
+    ? youtubeMediaMarkup({ locale, range, status: display.youtubeStatus, searchUrl: mrSearchUrl(youtube.title) })
+    : isSong ? songMediaMarkup(locale, template.waveformPeaks ?? [], range) : isWarmup ? warmupMediaMarkup(locale) : '';
+  // Below a YouTube song's player only the lane scrolls on a short screen; the player and the transport stay.
+  const laneArea = youtube ? `<div class="practice-lane-scroll" data-practice-lane-scroll>${lane}</div>` : lane;
+  const screen = `<div class="practice-screen" data-practice-screen data-practice-kind="${template.type}">${practiceHeaderMarkup(practiceTitleOf(template, locale))}${media}${laneArea}<p class="practice-message" role="status"></p>${practiceFailureLineMarkup('screen')}${practiceTransportMarkup({
     locale,
     kind: template.type,
     range,
     playbackState: options.playbackState,
     microphone: options.microphone,
-    recordingActive: options.recordingActive
+    recordingActive: options.recordingActive,
+    songUnplayable: youtube !== undefined && display.youtubeStatus !== 'loading' && display.youtubeStatus !== 'ready'
   })}</div>`;
   const settingsSheet = practiceSettingsSheetMarkup({
     locale,
@@ -3850,7 +4293,9 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
     graphRange: `${pitchViewportControlsMarkup(options.fixedHighestMidi, options.viewport, noteName)}<div class="pitch-range-summary" aria-label="${S.fullPracticeRange}"><span>${S.fullPracticeRange}</span><strong data-pitch-low>—</strong><span>${S.rangeConnector}</span><strong data-pitch-high>—</strong></div>`,
     recordingMode: options.recordingMode,
     recordingActive: options.recordingActive,
-    referenceProgress: display.referenceProgress
+    referenceProgress: display.referenceProgress,
+    // A YouTube song is never analysed, so there is no reference to make again (redesign §7 R2-1, reference).
+    referenceRerun: !youtube
   });
   const rangeSheet = isSong && range ? rangeSheetMarkup(locale, practiceRangeControlsMarkup(template)) : '';
   return `${screen}${settingsSheet}${rangeSheet}`;
@@ -3867,6 +4312,11 @@ function practiceTitleOf(template: PracticeViewTemplate, locale: AppLocale): str
 /** The S4a rows only a song has: the key, the tempo and the repeats with their rest. */
 function songSettingsRows(options: PracticeViewOptions): string {
   const { template, pitchShiftEnabled, tempoPercent } = options;
+  const repeats = sheetRowMarkup('repeat', S.repeatSettingsLegend, `<div class="sheet-row-pair"><label>${S.repeatLabel}<select name="practice-loop-count" data-sheet-control="loop-count">${loopOptions(template.loopCount)}</select></label><label>${S.restBeforeRepeatLabel}<select name="practice-rest" data-sheet-control="rest">${restOptions(template.restSeconds)}</select></label></div><p class="sheet-hint">${S.repeatSettingsHint}</p>`);
+  // A YouTube song has no key, and only the tempos its player offers (redesign §7 R2-1, key and tempo).
+  if (template.youtube) {
+    return `${youtubeKeyHintRowMarkup(options.locale)}${youtubeTempoRowMarkup(options.locale, options.display.youtubeRates, tempoPercent)}${repeats}`;
+  }
   const key = keyRowMarkup({
     locale: options.locale,
     semitoneText: formatLocalizedSemitone(template.semitoneShift, options.locale),
@@ -3874,7 +4324,6 @@ function songSettingsRows(options: PracticeViewOptions): string {
     pitchShiftReason: options.pitchShiftReason
   });
   const tempo = sheetRowMarkup('tempo', S.tempoLabel, `<div class="practice-tempo-stepper" role="group" aria-label="${S.playbackTempoControls}"><button class="button button-secondary key-stepper-button" type="button" data-action="tempo-down" data-sheet-control="tempo-down" aria-label="${S.slowerTempoAction}"${pitchShiftEnabled && tempoPercent > TEMPO_PERCENT_MIN ? '' : ' disabled'}>−</button><output data-practice-tempo>${tempoPercent}%</output><button class="button button-secondary key-stepper-button" type="button" data-action="tempo-up" data-sheet-control="tempo-up" aria-label="${S.fasterTempoAction}"${pitchShiftEnabled && tempoPercent < TEMPO_PERCENT_MAX ? '' : ' disabled'}>+</button><button class="button button-quiet key-reset" type="button" data-action="reset-tempo" data-sheet-control="tempo-reset"${pitchShiftEnabled ? '' : ' disabled'}>${S.originalTempo}</button></div>`);
-  const repeats = sheetRowMarkup('repeat', S.repeatSettingsLegend, `<div class="sheet-row-pair"><label>${S.repeatLabel}<select name="practice-loop-count" data-sheet-control="loop-count">${loopOptions(template.loopCount)}</select></label><label>${S.restBeforeRepeatLabel}<select name="practice-rest" data-sheet-control="rest">${restOptions(template.restSeconds)}</select></label></div><p class="sheet-hint">${S.repeatSettingsHint}</p>`);
   return `${key}${tempo}${repeats}`;
 }
 
@@ -4595,7 +5044,8 @@ function toPracticeViewTemplate(template: PracticeTemplate): PracticeViewTemplat
     ...template,
     practiceReferencePitches: dropShortReferenceExcursions(template.referencePitches ?? []),
     sourceDurationSec: template.source.durationSec,
-    waveformPeaks: template.source.waveformPeaks ?? []
+    waveformPeaks: template.source.kind === 'youtube' ? [] : template.source.waveformPeaks ?? [],
+    youtube: template.source.kind === 'youtube' ? { videoId: template.source.videoId, title: template.source.title } : undefined
   };
 }
 
@@ -4616,6 +5066,10 @@ function firstReferenceMidiFrom(events: readonly ReferencePitchEvent[], startSec
 /** The range a saved song moves in Practice; null for a warm-up or a template Practice cannot move. */
 function practiceRangeOf(template: PracticeViewTemplate): Segment | null {
   if (template.type !== 'song' || !template.id || template.sourceDurationSec === undefined) {
+    return null;
+  }
+  // A YouTube song's range is chosen once its player told its length (redesign §7 R2-1); until then it plays whole.
+  if (template.youtube && !(template.sourceDurationSec > 0)) {
     return null;
   }
   return practiceRange(template.segment ?? null, template.sourceDurationSec);
@@ -4707,6 +5161,7 @@ function updatePracticeTempo(root: HTMLElement, percent: number, enabled: boolea
   if (reset) {
     reset.disabled = !enabled;
   }
+  updateYouTubeTempo(root, percent);
 }
 
 function formatLocalizedSemitone(value: number, locale: AppLocale): string {

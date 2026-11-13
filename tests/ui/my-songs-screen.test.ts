@@ -714,7 +714,8 @@ describe('My songs and the add-song sheet (redesign §4 R1-4, S7 and S3)', () =>
     };
     const sheetLayer = () => element<HTMLElement>('[data-sheet-layer="add-song"]');
 
-    it('opens from the add button with the file row only, over an inert screen and tab bar', async () => {
+    // Redesign §7 R2-1 진입: the sheet has the YouTube link row, with the karaoke channel hint under it, and the file row.
+    it('opens from the add button with the link row and the file row, over an inert screen and tab bar', async () => {
       await openMySongs([createTemplate()]);
 
       expect(sheetLayer().hidden).toBe(true);
@@ -723,7 +724,9 @@ describe('My songs and the add-song sheet (redesign §4 R1-4, S7 and S3)', () =>
       expect(sheetLayer().hidden).toBe(false);
       expect(element('[data-sheet="add-song"]').getAttribute('role')).toBe('dialog');
       expect(element('#sheet-title-add-song').textContent).toBe('곡 추가');
-      expect(Array.from(root.querySelectorAll<HTMLElement>('[data-sheet="add-song"] .sheet-body button')).map((button) => button.dataset.action)).toEqual(['pick-song-file']);
+      expect(Array.from(root.querySelectorAll<HTMLElement>('[data-sheet="add-song"] .sheet-body button')).map((button) => button.dataset.action)).toEqual(['open-youtube-link', 'pick-song-file']);
+      expect(element<HTMLInputElement>('[data-sheet="add-song"] input[name="youtube-link"]').placeholder).toBe('링크를 붙여넣으세요');
+      expect(element('[data-sheet="add-song"] [data-karaoke-hint]').textContent).toBe('노래방 공식 채널 영상은 대부분 다른 앱에서 재생이 막혀 있어요');
       expect(element('[data-sheet="add-song"] [data-action="pick-song-file"]').textContent?.trim()).toBe('내 파일 고르기');
       expect(element<HTMLElement>('[data-my-songs-screen]').hasAttribute('inert')).toBe(true);
       expect(element<HTMLElement>('[data-tab-bar]').hasAttribute('inert')).toBe(true);
@@ -799,6 +802,176 @@ describe('My songs and the add-song sheet (redesign §4 R1-4, S7 and S3)', () =>
 
       pending.resolve(createTemplate({ id: 'added' }));
       await vi.waitFor(() => expect(view()).toBe('practice'));
+    });
+  });
+
+  // Redesign 2026-11 §7 "R2-1 구현 기준" 진입: the sheet's link row opens the video of a pasted link, says in place why a
+  // link opens none, adds one song however often it is tapped, and offers the copied video when the clipboard holds one.
+  describe('the YouTube link row of the add-song sheet (redesign §7 R2-1)', () => {
+    const VIDEO = 'dQw4w9WgXcQ';
+    const youtubeSong = (id = 'yt-1', videoId = VIDEO): PracticeTemplate => createTemplate({
+      id,
+      name: 'YouTube 영상',
+      source: { kind: 'youtube', videoId, title: '', durationSec: 0, blobKey: null }
+    });
+    const linkInput = () => element<HTMLInputElement>('[data-sheet="add-song"] input[name="youtube-link"]');
+    const linkMessage = () => element<HTMLElement>('[data-youtube-link-message]').textContent;
+
+    async function openSheet(options: RenderAppOptions = {}) {
+      const app = await openMySongs([createTemplate()], options);
+      click('[data-action="open-add-song-sheet"]');
+      await settle();
+      return app;
+    }
+
+    it('opens the video of a link pasted with its share text, and opens Practice on the song', async () => {
+      const onAddYouTubeSong = vi.fn(async (videoId: string) => youtubeSong('yt-1', videoId));
+      const onPracticeTemplateOpened = vi.fn();
+      await openSheet({ onAddYouTubeSong, onPracticeTemplateOpened });
+
+      type(linkInput(), `Listen to this! https://youtu.be/${VIDEO}?si=abc  `);
+      click('[data-action="open-youtube-link"]');
+
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      expect(onAddYouTubeSong).toHaveBeenCalledExactlyOnceWith(VIDEO);
+      expect(onPracticeTemplateOpened).toHaveBeenCalledWith('yt-1');
+    });
+
+    it('opens the link with Enter, but not while a composition picks its syllable', async () => {
+      const onAddYouTubeSong = vi.fn(async () => youtubeSong());
+      await openSheet({ onAddYouTubeSong });
+      type(linkInput(), `https://www.youtube.com/watch?v=${VIDEO}`);
+
+      enter(linkInput(), true);
+      expect(onAddYouTubeSong).not.toHaveBeenCalled();
+      enter(linkInput());
+
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      expect(onAddYouTubeSong).toHaveBeenCalledExactlyOnceWith(VIDEO);
+    });
+
+    it.each([
+      ['', '링크를 붙여넣어 주세요'],
+      ['https://www.youtube.com.evil.example/watch?v=dQw4w9WgXcQ', 'YouTube 영상 링크가 아니에요'],
+      ['https://www.youtube.com/playlist?list=PL1234567890', '재생목록 말고 영상 링크를 붙여넣어 주세요'],
+      ['https://youtu.be/dQw4w9WgXc', '링크에서 영상을 찾지 못했어요']
+    ])('says in place why %j opens no video, and adds nothing', async (link, reason) => {
+      const onAddYouTubeSong = vi.fn(async () => youtubeSong());
+      await openSheet({ onAddYouTubeSong });
+
+      type(linkInput(), link);
+      click('[data-action="open-youtube-link"]');
+      await settle();
+
+      expect(linkMessage()).toBe(reason);
+      expect(onAddYouTubeSong).not.toHaveBeenCalled();
+      expect(view()).toBe('my-songs');
+      expect(element<HTMLElement>('[data-sheet-layer="add-song"]').hidden).toBe(false);
+      // The link stays to be corrected.
+      expect(linkInput().value).toBe(link);
+    });
+
+    it('adds one song however often Open is tapped while it is prepared, and takes no other press meanwhile', async () => {
+      const pending = createDeferred<PracticeTemplate>();
+      const onAddYouTubeSong = vi.fn(() => pending.promise);
+      await openSheet({ onAddYouTubeSong });
+      type(linkInput(), `https://youtu.be/${VIDEO}`);
+
+      click('[data-action="open-youtube-link"]');
+      click('[data-action="open-youtube-link"]');
+      enter(linkInput());
+      expect(element<HTMLElement>('[data-add-song-message]').textContent).toBe('곡 준비 중…');
+      expect(element<HTMLButtonElement>('[data-action="open-youtube-link"]').disabled).toBe(true);
+      back();
+      expect(element<HTMLElement>('[data-sheet-layer="add-song"]').hidden).toBe(false);
+
+      pending.resolve(youtubeSong());
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      expect(onAddYouTubeSong).toHaveBeenCalledOnce();
+    });
+
+    it('says in the sheet that the song could not be added, and takes the link again', async () => {
+      const onAddYouTubeSong = vi.fn().mockRejectedValueOnce(new Error('IndexedDB internal detail')).mockResolvedValueOnce(youtubeSong());
+      await openSheet({ onAddYouTubeSong });
+      type(linkInput(), `https://youtu.be/${VIDEO}`);
+
+      click('[data-action="open-youtube-link"]');
+      await vi.waitFor(() => expect(element<HTMLElement>('[data-add-song-message]').textContent).toBe('곡을 추가하지 못했어요. 다시 시도하세요.'));
+      expect(view()).toBe('my-songs');
+      click('[data-action="open-youtube-link"]');
+
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      expect(onAddYouTubeSong).toHaveBeenCalledTimes(2);
+    });
+
+    it('offers the copied video in one tap when the clipboard holds a video link, read once each time the sheet opens', async () => {
+      const onReadClipboardText = vi.fn(async () => `https://m.youtube.com/watch?v=${VIDEO}&t=42`);
+      const onAddYouTubeSong = vi.fn(async () => youtubeSong());
+      await openMySongs([createTemplate()], { onReadClipboardText, onAddYouTubeSong });
+
+      click('[data-action="open-add-song-sheet"]');
+      await settle();
+      expect(element('[data-action="open-copied-youtube-link"]').textContent).toBe('복사한 영상 열기');
+      // Typing in the link field and a redraw keep the one copied open.
+      type(linkInput(), 'abc');
+      expect(root.querySelectorAll('[data-action="open-copied-youtube-link"]')).toHaveLength(1);
+      expect(onReadClipboardText).toHaveBeenCalledOnce();
+      click('[data-sheet="add-song"] [data-action="close-sheet"]');
+      click('[data-action="open-add-song-sheet"]');
+      await settle();
+      expect(onReadClipboardText).toHaveBeenCalledTimes(2);
+      click('[data-action="open-copied-youtube-link"]');
+
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      expect(onAddYouTubeSong).toHaveBeenCalledExactlyOnceWith(VIDEO);
+    });
+
+    it.each([
+      ['a link of another site', async () => 'https://example.com/watch?v=dQw4w9WgXcQ'],
+      ['nothing readable', async () => null],
+      ['a failed read', async () => {
+        throw new Error('NotAllowedError');
+      }]
+    ])('offers no copied video for %s', async (_case, onReadClipboardText) => {
+      await openSheet({ onReadClipboardText });
+
+      expect(root.querySelector('[data-action="open-copied-youtube-link"]')).toBeNull();
+      expect(element<HTMLElement>('[data-sheet-layer="add-song"]').hidden).toBe(false);
+    });
+
+    it('shows no copied video when the clipboard answers after the sheet closed', async () => {
+      const read = createDeferred<string | null>();
+      await openMySongs([createTemplate()], { onReadClipboardText: () => read.promise });
+      click('[data-action="open-add-song-sheet"]');
+      click('[data-sheet="add-song"] [data-action="close-sheet"]');
+
+      read.resolve(`https://youtu.be/${VIDEO}`);
+      await settle();
+      click('[data-action="open-add-song-sheet"]');
+
+      expect(root.querySelector('[data-action="open-copied-youtube-link"]')).toBeNull();
+    });
+
+    it('shows no copied video for the read of an earlier open that answers after the sheet opened again', async () => {
+      const reads: Array<(text: string | null) => void> = [];
+      await openMySongs([createTemplate()], { onReadClipboardText: () => new Promise((resolve) => reads.push(resolve)) });
+      click('[data-action="open-add-song-sheet"]');
+      click('[data-sheet="add-song"] [data-action="close-sheet"]');
+      click('[data-action="open-add-song-sheet"]');
+
+      reads[0](`https://youtu.be/${VIDEO}`);
+      await settle();
+      expect(root.querySelector('[data-action="open-copied-youtube-link"]')).toBeNull();
+      reads[1](`https://youtu.be/${VIDEO}`);
+      await settle();
+      expect(root.querySelectorAll('[data-action="open-copied-youtube-link"]')).toHaveLength(1);
+    });
+
+    it('shows the YouTube badge on a YouTube song row', async () => {
+      await openMySongs([createTemplate(), youtubeSong()]);
+
+      expect(element<HTMLElement>('[data-song-row="yt-1"] [data-source-badge]').textContent).toBe('YouTube');
+      expect(element<HTMLElement>('[data-song-row="song-1"] [data-source-badge]').textContent).toBe('파일');
     });
   });
 });

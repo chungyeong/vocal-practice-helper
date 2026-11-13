@@ -23,6 +23,11 @@ export interface NativeAds {
   afterViewChange(view: AppViewName): void;
   /** A sheet or dialog is open over the view (true) or none is any more (false); the banner hides meanwhile. */
   setOverlayOpen(open: boolean): void;
+  /**
+   * Home shows the title of a YouTube song (true), or none any more (false): that Home has no banner (redesign §8,
+   * §7 R2-1); before the song list was read the app reports true. Default false.
+   */
+  setHomeYouTubeTitleShown(shown: boolean): void;
   openPrivacyOptions(): Promise<void>;
   clearStoredData(): Promise<void>;
   dispose(): Promise<void>;
@@ -47,6 +52,7 @@ class NativeAdsController implements NativeAds {
   private disposed = false;
   private onAdView = false;
   private overlayOpen = false;
+  private homeYouTubeTitleShown = false;
   private banner: BannerState = 'none';
   private bannerNpa = false;
   // The consent form call in flight, so delete all local data can let it settle before the reset (Native app ads 11).
@@ -88,6 +94,11 @@ class NativeAdsController implements NativeAds {
 
   setOverlayOpen(open: boolean): void {
     this.overlayOpen = open;
+    this.syncBanner();
+  }
+
+  setHomeYouTubeTitleShown(shown: boolean): void {
+    this.homeYouTubeTitleShown = shown;
     this.syncBanner();
   }
 
@@ -267,7 +278,7 @@ class NativeAdsController implements NativeAds {
       }
       return;
     }
-    if (!this.onAdView || this.overlayOpen) {
+    if (!this.onAdView || this.overlayOpen || this.homeYouTubeTitleShown) {
       if (this.banner === 'shown') {
         this.hideBanner(mod);
       }
@@ -364,6 +375,7 @@ export function createNativeAds(deps: NativeAdsDeps): NativeAds {
     beforeViewChange: (next) => controller.beforeViewChange(next),
     afterViewChange: (view) => controller.afterViewChange(view),
     setOverlayOpen: (open) => controller.setOverlayOpen(open),
+    setHomeYouTubeTitleShown: (shown) => controller.setHomeYouTubeTitleShown(shown),
     openPrivacyOptions: () => controller.openPrivacyOptions(),
     clearStoredData: () => controller.clearStoredData(),
     dispose: () => controller.dispose()

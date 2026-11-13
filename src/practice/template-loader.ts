@@ -2,7 +2,7 @@ import type { PracticeStartInput } from '../app-runtime';
 import type { LocalAudioEngine } from '../audio/engine';
 import type { PitchShiftCapability } from '../audio/pitch-shift';
 import { builtinWarmupName, CatalogCopyError, uiFeedbackMessage, type AppLocale } from '../i18n/catalog';
-import type { PracticeTemplate } from '../storage/local-store';
+import { isYouTubeTemplate, type PracticeTemplate } from '../storage/local-store';
 import { BUILTIN_WARMUP_ID, builtinWarmupTemplate } from './warmup-template';
 
 export interface TemplateLoaderDependencies {
@@ -11,6 +11,8 @@ export interface TemplateLoaderDependencies {
     getSourceBlob(templateId: string): Promise<Blob | null>;
     /** Returns the stored template with this id, creating it from the given one when none is stored. */
     ensureTemplate(template: PracticeTemplate): Promise<PracticeTemplate>;
+    /** Returns the stored YouTube song of the template's video, creating it from the given one when none is stored. */
+    ensureYouTubeTemplate(template: PracticeTemplate): Promise<{ template: PracticeTemplate; created: boolean }>;
   };
   audio: Pick<LocalAudioEngine, 'load' | 'unload' | 'preflightPitchShift'>;
   /** Decodes, validates and saves a new song template (createStartPracticeHandler). */
@@ -18,6 +20,8 @@ export interface TemplateLoaderDependencies {
   /** Makes a song template current: its decoded source and key/tempo capability are already loaded. */
   activateSong(template: PracticeTemplate, capability: PitchShiftCapability): void;
   activateWarmup(template: PracticeTemplate): void;
+  /** Makes a YouTube song current (redesign §7 R2-1): it has no file to decode and no key to preflight. */
+  activateYouTubeSong(template: PracticeTemplate): void;
   /** The current interface locale; a warm-up started without a name and a new built-in warm-up get their name in it. */
   locale(): AppLocale;
 }
@@ -36,6 +40,11 @@ export interface TemplateLoadOptions {
 export interface TemplateLoader {
   openTemplate(templateId: string, options?: TemplateLoadOptions): Promise<PracticeTemplate | null>;
   startPractice(input: PracticeStartInput): Promise<PracticeTemplate | null>;
+  /**
+   * Opens the YouTube song of a video (redesign §7 R2-1 진입), adding it from the given template when no song of that
+   * video is stored; a stored one is opened as stored.
+   */
+  addYouTubeSong(template: PracticeTemplate): Promise<PracticeTemplate | null>;
   /**
    * Opens the built-in warm-up (redesign §4 R1-4 목 풀기 시작), creating it under its fixed id the first time;
    * a stored one is opened as stored.
@@ -82,6 +91,11 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
     dependencies.audio.unload();
     dependencies.activateWarmup(template);
   };
+  const activateYouTubeSong = (template: PracticeTemplate) => {
+    // A file song decoded before must not stay the engine source, nor be analysed for this song (redesign §7 R2-1).
+    dependencies.audio.unload();
+    dependencies.activateYouTubeSong(template);
+  };
   const preflightAndActivate = async (template: PracticeTemplate, isCurrent: () => boolean): Promise<PracticeTemplate | null> => {
     const capability = await dependencies.audio.preflightPitchShift();
     if (!isCurrent()) {
@@ -110,6 +124,10 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
         activateWarmup(template);
         return template;
       }
+      if (isYouTubeTemplate(template)) {
+        activateYouTubeSong(template);
+        return template;
+      }
       const source = await dependencies.store.getSourceBlob(templateId);
       if (!isCurrent()) {
         return null;
@@ -129,6 +147,14 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
         return null;
       }
       return preflightAndActivate(template, isCurrent);
+    }),
+    addYouTubeSong: (song) => runLatest(null, async (isCurrent) => {
+      const { template } = await dependencies.store.ensureYouTubeTemplate(song);
+      if (!isCurrent()) {
+        return null;
+      }
+      activateYouTubeSong(template);
+      return template;
     }),
     startBuiltinWarmup: (options) => runLatest(BUILTIN_WARMUP_ID, async (isCurrent) => {
       if (options?.awaitBefore) {

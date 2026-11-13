@@ -142,7 +142,7 @@ describe('the practice screen (redesign §5-1 R1-1)', () => {
 
     it('shows only the range bar for a song without waveform peaks', async () => {
       const template = createTemplate();
-      await openPractice({ ...template, source: { ...template.source, waveformPeaks: undefined } });
+      await openPractice({ ...template, source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 10, decodeStatus: 'ready', blobKey: 'song-1:source' } });
 
       const media = root.querySelector<HTMLElement>('[data-practice-media]');
       expect(media?.querySelector('[data-practice-waveform]')).toBeNull();
@@ -1247,5 +1247,350 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
       expect(rule).toMatch(/block-size:\s*2\.75rem/);
       expect(rule).toMatch(/clamp\(/);
     });
+  });
+});
+
+// Redesign 2026-11 §7 "R2-1 구현 기준": a YouTube song's Practice has the player's place in its media area, a range bar
+// without a waveform once the length is known, S4a without a key or a reference to make again, the panel of a video
+// that cannot play, and a player the app keeps across every render of the page.
+describe('the practice screen of a YouTube song (redesign §7 R2-1)', () => {
+  const VIDEO = 'dQw4w9WgXcQ';
+  let root: HTMLDivElement;
+  let apps: LocalPracticeApp[] = [];
+
+  beforeEach(() => {
+    root = document.createElement('div');
+    document.body.append(root);
+    vi.stubGlobal('scrollTo', vi.fn());
+  });
+
+  afterEach(() => {
+    apps.forEach((app) => app.destroy());
+    apps = [];
+    root.remove();
+  });
+
+  function youtubeSong(overrides: Partial<PracticeTemplate> = {}, source: { title?: string; durationSec?: number } = {}): PracticeTemplate {
+    return {
+      id: 'yt-1',
+      name: 'Song Title',
+      type: 'song',
+      source: { kind: 'youtube', videoId: VIDEO, title: source.title ?? 'Song Title (Official MV)', durationSec: source.durationSec ?? 0, blobKey: null },
+      segment: null,
+      semitoneShift: 0,
+      tempoRate: 1,
+      loopCount: 3,
+      restSeconds: 2,
+      referencePitches: [],
+      createdAt: 1,
+      updatedAt: 1,
+      ...overrides
+    };
+  }
+
+  async function openYouTube(template: PracticeTemplate, options: RenderAppOptions = {}) {
+    const mounts: Array<{ host: HTMLElement; videoId: string; title: string }> = [];
+    const onYouTubePlayerUnmount = vi.fn();
+    const app = renderProductionApp(root, {
+      locale: 'en',
+      languagePreference: 'en',
+      onStartPitchMonitor: () => undefined,
+      onOpenTemplate: async () => template,
+      onYouTubePlayerMount: (host, videoId, title) => {
+        // The adapter puts its iframe in the host, as the real one does.
+        const iframe = document.createElement('iframe');
+        iframe.dataset.youtubePlayer = '';
+        host.replaceChildren(iframe);
+        mounts.push({ host, videoId, title });
+      },
+      onYouTubePlayerUnmount,
+      ...options
+    });
+    apps.push(app);
+    app.setTemplates([template]);
+    root.querySelector<HTMLButtonElement>(`[data-action="open-template"][data-template-id="${template.id}"]`)?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+    return { app, mounts, onYouTubePlayerUnmount };
+  }
+
+  const host = () => root.querySelector<HTMLElement>('[data-youtube-player-host]');
+  const iframe = () => root.querySelector<HTMLIFrameElement>('[data-youtube-player-host] iframe');
+  const element = <T extends Element = HTMLElement>(selector: string) => {
+    const found = root.querySelector<T>(selector);
+    if (!found) {
+      throw new Error(`${selector} is not rendered`);
+    }
+    return found;
+  };
+
+  it('lays the player once over the media area, without a waveform, and hints that playing lets a range be chosen', async () => {
+    const { mounts } = await openYouTube(youtubeSong());
+
+    expect(mounts).toHaveLength(1);
+    expect(mounts[0]).toMatchObject({ videoId: VIDEO, title: 'YouTube player' });
+    // The host lies beside the page, never inside the markup a render replaces.
+    expect(host()?.parentElement).toBe(root);
+    expect(element('[data-view="practice"]').contains(host())).toBe(false);
+    expect(element('[data-view="practice"]').hasAttribute('data-youtube-player')).toBe(true);
+    const media = element('[data-practice-media]');
+    expect(media.querySelector('[data-youtube-slot]')).not.toBeNull();
+    expect(media.querySelector('[data-practice-waveform]')).toBeNull();
+    // Until the player told the length only the whole song plays: no range bar, A/B or range sheet.
+    expect(media.querySelector('[data-youtube-range-hint]')?.textContent).toBe('Play it to choose a section.');
+    expect(media.querySelector('[data-practice-range-track]')).toBeNull();
+    expect(root.querySelector('[data-action="tap-range-start"]')).toBeNull();
+    expect(root.querySelector('[data-sheet="range"]')).toBeNull();
+    expect(element<HTMLButtonElement>('[data-action="open-range-sheet"]').disabled).toBe(true);
+    // Only the lane scrolls on a short screen.
+    expect(element('[data-practice-lane-scroll]').querySelector('[data-practice-lane]')).not.toBeNull();
+  });
+
+  it('offers the range once the player told the length, and shows a read title in place of the placeholder', async () => {
+    const song = youtubeSong({ name: 'YouTube video' }, { title: '' });
+    const { app, mounts } = await openYouTube(song);
+    const shownHost = host();
+
+    app.updatePracticeSong({ ...song, name: 'Read Title', source: { kind: 'youtube', videoId: VIDEO, title: 'Read Title', durationSec: 200, blobKey: null } });
+
+    expect(element('[data-practice-title]').textContent).toBe('Read Title');
+    expect(root.querySelector('[data-youtube-range-hint]')).toBeNull();
+    expect(root.querySelector('[data-practice-range-track]')).not.toBeNull();
+    expect(root.querySelector('[data-action="tap-range-start"]')).not.toBeNull();
+    expect(root.querySelector('[data-sheet="range"]')).not.toBeNull();
+    expect(element('[data-transport-range]').textContent).toBe('0:00.0–3:20.0');
+    // The redraw keeps the player.
+    expect(host()).toBe(shownHost);
+    expect(mounts).toHaveLength(1);
+  });
+
+  it('keeps the same player iframe through a microphone result, an S4a change, a new run and a playback failure', async () => {
+    let microphoneReady: () => void = () => undefined;
+    const { app, mounts, onYouTubePlayerUnmount } = await openYouTube(youtubeSong({}, { durationSec: 200 }), {
+      onStartPitchMonitor: () => new Promise<void>((resolve) => {
+        microphoneReady = resolve;
+      })
+    });
+    const shownIframe = iframe();
+    expect(shownIframe).not.toBeNull();
+    const renders: string[] = [];
+    // Each trigger below redraws the page: the practice screen element is a new one after it.
+    const redrawn = (label: string) => {
+      const screen = root.querySelector('[data-practice-screen]');
+      return () => {
+        if (root.querySelector('[data-practice-screen]') !== screen) {
+          renders.push(label);
+        }
+      };
+    };
+
+    let check = redrawn('microphone');
+    microphoneReady();
+    await vi.waitFor(() => expect(element<HTMLButtonElement>('[data-action="toggle-playback"]').disabled).toBe(false));
+    check();
+    check = redrawn('reference display');
+    element('[data-action="open-practice-settings"]').click();
+    element('[data-action="toggle-reference-display"]').click();
+    check();
+    element('[data-sheet="practice-settings"] [data-action="close-sheet"]').click();
+    check = redrawn('new run');
+    app.setPlaybackState('playing');
+    app.setPlaybackState('idle');
+    app.setPlaybackState('playing');
+    check();
+    check = redrawn('capability');
+    app.setPitchShiftCapability({ enabled: false, reason: 'render-failed', standardPlaybackEnabled: true });
+    check();
+
+    expect(renders).toEqual(['microphone', 'reference display', 'new run', 'capability']);
+    expect(iframe()).toBe(shownIframe);
+    expect(shownIframe?.isConnected).toBe(true);
+    expect(mounts).toHaveLength(1);
+    expect(onYouTubePlayerUnmount).not.toHaveBeenCalled();
+  });
+
+  it('removes the player when Practice is left, and a later status changes nothing', async () => {
+    const { app, onYouTubePlayerUnmount } = await openYouTube(youtubeSong());
+
+    element('[data-action="open-library"]').click();
+    await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).toBeNull());
+
+    expect(onYouTubePlayerUnmount).toHaveBeenCalledOnce();
+    expect(host()).toBeNull();
+    app.setYouTubePlayerStatus('blocked', []);
+    expect(root.querySelector('[data-youtube-panel]')).toBeNull();
+  });
+
+  it('shows a status told after Practice was left on no later YouTube song', async () => {
+    const first = youtubeSong({ id: 'yt-1' });
+    const second = youtubeSong({ id: 'yt-2', name: 'Other Song' }, { title: 'Other Song' });
+    second.source = { ...second.source, kind: 'youtube', videoId: 'AAAAAAAAAAA' } as typeof second.source;
+    let opening = first;
+    const { app, mounts } = await openYouTube(first, { onOpenTemplate: async () => opening });
+    app.setTemplates([first, second]);
+    element('[data-action="open-library"]').click();
+    await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).toBeNull());
+
+    app.setYouTubePlayerStatus('blocked', []);
+    opening = second;
+    app.setTemplates([first, second]);
+    root.querySelector<HTMLButtonElement>('[data-action="open-template"][data-template-id="yt-2"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+
+    expect(root.querySelector('[data-youtube-panel]')).toBeNull();
+    expect(mounts.at(-1)?.videoId).toBe('AAAAAAAAAAA');
+  });
+
+  it('gives S4a a key hint in place of the key row, only the tempos the player offers, and no reference to make again', async () => {
+    const onTempoRateChange = vi.fn(() => youtubeSong({ tempoRate: 0.75 }));
+    const { app } = await openYouTube(youtubeSong(), { onTempoRateChange });
+    element('[data-action="open-practice-settings"]').click();
+    const sheet = () => element('[data-sheet="practice-settings"]');
+
+    expect(sheet().querySelector('[data-youtube-key-hint]')?.textContent).toBe('To change the key, practise with your own file.');
+    expect(sheet().querySelector('[data-action="shift-up"]')).toBeNull();
+    expect(sheet().querySelector('[data-action="tempo-down"]')).toBeNull();
+    expect(sheet().querySelector('[data-action="rerun-reference-analysis"]')).toBeNull();
+    // Until the player is ready only the tempo in use shows, and takes no press.
+    expect(Array.from(sheet().querySelectorAll<HTMLButtonElement>('[data-action="set-tempo-rate"]')).map((choice) => [choice.textContent, choice.disabled])).toEqual([['100%', true]]);
+
+    app.setYouTubePlayerStatus('ready', [0.5, 0.75, 1]);
+    const choices = () => Array.from(sheet().querySelectorAll<HTMLButtonElement>('[data-action="set-tempo-rate"]'));
+    expect(choices().map((choice) => [choice.textContent, choice.getAttribute('aria-pressed')])).toEqual([['50%', 'false'], ['75%', 'false'], ['100%', 'true']]);
+    choices()[1]?.click();
+
+    expect(onTempoRateChange).toHaveBeenCalledExactlyOnceWith(0.75);
+    expect(choices().map((choice) => choice.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+    // The sheet stays open over the page, with the focus where it was.
+    expect(root.querySelector<HTMLElement>('[data-sheet-layer="practice-settings"]')?.hidden).toBe(false);
+  });
+
+  it('opens a saved tempo the player does not offer at 100%', async () => {
+    const { app } = await openYouTube(youtubeSong({ tempoRate: 0.6 }));
+    app.setYouTubePlayerStatus('ready', [0.5, 0.75, 1]);
+
+    const pressed = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-action="set-tempo-rate"][aria-pressed="true"]')).map((choice) => choice.textContent);
+    expect(pressed).toEqual(['100%']);
+  });
+
+  it.each([
+    ['blocked', 'The uploader blocked playback of this video in other apps. Most official karaoke channels do.'],
+    ['removed', 'This video was deleted or is private.'],
+    ['failed', 'This video could not be played.']
+  ] as const)('shows why a %s video does not play in place of the player, with the MR search and the other ways to practise', async (status, message) => {
+    const { app } = await openYouTube(youtubeSong());
+
+    app.setYouTubePlayerStatus(status, []);
+
+    const panel = element(`[data-youtube-panel="${status}"]`);
+    expect(panel.querySelector('.youtube-panel-message')?.textContent).toBe(message);
+    expect(panel.querySelector<HTMLAnchorElement>('[data-youtube-search]')?.href).toBe('https://www.youtube.com/results?search_query=Song%20Title%20MR');
+    expect(panel.querySelector<HTMLAnchorElement>('[data-youtube-search]')?.target).toBe('_blank');
+    expect(Array.from(panel.querySelectorAll<HTMLButtonElement>('button')).map((button) => button.dataset.action)).toEqual(['open-add-song-sheet', 'pick-song-file']);
+    expect(host()?.hidden).toBe(true);
+    expect(element<HTMLButtonElement>('[data-action="toggle-playback"]').disabled).toBe(true);
+  });
+
+  it('asks to paste the link again in place of the MR search when the title was never read', async () => {
+    const { app } = await openYouTube(youtubeSong({ name: 'YouTube video' }, { title: '' }));
+
+    app.setYouTubePlayerStatus('blocked', []);
+
+    expect(root.querySelector('[data-youtube-search]')).toBeNull();
+    expect(root.querySelector('[data-youtube-repaste-hint]')?.textContent).toBe('The video title could not be read. Try pasting the link again.');
+  });
+
+  it('offers a retry when YouTube could not be reached, and shows the player again while it loads', async () => {
+    const onRetryYouTubePlayer = vi.fn();
+    const { app, mounts } = await openYouTube(youtubeSong(), { onRetryYouTubePlayer });
+    app.setYouTubePlayerStatus('unreachable', []);
+
+    expect(element('[data-youtube-panel="unreachable"] .youtube-panel-message').textContent).toBe('Could not connect to YouTube.');
+    expect(root.querySelector('[data-youtube-search]')).toBeNull();
+    element('[data-action="retry-youtube-player"]').click();
+    expect(onRetryYouTubePlayer).toHaveBeenCalledOnce();
+    app.setYouTubePlayerStatus('loading', []);
+
+    expect(root.querySelector('[data-youtube-panel]')).toBeNull();
+    expect(host()?.hidden).toBe(false);
+    expect(mounts).toHaveLength(1);
+  });
+
+  it('opens the add-song sheet over Practice from the panel, reported as an overlay and closed by back', async () => {
+    const overlay: boolean[] = [];
+    const { app } = await openYouTube(youtubeSong(), { onOverlayOpenChange: (open) => overlay.push(open) });
+    app.setYouTubePlayerStatus('blocked', []);
+
+    element('[data-youtube-panel] [data-action="open-add-song-sheet"]').click();
+
+    expect(root.querySelector<HTMLElement>('[data-sheet-layer="add-song"]')?.hidden).toBe(false);
+    expect(element('[data-practice-screen]').hasAttribute('inert')).toBe(true);
+    expect(root.ownerDocument.activeElement?.closest('[data-sheet="add-song"]')).not.toBeNull();
+    expect(app.handleBack()).toBe('handled');
+    expect(root.querySelector<HTMLElement>('[data-sheet-layer="add-song"]')?.hidden).toBe(true);
+    expect(root.ownerDocument.activeElement?.getAttribute('data-action')).toBe('open-add-song-sheet');
+    expect(overlay).toEqual([true, false]);
+  });
+
+  it('opens the add-song sheet over Practice afresh each time: no copied video, link or line of the last open', async () => {
+    const reads = [`https://youtu.be/${VIDEO}`, null];
+    const { app } = await openYouTube(youtubeSong(), { onReadClipboardText: async () => reads.shift() ?? null, onAddYouTubeSong: async () => null });
+    app.setYouTubePlayerStatus('blocked', []);
+    const sheet = () => element<HTMLElement>('[data-sheet="add-song"]');
+
+    element('[data-youtube-panel] [data-action="open-add-song-sheet"]').click();
+    await vi.waitFor(() => expect(sheet().querySelector('[data-action="open-copied-youtube-link"]')).not.toBeNull());
+    const input = sheet().querySelector<HTMLInputElement>('input[name="youtube-link"]');
+    if (!input) {
+      throw new Error('the link field is missing');
+    }
+    input.value = 'not a link';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    element('[data-sheet="add-song"] [data-action="open-youtube-link"]').click();
+    expect(element('[data-youtube-link-message]').textContent).not.toBe('');
+    expect(app.handleBack()).toBe('handled');
+
+    element('[data-youtube-panel] [data-action="open-add-song-sheet"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(sheet().querySelector('[data-action="open-copied-youtube-link"]')).toBeNull();
+    expect(sheet().querySelector<HTMLInputElement>('input[name="youtube-link"]')?.value).toBe('');
+    expect(element('[data-youtube-link-message]').textContent).toBe('');
+  });
+
+  it('shows no copied video in Practice when the clipboard answers after the sheet closed, or for an earlier open', async () => {
+    const reads: Array<(text: string | null) => void> = [];
+    const { app } = await openYouTube(youtubeSong(), { onReadClipboardText: () => new Promise((resolve) => reads.push(resolve)) });
+    app.setYouTubePlayerStatus('blocked', []);
+    const copied = () => root.querySelectorAll('[data-sheet="add-song"] [data-action="open-copied-youtube-link"]');
+
+    element('[data-youtube-panel] [data-action="open-add-song-sheet"]').click();
+    expect(app.handleBack()).toBe('handled');
+    reads[0](`https://youtu.be/${VIDEO}`);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(copied()).toHaveLength(0);
+
+    element('[data-youtube-panel] [data-action="open-add-song-sheet"]').click();
+    expect(app.handleBack()).toBe('handled');
+    element('[data-youtube-panel] [data-action="open-add-song-sheet"]').click();
+    reads[1](`https://youtu.be/${VIDEO}`);
+    reads[2](`https://youtu.be/${VIDEO}`);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // Only the read of this open shows its copied video.
+    expect(copied()).toHaveLength(1);
+  });
+
+  it('makes the player take no press while S4a or the recording check is open', async () => {
+    const { app } = await openYouTube(youtubeSong());
+    app.setYouTubePlayerStatus('ready', [1]);
+
+    element('[data-action="open-practice-settings"]').click();
+    expect(host()?.hasAttribute('inert')).toBe(true);
+    expect(host()?.hidden).toBe(false);
+    element('[data-sheet="practice-settings"] [data-action="close-sheet"]').click();
+    expect(host()?.hasAttribute('inert')).toBe(false);
+    element('[data-action="toggle-recording"]').click();
+    expect(root.querySelector('.confirm-dialog')).not.toBeNull();
+    expect(host()?.hasAttribute('inert')).toBe(true);
   });
 });

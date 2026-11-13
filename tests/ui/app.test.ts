@@ -57,7 +57,7 @@ const MIXED_REFERENCE_SEQUENCES: readonly (readonly [string, ReferencePitchFixtu
 
 function createLaneTemplate(referencePitches?: ReferencePitchFixture): PracticeTemplate {
   return createTemplate({
-    source: { ...createTemplate().source, durationSec: LANE_SOURCE_DURATION_SEC, waveformPeaks: [0.2, 0.9, 0.3] },
+    source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: LANE_SOURCE_DURATION_SEC, sizeBytes: 10, decodeStatus: 'ready', blobKey: 'template-1:source', waveformPeaks: [0.2, 0.9, 0.3] },
     segment: { startSec: 0, endSec: 8, sourceDurationSec: LANE_SOURCE_DURATION_SEC },
     ...(referencePitches === undefined ? {} : { referencePitches })
   });

@@ -8,6 +8,7 @@ Create a static, installable web app for personal vocal practice. It runs locall
 in the browser after the site is loaded. The application never sends a user's
 audio file, recording, video, pitch data, or template data in an
 application-controlled network request.
+(Amended 2026-11-13: a YouTube song's video ID is sent to `www.youtube.com` to load the official IFrame player and to read its title through oEmbed; nothing else about the song leaves the device. `specs/redesign-2026-11.md` §7 "R2-1 구현 기준")
 
 The practice application does not execute third-party ad code in its own origin.
 An optional, separately hosted ad frame may make Google AdSense requests only
@@ -304,6 +305,12 @@ file again. The app must never silently delete a user's recording.
 - The PWA origin applies a Content Security Policy that permits application
   network requests only to itself and permits the isolated ad origin only as a
   frame. No AdSense or other third-party script executes in the PWA origin.
+  (Amended 2026-11-13, R2-1: the one exception is the official YouTube IFrame
+  Player API. The CSP also allows `https://www.youtube.com` and
+  `https://s.ytimg.com` scripts, `https://www.youtube.com` and
+  `https://www.youtube-nocookie.com` frames, and `https://www.youtube.com` for
+  the oEmbed title request. No ad script runs in the PWA origin;
+  `specs/redesign-2026-11.md` §7)
 - The ad frame integration is a production gate: it must pass AdSense policy
   review. If it does not, the app ships with no embedded ad frame; AdSense may
   instead run only on a separate public information site. The Android app uses
@@ -514,8 +521,9 @@ criterion 7 below applies to the web build.
 10. A denied camera permission after microphone approval produces a locally
     playable audio-only result, and an unsupported video codec falls back to the
     documented audio-only recording path.
-11. The PWA origin runs without third-party scripts and blocks media/template
-    egress by policy; the optional ad frame receives no application message or
+11. The PWA origin runs no third-party script other than the YouTube IFrame
+    Player API (amended 2026-11-13, R2-1) and blocks media/template egress by
+    policy; the optional ad frame receives no application message or
     user-media data.
 
 ## Recommended implementation sequence

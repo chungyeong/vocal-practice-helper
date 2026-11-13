@@ -1,7 +1,7 @@
 import { createTemplateLoader, type TemplateLoaderDependencies } from '../../src/practice/template-loader';
 import type { PitchShiftCapability } from '../../src/audio/pitch-shift';
 import type { PracticeStartInput } from '../../src/app-runtime';
-import type { PracticeTemplate } from '../../src/storage/local-store';
+import { isYouTubeTemplate, type PracticeTemplate } from '../../src/storage/local-store';
 import { builtinWarmupName, CatalogCopyError } from '../../src/i18n/catalog';
 import { BUILTIN_WARMUP_ID } from '../../src/practice/warmup-template';
 
@@ -70,6 +70,16 @@ function createLoaderHarness() {
         const stored = templates.get(template.id) ?? template;
         templates.set(template.id, stored);
         return stored;
+      }),
+      // Gets or creates the song of the template's video like the real store.
+      ensureYouTubeTemplate: vi.fn(async (template: PracticeTemplate) => {
+        const videoId = isYouTubeTemplate(template) ? template.source.videoId : null;
+        const stored = [...templates.values()].find((listed) => isYouTubeTemplate(listed) && listed.source.videoId === videoId);
+        if (stored) {
+          return { template: stored, created: false };
+        }
+        templates.set(template.id, template);
+        return { template, created: true };
       })
     },
     audio: {
@@ -87,6 +97,7 @@ function createLoaderHarness() {
     startPractice,
     activateSong: vi.fn(),
     activateWarmup: vi.fn(),
+    activateYouTubeSong: vi.fn(),
     locale: () => 'en' as const
   };
   return { loader: createTemplateLoader(dependencies), dependencies, loadDeferred, preflights, startPractice, templates };

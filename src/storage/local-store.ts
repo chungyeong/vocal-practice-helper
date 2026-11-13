@@ -3,7 +3,8 @@ import { normalizeSavedSections, type SavedSection } from '../domain/sections';
 import type { DetectedPitch } from '../audio/pitch';
 import type { WarmupDirection, WarmupKind } from '../domain/music';
 import type { ReferencePitchEvent } from '../practice/reference-pitch';
-import { normalizeLanguagePreference, type LanguagePreference } from '../i18n/catalog';
+import { normalizeLanguagePreference, YOUTUBE_VIDEO_NAMES, type LanguagePreference } from '../i18n/catalog';
+import { youtubeSongName } from '../youtube/link';
 import { isNoteNotation, type NoteNotation } from '../ui/note-notation';
 
 const DATABASE_VERSION = 2;
@@ -38,7 +39,12 @@ export interface AppSettings {
   practiceVisited: boolean;
 }
 
-export interface TemplateSource {
+/**
+ * The source of a song added from a file, or of a warm-up the app generates. Records saved before YouTube songs
+ * (redesign §7 R2-1) have no kind and read as file sources as they were stored.
+ */
+export interface FileTemplateSource {
+  kind?: 'file';
   name: string;
   mimeType: string;
   durationSec: number;
@@ -46,6 +52,27 @@ export interface TemplateSource {
   decodeStatus: DecodeStatus;
   blobKey: string | null;
   waveformPeaks?: number[];
+}
+
+/**
+ * The source of a song added from a YouTube link (redesign §7 R2-1): the video id, the oEmbed title ('' until one
+ * was read) and the length the player told (0 until it played once). No file, thumbnail or audio is kept.
+ */
+export interface YouTubeTemplateSource {
+  kind: 'youtube';
+  videoId: string;
+  title: string;
+  durationSec: number;
+  blobKey: null;
+}
+
+export type TemplateSource = FileTemplateSource | YouTubeTemplateSource;
+
+export type YouTubePracticeTemplate = PracticeTemplate & { source: YouTubeTemplateSource };
+
+/** Whether a template is a song added from a YouTube link. */
+export function isYouTubeTemplate(template: PracticeTemplate): template is YouTubePracticeTemplate {
+  return template.source.kind === 'youtube';
 }
 
 export interface PracticeTemplate {
@@ -290,6 +317,58 @@ export class LocalPracticeStore {
     return normalizeTemplate(record);
   }
 
+  /**
+   * Returns the YouTube song of the template's video when one is stored, or stores the template as a new song, in
+   * one transaction, so adding the same video twice makes one song (redesign §7 R2-1 진입).
+   */
+  async ensureYouTubeTemplate(template: PracticeTemplate): Promise<{ template: PracticeTemplate; created: boolean }> {
+    if (!isYouTubeTemplate(template)) {
+      throw new Error('YouTube 곡이 아닙니다.');
+    }
+    const transaction = this.database.transaction(TEMPLATE_STORE, 'readwrite');
+    const templateStore = transaction.objectStore(TEMPLATE_STORE);
+    const stored = (await requestAsPromise(templateStore.getAll())) as PracticeTemplate[];
+    const existing = stored.find((candidate) => isYouTubeTemplate(candidate) && candidate.source.videoId === template.source.videoId);
+    const record = existing ?? withStoredOwnFields({ ...template, tempoRate: template.tempoRate }, undefined);
+    if (!existing) {
+      templateStore.put(record);
+    }
+    await transactionAsPromise(transaction);
+    return { template: normalizeTemplate(record), created: !existing };
+  }
+
+  /**
+   * Fills in what the player and oEmbed tell of a stored YouTube song (redesign §7 R2-1), writing only these
+   * fields: the first length above 0, the first non-empty title, and the name made from that title while the song
+   * is still named "YouTube video" in one of the six languages. A missing song or a file song is rejected
+   * (TemplateNotFoundError).
+   */
+  async updateYouTubeSource(templateId: string, update: { durationSec?: number; title?: string }): Promise<PracticeTemplate> {
+    const transaction = this.database.transaction(TEMPLATE_STORE, 'readwrite');
+    const templateStore = transaction.objectStore(TEMPLATE_STORE);
+    const template = (await requestAsPromise(templateStore.get(templateId))) as PracticeTemplate | undefined;
+    if (!template || !isYouTubeTemplate(template)) {
+      transaction.abort();
+      throw createTemplateNotFoundError();
+    }
+    const source = { ...template.source };
+    let name = template.name;
+    if (update.durationSec !== undefined && Number.isFinite(update.durationSec) && update.durationSec > 0 && source.durationSec <= 0) {
+      source.durationSec = update.durationSec;
+    }
+    const title = update.title?.trim() ?? '';
+    if (title !== '' && source.title === '') {
+      source.title = title;
+      if (YOUTUBE_VIDEO_NAMES.includes(name)) {
+        name = youtubeSongName(title, name);
+      }
+    }
+    const updatedTemplate: PracticeTemplate = { ...template, name, source };
+    templateStore.put(updatedTemplate);
+    await transactionAsPromise(transaction);
+    return normalizeTemplate(updatedTemplate);
+  }
+
   async getTemplate(id: string): Promise<PracticeTemplate | null> {
     const transaction = this.database.transaction(TEMPLATE_STORE, 'readonly');
     const result = await requestAsPromise(transaction.objectStore(TEMPLATE_STORE).get(id));
@@ -524,7 +603,8 @@ export class LocalPracticeStore {
       return source.blob;
     }
     if (source?.bytes) {
-      return new Blob([source.bytes], { type: source.mimeType ?? template.source.mimeType });
+      const storedType = isYouTubeTemplate(template) ? '' : template.source.mimeType;
+      return new Blob([source.bytes], { type: source.mimeType ?? storedType });
     }
     return null;
   }

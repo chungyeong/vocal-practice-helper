@@ -8,6 +8,11 @@ import { practiceRuntimeMessage, type AppLocale } from '../../src/i18n/catalog';
 import { renderApp, type LocalPracticeApp } from '../../src/ui/app';
 import type { PracticeTemplate } from '../../src/storage/local-store';
 
+// The store calls of YouTube songs, which these tests never make.
+const noYouTubeSong = async (): Promise<never> => {
+  throw new Error('This test has no YouTube song');
+};
+
 function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
   return {
     id: 'template-1',
@@ -132,7 +137,9 @@ async function openWarmupThroughWiring(root: HTMLElement) {
       setLastPracticeTemplateId: async () => undefined,
       updateTemplateLastPracticedAt: async () => template,
       updateTemplateReferencePitches: async () => template,
-      ensureTemplate: async () => template
+      ensureTemplate: async () => template,
+      ensureYouTubeTemplate: noYouTubeSong,
+      updateYouTubeSource: noYouTubeSong
     },
     audio: {
       load: vi.fn(async () => 0),
@@ -158,6 +165,7 @@ async function openWarmupThroughWiring(root: HTMLElement) {
     startPractice: vi.fn(async () => template),
     stopRecordingIfActive: vi.fn(async () => false),
     runtimeLocale: { current: () => 'en' },
+    fetchYouTubeTitle: async () => null,
     view,
     progress: () => presenter
   });

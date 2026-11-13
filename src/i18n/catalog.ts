@@ -2193,6 +2193,23 @@ export function newSongName(locale: AppLocale): string {
   return names[locale];
 }
 
+const youtubeVideoNames: Record<AppLocale, string> = {
+  ko: 'YouTube 영상',
+  en: 'YouTube video',
+  ja: 'YouTube動画',
+  'zh-CN': 'YouTube 视频',
+  'zh-TW': 'YouTube 影片',
+  es: 'Vídeo de YouTube'
+};
+
+/** The name of a YouTube song whose title could not be read (redesign §7 R2-1 제목). */
+export function youtubeVideoName(locale: AppLocale): string {
+  return youtubeVideoNames[locale];
+}
+
+/** That name in all six languages: a song still named so was not renamed by the student. */
+export const YOUTUBE_VIDEO_NAMES: readonly string[] = APP_LOCALES.map((locale) => youtubeVideoNames[locale]);
+
 /** The name of the built-in warm-up (redesign §4 R1-4 목 풀기 시작). */
 export function builtinWarmupName(locale: AppLocale): string {
   const names: Record<AppLocale, string> = {
@@ -3038,4 +3055,214 @@ const sectionMessages: Record<AppLocale, SectionCopy> = {
 
 export function sectionCopy(locale: AppLocale): SectionCopy {
   return sectionMessages[locale];
+}
+
+/** Why a pasted link opens no video (redesign §7 R2-1 링크 검사), named as src/youtube/link.ts names it. */
+export type YouTubeLinkRejectionKey = 'empty' | 'not-youtube' | 'playlist-only' | 'no-video-id';
+
+/** The copy of YouTube songs (redesign §7 R2-1): the add-song sheet's link row, the Home tile, Practice and its panel. */
+export interface YouTubeCopy {
+  linkTile: string;
+  linkLabel: string;
+  linkPlaceholder: string;
+  openLink: string;
+  openCopied: string;
+  karaokeHint: string;
+  rejection: Record<YouTubeLinkRejectionKey, string>;
+  badge: string;
+  playerTitle: string;
+  rangeHint: string;
+  keyHint: string;
+  blocked: string;
+  removed: string;
+  failed: string;
+  unreachable: string;
+  retry: string;
+  searchMr: string;
+  repasteHint: string;
+  otherLink: string;
+  practiceWithFile: string;
+  tempoChoices: string;
+  addFailed: string;
+}
+
+const youtubeMessages: Record<AppLocale, YouTubeCopy> = {
+  ko: {
+    linkTile: 'YouTube 링크',
+    linkLabel: 'YouTube 링크',
+    linkPlaceholder: '링크를 붙여넣으세요',
+    openLink: '열기',
+    openCopied: '복사한 영상 열기',
+    karaokeHint: '노래방 공식 채널 영상은 대부분 다른 앱에서 재생이 막혀 있어요',
+    rejection: {
+      empty: '링크를 붙여넣어 주세요',
+      'not-youtube': 'YouTube 영상 링크가 아니에요',
+      'playlist-only': '재생목록 말고 영상 링크를 붙여넣어 주세요',
+      'no-video-id': '링크에서 영상을 찾지 못했어요'
+    },
+    badge: 'YouTube',
+    playerTitle: 'YouTube 플레이어',
+    rangeHint: '재생하면 구간을 고를 수 있어요',
+    keyHint: '키를 바꾸려면 내 파일로 연습하세요',
+    blocked: '이 영상은 올린 곳에서 다른 앱 재생을 막아 두었어요. 노래방 공식 채널은 대부분 막혀 있어요.',
+    removed: '이 영상은 삭제되었거나 비공개예요',
+    failed: '이 영상을 재생하지 못했어요',
+    unreachable: 'YouTube에 연결하지 못했어요',
+    retry: '다시 시도',
+    searchMr: 'MR 영상 찾기',
+    repasteHint: '영상 제목을 가져오지 못했어요. 링크를 다시 붙여넣어 보세요.',
+    otherLink: '다른 링크 붙여넣기',
+    practiceWithFile: '내 파일로 연습',
+    tempoChoices: '재생 속도 선택',
+    addFailed: '곡을 추가하지 못했어요. 다시 시도하세요.'
+  },
+  en: {
+    linkTile: 'YouTube link',
+    linkLabel: 'YouTube link',
+    linkPlaceholder: 'Paste a link',
+    openLink: 'Open',
+    openCopied: 'Open copied video',
+    karaokeHint: 'Most official karaoke channel videos cannot be played in other apps.',
+    rejection: {
+      empty: 'Paste a link first.',
+      'not-youtube': 'This is not a YouTube video link.',
+      'playlist-only': 'Paste a video link, not a playlist.',
+      'no-video-id': 'No video was found in this link.'
+    },
+    badge: 'YouTube',
+    playerTitle: 'YouTube player',
+    rangeHint: 'Play it to choose a section.',
+    keyHint: 'To change the key, practise with your own file.',
+    blocked: 'The uploader blocked playback of this video in other apps. Most official karaoke channels do.',
+    removed: 'This video was deleted or is private.',
+    failed: 'This video could not be played.',
+    unreachable: 'Could not connect to YouTube.',
+    retry: 'Try again',
+    searchMr: 'Find MR video',
+    repasteHint: 'The video title could not be read. Try pasting the link again.',
+    otherLink: 'Paste another link',
+    practiceWithFile: 'Use my file',
+    tempoChoices: 'Playback tempo',
+    addFailed: 'The song could not be added. Try again.'
+  },
+  ja: {
+    linkTile: 'YouTubeリンク',
+    linkLabel: 'YouTubeリンク',
+    linkPlaceholder: 'リンクを貼り付け',
+    openLink: '開く',
+    openCopied: 'コピーした動画を開く',
+    karaokeHint: 'カラオケ公式チャンネルの動画は、ほとんど他のアプリで再生できません。',
+    rejection: {
+      empty: 'リンクを貼り付けてください。',
+      'not-youtube': 'YouTube動画のリンクではありません。',
+      'playlist-only': '再生リストではなく動画のリンクを貼り付けてください。',
+      'no-video-id': 'このリンクに動画が見つかりません。'
+    },
+    badge: 'YouTube',
+    playerTitle: 'YouTubeプレーヤー',
+    rangeHint: '再生すると区間を選べます。',
+    keyHint: 'キーを変えるには自分のファイルで練習してください。',
+    blocked: 'この動画は投稿者が他のアプリでの再生を制限しています。カラオケ公式チャンネルのほとんどは制限されています。',
+    removed: 'この動画は削除されたか非公開です。',
+    failed: 'この動画を再生できませんでした。',
+    unreachable: 'YouTubeに接続できませんでした。',
+    retry: 'もう一度',
+    searchMr: 'MR動画を探す',
+    repasteHint: '動画のタイトルを取得できませんでした。リンクをもう一度貼り付けてください。',
+    otherLink: '別のリンクを貼る',
+    practiceWithFile: '自分のファイルで練習',
+    tempoChoices: '再生速度',
+    addFailed: '曲を追加できませんでした。もう一度お試しください。'
+  },
+  'zh-CN': {
+    linkTile: 'YouTube 链接',
+    linkLabel: 'YouTube 链接',
+    linkPlaceholder: '粘贴链接',
+    openLink: '打开',
+    openCopied: '打开复制的视频',
+    karaokeHint: '大多数卡拉OK官方频道的视频无法在其他应用中播放。',
+    rejection: {
+      empty: '请先粘贴链接。',
+      'not-youtube': '这不是 YouTube 视频链接。',
+      'playlist-only': '请粘贴视频链接，而不是播放列表。',
+      'no-video-id': '在此链接中找不到视频。'
+    },
+    badge: 'YouTube',
+    playerTitle: 'YouTube 播放器',
+    rangeHint: '播放后即可选择片段。',
+    keyHint: '要变调，请用自己的文件练习。',
+    blocked: '上传者禁止在其他应用中播放此视频。大多数卡拉OK官方频道都是如此。',
+    removed: '此视频已删除或为私享视频。',
+    failed: '无法播放此视频。',
+    unreachable: '无法连接到 YouTube。',
+    retry: '重试',
+    searchMr: '查找伴奏视频',
+    repasteHint: '无法获取视频标题。请重新粘贴链接。',
+    otherLink: '粘贴其他链接',
+    practiceWithFile: '用我的文件练习',
+    tempoChoices: '播放速度',
+    addFailed: '无法添加歌曲。请重试。'
+  },
+  'zh-TW': {
+    linkTile: 'YouTube 連結',
+    linkLabel: 'YouTube 連結',
+    linkPlaceholder: '貼上連結',
+    openLink: '開啟',
+    openCopied: '開啟複製的影片',
+    karaokeHint: '大多數卡拉OK官方頻道的影片無法在其他應用程式中播放。',
+    rejection: {
+      empty: '請先貼上連結。',
+      'not-youtube': '這不是 YouTube 影片連結。',
+      'playlist-only': '請貼上影片連結，而不是播放清單。',
+      'no-video-id': '在此連結中找不到影片。'
+    },
+    badge: 'YouTube',
+    playerTitle: 'YouTube 播放器',
+    rangeHint: '播放後即可選擇片段。',
+    keyHint: '要變調，請用自己的檔案練習。',
+    blocked: '上傳者禁止在其他應用程式中播放此影片。大多數卡拉OK官方頻道都是如此。',
+    removed: '此影片已刪除或為私人影片。',
+    failed: '無法播放此影片。',
+    unreachable: '無法連線到 YouTube。',
+    retry: '再試一次',
+    searchMr: '尋找伴奏影片',
+    repasteHint: '無法取得影片標題。請重新貼上連結。',
+    otherLink: '貼上其他連結',
+    practiceWithFile: '用我的檔案練習',
+    tempoChoices: '播放速度',
+    addFailed: '無法新增歌曲。請再試一次。'
+  },
+  es: {
+    linkTile: 'Enlace de YouTube',
+    linkLabel: 'Enlace de YouTube',
+    linkPlaceholder: 'Pega un enlace',
+    openLink: 'Abrir',
+    openCopied: 'Abrir vídeo copiado',
+    karaokeHint: 'La mayoría de los vídeos de canales oficiales de karaoke no se pueden reproducir en otras apps.',
+    rejection: {
+      empty: 'Pega primero un enlace.',
+      'not-youtube': 'No es un enlace de un vídeo de YouTube.',
+      'playlist-only': 'Pega el enlace de un vídeo, no de una lista.',
+      'no-video-id': 'No se encontró ningún vídeo en este enlace.'
+    },
+    badge: 'YouTube',
+    playerTitle: 'Reproductor de YouTube',
+    rangeHint: 'Reprodúcelo para elegir una sección.',
+    keyHint: 'Para cambiar el tono, practica con tu archivo.',
+    blocked: 'Quien subió este vídeo no permite reproducirlo en otras apps. La mayoría de los canales oficiales de karaoke lo bloquean.',
+    removed: 'Este vídeo se eliminó o es privado.',
+    failed: 'No se pudo reproducir este vídeo.',
+    unreachable: 'No se pudo conectar con YouTube.',
+    retry: 'Reintentar',
+    searchMr: 'Buscar vídeo MR',
+    repasteHint: 'No se pudo leer el título del vídeo. Prueba a pegar el enlace de nuevo.',
+    otherLink: 'Pegar otro enlace',
+    practiceWithFile: 'Usar mi archivo',
+    tempoChoices: 'Velocidad de reproducción',
+    addFailed: 'No se pudo añadir la canción. Inténtalo de nuevo.'
+  }
+};
+
+export function youtubeCopy(locale: AppLocale): YouTubeCopy {
+  return youtubeMessages[locale];
 }

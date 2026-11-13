@@ -5,12 +5,17 @@ import { handlePracticeRuntimeFailure } from '../../src/practice/lifecycle';
 import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import { createPracticeWiring, type PracticeWiringDependencies } from '../../src/practice/practice-wiring';
 import { BUILTIN_WARMUP_ID } from '../../src/practice/warmup-template';
-import { builtinWarmupName, newSongName } from '../../src/i18n/catalog';
-import { LocalPracticeStore, type PracticeTemplate } from '../../src/storage/local-store';
+import { builtinWarmupName, newSongName, type AppLocale } from '../../src/i18n/catalog';
+import { isYouTubeTemplate, LocalPracticeStore, type PracticeTemplate } from '../../src/storage/local-store';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 import type { ReferenceAnalysisOptions } from '../../src/audio/reference-analysis';
 import type { PracticeVisitFailure } from '../../src/ui/app';
 import { noteToMidi } from '../../src/ui/pitch-chart';
+
+// The store calls of YouTube songs, which these tests never make.
+const noYouTubeSong = async (): Promise<never> => {
+  throw new Error('This test has no YouTube song');
+};
 
 const ENABLED: PitchShiftCapability = { enabled: true, reason: null, standardPlaybackEnabled: true };
 
@@ -108,7 +113,8 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
     showLastPracticeSaveFailure: vi.fn(),
     setReferenceAnalysisProgress: vi.fn<(percent: number | null) => void>(),
     setPracticeReference: vi.fn<(templateId: string, pitches: readonly ReferencePitchEvent[]) => void>(),
-    showPracticeVisitFailure: vi.fn<(failure: PracticeVisitFailure) => void>()
+    showPracticeVisitFailure: vi.fn<(failure: PracticeVisitFailure) => void>(),
+    updatePracticeSong: vi.fn<(template: PracticeTemplate) => void>()
   };
   const progress = { beginSongRun: vi.fn(), endSongRun: vi.fn(), handleWarmupEvent: vi.fn() };
   const stopRecordingIfActive = vi.fn(async () => recordingActive);
@@ -136,7 +142,9 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
       setLastPracticeTemplateId: async () => undefined,
       updateTemplateLastPracticedAt: async (templateId, at) => ({ ...requireListed(byId, templateId), lastPracticedAt: at }),
       updateTemplateReferencePitches: async (templateId, referencePitches, updatedAt) => ({ ...requireListed(byId, templateId), referencePitches, updatedAt }),
-      ensureTemplate: async (template) => byId.get(template.id) ?? template
+      ensureTemplate: async (template) => byId.get(template.id) ?? template,
+      ensureYouTubeTemplate: noYouTubeSong,
+      updateYouTubeSource: noYouTubeSong
     },
     audio,
     session: options.session ?? session,
@@ -145,6 +153,7 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
     startPractice,
     stopRecordingIfActive,
     runtimeLocale: { current: () => 'en' },
+    fetchYouTubeTitle: async () => null,
     view: () => view,
     progress: () => progress,
     ...(options.withActiveShift === false ? {} : { activeSemitoneShift: () => activeShift })
@@ -587,7 +596,8 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
       showLastPracticeSaveFailure: vi.fn(),
       setReferenceAnalysisProgress: vi.fn(),
       setPracticeReference: vi.fn(),
-      showPracticeVisitFailure: vi.fn()
+      showPracticeVisitFailure: vi.fn(),
+      updatePracticeSong: vi.fn()
     };
     const presenter = createPracticeProgressPresenter({ view, locale: () => 'en', activeSemitoneShift: () => 0, activeTempoRate: () => 1, templateLoopCount: () => template.loopCount });
     const wiring = createPracticeWiring({
@@ -602,7 +612,9 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
         setLastPracticeTemplateId: async () => undefined,
         updateTemplateLastPracticedAt: async () => template,
         updateTemplateReferencePitches: async () => template,
-        ensureTemplate: async () => template
+        ensureTemplate: async () => template,
+        ensureYouTubeTemplate: noYouTubeSong,
+        updateYouTubeSource: noYouTubeSong
       },
       // The warm-up this test opens starts no analysis.
       audio: { load: vi.fn(async () => 0), unload: vi.fn(), preflightPitchShift: vi.fn(async () => ENABLED), analyzeReferencePitches: vi.fn(async () => []) },
@@ -623,6 +635,7 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
       startPractice: vi.fn(async () => template),
       stopRecordingIfActive: vi.fn(async () => false),
       runtimeLocale: { current: () => 'en' },
+      fetchYouTubeTitle: async () => null,
       view: () => view,
       progress: () => presenter
     });
@@ -1006,7 +1019,8 @@ describe('practice wiring for template deletion on the real store', () => {
       showLastPracticeSaveFailure: vi.fn(),
       setReferenceAnalysisProgress: vi.fn(),
       setPracticeReference: vi.fn(),
-      showPracticeVisitFailure: vi.fn()
+      showPracticeVisitFailure: vi.fn(),
+      updatePracticeSong: vi.fn()
     };
     const wiring = createPracticeWiring({
       store: overrides.store ?? store,
@@ -1033,6 +1047,7 @@ describe('practice wiring for template deletion on the real store', () => {
       startPractice: vi.fn(async () => songTemplate('started')),
       stopRecordingIfActive: vi.fn(async () => false),
       runtimeLocale: { current: () => 'ja' },
+      fetchYouTubeTitle: async () => null,
       view: () => view,
       progress: () => ({ beginSongRun: vi.fn(), endSongRun: vi.fn(), handleWarmupEvent: vi.fn() })
     });
@@ -1339,7 +1354,9 @@ describe('saved sections, key and tempo saves and the last practice song (redesi
       }),
       updateTemplateLastPracticedAt: async (templateId, at) => update(templateId, { lastPracticedAt: at }),
       updateTemplateReferencePitches: async (templateId, referencePitches, updatedAt) => update(templateId, { referencePitches, updatedAt }),
-      ensureTemplate: async (template) => records.get(template.id) ?? template
+      ensureTemplate: async (template) => records.get(template.id) ?? template,
+      ensureYouTubeTemplate: noYouTubeSong,
+      updateYouTubeSource: noYouTubeSong
     };
     return {
       store,
@@ -1375,6 +1392,7 @@ describe('saved sections, key and tempo saves and the last practice song (redesi
       }),
       stopRecordingIfActive: async () => false,
       runtimeLocale: { current: () => 'en' },
+      fetchYouTubeTitle: async () => null,
       view: () => harness.view,
       progress: () => harness.progress,
       activeSemitoneShift: () => realSession.activeSemitoneShift
@@ -1854,6 +1872,8 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
         records.set(template.id, stored);
         return stored;
       },
+      ensureYouTubeTemplate: noYouTubeSong,
+      updateYouTubeSource: noYouTubeSong,
       listTemplates: async () => {
         if (options.failListTemplates) {
           throw new Error('list failed');
@@ -1894,6 +1914,7 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       startPractice,
       stopRecordingIfActive: async () => false,
       runtimeLocale: { current: () => 'en' },
+      fetchYouTubeTitle: async () => null,
       view: () => base.view,
       progress: () => base.progress,
       activeSemitoneShift: () => 0
@@ -2105,6 +2126,7 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
         startPractice: base.startPractice,
         stopRecordingIfActive: async () => false,
         runtimeLocale: { current: () => 'ja' },
+        fetchYouTubeTitle: async () => null,
         view: () => base.view,
         progress: () => base.progress
       });
@@ -2554,3 +2576,243 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
     });
   });
 });
+
+// Redesign 2026-11 §7 "R2-1 구현 기준": a YouTube song is a song without a file, named from its oEmbed title, never
+// analysed, and its length is saved once the player tells it, through the song's saves, on the real store.
+describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
+  const VIDEO = 'dQw4w9WgXcQ';
+  const OTHER_VIDEO = 'AAAAAAAAAAA';
+
+  const templateOf = (result: PracticeTemplate | { template: PracticeTemplate } | null): PracticeTemplate => {
+    if (!result) {
+      throw new Error('the song was not opened');
+    }
+    return 'template' in result ? result.template : result;
+  };
+
+  async function createYouTubeHarness(options: { locale?: AppLocale; fetchTitle?: (videoId: string) => Promise<string | null> } = {}) {
+    const store = await LocalPracticeStore.open(`wiring-youtube-${crypto.randomUUID()}`);
+    const view = {
+      setPitchShiftCapability: vi.fn(),
+      setPlaybackFailure: vi.fn(),
+      setPracticePass: vi.fn(),
+      setTemplates: vi.fn(),
+      setWarmupTargetNote: vi.fn(),
+      setWarmupRunActive: vi.fn(),
+      setPlaybackState: vi.fn(),
+      setRestCountdown: vi.fn(),
+      setLastPracticeTemplateId: vi.fn(),
+      showLastPracticeSaveFailure: vi.fn(),
+      setReferenceAnalysisProgress: vi.fn<(percent: number | null) => void>(),
+      setPracticeReference: vi.fn<(templateId: string, pitches: readonly ReferencePitchEvent[]) => void>(),
+      showPracticeVisitFailure: vi.fn<(failure: PracticeVisitFailure) => void>(),
+      updatePracticeSong: vi.fn<(template: PracticeTemplate) => void>()
+    };
+    const audio = {
+      load: vi.fn(async () => 120),
+      unload: vi.fn(),
+      getWaveformPeaks: vi.fn(() => [0.1]),
+      preflightPitchShift: vi.fn(async () => ENABLED),
+      analyzeReferencePitches: vi.fn((_options?: ReferenceAnalysisOptions) => new Promise<ReferencePitchEvent[]>(() => undefined))
+    };
+    const session = {
+      playbackState: 'idle' as const,
+      setTemplate: vi.fn<(template: PracticeTemplate) => void>(),
+      start: vi.fn(async () => undefined),
+      pause: vi.fn(async () => undefined),
+      resume: vi.fn(async () => undefined),
+      pauseForBackground: vi.fn(async () => undefined),
+      stop: vi.fn(),
+      changeSemitone: vi.fn(),
+      changeTempo: vi.fn(),
+      updateSegment: vi.fn()
+    };
+    const fetchYouTubeTitle = vi.fn(options.fetchTitle ?? (async () => null));
+    const wiring = createPracticeWiring({
+      store,
+      audio,
+      session,
+      warmup: { play: vi.fn<WarmupAudioEngine['play']>(async () => undefined), stop: vi.fn(), stopForBackground: vi.fn() },
+      pitchMonitor: { stop: vi.fn(async () => undefined) },
+      startPractice: createStartPracticeHandler({ store, audio }),
+      stopRecordingIfActive: async () => false,
+      runtimeLocale: { current: () => options.locale ?? 'en' },
+      fetchYouTubeTitle,
+      view: () => view,
+      progress: () => ({ beginSongRun: vi.fn(), endSongRun: vi.fn(), handleWarmupEvent: vi.fn() })
+    });
+    // What the app does with an opened song: Practice shows it and its visit starts.
+    const visit = (song: PracticeTemplate) => {
+      wiring.handlers.onPracticeTemplateOpened(song.id);
+      wiring.handlers.onPracticeSongOpened(song.id);
+    };
+    const add = async (videoId: string) => {
+      const song = templateOf(await wiring.handlers.onAddYouTubeSong(videoId));
+      visit(song);
+      return song;
+    };
+    const open = async (templateId: string) => {
+      const song = templateOf(await wiring.handlers.onOpenTemplate(templateId));
+      visit(song);
+      return song;
+    };
+    const stored = async (templateId: string) => {
+      const song = await store.getTemplate(templateId);
+      if (!song || !isYouTubeTemplate(song)) {
+        throw new Error(`no YouTube song ${templateId}`);
+      }
+      return song;
+    };
+    return { store, view, audio, session, fetchYouTubeTitle, wiring, handlers: wiring.handlers, add, open, stored };
+  }
+
+  it('adds the song of a video named "YouTube video" in the language, without a file, and opens the stored one again', async () => {
+    const harness = await createYouTubeHarness({ locale: 'ja' });
+
+    const song = await harness.add(VIDEO);
+
+    expect(song).toMatchObject({ name: 'YouTube動画', type: 'song', source: { kind: 'youtube', videoId: VIDEO, title: '', durationSec: 0, blobKey: null } });
+    expect(harness.audio.load).not.toHaveBeenCalled();
+    expect(harness.audio.preflightPitchShift).not.toHaveBeenCalled();
+    expect(harness.session.setTemplate).toHaveBeenLastCalledWith(song);
+    expect(await harness.store.getSourceBlob(song.id)).toBeNull();
+    // A second link of the same video opens that song; another video adds its own.
+    const again = await harness.add(VIDEO);
+    expect(again.id).toBe(song.id);
+    expect((await harness.store.listTemplates()).map((listed) => listed.id)).toEqual([song.id]);
+    const other = await harness.add(OTHER_VIDEO);
+    expect(other.id).not.toBe(song.id);
+    expect(await harness.store.listTemplates()).toHaveLength(2);
+  });
+
+  it('never analyses a YouTube song, nor the file song decoded before it, and has no reference to make again', async () => {
+    const harness = await createYouTubeHarness();
+    await harness.store.saveTemplate(songTemplate('file'), new Blob(['file'], { type: 'audio/mpeg' }));
+    // A file song without a reference is analysed: the harness sees an analysis start.
+    await harness.open('file');
+    expect(harness.audio.analyzeReferencePitches).toHaveBeenCalledOnce();
+    harness.handlers.onPracticeVisitEnded();
+
+    await harness.add(VIDEO);
+    harness.handlers.onRerunReferenceAnalysis();
+    await flushPromises();
+
+    expect(harness.audio.analyzeReferencePitches).toHaveBeenCalledOnce();
+    expect(harness.audio.unload).toHaveBeenCalled();
+    expect(harness.view.showPracticeVisitFailure).not.toHaveBeenCalled();
+    expect(harness.view.setPracticeReference).not.toHaveBeenCalled();
+    expect((await harness.stored((await harness.store.listTemplates()).find(isYouTubeTemplate)?.id ?? '')).referencePitches).toEqual([]);
+  });
+
+  it('reads the title once on open, keeps it as the source title and names the song after it', async () => {
+    const harness = await createYouTubeHarness({ fetchTitle: async () => 'Song Title (Official MV)' });
+
+    const song = await harness.add(VIDEO);
+
+    await vi.waitFor(async () => expect((await harness.stored(song.id)).source.title).toBe('Song Title (Official MV)'));
+    expect(harness.fetchYouTubeTitle).toHaveBeenCalledExactlyOnceWith(VIDEO);
+    expect((await harness.stored(song.id)).name).toBe('Song Title (Official MV)');
+    expect(harness.view.updatePracticeSong).toHaveBeenLastCalledWith(expect.objectContaining({ id: song.id, name: 'Song Title (Official MV)' }));
+    // A song with its title does not ask again; opened from the list it has no file to decode either.
+    harness.handlers.onPracticeVisitEnded();
+    await harness.open(song.id);
+    await flushPromises();
+    expect(harness.fetchYouTubeTitle).toHaveBeenCalledOnce();
+    expect(harness.audio.load).not.toHaveBeenCalled();
+    expect(harness.audio.preflightPitchShift).not.toHaveBeenCalled();
+    expect(harness.session.setTemplate).toHaveBeenLastCalledWith(expect.objectContaining({ id: song.id }));
+  });
+
+  it('keeps the placeholder name when the title cannot be read, and asks once more on the next open', async () => {
+    const titles = ['', null, 'Later Title'];
+    const harness = await createYouTubeHarness({ fetchTitle: async () => titles.shift() ?? null });
+
+    const song = await harness.add(VIDEO);
+    await flushPromises();
+    expect((await harness.stored(song.id))).toMatchObject({ name: 'YouTube video', source: { title: '' } });
+    harness.handlers.onPracticeVisitEnded();
+    await harness.open(song.id);
+    await flushPromises();
+    expect((await harness.stored(song.id))).toMatchObject({ name: 'YouTube video', source: { title: '' } });
+    expect(harness.view.updatePracticeSong).not.toHaveBeenCalled();
+    harness.handlers.onPracticeVisitEnded();
+    await harness.open(song.id);
+
+    await vi.waitFor(async () => expect((await harness.stored(song.id)).source.title).toBe('Later Title'));
+    expect(harness.fetchYouTubeTitle).toHaveBeenCalledTimes(3);
+    expect((await harness.stored(song.id)).name).toBe('Later Title');
+  });
+
+  it('keeps a name the student gave when the title arrives after it', async () => {
+    let answer: (title: string | null) => void = () => undefined;
+    const harness = await createYouTubeHarness({ fetchTitle: () => new Promise((resolve) => { answer = resolve; }) });
+    const song = await harness.add(VIDEO);
+    await harness.store.updateTemplateTitle(song.id, 'My warm-up song', 5);
+
+    answer('Real Title');
+
+    await vi.waitFor(async () => expect((await harness.stored(song.id)).source.title).toBe('Real Title'));
+    expect((await harness.stored(song.id)).name).toBe('My warm-up song');
+  });
+
+  it('writes a title that arrives after another song opened to its own song only', async () => {
+    const answers = new Map<string, (title: string | null) => void>();
+    const harness = await createYouTubeHarness({ fetchTitle: (videoId) => new Promise((resolve) => { answers.set(videoId, resolve); }) });
+    const first = await harness.add(VIDEO);
+    harness.handlers.onPracticeVisitEnded();
+    const second = await harness.add(OTHER_VIDEO);
+
+    answers.get(VIDEO)?.('First Title');
+
+    await vi.waitFor(async () => expect((await harness.stored(first.id)).source.title).toBe('First Title'));
+    expect((await harness.stored(second.id))).toMatchObject({ name: 'YouTube video', source: { title: '' } });
+    expect(harness.view.updatePracticeSong).not.toHaveBeenCalled();
+    expect(harness.wiring.currentTemplate()?.id).toBe(second.id);
+  });
+
+  it.each([
+    ['the length first', true],
+    ['the tempo first', false]
+  ])('saves the length the player tells once and keeps a tempo saved with it (%s)', async (_order, lengthFirst) => {
+    const harness = await createYouTubeHarness();
+    const song = await harness.add(VIDEO);
+
+    if (lengthFirst) {
+      harness.wiring.youtubeDurationKnown(212.5);
+      void harness.handlers.onTempoRateChange(0.75);
+    } else {
+      void harness.handlers.onTempoRateChange(0.75);
+      harness.wiring.youtubeDurationKnown(212.5);
+    }
+
+    await vi.waitFor(async () => expect(await harness.stored(song.id)).toMatchObject({ tempoRate: 0.75, source: { durationSec: 212.5 } }));
+    await vi.waitFor(() => expect(harness.view.updatePracticeSong).toHaveBeenCalledWith(expect.objectContaining({ source: expect.objectContaining({ durationSec: 212.5 }) })));
+    // The length is known now: a later report of the player saves nothing.
+    const shown = harness.view.updatePracticeSong.mock.calls.length;
+    harness.wiring.youtubeDurationKnown(300);
+    await flushPromises();
+    expect(harness.view.updatePracticeSong).toHaveBeenCalledTimes(shown);
+    expect((await harness.stored(song.id)).source.durationSec).toBe(212.5);
+    expect(harness.wiring.currentTemplate()).toMatchObject({ source: { durationSec: 212.5 } });
+  });
+
+  it('saves no length for a file song in Practice', async () => {
+    const harness = await createYouTubeHarness();
+    await harness.store.saveTemplate(songTemplate('file', { referencePitches: [{ timeSec: 0, midi: 60, origin: 'analysis' }] }), new Blob(['file'], { type: 'audio/mpeg' }));
+    await harness.open('file');
+
+    harness.wiring.youtubeDurationKnown(99);
+    await flushPromises();
+
+    expect((await harness.store.getTemplate('file'))?.source.durationSec).toBe(120);
+    expect(harness.view.updatePracticeSong).not.toHaveBeenCalled();
+  });
+});
+
+async function flushPromises(): Promise<void> {
+  for (let index = 0; index < 5; index += 1) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  }
+}
