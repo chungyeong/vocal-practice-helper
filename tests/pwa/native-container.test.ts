@@ -756,6 +756,14 @@ function dependencyViolations(sources: AppShellSources): string[] {
 }
 
 const SHARE_READY_CHECK = 'if (shareHandlerReady && sharedText.get() != null)';
+// The one catch a method that calls an Android API may end its try with: it logs the exception and lets nothing out.
+const LOGGED_CATCH = String.raw`\} catch \(RuntimeException error\) \{\s*Logger\.error\(getLogTag\(\), "[^"\\\n]*", error\);\s*\}`;
+
+// The code with the text of every string literal blanked, so a call named only in a string counts for nothing; every
+// index stays where it was.
+function withoutStringLiterals(source: string): string {
+  return source.replace(/"(?:\\.|[^"\\\n])*"/g, (literal) => `"${' '.repeat(literal.length - 2)}"`);
+}
 
 /** The intent filters of MainActivity, each as its sorted action, category and data entries. */
 function mainActivityIntentFilters(manifest: string): string[][] {
@@ -774,12 +782,20 @@ function shareManifestViolations(manifest: string): string[] {
     'action android:name=android.intent.action.MAIN | category android:name=android.intent.category.LAUNCHER',
     'action android:name=android.intent.action.SEND | category android:name=android.intent.category.DEFAULT | data android:mimeType=text/plain'
   ];
-  if (filters.join('\n') !== expected.join('\n') || /SEND_MULTIPLE/.test(manifest.replace(/<!--[\s\S]*?-->/g, ''))) {
+  const uncommented = manifest.replace(/<!--[\s\S]*?-->/g, '');
+  if (filters.join('\n') !== expected.join('\n') || /SEND_MULTIPLE/.test(uncommented)) {
     violations.push('MainActivity takes the launcher and one ACTION_SEND text/plain share in the DEFAULT category, nothing else');
   }
-  const activity = xmlAttributes(manifest.match(/<activity\b([^>]*android:name="\.MainActivity"[^>]*)>/)?.[1] ?? '');
+  const element = uncommented.match(/<activity\b([^>]*android:name="\.MainActivity"[^>]*)>[\s\S]*?<\/activity>/);
+  const activity = xmlAttributes(element?.[1] ?? '');
   if (activity.get('android:launchMode') !== 'singleTask') {
     violations.push('MainActivity stays singleTask, so a share reaches the running activity');
+  }
+  if (activity.get('android:exported') !== 'true') {
+    violations.push('MainActivity is exported, so the launcher and a share reach it');
+  }
+  if (!element || /\btools:node\s*=/.test(element[0])) {
+    violations.push('the manifest merger keeps MainActivity and its intent filters as written');
   }
   return violations;
 }
@@ -794,8 +810,9 @@ function sharePluginViolations(plugin: string): string[] {
   if (!/@Override\s+protected void handleOnNewIntent\(Intent intent\) \{\s*keepShare\(intent\);\s*\}/.test(plugin)) {
     violations.push('handleOnNewIntent keeps the share of every intent, the launch intent included');
   }
+  const code = withoutStringLiterals(plugin);
   const keep = bodyOf(plugin, 'private void keepShare(Intent intent)');
-  const tryBody = keep.match(/^\s*try \{([\s\S]*)\} catch \(RuntimeException \w+\) \{[^{}]*\}\s*$/)?.[1];
+  const tryBody = keep.match(new RegExp(String.raw`^\s*try \{([\s\S]*)${LOGGED_CATCH}\s*$`))?.[1];
   if (tryBody === undefined) {
     violations.push('keepShare lets no runtime exception out');
   }
@@ -803,12 +820,12 @@ function sharePluginViolations(plugin: string): string[] {
   if (!keepSteps.test(tryBody ?? keep)) {
     violations.push('keepShare takes only ACTION_SEND, replaces the activity intent with ACTION_MAIN, and keeps EXTRA_TEXT read as a CharSequence when there is one');
   }
-  if (/\bget\w*Extra(s)?\s*\(/.test(plugin.replace('intent.getCharSequenceExtra(Intent.EXTRA_TEXT)', '')) || /EXTRA_STREAM|setIntent\s*\(\s*null\s*\)/.test(plugin)) {
+  if (/\bget\w*Extra(s)?\s*\(/.test(code.replace('intent.getCharSequenceExtra(Intent.EXTRA_TEXT)', '')) || /EXTRA_STREAM|setIntent\s*\(\s*null\s*\)/.test(code)) {
     violations.push('the share is EXTRA_TEXT alone, and no intent is set to null');
   }
-  const set = occurrences(plugin, /\bsharedText\.set\s*\(/g);
-  const takes = occurrences(plugin, /\bsharedText\.getAndSet\(null\)/g);
-  const reads = occurrences(plugin, /\bsharedText\b/g);
+  const set = occurrences(code, /\bsharedText\.set\s*\(/g);
+  const takes = occurrences(code, /\bsharedText\.getAndSet\(null\)/g);
+  const reads = occurrences(code, /\bsharedText\b/g);
   if (!/private final AtomicReference<String> sharedText = new AtomicReference<>\(null\);/.test(plugin) || set.length !== 1 || takes.length !== 1
     || !within([bodySpan(plugin, 'private void keepShare(Intent intent)')], set[0]) || !within([bodySpan(plugin, 'public void takeSharedText(PluginCall call)')], takes[0])
     || reads.length !== 4) {
@@ -818,35 +835,45 @@ function sharePluginViolations(plugin: string): string[] {
   if (!take.test(bodyOf(plugin, 'public void takeSharedText(PluginCall call)'))) {
     violations.push('takeSharedText answers the kept share once, and no text without the key');
   }
-  const outsideReady = occurrences(plugin, /\bshareHandlerReady\s*=(?!=)/g).filter((index) => !within([bodySpan(plugin, 'public void setShareHandlerReady(PluginCall call)')], index));
+  const outsideReady = occurrences(code, /\bshareHandlerReady\s*=(?!=)/g).filter((index) => !within([bodySpan(plugin, 'public void setShareHandlerReady(PluginCall call)')], index));
   const readyBody = /^\s*Boolean ready = call\.getBoolean\("ready"\);\s*if \(ready == null\) \{\s*call\.reject\("[^"]+"\);\s*return;\s*\}\s*shareHandlerReady = ready;\s*announceShare\(\);\s*call\.resolve\(\);\s*$/;
   if (!/private volatile boolean shareHandlerReady = false;/.test(plugin) || outsideReady.length !== 1
     || !readyBody.test(bodyOf(plugin, 'public void setShareHandlerReady(PluginCall call)'))) {
     violations.push('shareHandlerReady starts false, only setShareHandlerReady changes it, and a share kept by then is announced');
   }
   const announce = new RegExp(`^\\s*${SHARE_READY_CHECK.replace(/[()&!.]/g, '\\$&')} \\{\\s*bridge\\.triggerWindowJSEvent\\("vocaldrill:share"\\);\\s*\\}\\s*$`);
-  const announcements = occurrences(plugin, /\bannounceShare\(\);/g);
+  const announcements = occurrences(code, /\bannounceShare\(\);/g);
   if (!announce.test(bodyOf(plugin, 'private void announceShare()')) || occurrences(plugin, /vocaldrill:share/g).length !== 1
-    || announcements.length !== 2 || occurrences(plugin, /\bif \(shareHandlerReady\b/g).length !== 1) {
+    || announcements.length !== 2 || occurrences(code, /\bif \(shareHandlerReady\b/g).length !== 1) {
     violations.push('vocaldrill:share is only emitted behind the share ready check, for a kept share');
   }
   return violations;
 }
 
-/** The clipboard methods (redesign §7 R2-2 Android 클립보드): asked without the paste notice, read on demand, never failing. */
+/**
+ * The clipboard methods (redesign §7 R2-2 Android 클립보드): asked without the paste notice, read on demand, never failing.
+ * Each body is pinned whole, so it calls nothing else, keeps every Android call inside its try, and its catch only logs.
+ */
 function clipboardViolations(plugin: string): string[] {
   const violations: string[] = [];
-  const guarded = (body: string) => /^\s*(\w+ \w+ = [^;]+;\s*)?try \{[\s\S]*\} catch \(RuntimeException \w+\) \{[^{}]*\}[\s\S]*call\.resolve\(result\);\s*$/.test(body) && !body.includes('call.reject');
-  const has = bodyOf(plugin, 'public void hasClipboardText(PluginCall call)');
-  if (!guarded(has) || !has.includes('.getPrimaryClipDescription()') || !has.includes('description.hasMimeType("text/*")')
-    || /\.getPrimaryClip\s*\(|coerceToText|getItemAt/.test(has) || !/result\.put\("value", value\);/.test(has)) {
+  const has = new RegExp(String.raw`^\s*boolean value = false;\s*try \{\s*`
+    + String.raw`ClipboardManager clipboard = \(ClipboardManager\) getContext\(\)\.getSystemService\(Context\.CLIPBOARD_SERVICE\);\s*`
+    + String.raw`ClipDescription description = clipboard == null \? null : clipboard\.getPrimaryClipDescription\(\);\s*`
+    + String.raw`value = description != null && description\.hasMimeType\("text/\*"\);\s*${LOGGED_CATCH}\s*`
+    + String.raw`JSObject result = new JSObject\(\);\s*result\.put\("value", value\);\s*call\.resolve\(result\);\s*$`);
+  if (!has.test(bodyOf(plugin, 'public void hasClipboardText(PluginCall call)'))) {
     violations.push('hasClipboardText looks only at the clip description for text/*, and answers false on any failure');
   }
-  const read = bodyOf(plugin, 'public void readClipboardText(PluginCall call)');
-  if (!guarded(read) || !read.includes('.getPrimaryClip()') || !read.includes('.coerceToText(getContext())') || !/if \(text != null\) \{\s*result\.put\("text", text\.toString\(\)\);\s*\}/.test(read)) {
+  const read = new RegExp(String.raw`^\s*JSObject result = new JSObject\(\);\s*try \{\s*`
+    + String.raw`ClipboardManager clipboard = \(ClipboardManager\) getContext\(\)\.getSystemService\(Context\.CLIPBOARD_SERVICE\);\s*`
+    + String.raw`ClipData clip = clipboard == null \? null : clipboard\.getPrimaryClip\(\);\s*`
+    + String.raw`CharSequence text = clip == null \|\| clip\.getItemCount\(\) == 0 \? null : clip\.getItemAt\(0\)\.coerceToText\(getContext\(\)\);\s*`
+    + String.raw`if \(text != null\) \{\s*result\.put\("text", text\.toString\(\)\);\s*\}\s*${LOGGED_CATCH}\s*call\.resolve\(result\);\s*$`);
+  if (!read.test(bodyOf(plugin, 'public void readClipboardText(PluginCall call)'))) {
     violations.push('readClipboardText reads the first clip item as text, and answers no text on any failure');
   }
-  if (occurrences(plugin, /\.getPrimaryClip\s*\(/g).some((index) => !within([bodySpan(plugin, 'public void readClipboardText(PluginCall call)')], index))) {
+  const code = withoutStringLiterals(plugin);
+  if (occurrences(code, /\.(?:getPrimaryClip|getText|hasText)\s*\(/g).some((index) => !within([bodySpan(plugin, 'public void readClipboardText(PluginCall call)')], index))) {
     violations.push('only readClipboardText reads the clip');
   }
   return violations;
@@ -855,10 +882,9 @@ function clipboardViolations(plugin: string): string[] {
 /** MainActivity drops the share of an intent it replays (redesign §7 R2-2 같은 공유를 두 번 처리하지 않는다). */
 function shareActivityViolations(activity: string): string[] {
   const violations: string[] = [];
-  const onCreate = bodyOf(activity, 'public void onCreate(Bundle savedInstanceState)');
-  const guard = /\bif \(savedInstanceState != null \|\| \(getIntent\(\)\.getFlags\(\) & Intent\.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY\) != 0\) \{\s*setIntent\(new Intent\(Intent\.ACTION_MAIN\)\);\s*\}/.exec(onCreate);
-  const superCall = onCreate.indexOf('super.onCreate(savedInstanceState);');
-  if (!guard || superCall < 0 || guard.index > superCall || occurrences(activity, /\bsetIntent\s*\(/g).length !== 1) {
+  // onCreate is pinned whole, so the guard is a live statement of its own before super.onCreate.
+  const onCreate = /^\s*registerPlugin\(AppShellPlugin\.class\);\s*if \(savedInstanceState != null \|\| \(getIntent\(\)\.getFlags\(\) & Intent\.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY\) != 0\) \{\s*setIntent\(new Intent\(Intent\.ACTION_MAIN\)\);\s*\}\s*super\.onCreate\(savedInstanceState\);\s*$/;
+  if (!onCreate.test(bodyOf(activity, 'public void onCreate(Bundle savedInstanceState)')) || occurrences(activity, /\bsetIntent\s*\(/g).length !== 1) {
     violations.push('a recreated or restored MainActivity replaces the intent it replays with ACTION_MAIN before super.onCreate');
   }
   if (/onNewIntent|getCharSequenceExtra|getStringExtra|EXTRA_TEXT/.test(activity)) {
@@ -1737,6 +1763,124 @@ describe('native Capacitor delivery', () => {
         name: 'readClipboardText lets an exception out',
         mutate: (s) => ({ ...s, plugin: replaced(s.plugin, '} catch (RuntimeException error) {\n            Logger.error(getLogTag(), "The clipboard could not be read", error);\n        }', '} finally {\n        }') }),
         violation: 'readClipboardText reads the first clip item as text, and answers no text on any failure'
+      },
+      {
+        name: 'keepShare logs a runtime exception and throws it on',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(s.plugin, 'Logger.error(getLogTag(), "The shared text could not be kept", error);', 'Logger.error(getLogTag(), "The shared text could not be kept", error);\n            throw error;')
+        }),
+        violation: 'keepShare lets no runtime exception out'
+      },
+      {
+        name: 'hasClipboardText logs a runtime exception and throws it on',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(s.plugin, 'Logger.error(getLogTag(), "The clipboard could not be checked", error);', 'Logger.error(getLogTag(), "The clipboard could not be checked", error);\n            throw error;')
+        }),
+        violation: 'hasClipboardText looks only at the clip description for text/*, and answers false on any failure'
+      },
+      {
+        name: 'readClipboardText throws after its catch when it read no text',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(
+            s.plugin,
+            'Logger.error(getLogTag(), "The clipboard could not be read", error);\n        }\n',
+            'Logger.error(getLogTag(), "The clipboard could not be read", error);\n        }\n        if (!result.has("text")) {\n            throw new IllegalStateException("no text");\n        }\n'
+          )
+        }),
+        violation: 'readClipboardText reads the first clip item as text, and answers no text on any failure'
+      },
+      {
+        name: 'hasClipboardText asks the clipboard after its try, where an exception gets out',
+        mutate: (s) => {
+          const asks = '            ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);\n'
+            + '            ClipDescription description = clipboard == null ? null : clipboard.getPrimaryClipDescription();\n'
+            + '            value = description != null && description.hasMimeType("text/*");\n';
+          const logged = 'Logger.error(getLogTag(), "The clipboard could not be checked", error);\n        }\n';
+          return { ...s, plugin: replaced(replaced(s.plugin, asks, ''), logged, `${logged}${asks.replace(/^ {4}/gm, '')}`) };
+        },
+        violation: 'hasClipboardText looks only at the clip description for text/*, and answers false on any failure'
+      },
+      {
+        name: 'readClipboardText reads the clip after its try, where an exception gets out',
+        mutate: (s) => {
+          const reads = '            ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);\n'
+            + '            ClipData clip = clipboard == null ? null : clipboard.getPrimaryClip();\n'
+            + '            CharSequence text = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).coerceToText(getContext());\n'
+            + '            if (text != null) {\n'
+            + '                result.put("text", text.toString());\n'
+            + '            }\n';
+          const logged = 'Logger.error(getLogTag(), "The clipboard could not be read", error);\n        }\n';
+          return { ...s, plugin: replaced(replaced(s.plugin, reads, ''), logged, `${logged}${reads.replace(/^ {4}/gm, '')}`) };
+        },
+        violation: 'readClipboardText reads the first clip item as text, and answers no text on any failure'
+      },
+      {
+        name: 'hasClipboardText also reads the clip text, which shows the paste notice',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(s.plugin, 'value = description != null && description.hasMimeType("text/*");', 'value = description != null && description.hasMimeType("text/*") && clipboard.getText() != null;')
+        }),
+        violation: 'hasClipboardText looks only at the clip description for text/*, and answers false on any failure'
+      },
+      {
+        name: 'hasClipboardText also asks hasText, which reads the clip',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(s.plugin, 'value = description != null && description.hasMimeType("text/*");', 'value = clipboard.hasText() && description != null && description.hasMimeType("text/*");')
+        }),
+        violation: 'hasClipboardText looks only at the clip description for text/*, and answers false on any failure'
+      },
+      {
+        name: 'hasClipboardText names the clip description only in a string',
+        mutate: (s) => ({
+          ...s,
+          plugin: replaced(
+            s.plugin,
+            'ClipDescription description = clipboard == null ? null : clipboard.getPrimaryClipDescription();',
+            'ClipDescription description = clipboard == null || !clipboard.hasPrimaryClip() ? null : new ClipDescription("clipboard.getPrimaryClipDescription()", new String[] { "text/plain" });'
+          )
+        }),
+        violation: 'hasClipboardText looks only at the clip description for text/*, and answers false on any failure'
+      },
+      {
+        name: 'MainActivity keeps its replay guard in a branch that never runs',
+        mutate: (s) => {
+          const guard = s.activity.match(/ {8}if \(savedInstanceState != null[\s\S]*?\n {8}\}\n/)?.[0] ?? '';
+          return { ...s, activity: replaced(s.activity, guard, `        if (false) {\n${guard}        }\n`) };
+        },
+        violation: 'a recreated or restored MainActivity replaces the intent it replays with ACTION_MAIN before super.onCreate'
+      },
+      {
+        name: 'MainActivity is no longer exported, so neither the launcher nor a share reaches it',
+        mutate: (s) => ({ ...s, manifest: replaced(s.manifest, 'android:launchMode="singleTask"\n            android:exported="true"', 'android:launchMode="singleTask"\n            android:exported="false"') }),
+        violation: 'MainActivity is exported, so the launcher and a share reach it'
+      },
+      {
+        name: 'the manifest merger is told to remove the share filter',
+        mutate: (s) => ({
+          ...s,
+          manifest: replaced(
+            replaced(s.manifest, '<manifest xmlns:android="http://schemas.android.com/apk/res/android">', '<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">'),
+            '            <intent-filter>\n                <action android:name="android.intent.action.SEND" />',
+            '            <intent-filter tools:node="remove">\n                <action android:name="android.intent.action.SEND" />'
+          )
+        }),
+        violation: 'the manifest merger keeps MainActivity and its intent filters as written'
+      },
+      {
+        name: 'MainActivity is standard, with a singleTask activity only in a comment before it',
+        mutate: (s) => ({
+          ...s,
+          manifest: replaced(
+            replaced(s.manifest, 'android:launchMode="singleTask"', 'android:launchMode="standard"'),
+            '        <activity\n',
+            '        <!-- <activity android:name=".MainActivity" android:launchMode="singleTask"> -->\n        <activity\n'
+          )
+        }),
+        violation: 'MainActivity stays singleTask, so a share reaches the running activity'
       },
       {
         name: 'MainActivity drops the replayed share only after super.onCreate handed it over',

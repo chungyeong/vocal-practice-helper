@@ -123,6 +123,8 @@ public class AppShellPlugin extends Plugin {
         });
     }
 
+    // setShareHandlerReady and takeSharedText need no try: they call no Android API that throws. The event is only
+    // posted to the main thread, and JSObject.put(String, String) handles its own JSONException.
     @PluginMethod
     public void setShareHandlerReady(PluginCall call) {
         Boolean ready = call.getBoolean("ready");
