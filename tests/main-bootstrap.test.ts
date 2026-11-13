@@ -3259,6 +3259,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
 
   afterEach(() => {
     Reflect.deleteProperty(window, 'YT');
+    Reflect.deleteProperty(document, 'visibilityState');
     Reflect.deleteProperty(navigator, 'permissions');
     Reflect.deleteProperty(navigator, 'clipboard');
     vi.unstubAllGlobals();
@@ -3411,6 +3412,31 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     const afterStop = player().calls.slice(callsWhilePlaying);
     expect(afterStop.indexOf('pause')).toBeGreaterThanOrEqual(0);
     expect(afterStop.indexOf('pause')).toBeLessThan(afterStop.indexOf('destroy'));
+  });
+
+  it('keeps the practice paused when the student plays the video while the app is in the background, and pauses it again', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+    const root = await boot();
+    await addFromLink(root);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    const transport = () => root.querySelector<HTMLElement>('[data-action="toggle-playback"]')?.dataset.playbackState;
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(player().state).toBe(1));
+    await settle();
+    player().tap(2);
+    await vi.waitFor(() => expect(transport()).toBe('paused'));
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    const callsWhileHidden = player().calls.length;
+
+    // The student's play lands while the app is hidden.
+    player().tap(1);
+    await settle();
+
+    expect(transport()).toBe('paused');
+    expect(player().calls.slice(callsWhileHidden)).toContain('pause');
+    await vi.waitFor(() => expect(player().state).toBe(2));
   });
 
   it('saves a take of a YouTube song under the song', async () => {

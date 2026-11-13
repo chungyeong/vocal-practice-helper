@@ -256,11 +256,14 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         void session.pause().then(() => app.setPlaybackState(session.playbackState));
       }
     },
+    // In the background the practice stays paused, and the video is paused again.
     onStudentPlay: () => {
-      if (session.playbackState === 'paused') {
-        void session.resume().catch(() => app.setPlaybackFailure('unknown'));
-        app.setPlaybackState(session.playbackState);
+      if (session.playbackState !== 'paused' || document.visibilityState === 'hidden') {
+        return false;
       }
+      void session.resume().catch(() => app.setPlaybackFailure('unknown'));
+      app.setPlaybackState(session.playbackState);
+      return true;
     }
   });
   const session = new LocalPracticeSession(

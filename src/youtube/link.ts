@@ -42,9 +42,10 @@ export function parseYouTubeLink(text: string): YouTubeLinkResult {
   }
   for (const token of tokens) {
     const trimmed = token.replace(LEADING_NOISE, '').replace(TRAILING_NOISE, '');
-    // Text glued before a link, as in "Watch:https://…", is left out from the link's http(s) scheme on.
+    // A token that is no link may have text glued before one, as in "Watch:https://…": the link is read from its
+    // http(s) scheme on. A token that is a link keeps any other link in its query as part of it.
     const scheme = HTTP_SCHEME.exec(trimmed);
-    const link = youtubeLinkOf(scheme ? trimmed.slice(scheme.index) : trimmed);
+    const link = youtubeLinkOf(trimmed) ?? (scheme ? youtubeLinkOf(trimmed.slice(scheme.index)) : null);
     if (link) {
       return videoOf(link);
     }

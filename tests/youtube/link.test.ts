@@ -60,8 +60,12 @@ describe('parseYouTubeLink accepts the links the SDD allows', () => {
     // Only the video id is taken from a text, whatever comes before its link.
     expect(parseYouTubeLink(`javascript:alert('https://youtu.be/${ID}')`)).toEqual({ ok: true, videoId: ID });
     expect(parseYouTubeLink(`data:text/html,https://youtu.be/${ID}`)).toEqual({ ok: true, videoId: ID });
-    // A link without a scheme is still a link.
+    // A link without a scheme is still a link, with another link inside its query left as part of it.
     expect(parseYouTubeLink(`youtu.be/${ID}`)).toEqual({ ok: true, videoId: ID });
+    expect(parseYouTubeLink(`youtube.com/watch?v=${ID}&u=http://example.com`)).toEqual({ ok: true, videoId: ID });
+    expect(parseYouTubeLink(`m.youtube.com/watch?v=${ID}&feature=share&ref=https://t.co/x`)).toEqual({ ok: true, videoId: ID });
+    expect(parseYouTubeLink(`youtu.be/${ID}?x=https://youtu.be/AAAAAAAAAAA`)).toEqual({ ok: true, videoId: ID });
+    expect(parseYouTubeLink(`www.youtube.com/watch?v=${ID}&next=https://youtu.be/AAAAAAAAAAA`)).toEqual({ ok: true, videoId: ID });
     expect(parseYouTubeLink(`see youtube.com/watch?v=${ID}`)).toEqual({ ok: true, videoId: ID });
   });
 
