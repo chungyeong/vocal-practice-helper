@@ -17,9 +17,9 @@ const LANGUAGE_TAGS = { ko: 'ko-KR', en: 'en-US', ja: 'ja-JP', 'zh-CN': 'zh-CN',
 
 /**
  * The app's store as the app creates it, filled before the app opens it: the given settings (onboarding finished unless
- * told otherwise, the ad choice made). A later load of the page finds the store and changes nothing.
+ * told otherwise, the ad choice made) and songs. A later load of the page finds the store and changes nothing.
  */
-function seedStore(page, settings = {}) {
+function seedStore(page, settings = {}, templates = []) {
   return page.addInitScript((seed) => {
     if (location.protocol === 'about:' || window.__seeded) {
       return;
@@ -32,10 +32,51 @@ function seedStore(page, settings = {}) {
         database.createObjectStore(name, { keyPath });
       }
       database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
-      request.transaction.objectStore('appSettings').put({ id: 'app-settings', onboardingCompleted: true, adConsent: 'accepted', practiceVisited: true, ...seed });
+      request.transaction.objectStore('appSettings').put({ id: 'app-settings', onboardingCompleted: true, adConsent: 'accepted', practiceVisited: true, ...seed.settings });
+      for (const template of seed.templates) {
+        request.transaction.objectStore('templates').put(template);
+      }
     });
     request.addEventListener('success', () => request.result.close());
-  }, settings);
+  }, { settings, templates });
+}
+
+/** A stored YouTube song of 30 s, as R2-1 saves one. */
+function youtubeSong(id) {
+  return {
+    id,
+    name: 'Seeded Song',
+    type: 'song',
+    source: { kind: 'youtube', videoId: VIDEO, title: 'Seeded Song (Official MV)', durationSec: 30, blobKey: null },
+    segment: null,
+    semitoneShift: 0,
+    tempoRate: 1,
+    loopCount: 3,
+    restSeconds: 2,
+    referencePitches: [],
+    sections: [],
+    createdAt: 1,
+    updatedAt: 1,
+    lastPracticedAt: 10
+  };
+}
+
+/** The app settings and the last practice song as stored. */
+function storedSettings(page) {
+  return page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('vocal-practice-helper');
+    request.addEventListener('error', () => reject(request.error));
+    request.addEventListener('success', () => {
+      const database = request.result;
+      const store = database.transaction('appSettings').objectStore('appSettings');
+      const settings = store.get('app-settings');
+      const last = store.get('last-practice');
+      store.transaction.addEventListener('complete', () => {
+        database.close();
+        resolve({ practiceVisited: settings.result?.practiceVisited ?? false, lastPractice: last.result?.templateId ?? null });
+      });
+    });
+  }));
 }
 
 /**
@@ -43,7 +84,7 @@ function seedStore(page, settings = {}) {
  * app listens, the clipboard and every call; `window.__share(text)` is a share arriving as native announces it. The web
  * clipboard API counts every use, so a test can tell it was never asked.
  */
-function useAndroidShell(page, { kept = null, clipboard = { has: false, text: null } } = {}) {
+function useAndroidShell(page, { kept = null, clipboard = { has: false, text: null }, announceOnReady = true } = {}) {
   return page.addInitScript((seed) => {
     const shell = { kept: seed.kept, ready: false, clipboard: seed.clipboard, calls: [], webClipboardUses: 0 };
     window.__shell = shell;
@@ -60,7 +101,10 @@ function useAndroidShell(page, { kept = null, clipboard = { has: false, text: nu
       switch (method) {
         case 'setShareHandlerReady':
           shell.ready = options.ready === true;
-          announce();
+          // A test can lose this announcement, as a page that was not listening yet would.
+          if (seed.announceOnReady) {
+            announce();
+          }
           return undefined;
         case 'takeSharedText': {
           const text = shell.kept;
@@ -90,7 +134,7 @@ function useAndroidShell(page, { kept = null, clipboard = { has: false, text: nu
     };
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: count, read: count } });
     Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: count } });
-  }, { kept, clipboard });
+  }, { kept, clipboard, announceOnReady });
 }
 
 /** Serves YouTube from routes (the fake IFrame API, an embed page, no oEmbed title); every other request off the machine fails. */
@@ -107,6 +151,7 @@ function useLanguage(page, locale) {
   }, LANGUAGE_TAGS[locale]);
 }
 
+const fakeLog = (page) => page.evaluate(() => window.__fakeYouTubeLog ?? []);
 const shellState = (page) => page.evaluate(() => ({ calls: window.__shell.calls, webClipboardUses: window.__shell.webClipboardUses, kept: window.__shell.kept }));
 const sheet = (page) => page.locator('[data-sheet-layer="add-song"]');
 const linkField = (page) => page.locator('[data-sheet="add-song"] input[name="youtube-link"]');
@@ -151,6 +196,40 @@ test('ends Practice for a share and says on Home\'s sheet why the text opens no 
   await expect(sheet(page)).toBeVisible();
   await expect(linkField(page)).toHaveValue('https://example.com/watch?v=dQw4w9WgXcQ');
   await expect(linkMessage(page)).toHaveText(youtubeCopy('ko').rejection['not-youtube']);
+});
+
+test('takes a share kept before the app was ready on its ready answer, with no announcement', async ({ page }) => {
+  await useAndroidShell(page, { kept: LINK, announceOnReady: false });
+  await seedStore(page);
+  await page.goto('/');
+
+  await expect(sheet(page)).toBeVisible();
+  await expect(linkField(page)).toHaveValue(LINK);
+  const { calls, kept } = await shellState(page);
+  expect(calls.filter((call) => call === 'takeSharedText')).toEqual(['takeSharedText']);
+  expect(kept).toBeNull();
+});
+
+test('ends a playing Practice for a share as End practice does: the video paused, the visit and the song saved', async ({ page }) => {
+  await useAndroidShell(page);
+  await seedStore(page, { practiceVisited: false }, [youtubeSong('yt-1')]);
+  await page.goto('/');
+  await page.locator('[data-action="open-template"][data-template-id="yt-1"]').click();
+  await expect(page.locator('[data-youtube-player-host] iframe')).toHaveCount(1);
+  await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
+  const transport = page.locator('[data-action="toggle-playback"]');
+  await transport.click();
+  await expect(transport).toHaveAttribute('data-playback-state', 'playing');
+  await expect.poll(async () => page.evaluate(() => window.__fakeYouTubePlayers.at(-1).state)).toBe(1);
+  const before = (await fakeLog(page)).length;
+
+  await page.evaluate(() => window.__share('https://youtu.be/AAAAAAAAAAA'));
+
+  await expect(page.locator('[data-view="home"]')).toBeVisible();
+  await expect(sheet(page)).toBeVisible();
+  await expect(linkField(page)).toHaveValue('https://youtu.be/AAAAAAAAAAA');
+  expect((await fakeLog(page)).slice(before).some((entry) => entry.call === 'pauseVideo')).toBe(true);
+  await expect.poll(() => storedSettings(page)).toEqual({ practiceVisited: true, lastPractice: 'yt-1' });
 });
 
 test('waits through onboarding with a share, and opens it once onboarding was skipped', async ({ page }) => {
