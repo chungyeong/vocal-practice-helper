@@ -136,12 +136,19 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
   // The player made for this mount, and the same player once it is ready: before onReady only destroy may be called.
   let player: YTPlayer | null = null;
   let api: YTPlayer | null = null;
-  // The state the app last asked the video for, the states it asked for that the video has not told yet (oldest
-  // first), and the state the video told last: while one is on the way, the states it tells come from the app's own
-  // calls, not the student.
+  // What the app asked of the video and what the video told (redesign §7 R2-1: what the app does is never the
+  // student's). The real player tells a play from a stopped video with BUFFERING then PLAYING (its first load with
+  // UNSTARTED, BUFFERING, UNSTARTED first), a pause of a moving video with PAUSED, and nothing for a pause of a stopped
+  // video, a play of a playing one or a pause during its first load, which that pause ends (fix3/real-raw-player*.json).
+  // `target` is the state the app last asked for. `pending` holds, oldest first, the asked-for states a told state is
+  // still to answer: only calls that the player answers are kept, and every settled state answers or clears them, so
+  // none stays. `loaded`: the video played since it was mounted or cued. `cancelledLoad`: a pause ended the first
+  // load; anything that load still tells is the app's and is paused again.
   let target: 'playing' | 'paused' = 'paused';
   let pending: Array<'playing' | 'paused'> = [];
   let reportedState: number = YT_STATE.UNSTARTED;
+  let loaded = false;
+  let cancelledLoad = false;
   let status: YouTubePlayerStatus | null = null;
   let rates: number[] = [];
   let durationReported = false;
@@ -214,6 +221,8 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
     target = 'paused';
     pending = [];
     reportedState = YT_STATE.UNSTARTED;
+    loaded = false;
+    cancelledLoad = false;
     rates = [];
   };
 
@@ -224,28 +233,47 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
     setStatus(failure);
   };
 
-  // Buffering counts as playing (redesign §7 R2-1); any other state is a stopped video.
+  // Buffering counts as playing (redesign §7 R2-1). PLAYING, PAUSED, CUED and ENDED are settled states; BUFFERING and
+  // UNSTARTED are on the way to one.
   const isPlayingState = (state: number) => state === YT_STATE.PLAYING || state === YT_STATE.BUFFERING;
-  const reaches = (state: number, wanted: 'playing' | 'paused') => (wanted === 'playing') === isPlayingState(state);
+  const isSettled = (state: number) => state !== YT_STATE.BUFFERING && state !== YT_STATE.UNSTARTED;
+  const settles = (state: number, wanted: 'playing' | 'paused') => (wanted === 'playing'
+    ? state === YT_STATE.PLAYING
+    : state === YT_STATE.PAUSED || state === YT_STATE.CUED || state === YT_STATE.ENDED);
+  // Whether the video plays, or will once what the app asked arrives.
+  const headsToPlaying = () => (pending.length > 0 ? pending.at(-1) === 'playing' : !cancelledLoad && isPlayingState(reportedState));
 
-  // The app asks the video for a state. Returns whether the state is new on the way: not when the same is already on
-  // the way, nor when the video told it last with nothing of the app on the way.
-  const aim = (wanted: 'playing' | 'paused'): boolean => {
-    target = wanted;
-    const last = pending.at(-1);
-    if (last === wanted || (last === undefined && reaches(reportedState, wanted))) {
+  // The app asks the video to play. Returns whether a play is to be sent: not when the video plays or will.
+  const aimPlaying = (): boolean => {
+    target = 'playing';
+    if (headsToPlaying()) {
       return false;
     }
-    pending.push(wanted);
+    cancelledLoad = false;
+    pending.push('playing');
+    return true;
+  };
+
+  // The app asks the video to pause. Returns whether a pause is to be sent: not when the video is stopped or a pause
+  // is on the way. A pause during the first load ends the load with nothing told, so it is sent and awaits no answer.
+  const aimPaused = (): boolean => {
+    target = 'paused';
+    if (!headsToPlaying()) {
+      return false;
+    }
+    if (!loaded && pending.at(-1) === 'playing') {
+      pending.pop();
+      cancelledLoad = true;
+      return true;
+    }
+    pending.push('paused');
     return true;
   };
 
   // The app pauses the video: at the pass end, for a rest, a pause or a stop. Before the player is ready there is
-  // nothing to pause. Once it is, the pause is sent whatever state the player's getter tells, unless the video told
-  // it is stopped with nothing of the app on the way (the student's own pause) or a pause is already on the way: a
-  // pause sent then could land after the student's next tap.
+  // nothing to pause.
   const pauseVideo = () => {
-    if (api && aim('paused')) {
+    if (api && aimPaused()) {
       api.pauseVideo();
     }
   };
@@ -300,7 +328,8 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
     pass.begun = true;
     api.setPlaybackRate(rateFor(pass.tempoRate));
     api.seekTo(pass.startSec, true);
-    aim('playing');
+    aimPlaying();
+    // Sent also to a playing video (no answer comes): the seek alone would not play a stopped one.
     api.playVideo();
     startPolling();
   };
@@ -319,7 +348,11 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
       return false;
     }
     const startSeconds = pass?.startSec ?? 0;
-    aim('paused');
+    // The cue stops the video (UNSTARTED, then CUED) and loads it again.
+    target = 'paused';
+    pending = ['paused'];
+    cancelledLoad = false;
+    loaded = false;
     api.cueVideoById({ videoId, startSeconds });
     if (pass) {
       pass.settled = false;
@@ -330,17 +363,37 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
     return true;
   };
 
-  const onStateChange = (state: number) => {
-    reportedState = state;
-    if ((isPlayingState(state) || state === YT_STATE.CUED) && restoreVideo()) {
-      return;
-    }
-    // A state told while a call of the app is on the way is the app's. It answers the oldest call it reaches; the
-    // calls before that one the player passed over.
-    const fromApp = pending.length > 0;
-    const answered = pending.findIndex((wanted) => reaches(state, wanted));
+  // Whether a told state is the app's: it answers the oldest call it settles (the calls before it the player passed
+  // over), or is on the way while a call is, or comes of a first load a pause ended. Any other settled state is the
+  // student's (or the player's own), and the calls it went past are void.
+  const tellsApp = (state: number): boolean => {
+    const answered = pending.findIndex((wanted) => settles(state, wanted));
     if (answered >= 0) {
       pending.splice(0, answered + 1);
+      return true;
+    }
+    if (cancelledLoad && isPlayingState(state)) {
+      return true;
+    }
+    if (!isSettled(state)) {
+      return pending.length > 0;
+    }
+    pending = [];
+    return false;
+  };
+
+  const onStateChange = (state: number) => {
+    reportedState = state;
+    if (state === YT_STATE.PLAYING) {
+      loaded = true;
+    }
+    // Only a video that moves is checked: the CUED of the app's own cue may still tell the video before it.
+    if (isPlayingState(state) && restoreVideo()) {
+      return;
+    }
+    const fromApp = tellsApp(state);
+    if (isSettled(state) && !isPlayingState(state)) {
+      cancelledLoad = false;
     }
     if (isPlayingState(state)) {
       if (state === YT_STATE.PLAYING) {
@@ -354,6 +407,12 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
         return;
       }
       if (fromApp) {
+        // The app wants it paused. A first load a pause ended that plays all the same is paused again; otherwise the
+        // app's pause is already on the way.
+        if (pending.length === 0 && api) {
+          pending.push('paused');
+          api.pauseVideo();
+        }
         return;
       }
       // The student's tap plays the video, buffering first or not.
@@ -529,7 +588,7 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
       if (!pass.settled) {
         api.seekTo(pass.startSec, true);
       }
-      if (aim('playing')) {
+      if (aimPlaying()) {
         api.playVideo();
       } else if (pending.length === 0) {
         // The student's tap already plays it.

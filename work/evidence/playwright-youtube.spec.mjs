@@ -246,6 +246,8 @@ test('pauses and resumes the practice with the student\'s taps on the video, and
   await page.locator('[data-action="toggle-playback"]').click();
   await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
   await expect.poll(async () => (await fakeLog(page)).some((entry) => entry.call === 'playVideo')).toBe(true);
+  // Past the first load: the video plays.
+  await expect.poll(() => page.evaluate(() => window.__fakeYouTubePlayers.at(-1).state)).toBe(1);
   await page.waitForTimeout(300);
 
   const box = await page.locator('[data-youtube-player-host] iframe').boundingBox();
@@ -282,6 +284,30 @@ test('leaves Practice while the video still loads, with nothing failed said and 
   expect(errors).toEqual([]);
   // It was never ready: the app called nothing on it.
   expect((await fakeLog(page)).map((entry) => entry.call)).toEqual(['create', 'destroy']);
+});
+
+test('keeps the practice paused when it is paused during the video\'s first load, and plays it on Play', async ({ page }) => {
+  await routeYouTube(page, { config: { durationSec: 60 } });
+  await seedStore(page, { templates: [youtubeSong('yt-load', { segment: { startSec: 10, endSec: 20, sourceDurationSec: 60 }, loopCount: 1, restSeconds: 0 }, { durationSec: 60 })] });
+  await page.goto('/');
+  await openFromHome(page, 'yt-load');
+  await waitForMicrophone(page);
+  const transport = page.locator('[data-action="toggle-playback"]');
+  const videoState = () => page.evaluate(() => window.__fakeYouTubePlayers.at(-1).state);
+
+  await transport.click();
+  // The first load's UNSTARTED dip: the app's pause comes in it.
+  await expect.poll(async () => (await fakeLog(page)).filter((entry) => entry.call === 'playVideo').length).toBe(1);
+  await expect.poll(videoState).toBe(-1);
+  await transport.click();
+  await expect(transport).toHaveAttribute('data-playback-state', 'paused');
+  await page.waitForTimeout(1_500);
+
+  await expect(transport).toHaveAttribute('data-playback-state', 'paused');
+  expect(await videoState()).not.toBe(1);
+  await transport.click();
+  await expect(transport).toHaveAttribute('data-playback-state', 'playing');
+  await expect.poll(videoState, { timeout: 5_000 }).toBe(1);
 });
 
 test('pauses the video with the app\'s pause and plays it with its play, and a stall while it plays pauses nothing', async ({ page }) => {

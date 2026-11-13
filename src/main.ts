@@ -162,7 +162,9 @@ async function readGrantedClipboardText(): Promise<string | null> {
 
 /**
  * The song session's playback (redesign §7 R2-1): a YouTube song plays in its player, any other song in the audio
- * engine. A stop stops both, so a song left for another never keeps sounding.
+ * engine. A stop stops both, so a song left for another never keeps sounding. A system interruption of the audio
+ * engine pauses the run as a whole (Playback lifecycle): with a YouTube song the video is paused with it, as for the
+ * background, so the run and the video agree and Resume plays it again.
  */
 function createSongPlayback(audio: LocalAudioEngine, youtube: YouTubePlayer, youtubeSongCurrent: () => boolean) {
   return {
@@ -175,7 +177,12 @@ function createSongPlayback(audio: LocalAudioEngine, youtube: YouTubePlayer, you
     },
     pause: () => (youtubeSongCurrent() ? youtube.pause() : audio.pause()),
     resume: () => (youtubeSongCurrent() ? youtube.resume() : audio.resume()),
-    onInterrupted: (listener: () => void) => audio.onInterrupted(listener)
+    onInterrupted: (listener: () => void) => audio.onInterrupted(() => {
+      if (youtubeSongCurrent()) {
+        youtube.pause();
+      }
+      listener();
+    })
   };
 }
 

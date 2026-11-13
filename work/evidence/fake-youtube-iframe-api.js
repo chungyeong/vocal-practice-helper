@@ -1,7 +1,9 @@
 // A stand-in for https://www.youtube.com/iframe_api in the e2e tests (redesign 2026-11 §7 "R2-1 구현 기준"), served
 // by a route so no test reaches the network. It behaves like the real API where the app depends on it: the player's
-// methods exist only from onReady on (destroy from the start), a state the app asks for arrives a moment later, a play
-// buffers before PLAYING, getCurrentTime tells the old time for a few reads after a seek, getDuration is 0 until the
+// methods exist only from onReady on (destroy from the start), a state the app asks for arrives a moment later, the
+// first play loads with UNSTARTED, BUFFERING, UNSTARTED and later BUFFERING, PLAYING, and a pause during that load ends
+// it with nothing told, a later play buffers before PLAYING, a pause of a stopped video tells nothing, a cue tells
+// UNSTARTED then CUED, getCurrentTime tells the old time for a few reads after a seek, getDuration is 0 until the
 // video first played, a seek from ENDED or CUED plays, the end of the video is told with a late ENDED, and a tap inside
 // the embed (the fake embed page posts 'fake-youtube-tap') pauses or plays it as the student's own action. A test
 // configures it through window.__fakeYouTube before the app loads:
@@ -11,6 +13,7 @@
   const STATE = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
   const LATENCY_MS = 30;
   const BUFFERING_MS = 150;
+  const FIRST_LOAD_DIP_MS = 300;
   const STALL_MS = 400;
   const STALE_READS = 2;
   const API_METHODS = ['playVideo', 'pauseVideo', 'seekTo', 'cueVideoById', 'getCurrentTime', 'getDuration', 'getPlayerState',
@@ -34,6 +37,7 @@
       this.stalled = false;
       this.staleReads = 0;
       this.staleTimeSec = 0;
+      this.loadCancelled = false;
       players.push(this);
       this.record('create');
       this.onMessage = (event) => {
@@ -110,6 +114,22 @@
 
     _playVideo() {
       this.record('playVideo');
+      if (!this.played) {
+        this.loadCancelled = false;
+        this.later(() => {
+          this.change(STATE.UNSTARTED);
+          this.change(STATE.BUFFERING);
+          this.change(STATE.UNSTARTED);
+          setTimeout(() => {
+            if (this.destroyed || this.loadCancelled) {
+              return;
+            }
+            this.change(STATE.BUFFERING);
+            setTimeout(() => !this.destroyed && !this.loadCancelled && this.state === STATE.BUFFERING && this.change(STATE.PLAYING), BUFFERING_MS);
+          }, FIRST_LOAD_DIP_MS);
+        });
+        return;
+      }
       this.later(() => {
         if (this.state === STATE.PLAYING || this.state === STATE.BUFFERING) {
           return;
@@ -121,6 +141,11 @@
 
     _pauseVideo() {
       this.record('pauseVideo');
+      if (!this.played) {
+        // A pause during the first load ends it with nothing told.
+        this.loadCancelled = true;
+        return;
+      }
       this.later(() => {
         if (this.state === STATE.PLAYING || this.state === STATE.BUFFERING) {
           this.change(STATE.PAUSED);
@@ -144,7 +169,10 @@
       this.record('cueVideoById', videoId);
       this.videoId = videoId;
       this.timeSec = startSeconds;
-      this.later(() => this.change(STATE.CUED));
+      this.later(() => {
+        this.change(STATE.UNSTARTED);
+        this.change(STATE.CUED);
+      });
     }
 
     _getCurrentTime() {

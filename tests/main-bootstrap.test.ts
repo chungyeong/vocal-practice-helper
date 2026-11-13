@@ -71,6 +71,8 @@ const harness = vi.hoisted(() => ({
   songStops: 0,
   /** The pass-end callback of every song pass played; calling one ends that pass. */
   songPassEnds: [] as Array<() => void>,
+  /** The listeners main.ts gave the song audio engine for a system interruption; calling them interrupts it. */
+  songInterruptions: [] as Array<() => void>,
   /** While set, pausing the song audio engine throws. */
   failSongPause: false,
   /** While set, deleting the database fails with an error other than a blocked deletion. */
@@ -212,9 +214,9 @@ vi.mock('../src/audio/engine', () => ({
     stop() {
       harness.songStops += 1;
     }
-    // No system interruption happens in these tests.
-    onInterrupted() {
-      return undefined;
+    // A system interruption happens only where a test calls these listeners.
+    onInterrupted(listener: () => void) {
+      harness.songInterruptions.push(listener);
     }
     analyzeReferencePitches(options?: { signal?: AbortSignal; onProgress?: (progress: { completedFrames: number; totalFrames: number; ratio: number }) => void }) {
       return new Promise<ReferencePitchEvent[]>((resolve, reject) => {
@@ -650,6 +652,7 @@ beforeEach(() => {
   harness.failWarmupBackgroundStop = false;
   harness.songStops = 0;
   harness.songPassEnds = [];
+  harness.songInterruptions = [];
   harness.failSongPause = false;
   harness.failDeleteDatabase = false;
   harness.blockDeleteDatabase = false;
@@ -3437,6 +3440,33 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     expect(transport()).toBe('paused');
     expect(player().calls.slice(callsWhileHidden)).toContain('pause');
     await vi.waitFor(() => expect(player().state).toBe(2));
+  });
+
+  it('pauses the YouTube video when the audio engine is interrupted during a pass, and the run goes on after Resume', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+    const root = await boot();
+    await addFromLink(root);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    const transport = () => root.querySelector<HTMLElement>('[data-action="toggle-playback"]')?.dataset.playbackState;
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(player().state).toBe(1));
+    await settle();
+    const callsBeforeInterruption = player().calls.length;
+
+    for (const interrupt of harness.songInterruptions) {
+      interrupt();
+    }
+    await settle();
+
+    expect(transport()).toBe('paused');
+    expect(player().calls.slice(callsBeforeInterruption)).toContain('pause');
+    await vi.waitFor(() => expect(player().state).toBe(2));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(player().state).toBe(1));
+    await vi.waitFor(() => expect(transport()).toBe('playing'));
+    // The video's end ends the pass: the run goes on to its next pass.
+    player().tap(0);
+    await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toMatch(/2\/3/), { timeout: 6_000 });
   });
 
   it('saves a take of a YouTube song under the song', async () => {
