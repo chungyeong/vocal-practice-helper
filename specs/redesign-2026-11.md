@@ -246,7 +246,7 @@
 
 - 진입 경로는 세 가지다.
   - Android 공유 인텐트(YouTube 앱 → Vocal Drill)
-  - S3 링크 붙여넣기(클립보드에 YouTube 링크가 있으면 "복사한 영상 열기" 1탭)
+  - S3 링크 붙여넣기(웹: 클립보드에 YouTube 링크가 있으면 "복사한 영상 열기" 1탭. Android 앱: 클립보드에 글자가 있으면 "복사한 링크로 열기", 누를 때 읽는다 — R2-2 구현 기준)
   - 홈 첫 타일
 - 허용 링크: `youtube.com/watch?v=`, `youtu.be/`, `youtube.com/shorts/`, `m.youtube.com`. 그 밖의 링크는 거절하고 이유를 알린다.
 - 플레이어: 공식 IFrame API, `playsinline=1`. 전체 폭 16:9로 두고, 200×200px 이상을 유지하며, 항상 보이게 한다. 플레이어 위에 다른 요소를 겹치지 않는다.
