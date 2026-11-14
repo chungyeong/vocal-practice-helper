@@ -320,6 +320,22 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       expect(view()).toBe(host === 'practice' ? 'practice' : host);
     });
 
+    it('goes back one step on a browser back too: the list to the link screen, then the sheet closes, keeping one history entry', async () => {
+      await openList(host, { webBackHistory: true });
+      const entries = window.history.length;
+
+      window.history.back();
+      await vi.waitFor(() => expect(listView()).toBeNull());
+      expect(sheetOpen()).toBe(true);
+      expect(linkInput()).not.toBeNull();
+      await vi.waitFor(() => expect(window.history.state).toEqual({ vocalDrill: 'guard' }));
+      expect(window.history.length).toBeLessThanOrEqual(entries + 1);
+
+      window.history.back();
+      await vi.waitFor(() => expect(sheetOpen()).toBe(false));
+      expect(view()).toBe(host === 'practice' ? 'practice' : host);
+    });
+
     it('closes the whole sheet with its close button from the list, and the next open starts on the link screen', async () => {
       await openList(host);
       type(searchInput(), 'bts');
