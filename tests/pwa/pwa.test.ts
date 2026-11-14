@@ -396,6 +396,22 @@ describe('PWA registration', () => {
     expect(currentCache.match).not.toHaveBeenCalledWith('/index.html');
   });
 
+  // Redesign 2026-11 §7 R2-3 읽기: the web app reads the popular-song list from its own origin and the worker passes it on.
+  it('leaves the popular-song list file to the network: the worker answers no request for it and caches none', async () => {
+    const { currentCache, fetchMock, handlers } = await loadServiceWorkerHarness();
+    let answered = 0;
+    const request = { method: 'GET', mode: 'cors', url: 'https://vocal.test/catalog/mr-catalog.json' };
+
+    handlers.get('fetch')?.({ request, respondWith: () => { answered += 1; } });
+    handlers.get('fetch')?.({ request: { ...request, url: `${request.url}?v=2` }, respondWith: () => { answered += 1; } });
+
+    expect(answered).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(currentCache.put).not.toHaveBeenCalled();
+    // The same harness does answer the app shell, so a worker that answered everything would have shown above.
+    expect(dispatchFetch(handlers, { method: 'GET', mode: 'navigate', url: 'https://vocal.test/' })).toBeDefined();
+  });
+
   it.each(PRIVACY_PAGE_NAVIGATIONS)(
     'passes the online %s navigation to the network for the privacy page itself',
     async (pathname) => {
