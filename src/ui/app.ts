@@ -1387,9 +1387,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       commitSectionDrafts();
     }
     openSheet = null;
+    const leavesList = closing === 'add-song' && catalogScreen === 'list';
     if (closing === 'add-song') {
       catalogScreen = 'link';
       catalogQuery = '';
+    }
+    if (leavesList) {
+      drawPracticeAddSongSheet();
     }
     reportOverlayState();
     applySheetState();
@@ -2238,9 +2242,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
   };
 
+  /** Practice keeps its sheets in the page: its add-song sheet is drawn again alone, from the state as it is now. */
+  const drawPracticeAddSongSheet = () => {
+    const layer = root.querySelector<HTMLElement>('[data-sheet-layer="add-song"]');
+    layer?.insertAdjacentHTML('beforebegin', addSongSheetMarkup(addSongSheetState(locale, libraryView(), true)));
+    layer?.remove();
+  };
+
   /**
    * Shows the link screen or the list screen of the add-song sheet and gives the focus to the control that leads back
-   * (redesign §7 R2-3, entry). Practice keeps its sheets in the page, so its sheet is drawn again alone.
+   * (redesign §7 R2-3, entry).
    */
   const showCatalogScreen = (screen: 'link' | 'list') => {
     catalogScreen = screen;
@@ -2251,9 +2262,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       startCatalogRead();
     }
     if (view === 'practice') {
-      const layer = root.querySelector<HTMLElement>('[data-sheet-layer="add-song"]');
-      layer?.insertAdjacentHTML('beforebegin', addSongSheetMarkup(addSongSheetState(locale, libraryView(), true)));
-      layer?.remove();
+      drawPracticeAddSongSheet();
       applySheetState();
     } else {
       render();

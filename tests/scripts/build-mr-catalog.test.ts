@@ -77,7 +77,7 @@ describe('build-mr-catalog.mjs: a good chart', () => {
   });
 
   it('reads a chart saved with a BOM and CRLF line ends', () => {
-    const result = run([chart('﻿# note\r\nA - B\r\nC\tD\r\n'), outputPath()]);
+    const result = run([chart('\uFEFF# note\r\nA - B\r\nC\tD\r\n'), outputPath()]);
 
     expect(result.code).toBe(0);
     expect(readOutput()).toMatchObject({ items: [{ title: 'A', artist: 'B' }, { title: 'C', artist: 'D' }] });

@@ -109,7 +109,7 @@ export function addSongSheetMarkup(state: AddSongSheetState): string {
     title: escapeHtml(copy.addSong),
     closeLabel: escapeAttribute(practiceScreenCopy(state.locale).closeSheet),
     body: listScreen !== null
-      ? `${listScreen}${fileInput}`
+      ? listScreen
       : `<p class="sheet-message" data-add-song-message role="status">${escapeHtml(state.message)}</p>${copied}${link}${entry}<button class="button button-secondary button-wide" type="button" data-action="pick-song-file" data-sheet-control="pick-song-file">${escapeHtml(copy.pickFile)}</button>${fileInput}`
   });
 }

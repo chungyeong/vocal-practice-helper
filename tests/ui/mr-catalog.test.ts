@@ -174,6 +174,7 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
 
       const button = entry();
       expect(button?.textContent).toBe(COPY.entry);
+      expect(button?.hidden).toBe(false);
       const linkRow = element('[data-sheet="add-song"] [data-youtube-link-row]');
       const fileRow = element('[data-sheet="add-song"] [data-action="pick-song-file"]');
       expect(linkRow.compareDocumentPosition(button as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -266,6 +267,17 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       expect(onAddYouTubeSong).toHaveBeenCalledTimes(2);
     });
 
+    it('does not repeat a failure said on the list on the link screen it goes back to', async () => {
+      const onAddYouTubeSong = vi.fn().mockRejectedValue(new Error('IndexedDB internal detail'));
+      await openList(host, { onAddYouTubeSong });
+      click('[data-mr-catalog-row="0"]');
+      await vi.waitFor(() => expect(message()?.textContent).toBe(youtubeCopy('ko').addFailed));
+
+      click('[data-action="close-mr-catalog"]');
+
+      expect(message()?.textContent).toBe('');
+    });
+
     it('opens a song without a video as the YouTube search outside the app, adding nothing', async () => {
       const onAddYouTubeSong = vi.fn(async () => youtubeSong());
       await openList(host, { onAddYouTubeSong });
@@ -329,6 +341,15 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       expect(rows()).toHaveLength(5);
     });
 
+    it('holds the link screen again in the sheet that is closed, so no list waits hidden in the page', async () => {
+      await openList(host);
+
+      click('[data-sheet="add-song"] [data-action="close-sheet"]');
+
+      expect(find('[data-mr-catalog]')).toBeNull();
+      expect(find('[data-mr-catalog-row]')).toBeNull();
+    });
+
     it('opens Home\'s link screen with the shared text when a share arrives on the list', async () => {
       const app = await openList(host, { platform: 'android' });
 
@@ -388,6 +409,7 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       await vi.waitFor(() => expect(status()?.textContent).toBe(COPY.loadFailed));
 
       expect(element('[data-action="retry-mr-catalog"]').textContent).toBe(COPY.retry);
+      expect(element('[data-action="retry-mr-catalog"]').hidden).toBe(false);
       expect(rows()).toHaveLength(0);
       expect(root.textContent).not.toContain('offline');
       click('[data-action="retry-mr-catalog"]');
@@ -591,14 +613,15 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
     });
 
     it('marks the title and the artist as the song\'s own words, which a language change leaves alone', async () => {
-      const spanish: MrCatalog = { ...CATALOG, items: [{ title: '다시 시도', artist: '목록을 불러오는 중…' }] };
-      const app = await openList('home', { loadMrCatalog: async () => spanish });
+      // Two Korean words the app's own copy translates ("Settings", "Warm up"): a song titled so keeps its words.
+      const ownWords: MrCatalog = { ...CATALOG, items: [{ title: '설정', artist: '목 풀기' }] };
+      const app = await openList('home', { loadMrCatalog: async () => ownWords });
 
       app.setLanguagePreference('en');
       await settle();
 
-      expect(rowTitles()).toEqual(['다시 시도']);
-      expect(element('[data-mr-catalog-artist]').textContent).toBe('목록을 불러오는 중…');
+      expect(rowTitles()).toEqual(['설정']);
+      expect(element('[data-mr-catalog-artist]').textContent).toBe('목 풀기');
     });
 
     it('names the search in a row without a video for a screen reader, with the words the MR link of a blocked video uses', async () => {
@@ -617,6 +640,7 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       await openList('home', { platform });
 
       expect(hint()?.textContent).toBe(text);
+      expect(hint()?.hidden).toBe(false);
     });
 
     it('says it also while the list loads and when it failed to load', async () => {

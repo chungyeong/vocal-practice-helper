@@ -339,14 +339,14 @@ describe('parseChartText', () => {
   });
 
   it('strips a BOM at the start of the file and the CR before each line break', () => {
-    const result = parse('﻿A - B\r\n# note\r\nC\tD\r\n\r\nE - F | https://youtu.be/' + ID + '\r\n');
+    const result = parse('\uFEFFA - B\r\n# note\r\nC\tD\r\n\r\nE - F | https://youtu.be/' + ID + '\r\n');
 
     expect(result.errors).toEqual([]);
     expect(result.items).toEqual([{ title: 'A', artist: 'B' }, { title: 'C', artist: 'D' }, { title: 'E', artist: 'F', videoId: ID }]);
   });
 
   it('strips a BOM before a "#" comment line as well', () => {
-    expect(parse('﻿# first line\nA - B').items).toEqual([{ title: 'A', artist: 'B' }]);
+    expect(parse('\uFEFF# first line\nA - B').items).toEqual([{ title: 'A', artist: 'B' }]);
   });
 
   it('keeps the first of two songs with the same title and artist, in NFC and without letter case', () => {

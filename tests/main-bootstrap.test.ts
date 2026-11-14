@@ -3770,6 +3770,21 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
     expect(root.querySelector('[data-action="retry-mr-catalog"]')).not.toBeNull();
   });
 
+  it.each([
+    ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a body that is not JSON', () => new Response('<!doctype html>', { status: 200 })]
+  ])('reports %s on the console, which is no message for the student', async (_name, respond) => {
+    vi.stubGlobal('__MR_CATALOG_AVAILABLE__', true);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    serveCatalog(respond);
+    await boot();
+    warn.mockClear();
+
+    await expect(loader()()).resolves.toBeNull();
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Vocal Drill: the popular-song list could not be read', expect.any(Error));
+  });
+
   it('adds the song of a row with a video to the store, and the same row finds that song again instead of adding another', async () => {
     vi.stubGlobal('__MR_CATALOG_AVAILABLE__', true);
     serveCatalog();

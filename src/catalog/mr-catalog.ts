@@ -176,7 +176,7 @@ export function parseChartText(text: string): { items: MrCatalogItem[]; errors: 
   const items: MrCatalogItem[] = [];
   const errors: ChartError[] = [];
   const seen = new Set<string>();
-  text.replace(/^﻿/, '').split('\n').forEach((rawLine, index) => {
+  text.replace(/^\uFEFF/, '').split('\n').forEach((rawLine, index) => {
     const line = rawLine.replace(/\r$/, '');
     if (line.trim() === '' || line.trimStart().startsWith('#')) {
       return;
