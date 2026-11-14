@@ -24,6 +24,9 @@ export const MR_CATALOG_MAX_ITEMS = 500;
 const MAX_TEXT_LENGTH = 80;
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+// Words a title or an artist never holds: a control character, the replacement character a broken encoding leaves, or the
+// "://" of a link that got into the words.
+const BROKEN_TEXT = /[\u0000-\u001F\u007F\uFFFD]|:\/\//u;
 
 /** What a check made of a file: the list it can use, if any, and each place the file differs from the rules. */
 interface Inspection {
@@ -66,9 +69,15 @@ function inspectItem(raw: unknown): { item: MrCatalogItem; videoIdProblem: boole
   if (title === null || codePointCount(title) < 1 || codePointCount(title) > MAX_TEXT_LENGTH) {
     return `has no title of 1-${MAX_TEXT_LENGTH} characters`;
   }
+  if (BROKEN_TEXT.test(title)) {
+    return 'has a title with a control character, a replacement character or "://"';
+  }
   const artist = raw.artist === undefined || raw.artist === null ? '' : cleanedText(raw.artist);
   if (artist === null || codePointCount(artist) > MAX_TEXT_LENGTH) {
     return `has no artist of 0-${MAX_TEXT_LENGTH} characters`;
+  }
+  if (BROKEN_TEXT.test(artist)) {
+    return 'has an artist with a control character, a replacement character or "://"';
   }
   const videoId = raw.videoId;
   if (videoId === undefined) {
@@ -176,8 +185,7 @@ export function parseChartText(text: string): { items: MrCatalogItem[]; errors: 
   const items: MrCatalogItem[] = [];
   const errors: ChartError[] = [];
   const seen = new Set<string>();
-  text.replace(/^\uFEFF/, '').split('\n').forEach((rawLine, index) => {
-    const line = rawLine.replace(/\r$/, '');
+  text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/).forEach((line, index) => {
     if (line.trim() === '' || line.trimStart().startsWith('#')) {
       return;
     }

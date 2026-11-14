@@ -30,7 +30,7 @@ describe('parseMrCatalog: the whole file', () => {
     expect(parseMrCatalog(catalog([{ title: 'A', artist: 'B' }]))).not.toBeNull();
   });
 
-  it.each(['2026-13-01', '2026-02-30', '2026-11-31', '2026-1-1', '20261114', '2026/11/14', '2026-11-14T00:00:00Z', '', 20261114, null])('refuses the updated value %j', (updated) => {
+  it.each(['2026-13-01', '2026-02-30', '2026-02-29', '1900-02-29', '2026-04-31', '2026-11-31', '2026-1-1', '20261114', '2026/11/14', '2026-11-14T00:00:00Z', '', 20261114, null])('refuses the updated value %j', (updated) => {
     expect(parseMrCatalog({ ...catalog([{ title: 'A', artist: 'B' }]), updated })).toBeNull();
   });
 
@@ -108,6 +108,44 @@ describe('parseMrCatalog: the songs', () => {
     for (const artist of [5, true, ['x'], { name: 'x' }]) {
       expect(parseMrCatalog(catalog([{ title: 'A', artist }]))?.items, JSON.stringify(artist)).toEqual([]);
     }
+  });
+
+  it('counts an artist after the NFC form and the trim, in code points, as a title is counted', () => {
+    const decomposed = '한'.repeat(30).normalize('NFD');
+    expect([...decomposed].length).toBeGreaterThan(80);
+
+    expect(parseMrCatalog(catalog([{ title: 'A', artist: decomposed }]))?.items).toEqual([{ title: 'A', artist: '한'.repeat(30) }]);
+    expect(parseMrCatalog(catalog([{ title: 'A', artist: `  ${title(80)}\n` }]))?.items).toEqual([{ title: 'A', artist: title(80) }]);
+    expect(parseMrCatalog(catalog([{ title: 'A', artist: '🎤'.repeat(80) }]))?.items).toHaveLength(1);
+    expect(parseMrCatalog(catalog([{ title: 'A', artist: '🎤'.repeat(81) }]))?.items).toEqual([]);
+    expect(parseMrCatalog(catalog([{ title: 'A', artist: `${title(80)} ` }]))?.items).toHaveLength(1);
+  });
+
+  const BROKEN = [
+    ['a NUL', '\u0000'],
+    ['a bell', '\u0007'],
+    ['a TAB', '\t'],
+    ['a line feed', '\n'],
+    ['the last C0 control', '\u001F'],
+    ['DEL', '\u007F'],
+    ['a replacement character', '\uFFFD'],
+    ['a link inside', 'https://youtu.be/x']
+  ] as const;
+
+  it.each(BROKEN)('drops a song whose title holds %s in the middle, and one whose artist does', (_name, bad) => {
+    const items = [{ title: `Ab${bad}cd`, artist: 'x' }, { title: 'Ok', artist: `Ab${bad}cd` }, { title: 'Fine', artist: 'x' }];
+
+    expect(titles(catalog(items))).toEqual(['Fine']);
+    expect(checkMrCatalogStrict(catalog(items))).toHaveLength(2);
+  });
+
+  it.each(['\u0020', '\u0080', 'é', '한', '🎤', '- :', 'a/b', 'http', 'https:/x', 'ftp:/'])('keeps a song whose words hold %j', (text) => {
+    expect(titles(catalog([{ title: `A${text}B`, artist: `C${text}D` }]))).toEqual([`A${text}B`]);
+  });
+
+  it('judges the words after the trim, so a control character at the very end of a title goes with the trim only when it is white space', () => {
+    expect(titles(catalog([{ title: 'A\n', artist: '' }]))).toEqual(['A']);
+    expect(titles(catalog([{ title: 'A\u0007', artist: '' }]))).toEqual([]);
   });
 
   it.each([null, 'song', 5, ['A', 'B']])('drops an item that is not an object: %j', (item) => {
@@ -369,6 +407,57 @@ describe('parseChartText', () => {
 
   it('accepts a title and an artist of 80 code points', () => {
     expect(parse(`${'가'.repeat(80)} - ${'나'.repeat(80)}`).errors).toEqual([]);
+  });
+
+  it('splits lines on CRLF, LF and CR alike, and numbers them in that order', () => {
+    const result = parse('A - B\rC\tD\r\nE - F\nbad | nope\rG - H');
+
+    expect(result.items.map((item) => item.title)).toEqual(['A', 'C', 'E', 'G']);
+    expect(result.errors.map((error) => error.line)).toEqual([4]);
+  });
+
+  it('reads a CR-only chart as one song a line', () => {
+    expect(parse('Hype Boy\tNewJeans\rLove Dive\tIVE\rDitto\tNewJeans\r').items).toEqual([
+      { title: 'Hype Boy', artist: 'NewJeans' },
+      { title: 'Love Dive', artist: 'IVE' },
+      { title: 'Ditto', artist: 'NewJeans' }
+    ]);
+  });
+
+  it.each([
+    ['a bar with no space before the link', 'Hype Boy - NewJeans |https://youtu.be/dQw4w9WgXcQ'],
+    ['a bar with no space after it', 'Love Dive - IVE| https://youtu.be/dQw4w9WgXcQ'],
+    ['a link after a third column', 'Ditto\tNewJeans\thttps://youtu.be/dQw4w9WgXcQ'],
+    ['a pasted table row', '1\t46542\tSupernova\taespa'],
+    ['a link as the title', 'https://youtu.be/dQw4w9WgXcQ - Someone'],
+    ['a replacement character', 'Br\uFFFDken - Artist'],
+    ['a NUL', 'Ti\u0000tle - Artist'],
+    ['a bell in the artist', 'Title - Art\u0007ist']
+  ])('reports a line with %s instead of writing it into a title or an artist', (_name, line) => {
+    const result = parse(`Good - One\n${line}\nGood - Two`);
+
+    expect(result.items.map((item) => item.title)).toEqual(['Good', 'Good']);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]?.line).toBe(2);
+  });
+
+  it('splits at the first TAB, so a second TAB is part of the artist and the line is refused for it', () => {
+    const result = parse('A\tB\tC');
+
+    expect(result.items).toEqual([]);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]?.reason).toContain('artist');
+    expect(result.errors[0]?.reason).not.toContain('title');
+  });
+
+  it('counts 500 by songs, not by lines: a header, blank lines, comments and duplicates before them do not count', () => {
+    const songs = Array.from({ length: 500 }, (_, index) => `Song ${index} - Artist`);
+    const text = ['# header', '', '   ', ...songs.slice(0, 10), ...songs.slice(0, 10), '# note', ...songs.slice(10)].join('\n');
+
+    const result = parse(text);
+
+    expect(result.errors).toEqual([]);
+    expect(result.items).toHaveLength(500);
   });
 
   it('reports more than 500 songs as an error and keeps the first 500', () => {

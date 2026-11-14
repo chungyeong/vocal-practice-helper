@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkMrCatalogStrict, parseMrCatalog } from '../../src/catalog/mr-catalog';
+import { MR_CATALOG_PATH } from '../../vite.config';
 
 // Redesign 2026-11 §7 "R2-3 구현 기준" 스크립트: scripts/build-mr-catalog.mjs <chart> [output] run as the owner runs it,
 // in a child process, always with an output path in a temp folder; it writes nothing when a line is bad, takes today's
@@ -41,7 +42,7 @@ function run(args: string[], options: { nodeArgs?: string[]; env?: Record<string
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
-function chart(text: string): string {
+function chart(text: string | Uint8Array): string {
   const path = join(dir, 'chart.txt');
   writeFileSync(path, text);
   return path;
@@ -204,49 +205,260 @@ describe('build-mr-catalog.mjs: today\'s local date', () => {
   });
 });
 
-describe('build-mr-catalog.mjs: no network', () => {
-  /** A preload that records every fetch, socket and name lookup the process tries, in a file. */
-  function recorder(): string {
-    const log = join(dir, 'network.log');
-    const preload = join(dir, 'record-network.mjs');
+describe('build-mr-catalog.mjs: input it refuses', () => {
+  const GOOD = '{"version":1,"updated":"2026-01-01","items":[{"title":"Keep","artist":"Me"}]}';
+
+  function withEarlierOutput(): void {
+    mkdirSync(join(dir, 'out'));
+    writeFileSync(outputPath(), GOOD);
+  }
+
+  it.each([
+    ['an empty file', ''],
+    ['only comments and blank lines', '# only a note\n\n   \n\t\n'],
+    ['only a BOM', '﻿']
+  ])('refuses a chart of %s with 0 songs: nothing is written and the earlier list stays', (_name, text) => {
+    withEarlierOutput();
+
+    const result = run([chart(text), outputPath()]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('no songs');
+    expect(readFileSync(outputPath(), 'utf8')).toBe(GOOD);
+  });
+
+  it('refuses a chart of 0 songs without an earlier output as well, and writes no file', () => {
+    expect(run([chart('\n'), outputPath()]).code).toBe(1);
+    expect(existsSync(outputPath())).toBe(false);
+  });
+
+  it.each([
+    ['a list file given as the chart', '{\n  "version": 1,\n  "items": []\n}\n'],
+    ['a JSON array', '[{"title": "A"}]'],
+    ['a list after a BOM and blank lines', '﻿\n  \n{"version": 1}'],
+    ['a bracket title on the first line', '[MV] Title - Artist\nOther - Song']
+  ])('refuses %s, which starts with { or [, and tells why', (_name, text) => {
+    withEarlierOutput();
+
+    const result = run([chart(text), outputPath()]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/starts with \{ or \[/);
+    expect(readFileSync(outputPath(), 'utf8')).toBe(GOOD);
+  });
+
+  it('takes a { or [ after the first line as an ordinary title', () => {
+    expect(run([chart('# first\n[MV] Title - Artist\n{x} - Y'), outputPath()]).code).toBe(0);
+    expect(readOutput()).toMatchObject({ items: [{ title: '[MV] Title', artist: 'Artist' }, { title: '{x}', artist: 'Y' }] });
+  });
+
+  it('refuses an output that is the chart file, whichever way it is spelled, and leaves the chart as it was', () => {
+    const input = chart('A - B\n');
+    symlinkSync(input, join(dir, 'link.txt'));
+
+    for (const output of [input, join(dir, '.', 'chart.txt'), join(dir, 'link.txt'), 'chart.txt']) {
+      const result = run([input, output]);
+
+      expect(result.code, output).toBe(1);
+      expect(result.stderr, output).toContain('same file');
+      expect(readFileSync(input, 'utf8'), output).toBe('A - B\n');
+    }
+  });
+
+  it('writes to a different file that does not exist yet, though it sits beside the chart', () => {
+    const input = chart('A - B\n');
+
+    expect(run([input, join(dir, 'chart.json')]).code).toBe(0);
+    expect(readFileSync(input, 'utf8')).toBe('A - B\n');
+  });
+
+  it.each([
+    ['CP949 (an Excel text file)', Uint8Array.from([0x54, 0x20, 0x2d, 0x20, 0xc7, 0xd1, 0xb1, 0xdb, 0x0a])],
+    ['UTF-16 with a BOM', Buffer.from('﻿A - B\n', 'utf16le')],
+    ['UTF-16 big endian', Uint8Array.from([0xfe, 0xff, 0x00, 0x41, 0x00, 0x0a])],
+    ['a truncated UTF-8 character', Uint8Array.from([0x41, 0x20, 0x2d, 0x20, 0xed, 0x95])]
+  ])('refuses a chart in %s and names the encoding, writing nothing', (_name, bytes) => {
+    withEarlierOutput();
+    const input = chart(bytes);
+
+    const result = run([input, outputPath()]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('UTF-8');
+    expect(result.stderr).toContain(input);
+    expect(readFileSync(outputPath(), 'utf8')).toBe(GOOD);
+  });
+
+  it('reads UTF-8 with and without a BOM, and plain ASCII', () => {
+    for (const bytes of [Buffer.from('﻿한 - 가\n'), Buffer.from('한 - 가\n'), Buffer.from('A - B\n')]) {
+      expect(run([chart(bytes), outputPath()]).code).toBe(0);
+    }
+    expect(readOutput()).toMatchObject({ items: [{ title: 'A', artist: 'B' }] });
+  });
+
+  it('refuses a chart in CR-only lines no more: it reads each line as a song', () => {
+    expect(run([chart('Hype Boy\tNewJeans\rLove Dive\tIVE\rDitto\tNewJeans\r'), outputPath()]).code).toBe(0);
+    expect((readOutput() as { items: unknown[] }).items).toHaveLength(3);
+  });
+
+  it('reports a line with a link mixed into the words, with its number', () => {
+    const result = run([chart('A - B\nHype Boy - NewJeans |https://youtu.be/dQw4w9WgXcQ\n'), outputPath()]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(':2:');
+  });
+});
+
+describe('build-mr-catalog.mjs: the write', () => {
+  const GOOD = '{"version":1,"updated":"2026-01-01","items":[{"title":"Keep","artist":"Me"}]}';
+
+  /** A preload that makes every file write stop half way, as a full disk or a killed process would. */
+  function failingWrites(): string {
+    const preload = join(dir, 'fail-writes.mjs');
     writeFileSync(preload, `
-      import { appendFileSync } from 'node:fs';
-      import net from 'node:net';
-      import dns from 'node:dns';
-      const note = (what) => appendFileSync(${JSON.stringify(log)}, what + '\\n');
-      globalThis.fetch = () => { note('fetch'); throw new Error('network is not allowed'); };
-      const connect = net.Socket.prototype.connect;
-      net.Socket.prototype.connect = function (...args) { note('connect'); return connect.apply(this, args); };
-      const lookup = dns.lookup;
-      dns.lookup = function (...args) { note('lookup'); return lookup.apply(this, args); };
+      import fs from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const write = fs.writeFileSync;
+      fs.writeFileSync = (path, data, ...rest) => {
+        write(path, String(data).slice(0, 10), ...rest);
+        throw new Error('disk full');
+      };
+      syncBuiltinESMExports();
     `);
     return preload;
   }
-  const attempts = () => (existsSync(join(dir, 'network.log')) ? readFileSync(join(dir, 'network.log'), 'utf8').trim().split('\n') : []);
 
-  it('makes no request while it builds a catalog with links', () => {
-    const preload = recorder();
+  it('keeps the earlier list whole when the write fails half way, and leaves no half-written file beside it', () => {
+    mkdirSync(join(dir, 'out'));
+    writeFileSync(outputPath(), GOOD);
 
-    const result = run([chart(`A - B | https://youtu.be/${ID}\nC - D\n`), outputPath()], { nodeArgs: ['--import', pathToFileURL(preload).href] });
+    const result = run([chart('A - B'), outputPath()], { nodeArgs: ['--import', pathToFileURL(failingWrites()).href] });
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('disk full');
+    expect(readFileSync(outputPath(), 'utf8')).toBe(GOOD);
+    expect(readdirSync(join(dir, 'out'))).toEqual(['mr-catalog.json']);
+  });
+
+  it('leaves only the list in its folder after a good write, whose temporary file is gone', () => {
+    expect(run([chart('A - B'), outputPath()]).code).toBe(0);
+
+    expect(readdirSync(join(dir, 'out'))).toEqual(['mr-catalog.json']);
+  });
+
+  it('would catch a write that goes straight to the output (the failing preload is not blind)', () => {
+    const probe = join(dir, 'probe.mjs');
+    writeFileSync(probe, `import { writeFileSync } from 'node:fs'; try { writeFileSync(${JSON.stringify(join(dir, 'direct.json'))}, '0123456789abcdef'); } catch {}`);
+
+    spawnSync(process.execPath, ['--import', pathToFileURL(failingWrites()).href, probe], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+
+    expect(readFileSync(join(dir, 'direct.json'), 'utf8')).toBe('0123456789');
+  });
+});
+
+describe('build-mr-catalog.mjs: where the build looks for the list', () => {
+  it('writes by default exactly where the build reads the list from', () => {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `const script = await import(${JSON.stringify(pathToFileURL(SCRIPT).href)}); console.log(script.DEFAULT_OUTPUT);`], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+
+    expect(result.stdout.trim()).toBe(MR_CATALOG_PATH);
+    expect(MR_CATALOG_PATH).toBe(join(REPO, 'public', 'catalog', 'mr-catalog.json'));
+  });
+});
+
+describe('build-mr-catalog.mjs: updated is the local date of the PC when the whole script runs', () => {
+  /** The calendar date in a zone, as the PC there would show it. */
+  const dateIn = (timeZone: string, at: Date) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+
+  it.each(['Pacific/Kiritimati', 'Etc/GMT+12', 'Asia/Seoul', 'America/Los_Angeles'])('writes the date of %s', (timeZone) => {
+    const before = new Date();
+    run([chart('A - B'), outputPath()], { env: { TZ: timeZone } });
+    const after = new Date();
+
+    const written = (readOutput() as { updated: string }).updated;
+    expect([dateIn(timeZone, before), dateIn(timeZone, after)]).toContain(written);
+  });
+
+  it('differs from the UTC date in at least one of the two zones at the far ends of the clock', () => {
+    const now = new Date();
+
+    expect(new Set([dateIn('Pacific/Kiritimati', now), dateIn('Etc/GMT+12', now), dateIn('UTC', now)]).size).toBeGreaterThan(1);
+  });
+});
+
+describe('build-mr-catalog.mjs: no network', () => {
+  const LOG = () => join(dir, 'network.log');
+  /** A preload that notes every way a process can reach the network or start another program, and still does it. */
+  function recorder(): string {
+    const preload = join(dir, 'record-network.mjs');
+    writeFileSync(preload, `
+      import { appendFileSync } from 'node:fs';
+      import { createRequire, syncBuiltinESMExports } from 'node:module';
+      const require = createRequire(import.meta.url);
+      const note = (what) => appendFileSync(${JSON.stringify(LOG())}, what + '\\n');
+      const wrap = (owner, name, label) => {
+        const original = owner[name];
+        owner[name] = function (...args) { note(label); return original.apply(this, args); };
+      };
+      globalThis.fetch = () => { note('fetch'); throw new Error('network is not allowed'); };
+      globalThis.WebSocket = class { constructor() { note('websocket'); throw new Error('network is not allowed'); } };
+      wrap(require('node:net').Socket.prototype, 'connect', 'net');
+      const dns = require('node:dns');
+      for (const name of ['lookup', 'resolve', 'resolve4', 'resolve6', 'resolveAny', 'reverse']) { wrap(dns, name, 'dns.' + name); wrap(dns.promises, name === 'lookup' ? 'lookup' : name, 'dns.promises.' + name); }
+      wrap(require('node:http'), 'request', 'http');
+      wrap(require('node:http'), 'get', 'http');
+      wrap(require('node:https'), 'request', 'https');
+      wrap(require('node:https'), 'get', 'https');
+      wrap(require('node:dgram').Socket.prototype, 'send', 'dgram');
+      wrap(require('node:dgram').Socket.prototype, 'connect', 'dgram');
+      const child = require('node:child_process');
+      for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']) { wrap(child, name, 'child_process.' + name); }
+      syncBuiltinESMExports();
+    `);
+    return preload;
+  }
+  const attempts = () => (existsSync(LOG()) ? readFileSync(LOG(), 'utf8').trim().split('\n') : []);
+  const withRecorder = () => ({ nodeArgs: ['--import', pathToFileURL(recorder()).href] });
+
+  it('makes no request, lookup, socket or child process while it builds a catalog with links', () => {
+    const result = run([chart(`A - B | https://youtu.be/${ID}\nC - D\n`), outputPath()], withRecorder());
 
     expect(result.code).toBe(0);
     expect(result.stderr).toBe('');
     expect(attempts()).toEqual([]);
   });
 
-  it('would record a fetch if the script made one (the recorder is not blind)', () => {
-    const preload = recorder();
+  it('makes none either when the chart is refused', () => {
+    const result = run([chart('bad | nope\n'), outputPath()], withRecorder());
+
+    expect(result.code).toBe(1);
+    expect(attempts()).toEqual([]);
+  });
+
+  // Each channel is tried from a probe, so a recorder that is blind to one of them shows here.
+  it.each([
+    ['fetch', 'try { await fetch("https://example.com/"); } catch {}', 'fetch'],
+    ['websocket', 'try { new WebSocket("wss://example.com/"); } catch {}', 'websocket'],
+    ['net', 'import net from "node:net"; const s = net.connect(9, "127.0.0.1"); s.on("error", () => {}); s.destroy();', 'net'],
+    ['dns.lookup', 'import dns from "node:dns"; dns.lookup("localhost", () => {});', 'dns.lookup'],
+    ['dns.promises.lookup', 'import dns from "node:dns"; await dns.promises.lookup("localhost").catch(() => {});', 'dns.promises.lookup'],
+    ['dns.resolve4', 'import dns from "node:dns"; dns.resolve4("localhost", () => {});', 'dns.resolve4'],
+    ['dns.promises.resolve4', 'import dns from "node:dns"; await dns.promises.resolve4("localhost").catch(() => {});', 'dns.promises.resolve4'],
+    ['http', 'import http from "node:http"; http.get("http://127.0.0.1:9/", () => {}).on("error", () => {}).destroy();', 'http'],
+    ['https', 'import https from "node:https"; https.get("https://127.0.0.1:9/", () => {}).on("error", () => {}).destroy();', 'https'],
+    ['dgram', 'import dgram from "node:dgram"; const u = dgram.createSocket("udp4"); u.on("error", () => {}); u.send("x", 9, "127.0.0.1", () => u.close()); setTimeout(() => u.close(), 50);', 'dgram'],
+    ['child_process', 'import cp from "node:child_process"; cp.spawnSync("true");', 'child_process.spawnSync']
+  ])('would record %s if the script used it (the recorder is not blind)', (_name, source, label) => {
     const probe = join(dir, 'probe.mjs');
-    writeFileSync(probe, 'try { await fetch("https://example.com/"); } catch {}');
+    writeFileSync(probe, source);
 
-    spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, probe], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    spawnSync(process.execPath, ['--import', pathToFileURL(recorder()).href, probe], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
 
-    expect(attempts()).toEqual(['fetch']);
+    expect(attempts()).toContain(label);
   });
 
   it('names no network module in its source', () => {
     const source = readFileSync(SCRIPT, 'utf8');
 
-    expect(source).not.toMatch(/fetch\s*\(|node:https?|node:net|node:dns|XMLHttpRequest|WebSocket/);
+    expect(source).not.toMatch(/fetch\s*\(|node:https?|node:net|node:dns|node:dgram|node:child_process|XMLHttpRequest|WebSocket/);
   });
 });

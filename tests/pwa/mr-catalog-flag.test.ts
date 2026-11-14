@@ -1,16 +1,18 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import viteConfig, { createViteConfig } from '../../vite.config';
+import { parseMrCatalog } from '../../src/catalog/mr-catalog';
+import viteConfig, { createViteConfig, MR_CATALOG_PATH } from '../../vite.config';
 
 // Redesign 2026-11 §7 "R2-3 구현 기준" 진입: the build decides whether the popular-song entry shows, from the list file
 // it bundles; a file the app would not read whole stops the build, so a hand edit cannot ship a build without the entry.
 
 const FIXTURE_PATH = join(import.meta.dirname, '..', 'fixtures', 'mr-catalog.json');
 const ADMOB_PATH = join(import.meta.dirname, '..', '..', 'admob.config.json');
-const PUBLIC_PATH = join(import.meta.dirname, '..', '..', 'public');
+const REPO_PATH = join(import.meta.dirname, '..', '..');
+const PUBLIC_PATH = join(REPO_PATH, 'public');
 const BUILD = { command: 'build', mode: 'production' };
 const GOOD_SONG = { title: 'A', artist: 'B' };
 
@@ -21,6 +23,24 @@ async function fixture(name: string, content: unknown): Promise<string> {
   await writeFile(path, typeof content === 'string' ? content : JSON.stringify(content));
   return path;
 }
+
+/** Whether the list file of the repository is there with a song in it, as the owner's first commit of it will make true. */
+function repositoryHasList(): boolean {
+  return existsSync(MR_CATALOG_PATH) && (parseMrCatalog(JSON.parse(readFileSync(MR_CATALOG_PATH, 'utf8')))?.items.length ?? 0) > 0;
+}
+
+const titlesOf = (file: string): string => {
+  try {
+    return JSON.stringify(parseMrCatalog(JSON.parse(readFileSync(file, 'utf8')))?.items.map((item) => item.title));
+  } catch {
+    return '';
+  }
+};
+/** Whether a JSON file holds the songs of the test list, whatever its layout. */
+const holdsFixtureSongs = (file: string): boolean => titlesOf(file) === titlesOf(FIXTURE_PATH);
+const jsonFiles = (folder: string): string[] => (existsSync(folder)
+  ? readdirSync(folder, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? jsonFiles(join(folder, entry.name)) : entry.name.endsWith('.json') ? [join(folder, entry.name)] : []))
+  : []);
 
 const flagOf = (path: string, env: { command: string; mode: string } = BUILD) => createViteConfig(env, ADMOB_PATH, path).define?.__MR_CATALOG_AVAILABLE__;
 
@@ -87,7 +107,7 @@ describe('the popular-song entry flag of the build', () => {
     const configure = (): unknown => viteConfig({ command: 'build', mode: 'production', isSsrBuild: false, isPreview: false });
     const flag = (config: unknown) => (config as { define?: Record<string, string> }).define?.__MR_CATALOG_AVAILABLE__;
 
-    expect(flag(configure())).toBe('false');
+    expect(flag(configure())).toBe(String(repositoryHasList()));
     process.env.VOCAL_DRILL_MR_CATALOG = FIXTURE_PATH;
     expect(flag(configure())).toBe('true');
     process.env.VOCAL_DRILL_MR_CATALOG = join(directory, 'absent-by-env.json');
@@ -96,12 +116,37 @@ describe('the popular-song entry flag of the build', () => {
     expect(() => configure()).toThrow('bad-by-env.json');
   });
 
-  it('keeps the test list out of public/, whose files the build ships', () => {
-    const fixtureText = readFileSync(FIXTURE_PATH, 'utf8');
-    const shipped = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory()
-      ? shipped(join(folder, entry.name))
-      : [join(folder, entry.name)]));
+  it('looks for the list at public/catalog/mr-catalog.json when no path is given, where the script writes it', () => {
+    expect(MR_CATALOG_PATH).toBe(join(PUBLIC_PATH, 'catalog', 'mr-catalog.json'));
+    expect(flagOf(MR_CATALOG_PATH)).toBe(String(repositoryHasList()));
+  });
 
-    expect(shipped(PUBLIC_PATH).filter((file) => readFileSync(file, 'utf8') === fixtureText)).toEqual([]);
+  it.each([
+    ['CP949 (an Excel text file)', Uint8Array.from([0x7b, 0x22, 0xc7, 0xd1, 0x22, 0x7d])],
+    ['UTF-16 with a BOM', Buffer.from('\uFEFF{"version": 1}', 'utf16le')]
+  ])('stops the build for a list file in %s, naming the encoding', async (_name, bytes) => {
+    const path = join(directory, `encoded-${bytes.length}.json`);
+    await writeFile(path, bytes);
+
+    expect(() => flagOf(path)).toThrow(/UTF-8/);
+    expect(() => flagOf(path)).toThrow(path);
+  });
+
+  it('reads a list saved as UTF-8 with a BOM', async () => {
+    const text = JSON.stringify({ version: 1, updated: '2026-11-14', items: [{ title: '한', artist: '' }] });
+
+    expect(flagOf(await fixture('bom.json', `\uFEFF${text}`))).toBe('true');
+  });
+
+  it('keeps the test list out of public/ and dist/, whose files the build ships: no JSON there holds its songs, however it is laid out', () => {
+    expect([...jsonFiles(PUBLIC_PATH), ...jsonFiles(join(REPO_PATH, 'dist'))].filter(holdsFixtureSongs)).toEqual([]);
+  });
+
+  it('recognises the test list in a copy that is laid out differently (the check above is not blind)', async () => {
+    const compact = await fixture('compact-copy.json', JSON.stringify(JSON.parse(readFileSync(FIXTURE_PATH, 'utf8'))));
+
+    expect(readFileSync(compact, 'utf8')).not.toBe(readFileSync(FIXTURE_PATH, 'utf8'));
+    expect(holdsFixtureSongs(compact)).toBe(true);
+    expect(holdsFixtureSongs(await fixture('other.json', { version: 1, updated: '2026-11-14', items: [{ title: 'Other', artist: '' }] }))).toBe(false);
   });
 });

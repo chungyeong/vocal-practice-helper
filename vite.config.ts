@@ -37,14 +37,16 @@ function readAdmobConfig(path: string): AdIds {
   return config;
 }
 
-const MR_CATALOG_PATH = fileURLToPath(new URL('./public/catalog/mr-catalog.json', import.meta.url));
+// Where the build looks for the list unless the path variable names another: the file scripts/build-mr-catalog.mjs writes by default.
+export const MR_CATALOG_PATH = fileURLToPath(new URL('./public/catalog/mr-catalog.json', import.meta.url));
 /** Names another popular-song list file than the bundled one; the e2e build uses it with a list under tests/. */
 const MR_CATALOG_PATH_ENV = 'VOCAL_DRILL_MR_CATALOG';
 
 /**
  * Whether the app shows its popular-song entry (redesign §7 R2-3, 진입): the list file exists and holds a song. A file
  * the app would not read whole stops the build, so a hand edit cannot ship a build without the entry or with a song
- * missing. The test mode never reads the file, so a list committed later changes no test.
+ * missing. The file is read as UTF-8 (a BOM is dropped); another encoding stops the build. The test mode never reads the
+ * file, so the define of the unit tests stays false whatever the repository holds; a test that needs the real path passes it.
  */
 export function mrCatalogAvailable(env: { mode: string }, path: string): boolean {
   if (env.mode === 'test') {
@@ -52,12 +54,12 @@ export function mrCatalogAvailable(env: { mode: string }, path: string): boolean
   }
   let text: string;
   try {
-    text = readFileSync(path, 'utf8');
+    text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path));
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
       return false;
     }
-    throw new Error(`Could not read the popular-song list ${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    throw new Error(`Could not read the popular-song list ${path} as UTF-8: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   let parsed: unknown;
   try {
