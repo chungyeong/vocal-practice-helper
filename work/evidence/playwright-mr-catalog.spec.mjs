@@ -62,10 +62,12 @@ async function serveCatalog(page, body = FIXTURE_TEXT, status = 200) {
   return served;
 }
 
-/** A list of 500 songs, the first with a title and an artist too long for one line (and within the 80 characters the file allows). */
+/** A list of 500 songs: the first with a title and an artist too long for one line (and within the 80 characters the file allows), the next two with no artist. */
 function longCatalog() {
   const items = Array.from({ length: 500 }, (_, index) => ({ title: `Song number ${index + 1}`, artist: `Artist ${index + 1}`, ...(index % 2 === 0 ? { videoId: VIDEO } : {}) }));
   items[0] = { title: 'A title that is far too long to fit on one line of a narrow phone screen', artist: 'An artist whose name is also very long indeed, to be cut as well', videoId: VIDEO };
+  items[1] = { title: 'A song with no artist', artist: '', videoId: VIDEO };
+  items[2] = { title: 'A song with no artist and no video', artist: '' };
   return JSON.stringify({ version: 1, updated: '2026-11-14', items });
 }
 
@@ -141,6 +143,7 @@ for (const width of [320, 360]) {
       const scrolled = (element) => element.scrollHeight > element.clientHeight + 1 && ['auto', 'scroll'].includes(getComputedStyle(element).overflowY);
       return {
         shortestRow: Math.min(...rowBoxes),
+        noArtistRows: Array.from(document.querySelectorAll('[data-mr-catalog-row]')).filter((row) => row.querySelector('[data-mr-catalog-artist]')?.textContent === '').map((row) => row.getBoundingClientRect().height),
         titleCut: title.scrollWidth > title.clientWidth,
         titleEllipsis: titleStyle.textOverflow === 'ellipsis' && titleStyle.whiteSpace === 'nowrap',
         titleHeight: title.getBoundingClientRect().height,
@@ -151,6 +154,8 @@ for (const width of [320, 360]) {
       };
     });
     expect(measured.shortestRow).toBeGreaterThanOrEqual(44);
+    expect(measured.noArtistRows.length).toBeGreaterThanOrEqual(2);
+    expect(Math.min(...measured.noArtistRows)).toBeGreaterThanOrEqual(44);
     expect(measured.titleCut).toBe(true);
     expect(measured.titleEllipsis).toBe(true);
     expect(measured.titleHeight).toBeLessThan(measured.titleLine * 1.6);

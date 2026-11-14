@@ -581,6 +581,9 @@ interface LibraryViewState {
   songTakes: SongTakes;
 }
 
+/** A read of the popular-song list that takes longer counts as a failure (redesign §7 R2-3, read). */
+const CATALOG_READ_LIMIT_MS = 10_000;
+
 export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): LocalPracticeApp {
   const platform: AppPlatform = options.platform ?? 'web';
   let view: View = initialView(platform, options);
@@ -1062,7 +1065,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       sheetFocusables(adChoiceSheet)[0]?.focus();
     }
     if (addingSong) {
-      root.querySelectorAll<HTMLButtonElement>('[data-tab-screen] button, [data-tab-bar] button, [data-sheet-layer] button').forEach((button) => {
+      // A row of the popular-song list stays focusable, so the focus stays where it was pressed; the press itself is ignored.
+      root.querySelectorAll<HTMLButtonElement>('[data-tab-screen] button, [data-tab-bar] button, [data-sheet-layer] button:not([data-mr-catalog-row])').forEach((button) => {
         button.disabled = true;
       });
     }
@@ -2219,12 +2223,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (catalogItems !== null || catalogReading !== null) {
       return;
     }
-    // A loader that throws or rejects reads as a list that could not be read, which the list screen says with its retry.
-    catalogReading = new Promise<MrCatalog | null>((resolve) => {
+    // A loader that throws or rejects reads as a list that could not be read, which the list screen says with its retry; so
+    // does one that is not done in 10 seconds, whose late answer then counts for nothing.
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    const read = new Promise<MrCatalog | null>((resolve) => {
       resolve(options.loadMrCatalog ? options.loadMrCatalog() : null);
-    })
-      .catch(() => null)
+    }).catch(() => null);
+    const tooLong = new Promise<null>((resolve) => {
+      limit = setTimeout(() => resolve(null), CATALOG_READ_LIMIT_MS);
+    });
+    catalogReading = Promise.race([read, tooLong])
       .then((catalog) => {
+        clearTimeout(limit);
         catalogReading = null;
         catalogItems = catalog?.items ?? null;
         if (catalogScreen === 'list' && addSongSheetShown()) {
@@ -2521,7 +2531,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   // While a song is being prepared in Practice, its add-song sheet takes no press (redesign §4 R1-4, adding a song).
   const disableAddSongControls = () => {
-    root.querySelectorAll<HTMLButtonElement | HTMLInputElement>('[data-sheet-layer="add-song"] button, [data-sheet-layer="add-song"] input').forEach((control) => {
+    root.querySelectorAll<HTMLButtonElement | HTMLInputElement>('[data-sheet-layer="add-song"] button:not([data-mr-catalog-row]), [data-sheet-layer="add-song"] input').forEach((control) => {
       control.disabled = true;
     });
   };
@@ -2746,6 +2756,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       case 'retry-mr-catalog':
         startCatalogRead();
         redrawCatalogBody();
+        // The retry button is gone with the failure line: the focus goes to the field of the list that is drawn.
+        root.querySelector<HTMLElement>('[data-sheet="add-song"] input[name="mr-search"]')?.focus();
         return true;
       default:
         openCatalogSong(target);

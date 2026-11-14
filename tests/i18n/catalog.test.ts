@@ -1251,12 +1251,21 @@ describe('popular-song MR list copy (redesign §7 R2-3)', () => {
     }
   });
 
-  it.each(FIELDS)('writes %s differently in each of the six languages, except a word that is the same in two', (field) => {
-    const lines = LOCALES.map((locale) => mrCatalogCopy(locale)[field]);
+  // The pairs of languages that may write a field the same, as "field:first:second"; none now. A line left in another
+  // language's words is told by it, and a pair that is the same on purpose is named here.
+  const ALLOWED_SAME = new Set<string>();
 
-    expect(new Set(lines).size).toBeGreaterThanOrEqual(5);
-    expect(mrCatalogCopy('zh-CN')[field]).not.toBe(mrCatalogCopy('en')[field]);
-    expect(mrCatalogCopy('es')[field]).not.toBe(mrCatalogCopy('en')[field]);
+  it.each(FIELDS)('writes %s differently in every pair of the six languages, except the pairs named as allowed', (field) => {
+    const same: string[] = [];
+    LOCALES.forEach((first, index) => {
+      LOCALES.slice(index + 1).forEach((second) => {
+        if (mrCatalogCopy(first)[field] === mrCatalogCopy(second)[field] && !ALLOWED_SAME.has(`${field}:${first}:${second}`)) {
+          same.push(`${first} and ${second}`);
+        }
+      });
+    });
+
+    expect(same).toEqual([]);
   });
 
   it('keeps the back line pointing back and the two hints as full sentences or instructions of the share and the paste', () => {

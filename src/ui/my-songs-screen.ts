@@ -156,10 +156,10 @@ function mrCatalogRowMarkup(locale: AppLocale, item: MrCatalogItem, index: numbe
   if (item.videoId === undefined) {
     // The search opens outside the app as the MR search of a blocked video does; Android hands it to the YouTube app.
     const searchName = `<span class="visually-hidden">${escapeHtml(youtubeCopy(locale).searchMr)}</span>`;
-    return `<li data-patch-key="mr-row-${index}"><a class="mr-catalog-row" href="${escapeAttribute(catalogSearchUrl(item))}" target="_blank" rel="noopener noreferrer" data-mr-catalog-row="${index}">${text}${searchName}</a></li>`;
+    return `<li data-patch-key="mr-row-${index}"><a class="mr-catalog-row" href="${escapeAttribute(catalogSearchUrl(item))}" target="_blank" rel="noopener noreferrer" data-mr-catalog-row="${index}" data-sheet-control="mr-row-${index}">${text}${searchName}</a></li>`;
   }
   const badge = `<span class="source-badge" data-mr-catalog-badge>${escapeHtml(mrCatalogCopy(locale).badge)}</span>`;
-  return `<li data-patch-key="mr-row-${index}"><button class="mr-catalog-row" type="button" data-action="open-mr-song" data-mr-catalog-row="${index}"${busy ? ' disabled' : ''}>${text}${badge}</button></li>`;
+  return `<li data-patch-key="mr-row-${index}"><button class="mr-catalog-row" type="button" data-action="open-mr-song" data-mr-catalog-row="${index}" data-sheet-control="mr-row-${index}"${busy ? ' aria-disabled="true"' : ''}>${text}${badge}</button></li>`;
 }
 
 /**

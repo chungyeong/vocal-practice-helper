@@ -512,6 +512,116 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
     });
   });
 
+  // Home draws its whole page again on every render by design; My songs patches its page in place and Practice draws only its sheet.
+  it.each(['my-songs', 'practice'] as const)('draws only the sheet again when the list opens and closes on %s, so the page behind it keeps its nodes', async (host) => {
+    await openSheetOn(host);
+    const behind = host === 'practice' ? ['[data-practice-screen]', '[data-youtube-panel]', '[data-practice-title]'] : ['[data-my-songs-screen]', '[data-tab-bar]'];
+    const before = behind.map((selector) => find(selector));
+    expect(before.every((node) => node !== null)).toBe(true);
+
+    click('[data-action="open-mr-catalog"]');
+    await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0));
+    click('[data-action="close-mr-catalog"]');
+
+    behind.forEach((selector, index) => expect(find(selector)).toBe(before[index]));
+  });
+
+  describe('the focus', () => {
+    it.each(['home', 'my-songs', 'practice'] as const)('stays in the sheet on the pressed row while a song is prepared and after it failed, on %s', async (host) => {
+      const gate = createDeferred<PracticeTemplate | null>();
+      await openList(host, { onAddYouTubeSong: () => gate.promise });
+      const row = element('[data-mr-catalog-row="2"]');
+      row.focus();
+      expect(document.activeElement).toBe(row);
+
+      row.click();
+      expect(sheet()?.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement).toBe(element('[data-mr-catalog-row="2"]'));
+
+      gate.reject(new Error('failed'));
+      await vi.waitFor(() => expect(message()?.textContent).toBe(youtubeCopy('ko').addFailed));
+      expect(document.activeElement).toBe(element('[data-mr-catalog-row="2"]'));
+    });
+
+    it.each(['home', 'my-songs', 'practice'] as const)('goes to the search field of the redrawn list when the retry is pressed, and stays there once the list is read, on %s', async (host) => {
+      const gate = createDeferred<MrCatalog | null>();
+      const loadMrCatalog = vi.fn<() => Promise<MrCatalog | null>>().mockResolvedValueOnce(null).mockReturnValueOnce(gate.promise);
+      await openSheetOn(host, { loadMrCatalog });
+      click('[data-action="open-mr-catalog"]');
+      await vi.waitFor(() => expect(status()?.textContent).toBe(COPY.loadFailed));
+      const retry = element('[data-action="retry-mr-catalog"]');
+      retry.focus();
+
+      retry.click();
+      expect(status()?.textContent).toBe(COPY.loading);
+      expect(document.activeElement).toBe(searchInput());
+
+      gate.resolve(CATALOG);
+      await vi.waitFor(() => expect(rows()).toHaveLength(5));
+      expect(document.activeElement).toBe(searchInput());
+    });
+
+    it('gives every row a control name of its own, so a redraw can find the one that had the focus', async () => {
+      await openList('home');
+
+      expect(rows().map((row) => row.dataset.sheetControl)).toEqual(['mr-row-0', 'mr-row-1', 'mr-row-2', 'mr-row-3', 'mr-row-4']);
+    });
+  });
+
+  describe('a read that never ends', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('counts as a failure after 10 seconds, with the retry, and not a second before', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const loadMrCatalog = vi.fn(() => new Promise<MrCatalog | null>(() => undefined));
+      await openSheetOn('home', { loadMrCatalog });
+      click('[data-action="open-mr-catalog"]');
+
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(status()?.textContent).toBe(COPY.loading);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(status()?.textContent).toBe(COPY.loadFailed);
+      expect(element('[data-action="retry-mr-catalog"]').hidden).toBe(false);
+      expect(loadMrCatalog).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads again on the retry after the limit, and a late answer of the first read changes nothing', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const first = createDeferred<MrCatalog | null>();
+      const loadMrCatalog = vi.fn<() => Promise<MrCatalog | null>>().mockReturnValueOnce(first.promise).mockResolvedValue({ ...CATALOG, items: [ITEMS[3] as MrCatalogItem] });
+      await openSheetOn('home', { loadMrCatalog });
+      click('[data-action="open-mr-catalog"]');
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(status()?.textContent).toBe(COPY.loadFailed);
+
+      click('[data-action="retry-mr-catalog"]');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rowTitles()).toEqual(['Dynamite']);
+      first.resolve(CATALOG);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(rowTitles()).toEqual(['Dynamite']);
+      expect(loadMrCatalog).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not fail a read that ends in time, and leaves no timer to fail it later', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      await openSheetOn('home');
+      click('[data-action="open-mr-catalog"]');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rows()).toHaveLength(5);
+
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      expect(rows()).toHaveLength(5);
+      expect(status()).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   describe('the search field', () => {
     it('lists only the songs whose title or artist holds the words, with the field kept as it was', async () => {
       await openList('home');
@@ -613,7 +723,26 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       type(searchInput(), '밤편');
 
       expect(rowTitles()).toEqual(['밤편지']);
-      expect(rows().every((row) => (row as HTMLButtonElement).disabled || row.tagName === 'A')).toBe(true);
+      const row = element('[data-mr-catalog-row="2"]');
+      expect(row.getAttribute('aria-disabled')).toBe('true');
+      expect(find('[data-mr-catalog-row="1"]')).toBeNull();
+    });
+
+    it('takes no press on a row while a song is prepared, and takes presses again once it is done', async () => {
+      const gate = createDeferred<PracticeTemplate | null>();
+      const onAddYouTubeSong = vi.fn(() => gate.promise);
+      await openList('home', { onAddYouTubeSong });
+
+      click('[data-mr-catalog-row="0"]');
+      click('[data-mr-catalog-row="2"]');
+      click('[data-mr-catalog-row="2"]');
+
+      expect(onAddYouTubeSong).toHaveBeenCalledTimes(1);
+      gate.reject(new Error('failed'));
+      await vi.waitFor(() => expect(message()?.textContent).toBe(youtubeCopy('ko').addFailed));
+      expect(element('[data-mr-catalog-row="2"]').getAttribute('aria-disabled')).toBeNull();
+      click('[data-mr-catalog-row="2"]');
+      expect(onAddYouTubeSong).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -657,6 +786,17 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
 
       expect(hint()?.textContent).toBe(text);
       expect(hint()?.hidden).toBe(false);
+    });
+
+    it('is there as soon as the list screen opens, before any row is pressed and before the list is read', async () => {
+      const gate = createDeferred<MrCatalog | null>();
+      await openSheetOn('home', { loadMrCatalog: () => gate.promise });
+
+      click('[data-action="open-mr-catalog"]');
+
+      expect(hint()?.textContent).toBe(COPY.hintWeb);
+      expect(hint()?.hidden).toBe(false);
+      expect(rows()).toHaveLength(0);
     });
 
     it('says it also while the list loads and when it failed to load', async () => {
@@ -713,7 +853,8 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
 
     it('does the same for the web build\'s clipboard read of a YouTube link', async () => {
       const gate = createDeferred<string | null>();
-      await openSheetOn('home', { onReadClipboardText: () => gate.promise });
+      const onAddYouTubeSong = vi.fn(async () => youtubeSong());
+      await openSheetOn('home', { onReadClipboardText: () => gate.promise, onAddYouTubeSong });
       click('[data-action="open-mr-catalog"]');
 
       gate.resolve(`https://youtu.be/${VIDEO}`);
@@ -722,8 +863,8 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       click('[data-action="close-mr-catalog"]');
 
       expect(copiedButton()).not.toBeNull();
-      const onAddYouTubeSong = vi.fn(async () => youtubeSong());
       expect(onAddYouTubeSong).not.toHaveBeenCalled();
+      expect(sheetOpen()).toBe(true);
     });
 
     it('keeps the link typed and its message while the list is up, and gives them back', async () => {

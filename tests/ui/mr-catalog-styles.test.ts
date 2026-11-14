@@ -7,38 +7,56 @@ import { join } from 'node:path';
 
 const css = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'styles.css'), 'utf8');
 
-/** The declarations of the rules whose selector list names the selector. */
-function rule(selector: string): string {
-  return Array.from(css.matchAll(/^([^{}\n]+)\{([^}]*)\}/gm))
+/**
+ * The value a property ends up with for a selector: the last declaration of it in the last rule that names the selector
+ * in its list, so a later rule that overrides an earlier one is the one that is seen. Undefined when none sets it.
+ */
+function declared(source: string, selector: string, property: string): string | undefined {
+  const values = Array.from(source.matchAll(/^([^{}\n]+)\{([^}]*)\}/gm))
     .filter((match) => (match[1] ?? '').split(',').some((part) => part.trim() === selector))
-    .map((match) => match[2])
-    .join(' ');
+    .flatMap((match) => Array.from((match[2] ?? '').matchAll(/([a-z-]+)\s*:\s*([^;]+)(?:;|$)/g))
+      .filter((declaration) => declaration[1] === property)
+      .map((declaration) => (declaration[2] ?? '').trim()));
+  return values.at(-1);
 }
+
+describe('the declared helper (the checks below are not blind)', () => {
+  it('sees the last declaration of a property across rules and inside one rule', () => {
+    const sheet = '.a { color: red; color: blue; }\n.b, .a { color: green; margin: 0; }\n.a { color: black; }\n.a { margin: 1px; }\n';
+
+    expect(declared(sheet, '.a', 'color')).toBe('black');
+    expect(declared(sheet, '.b', 'color')).toBe('green');
+    expect(declared(sheet, '.a', 'margin')).toBe('1px');
+    expect(declared(sheet, '.a', 'padding')).toBeUndefined();
+  });
+});
 
 describe('the popular-song MR list styles', () => {
   it('gives a row at least 44 px, which the large control height of 3.25rem keeps', () => {
-    expect(rule('.mr-catalog-row')).toMatch(/min-block-size:\s*var\(--control-height-lg\)/);
-    expect(css).toMatch(/--control-height-lg:\s*3\.25rem/);
+    expect(declared(css, '.mr-catalog-row', 'min-block-size')).toBe('var(--control-height-lg)');
+    expect(declared(css, ':root', '--control-height-lg')).toBe('3.25rem');
   });
 
-  it('cuts the title to one line with an ellipsis', () => {
-    const title = rule('.mr-catalog-title');
-
-    expect(title).toMatch(/overflow:\s*hidden/);
-    expect(title).toMatch(/text-overflow:\s*ellipsis/);
-    expect(title).toMatch(/white-space:\s*nowrap/);
+  it('cuts the title to one line with an ellipsis, and the artist too', () => {
+    for (const selector of ['.mr-catalog-title', '.mr-catalog-artist']) {
+      expect(declared(css, selector, 'overflow'), selector).toBe('hidden');
+      expect(declared(css, selector, 'text-overflow'), selector).toBe('ellipsis');
+      expect(declared(css, selector, 'white-space'), selector).toBe('nowrap');
+    }
   });
 
   it('leaves the scrolling to the sheet body: the list is no scroller of its own', () => {
-    expect(rule('.sheet-body')).toMatch(/overflow-y:\s*auto/);
-    expect(rule('.mr-catalog-list')).not.toMatch(/overflow(-y)?:\s*(auto|scroll)/);
-    expect(rule('.mr-catalog-list')).not.toMatch(/max-block-size|block-size:\s*\d/);
-    expect(rule('.mr-catalog-body')).not.toMatch(/overflow(-y)?:\s*(auto|scroll)/);
+    expect(declared(css, '.sheet-body', 'overflow-y')).toBe('auto');
+    for (const selector of ['.mr-catalog-list', '.mr-catalog-body', '.mr-catalog-row']) {
+      expect(declared(css, selector, 'overflow-y'), selector).toBeUndefined();
+      expect(declared(css, selector, 'max-block-size'), selector).toBeUndefined();
+    }
+    expect(declared(css, '.mr-catalog-list', 'overflow')).toBeUndefined();
   });
 
   it('lays the list screen out as the sheet body\'s own parts and keeps its footer at the bottom edge while the body scrolls', () => {
-    expect(rule('.mr-catalog')).toMatch(/display:\s*contents/);
-    expect(rule('.mr-catalog-footer')).toMatch(/position:\s*sticky/);
-    expect(rule('.mr-catalog-footer')).toMatch(/inset-block-end/);
+    expect(declared(css, '.mr-catalog', 'display')).toBe('contents');
+    expect(declared(css, '.mr-catalog-footer', 'position')).toBe('sticky');
+    expect(declared(css, '.mr-catalog-footer', 'inset-block-end')).toBeDefined();
   });
 });
