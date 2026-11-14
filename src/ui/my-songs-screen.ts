@@ -1,6 +1,7 @@
+import { catalogSearchUrl, filterMrCatalog, type MrCatalogItem } from '../catalog/mr-catalog';
 import { recentOrder, relativeDayLabel } from '../domain/library';
 import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
-import { libraryCopy, practiceScreenCopy, youtubeCopy, type AppLocale, type LibraryCopy } from '../i18n/catalog';
+import { libraryCopy, mrCatalogCopy, practiceScreenCopy, youtubeCopy, type AppLocale, type LibraryCopy } from '../i18n/catalog';
 import type { PracticeTemplate, RecordingSummary } from '../storage/local-store';
 import { bottomSheetMarkup } from './bottom-sheet';
 import { songFileInputMarkup, sourceBadgeText } from './home-screen';
@@ -45,6 +46,21 @@ export function mySongsScreenMarkup(state: MySongsScreenState): string {
   return `<div class="tab-screen my-songs-screen" data-tab-screen data-my-songs-screen>${header}${message}${songsPart}${warmupGroupMarkup(state.templates, copy)}</div>`;
 }
 
+/** The popular-song MR list of the add-song sheet (redesign §7 R2-3): the screen it shows and what the list screen holds. */
+export interface CatalogSheetState {
+  /** The sheet shows the list screen in place of the link screen. */
+  screen: 'link' | 'list';
+  /** The words typed in the search field. */
+  query: string;
+  /** The list is being read, could not be read, or is read. */
+  load: 'loading' | 'failed' | 'ready';
+  items: readonly MrCatalogItem[];
+  /** A song is being prepared: the rows take no press. */
+  busy: boolean;
+  /** How a song without a video is opened once its video was found on YouTube: shared (Android) or pasted. */
+  hint: 'android' | 'web';
+}
+
 /** What the add-song sheet offers to open from the clipboard in one tap. */
 export type CopiedLink = 'video' | 'text';
 
@@ -65,27 +81,85 @@ export interface AddSongSheetState {
   copiedLinkReading: boolean;
   /** Whether the sheet holds the page's one file input; Home's is beside its file tile. */
   fileInput: boolean;
+  /** The popular-song MR list; null when the build bundled none, and the sheet has no entry to it. */
+  catalog: CatalogSheetState | null;
 }
 
 /**
  * The add-song sheet (S3, redesign §4 R1-4, §7 R2-1, entry): the copied video in one tap when the clipboard holds one,
- * the link row with why a link opens no video, the karaoke channel hint, and the file row; its line says why a file
- * was not added, or that a song is prepared.
+ * the link row with why a link opens no video, the karaoke channel hint, the entry to the popular-song MR list (R2-3)
+ * where the build has one, and the file row; its line says why a file was not added, or that a song is prepared. The
+ * list screen takes the place of all of these while it is shown.
  */
 export function addSongSheetMarkup(state: AddSongSheetState): string {
   const copy = libraryCopy(state.locale);
   const youtube = youtubeCopy(state.locale);
+  const fileInput = state.fileInput ? songFileInputMarkup() : '';
+  const listScreen = state.catalog?.screen === 'list' ? mrCatalogScreenMarkup(state.locale, state.catalog, state.message) : null;
   const copied = state.copiedLink ? copiedLinkButtonMarkup(state.locale, state.copiedLink, state.copiedLinkReading) : '';
   const link = `<div class="youtube-link-row" data-youtube-link-row><label class="youtube-link-field"><span class="visually-hidden">${escapeHtml(youtube.linkLabel)}</span><input name="youtube-link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="${escapeAttribute(youtube.linkPlaceholder)}" value="${escapeAttribute(state.linkDraft)}" data-sheet-control="youtube-link"></label>`
     + `<button class="button button-secondary" type="button" data-action="open-youtube-link" data-sheet-control="open-youtube-link">${escapeHtml(youtube.openLink)}</button></div>`
     + `<p class="sheet-message" data-youtube-link-message role="alert">${escapeHtml(state.linkMessage)}</p>`
     + `<p class="sheet-hint" data-karaoke-hint>${escapeHtml(youtube.karaokeHint)}</p>`;
+  const entry = state.catalog
+    ? `<button class="button button-secondary button-wide" type="button" data-patch-key="mr-entry" data-action="open-mr-catalog" data-sheet-control="mr-entry">${escapeHtml(mrCatalogCopy(state.locale).entry)}</button>`
+    : '';
   return bottomSheetMarkup({
     id: 'add-song',
     title: escapeHtml(copy.addSong),
     closeLabel: escapeAttribute(practiceScreenCopy(state.locale).closeSheet),
-    body: `<p class="sheet-message" data-add-song-message role="status">${escapeHtml(state.message)}</p>${copied}${link}<button class="button button-secondary button-wide" type="button" data-action="pick-song-file" data-sheet-control="pick-song-file">${escapeHtml(copy.pickFile)}</button>${state.fileInput ? songFileInputMarkup() : ''}`
+    body: listScreen !== null
+      ? listScreen
+      : `<p class="sheet-message" data-add-song-message role="status">${escapeHtml(state.message)}</p>${copied}${link}${entry}<button class="button button-secondary button-wide" type="button" data-action="pick-song-file" data-sheet-control="pick-song-file">${escapeHtml(copy.pickFile)}</button>${fileInput}`
   });
+}
+
+/**
+ * The list screen of the popular-song MR list (redesign §7 R2-3): back to the link screen, the search field,
+ * the songs, and under them the hint and the line that says why a song could not be opened. Only the part under the
+ * field is drawn again as the words change, so the field keeps its focus and a Korean composition.
+ */
+function mrCatalogScreenMarkup(locale: AppLocale, catalog: CatalogSheetState, message: string): string {
+  const copy = mrCatalogCopy(locale);
+  return `<div class="mr-catalog" data-patch-key="mr-catalog" data-mr-catalog>`
+    + `<button class="button button-quiet mr-catalog-back" type="button" data-action="close-mr-catalog" data-sheet-control="mr-back">${escapeHtml(copy.back)}</button>`
+    + `<label class="mr-catalog-search"><span class="visually-hidden">${escapeHtml(copy.searchLabel)}</span><input name="mr-search" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="${escapeAttribute(copy.searchLabel)}" value="${escapeAttribute(catalog.query)}" data-sheet-control="mr-search"></label>`
+    + `<div class="mr-catalog-body" data-mr-catalog-body>${mrCatalogBodyMarkup(locale, catalog)}</div>`
+    + `<div class="mr-catalog-footer"><p class="sheet-hint" data-mr-catalog-hint>${escapeHtml(catalog.hint === 'android' ? copy.hintAndroid : copy.hintWeb)}</p>`
+    + `<p class="sheet-message" data-add-song-message role="status">${escapeHtml(message)}</p></div></div>`;
+}
+
+/**
+ * What the list screen shows under its search field: the loading line, the failure line with its retry, the line for no
+ * song found, or the songs whose title or artist hold the words typed. A song with a video is a button that opens it as
+ * S3's Open does; one without is a link to its YouTube search, opened outside the app as the MR search of a blocked video is.
+ */
+export function mrCatalogBodyMarkup(locale: AppLocale, catalog: CatalogSheetState): string {
+  const copy = mrCatalogCopy(locale);
+  if (catalog.load === 'loading') {
+    return `<p class="sheet-hint" data-mr-catalog-status role="status">${escapeHtml(copy.loading)}</p>`;
+  }
+  if (catalog.load === 'failed') {
+    return `<p class="sheet-message" data-mr-catalog-status role="alert">${escapeHtml(copy.loadFailed)}</p>`
+      + `<button class="button button-secondary" type="button" data-action="retry-mr-catalog" data-sheet-control="mr-retry">${escapeHtml(copy.retry)}</button>`;
+  }
+  const found = new Set(filterMrCatalog(catalog.items, catalog.query));
+  if (found.size === 0) {
+    return `<p class="detail-empty" data-mr-catalog-empty>${escapeHtml(copy.noMatch)}</p>`;
+  }
+  const rows = catalog.items.flatMap((item, index) => (found.has(item) ? [mrCatalogRowMarkup(locale, item, index, catalog.busy)] : []));
+  return `<ul class="mr-catalog-list" data-mr-catalog-list>${rows.join('')}</ul>`;
+}
+
+function mrCatalogRowMarkup(locale: AppLocale, item: MrCatalogItem, index: number, busy: boolean): string {
+  const text = `<span class="row-main"><strong class="mr-catalog-title" data-mr-catalog-title data-user-copy>${escapeHtml(item.title)}</strong><small class="mr-catalog-artist" data-mr-catalog-artist data-user-copy>${escapeHtml(item.artist)}</small></span>`;
+  if (item.videoId === undefined) {
+    // The search opens outside the app as the MR search of a blocked video does; Android hands it to the YouTube app.
+    const searchName = `<span class="visually-hidden">${escapeHtml(youtubeCopy(locale).searchMr)}</span>`;
+    return `<li data-patch-key="mr-row-${index}"><a class="mr-catalog-row" href="${escapeAttribute(catalogSearchUrl(item))}" target="_blank" rel="noopener noreferrer" data-mr-catalog-row="${index}" data-sheet-control="mr-row-${index}">${text}${searchName}</a></li>`;
+  }
+  const badge = `<span class="source-badge" data-mr-catalog-badge>${escapeHtml(mrCatalogCopy(locale).badge)}</span>`;
+  return `<li data-patch-key="mr-row-${index}"><button class="mr-catalog-row" type="button" data-action="open-mr-song" data-mr-catalog-row="${index}" data-sheet-control="mr-row-${index}"${busy ? ' aria-disabled="true"' : ''}>${text}${badge}</button></li>`;
 }
 
 /**

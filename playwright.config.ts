@@ -18,7 +18,10 @@ export default defineConfig({
     }
   },
   webServer: {
-    command: `npm run build && npm exec vite preview -- --host 127.0.0.1 --port ${port}`,
+    // The test list of the popular-song entry is built in, into its own folder: the delivery workflow uploads dist/ after
+    // this run as the verified web bundle, and that is the build of the real list. The list's file is served by the spec
+    // that reads it, never by a build.
+    command: `VOCAL_DRILL_MR_CATALOG=tests/fixtures/mr-catalog.json npm run build -- --outDir dist-e2e && npm exec vite preview -- --outDir dist-e2e --host 127.0.0.1 --port ${port}`,
     url: baseURL,
     reuseExistingServer: false
   }

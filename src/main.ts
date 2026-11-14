@@ -10,6 +10,7 @@ import { NextLivePitchMonitor } from './audio/next-live-pitch-monitor';
 import { browserSupportsAudioWorklet, FallbackPitchMonitor } from './audio/pitch-monitor-fallback';
 import type { DetectedPitch } from './audio/pitch';
 import { WarmupAudioEngine } from './audio/warmup-engine';
+import { parseMrCatalog, type MrCatalog } from './catalog/mr-catalog';
 import { assessRecordingStorage, startLocalRecording, type ActiveLocalRecording } from './media/recording';
 import { createWebExportPort, exportLocalRecording } from './media/export';
 import { drawPitchOverlay } from './media/pitch-overlay';
@@ -43,6 +44,8 @@ if (!root) {
 
 // The AdMob IDs vite.config.ts bundles for the build mode: the config file's in android-release, Google's test IDs otherwise.
 declare const __ADMOB_IDS__: AdIds;
+// Whether vite.config.ts found a popular-song MR list to bundle (redesign §7 R2-3): the add-song sheet has its entry.
+declare const __MR_CATALOG_AVAILABLE__: boolean;
 
 // The Android app's ads controller (Native app ads); null in the web and iOS builds.
 let nativeAds: NativeAds | null = null;
@@ -139,6 +142,23 @@ async function fetchYouTubeTitle(videoId: string): Promise<string | null> {
     return typeof title === 'string' ? title : null;
   } catch (error) {
     console.warn('Vocal Drill: the YouTube title could not be read', error);
+    return null;
+  }
+}
+
+/** The popular-song MR list the build bundles, read from the app's own origin: the web app's and the Android app's alike. */
+const MR_CATALOG_URL = '/catalog/mr-catalog.json';
+
+/**
+ * The popular-song MR list (redesign §7 R2-3, 읽기): null when it could not be read (offline, a response that is not OK,
+ * text that is not JSON) or does not pass the list check as a whole.
+ */
+async function loadMrCatalog(): Promise<MrCatalog | null> {
+  try {
+    const response = await fetch(MR_CATALOG_URL, { credentials: 'omit' });
+    return response.ok ? parseMrCatalog(await response.json()) : null;
+  } catch (error) {
+    console.warn('Vocal Drill: the popular-song list could not be read', error);
     return null;
   }
 }
@@ -439,6 +459,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     playbackSourceSec: playbackPositionSec,
     // The Android app reads its clipboard only through the plugin, never through the web clipboard (redesign §7 R2-2).
     ...(platform === 'android' ? { nativeClipboard: appShellClipboard() } : { onReadClipboardText: readGrantedClipboardText }),
+    mrCatalogAvailable: __MR_CATALOG_AVAILABLE__,
+    loadMrCatalog,
     onYouTubePlayerMount: (host, videoId, frameTitle) => youtube.mount(host, videoId, frameTitle),
     onYouTubePlayerUnmount: () => youtube.unmount(),
     onRetryYouTubePlayer: () => youtube.retry(),
