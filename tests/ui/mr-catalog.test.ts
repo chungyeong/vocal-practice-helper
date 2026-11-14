@@ -537,6 +537,8 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       row.click();
       expect(sheet()?.contains(document.activeElement)).toBe(true);
       expect(document.activeElement).toBe(element('[data-mr-catalog-row="2"]'));
+      // A browser drops the focus of a button that becomes disabled; jsdom keeps it, so the property itself is checked.
+      expect(rows().every((listed) => !(listed as HTMLButtonElement).disabled)).toBe(true);
 
       gate.reject(new Error('failed'));
       await vi.waitFor(() => expect(message()?.textContent).toBe(youtubeCopy('ko').addFailed));
@@ -604,7 +606,28 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       await vi.advanceTimersByTimeAsync(0);
 
       expect(rowTitles()).toEqual(['Dynamite']);
+      // The list the next search is drawn from is the retry's, not the late one.
+      type(searchInput(), ' ');
+      expect(rowTitles()).toEqual(['Dynamite']);
       expect(loadMrCatalog).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads again on the retry when the late answer of the first read came before it', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const first = createDeferred<MrCatalog | null>();
+      const loadMrCatalog = vi.fn<() => Promise<MrCatalog | null>>().mockReturnValueOnce(first.promise).mockResolvedValue({ ...CATALOG, items: [ITEMS[3] as MrCatalogItem] });
+      await openSheetOn('home', { loadMrCatalog });
+      click('[data-action="open-mr-catalog"]');
+      await vi.advanceTimersByTimeAsync(10_000);
+      first.resolve(CATALOG);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(status()?.textContent).toBe(COPY.loadFailed);
+
+      click('[data-action="retry-mr-catalog"]');
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(loadMrCatalog).toHaveBeenCalledTimes(2);
+      expect(rowTitles()).toEqual(['Dynamite']);
     });
 
     it('does not fail a read that ends in time, and leaves no timer to fail it later', async () => {
@@ -613,6 +636,7 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       click('[data-action="open-mr-catalog"]');
       await vi.advanceTimersByTimeAsync(0);
       expect(rows()).toHaveLength(5);
+      expect(vi.getTimerCount()).toBe(0);
 
       await vi.advanceTimersByTimeAsync(20_000);
 
