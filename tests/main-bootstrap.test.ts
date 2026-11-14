@@ -3751,6 +3751,7 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
     ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
     ['a response that is not OK', () => new Response('{}', { status: 404 })],
     ['a server error', () => new Response('oops', { status: 500 })],
+    ['a response that is not OK though its body is a good list', () => new Response(FIXTURE_TEXT, { status: 404 })],
     ['a body that is not JSON', () => new Response('<!doctype html><title>app</title>', { status: 200 })],
     ['a list with another version', () => new Response(JSON.stringify({ version: 2, updated: '2026-11-14', items: [{ title: 'A', artist: '' }] }))],
     ['a list with no items array', () => new Response(JSON.stringify({ version: 1, updated: '2026-11-14', items: {} }))],
