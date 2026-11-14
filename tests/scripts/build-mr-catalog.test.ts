@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -17,6 +17,19 @@ const ID = 'dQw4w9WgXcQ';
 
 const catalogDirBefore = existsSync(CATALOG_DIR) ? readdirSync(CATALOG_DIR).map((name) => [name, statSync(join(CATALOG_DIR, name)).mtimeMs]) : null;
 let dir = '';
+
+/** Whether the temporary folder's file system names one file by two spellings (a case or a Unicode normalization form). */
+function probeSpellings(): { caseInsensitive: boolean; normalizing: boolean } {
+  const probe = mkdtempSync(join(tmpdir(), 'mr-catalog-fs-'));
+  try {
+    writeFileSync(join(probe, 'Ab'), '');
+    writeFileSync(join(probe, '차'.normalize('NFD')), '');
+    return { caseInsensitive: existsSync(join(probe, 'aB')), normalizing: existsSync(join(probe, '차'.normalize('NFC'))) };
+  } finally {
+    rmSync(probe, { recursive: true, force: true });
+  }
+}
+const SPELLINGS = probeSpellings();
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'mr-catalog-'));
@@ -263,6 +276,52 @@ describe('build-mr-catalog.mjs: input it refuses', () => {
       expect(result.stderr, output).toContain('same file');
       expect(readFileSync(input, 'utf8'), output).toBe('A - B\n');
     }
+  });
+
+  it('refuses an output that is a hard link of the chart, a second name of the same file', () => {
+    const input = chart('A - B\n');
+    const link = join(dir, 'hard.txt');
+    linkSync(input, link);
+
+    const result = run([input, link]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('same file');
+    expect(readFileSync(input, 'utf8')).toBe('A - B\n');
+  });
+
+  // The file system, not the spelling, tells whether two paths are one file: on a case-insensitive or normalizing one (the
+  // owner's macOS) a path keeps the spelling it was typed in, so the paths differ as strings and are one file.
+  it.skipIf(!SPELLINGS.caseInsensitive)('refuses an output that differs from the chart only in case (runs on a case-insensitive file system; skipped on a case-sensitive one)', () => {
+    writeFileSync(join(dir, 'Chart.txt'), 'A - B\n');
+
+    const result = run([join(dir, 'Chart.txt'), join(dir, 'chart.txt')]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('same file');
+    expect(readFileSync(join(dir, 'Chart.txt'), 'utf8')).toBe('A - B\n');
+  });
+
+  it.skipIf(!SPELLINGS.caseInsensitive)('refuses an output whose folder differs from the chart\'s only in case (runs on a case-insensitive file system; skipped on a case-sensitive one)', () => {
+    mkdirSync(join(dir, 'Charts'));
+    writeFileSync(join(dir, 'Charts', 'c.txt'), 'A - B\n');
+
+    const result = run([join(dir, 'Charts', 'c.txt'), join(dir, 'charts', 'c.txt')]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('same file');
+    expect(readFileSync(join(dir, 'Charts', 'c.txt'), 'utf8')).toBe('A - B\n');
+  });
+
+  it.skipIf(!SPELLINGS.normalizing)('refuses an output named in NFC when the chart is stored in NFD (runs on a normalizing file system; skipped on one that is not)', () => {
+    const stored = join(dir, '차트.txt'.normalize('NFD'));
+    writeFileSync(stored, 'A - B\n');
+
+    const result = run([stored, join(dir, '차트.txt'.normalize('NFC'))]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('same file');
+    expect(readFileSync(stored, 'utf8')).toBe('A - B\n');
   });
 
   it('writes to a different file that does not exist yet, though it sits beside the chart', () => {

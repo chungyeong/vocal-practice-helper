@@ -4,7 +4,7 @@
 // The output defaults to public/catalog/mr-catalog.json. The owner runs it on the development PC; the app's build and
 // CI never do, and the tests run it only in a temporary folder with an output path there. It reads the chart and writes
 // the file, and uses no network.
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,9 +42,18 @@ function fail(code, lines) {
   return code;
 }
 
-/** The path as the file system names it, so two spellings of one file (a link, a "." in the path) compare equal. */
-function realPath(path) {
-  return existsSync(path) ? realpathSync(path) : resolve(path);
+/**
+ * Whether two paths are one file, by the file system's own identity (device and inode) and not by their spelling: on a
+ * case-insensitive or normalizing file system, and through a link, one file has several spellings. A path that is not
+ * there is no file yet, so it is not the other.
+ */
+function isSameFile(first, second) {
+  if (!existsSync(first) || !existsSync(second)) {
+    return false;
+  }
+  const a = statSync(first, { bigint: true });
+  const b = statSync(second, { bigint: true });
+  return a.dev === b.dev && a.ino === b.ino;
 }
 
 /** Writes the file whole or not at all: to a temporary file in the same folder, which then takes the output's name. */
@@ -66,7 +75,7 @@ export function main(args) {
   }
   const chartPath = resolve(args[0]);
   const outputPath = args[1] ? resolve(args[1]) : DEFAULT_OUTPUT;
-  if (realPath(chartPath) === realPath(outputPath)) {
+  if (isSameFile(chartPath, outputPath)) {
     return fail(1, [`The output ${outputPath} and the chart ${chartPath} are the same file: nothing was written.`]);
   }
   let text;
