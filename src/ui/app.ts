@@ -83,8 +83,9 @@ import {
 import { adChoiceSheetMarkup, homeScreenMarkup, homeShowsYouTubeTitle, tabBarMarkup, type TabView } from './home-screen';
 import { earphoneSheetMarkup, onboardingScreenMarkup, type OnboardingMicrophone, type OnboardingScreenState, type OnboardingStep } from './onboarding-screen';
 import { createWebBackHistory } from './web-back-history';
-import { addSongSheetMarkup, copiedLinkButtonMarkup, mySongsScreenMarkup, type CopiedLink, type SongTakes } from './my-songs-screen';
+import { addSongSheetMarkup, copiedLinkButtonMarkup, mrCatalogBodyMarkup, mySongsScreenMarkup, type CatalogSheetState, type CopiedLink, type SongTakes } from './my-songs-screen';
 import { mrSearchUrl, parseYouTubeLink } from '../youtube/link';
+import type { MrCatalog, MrCatalogItem } from '../catalog/mr-catalog';
 import type { YouTubePlayerStatus } from '../youtube/player';
 import { formatPracticeTime } from './time';
 import {
@@ -440,6 +441,16 @@ export interface RenderAppOptions {
    * it only on the tap of its copied link open; with it, onReadClipboardText is not used.
    */
   nativeClipboard?: NativeClipboard;
+  /**
+   * The build bundled a popular-song MR list (redesign §7 R2-3): the add-song sheet offers its entry. Left out or false,
+   * the sheet has none.
+   */
+  mrCatalogAvailable?: boolean;
+  /**
+   * Reads the popular-song MR list, once when the list screen first opens in a run of the app and again after a failure;
+   * null means it could not be read or did not pass the check.
+   */
+  loadMrCatalog?: () => Promise<MrCatalog | null>;
   /** Shows the video of the YouTube song in Practice in the host, which the app keeps across renders (redesign §7 R2-1). */
   onYouTubePlayerMount?: (host: HTMLElement, videoId: string, frameTitle: string) => void;
   /** The YouTube song left Practice: its player goes. */
@@ -564,6 +575,7 @@ interface LibraryViewState {
   youtubeLinkMessage: string;
   copiedLink: CopiedLink | null;
   copiedLinkReading: boolean;
+  catalog: CatalogSheetState | null;
   expandedTemplateId: string | null;
   renaming: { templateId: string; draft: string } | null;
   songTakes: SongTakes;
@@ -639,6 +651,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let youtubeLinkMessage = '';
   let copiedVideoId: string | null = null;
   let addSongSheetOpening = 0;
+  // The popular-song MR list of the add-song sheet (redesign §7 R2-3): the screen the sheet shows, the words typed in the
+  // search field, and the list as read once in this run of the app, or the read in flight.
+  let catalogScreen: 'link' | 'list' = 'link';
+  let catalogQuery = '';
+  let catalogItems: readonly MrCatalogItem[] | null = null;
+  let catalogReading: Promise<void> | null = null;
   // The Android clipboard holds text for this open of the add-song sheet, and is being read for its tap; the focus
   // listener that asks it again for a sheet opened without the window focus (redesign §7 R2-2).
   let copiedTextAvailable = false;
@@ -835,10 +853,23 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     youtubeLinkMessage,
     copiedLink: copiedVideoId !== null ? 'video' : copiedTextAvailable ? 'text' : null,
     copiedLinkReading: copiedTextReading,
+    catalog: catalogSheetState(),
     expandedTemplateId,
     renaming,
     songTakes
   });
+
+  /** What the add-song sheet shows of the popular-song MR list; null when the build has none. */
+  const catalogSheetState = (): CatalogSheetState | null => (options.mrCatalogAvailable === true
+    ? {
+        screen: catalogScreen,
+        query: catalogQuery,
+        load: catalogItems !== null ? 'ready' : catalogReading !== null ? 'loading' : 'failed',
+        items: catalogItems ?? [],
+        busy: addingSong,
+        hint: platform === 'android' ? 'android' : 'web'
+      }
+    : null);
 
   const render = () => {
     reportOverlayState();
@@ -1356,6 +1387,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       commitSectionDrafts();
     }
     openSheet = null;
+    if (closing === 'add-song') {
+      catalogScreen = 'link';
+      catalogQuery = '';
+    }
     reportOverlayState();
     applySheetState();
     const opener = closing === 'range' ? 'open-range-sheet' : closing === 'add-song' ? 'open-add-song-sheet' : 'open-practice-settings';
@@ -1532,6 +1567,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     copiedVideoId = null;
     copiedTextAvailable = false;
     copiedTextReading = false;
+    catalogScreen = 'link';
+    catalogQuery = '';
     // The earphone guide sheet belongs to the Settings page it was opened on.
     earphoneSheetOpen = false;
     const leftRename = view === 'my-songs' && nextView !== 'my-songs' ? renaming : null;
@@ -1807,6 +1844,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   /** Closes the dialog open on the current view like its cancel control; the topmost one first. Returns whether one was open. */
   const closeOpenDialog = (): boolean => {
+    // The popular-song list screen goes back to the link screen first, one step (redesign §7 R2-3, entry).
+    if (addSongSheetShown() && catalogScreen === 'list') {
+      showCatalogScreen('link');
+      return true;
+    }
     if (view === 'practice' && closePracticeSheet()) {
       return true;
     }
@@ -2132,6 +2174,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     copiedVideoId = null;
     copiedTextAvailable = false;
     copiedTextReading = false;
+    catalogScreen = 'link';
+    catalogQuery = '';
     const opening = ++addSongSheetOpening;
     if (view === 'practice') {
       // Practice keeps its sheets in the page: the add-song sheet is drawn again, so nothing of an earlier open shows.
@@ -2153,12 +2197,78 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     addSongSheetOpening += 1;
     addSongSheetOpen = false;
     addSongMessage = '';
+    catalogScreen = 'link';
+    catalogQuery = '';
     render();
     root.querySelector<HTMLElement>('[data-action="open-add-song-sheet"]')?.focus();
   };
 
   /** The add-song sheet is open on the current view. */
   const addSongSheetShown = () => (isTabView(view) && addSongSheetOpen) || (view === 'practice' && openSheet === 'add-song');
+
+  /**
+   * Reads the popular-song MR list unless it is read or being read, so a list left and opened again during the read waits
+   * for that one (redesign §7 R2-3, read). A failure is not kept: the next open or retry reads again. A read that ends
+   * after the list screen was left keeps the list for the next open and draws nothing.
+   */
+  const startCatalogRead = () => {
+    if (catalogItems !== null || catalogReading !== null) {
+      return;
+    }
+    // A loader that throws or rejects reads as a list that could not be read, which the list screen says with its retry.
+    catalogReading = new Promise<MrCatalog | null>((resolve) => {
+      resolve(options.loadMrCatalog ? options.loadMrCatalog() : null);
+    })
+      .catch(() => null)
+      .then((catalog) => {
+        catalogReading = null;
+        catalogItems = catalog?.items ?? null;
+        if (catalogScreen === 'list' && addSongSheetShown()) {
+          redrawCatalogBody();
+        }
+      });
+  };
+
+  /** Draws the part of the list screen under its search field again; the field itself stays as it is. */
+  const redrawCatalogBody = () => {
+    const state = catalogSheetState();
+    const body = root.querySelector<HTMLElement>('[data-sheet="add-song"] [data-mr-catalog-body]');
+    if (state && body) {
+      body.innerHTML = mrCatalogBodyMarkup(locale, state);
+    }
+  };
+
+  /**
+   * Shows the link screen or the list screen of the add-song sheet and gives the focus to the control that leads back
+   * (redesign §7 R2-3, entry). Practice keeps its sheets in the page, so its sheet is drawn again alone.
+   */
+  const showCatalogScreen = (screen: 'link' | 'list') => {
+    catalogScreen = screen;
+    if (!addingSong) {
+      addSongMessage = '';
+    }
+    if (screen === 'list') {
+      startCatalogRead();
+    }
+    if (view === 'practice') {
+      const layer = root.querySelector<HTMLElement>('[data-sheet-layer="add-song"]');
+      layer?.insertAdjacentHTML('beforebegin', addSongSheetMarkup(addSongSheetState(locale, libraryView(), true)));
+      layer?.remove();
+      applySheetState();
+    } else {
+      render();
+    }
+    root.querySelector<HTMLElement>(`[data-sheet="add-song"] [data-sheet-control="${screen === 'list' ? 'mr-back' : 'mr-entry'}"]`)?.focus();
+  };
+
+  /** Opens the song of a row of the list that has a video, as S3's Open does. */
+  const openCatalogSong = (target: HTMLElement) => {
+    const row = target.closest<HTMLElement>('[data-mr-catalog-row]');
+    const videoId = catalogItems?.[Number(row?.dataset.mrCatalogRow)]?.videoId;
+    if (videoId !== undefined) {
+      addYouTubeSong(videoId);
+    }
+  };
 
   /**
    * Looks at the clipboard for this open of the add-song sheet. On the web it is read (redesign §7 R2-1, entry): a
@@ -2602,8 +2712,35 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       case 'open-copied-text':
         openCopiedText();
         return true;
+      case 'open-mr-catalog':
+      case 'close-mr-catalog':
+      case 'retry-mr-catalog':
+      case 'open-mr-song':
+        return catalogAction(action, target);
       default:
         return songRowAction(action, target);
+    }
+  };
+
+  /** The presses of the popular-song MR list of the add-song sheet (redesign §7 R2-3); none does anything where the build has no list. */
+  const catalogAction = (action: string, target: HTMLElement): boolean => {
+    if (options.mrCatalogAvailable !== true || !addSongSheetShown()) {
+      return true;
+    }
+    switch (action) {
+      case 'open-mr-catalog':
+        showCatalogScreen('list');
+        return true;
+      case 'close-mr-catalog':
+        showCatalogScreen('link');
+        return true;
+      case 'retry-mr-catalog':
+        startCatalogRead();
+        redrawCatalogBody();
+        return true;
+      default:
+        openCatalogSong(target);
+        return true;
     }
   };
 
@@ -3887,6 +4024,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       youtubeLinkDraft = input.value;
       return;
     }
+    if (input.name === 'mr-search') {
+      // Only the list under the field is drawn again, so the field keeps its focus and a Korean composition.
+      catalogQuery = input.value;
+      redrawCatalogBody();
+    }
   };
 
   const onKeydown = (event: KeyboardEvent) => {
@@ -4433,7 +4575,8 @@ function addSongSheetState(locale: AppLocale, library: LibraryViewState, fileInp
     linkMessage: library.youtubeLinkMessage,
     copiedLink: library.copiedLink,
     copiedLinkReading: library.copiedLinkReading,
-    fileInput
+    fileInput,
+    catalog: library.catalog
   };
 }
 

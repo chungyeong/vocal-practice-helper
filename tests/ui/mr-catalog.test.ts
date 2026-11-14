@@ -1,0 +1,702 @@
+// @vitest-environment jsdom
+
+import { catalogSearchUrl, type MrCatalog, type MrCatalogItem } from '../../src/catalog/mr-catalog';
+import { mrCatalogCopy, youtubeCopy } from '../../src/i18n/catalog';
+import type { PracticeTemplate } from '../../src/storage/local-store';
+import { renderApp as renderProductionApp, type LocalPracticeApp, type NativeClipboard, type RenderAppOptions } from '../../src/ui/app';
+
+// Redesign 2026-11 §7 "R2-3 구현 기준" 진입, 읽기, 목록 화면, 문구: the popular-song MR list inside the add-song sheet (S3)
+// on Home, My songs and a YouTube song's Practice: the entry the build decides, the one read, the filter that keeps
+// its field, a song with a video opening as S3's Open does, a song without one opening a YouTube search outside the
+// app, and back going one step to the link screen.
+
+const VIDEO = 'dQw4w9WgXcQ';
+const OTHER_VIDEO = 'abcDEF_-123';
+const COPY = mrCatalogCopy('ko');
+const ITEMS: MrCatalogItem[] = [
+  { title: '가을 아침', artist: '아이유', videoId: VIDEO },
+  { title: 'Love wins all', artist: 'IU' },
+  { title: '밤편지', artist: '아이유', videoId: OTHER_VIDEO },
+  { title: 'Dynamite', artist: 'BTS' },
+  { title: 'Spring Day', artist: '' }
+];
+const CATALOG: MrCatalog = { version: 1, updated: '2026-11-14', items: ITEMS };
+
+function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
+  return {
+    id: 'song-1',
+    name: 'Chorus',
+    type: 'song',
+    source: { name: 'chorus.mp3', mimeType: 'audio/mpeg', durationSec: 180, sizeBytes: 10, decodeStatus: 'ready', blobKey: 'song-1:source' },
+    segment: null,
+    semitoneShift: 0,
+    loopCount: 3,
+    restSeconds: 2,
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides
+  };
+}
+
+function youtubeSong(id = 'yt-1', videoId = VIDEO): PracticeTemplate {
+  return createTemplate({ id, name: 'YouTube 영상', source: { kind: 'youtube', videoId, title: '', durationSec: 0, blobKey: null } });
+}
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve(value: T): void;
+  reject(error: unknown): void;
+}
+
+function createDeferred<T>(): Deferred<T> {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (error: unknown) => void = () => undefined;
+  const promise = new Promise<T>((settle, fail) => {
+    resolve = settle;
+    reject = fail;
+  });
+  return { promise, resolve: (value) => resolve(value), reject: (error) => reject(error) };
+}
+
+async function settle(rounds = 5): Promise<void> {
+  for (let round = 0; round < rounds; round += 1) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  }
+}
+
+describe('the popular-song MR list (redesign §7 R2-3)', () => {
+  let root: HTMLDivElement;
+  let apps: LocalPracticeApp[] = [];
+
+  beforeEach(() => {
+    window.history.replaceState(null, '');
+    root = document.createElement('div');
+    document.body.append(root);
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:take'), revokeObjectURL: vi.fn() });
+    vi.stubGlobal('scrollTo', vi.fn());
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    apps.forEach((app) => app.destroy());
+    apps = [];
+    root.remove();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function mount(options: RenderAppOptions = {}): LocalPracticeApp {
+    const app = renderProductionApp(root, {
+      locale: 'ko',
+      languagePreference: 'ko',
+      platform: 'web',
+      adConsent: 'accepted',
+      practiceVisited: true,
+      mrCatalogAvailable: true,
+      loadMrCatalog: async () => CATALOG,
+      onStartPitchMonitor: () => undefined,
+      onListRecordings: async () => [],
+      onLeavePractice: async () => true,
+      ...options
+    });
+    apps.push(app);
+    return app;
+  }
+
+  const view = () => root.querySelector<HTMLElement>('[data-view]')?.dataset.view;
+  const find = <T extends HTMLElement = HTMLButtonElement>(selector: string): T | null => root.querySelector<T>(selector);
+  const element = <T extends HTMLElement = HTMLButtonElement>(selector: string): T => {
+    const found = find<T>(selector);
+    if (!found) {
+      throw new Error(`nothing matches ${selector}`);
+    }
+    return found;
+  };
+  const click = (selector: string) => element(selector).click();
+  const type = (input: HTMLInputElement, value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const sheet = () => root.querySelector<HTMLElement>('[data-sheet="add-song"]');
+  const sheetOpen = () => root.querySelector<HTMLElement>('[data-sheet-layer="add-song"]')?.hidden === false;
+  const entry = () => find('[data-sheet="add-song"] [data-action="open-mr-catalog"]');
+  const listView = () => find('[data-sheet="add-song"] [data-mr-catalog]');
+  const linkInput = () => find<HTMLInputElement>('[data-sheet="add-song"] input[name="youtube-link"]');
+  const searchInput = () => element<HTMLInputElement>('[data-sheet="add-song"] input[name="mr-search"]');
+  const rows = () => Array.from(root.querySelectorAll<HTMLElement>('[data-sheet="add-song"] [data-mr-catalog-row]'));
+  const rowTitles = () => rows().map((row) => row.querySelector('[data-mr-catalog-title]')?.textContent);
+  const status = () => find('[data-sheet="add-song"] [data-mr-catalog-status]');
+  const hint = () => find('[data-sheet="add-song"] [data-mr-catalog-hint]');
+  const message = () => find('[data-sheet="add-song"] [data-add-song-message]');
+  const copiedButton = () => find('[data-sheet="add-song"] [data-sheet-control="open-copied-link"]');
+
+  type Host = 'home' | 'my-songs' | 'practice';
+  /** Opens the add-song sheet where the host has it. */
+  async function openSheetOn(host: Host, options: RenderAppOptions = {}): Promise<LocalPracticeApp> {
+    if (host === 'practice') {
+      const song = youtubeSong();
+      const app = mount({
+        onOpenTemplate: async () => song,
+        onYouTubePlayerMount: (box) => box.replaceChildren(document.createElement('iframe')),
+        ...options
+      });
+      app.setTemplates([song]);
+      click('[data-action="open-template"][data-template-id="yt-1"]');
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      app.setYouTubePlayerStatus('blocked', []);
+      click('[data-youtube-panel] [data-action="open-add-song-sheet"]');
+      return app;
+    }
+    const app = mount(options);
+    if (host === 'my-songs') {
+      click('[data-action="open-my-songs"]');
+      click('[data-action="open-add-song-sheet"]');
+    } else {
+      click('[data-action="open-youtube-link-sheet"]');
+    }
+    expect(sheetOpen()).toBe(true);
+    return app;
+  }
+
+  /** Opens the list and waits for its songs. */
+  async function openList(host: Host, options: RenderAppOptions = {}): Promise<LocalPracticeApp> {
+    const app = await openSheetOn(host, options);
+    click('[data-action="open-mr-catalog"]');
+    await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0));
+    return app;
+  }
+
+  describe.each(['home', 'my-songs', 'practice'] as const)('on %s', (host) => {
+    it('shows the entry under the link row and above the file row, and the link screen has no list', async () => {
+      await openSheetOn(host);
+
+      const button = entry();
+      expect(button?.textContent).toBe(COPY.entry);
+      const linkRow = element('[data-sheet="add-song"] [data-youtube-link-row]');
+      const fileRow = element('[data-sheet="add-song"] [data-action="pick-song-file"]');
+      expect(linkRow.compareDocumentPosition(button as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect((button as Node).compareDocumentPosition(fileRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(listView()).toBeNull();
+      expect(linkInput()).not.toBeNull();
+    });
+
+    it('has no entry when the build bundled no list, and a forced press of its action opens nothing and reads nothing', async () => {
+      const loadMrCatalog = vi.fn(async () => CATALOG);
+      await openSheetOn(host, { mrCatalogAvailable: false, loadMrCatalog });
+      expect(entry()).toBeNull();
+
+      const forged = document.createElement('button');
+      forged.dataset.action = 'open-mr-catalog';
+      sheet()?.append(forged);
+      forged.click();
+      await settle();
+
+      expect(listView()).toBeNull();
+      expect(loadMrCatalog).not.toHaveBeenCalled();
+      expect(linkInput()).not.toBeNull();
+    });
+
+    it('has no entry when the option is left out', async () => {
+      await openSheetOn(host, { mrCatalogAvailable: undefined });
+
+      expect(entry()).toBeNull();
+    });
+
+    it('shows the loading line, then the songs with the video badge only on the songs that have one', async () => {
+      const gate = createDeferred<MrCatalog | null>();
+      await openSheetOn(host, { loadMrCatalog: () => gate.promise });
+
+      click('[data-action="open-mr-catalog"]');
+
+      expect(status()?.textContent).toBe(COPY.loading);
+      expect(rows()).toHaveLength(0);
+      expect(linkInput()).toBeNull();
+      expect(element('[data-action="close-mr-catalog"]').textContent).toBe(COPY.back);
+      gate.resolve(CATALOG);
+      await vi.waitFor(() => expect(rows()).toHaveLength(5));
+      expect(status()).toBeNull();
+      expect(rowTitles()).toEqual(ITEMS.map((item) => item.title));
+      expect(rows().map((row) => row.querySelector('[data-mr-catalog-artist]')?.textContent)).toEqual(['아이유', 'IU', '아이유', 'BTS', '']);
+      expect(rows().map((row) => row.querySelector('[data-mr-catalog-badge]')?.textContent ?? null)).toEqual([COPY.badge, null, COPY.badge, null, null]);
+    });
+
+    it('opens a song with a video as S3\'s Open does, once, and takes no second press while it is prepared', async () => {
+      const gate = createDeferred<PracticeTemplate | null>();
+      const onAddYouTubeSong = vi.fn(() => gate.promise);
+      await openList(host, { onAddYouTubeSong });
+
+      click('[data-mr-catalog-row="0"]');
+      click('[data-mr-catalog-row="2"]');
+      click('[data-mr-catalog-row="0"]');
+
+      expect(onAddYouTubeSong).toHaveBeenCalledExactlyOnceWith(VIDEO);
+      expect(message()?.textContent).not.toBe('');
+      gate.resolve(youtubeSong('yt-2'));
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+    });
+
+    it('gives the app the video of the row, as S3\'s Open does, so a song stored for it is the one that opens', async () => {
+      const onAddYouTubeSong = vi.fn(async (videoId: string) => youtubeSong('yt-known', videoId));
+      await openList(host, { onAddYouTubeSong });
+
+      click('[data-mr-catalog-row="2"]');
+
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      expect(onAddYouTubeSong).toHaveBeenCalledExactlyOnceWith(OTHER_VIDEO);
+    });
+
+    it('says a failed open at the bottom of the list, keeps the list and the search, and lets the student try again', async () => {
+      const onAddYouTubeSong = vi.fn().mockRejectedValueOnce(new Error('IndexedDB internal detail')).mockResolvedValue(youtubeSong());
+      await openList(host, { onAddYouTubeSong });
+      type(searchInput(), 'ㅂ');
+      type(searchInput(), '밤편지');
+
+      click('[data-mr-catalog-row="2"]');
+      await vi.waitFor(() => expect(message()?.textContent).toBe(youtubeCopy('ko').addFailed));
+
+      const list = element('[data-mr-catalog-list]');
+      expect(list.compareDocumentPosition(element('[data-add-song-message]')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(root.textContent).not.toContain('IndexedDB internal detail');
+      expect(rowTitles()).toEqual(['밤편지']);
+      expect(searchInput().value).toBe('밤편지');
+      click('[data-mr-catalog-row="2"]');
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      expect(onAddYouTubeSong).toHaveBeenCalledTimes(2);
+    });
+
+    it('opens a song without a video as the YouTube search outside the app, adding nothing', async () => {
+      const onAddYouTubeSong = vi.fn(async () => youtubeSong());
+      await openList(host, { onAddYouTubeSong });
+
+      const row = element<HTMLAnchorElement>('[data-mr-catalog-row="1"]');
+
+      expect(row.tagName).toBe('A');
+      expect(row.getAttribute('href')).toBe(catalogSearchUrl(ITEMS[1] as MrCatalogItem));
+      expect(row.getAttribute('target')).toBe('_blank');
+      expect(row.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(find('[data-mr-catalog-row="0"]')?.tagName).toBe('BUTTON');
+      row.addEventListener('click', (event) => event.preventDefault());
+      row.click();
+      await settle();
+      expect(onAddYouTubeSong).not.toHaveBeenCalled();
+      expect(sheetOpen()).toBe(true);
+    });
+
+    it('searches for the title alone and MR when the song has no artist', async () => {
+      await openList(host);
+
+      expect(element('[data-mr-catalog-row="4"]').getAttribute('href')).toBe(`https://www.youtube.com/results?search_query=${encodeURIComponent('Spring Day MR')}`);
+    });
+
+    it('goes back one step at a time: the in-sheet button, Android back and the sheet\'s close each leave one level', async () => {
+      const app = await openList(host);
+
+      click('[data-action="close-mr-catalog"]');
+      expect(listView()).toBeNull();
+      expect(linkInput()).not.toBeNull();
+      expect(sheetOpen()).toBe(true);
+
+      click('[data-action="open-mr-catalog"]');
+      await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0));
+      expect(app.handleBack()).toBe('handled');
+      expect(listView()).toBeNull();
+      expect(sheetOpen()).toBe(true);
+      expect(app.handleBack()).toBe('handled');
+      expect(sheetOpen()).toBe(false);
+      expect(view()).toBe(host === 'practice' ? 'practice' : host);
+    });
+
+    it('closes the whole sheet with its close button from the list, and the next open starts on the link screen', async () => {
+      await openList(host);
+      type(searchInput(), 'bts');
+
+      click('[data-sheet="add-song"] [data-action="close-sheet"]');
+      expect(sheetOpen()).toBe(false);
+
+      if (host === 'practice') {
+        click('[data-youtube-panel] [data-action="open-add-song-sheet"]');
+      } else {
+        click(host === 'home' ? '[data-action="open-youtube-link-sheet"]' : '[data-action="open-add-song-sheet"]');
+      }
+      expect(sheetOpen()).toBe(true);
+      expect(listView()).toBeNull();
+      expect(linkInput()).not.toBeNull();
+      click('[data-action="open-mr-catalog"]');
+      await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0));
+      expect(searchInput().value).toBe('');
+      expect(rows()).toHaveLength(5);
+    });
+
+    it('opens Home\'s link screen with the shared text when a share arrives on the list', async () => {
+      const app = await openList(host, { platform: 'android' });
+
+      app.receiveSharedText(`Watch https://youtu.be/${VIDEO}`);
+      await settle();
+
+      expect(view()).toBe('home');
+      expect(sheetOpen()).toBe(true);
+      expect(listView()).toBeNull();
+      expect(linkInput()?.value).toBe(`Watch https://youtu.be/${VIDEO}`);
+    });
+  });
+
+  describe('the read', () => {
+    it('reads once while the app runs: reopening the list, from the link screen or after closing the sheet, reads nothing again', async () => {
+      const loadMrCatalog = vi.fn(async () => CATALOG);
+      await openList('home', { loadMrCatalog });
+      click('[data-action="close-mr-catalog"]');
+
+      click('[data-action="open-mr-catalog"]');
+      expect(rowTitles()).toEqual(ITEMS.map((item) => item.title));
+      click('[data-sheet="add-song"] [data-action="close-sheet"]');
+      click('[data-action="open-youtube-link-sheet"]');
+      click('[data-action="open-mr-catalog"]');
+      await settle();
+
+      expect(rows()).toHaveLength(5);
+      expect(loadMrCatalog).toHaveBeenCalledTimes(1);
+    });
+
+    it('shares the read in flight when the student leaves the list and opens it again', async () => {
+      const gate = createDeferred<MrCatalog | null>();
+      const loadMrCatalog = vi.fn(() => gate.promise);
+      await openSheetOn('home', { loadMrCatalog });
+      click('[data-action="open-mr-catalog"]');
+      click('[data-action="close-mr-catalog"]');
+
+      click('[data-action="open-mr-catalog"]');
+      click('[data-action="close-mr-catalog"]');
+      click('[data-action="open-mr-catalog"]');
+
+      expect(loadMrCatalog).toHaveBeenCalledTimes(1);
+      expect(status()?.textContent).toBe(COPY.loading);
+      gate.resolve(CATALOG);
+      await vi.waitFor(() => expect(rows()).toHaveLength(5));
+      expect(loadMrCatalog).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['null', () => Promise.resolve(null)],
+      ['a rejection', () => Promise.reject(new Error('offline'))]
+    ])('says the list could not be loaded for %s, with a retry, and does not remember the failure', async (_name, failure) => {
+      const loadMrCatalog = vi.fn<() => Promise<MrCatalog | null>>().mockImplementationOnce(failure).mockResolvedValue(CATALOG);
+      await openSheetOn('home', { loadMrCatalog });
+
+      click('[data-action="open-mr-catalog"]');
+      await vi.waitFor(() => expect(status()?.textContent).toBe(COPY.loadFailed));
+
+      expect(element('[data-action="retry-mr-catalog"]').textContent).toBe(COPY.retry);
+      expect(rows()).toHaveLength(0);
+      expect(root.textContent).not.toContain('offline');
+      click('[data-action="retry-mr-catalog"]');
+      expect(status()?.textContent).toBe(COPY.loading);
+      await vi.waitFor(() => expect(rows()).toHaveLength(5));
+      expect(loadMrCatalog).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads again when the list is opened again after a failure', async () => {
+      const loadMrCatalog = vi.fn<() => Promise<MrCatalog | null>>().mockResolvedValueOnce(null).mockResolvedValue(CATALOG);
+      await openSheetOn('home', { loadMrCatalog });
+      click('[data-action="open-mr-catalog"]');
+      await vi.waitFor(() => expect(status()?.textContent).toBe(COPY.loadFailed));
+
+      click('[data-action="close-mr-catalog"]');
+      click('[data-action="open-mr-catalog"]');
+
+      expect(status()?.textContent).toBe(COPY.loading);
+      await vi.waitFor(() => expect(rows()).toHaveLength(5));
+      expect(loadMrCatalog).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not draw a response that comes after the list was left, and uses its songs the next time without a second read', async () => {
+      const gate = createDeferred<MrCatalog | null>();
+      const loadMrCatalog = vi.fn(() => gate.promise);
+      await openSheetOn('home', { loadMrCatalog });
+      click('[data-action="open-mr-catalog"]');
+      click('[data-action="close-mr-catalog"]');
+
+      gate.resolve(CATALOG);
+      await settle();
+
+      expect(listView()).toBeNull();
+      expect(rows()).toHaveLength(0);
+      expect(linkInput()).not.toBeNull();
+      click('[data-action="open-mr-catalog"]');
+      expect(rows()).toHaveLength(5);
+      expect(loadMrCatalog).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not draw a response that comes after the sheet was closed', async () => {
+      const gate = createDeferred<MrCatalog | null>();
+      await openSheetOn('home', { loadMrCatalog: () => gate.promise });
+      click('[data-action="open-mr-catalog"]');
+      click('[data-sheet="add-song"] [data-action="close-sheet"]');
+
+      gate.resolve(CATALOG);
+      await settle();
+
+      expect(find('[data-mr-catalog]')).toBeNull();
+      expect(find('[data-mr-catalog-row]')).toBeNull();
+    });
+
+    it('does not draw a failure that comes after the list was left, and reads again on the next open', async () => {
+      const gate = createDeferred<MrCatalog | null>();
+      const loadMrCatalog = vi.fn<() => Promise<MrCatalog | null>>().mockReturnValueOnce(gate.promise).mockResolvedValue(CATALOG);
+      await openSheetOn('home', { loadMrCatalog });
+      click('[data-action="open-mr-catalog"]');
+      click('[data-action="close-mr-catalog"]');
+
+      gate.resolve(null);
+      await settle();
+      expect(listView()).toBeNull();
+      click('[data-action="open-mr-catalog"]');
+
+      await vi.waitFor(() => expect(rows()).toHaveLength(5));
+      expect(loadMrCatalog).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads nothing before the list is opened', async () => {
+      const loadMrCatalog = vi.fn(async () => CATALOG);
+      await openSheetOn('home', { loadMrCatalog });
+      await settle();
+
+      expect(loadMrCatalog).not.toHaveBeenCalled();
+    });
+
+    it('says the list could not be loaded when the app has no way to read it', async () => {
+      await openSheetOn('home', { loadMrCatalog: undefined });
+
+      click('[data-action="open-mr-catalog"]');
+
+      await vi.waitFor(() => expect(status()?.textContent).toBe(COPY.loadFailed));
+    });
+  });
+
+  describe('the search field', () => {
+    it('lists only the songs whose title or artist holds the words, with the field kept as it was', async () => {
+      await openList('home');
+      const field = searchInput();
+      field.focus();
+
+      type(field, '아이유');
+      expect(rowTitles()).toEqual(['가을 아침', '밤편지']);
+      type(field, 'LOVE');
+      expect(rowTitles()).toEqual(['Love wins all']);
+      type(field, '  bts  ');
+      expect(rowTitles()).toEqual(['Dynamite']);
+      type(field, '밤편'.normalize('NFD'));
+      expect(rowTitles()).toEqual(['밤편지']);
+
+      expect(searchInput()).toBe(field);
+      expect(document.activeElement).toBe(field);
+    });
+
+    it('keeps the field node and its focus through every keystroke, and changes only the list', async () => {
+      await openList('home');
+      const field = searchInput();
+      const body = element('[data-mr-catalog-body]');
+      field.focus();
+      field.setSelectionRange(0, 0);
+
+      for (const text of ['ㄷ', '다', '다이', '다이나']) {
+        type(field, text);
+        expect(searchInput()).toBe(field);
+        expect(element('[data-mr-catalog-body]')).toBe(body);
+        expect(document.activeElement).toBe(field);
+      }
+    });
+
+    it('shows every song again for an empty field, and a line for no match that goes with the next words', async () => {
+      await openList('home');
+
+      type(searchInput(), 'zzz');
+      expect(rows()).toHaveLength(0);
+      expect(element('[data-mr-catalog-empty]').textContent).toBe(COPY.noMatch);
+      type(searchInput(), '');
+      expect(rows()).toHaveLength(5);
+      expect(find('[data-mr-catalog-empty]')).toBeNull();
+    });
+
+    it('asks nothing outside the app while it filters', async () => {
+      const loadMrCatalog = vi.fn(async () => CATALOG);
+      const fetchSpy = vi.fn();
+      vi.stubGlobal('fetch', fetchSpy);
+      await openList('home', { loadMrCatalog });
+
+      type(searchInput(), 'bts');
+      type(searchInput(), 'zzz');
+
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(loadMrCatalog).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['home', 'my-songs', 'practice'] as const)('keeps the words, the list screen and the focus through a redraw on %s', async (host) => {
+      const app = await openList(host);
+      type(searchInput(), '아이유');
+      searchInput().focus();
+
+      if (host === 'home') {
+        app.setRecoverableRecordings([]);
+      } else if (host === 'my-songs') {
+        app.setTemplates([createTemplate({ id: 'other', name: 'Other' })]);
+      } else {
+        app.setNoteNotation('scientific');
+      }
+      await settle();
+
+      expect(listView()).not.toBeNull();
+      expect(searchInput().value).toBe('아이유');
+      expect(rowTitles()).toEqual(['가을 아침', '밤편지']);
+      expect(document.activeElement).toBe(searchInput());
+    });
+
+    it('keeps the words and the list screen when the language changes, and words the screen in the new one', async () => {
+      const app = await openList('home');
+      type(searchInput(), 'bts');
+
+      app.setLanguagePreference('en');
+      await settle();
+
+      expect(searchInput().value).toBe('bts');
+      expect(rowTitles()).toEqual(['Dynamite']);
+      expect(element('[data-action="close-mr-catalog"]').textContent).toBe(mrCatalogCopy('en').back);
+      type(searchInput(), 'zzz');
+      expect(element('[data-mr-catalog-empty]').textContent).toBe(mrCatalogCopy('en').noMatch);
+    });
+
+    it('keeps taking words while a song is prepared, and the rows it lists take no press', async () => {
+      const gate = createDeferred<PracticeTemplate | null>();
+      await openList('home', { onAddYouTubeSong: () => gate.promise });
+      type(searchInput(), '밤');
+
+      click('[data-mr-catalog-row="2"]');
+      type(searchInput(), '밤편');
+
+      expect(rowTitles()).toEqual(['밤편지']);
+      expect(rows().every((row) => (row as HTMLButtonElement).disabled || row.tagName === 'A')).toBe(true);
+    });
+  });
+
+  describe('the row', () => {
+    it('shows the title, the artist and the badge as text, never as markup', async () => {
+      const hostile: MrCatalog = { ...CATALOG, items: [{ title: '<img src=x onerror=alert(1)>"&', artist: '<b>Mallory</b>', videoId: VIDEO }] };
+      await openList('home', { loadMrCatalog: async () => hostile });
+
+      expect(rowTitles()).toEqual(['<img src=x onerror=alert(1)>"&']);
+      expect(find('[data-sheet="add-song"] [data-mr-catalog] img')).toBeNull();
+      expect(find('[data-sheet="add-song"] [data-mr-catalog] b')).toBeNull();
+      expect(element('[data-mr-catalog-artist]').textContent).toBe('<b>Mallory</b>');
+    });
+
+    it('marks the title and the artist as the song\'s own words, which a language change leaves alone', async () => {
+      const spanish: MrCatalog = { ...CATALOG, items: [{ title: '다시 시도', artist: '목록을 불러오는 중…' }] };
+      const app = await openList('home', { loadMrCatalog: async () => spanish });
+
+      app.setLanguagePreference('en');
+      await settle();
+
+      expect(rowTitles()).toEqual(['다시 시도']);
+      expect(element('[data-mr-catalog-artist]').textContent).toBe('목록을 불러오는 중…');
+    });
+
+    it('names the search in a row without a video for a screen reader, with the words the MR link of a blocked video uses', async () => {
+      await openList('home');
+
+      expect(element('[data-mr-catalog-row="1"]').textContent).toContain(youtubeCopy('ko').searchMr);
+      expect(element('[data-mr-catalog-row="0"]').textContent).not.toContain(youtubeCopy('ko').searchMr);
+    });
+  });
+
+  describe('the line under the list', () => {
+    it.each([
+      ['android', COPY.hintAndroid],
+      ['web', COPY.hintWeb]
+    ] as const)('says on %s how a song without a video is opened after it was found on YouTube', async (platform, text) => {
+      await openList('home', { platform });
+
+      expect(hint()?.textContent).toBe(text);
+    });
+
+    it('says it also while the list loads and when it failed to load', async () => {
+      await openSheetOn('home', { loadMrCatalog: async () => null });
+      click('[data-action="open-mr-catalog"]');
+
+      expect(hint()?.textContent).toBe(COPY.hintWeb);
+      await vi.waitFor(() => expect(status()?.textContent).toBe(COPY.loadFailed));
+      expect(hint()?.textContent).toBe(COPY.hintWeb);
+    });
+  });
+
+  describe('the clipboard buttons', () => {
+    const clipboard = (hasText: () => Promise<boolean>): NativeClipboard => ({ hasText, readText: async () => `https://youtu.be/${VIDEO}` });
+
+    it('belong to the link screen only: a copied text shows there, not on the list, and comes back with it', async () => {
+      await openSheetOn('home', { platform: 'android', nativeClipboard: clipboard(async () => true) });
+      await vi.waitFor(() => expect(copiedButton()).not.toBeNull());
+
+      click('[data-action="open-mr-catalog"]');
+      await settle();
+      expect(copiedButton()).toBeNull();
+      expect(find('[data-sheet="add-song"] [data-action="open-copied-text"]')).toBeNull();
+
+      click('[data-action="close-mr-catalog"]');
+      expect(copiedButton()).not.toBeNull();
+    });
+
+    it('puts no button on the list when the check settles after the switch, and shows it on the link screen when it was positive', async () => {
+      const gate = createDeferred<boolean>();
+      await openSheetOn('home', { platform: 'android', nativeClipboard: clipboard(() => gate.promise) });
+      click('[data-action="open-mr-catalog"]');
+
+      gate.resolve(true);
+      await settle();
+      expect(copiedButton()).toBeNull();
+      expect(find('[data-sheet="add-song"] [data-mr-catalog] [data-action="open-copied-text"]')).toBeNull();
+
+      click('[data-action="close-mr-catalog"]');
+      expect(copiedButton()).not.toBeNull();
+    });
+
+    it('shows no button on the link screen when a check that settled after the switch was negative', async () => {
+      const gate = createDeferred<boolean>();
+      await openSheetOn('home', { platform: 'android', nativeClipboard: clipboard(() => gate.promise) });
+      click('[data-action="open-mr-catalog"]');
+
+      gate.resolve(false);
+      await settle();
+      click('[data-action="close-mr-catalog"]');
+
+      expect(copiedButton()).toBeNull();
+    });
+
+    it('does the same for the web build\'s clipboard read of a YouTube link', async () => {
+      const gate = createDeferred<string | null>();
+      await openSheetOn('home', { onReadClipboardText: () => gate.promise });
+      click('[data-action="open-mr-catalog"]');
+
+      gate.resolve(`https://youtu.be/${VIDEO}`);
+      await settle();
+      expect(copiedButton()).toBeNull();
+      click('[data-action="close-mr-catalog"]');
+
+      expect(copiedButton()).not.toBeNull();
+      const onAddYouTubeSong = vi.fn(async () => youtubeSong());
+      expect(onAddYouTubeSong).not.toHaveBeenCalled();
+    });
+
+    it('keeps the link typed and its message while the list is up, and gives them back', async () => {
+      await openSheetOn('home');
+      type(linkInput() as HTMLInputElement, 'https://example.com/');
+      click('[data-action="open-youtube-link"]');
+      expect(element('[data-youtube-link-message]').textContent).toBe(youtubeCopy('ko').rejection['not-youtube']);
+
+      click('[data-action="open-mr-catalog"]');
+      click('[data-action="close-mr-catalog"]');
+
+      expect(linkInput()?.value).toBe('https://example.com/');
+      expect(element('[data-youtube-link-message]').textContent).toBe(youtubeCopy('ko').rejection['not-youtube']);
+    });
+  });
+});

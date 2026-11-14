@@ -1,6 +1,6 @@
 import { appSourceCopy, bootstrapFailureCopy, nativeAdCopy, settingsDataCopy, createTranslator, localizedDocumentTitle, localizeAppCopy, microphoneGateCopy, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage, warmupDefaultName, newSongName, builtinWarmupName, type AppLocale } from '../../src/i18n/catalog';
 import * as catalogModule from '../../src/i18n/catalog';
-import { libraryCopy, liveVerdictWords, onboardingCopy, practiceScreenCopy, practiceTargetStatus, sectionCopy, settingsGroupCopy, youtubeCopy } from '../../src/i18n/catalog';
+import { libraryCopy, liveVerdictWords, mrCatalogCopy, onboardingCopy, practiceScreenCopy, practiceTargetStatus, sectionCopy, settingsGroupCopy, youtubeCopy } from '../../src/i18n/catalog';
 import type { LiveVerdict } from '../../src/practice/live-verdict';
 import { readFileSync } from 'node:fs';
 
@@ -1219,5 +1219,50 @@ describe('Android clipboard copy of the add-song sheet (redesign §7 R2-2)', () 
   ] as const)('writes %s differently in each of the six languages', (_field, line) => {
     const lines = (['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const).map((locale) => line(locale));
     expect(new Set(lines).size).toBe(6);
+  });
+});
+
+// Redesign 2026-11 §7 R2-3 문구: the popular-song MR list of the add-song sheet.
+describe('popular-song MR list copy (redesign §7 R2-3)', () => {
+  const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+  const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
+  const FIELDS = ['entry', 'back', 'searchLabel', 'loading', 'loadFailed', 'retry', 'noMatch', 'badge', 'hintAndroid', 'hintWeb'] as const;
+
+  it('writes the Korean lines as the SDD does', () => {
+    const copy = mrCatalogCopy('ko');
+
+    expect(copy.entry).toBe('인기곡 MR에서 고르기');
+    expect(copy.back).toBe('← 링크로 추가');
+    expect(copy.loading).toBe('목록을 불러오는 중…');
+    expect(copy.loadFailed).toBe('목록을 불러오지 못했어요');
+    expect(copy.retry).toBe('다시 시도');
+    expect(copy.noMatch).toBe('찾는 곡이 없어요');
+    expect(copy.badge).toBe('바로 연습');
+    expect(copy.hintAndroid).toBe('YouTube에서 고른 영상을 공유 → Vocal Drill로 보내면 바로 열려요');
+    expect(copy.hintWeb).toBe('YouTube에서 영상 링크를 복사해 붙여넣으세요');
+  });
+
+  it.each(FIELDS)('writes %s in every language, with no Hangul outside Korean', (field) => {
+    for (const locale of LOCALES) {
+      expect(mrCatalogCopy(locale)[field].trim(), locale).not.toBe('');
+      if (locale !== 'ko') {
+        expect(mrCatalogCopy(locale)[field], locale).not.toMatch(KOREAN);
+      }
+    }
+  });
+
+  it.each(FIELDS)('writes %s differently in each of the six languages, except a word that is the same in two', (field) => {
+    const lines = LOCALES.map((locale) => mrCatalogCopy(locale)[field]);
+
+    expect(new Set(lines).size).toBeGreaterThanOrEqual(5);
+    expect(mrCatalogCopy('zh-CN')[field]).not.toBe(mrCatalogCopy('en')[field]);
+    expect(mrCatalogCopy('es')[field]).not.toBe(mrCatalogCopy('en')[field]);
+  });
+
+  it('keeps the back line pointing back and the two hints as full sentences or instructions of the share and the paste', () => {
+    for (const locale of LOCALES) {
+      expect(mrCatalogCopy(locale).back, locale).toMatch(/^←/);
+      expect(mrCatalogCopy(locale).hintAndroid, locale).not.toBe(mrCatalogCopy(locale).hintWeb);
+    }
   });
 });

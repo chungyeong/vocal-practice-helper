@@ -4,7 +4,7 @@ import { Blob as NodeBlob } from 'node:buffer';
 import { GOOGLE_TEST_IDS } from '../src/ads/admob-ids';
 import type { NativeAds, NativeAdsDeps } from '../src/ads/native-ads';
 import { decimatePitchSamples, type DetectedPitch } from '../src/audio/pitch';
-import { playbackFailureMessage, practiceRuntimeMessage, recordingRecoveryMessage, uiFeedbackMessage } from '../src/i18n/catalog';
+import { mrCatalogCopy, playbackFailureMessage, practiceRuntimeMessage, recordingRecoveryMessage, uiFeedbackMessage } from '../src/i18n/catalog';
 import type { ActiveLocalRecording, StartRecordingOptions } from '../src/media/recording';
 import { isYouTubeTemplate, type AppSettings, type LocalPracticeStore, type LocalRecording, type PracticeTemplate } from '../src/storage/local-store';
 import type { YouTubeApiWindow, YTPlayerOptions } from '../src/youtube/player';
@@ -3663,5 +3663,134 @@ describe('main.ts: the Android share and clipboard (redesign §7 R2-2)', () => {
 
     expect(harness.appOptions?.onReadClipboardText).toBeTypeOf('function');
     expect(harness.appOptions?.nativeClipboard).toBeUndefined();
+  });
+});
+
+describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
+  const CATALOG_URL = '/catalog/mr-catalog.json';
+  const VIDEO = 'dQw4w9WgXcQ';
+  // Inline, since this file may read no file: the Docker build runs it without the folders its context leaves out.
+  const FIXTURE_TEXT = JSON.stringify({
+    version: 1,
+    updated: '2026-11-14',
+    items: [{ title: 'Song A', artist: 'Artist A', videoId: VIDEO }, { title: 'Song B', artist: 'Artist B' }, { title: 'Song C', artist: '' }]
+  });
+  const FIXTURE_SONGS = 3;
+
+  /** A fetch that serves the list at its address and refuses anything else, as the YouTube title read is refused. */
+  function serveCatalog(respond: () => Response | Promise<Response> = () => new Response(FIXTURE_TEXT, { status: 200 })) {
+    const fetchSpy = vi.fn(async (input: string | URL | Request) => (String(input) === CATALOG_URL ? respond() : new Response('{}', { status: 404 })));
+    vi.stubGlobal('fetch', fetchSpy);
+    return fetchSpy;
+  }
+  const catalogFetches = (fetchSpy: ReturnType<typeof serveCatalog>) => fetchSpy.mock.calls.filter(([input]) => String(input) === CATALOG_URL);
+  const entry = (root: HTMLElement) => root.querySelector('[data-sheet="add-song"] [data-action="open-mr-catalog"]');
+  const rows = (root: HTMLElement) => root.querySelectorAll('[data-sheet="add-song"] [data-mr-catalog-row]');
+  const loader = (): (() => Promise<unknown>) => {
+    const load = harness.appOptions?.loadMrCatalog;
+    if (!load) {
+      throw new Error('main.ts gave the app no list loader');
+    }
+    return load;
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('passes the build\'s flag on: without a list in the build the app has no entry and reads nothing', async () => {
+    const fetchSpy = serveCatalog();
+
+    const root = await boot();
+    click(root, '[data-action="open-youtube-link-sheet"]');
+
+    expect(harness.appOptions?.mrCatalogAvailable).toBe(false);
+    expect(entry(root)).toBeNull();
+    expect(catalogFetches(fetchSpy)).toEqual([]);
+  });
+
+  it('passes the build\'s flag on: with a list in the build the sheet has the entry, and it reads the list once for the whole run', async () => {
+    vi.stubGlobal('__MR_CATALOG_AVAILABLE__', true);
+    const fetchSpy = serveCatalog();
+
+    const root = await boot();
+    click(root, '[data-action="open-youtube-link-sheet"]');
+    expect(harness.appOptions?.mrCatalogAvailable).toBe(true);
+    expect(catalogFetches(fetchSpy)).toEqual([]);
+    click(root, '[data-action="open-mr-catalog"]');
+    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_SONGS), COLD_BOOT_WAIT);
+    click(root, '[data-action="close-mr-catalog"]');
+    click(root, '[data-action="open-mr-catalog"]');
+    await settle();
+
+    expect(rows(root)).toHaveLength(FIXTURE_SONGS);
+    expect(catalogFetches(fetchSpy)).toEqual([[CATALOG_URL, { credentials: 'omit' }]]);
+  });
+
+  it('reads the list from the same origin on the Android app too, never from another address', async () => {
+    vi.stubGlobal('__MR_CATALOG_AVAILABLE__', true);
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => false });
+    const fetchSpy = serveCatalog();
+    await boot();
+
+    await loader()();
+
+    expect(fetchSpy.mock.calls.map(([input]) => String(input))).toEqual([CATALOG_URL]);
+  });
+
+  it('gives the list the check the app reads it with: bad songs and bad ids are dropped, the rest stays', async () => {
+    vi.stubGlobal('__MR_CATALOG_AVAILABLE__', true);
+    serveCatalog(() => new Response(JSON.stringify({ version: 1, updated: '2026-11-14', items: [{ title: 'A', artist: 'B', videoId: 'short' }, { title: '', artist: '' }, { title: 'C', artist: '' }] })));
+    await boot();
+
+    await expect(loader()()).resolves.toEqual({ version: 1, updated: '2026-11-14', items: [{ title: 'A', artist: 'B' }, { title: 'C', artist: '' }] });
+  });
+
+  it.each([
+    ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a response that is not OK', () => new Response('{}', { status: 404 })],
+    ['a server error', () => new Response('oops', { status: 500 })],
+    ['a body that is not JSON', () => new Response('<!doctype html><title>app</title>', { status: 200 })],
+    ['a list with another version', () => new Response(JSON.stringify({ version: 2, updated: '2026-11-14', items: [{ title: 'A', artist: '' }] }))],
+    ['a list with no items array', () => new Response(JSON.stringify({ version: 1, updated: '2026-11-14', items: {} }))],
+    ['JSON that is no list', () => new Response('null')]
+  ])('reads as a list that could not be read for %s, and the list screen says so with its retry', async (_name, respond) => {
+    vi.stubGlobal('__MR_CATALOG_AVAILABLE__', true);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    serveCatalog(respond);
+    const root = await boot();
+
+    await expect(loader()()).resolves.toBeNull();
+    click(root, '[data-action="open-youtube-link-sheet"]');
+    click(root, '[data-action="open-mr-catalog"]');
+
+    await vi.waitFor(() => expect(root.querySelector('[data-mr-catalog-status]')?.textContent).toBe(mrCatalogCopy('en').loadFailed), COLD_BOOT_WAIT);
+    expect(root.querySelector('[data-action="retry-mr-catalog"]')).not.toBeNull();
+  });
+
+  it('adds the song of a row with a video to the store, and the same row finds that song again instead of adding another', async () => {
+    vi.stubGlobal('__MR_CATALOG_AVAILABLE__', true);
+    serveCatalog();
+    const root = await boot();
+    click(root, '[data-action="open-youtube-link-sheet"]');
+    click(root, '[data-action="open-mr-catalog"]');
+    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_SONGS), COLD_BOOT_WAIT);
+
+    click(root, '[data-mr-catalog-row="0"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'), COLD_BOOT_WAIT);
+    const stored = (await harness.realStore?.listTemplates())?.filter(isYouTubeTemplate) ?? [];
+    expect(stored.map((song) => song.source.videoId)).toEqual([VIDEO]);
+
+    click(root, '[data-action="open-library"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('home'), COLD_BOOT_WAIT);
+    click(root, '[data-action="open-youtube-link-sheet"]');
+    click(root, '[data-action="open-mr-catalog"]');
+    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_SONGS), COLD_BOOT_WAIT);
+    click(root, '[data-mr-catalog-row="0"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'), COLD_BOOT_WAIT);
+
+    const again = (await harness.realStore?.listTemplates())?.filter(isYouTubeTemplate) ?? [];
+    expect(again.map((song) => song.id)).toEqual(stored.map((song) => song.id));
   });
 });

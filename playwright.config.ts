@@ -18,7 +18,8 @@ export default defineConfig({
     }
   },
   webServer: {
-    command: `npm run build && npm exec vite preview -- --host 127.0.0.1 --port ${port}`,
+    // The test list of the popular-song entry is built in; its file is served by the spec that reads it, never by dist.
+    command: `VOCAL_DRILL_MR_CATALOG=tests/fixtures/mr-catalog.json npm run build && npm exec vite preview -- --host 127.0.0.1 --port ${port}`,
     url: baseURL,
     reuseExistingServer: false
   }
