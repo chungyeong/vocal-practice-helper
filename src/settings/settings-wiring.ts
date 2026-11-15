@@ -5,7 +5,7 @@ import { createSettingsPersistence, type SettingsField, type SettingsPersistence
 
 export type SettingsWiringView = Pick<
   LocalPracticeApp,
-  'setTheme' | 'setLanguagePreference' | 'setAdConsent' | 'setCalibrationCents' | 'setNoteNotation' | 'setShowReference' | 'showSettingsSaveFailure'
+  'setTheme' | 'setLanguagePreference' | 'setAdConsent' | 'setCalibrationCents' | 'setNoteNotation' | 'setShowReference' | 'setWholeSongRecording' | 'showSettingsSaveFailure'
 >;
 
 export interface SettingsWiringDependencies {
@@ -30,6 +30,7 @@ export type SettingsWiringHandlers = Required<Pick<
   | 'onAdChoice'
   | 'onNoteNotationChange'
   | 'onShowReferenceChange'
+  | 'onWholeSongRecordingChange'
   | 'onOnboardingCompleted'
   | 'onPracticeVisited'
 >>;
@@ -76,6 +77,9 @@ export function createSettingsWiring(dependencies: SettingsWiringDependencies): 
         case 'showReference':
           view().setShowReference(stored.showReference);
           return;
+        case 'wholeSongRecording':
+          view().setWholeSongRecording(stored.wholeSongRecording);
+          return;
         // This launch already went past onboarding and Practice was left: there is nothing to take back.
         case 'onboardingCompleted':
         case 'practiceVisited':
@@ -112,6 +116,7 @@ export function createSettingsWiring(dependencies: SettingsWiringDependencies): 
       },
       onNoteNotationChange: (notation) => save('noteNotation', notation),
       onShowReferenceChange: (show) => save('showReference', show),
+      onWholeSongRecordingChange: (on) => save('wholeSongRecording', on),
       onOnboardingCompleted: () => save('onboardingCompleted', true),
       onPracticeVisited: () => save('practiceVisited', true)
     }

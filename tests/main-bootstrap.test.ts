@@ -2963,7 +2963,7 @@ describe('main.ts: the automatic reference, the recent practice time and free si
     }
 
     options.onStartFreeSing();
-    await expect(options.onToggleRecording('audio')).resolves.toBe(true);
+    await expect(options.onToggleRecording('audio', { wholeSong: false })).resolves.toBe(true);
 
     expect(harness.recordingStarts.map((started) => started.templateId)).toEqual([null]);
   });
