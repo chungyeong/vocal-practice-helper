@@ -1593,3 +1593,83 @@ describe('practice session pause in the background (Playback lifecycle 13)', () 
     expect(harness.session.playbackState).toBe('paused');
   });
 });
+
+// redesign-2026-11.md §6 R3-2: the practice holds at the rest after the pass a take was saved at.
+describe('holding the practice at the rest after a pass (R3-2)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function holdingSession(restSeconds: number, loopCount = 3, holdOn: 'rest' | 'complete' = 'rest') {
+    const ends: Array<() => void> = [];
+    const play = vi.fn(async (request: { onEnded: () => void }) => {
+      ends.push(request.onEnded);
+    });
+    const events: PracticeProgressEvent[] = [];
+    const session: LocalPracticeSession = new LocalPracticeSession({ play, stop: vi.fn(), pause: vi.fn(async () => undefined), resume: vi.fn(async () => undefined) }, undefined, (event) => {
+      events.push(event);
+      if (event.type === holdOn && events.filter((entry) => entry.type === holdOn).length === 1) {
+        session.holdAtRest();
+      }
+    });
+    session.setTemplate(songTemplate({ loopCount, restSeconds, segment: null }));
+    return { session, play, events, endPass: () => ends.at(-1)?.() };
+  }
+
+  it('reports paused at once for a pass with no rest, plays nothing and plays the next pass when resumed', async () => {
+    const { session, play, events, endPass } = holdingSession(0);
+    await session.start();
+    endPass();
+
+    expect(session.playbackState).toBe('paused');
+    expect(eventTypes(events).filter((type) => type !== 'playback-started')).toEqual(['play', 'rest', 'paused']);
+    expect(play).toHaveBeenCalledTimes(1);
+
+    await session.resume();
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(events.filter((event) => event.type === 'play')).toEqual([{ type: 'play', pass: 1 }, { type: 'play', pass: 2 }]);
+    expect(session.playbackState).toBe('playing');
+  });
+
+  it('keeps the whole rest for after the resume when the rest has time', async () => {
+    vi.useFakeTimers();
+    const { session, play, events, endPass } = holdingSession(2);
+    await session.start();
+    endPass();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(session.playbackState).toBe('paused');
+    expect(play).toHaveBeenCalledTimes(1);
+    await session.resume();
+    expect(events.at(-1)).toEqual({ type: 'rest-resumed', nextPass: 2 });
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(play).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the end of the last pass as the ended state, and Play then starts the first pass', async () => {
+    const { session, play, events, endPass } = holdingSession(0, 1, 'complete');
+    await session.start();
+    endPass();
+
+    expect(events.at(-1)).toEqual({ type: 'complete' });
+    expect(session.playbackState).toBe('idle');
+    await session.start();
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(events.filter((event) => event.type === 'play')).toEqual([{ type: 'play', pass: 1 }, { type: 'play', pass: 1 }]);
+  });
+
+  it('does nothing while stopped or already paused', async () => {
+    const { session, events, endPass } = holdingSession(0);
+    expect(session.holdAtRest()).toBe(false);
+    expect(session.playbackState).toBe('idle');
+    await session.start();
+    await session.pause();
+    expect(session.holdAtRest()).toBe(false);
+    await session.resume();
+    endPass();
+    expect(eventTypes(events).filter((type) => type !== 'playback-started')).toEqual(['play', 'paused', 'rest', 'paused']);
+    expect(session.playbackState).toBe('paused');
+  });
+});

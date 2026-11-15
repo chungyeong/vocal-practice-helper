@@ -893,6 +893,14 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     begin: beginTake,
     end: (intent) => (currentRecordingToken ? stopActiveRecording(currentRecordingToken, intent) : Promise.resolve()),
     passStarted: markTakePassStart,
+    // A saved take pauses the practice at the rest after its pass (redesign §6 R3-2); the transport shows it paused
+    // and the rest that was counting down is gone from the lane.
+    holdPractice: () => {
+      if (session.holdAtRest()) {
+        app.setPlaybackState('paused');
+        app.setRestCountdown(null);
+      }
+    },
     notSavedMessage: (reason) => practiceRuntimeMessage(
       runtimeLocale.current(),
       reason === 'write-failed' ? 'take-write-failed' : reason === 'start-too-slow' ? 'take-start-too-slow' : 'take-not-saved'

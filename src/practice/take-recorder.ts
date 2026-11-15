@@ -37,6 +37,12 @@ export interface TakeRecorderPorts<Mode> {
   end(intent: 'save' | 'discard'): Promise<'write-failed' | void>;
   /** The take's pass has started playing (called once, also while the recording is still starting). */
   passStarted(): void;
+  /**
+   * A take is being saved at the end of its pass: the practice pauses at the rest after it, so no next pass starts
+   * under the result (redesign §6 R3-2). Called while the recorder is already ending, before the save starts, and
+   * never for a take that is discarded.
+   */
+  holdPractice(): void;
   /** The line that tells why a discarded take was not saved. */
   notSavedMessage(reason: TakeEndReason): string;
   view: {
@@ -119,6 +125,10 @@ export function createTakeRecorder<Mode>(ports: TakeRecorderPorts<Mode>): TakeRe
   const finish = (intent: 'save' | 'discard', reason: TakeEndReason | null): Promise<void> => {
     setState('ending');
     take = null;
+    // The pause this causes reaches the recorder while it is ending, which ignores it.
+    if (intent === 'save') {
+      ports.holdPractice();
+    }
     ending = (async () => {
       let result: 'write-failed' | void;
       try {
