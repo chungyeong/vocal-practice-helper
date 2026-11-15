@@ -64,6 +64,8 @@ node scripts/build-mr-catalog.mjs chart.txt   # public/catalog/mr-catalog.json�
 
 틀린 줄이 있으면 줄 번호를 알리고 파일을 쓰지 않습니다. 빌드는 검사에 맞지 않는 목록 파일이 있으면 멈춥니다. 목록을 바꾸면 웹을 다시 배포하고 앱을 다시 출시해야 합니다. 지금 들어 있는 목록은 2026-11-15에 TJ미디어 TOP100·HOT100 차트로 만든 196곡이고 영상 링크가 아직 없어, 모든 줄이 YouTube 검색을 엽니다. 이 목록의 빌드는 `npm run test:e2e:real`(출력 `dist-e2e-real/`)로 브라우저에서 확인합니다.
 
+목록은 매월 1일(한국 시간 09:00)에 `.gitea/workflows/mr-catalog-refresh.yml`이 TJ미디어 TOP100·HOT100(`scripts/fetch-tj-chart.mjs`)에서 다시 만듭니다. 이미 목록에 있는 곡은 붙여 둔 영상 ID를 이어 받고, 바뀐 것이 있을 때만 이슈를 엽니다(`scripts/open-catalog-refresh-issue.mjs`). 이슈 제목은 "인기곡 MR 목록 갱신 YYYY-MM"이고 새 목록 전체가 들어 있습니다. 같은 달 이슈가 열려 있으면 본문만 바뀝니다. 코드를 올리는 일은 없고, 이슈의 목록으로 `public/catalog/mr-catalog.json`을 바꾸는 PR을 사람이 만들어 반영합니다. 목록에 넣을 수 없는 곡은 빼고 로그에 모두, 이슈 본문에 60곡까지 적습니다. 처음 한 번 저장소 secret `MR_CATALOG_REFRESH_TOKEN`(읽기 권한만 있는 봇의 토큰)을 넣어야 합니다(`docs/DEPLOYMENT.md`). 손으로 돌릴 때는 `node scripts/fetch-tj-chart.mjs chart.txt left-out.json` 다음 `node scripts/build-mr-catalog.mjs chart.txt`입니다.
+
 ## 지원 범위와 권장 사항
 
 - 1차 목표: Android 12+ Chrome 122+, macOS/Windows Chrome 또는 Edge 122+

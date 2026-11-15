@@ -167,6 +167,55 @@ export function catalogSearchUrl(item: MrCatalogItem): string {
   return `https://www.youtube.com/results?search_query=${encodeURIComponent(words)}`;
 }
 
+/** The key two entries of the same song share: the title and the artist in the NFC form, trimmed, letter case ignored. */
+export function songKey(item: { readonly title: string; readonly artist: string }): string {
+  return `${searchForm(item.title.trim())}\u0000${searchForm(item.artist.trim())}`;
+}
+
+/**
+ * The songs of a new list with the video id the earlier list holds for the same song (redesign §7 스크립트). A video id a
+ * chart link gave is kept over the earlier one; a song that is not in the earlier list, or is not in the new one, has
+ * no id from it.
+ */
+export function carryOverVideoIds(items: readonly MrCatalogItem[], earlier: readonly MrCatalogItem[]): MrCatalogItem[] {
+  const picked = new Map<string, string>();
+  for (const item of earlier) {
+    if (item.videoId !== undefined && !picked.has(songKey(item))) {
+      picked.set(songKey(item), item.videoId);
+    }
+  }
+  return items.map((item) => {
+    const videoId = item.videoId ?? picked.get(songKey(item));
+    return videoId === undefined ? item : { ...item, videoId };
+  });
+}
+
+/** Whether two lists hold the same songs in the same order with the same video ids; the date they were made is no difference. */
+export function sameCatalogContent(first: MrCatalog, second: MrCatalog): boolean {
+  return first.items.length === second.items.length
+    && first.items.every((item, index) => {
+      const other = second.items[index];
+      return other !== undefined && item.title === other.title && item.artist === other.artist && item.videoId === other.videoId;
+    });
+}
+
+/**
+ * Why a song of a fetched chart cannot go into the list (redesign §7 월 1회 갱신), or null: the list check would refuse its
+ * words, or the chart file would read its line as a comment (a title that starts with "#") or split it at " | " as a link.
+ */
+export function chartSongRefusal(title: string, artist: string): string | null {
+  const cleanTitle = title.normalize('NFC').trim();
+  const cleanArtist = artist.normalize('NFC').trim();
+  if (cleanTitle.startsWith('#')) {
+    return 'the title starts with "#", which a chart file reads as a comment';
+  }
+  if (cleanTitle.includes(LINK_SEPARATOR) || cleanArtist.includes(LINK_SEPARATOR)) {
+    return 'the title or the artist holds " | ", which a chart file reads as a link';
+  }
+  const inspected = inspectItem({ title: cleanTitle, artist: cleanArtist });
+  return typeof inspected === 'string' ? `the song ${inspected}` : null;
+}
+
 export interface ChartError {
   /** The line of the chart text, counted from 1. */
   readonly line: number;

@@ -97,9 +97,9 @@ describe('build-mr-catalog.mjs: a good chart', () => {
     expect(readOutput()).toMatchObject({ items: [{ title: 'A', artist: 'B' }, { title: 'C', artist: 'D' }] });
   });
 
-  it('overwrites an earlier output when the chart is good', () => {
+  it('overwrites an earlier list when the chart is good', () => {
     mkdirSync(join(dir, 'out'));
-    writeFileSync(outputPath(), '{"old": true}');
+    writeFileSync(outputPath(), '{"version":1,"updated":"2026-01-01","items":[{"title":"Old","artist":"Song"}]}');
 
     expect(run([chart('A - B'), outputPath()]).code).toBe(0);
     expect(readOutput()).toMatchObject({ items: [{ title: 'A', artist: 'B' }] });
@@ -519,5 +519,101 @@ describe('build-mr-catalog.mjs: no network', () => {
     const source = readFileSync(SCRIPT, 'utf8');
 
     expect(source).not.toMatch(/fetch\s*\(|node:https?|node:net|node:dns|node:dgram|node:child_process|XMLHttpRequest|WebSocket/);
+  });
+});
+
+// Redesign 2026-11 §7 "R2-3 구현 기준" 스크립트: a song of the new list that the output file already holds (same title and
+// artist, NFC, trimmed, letter case ignored) keeps that file's video id, a chart link wins over it, and an earlier file
+// the script cannot read stops it before anything is written.
+describe('build-mr-catalog.mjs: the video ids of the earlier list', () => {
+  const ID2 = 'abcdefghijk';
+  const earlier = (items: unknown[], extra = ''): void => {
+    mkdirSync(join(dir, 'out'), { recursive: true });
+    writeFileSync(outputPath(), `${extra}${JSON.stringify({ version: 1, updated: '2026-01-01', items })}`);
+  };
+
+  it('gives a song the video id the earlier list holds for it, and says how many it carried', () => {
+    earlier([{ title: '밤편지', artist: '아이유', videoId: ID }, { title: 'Gone', artist: 'Song', videoId: ID2 }]);
+
+    const result = run([chart('밤편지\t아이유\nNew\tSong\n'), outputPath()]);
+
+    expect(result.code).toBe(0);
+    expect(readOutput()).toMatchObject({ items: [{ title: '밤편지', artist: '아이유', videoId: ID }, { title: 'New', artist: 'Song' }] });
+    expect(JSON.stringify(readOutput())).not.toContain(ID2);
+    expect(result.stdout).toMatch(/1 carried/);
+  });
+
+  it('finds the song through the NFC form, the letter case and the white space, and the new spelling is the one written', () => {
+    earlier([{ title: '밤편지'.normalize('NFD'), artist: ' IU ', videoId: ID }]);
+
+    expect(run([chart('  밤편지\tiu \n'), outputPath()]).code).toBe(0);
+
+    expect(readOutput()).toMatchObject({ items: [{ title: '밤편지', artist: 'iu', videoId: ID }] });
+  });
+
+  it('keeps the video id of a chart link over the earlier one', () => {
+    earlier([{ title: 'A', artist: 'B', videoId: ID }]);
+
+    expect(run([chart(`A - B | https://youtu.be/${ID2}\n`), outputPath()]).code).toBe(0);
+
+    expect(readOutput()).toMatchObject({ items: [{ title: 'A', artist: 'B', videoId: ID2 }] });
+  });
+
+  it('carries the ids again on the next run, so a list made twice from one chart is the same', () => {
+    earlier([{ title: 'A', artist: 'B', videoId: ID }]);
+    const input = chart('A - B\nC - D\n');
+
+    run([input, outputPath()]);
+    const first = readOutput();
+    run([input, outputPath()]);
+
+    expect(readOutput()).toEqual(first);
+    expect(first).toMatchObject({ items: [{ videoId: ID }, { title: 'C' }] });
+  });
+
+  it('reads an earlier list that was saved with a BOM', () => {
+    earlier([{ title: 'A', artist: 'B', videoId: ID }], '\uFEFF');
+
+    expect(run([chart('A - B\n'), outputPath()]).code).toBe(0);
+
+    expect(readOutput()).toMatchObject({ items: [{ videoId: ID }] });
+  });
+
+  it('carries nothing and writes the list when there is no earlier file', () => {
+    const result = run([chart('A - B\n'), outputPath()]);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toMatch(/0 carried/);
+  });
+
+  it.each([
+    ['text that is no JSON', Buffer.from('not json')],
+    ['an empty file', Buffer.from('')],
+    ['a file in CP949', Uint8Array.from([0x7b, 0x22, 0xc7, 0xd1, 0xb1, 0xdb])],
+    ['a list of another version', Buffer.from('{"version":2,"updated":"2026-01-01","items":[]}')],
+    ['a list with a song the check refuses', Buffer.from('{"version":1,"updated":"2026-01-01","items":[{"title":"","artist":"x"}]}')],
+    ['a list with a video id that is no id', Buffer.from('{"version":1,"updated":"2026-01-01","items":[{"title":"A","artist":"B","videoId":"x"}]}')],
+    ['a JSON array', Buffer.from('[]')]
+  ])('stops without writing when the earlier output is %s, and names that file', (_name, bytes) => {
+    mkdirSync(join(dir, 'out'));
+    writeFileSync(outputPath(), bytes);
+
+    const result = run([chart('A - B\n'), outputPath()]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('earlier list');
+    expect(result.stderr).toContain(outputPath());
+    expect(readFileSync(outputPath())).toEqual(Buffer.from(bytes));
+    expect(readdirSync(join(dir, 'out'))).toEqual(['mr-catalog.json']);
+  });
+
+  it('stops without writing when the output path is a folder', () => {
+    mkdirSync(outputPath(), { recursive: true });
+
+    const result = run([chart('A - B\n'), outputPath()]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('earlier list');
+    expect(readdirSync(outputPath())).toEqual([]);
   });
 });
