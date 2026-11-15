@@ -86,6 +86,22 @@ export function heldReferenceMidiAt(
   return heldReferenceAt(events, sourceTimeSec, semitoneShift)?.midi ?? null;
 }
 
+/**
+ * Copies of the reference events a section of the song covers (redesign §6 R3-1 take.reference): the last event at or
+ * before the start, which is the note held when the section begins (a gap included), and every event inside the
+ * section (after the start, before the end). At the original pitch, as stored. Events must be in time order with any
+ * non-finite times after the finite ones (the order the store returns); non-finite times are ignored.
+ */
+export function referenceEventsForSection(
+  events: readonly ReferencePitchEvent[],
+  section: { startSec: number; endSec: number }
+): ReferencePitchEvent[] {
+  const finite = events.filter((event) => Number.isFinite(event.timeSec));
+  const held = finite.filter((event) => event.timeSec <= section.startSec).at(-1);
+  const inside = finite.filter((event) => event.timeSec > section.startSec && event.timeSec < section.endSec);
+  return (held ? [held, ...inside] : inside).map((event) => ({ ...event }));
+}
+
 const EXCURSION_SEMITONES = 7;
 const EXCURSION_MAX_SEC = 0.3;
 // A run that lasts 0.3 s up to float error is kept.

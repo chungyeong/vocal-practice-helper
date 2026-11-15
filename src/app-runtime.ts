@@ -180,6 +180,8 @@ export class LocalPracticeSession {
   private currentPass = 0;
   private restNextPass: number | null = null;
   private pauseCause: 'student' | 'interruption' | 'background' = 'student';
+  // The range the pass playing now was sent with; a range moved in the middle of the pass waits for the next one.
+  private passSegment: Segment | null = null;
 
   constructor(
     private readonly audio: PlaybackPort | LocalAudioEngine,
@@ -202,6 +204,11 @@ export class LocalPracticeSession {
 
   get activeTempoRate(): number {
     return this.currentTempo;
+  }
+
+  /** The range of the pass playing now, from the moment the pass is announced until the run ends; null for the whole source or no run. */
+  get activePassSegment(): Segment | null {
+    return this.passSegment;
   }
 
   setTemplate(template: PracticeTemplate): void {
@@ -247,6 +254,7 @@ export class LocalPracticeSession {
         this.queuedTempo = null;
       }
       this.currentPass = event.pass;
+      this.passSegment = this.template?.segment ?? null;
       this.restNextPass = null;
     }
     if (event.type === 'rest') {
@@ -278,7 +286,7 @@ export class LocalPracticeSession {
   private playPass(run: number, scheduler: PracticeScheduler, pass: number): void {
     void this.audio
       .play({
-        segment: this.template?.segment ?? null,
+        segment: this.passSegment,
         semitoneShift: this.currentShift,
         tempoRate: this.currentTempo,
         // The audio engine names the same pre-render rate playbackRate.
@@ -323,6 +331,7 @@ export class LocalPracticeSession {
     this.runId += 1;
     this.scheduler?.stop();
     this.scheduler = null;
+    this.passSegment = null;
     this.playing = false;
     this.paused = false;
   }
