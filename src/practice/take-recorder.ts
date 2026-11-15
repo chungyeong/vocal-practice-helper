@@ -30,8 +30,11 @@ export interface TakeRecorderPorts<Mode> {
    * rejection when it could not start.
    */
   begin(): Promise<'started' | 'too-slow' | boolean>;
-  /** Ends the recording, saving it or deleting it. */
-  end(intent: 'save' | 'discard'): Promise<void>;
+  /**
+   * Ends the recording, saving it or deleting it. A save that a failed storage write cut short has deleted the take's
+   * pieces and answers 'write-failed'.
+   */
+  end(intent: 'save' | 'discard'): Promise<'write-failed' | void>;
   /** The take's pass has started playing (called once, also while the recording is still starting). */
   passStarted(): void;
   /** The line that tells why a discarded take was not saved. */
@@ -117,12 +120,16 @@ export function createTakeRecorder<Mode>(ports: TakeRecorderPorts<Mode>): TakeRe
     setState('ending');
     take = null;
     ending = (async () => {
+      let result: 'write-failed' | void;
       try {
-        await ports.end(intent);
+        result = await ports.end(intent);
       } finally {
         setState('idle');
         ending = null;
         ports.view.setRecordingState('idle');
+      }
+      if (intent === 'save' && result === 'write-failed') {
+        ports.view.setPracticeMessage(ports.notSavedMessage('write-failed'));
       }
       if (intent === 'discard' && reason !== null && !SILENT_REASONS.includes(reason)) {
         ports.view.setPracticeMessage(ports.notSavedMessage(reason));

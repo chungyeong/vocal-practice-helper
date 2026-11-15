@@ -32,7 +32,7 @@ type BeginAnswer = 'started' | 'too-slow' | boolean;
  * A take recorder on fake ports. `log` lists every port call in order, so a test can tell what happened before what;
  * prepare, begin and end settle only when the test says so unless they are given an answer up front.
  */
-function createHarness(config: { prepare?: Error | 'manual'; release?: Error; begin?: BeginAnswer | Error | 'manual'; end?: Error | 'manual' } = {}) {
+function createHarness(config: { prepare?: Error | 'manual'; release?: Error; begin?: BeginAnswer | Error | 'manual'; end?: Error | 'manual' | 'write-failed' } = {}) {
   const log: string[] = [];
   const prepareCalls: Array<Deferred<void>> = [];
   const beginCalls: Array<Deferred<BeginAnswer>> = [];
@@ -66,6 +66,9 @@ function createHarness(config: { prepare?: Error | 'manual'; release?: Error; be
         const call = deferred<void>();
         endCalls.push(call);
         return call.promise;
+      }
+      if (config.end === 'write-failed') {
+        return Promise.resolve('write-failed' as const);
       }
       return config.end instanceof Error ? Promise.reject(config.end) : Promise.resolve();
     }),
@@ -314,6 +317,19 @@ describe('take recorder (R3-1)', () => {
       await harness.recorder.handleSessionEvent(rest(2));
 
       expect(harness.log).toEqual(['busy:true', 'end:save', 'busy:false', 'state:idle']);
+      expect(harness.recorder.state).toBe('idle');
+    });
+
+    it('says the take was not saved when the save ended because a write failed, and shows idle', async () => {
+      const harness = createHarness({ end: 'write-failed' });
+      await harness.recorder.press('audio');
+      await harness.recorder.handleSessionEvent(play(1));
+      await harness.recorder.handleSessionEvent(started(1));
+      harness.log.length = 0;
+
+      await harness.recorder.handleSessionEvent(rest(2));
+
+      expect(harness.log).toEqual(['busy:true', 'end:save', 'busy:false', 'state:idle', `message:${notSavedFor('write-failed')}`]);
       expect(harness.recorder.state).toBe('idle');
     });
 

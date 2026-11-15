@@ -69,6 +69,8 @@ const harness = vi.hoisted(() => ({
   playGate: null as Promise<void> | null,
   /** While set, deleting a take's recording fails after it was counted. */
   failRecordingDiscard: false,
+  /** While set, the storage write of the last piece fails when a recording is stopped: the recorder reports it, then stop() rejects. */
+  failRecordingFinalWrite: false,
   /** How often a frame target was resolved. */
   frameTargetCalls: 0,
   /** Song audio engines main.ts created; a test moves their playback position. */
@@ -95,6 +97,8 @@ const harness = vi.hoisted(() => ({
   failSongPause: false,
   /** How often main.ts paused the song audio engine. */
   songPauses: 0,
+  /** Whether the song audio engine is asked to sound: a play or a resume asked for it, a pause or a stop took it back. */
+  songSounding: false,
   /** While set, deleting the database fails with an error other than a blocked deletion. */
   failDeleteDatabase: false,
   /** While set, deleting the database fails as blocked by another open connection. */
@@ -220,6 +224,7 @@ vi.mock('../src/audio/engine', () => ({
       harness.playedSegments.push(request.segment);
       harness.playedKeys.push({ semitoneShift: request.semitoneShift, tempoRate: request.tempoRate });
       harness.songPassEnds.push(request.onEnded);
+      harness.songSounding = true;
       if (harness.playGate) {
         await harness.playGate;
       }
@@ -227,16 +232,19 @@ vi.mock('../src/audio/engine', () => ({
     }
     async pause() {
       harness.songPauses += 1;
+      harness.songSounding = false;
       if (harness.failSongPause) {
         throw new Error(INTERNAL_ERROR_TEXT);
       }
     }
     // A resumed pass plays on, as a started one does.
     async resume() {
+      harness.songSounding = true;
       return undefined;
     }
     stop() {
       harness.songStops += 1;
+      harness.songSounding = false;
     }
     // A system interruption happens only where a test calls these listeners.
     onInterrupted(listener: () => void) {
@@ -350,6 +358,11 @@ vi.mock('../src/media/recording', async (importOriginal) => {
         await new Promise((resolve) => {
           setTimeout(resolve, 0);
         });
+        if (harness.failRecordingFinalWrite) {
+          const failure = new Error('the last piece could not be written');
+          options.onFatalError?.(failure);
+          throw failure;
+        }
         return options.sink.finalizeRecording(options.recordingId, 1_000, options.getPitchSamples?.() ?? [], options.getTake?.());
       },
       discard: async () => {
@@ -754,6 +767,7 @@ beforeEach(() => {
   harness.recorderStartFailure = null;
   harness.playGate = null;
   harness.failRecordingDiscard = false;
+  harness.failRecordingFinalWrite = false;
   harness.frameTargetCalls = 0;
   harness.audioEngines = [];
   harness.playedSegments = [];
@@ -768,6 +782,7 @@ beforeEach(() => {
   harness.songInterruptions = [];
   harness.failSongPause = false;
   harness.songPauses = 0;
+  harness.songSounding = false;
   harness.failDeleteDatabase = false;
   harness.blockDeleteDatabase = false;
   harness.deleteDatabaseCalls = 0;
@@ -4741,6 +4756,100 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     expect(await leftDrafts()).toEqual([]);
   });
 
+  // Redesign 2026-11 §6 R3-1 (delta review D2): the hold of a pass for its recorder never overrides a later pause, resume or interruption.
+  it('plays the pass when the student resumes it while it is still starting after a pause during the hold', async () => {
+    const running = gate();
+    const rendering = gate();
+    harness.recorderStartedGate = running.promise;
+    harness.playGate = rendering.promise;
+    const root = await boot();
+    await openSong(root);
+    await armTake(root);
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(1));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(transport(root)).toBe('paused'));
+
+    running.open();
+    await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(1));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(transport(root)).toBe('playing'));
+    rendering.open();
+    await settle();
+
+    expect(transport(root)).toBe('playing');
+    expect(harness.songSounding).toBe(true);
+  });
+
+  it('keeps the pass paused when the student pauses during the hold, and plays it when the student resumes after it started', async () => {
+    const running = gate();
+    harness.recorderStartedGate = running.promise;
+    const root = await boot();
+    await openSong(root);
+    await armTake(root);
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(1));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(transport(root)).toBe('paused'));
+
+    running.open();
+    await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(1));
+    await settle();
+
+    expect(transport(root)).toBe('paused');
+    expect(harness.songSounding).toBe(false);
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(transport(root)).toBe('playing'));
+    await settle();
+    expect(harness.songSounding).toBe(true);
+  });
+
+  it('plays the pass when the student pauses and resumes during the hold', async () => {
+    const running = gate();
+    harness.recorderStartedGate = running.promise;
+    const root = await boot();
+    await openSong(root);
+    await armTake(root);
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(1));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(transport(root)).toBe('paused'));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(transport(root)).toBe('playing'));
+
+    running.open();
+    await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(1));
+    await settle();
+
+    expect(transport(root)).toBe('playing');
+    expect(harness.songSounding).toBe(true);
+  });
+
+  it('keeps the pass silent when the system interrupts the song during the hold, and plays it after the student resumes', async () => {
+    const running = gate();
+    harness.recorderStartedGate = running.promise;
+    const root = await boot();
+    await openSong(root);
+    await armTake(root);
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(1));
+
+    for (const interrupt of harness.songInterruptions) {
+      interrupt();
+    }
+    await vi.waitFor(() => expect(transport(root)).toBe('paused'));
+    running.open();
+    await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(1));
+    await settle();
+
+    expect(transport(root)).toBe('paused');
+    expect(harness.songSounding).toBe(false);
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(transport(root)).toBe('playing'));
+    await settle();
+    expect(harness.songSounding).toBe(true);
+  });
+
   it('does not take the record button while the recorder starts', async () => {
     const running = gate();
     harness.recorderStartedGate = running.promise;
@@ -4970,6 +5079,23 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     expect(harness.takeRecordings[0].cancels).toBe(1);
     expect(await leftDrafts()).toEqual([]);
     expect(transport(root)).toBe('idle');
+  });
+
+  // Redesign 2026-11 §6 R3-1 (delta review D1): a write that fails while the take is being saved at its pass end loses the take.
+  it('deletes the pieces and says the take was not saved when the storage write fails while the take is saved at its pass end', async () => {
+    const root = await boot();
+    await recordTake(root);
+    harness.failRecordingFinalWrite = true;
+
+    endPass();
+    await vi.waitFor(() => expect(harness.takeRecordings[0].stops).toBe(1));
+    await vi.waitFor(() => expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'take-write-failed')));
+    await settle();
+
+    expect(currentView(root)).toBe('practice');
+    expect(buttonState(root)).toBe('idle');
+    expect(await savedRecordings()).toEqual([]);
+    expect(await leftDrafts()).toEqual([]);
   });
 
   it('reads the recovery list again after a song was deleted with its recordings', async () => {

@@ -82,6 +82,8 @@ interface ActiveTake {
   played: PlayedPass | null;
   /** A whole-song recording that was started while the song stood still takes the key and tempo of its first pass. */
   awaitingFirstPass: boolean;
+  /** The id of the recording's draft, once its options were made. */
+  recordingId: string | null;
 }
 
 interface PlayedPass {
@@ -320,7 +322,9 @@ function createSongPlayback(
     ? youtube.play({ segment: request.segment, tempoRate: request.tempoRate, onEnded: request.onEnded })
     : audio.play(request));
   const pauseSong = () => (youtubeSongCurrent() ? youtube.pause() : audio.pause());
-  // The pass of a take waits for its recorder (redesign §6 R3-1); a pause or a stop that comes meanwhile is kept.
+  // The pass of a take waits for its recorder (redesign §6 R3-1). While it waits this object is the one owner of what the
+  // student last asked for (paused by a pause or a system interruption, play again by a resume, cancelled by a stop):
+  // the pass starts as that says, and once it started the engine and the player take every later pause and resume.
   let held: { cancelled: boolean; paused: boolean } | null = null;
   return {
     play: async (request: PlayRequest & { tempoRate: number }) => {
@@ -337,11 +341,11 @@ function createSongPlayback(
       if (waiting.cancelled) {
         return 'cancelled' as const;
       }
-      const result = await startSong(request);
+      const starting = startSong(request);
       if (waiting.paused) {
         await pauseSong();
       }
-      return result;
+      return starting;
     },
     stop: () => {
       if (held) {
@@ -364,6 +368,9 @@ function createSongPlayback(
       return youtubeSongCurrent() ? youtube.resume() : audio.resume();
     },
     onInterrupted: (listener: () => void) => audio.onInterrupted(() => {
+      if (held) {
+        held.paused = true;
+      }
       if (youtubeSongCurrent()) {
         youtube.pause();
       }
@@ -548,7 +555,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       : recording.discard().then(() => null)
   );
   const fatalRecordingTokens = new WeakSet<RecordingOperationToken>();
-  const recordingStopPromises = new WeakMap<RecordingOperationToken, Promise<void>>();
+  const recordingStopPromises = new WeakMap<RecordingOperationToken, Promise<'write-failed' | void>>();
   const clearRecordingLimitTimer = (token: RecordingOperationToken) => {
     if (recordingLimitTimer?.token !== token) {
       return;
@@ -576,7 +583,17 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     }
     app.setLivePitch(targeted);
   };
-  const stopActiveRecording = (token: RecordingOperationToken, intent: RecordingStopIntent = 'save'): Promise<void> => {
+  // A section take whose save a failed write cut short is lost: its pieces are deleted, not kept as a recoverable draft.
+  const discardLostTake = async (token: RecordingOperationToken): Promise<boolean> => {
+    const lost = activeTake;
+    if (takeRecorder.state !== 'ending' || !fatalRecordingTokens.has(token) || lost?.token !== token || lost.recordingId === null) {
+      return false;
+    }
+    await store.discardRecordingDraft(lost.recordingId);
+    await recovery.refresh();
+    return true;
+  };
+  const stopActiveRecording = (token: RecordingOperationToken, intent: RecordingStopIntent = 'save'): Promise<'write-failed' | void> => {
     const cached = recordingStopPromises.get(token);
     if (cached) {
       return cached;
@@ -592,10 +609,20 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
           app.showRecording(finished);
         }
       })
-      .catch((error: unknown) => recovery.failRecordingStop(error, {
-        fatal: () => fatalRecordingTokens.has(token),
-        current: () => currentRecordingToken === token
-      }))
+      .catch(async (error: unknown) => {
+        let cause = error;
+        try {
+          if (await discardLostTake(token)) {
+            return 'write-failed' as const;
+          }
+        } catch (discardError) {
+          cause = discardError;
+        }
+        return recovery.failRecordingStop(cause, {
+          fatal: () => fatalRecordingTokens.has(token),
+          current: () => currentRecordingToken === token
+        });
+      })
       .finally(() => {
         if (currentRecordingToken === token) {
           currentRecordingToken = null;
@@ -682,7 +709,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   };
   // The options both kinds of recording start with: the recording of a take and the toggle recording.
   const recordingOptions = (mode: RecordingMode, templateId: string | null, token: RecordingOperationToken, take: ActiveTake): StartRecordingOptions => ({
-    recordingId: crypto.randomUUID(),
+    recordingId: (take.recordingId = crypto.randomUUID()),
     templateId,
     sink: store,
     drawPitchOverlay: (context, width, height) => drawPitchOverlay(context, width, height, latestPitch, recordingPitchSamples, runtimeLocale.current()),
@@ -720,7 +747,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       return false;
     }
     currentRecordingToken = token;
-    const take: ActiveTake = { token, readInfo: readTake, recording: null, passStartedAt: null, passStartAudioMs: null, played: null, awaitingFirstPass };
+    const take: ActiveTake = { token, readInfo: readTake, recording: null, passStartedAt: null, passStartAudioMs: null, played: null, awaitingFirstPass, recordingId: null };
     activeTake = take;
     try {
       await assertStorageForRecording();
@@ -765,7 +792,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       throw new Error('A take needs a song and no other recording in progress.');
     }
     currentRecordingToken = token;
-    const take: ActiveTake = { token, readInfo: null, recording: null, passStartedAt: null, passStartAudioMs: null, played: null, awaitingFirstPass: false };
+    const take: ActiveTake = { token, readInfo: null, recording: null, passStartedAt: null, passStartAudioMs: null, played: null, awaitingFirstPass: false, recordingId: null };
     activeTake = take;
     try {
       await assertStorageForRecording();
@@ -961,7 +988,9 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         const stopActiveWork = takeRecorder.state !== 'idle'
           ? () => takeRecorder.abort('microphone-failed').finally(stopPractice)
           : recordingToken
-            ? () => stopActiveRecording(recordingToken)
+            ? async () => {
+              await stopActiveRecording(recordingToken);
+            }
             : stopPractice;
         void handlePracticeRuntimeFailure(stopActiveWork, onFailure, error).catch(() => {
           // The retry gate is reported from the helper even if cleanup also fails.
