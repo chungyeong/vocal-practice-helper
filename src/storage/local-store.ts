@@ -3,6 +3,7 @@ import { normalizeSavedSections, type SavedSection } from '../domain/sections';
 import type { DetectedPitch } from '../audio/pitch';
 import type { WarmupDirection, WarmupKind } from '../domain/music';
 import type { ReferencePitchEvent } from '../practice/reference-pitch';
+import type { ReviewTake } from '../practice/take-review';
 import { normalizeLanguagePreference, YOUTUBE_VIDEO_NAMES, type LanguagePreference } from '../i18n/catalog';
 import { youtubeSongName } from '../youtube/link';
 import { isNoteNotation, type NoteNotation } from '../ui/note-notation';
@@ -748,6 +749,29 @@ export class LocalPracticeStore {
     const recording = await requestAsPromise(transaction.objectStore(RECORDING_STORE).get(recordingId));
     await transactionAsPromise(transaction);
     return recording ? normalizeRecording(recording as LocalRecording) : null;
+  }
+
+  /**
+   * The section takes recorded on a song (redesign §6 R3-2), oldest first, with their pitch samples and take but
+   * without the audio. Whole and free recordings and recordings stored before the take model are not takes to review.
+   */
+  async listSectionTakes(templateId: string): Promise<ReviewTake[]> {
+    const transaction = this.database.transaction(RECORDING_STORE, 'readonly');
+    const recordings = (await requestAsPromise(
+      transaction.objectStore(RECORDING_STORE).index(RECORDING_BY_TEMPLATE_INDEX).getAll(templateId)
+    )) as LocalRecording[];
+    await transactionAsPromise(transaction);
+    return recordings
+      .map(normalizeRecording)
+      .filter((recording) => recording.take?.mode === 'section')
+      .map((recording) => ({
+        id: recording.id,
+        createdAt: recording.createdAt,
+        templateId,
+        take: takeOf(recording),
+        pitchSamples: recording.pitchSamples
+      }))
+      .sort((left, right) => left.createdAt - right.createdAt);
   }
 
   async listRecordings(): Promise<RecordingSummary[]> {
