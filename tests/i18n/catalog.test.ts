@@ -1352,6 +1352,12 @@ describe('the take copy (R3-1)', () => {
     }
   });
 
+  it('names the cancel of a wait and the discard of a recording differently in every locale', () => {
+    for (const locale of LOCALES) {
+      expect(localizeAppCopy(locale, appSourceCopy.cancelTakeArmAction), locale).not.toBe(localizeAppCopy(locale, appSourceCopy.discardTakeAction));
+    }
+  });
+
   it('words the failed whole-song switch save apart from the other settings failures in every locale', () => {
     const key = 'settings-whole-song-recording-save-failed';
     const feedback = uiFeedbackMessage as (locale: AppLocale, key: string) => string;
