@@ -23,7 +23,7 @@ import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pit
 import { dropShortReferenceExcursions, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 import { createLiveVerdictTracker, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
 import type { RecordingButtonState } from '../practice/take-recorder';
-import { shownSeconds } from '../practice/take-review';
+import { shownSeconds, type ReviewTake } from '../practice/take-review';
 import { createOctaveNoticeTracker, summarizeTake, targetDeviationCents, targetPitchStatus, type OctaveNotice, type OctaveNoticeTracker, type TakeSection, type TakeSummary } from '../practice/target-pitch';
 import {
   advancePitchViewport,
@@ -87,6 +87,8 @@ import {
 import { adChoiceSheetMarkup, homeScreenMarkup, homeShowsYouTubeTitle, tabBarMarkup, type TabView } from './home-screen';
 import { earphoneSheetMarkup, onboardingScreenMarkup, type OnboardingMicrophone, type OnboardingScreenState, type OnboardingStep } from './onboarding-screen';
 import { createWebBackHistory } from './web-back-history';
+import { createTakeReviewController, type ReviewAudio } from './take-review-controller';
+import { takeReviewSheetMarkup } from './take-review-sheet';
 import { addSongSheetMarkup, copiedLinkButtonMarkup, mrCatalogBodyMarkup, mySongsScreenMarkup, type CatalogSheetState, type CopiedLink, type SongTakes } from './my-songs-screen';
 import { mrSearchUrl, parseYouTubeLink } from '../youtube/link';
 import type { MrCatalog, MrCatalogItem } from '../catalog/mr-catalog';
@@ -255,6 +257,12 @@ export interface LocalPracticeApp {
    */
   setWarmupRunActive(isActive: boolean): void;
   showRecording(recording: LocalRecording): void;
+  /**
+   * The result of a saved section take (redesign §6 R3-2): the S5 sheet over Practice, which is paused, with the takes
+   * of the song (this one included or not; null when they could not be read) for its number and its comparison. A sheet
+   * or dialog open at the time takes it after it is closed; a Practice that was left shows nothing.
+   */
+  showTakeReview(input: { recording: LocalRecording; songTakes: readonly ReviewTake[] | null }): void;
   /** The recovery list could not be loaded: Home shows that instead of the stale list until a list is set. */
   setRecoverableRecordingsUnavailable(): void;
   // Settings applied from outside the Settings controls (a reverted save).
@@ -533,6 +541,8 @@ export interface RenderAppOptions {
    * (true), or none of them is any more (false); reported on change (§9.2).
    */
   onPracticeActivityChange?: (active: boolean) => void;
+  /** The audio element that plays a take from a spot in the result; default `new Audio(url)`. */
+  createReviewAudio?: (url: string) => ReviewAudio;
 }
 
 /** The native ads state a view renders. */
@@ -589,6 +599,8 @@ interface PracticeDisplayState {
   recordingState: RecordingButtonState;
   recordingBusy: boolean;
   wholeSongRecording: boolean;
+  /** The S5 sheet of the take just saved (redesign §6 R3-2); empty when none is open. */
+  takeReviewSheet: string;
 }
 
 /** What Home, My songs and the add-song sheet render beyond the lists renderView already takes (redesign §4 R1-4). */
@@ -881,7 +893,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     youtubeRates: youtubePlaybackRates,
     recordingState,
     recordingBusy,
-    wholeSongRecording
+    wholeSongRecording,
+    takeReviewSheet: takeReviewSheetNow()
   });
 
   const libraryView = (): LibraryViewState => ({
@@ -1388,6 +1401,89 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     return firstReferenceMidiFrom(practiceTemplate.practiceReferencePitches ?? [], startSec, endSec, practiceTemplate.semitoneShift);
   };
 
+  // The take result (redesign §6 R3-2): the S5 sheet over Practice, with the audio of the take and the spot it plays from.
+  const takeReview = createTakeReviewController({
+    createAudio: (url) => (options.createReviewAudio ? options.createReviewAudio(url) : new Audio(url)),
+    createObjectUrl: playableObjectUrl,
+    revokeObjectUrl: (url) => URL.revokeObjectURL(url),
+    requestFrame: (callback) => window.requestAnimationFrame(callback),
+    cancelFrame: (id) => window.cancelAnimationFrame(id),
+    onChange: () => drawTakeReviewSheet(),
+    onPlayhead: (sourceSec) => moveReviewPlayhead(sourceSec)
+  });
+  // A result that came while a sheet or dialog was open: shown once they are closed, only the latest.
+  let pendingTakeReview: { recording: LocalRecording; songTakes: readonly ReviewTake[] | null } | null = null;
+
+  const takeReviewSheetNow = (): string => {
+    const model = view === 'practice' ? takeReview.model(locale, noteNotation, true) : null;
+    return model ? takeReviewSheetMarkup(model) : '';
+  };
+
+  /** Draws the sheet again from the state as it is now, keeping its scroll position and the focused control. */
+  const drawTakeReviewSheet = () => {
+    const layer = root.querySelector<HTMLElement>('[data-sheet-layer="take-review"]');
+    const sheet = view === 'practice' ? takeReview.model(locale, noteNotation, true) : null;
+    if (!layer || !sheet) {
+      return;
+    }
+    const scrollTop = layer.querySelector('.sheet-body')?.scrollTop ?? 0;
+    const focused = layer.querySelector<HTMLElement>(':focus');
+    const focusSelector = focused?.dataset.spotIndex !== undefined
+      ? `[data-review-spot][data-spot-index="${focused.dataset.spotIndex}"]`
+      : focused?.dataset.action ? `[data-action="${focused.dataset.action}"]` : focused?.matches('summary') ? 'summary' : null;
+    layer.insertAdjacentHTML('beforebegin', takeReviewSheetMarkup(sheet));
+    layer.remove();
+    applySheetState();
+    const body = root.querySelector('[data-sheet="take-review"] .sheet-body');
+    if (body) {
+      body.scrollTop = scrollTop;
+    }
+    if (focusSelector) {
+      root.querySelector<HTMLElement>(`[data-sheet="take-review"] ${focusSelector}`)?.focus();
+    }
+  };
+
+  /** Moves the playhead line of the graph to a song time, or hides it (null), without drawing the sheet again. */
+  const moveReviewPlayhead = (sourceSec: number | null) => {
+    const graph = root.querySelector<SVGElement>('[data-review-graph]');
+    const line = graph?.querySelector('[data-review-playhead]');
+    if (!graph || !line) {
+      return;
+    }
+    if (sourceSec === null) {
+      line.setAttribute('hidden', '');
+      return;
+    }
+    const { graphStartSec, graphEndSec, graphLeft, graphWidth } = graph.dataset;
+    const fraction = (sourceSec - Number(graphStartSec)) / Math.max(1e-9, Number(graphEndSec) - Number(graphStartSec));
+    const x = (Number(graphLeft) + Math.min(1, Math.max(0, fraction)) * Number(graphWidth)).toFixed(1);
+    line.setAttribute('x1', x);
+    line.setAttribute('x2', x);
+    line.removeAttribute('hidden');
+  };
+
+  const openTakeReviewSheet = (input: { recording: LocalRecording; songTakes: readonly ReviewTake[] | null }) => {
+    if (!takeReview.open({ ...input, sections: practiceSections })) {
+      return;
+    }
+    openSheet = 'take-review';
+    render();
+    const sheet = root.querySelector<HTMLElement>('[data-sheet="take-review"]');
+    if (sheet) {
+      sheetFocusables(sheet)[0]?.focus();
+    }
+  };
+
+  /** Opens the result that waited for a sheet or dialog, when none is open any more and Practice is still shown. */
+  const flushPendingTakeReview = () => {
+    const pending = pendingTakeReview;
+    if (!pending || view !== 'practice' || openSheet !== null || recordingPreflightVisible) {
+      return;
+    }
+    pendingTakeReview = null;
+    openTakeReviewSheet(pending);
+  };
+
   /**
    * Shows the open practice sheet, if any, and hides the others; the screen behind an open sheet is inert.
    * After a re-render the control that had focus in the sheet gets it back, a text field with its caret.
@@ -1438,6 +1534,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       commitSectionDrafts();
     }
     openSheet = null;
+    if (closing === 'take-review') {
+      takeReview.close();
+    }
     const leavesList = closing === 'add-song' && catalogScreen === 'list';
     if (closing === 'add-song') {
       catalogScreen = 'link';
@@ -1446,10 +1545,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (leavesList) {
       drawPracticeAddSongSheet();
     }
+    if (closing === 'take-review') {
+      root.querySelector('[data-sheet-layer="take-review"]')?.remove();
+    }
     reportOverlayState();
     applySheetState();
-    const opener = closing === 'range' ? 'open-range-sheet' : closing === 'add-song' ? 'open-add-song-sheet' : 'open-practice-settings';
+    const opener = closing === 'range' ? 'open-range-sheet' : closing === 'add-song' ? 'open-add-song-sheet' : closing === 'take-review' ? 'toggle-playback' : 'open-practice-settings';
     root.querySelector<HTMLElement>(`[data-action="${opener}"]`)?.focus();
+    flushPendingTakeReview();
     return true;
   };
 
@@ -1613,6 +1716,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       commitSectionDrafts();
     }
     openSheet = null;
+    // A result sheet and the result waiting behind a sheet belong to the Practice page they came to; its audio stops.
+    takeReview.close();
+    pendingTakeReview = null;
     // The add-song sheet belongs to the page it was opened on; a song name typed in My songs is still saved.
     addSongSheetOpen = false;
     addSongSheetOpening += 1;
@@ -1838,7 +1944,51 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     scheduleShareProcessing();
   };
 
-  const runRecordingToggle = () => {
+  /**
+   * The buttons of the take result sheet (redesign §6 R3-2): a spot row selects the spot and plays the take from it or
+   * stops, and sing again closes the sheet, waits for the take to be armed and then plays.
+   */
+  const takeReviewAction = (action: string | undefined, target: HTMLElement): boolean => {
+    if (action === 'review-spot') {
+      const index = Number(target.closest<HTMLElement>('[data-spot-index]')?.dataset.spotIndex);
+      takeReview.selectSpot(index);
+      if (takeReview.model(locale, noteNotation, true)?.canPlay) {
+        takeReview.togglePlay(index);
+      } else {
+        drawTakeReviewSheet();
+      }
+      return true;
+    }
+    if (action === 'review-sing-again') {
+      closePracticeSheet();
+      if (practiceMicrophoneState === 'ready' && recordingState === 'idle' && !recordingBusy) {
+        runRecordingToggle(pressTransportPlay);
+      }
+      return true;
+    }
+    return false;
+  };
+
+  /** The press of the play and pause button of the transport. */
+  const pressTransportPlay = () => {
+    const command = ++transportCommand;
+    const eventsAtCommand = playbackStateEvents;
+    const isLatestCommand = () => command === transportCommand && eventsAtCommand === playbackStateEvents;
+    void Promise.resolve(options.onTogglePlayback?.())
+      .then((nextState) => {
+        if (isLatestCommand() && isPlaybackState(nextState)) {
+          applyPlaybackState(nextState);
+        }
+      })
+      .catch(() => {
+        if (isLatestCommand()) {
+          setPracticeMessage(playbackFailureMessage(locale, 'unknown'));
+        }
+      });
+
+  };
+
+  const runRecordingToggle = (onArmed?: () => void) => {
     const button = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
     if (button) {
       button.disabled = true;
@@ -1847,6 +1997,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     void Promise.resolve(options.onToggleRecording?.(recordingMode, { wholeSong: wholeSongRecording }))
       .then((result) => {
         applyRecordingState(result === true ? 'recording' : result === false || result === undefined ? 'idle' : result);
+        // The waiting take is ready: only now may the pass it is to record start (redesign §6 R3-2, sing again).
+        if (result === 'armed') {
+          onArmed?.();
+        }
       })
       .catch((error: unknown) => {
         applyRecordingState('idle');
@@ -1890,6 +2044,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const cancelRecordingPreflight = () => {
     recordingPreflightVisible = false;
     render();
+    flushPendingTakeReview();
   };
   const cancelRecordingDeletion = () => {
     pendingRecordingDeletion = null;
@@ -2948,6 +3103,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (openSheet !== null && target.closest('[data-practice-screen]')) {
       return;
     }
+    if (takeReviewAction(action, target)) {
+      return;
+    }
     if (libraryAction(action, target)) {
       return;
     }
@@ -3313,20 +3471,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'toggle-playback') {
-      const command = ++transportCommand;
-      const eventsAtCommand = playbackStateEvents;
-      const isLatestCommand = () => command === transportCommand && eventsAtCommand === playbackStateEvents;
-      void Promise.resolve(options.onTogglePlayback?.())
-        .then((nextState) => {
-          if (isLatestCommand() && isPlaybackState(nextState)) {
-            applyPlaybackState(nextState);
-          }
-        })
-        .catch(() => {
-          if (isLatestCommand()) {
-            setPracticeMessage(playbackFailureMessage(locale, 'unknown'));
-          }
-        });
+      pressTransportPlay();
       return;
     }
     const rangeMove = action ? PRACTICE_RANGE_MOVES.get(action) : undefined;
@@ -3406,6 +3551,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       if (practiceMicrophoneState === 'ready') {
         runRecordingToggle();
       }
+      flushPendingTakeReview();
       return;
     }
     if (action === 'cancel-recording-preflight') {
@@ -4227,7 +4373,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
 
+  // The details of the take result open and close without a bubbling event; a redraw keeps the choice (redesign §6 R3-2).
+  const onDetailsToggle = (event: Event) => {
+    const details = event.target;
+    if (details instanceof HTMLDetailsElement && details.matches('[data-review-details]')) {
+      takeReview.setDetailsOpen(details.open);
+    }
+  };
+
   root.addEventListener('click', onClick);
+  root.addEventListener('toggle', onDetailsToggle, true);
   root.addEventListener('change', onChange);
   root.addEventListener('input', onInput);
   root.addEventListener('keydown', onKeydown);
@@ -4495,6 +4650,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         reportPracticeActivity();
       }
     },
+    showTakeReview: (input) => {
+      if (view !== 'practice') {
+        return;
+      }
+      if (openSheet !== null || recordingPreflightVisible) {
+        pendingTakeReview = input;
+        return;
+      }
+      openTakeReviewSheet(input);
+    },
     setRecordingActive: (isActive) => {
       // The end of a recording leaves a wait for the next repeat as it is: that is no recording that ended.
       if (isActive || recordingActive) {
@@ -4527,6 +4692,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       pendingShare = null;
       stopClipboardFocusCheck?.();
       root.removeEventListener('click', onClick);
+      root.removeEventListener('toggle', onDetailsToggle, true);
       root.removeEventListener('change', onChange);
       root.removeEventListener('input', onInput);
       root.removeEventListener('keydown', onKeydown);
@@ -4552,6 +4718,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       laneObserver?.disconnect();
       rangeSheetFooterObserver?.disconnect();
       releaseRecording();
+      takeReview.close();
     }
   };
 }
@@ -4842,7 +5009,7 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
     referenceRerun: !youtube
   });
   const rangeSheet = isSong && range ? rangeSheetMarkup(locale, practiceRangeControlsMarkup(template)) : '';
-  return `${screen}${settingsSheet}${rangeSheet}`;
+  return `${screen}${settingsSheet}${rangeSheet}${display.takeReviewSheet}`;
 }
 
 /** The name Practice shows: free sing and the built-in warm-up by their name in the language (redesign §4 R1-4). */

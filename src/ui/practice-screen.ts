@@ -25,7 +25,7 @@ import { formatPracticeTime } from './time';
  * them; copy is Korean source copy the app localizes after rendering, or already written for the locale.
  */
 
-export type PracticeSheet = 'practice-settings' | 'range' | 'add-song';
+export type PracticeSheet = 'practice-settings' | 'range' | 'add-song' | 'take-review';
 /** What Practice shows: a song, a warm-up, or free sing without a song (redesign §4 R1-4, free sing). */
 export type PracticeKind = 'song' | 'warmup' | 'free';
 export type PracticeMicrophoneState = 'idle' | 'requesting' | 'ready' | 'denied' | 'failed';

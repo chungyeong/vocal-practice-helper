@@ -109,3 +109,23 @@ export class TakeRig {
     };
   }
 }
+
+/** The stored recording of a review take, as the store reads it. */
+export function recordingFor(take: ReviewTake, hasVideo = false): import('../../../src/storage/local-store').LocalRecording {
+  return {
+    id: take.id,
+    templateId: take.templateId,
+    mimeType: hasVideo ? 'video/webm' : 'audio/webm',
+    hasVideo,
+    width: null,
+    height: null,
+    frameRate: null,
+    audioBitrate: 128_000,
+    durationMs: 12_000,
+    createdAt: take.createdAt,
+    blob: new Blob(['take-audio'], { type: hasVideo ? 'video/webm' : 'audio/webm' }),
+    isFinal: true,
+    pitchSamples: [...take.pitchSamples],
+    take: take.take
+  };
+}
