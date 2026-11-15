@@ -20,6 +20,7 @@ import { createPracticeProgressPresenter, type PracticeProgressPresenter } from 
 import { createPracticeWiring } from './practice/practice-wiring';
 import { createRecoveryWiring } from './practice/recovery-wiring';
 import { referenceEventsForSection } from './practice/reference-pitch';
+import type { ReviewTake } from './practice/take-review';
 import { createTakeRecorder, type TakeRecorder } from './practice/take-recorder';
 import { createWakeLockController } from './practice/wake-lock';
 import {
@@ -31,7 +32,7 @@ import {
 } from './practice/recording-lifecycle';
 import { isNativeApp, markLaunchGateSeen, nativePlatform } from './privacy';
 import { createSettingsWiring } from './settings/settings-wiring';
-import { FREE_TAKE, isDeleteDatabaseBlockedError, isYouTubeTemplate, LocalPracticeStore, type LocalRecording, type PracticeTemplate, type TakeInfo, type TakeSource } from './storage/local-store';
+import { FREE_TAKE, isDeleteDatabaseBlockedError, isYouTubeTemplate, LocalPracticeStore, takeOf, type LocalRecording, type PracticeTemplate, type TakeInfo, type TakeSource } from './storage/local-store';
 import { renderApp, type AppPlatform, type LocalPracticeApp, type NativeClipboard, type RenderAppOptions } from './ui/app';
 import { renderBootstrapFailure } from './ui/bootstrap-error';
 import { registerPwa } from './pwa';
@@ -548,11 +549,15 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   let latestPitch: DetectedPitch | null = null;
   let recordingPitchSamples: DetectedPitch[] = [];
   const stopPractice = practice.stopPractice;
-  // A saved recording ends the practice before its result opens; a discarded one leaves the practice as it is.
+  // A saved recording ends the practice before its result opens; a discarded one leaves the practice as it is. A section
+  // take leaves the practice paused under its result sheet (redesign §6 R3-2): the recorder held it when the save began.
   const recordingCoordinator = createRecordingOperationCoordinator<ActiveLocalRecording, LocalRecording | null>(
-    (recording, intent) => intent === 'save'
-      ? stopRecordingBeforePracticeTeardown(recording, stopPractice)
-      : recording.discard().then(() => null)
+    (recording, intent) => {
+      if (intent !== 'save') {
+        return recording.discard().then(() => null);
+      }
+      return takeRecorder.state === 'idle' ? stopRecordingBeforePracticeTeardown(recording, stopPractice) : recording.stop();
+    }
   );
   const fatalRecordingTokens = new WeakSet<RecordingOperationToken>();
   const recordingStopPromises = new WeakMap<RecordingOperationToken, Promise<'write-failed' | void>>();
@@ -599,6 +604,21 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     await recovery.refresh();
     return true;
   };
+  // A section take opens as the result sheet over Practice, with the takes of its song for the number and the comparison
+  // (null when they cannot be read, and the sheet opens without them); any other recording opens the result page.
+  const showSavedRecording = async (finished: LocalRecording): Promise<void> => {
+    if (takeOf(finished).mode !== 'section' || finished.templateId === null) {
+      app.showRecording(finished);
+      return;
+    }
+    let songTakes: ReviewTake[] | null = null;
+    try {
+      songTakes = await store.listSectionTakes(finished.templateId);
+    } catch {
+      // The sheet opens without the number and the comparison; the take itself is saved.
+    }
+    app.showTakeReview({ recording: finished, songTakes });
+  };
   const stopActiveRecording = (token: RecordingOperationToken, intent: RecordingStopIntent = 'save'): Promise<'write-failed' | void> => {
     const cached = recordingStopPromises.get(token);
     if (cached) {
@@ -612,8 +632,9 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     const stopPromise = stopping
       .then((finished) => {
         if (finished !== null && currentRecordingToken === token && !fatalRecordingTokens.has(token)) {
-          app.showRecording(finished);
+          return showSavedRecording(finished);
         }
+        return undefined;
       })
       .catch(async (error: unknown) => {
         if (await loseSectionTake(token, intent)) {
@@ -953,6 +974,12 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     ...settings.handlers,
     ...practice.handlers,
     ...recovery.handlers,
+    // A past section take opened full screen: the takes of its song, and its song's sections and length (redesign §6 R3-2).
+    onReadSongTakes: (templateId) => store.listSectionTakes(templateId),
+    onReadTakeContext: async (templateId) => {
+      const template = await store.getTemplate(templateId);
+      return template?.type === 'song' ? { sections: template.sections ?? [], durationSec: template.source.durationSec } : null;
+    },
     // A name typed in My songs writes only the name (redesign §4 R1-4, renaming); a list that could not be reloaded
     // is no rename failure.
     onRenameTemplate: async (templateId, name) => {
