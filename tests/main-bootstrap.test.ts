@@ -433,7 +433,7 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
 function storedSettings(overrides: Partial<AppSettings> = {}): AppSettings {
   return {
     id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-    onboardingCompleted: true, practiceVisited: false, ...overrides
+    onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false, ...overrides
   };
 }
 

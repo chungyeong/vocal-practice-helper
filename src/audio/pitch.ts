@@ -19,6 +19,11 @@ export interface DetectedPitch {
   inputLevel?: number;
   /** The frame's target; null when it has none. Frames stored before targets existed lack it. */
   target?: PitchTarget | null;
+  /**
+   * The frame's time in the song source, in seconds (the engine's time for a file, the player's for YouTube),
+   * independent of key and tempo; null when unknown. Frames stored before takes lack it.
+   */
+  sourceTimeSec?: number | null;
 }
 
 export interface PitchEstimate {

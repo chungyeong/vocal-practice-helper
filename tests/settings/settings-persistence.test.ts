@@ -25,7 +25,7 @@ function createDeferred<T>(): Deferred<T> {
 
 const STORED: AppSettings = {
   id: 'app-settings', theme: 'light', language: 'en', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-  onboardingCompleted: false, practiceVisited: false
+  onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false
 };
 
 function createHarness() {

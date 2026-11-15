@@ -1,12 +1,16 @@
 import {
+  FREE_TAKE,
   isDeleteDatabaseBlockedError,
   isRecordingNotFoundError,
   LocalPracticeStore,
+  takeOf,
   type AppSettings,
   type LocalRecording,
   type PracticeTemplate,
-  type RecordingDraft
+  type RecordingDraft,
+  type TakeInfo
 } from '../../src/storage/local-store';
+import type { DetectedPitch } from '../../src/audio/pitch';
 import type { SavedSection } from '../../src/domain/sections';
 import { youtubeVideoName } from '../../src/i18n/catalog';
 import { isYouTubeTemplate } from '../../src/storage/local-store';
@@ -245,7 +249,7 @@ describe('LocalPracticeStore', () => {
   });
 
   it('persists the local theme, language, and advertising-consent settings without a network request', async () => {
-    const settings: AppSettings = { id: 'app-settings', theme: 'dark', language: 'zh-TW', adConsent: 'accepted', microphoneCalibrationCents: 12, noteNotation: 'korean', showReference: false, onboardingCompleted: true, practiceVisited: true };
+    const settings: AppSettings = { id: 'app-settings', theme: 'dark', language: 'zh-TW', adConsent: 'accepted', microphoneCalibrationCents: 12, noteNotation: 'korean', showReference: false, onboardingCompleted: true, practiceVisited: true, wholeSongRecording: true };
 
     await store.saveAppSettings(settings);
 
@@ -255,7 +259,7 @@ describe('LocalPracticeStore', () => {
   it('defaults language, microphone calibration, note notation, the reference display, onboarding and the practice visit for existing local settings', async () => {
     await expect(store.getAppSettings()).resolves.toEqual({
       id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-      onboardingCompleted: false, practiceVisited: false
+      onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false
     });
   });
 
@@ -282,10 +286,10 @@ describe('LocalPracticeStore', () => {
 
   it('keeps a finished onboarding and a visited Practice apart', async () => {
     const base = { id: 'app-settings', theme: 'system', language: 'ko', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true } as const;
-    await store.saveAppSettings({ ...base, onboardingCompleted: true, practiceVisited: false });
+    await store.saveAppSettings({ ...base, onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false });
     await expect(store.getAppSettings()).resolves.toMatchObject({ onboardingCompleted: true, practiceVisited: false });
 
-    await store.saveAppSettings({ ...base, onboardingCompleted: false, practiceVisited: true });
+    await store.saveAppSettings({ ...base, onboardingCompleted: false, practiceVisited: true, wholeSongRecording: false });
     await expect(store.getAppSettings()).resolves.toMatchObject({ onboardingCompleted: false, practiceVisited: true });
   });
 
@@ -304,7 +308,7 @@ describe('LocalPracticeStore', () => {
     for (const noteNotation of ['both', 'korean', 'scientific'] as const) {
       await store.saveAppSettings({
         id: 'app-settings', theme: 'system', language: 'ko', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation, showReference: false,
-        onboardingCompleted: true, practiceVisited: false
+        onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false
       });
 
       await expect(store.getAppSettings()).resolves.toMatchObject({ noteNotation, showReference: false });
@@ -321,9 +325,9 @@ describe('LocalPracticeStore', () => {
   });
 
   it('closes an open connection on versionchange so a higher database version can open', async () => {
-    const upgradedDatabase = await openDatabaseWithin(databaseName, 3);
+    const upgradedDatabase = await openDatabaseWithin(databaseName, 4);
 
-    expect(upgradedDatabase.version).toBe(3);
+    expect(upgradedDatabase.version).toBe(4);
     upgradedDatabase.close();
   });
 
@@ -339,8 +343,8 @@ describe('LocalPracticeStore', () => {
       )).rejects.toThrow(/다른 탭.*(닫|종료).*다시 시도/);
 
       blocker.close();
-      const nextUpgrade = await openDatabaseWithin(blockedDatabaseName, 3);
-      expect(nextUpgrade.version).toBe(3);
+      const nextUpgrade = await openDatabaseWithin(blockedDatabaseName, 4);
+      expect(nextUpgrade.version).toBe(4);
       nextUpgrade.close();
     } finally {
       blocker.close();
@@ -361,7 +365,7 @@ describe('LocalPracticeStore', () => {
     const blockedStore = await LocalPracticeStore.open(blockedDatabaseName);
     // A raw connection without a versionchange auto-close handler simulates a
     // frozen background tab that cannot release the database.
-    const blocker = await openDatabaseWithin(blockedDatabaseName, 2);
+    const blocker = await openDatabaseWithin(blockedDatabaseName, 3);
 
     try {
       const error: unknown = await withTimeout(
@@ -532,7 +536,7 @@ describe('LocalPracticeStore', () => {
 
     const reopened = await store.getRecording(draft.id);
 
-    expect(reopened?.pitchSamples).toEqual(samples);
+    expect(reopened?.pitchSamples).toEqual(samples.map((sample) => ({ ...sample, sourceTimeSec: null })));
     expect(reopened?.blob).toBeInstanceOf(Blob);
     expect(reopened?.blob.size).toBe('reviewed'.length);
   });
@@ -551,7 +555,7 @@ describe('LocalPracticeStore', () => {
 
     const reopened = await store.getRecording(draft.id);
 
-    expect(reopened?.pitchSamples).toEqual(samples);
+    expect(reopened?.pitchSamples).toEqual(samples.map((sample) => ({ ...sample, sourceTimeSec: null })));
     expect(reopened?.pitchSamples[3].target?.midi).toBeNaN();
   });
 
@@ -1036,7 +1040,7 @@ describe('LocalPracticeStore', () => {
   describe('last practice', () => {
     const defaultSettings: AppSettings = {
       id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-      onboardingCompleted: false, practiceVisited: false
+      onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false
     };
 
     it('reads no last practice song before one is stored', async () => {
@@ -1524,6 +1528,416 @@ describe('LocalPracticeStore', () => {
           sections: [{ id: 's', name: 'Verse', startSec: 10, endSec: 20, memo: '' }],
           source: { kind: 'youtube', videoId: VIDEO_ID, durationSec: 200 }
         });
+      });
+    });
+  });
+
+  describe('take model (R3-1)', () => {
+    const SECTION_TAKE: TakeInfo = {
+      mode: 'section',
+      section: { startSec: 40, endSec: 50 },
+      semitones: 3,
+      tempoRate: 0.8,
+      source: 'file',
+      reference: [{ timeSec: 39, midi: 60 }, { timeSec: 42, midi: 62, origin: 'analysis', confidence: 0.9 }],
+      passStartAudioMs: 1_200
+    };
+
+    function sample(timestampMs: number, extra: Partial<DetectedPitch> = {}): DetectedPitch {
+      return { timestampMs, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true, ...extra };
+    }
+
+    async function saveTake(
+      target: LocalPracticeStore,
+      id: string,
+      templateId: string | null,
+      take?: TakeInfo,
+      samples: DetectedPitch[] = []
+    ): Promise<void> {
+      await target.startRecordingDraft(createDraft({ id, templateId }));
+      await target.appendRecordingChunk(id, new Blob([id], { type: 'audio/webm' }));
+      await target.finalizeRecording(id, 1_000, samples, take);
+    }
+
+    async function rawRows(name: string, storeName: string): Promise<{ id?: string }[]> {
+      const database = await openDatabaseWithin(name, 3);
+      try {
+        const rows = await new Promise<{ id?: string }[]>((resolve, reject) => {
+          const request = database.transaction(storeName, 'readonly').objectStore(storeName).getAll();
+          request.addEventListener('success', () => resolve(request.result as { id?: string }[]), { once: true });
+          request.addEventListener('error', () => reject(request.error), { once: true });
+        });
+        return rows;
+      } finally {
+        database.close();
+      }
+    }
+
+    async function rawPut(name: string, storeName: string, value: unknown): Promise<void> {
+      const database = await openDatabaseWithin(name, 3);
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const transaction = database.transaction(storeName, 'readwrite');
+          transaction.objectStore(storeName).put(value);
+          transaction.addEventListener('complete', () => resolve(), { once: true });
+          transaction.addEventListener('error', () => reject(transaction.error), { once: true });
+        });
+      } finally {
+        database.close();
+      }
+    }
+
+    // The schema the app shipped at database version 2, before the take model.
+    function createVersion2Database(name: string, seed: (database: IDBDatabase) => Promise<void>): Promise<void> {
+      return new Promise((resolve, reject) => {
+        const request = indexedDB.open(name, 2);
+        request.addEventListener('upgradeneeded', () => {
+          const database = request.result;
+          database.createObjectStore('templates', { keyPath: 'id' });
+          database.createObjectStore('blobs', { keyPath: 'key' });
+          database.createObjectStore('recordings', { keyPath: 'id' });
+          database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
+          database.createObjectStore('activeRecordings', { keyPath: 'id' });
+          database.createObjectStore('appSettings', { keyPath: 'id' });
+        }, { once: true });
+        request.addEventListener('success', () => {
+          seed(request.result).then(() => {
+            request.result.close();
+            resolve();
+          }, reject);
+        }, { once: true });
+        request.addEventListener('error', () => reject(request.error), { once: true });
+      });
+    }
+
+    function putAll(database: IDBDatabase, rows: Record<string, unknown[]>): Promise<void> {
+      return new Promise((resolve, reject) => {
+        const transaction = database.transaction(Object.keys(rows), 'readwrite');
+        for (const [storeName, values] of Object.entries(rows)) {
+          for (const value of values) {
+            transaction.objectStore(storeName).put(value);
+          }
+        }
+        transaction.addEventListener('complete', () => resolve(), { once: true });
+        transaction.addEventListener('error', () => reject(transaction.error), { once: true });
+      });
+    }
+
+    describe('stored take information', () => {
+      it('keeps the take of a finalized recording as saved, with the sample source times', async () => {
+        await saveTake(store, 'section-take', 'song-template', SECTION_TAKE, [sample(0, { sourceTimeSec: 41.25 }), sample(100, { sourceTimeSec: null })]);
+
+        const reopened = await store.getRecording('section-take');
+
+        expect(reopened?.take).toEqual(SECTION_TAKE);
+        expect(takeOf(reopened ?? {})).toEqual(SECTION_TAKE);
+        expect(reopened?.pitchSamples.map((entry) => entry.sourceTimeSec)).toEqual([41.25, null]);
+      });
+
+      it('saves a recording finalized without take information as a free take', async () => {
+        await saveTake(store, 'no-take', null);
+
+        const reopened = await store.getRecording('no-take');
+
+        expect(reopened?.take).toEqual(FREE_TAKE);
+        expect(FREE_TAKE).toEqual({ mode: 'free', section: null, semitones: 0, tempoRate: 1, source: null, reference: [], passStartAudioMs: null });
+      });
+
+      it('keeps a whole-song take with no section and a free take with no source', async () => {
+        const whole: TakeInfo = { ...FREE_TAKE, mode: 'whole', source: 'youtube' };
+        await saveTake(store, 'whole-take', 'song-template', whole);
+
+        await expect(store.getRecording('whole-take')).resolves.toMatchObject({ take: whole });
+      });
+
+      it('reads a non-finite or missing sample source time as null and keeps a finite one', async () => {
+        const samples = [
+          sample(0, { sourceTimeSec: 12.5 }),
+          sample(100, { sourceTimeSec: Number.NaN }),
+          sample(200, { sourceTimeSec: Number.POSITIVE_INFINITY }),
+          sample(300)
+        ];
+        await saveTake(store, 'samples', null, FREE_TAKE, samples);
+
+        const reopened = await store.getRecording('samples');
+
+        expect(reopened?.pitchSamples.map((entry) => entry.sourceTimeSec)).toEqual([12.5, null, null, null]);
+      });
+
+      it('rebuilding the reference of the song after a take leaves the take reference unchanged', async () => {
+        await store.saveTemplate(createTemplate({ referencePitches: [{ timeSec: 39, midi: 60 }] }));
+        await saveTake(store, 'rebuilt', 'song-template', SECTION_TAKE);
+
+        await store.updateTemplateReferencePitches('song-template', [{ timeSec: 45, midi: 70 }], 9);
+
+        await expect(store.getRecording('rebuilt')).resolves.toMatchObject({ take: { reference: SECTION_TAKE.reference } });
+      });
+
+      it('reads a recovered section-take draft as a free take that is not comparable', async () => {
+        await store.startRecordingDraft(createDraft({ id: 'crashed-section-take', templateId: 'song-template' }));
+        await store.appendRecordingChunk('crashed-section-take', new Blob(['partial'], { type: 'audio/webm' }));
+
+        const recovered = await store.recoverRecording('crashed-section-take');
+        const listed = await store.listRecoverableRecordings();
+
+        expect(recovered?.take).toEqual(FREE_TAKE);
+        expect(listed.map((entry) => takeOf(entry))).toEqual([FREE_TAKE]);
+      });
+    });
+
+    describe('reading take information', () => {
+      it('reads a missing take as a free take and hands out a copy that cannot change the free take', () => {
+        const read = takeOf({});
+
+        expect(read).toEqual(FREE_TAKE);
+        read.reference.push({ timeSec: 1, midi: 60 });
+        expect(takeOf({})).toEqual(FREE_TAKE);
+        expect(FREE_TAKE.reference).toEqual([]);
+      });
+
+      it.each([
+        ['an unknown mode', { ...SECTION_TAKE, mode: 'loop' }],
+        ['a section take without a section', { ...SECTION_TAKE, section: null }],
+        ['a section take with a non-finite start', { ...SECTION_TAKE, section: { startSec: Number.NaN, endSec: 50 } }],
+        ['a section take with a non-finite end', { ...SECTION_TAKE, section: { startSec: 40, endSec: Number.POSITIVE_INFINITY } }],
+        ['a section take of zero length', { ...SECTION_TAKE, section: { startSec: 40, endSec: 40 } }],
+        ['a section take that ends before it starts', { ...SECTION_TAKE, section: { startSec: 50, endSec: 40 } }],
+        ['a non-finite key', { ...SECTION_TAKE, semitones: Number.NaN }],
+        ['a tempo of zero', { ...SECTION_TAKE, tempoRate: 0 }],
+        ['a non-finite tempo', { ...SECTION_TAKE, tempoRate: Number.NaN }],
+        ['an unknown source', { ...SECTION_TAKE, source: 'tape' }],
+        ['a reference that is not a list', { ...SECTION_TAKE, reference: 'none' }],
+        ['a take that is not an object', 'section']
+      ])('reads %s as a free take', async (_name, stored) => {
+        await rawPut(databaseName, 'recordings', {
+          ...createDraft({ id: 'broken-take' }),
+          blob: new Blob(['x']),
+          isFinal: true,
+          pitchSamples: [],
+          take: stored
+        });
+
+        const reopened = await store.getRecording('broken-take');
+
+        expect(reopened?.take).toEqual(FREE_TAKE);
+        expect(takeOf({ take: stored as TakeInfo })).toEqual(FREE_TAKE);
+      });
+
+      it('reads a non-finite start of the pass in the audio as unknown and keeps the rest of the take', () => {
+        expect(takeOf({ take: { ...SECTION_TAKE, passStartAudioMs: Number.NaN } })).toEqual({ ...SECTION_TAKE, passStartAudioMs: null });
+        expect(takeOf({ take: { ...SECTION_TAKE, passStartAudioMs: undefined as unknown as null } })).toEqual({ ...SECTION_TAKE, passStartAudioMs: null });
+      });
+
+      it('gives a whole or free take no section and no pass start even when one was stored', () => {
+        const stored = { ...SECTION_TAKE, mode: 'whole' as const };
+
+        expect(takeOf({ take: stored })).toEqual({ ...SECTION_TAKE, mode: 'whole', section: null, passStartAudioMs: null });
+      });
+    });
+
+    describe('database version 3', () => {
+      it('creates the byTemplateId index of the recordings on a fresh database', async () => {
+        const database = await openDatabaseWithin(databaseName, 3);
+        try {
+          expect(database.version).toBe(3);
+          const recordings = database.transaction('recordings', 'readonly').objectStore('recordings');
+          expect([...recordings.indexNames]).toEqual(['byTemplateId']);
+          expect(recordings.index('byTemplateId').keyPath).toBe('templateId');
+        } finally {
+          database.close();
+        }
+      });
+
+      it('upgrades version 2 keeping every recording, draft, chunk and song, and indexes the recordings by song', async () => {
+        const legacyName = `vocal-practice-v2-${crypto.randomUUID()}`;
+        const oldRecording = {
+          ...createDraft({ id: 'old-recording', templateId: 'song-template' }),
+          blob: new Blob(['old'], { type: 'audio/webm' }),
+          isFinal: true,
+          pitchSamples: [sample(0), sample(100, { sourceTimeSec: Number.NaN })]
+        };
+        await createVersion2Database(legacyName, (database) => putAll(database, {
+          templates: [createTemplate()],
+          recordings: [oldRecording],
+          activeRecordings: [{ id: 'old-draft', draft: createDraft({ id: 'old-draft', templateId: 'song-template' }), nextChunkIndex: 1 }],
+          recordingChunks: [{ id: 'old-draft:0', recordingId: 'old-draft', index: 0, blob: new Blob(['partial'], { type: 'audio/webm' }) }]
+        }));
+
+        const upgraded = await LocalPracticeStore.open(legacyName);
+        try {
+          await expect(upgraded.getTemplate('song-template')).resolves.toMatchObject({ id: 'song-template' });
+          await expect(upgraded.listRecordings()).resolves.toEqual([expect.objectContaining({ id: 'old-recording', templateId: 'song-template' })]);
+          await expect(upgraded.recoverRecording('old-draft')).resolves.toMatchObject({ id: 'old-draft', isFinal: false });
+          const old = await upgraded.getRecording('old-recording');
+          expect(old?.take).toEqual(FREE_TAKE);
+          expect(old?.pitchSamples.map((entry) => entry.sourceTimeSec)).toEqual([null, null]);
+          await expect(old?.blob.text()).resolves.toBe('old');
+
+          const database = await openDatabaseWithin(legacyName, 3);
+          try {
+            const recordings = database.transaction('recordings', 'readonly').objectStore('recordings');
+            expect(database.version).toBe(3);
+            expect(recordings.index('byTemplateId').keyPath).toBe('templateId');
+          } finally {
+            database.close();
+          }
+          await upgraded.deleteTemplate('song-template');
+          await expect(upgraded.listRecordings()).resolves.toEqual([]);
+        } finally {
+          await upgraded.deleteDatabase();
+        }
+      });
+
+      it('lets an open version 2 connection close on versionchange so the upgrade goes through', async () => {
+        const tabName = `vocal-practice-tab-${crypto.randomUUID()}`;
+        let versionChange: { oldVersion: number; newVersion: number | null } | null = null;
+        await createVersion2Database(tabName, () => Promise.resolve());
+        const otherTab = await new Promise<IDBDatabase>((resolve, reject) => {
+          const request = indexedDB.open(tabName, 2);
+          request.addEventListener('success', () => resolve(request.result), { once: true });
+          request.addEventListener('error', () => reject(request.error), { once: true });
+        });
+        otherTab.addEventListener('versionchange', (event) => {
+          versionChange = { oldVersion: event.oldVersion, newVersion: event.newVersion };
+          otherTab.close();
+        });
+
+        const upgraded = await withTimeout(LocalPracticeStore.open(tabName), 'upgrade with an old tab open hung', 500);
+
+        expect(versionChange).toEqual({ oldVersion: 2, newVersion: 3 });
+        await upgraded.deleteDatabase();
+      });
+
+      it('reports a blocked upgrade from version 2 instead of hanging while an old tab stays open', async () => {
+        const tabName = `vocal-practice-stuck-tab-${crypto.randomUUID()}`;
+        await createVersion2Database(tabName, () => Promise.resolve());
+        const stuckTab = await new Promise<IDBDatabase>((resolve, reject) => {
+          const request = indexedDB.open(tabName, 2);
+          request.addEventListener('success', () => resolve(request.result), { once: true });
+          request.addEventListener('error', () => reject(request.error), { once: true });
+        });
+        const blockedOpen = LocalPracticeStore.open(tabName);
+
+        try {
+          await expect(withTimeout(blockedOpen, 'blocked upgrade remained pending', 500)).rejects.toThrow(/다른 탭.*(닫|종료).*다시 시도/);
+        } finally {
+          stuckTab.close();
+          await blockedOpen.then((lateStore) => lateStore.deleteDatabase(), () => deleteDatabaseWithin(tabName).catch(() => undefined));
+        }
+      });
+    });
+
+    describe('deleting a song deletes its recordings', () => {
+      async function seedTwoSongsAndAFreeTake(): Promise<void> {
+        for (const id of ['song-a', 'song-b']) {
+          const source = { name: `${id}.m4a`, mimeType: 'audio/mp4', durationSec: 180, sizeBytes: 1, decodeStatus: 'ready' as const, blobKey: `${id}:source` };
+          await store.saveTemplate(createTemplate({ id, source }), new Blob([id], { type: 'audio/mp4' }));
+        }
+        await saveTake(store, 'a-section', 'song-a', SECTION_TAKE);
+        await saveTake(store, 'a-whole', 'song-a', { ...FREE_TAKE, mode: 'whole', source: 'file' });
+        await saveTake(store, 'b-section', 'song-b', SECTION_TAKE);
+        await saveTake(store, 'free-sing', null, FREE_TAKE);
+        for (const [id, templateId] of [['a-draft', 'song-a'], ['b-draft', 'song-b'], ['free-draft', null]] as const) {
+          await store.startRecordingDraft(createDraft({ id, templateId }));
+          await store.appendRecordingChunk(id, new Blob([id], { type: 'audio/webm' }));
+        }
+      }
+
+      it('deletes the finished recordings, the unfinished drafts and the pieces of that song and nothing else', async () => {
+        await seedTwoSongsAndAFreeTake();
+        // A piece left behind next to a finished recording is part of that recording.
+        await rawPut(databaseName, 'recordingChunks', { id: 'a-section:9', recordingId: 'a-section', index: 9, blob: new Blob(['stale']) });
+
+        await store.deleteTemplate('song-a');
+
+        await expect(store.getTemplate('song-a')).resolves.toBeNull();
+        await expect(store.getSourceBlob('song-a')).resolves.toBeNull();
+        await expect(store.getRecording('a-section')).resolves.toBeNull();
+        await expect(store.getRecording('a-whole')).resolves.toBeNull();
+        await expect(store.recoverRecording('a-draft')).resolves.toBeNull();
+        expect((await rawRows(databaseName, 'activeRecordings')).map((row) => row.id).sort()).toEqual(['b-draft', 'free-draft']);
+        expect((await rawRows(databaseName, 'recordingChunks')).map((row) => row.id).sort()).toEqual(['b-draft:0', 'free-draft:0']);
+        expect((await store.listRecordings()).map((entry) => entry.id).sort()).toEqual(['b-section', 'free-sing']);
+        await expect(store.getTemplate('song-b')).resolves.toMatchObject({ id: 'song-b' });
+        await expect(store.getSourceBlob('song-b')).resolves.toBeInstanceOf(Blob);
+        await expect(store.getRecording('b-section')).resolves.toMatchObject({ take: SECTION_TAKE });
+        await expect(store.getRecording('free-sing')).resolves.toMatchObject({ templateId: null });
+        await expect(store.recoverRecording('b-draft')).resolves.toMatchObject({ id: 'b-draft' });
+        await expect(store.recoverRecording('free-draft')).resolves.toMatchObject({ id: 'free-draft' });
+      });
+
+      it('keeps the recordings of a song that was already gone when a different song is deleted', async () => {
+        await seedTwoSongsAndAFreeTake();
+
+        await store.deleteTemplate('song-b');
+        await store.deleteTemplate('song-b');
+
+        expect((await store.listRecordings()).map((entry) => entry.id).sort()).toEqual(['a-section', 'a-whole', 'free-sing']);
+        await expect(store.recoverRecording('a-draft')).resolves.toMatchObject({ id: 'a-draft' });
+      });
+
+      it('still clears the last practice song in the same delete', async () => {
+        await seedTwoSongsAndAFreeTake();
+        await store.setLastPracticeTemplateId('song-a');
+
+        await store.deleteTemplate('song-a');
+
+        await expect(store.getLastPracticeTemplateId()).resolves.toBeNull();
+      });
+
+      it('leaves the song, its source, its recordings and its drafts when the delete fails part-way', async () => {
+        await seedTwoSongsAndAFreeTake();
+        const realDelete = IDBObjectStore.prototype.delete;
+        let calls = 0;
+        const spy = vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (this: IDBObjectStore, key: IDBValidKey | IDBKeyRange) {
+          calls += 1;
+          if (calls === 4) {
+            throw new DOMException('disk is full', 'QuotaExceededError');
+          }
+          return realDelete.call(this, key);
+        });
+
+        try {
+          await expect(store.deleteTemplate('song-a')).rejects.toThrow('disk is full');
+        } finally {
+          spy.mockRestore();
+        }
+
+        expect(calls).toBeGreaterThanOrEqual(4);
+        await expect(store.getTemplate('song-a')).resolves.toMatchObject({ id: 'song-a' });
+        await expect(store.getSourceBlob('song-a')).resolves.toBeInstanceOf(Blob);
+        expect((await store.listRecordings()).map((entry) => entry.id).sort()).toEqual(['a-section', 'a-whole', 'b-section', 'free-sing']);
+        expect((await rawRows(databaseName, 'activeRecordings')).map((row) => row.id).sort()).toEqual(['a-draft', 'b-draft', 'free-draft']);
+        expect((await rawRows(databaseName, 'recordingChunks')).map((row) => row.id).sort()).toEqual(['a-draft:0', 'b-draft:0', 'free-draft:0']);
+      });
+    });
+
+    describe('whole-song recording setting', () => {
+      const baseSettings: AppSettings = {
+        id: 'app-settings',
+        theme: 'system',
+        language: 'system',
+        adConsent: 'unknown',
+        microphoneCalibrationCents: 0,
+        noteNotation: 'both',
+        showReference: true,
+        onboardingCompleted: false,
+        practiceVisited: false,
+        wholeSongRecording: false
+      };
+
+      it('is off by default and for settings stored before it', async () => {
+        await expect(store.getAppSettings()).resolves.toMatchObject({ wholeSongRecording: false });
+        await rawPut(databaseName, 'appSettings', { id: 'app-settings', theme: 'dark' });
+        await expect(store.getAppSettings()).resolves.toMatchObject({ theme: 'dark', wholeSongRecording: false });
+      });
+
+      it('keeps the saved value and reads a stored value that is not true as off', async () => {
+        await store.saveAppSettings({ ...baseSettings, wholeSongRecording: true });
+        await expect(store.getAppSettings()).resolves.toMatchObject({ wholeSongRecording: true });
+
+        await rawPut(databaseName, 'appSettings', { ...baseSettings, wholeSongRecording: 'yes' });
+        await expect(store.getAppSettings()).resolves.toMatchObject({ wholeSongRecording: false });
       });
     });
   });
