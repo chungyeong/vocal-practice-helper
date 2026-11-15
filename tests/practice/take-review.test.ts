@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
-import { reviewTake } from '../../src/practice/take-review';
+import { FREE_TAKE } from '../../src/storage/local-store';
+import { compareTakes, formatReviewTime, pickPreviousTake, reviewTake, sectionNameFor, takeOrdinal, type ReviewTake } from '../../src/practice/take-review';
 import { TakeRig } from './fixtures/take-review-rig';
 
 // redesign-2026-11.md §6 "R3-2 구현 기준" 계산: frames, voiced time, off-target spots, details.
@@ -413,5 +414,136 @@ describe('reviewTake long notes', () => {
       expect(reviewTake(sungNotes(parts, 0.5).take())).toEqual(reviewTake(sungNotes(parts, 1).take()));
       expect(reviewTake(sungNotes(parts, 0.75).take())).toEqual(reviewTake(sungNotes(parts, 1).take()));
     });
+  });
+});
+
+describe('comparing with the last take', () => {
+  /** A take of 1.2 s on target with `spots` off-target stretches of 1 s each before it. */
+  function takeWith(spots: number, options: ConstructorParameters<typeof TakeRig>[0] = {}): ReviewTake {
+    const rig = new TakeRig(options);
+    for (let index = 0; index < spots; index += 1) {
+      rig.sing(A + index * 2, A + index * 2 + 1, 60, 90).mark(A + index * 2 + 1);
+    }
+    return rig.sing(A + 8, A + 9.2, 60, 0).mark(A + 9.2).take();
+  }
+  const make = (id: string, createdAt: number, options: ConstructorParameters<typeof TakeRig>[0] = {}, spots = 1) =>
+    takeWith(spots, { id, createdAt, ...options });
+
+  it('picks the newest take made before this one of the same song, section (0.05 s each end) and key', () => {
+    const cur = make('cur', 5_000);
+    const older = make('older', 1_000);
+    const newer = make('newer', 3_000);
+    const later = make('later', 6_000);
+    expect(pickPreviousTake(cur, [older, newer, later, cur])?.id).toBe('newer');
+    expect(pickPreviousTake(cur, [])).toBeNull();
+    expect(pickPreviousTake(cur, [cur, later])).toBeNull();
+  });
+
+  it('does not use a take of another song, another key, a free or whole take, or one made at the same time', () => {
+    const cur = make('cur', 5_000);
+    const otherSong = make('other-song', 1_000, { templateId: 'song-2' });
+    const otherKey = make('other-key', 1_000, { semitones: 1 });
+    const whole = { ...make('whole', 1_000), take: { ...make('whole', 1_000).take, mode: 'whole' as const } };
+    const free = { ...make('free', 1_000), templateId: null, take: { ...FREE_TAKE } };
+    const sameTime = make('same-time', 5_000);
+    expect(pickPreviousTake(cur, [otherSong, otherKey, whole, free, sameTime])).toBeNull();
+  });
+
+  it('allows 0.05 s on each end of the section and not 0.06 s', () => {
+    const cur = make('cur', 5_000);
+    expect(pickPreviousTake(cur, [make('a', 1_000, { startSec: 10.05 })])?.id).toBe('a');
+    expect(pickPreviousTake(cur, [make('a', 1_000, { startSec: 9.95 })])?.id).toBe('a');
+    expect(pickPreviousTake(cur, [make('a', 1_000, { startSec: 10.06 })])).toBeNull();
+    expect(pickPreviousTake(cur, [make('a', 1_000, { startSec: 9.94 })])).toBeNull();
+    expect(pickPreviousTake(cur, [make('a', 1_000, { endSec: 20.05 })])?.id).toBe('a');
+    expect(pickPreviousTake(cur, [make('a', 1_000, { endSec: 20.06 })])).toBeNull();
+    expect(pickPreviousTake(cur, [make('a', 1_000, { endSec: 19.94 })])).toBeNull();
+  });
+
+  it('gives none when the newest earlier take has too little voice, even if an older one is fine', () => {
+    const cur = make('cur', 5_000);
+    const older = make('older', 1_000);
+    const newest = { ...make('newest', 3_000), pitchSamples: new TakeRig().sing(A, A + 0.5, 60, 0).mark(A + 0.5).samples };
+    expect(pickPreviousTake(cur, [older, newest])).toBeNull();
+    expect(pickPreviousTake(cur, [older])?.id).toBe('older');
+  });
+
+  it('compares the number of spots and says nothing when either take has no reference or too little voice', () => {
+    const five = reviewTake(make('five', 1_000, {}, 4));
+    const two = reviewTake(make('two', 2_000, {}, 2));
+    expect(compareTakes(two, five)).toEqual({ previousSpotCount: 4, delta: -2 });
+    expect(compareTakes(five, two)).toEqual({ previousSpotCount: 2, delta: 2 });
+    expect(compareTakes(two, two)).toEqual({ previousSpotCount: 2, delta: 0 });
+    const noReference = reviewTake(make('none', 3_000, { reference: [] }));
+    const short = reviewTake({ ...make('short', 3_000), pitchSamples: [] });
+    expect(compareTakes(noReference, five)).toBeNull();
+    expect(compareTakes(two, noReference)).toBeNull();
+    expect(compareTakes(short, five)).toBeNull();
+    expect(compareTakes(two, short)).toBeNull();
+  });
+
+  it('keeps the reference copy of a take when the song reference changes later', () => {
+    const cur = make('cur', 5_000, { reference: [{ timeSec: A, midi: 60 }] });
+    const before = reviewTake(cur);
+    // The take holds its own copy: a later change to the song's events is not part of the input at all.
+    const copy = structuredClone(cur);
+    expect(reviewTake(copy)).toEqual(before);
+  });
+});
+
+describe('the number of the take', () => {
+  const make = (id: string, createdAt: number, options: ConstructorParameters<typeof TakeRig>[0] = {}) =>
+    new TakeRig({ id, createdAt, ...options }).sing(A, A + 1, 60, 0).mark(A + 1).take();
+
+  it('counts this take and every earlier take of the same song, section and key once', () => {
+    const cur = make('cur', 5_000);
+    const earlier = [make('a', 1_000), make('b', 2_000), make('c', 3_000)];
+    expect(takeOrdinal(cur, earlier)).toBe(4);
+    expect(takeOrdinal(cur, [...earlier, cur])).toBe(4);
+    expect(takeOrdinal(cur, [...earlier, cur, cur])).toBe(4);
+    expect(takeOrdinal(cur, [])).toBe(1);
+  });
+
+  it('does not count later takes, other keys, other sections, other songs or non-section takes', () => {
+    const cur = make('cur', 5_000);
+    const others = [
+      make('later', 6_000),
+      make('key', 1_000, { semitones: 2 }),
+      make('range', 1_000, { endSec: 21 }),
+      make('song', 1_000, { templateId: 'song-9' }),
+      { ...make('free', 1_000), templateId: null, take: { ...FREE_TAKE } }
+    ];
+    expect(takeOrdinal(cur, others)).toBe(1);
+  });
+
+  it('does not count a take made at the same time as an earlier one', () => {
+    const cur = make('cur', 5_000);
+    expect(takeOrdinal(cur, [make('twin', 5_000), make('before', 4_000)])).toBe(2);
+  });
+});
+
+describe('section names and times', () => {
+  const sections = [
+    { id: 's1', name: 'Chorus', startSec: 30, endSec: 50, memo: '' },
+    { id: 's2', name: 'Bridge', startSec: 60.04, endSec: 75, memo: '' }
+  ];
+
+  it('names a section that matches a saved one within 0.05 s on both ends', () => {
+    expect(sectionNameFor(sections, { startSec: 30, endSec: 50 })).toBe('Chorus');
+    expect(sectionNameFor(sections, { startSec: 30.05, endSec: 49.95 })).toBe('Chorus');
+    expect(sectionNameFor(sections, { startSec: 30.06, endSec: 50 })).toBeNull();
+    expect(sectionNameFor(sections, { startSec: 30, endSec: 50.06 })).toBeNull();
+    expect(sectionNameFor(sections, { startSec: 60, endSec: 75 })).toBe('Bridge');
+    expect(sectionNameFor([], { startSec: 30, endSec: 50 })).toBeNull();
+  });
+
+  it('writes a time as m:ss rounded down', () => {
+    expect(formatReviewTime(6.96)).toBe('0:06');
+    expect(formatReviewTime(0)).toBe('0:00');
+    expect(formatReviewTime(59.99)).toBe('0:59');
+    expect(formatReviewTime(60)).toBe('1:00');
+    expect(formatReviewTime(125.4)).toBe('2:05');
+    expect(formatReviewTime(7 - 1e-12)).toBe('0:07');
+    expect(formatReviewTime(-0.5)).toBe('0:00');
   });
 });

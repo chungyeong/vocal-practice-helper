@@ -1,4 +1,5 @@
 import type { DetectedPitch } from '../audio/pitch';
+import type { SavedSection } from '../domain/sections';
 import type { TakeInfo } from '../storage/local-store';
 import { noteToMidi } from '../ui/pitch-chart';
 import { dropShortReferenceExcursions, heldReferenceAt, type ReferencePitchEvent } from './reference-pitch';
@@ -23,6 +24,8 @@ const DROOP_TAIL_SEC = 0.3;
 const DROOP_MIN_CENTS = 30;
 // Without a reference a long note is a stretch that stays this close to its own median.
 const FREE_NOTE_BAND_CENTS = 40;
+// Two section ends are the same section when each is within this many seconds.
+const SAME_SECTION_SEC = 0.05;
 // Absorbs float error in sums of fractional seconds and percentages.
 const EPSILON = 1e-9;
 
@@ -412,4 +415,74 @@ function noteVerdict(note: SungNote): 'steady' | 'droop' | 'unsteady' {
   const total = note.frames.reduce((sum, frame) => sum + frame.lengthSec, 0);
   const near = note.frames.reduce((sum, frame) => sum + (Math.abs(frame.smoothed - median) <= STEADY_BAND_CENTS + EPSILON ? frame.lengthSec : 0), 0);
   return near + EPSILON >= STEADY_MIN_SHARE * total ? 'steady' : 'unsteady';
+}
+
+interface SectionRange {
+  startSec: number;
+  endSec: number;
+}
+
+function sameRange(left: SectionRange, right: SectionRange): boolean {
+  return Math.abs(left.startSec - right.startSec) <= SAME_SECTION_SEC + EPSILON && Math.abs(left.endSec - right.endSec) <= SAME_SECTION_SEC + EPSILON;
+}
+
+/** Whether a take is a section take of the same song, section (0.05 s on each end) and key as `cur`. */
+function sameGroup(cur: ReviewTake, other: ReviewTake): boolean {
+  return (
+    other.take.mode === 'section'
+    && other.take.section !== null
+    && cur.take.section !== null
+    && cur.templateId !== null
+    && other.templateId === cur.templateId
+    && other.take.semitones === cur.take.semitones
+    && sameRange(cur.take.section, other.take.section)
+  );
+}
+
+/**
+ * The newest take made before `cur` of the same song, section and key; null when there is none or when that take
+ * has too little voice to compare (an older, fuller take is not used instead).
+ */
+export function pickPreviousTake(cur: ReviewTake, all: readonly ReviewTake[]): ReviewTake | null {
+  let newest: ReviewTake | null = null;
+  for (const candidate of all) {
+    if (candidate.id !== cur.id && candidate.createdAt < cur.createdAt && sameGroup(cur, candidate) && (newest === null || candidate.createdAt > newest.createdAt)) {
+      newest = candidate;
+    }
+  }
+  return newest !== null && !reviewTake(newest).shortVoice ? newest : null;
+}
+
+export interface TakeComparison {
+  previousSpotCount: number;
+  /** This take's spots minus the previous take's: negative is fewer. */
+  delta: number;
+}
+
+/** How the number of spots changed; null unless both takes have a reference and enough voice. */
+export function compareTakes(cur: TakeReview, prev: TakeReview): TakeComparison | null {
+  const comparable = (review: TakeReview) => review.hasReference && !review.shortVoice;
+  return comparable(cur) && comparable(prev) ? { previousSpotCount: prev.spotCount, delta: cur.spotCount - prev.spotCount } : null;
+}
+
+/** The position of the take among the section takes of its song, section and key: itself and each earlier one, once. */
+export function takeOrdinal(cur: ReviewTake, all: readonly ReviewTake[]): number {
+  const earlier = new Set<string>();
+  for (const other of all) {
+    if (other.id !== cur.id && other.createdAt < cur.createdAt && sameGroup(cur, other)) {
+      earlier.add(other.id);
+    }
+  }
+  return earlier.size + 1;
+}
+
+/** The name of the saved section that has this range (0.05 s on each end), or null. */
+export function sectionNameFor(sections: readonly SavedSection[], section: SectionRange): string | null {
+  return sections.find((saved) => sameRange(saved, section))?.name ?? null;
+}
+
+/** A time as m:ss, rounded down. */
+export function formatReviewTime(sec: number): string {
+  const whole = Math.max(0, Math.floor(sec + 1e-6));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
