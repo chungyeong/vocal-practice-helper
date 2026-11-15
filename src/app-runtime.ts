@@ -382,7 +382,7 @@ export class LocalPracticeSession {
    * going, it is paused already, or the pass is the last (the run ends as it does without it). Returns whether it holds.
    */
   holdAtRest(): boolean {
-    if (!this.playing || this.paused || !this.scheduler?.holdAtNextRest()) {
+    if (!this.playing || !this.scheduler?.holdAtNextRest()) {
       return false;
     }
     this.paused = true;

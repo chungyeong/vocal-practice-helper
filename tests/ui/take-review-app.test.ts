@@ -271,6 +271,10 @@ describe('the take result sheet over Practice (redesign §6 R3-2)', () => {
       await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
 
       expect(layer()).toBeNull();
+      // Nothing waits any more: a sheet opened and closed in the new visit brings no old result up.
+      control('[data-action="open-practice-settings"]').click();
+      control('[data-sheet="practice-settings"] [data-action="close-sheet"]').click();
+      expect(layer()).toBeNull();
     });
   });
 

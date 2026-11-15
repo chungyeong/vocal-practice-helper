@@ -172,6 +172,24 @@ describe('the temporary range of a spot (redesign §6 R3-2)', () => {
     });
   });
 
+  describe('a second spot while one hangs', () => {
+    it('replaces the temporary range and still goes back to the original range', async () => {
+      const { app, onTemporaryRangeChange } = await practiceSpot(0);
+      const [, first] = lastTemporary(onTemporaryRangeChange);
+      const take = takeOf();
+      app.showTakeReview({ recording: recordingFor(take, false), songTakes: [take] });
+      control('[data-review-spot][data-spot-index="2"]').click();
+
+      control('[data-action="review-practice-spot"]').click();
+
+      const [, second, restore] = lastTemporary(onTemporaryRangeChange);
+      expect(second?.startSec).toBeGreaterThan(first?.startSec ?? 0);
+      expect(restore).toEqual(STORED);
+      control('[data-action="end-temporary-range"]').click();
+      expect(lastTemporary(onTemporaryRangeChange)).toEqual(['song-1', null, STORED]);
+    });
+  });
+
   describe('editing the range while it hangs changes the temporary range and saves nothing', () => {
     it('moves an edge 0.1 s in the range sheet', async () => {
       const { onTemporaryRangeChange, onPracticeRangeChange } = await practiceSpot();

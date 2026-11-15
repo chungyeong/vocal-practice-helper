@@ -1858,7 +1858,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (leavesPractice) {
       // Every way out of Practice ends its visit: End practice, back, a recording's result (redesign §4 R1-4).
       options.onPracticeVisitEnded?.();
-      forgetTemporaryRange();
     }
     // The first time Practice is left the Android ad choice sheet may ask on Home, also after a restart (S12).
     const firstPracticeLeave = leavesPractice && platform === 'android' && !practiceVisited;

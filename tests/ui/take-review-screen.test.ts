@@ -188,10 +188,14 @@ describe('the result of a past section take, full screen (redesign §6 R3-2)', (
       const changed = change(takeOf());
       const recording = recordingFor(takeOf());
       const kept = { ...recording, take: changed.take };
-      await openTake(takeOf(), { onOpenSavedRecording: async () => kept as LocalRecording });
+      const onReadSongTakes = vi.fn(async () => [] as ReviewTake[]);
+      const onReadTakeContext = vi.fn(async () => null);
+      await openTake(takeOf(), { onOpenSavedRecording: async () => kept as LocalRecording, onReadSongTakes, onReadTakeContext });
 
       expect(view()).toBe('result-audio');
       expect(root.querySelector('[data-review-headline]')).toBeNull();
+      expect(onReadSongTakes).not.toHaveBeenCalled();
+      expect(onReadTakeContext).not.toHaveBeenCalled();
     });
 
     it('opens without the count and the comparison when the takes of the song could not be read, and without an unhandled rejection', async () => {

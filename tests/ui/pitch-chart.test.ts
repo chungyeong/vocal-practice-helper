@@ -402,6 +402,16 @@ describe('projectReviewGraph', () => {
     expect(second.y).toBeLessThan(first.y);
   });
 
+  it('keeps a point outside the section at the edge of the graph and leaves a semitone of room under the lowest pitch', () => {
+    const graph = projectReviewGraph({ ...base, curve: [[{ sourceSec: 9, midi: 60 }, { sourceSec: 21, midi: 66 }]] }, frame);
+    expect(graph.xAt(9)).toBe(40);
+    expect(graph.xAt(21)).toBe(340);
+    expect(graph.curve[0].points.map((point) => point.x)).toEqual([40, 340]);
+    expect(graph.lowMidi).toBe(59);
+    expect(graph.highMidi).toBe(67);
+    expect(graph.yAt(60)).toBeLessThan(frame.top + frame.height);
+  });
+
   it('has only the curve for a take without a reference', () => {
     const graph = projectReviewGraph({ ...base, curve: [[{ sourceSec: 11, midi: 62 }, { sourceSec: 12, midi: 63 }]] }, frame);
     expect(graph.referenceBars).toEqual([]);

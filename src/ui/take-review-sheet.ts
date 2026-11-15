@@ -68,10 +68,10 @@ export function takeReviewBodyMarkup(model: TakeReviewModel): string {
   const copy = takeReviewCopy(model.locale);
   if (review.shortVoice) {
     const reason = takeSummaryCopy(model.locale).shortVoice(shownSeconds(review.voicedSec));
-    return `<div class="take-review" data-take-review role="group" aria-label="${escapeHtml(copy.sheetLabel)}"><p class="take-review-reason" data-review-short-voice>${escapeHtml(reason)}</p>${actionsMarkup(model, false)}</div>`;
+    return `<div class="take-review" data-take-review role="group" aria-label="${escapeHtml(copy.sheetLabel)}"><p class="take-review-reason" data-review-short-voice>${escapeHtml(reason)}</p>${actionsMarkup(model)}</div>`;
   }
   const headline = review.hasReference ? headlineMarkup(model) : `<p class="take-review-reason" data-review-no-reference>${escapeHtml(copy.noReferenceLine)}</p>`;
-  return `<div class="take-review" data-take-review role="group" aria-label="${escapeHtml(copy.sheetLabel)}">${headline}${graphMarkup(model)}${spotsMarkup(model)}${longNotesMarkup(model)}${actionsMarkup(model, review.spots.length > 0)}${detailsMarkup(model)}</div>`;
+  return `<div class="take-review" data-take-review role="group" aria-label="${escapeHtml(copy.sheetLabel)}">${headline}${graphMarkup(model)}${spotsMarkup(model)}${longNotesMarkup(model)}${actionsMarkup(model)}${detailsMarkup(model)}</div>`;
 }
 
 function headlineMarkup(model: TakeReviewModel): string {
@@ -157,13 +157,13 @@ function longNotesMarkup(model: TakeReviewModel): string {
   return `<div class="take-review-long-notes"><p data-review-long-notes>${escapeHtml(copy.longNotes(notes.counted, notes.steady))}</p>${droop}</div>`;
 }
 
-function actionsMarkup(model: TakeReviewModel, canPracticeSpot: boolean): string {
+function actionsMarkup(model: TakeReviewModel): string {
   if (!model.actions) {
     return '';
   }
   const copy = takeReviewCopy(model.locale);
   const spot = model.review.spots[model.selectedSpot];
-  const practice = canPracticeSpot && spot
+  const practice = spot
     ? `<button class="button button-secondary" type="button" data-action="review-practice-spot">${escapeHtml(copy.practiceSpot(formatReviewTime(spot.offsetSec)))}</button>`
     : '';
   return `<div class="take-review-actions" data-review-actions><button class="button button-primary button-wide" type="button" data-action="review-sing-again">${escapeHtml(copy.singAgain)}</button>${practice}</div>`;

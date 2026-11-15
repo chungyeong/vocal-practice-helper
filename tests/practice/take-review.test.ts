@@ -88,6 +88,12 @@ describe('reviewTake off-target spots', () => {
     expect(spotsOf(short).spotCount).toBe(0);
   });
 
+  it('counts a spot whose frame time falls a float error short of 0.3 s', () => {
+    // The frames at 4, 4.1 and 4.2 and the unvoiced one at 4.3 are 0.2999999999999998 s in doubles: a spot of 0.3 s.
+    const rig = new TakeRig({ startSec: 0, endSec: 20 }).frame(4, 60, 80).frame(4.1, 60, 80).frame(4.2, 60, 80).mark(4.3).sing(8, 9.5, 60, 0).mark(9.5);
+    expect(spotsOf(rig).spotCount).toBe(1);
+  });
+
   it('describes a spot by its start in source time, its length, direction and median', () => {
     const [spot] = spotsOf(new TakeRig({ reference: [{ timeSec: A, midi: 64 }] }).sing(A + 1.5, A + 2.5, 64, -90).mark(A + 2.5)).spots;
     expect(spot).toMatchObject({ direction: 'low', step: 'semitone', targetMidi: 64, medianCents: -90 });
@@ -153,6 +159,17 @@ describe('reviewTake off-target spots', () => {
     ties.sing(A + 4, A + 5, 60, 100).mark(A + 5);
     ties.sing(A + 6, A + 7, 60, 100).mark(A + 7);
     expect(spotsOf(ties).spots.map((spot) => Math.round(spot.offsetSec))).toEqual([0, 2, 4]);
+  });
+
+  it('drops the shortest of four equal spots, not the longest', () => {
+    const rig = new TakeRig();
+    rig.sing(A, A + 1, 60, 100).mark(A + 1);
+    rig.sing(A + 2, A + 3.5, 60, 100).mark(A + 3.5);
+    rig.sing(A + 4, A + 6, 60, 100).mark(A + 6);
+    rig.sing(A + 7, A + 8.2, 60, 100).mark(A + 8.2);
+    const review = spotsOf(rig);
+    expect(review.spotCount).toBe(4);
+    expect(review.spots.map((spot) => Math.round(spot.offsetSec))).toEqual([2, 4, 7]);
   });
 
   it('has zero, one and up to three listed spots', () => {
@@ -387,6 +404,15 @@ describe('reviewTake long notes', () => {
       // Drifting 0.5 semitone every 0.3 s never stays within 40 cents for 0.8 s.
       const drifting = sungNotes([[0, 0.3, 60], [0.3, 0.6, 60.5], [0.6, 0.9, 61], [0.9, 1.2, 61.5], [1.2, 1.5, 62]]);
       expect(longNotesOf(drifting)).toBeNull();
+    });
+
+    it('ends a note where the sung pitch stays 45 cents away from its median, not only at 50', () => {
+      // Half a second on the pitch, then 45 cents above for 0.7 s: neither part lasts 0.8 s within 40 cents of its median.
+      const rig = new TakeRig({ reference: [] });
+      for (let index = 0; index < 12; index += 1) {
+        rig.frame(A + index * 0.1, 60, index < 5 ? 0 : 45);
+      }
+      expect(longNotesOf(rig.mark(A + 1.2))).toBeNull();
     });
 
     it('uses the mean of the sung cent pitch over 0.2 s, so a short wobble does not end the note', () => {
