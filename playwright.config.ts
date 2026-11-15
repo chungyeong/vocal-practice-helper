@@ -6,6 +6,8 @@ const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: './work/evidence',
   testMatch: 'playwright-*.spec.mjs',
+  // The build of the real list has its own config and server: npm run test:e2e:real.
+  testIgnore: 'playwright-real-catalog.spec.mjs',
   timeout: 30_000,
   expect: {
     timeout: 10_000

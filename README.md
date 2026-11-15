@@ -62,7 +62,7 @@ WebView는 확장자 없는 경로에 앱 셸을 응답하기 때문입니다. G
 node scripts/build-mr-catalog.mjs chart.txt   # public/catalog/mr-catalog.json을 씁니다
 ```
 
-틀린 줄이 있으면 줄 번호를 알리고 파일을 쓰지 않습니다. 빌드는 검사에 맞지 않는 목록 파일이 있으면 멈춥니다. 목록을 바꾸면 웹을 다시 배포하고 앱을 다시 출시해야 합니다.
+틀린 줄이 있으면 줄 번호를 알리고 파일을 쓰지 않습니다. 빌드는 검사에 맞지 않는 목록 파일이 있으면 멈춥니다. 목록을 바꾸면 웹을 다시 배포하고 앱을 다시 출시해야 합니다. 지금 들어 있는 목록은 2026-11-15에 TJ미디어 TOP100·HOT100 차트로 만든 196곡이고 영상 링크가 아직 없어, 모든 줄이 YouTube 검색을 엽니다. 이 목록의 빌드는 `npm run test:e2e:real`(출력 `dist-e2e-real/`)로 브라우저에서 확인합니다.
 
 ## 지원 범위와 권장 사항
 
@@ -78,6 +78,7 @@ npm test
 npm run typecheck
 npm run build
 npm run test:e2e
+npm run test:e2e:real
 npm run verify:ios
 ```
 

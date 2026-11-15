@@ -1,0 +1,790 @@
+{
+  "version": 1,
+  "updated": "2026-11-15",
+  "items": [
+    {
+      "title": "행복하지 말아요",
+      "artist": "MC THE MAX"
+    },
+    {
+      "title": "꿈꾸던 어른이 되었나요?",
+      "artist": "머무르"
+    },
+    {
+      "title": "Drowning",
+      "artist": "WOODZ(조승연)"
+    },
+    {
+      "title": "응급실(쾌걸춘향OST)",
+      "artist": "izi"
+    },
+    {
+      "title": "좋니",
+      "artist": "윤종신"
+    },
+    {
+      "title": "삭제",
+      "artist": "이승기"
+    },
+    {
+      "title": "참 다행이야",
+      "artist": "SPAPA"
+    },
+    {
+      "title": "천상연(웹툰 '선녀외전' X 이창섭(LEE CHANGSUB))",
+      "artist": "이창섭"
+    },
+    {
+      "title": "어디에도",
+      "artist": "MC THE MAX"
+    },
+    {
+      "title": "나였으면(황태자의첫사랑OST)",
+      "artist": "나윤권"
+    },
+    {
+      "title": "퇴사할게여",
+      "artist": "소연(SOYEON)(Narr.기안84)"
+    },
+    {
+      "title": "남자를 몰라",
+      "artist": "버즈"
+    },
+    {
+      "title": "말리꽃(비천무OST)",
+      "artist": "이승철"
+    },
+    {
+      "title": "이미 슬픈 사랑",
+      "artist": "야다"
+    },
+    {
+      "title": "가을 타나 봐",
+      "artist": "바이브"
+    },
+    {
+      "title": "사랑한만큼",
+      "artist": "Tim"
+    },
+    {
+      "title": "거리에서",
+      "artist": "성시경"
+    },
+    {
+      "title": "좋은 밤 좋은 꿈",
+      "artist": "너드커넥션(Nerd Connection)"
+    },
+    {
+      "title": "너의 모든 순간(별에서온그대OST)",
+      "artist": "성시경"
+    },
+    {
+      "title": "晩餐歌",
+      "artist": "tuki."
+    },
+    {
+      "title": "꿈속에 너",
+      "artist": "에이치코드(Feat.전상근)"
+    },
+    {
+      "title": "첫눈처럼 너에게 가겠다(도깨비OST)",
+      "artist": "에일리"
+    },
+    {
+      "title": "...사랑했잖아...(2024)",
+      "artist": "고경표"
+    },
+    {
+      "title": "가시",
+      "artist": "버즈"
+    },
+    {
+      "title": "애상",
+      "artist": "쿨"
+    },
+    {
+      "title": "사랑의 바보",
+      "artist": "The Nuts"
+    },
+    {
+      "title": "사랑합니다",
+      "artist": "Tim"
+    },
+    {
+      "title": "가질 수 없는 너",
+      "artist": "뱅크"
+    },
+    {
+      "title": "죽일 놈(Guilty)",
+      "artist": "다이나믹듀오"
+    },
+    {
+      "title": "나를 사랑했던 사람아",
+      "artist": "허각"
+    },
+    {
+      "title": "그대만 있다면(여름날우리 X 너드커넥션(Nerd Connection))",
+      "artist": "너드커넥션(Nerd Connection)"
+    },
+    {
+      "title": "눈사람",
+      "artist": "정승환"
+    },
+    {
+      "title": "가을 안부",
+      "artist": "먼데이키즈"
+    },
+    {
+      "title": "My Love(And)",
+      "artist": "버즈"
+    },
+    {
+      "title": "소주 한잔",
+      "artist": "임창정"
+    },
+    {
+      "title": "Pretender",
+      "artist": "Official髭男dism"
+    },
+    {
+      "title": "오르막길",
+      "artist": "윤종신"
+    },
+    {
+      "title": "입춘",
+      "artist": "한로로"
+    },
+    {
+      "title": "심(心)",
+      "artist": "DK(디셈버)"
+    },
+    {
+      "title": "오래된 노래",
+      "artist": "스탠딩에그"
+    },
+    {
+      "title": "사랑은 왜 해",
+      "artist": "최정철"
+    },
+    {
+      "title": "다시 사랑한다면(니글니글버터플라이)",
+      "artist": "김필"
+    },
+    {
+      "title": "All For You(응답하라1997 OST)",
+      "artist": "서인국,정은지"
+    },
+    {
+      "title": "연애의 조건 (Love Options)",
+      "artist": "베스티"
+    },
+    {
+      "title": "내 사랑 내 곁에",
+      "artist": "김현식"
+    },
+    {
+      "title": "헤어지자 말해요",
+      "artist": "박재정"
+    },
+    {
+      "title": "포장마차",
+      "artist": "황인욱"
+    },
+    {
+      "title": "눈의 꽃(미안하다사랑한다OST)",
+      "artist": "박효신"
+    },
+    {
+      "title": "NEON",
+      "artist": "A2O LITE"
+    },
+    {
+      "title": "아로하(슬기로운의사생활OST)",
+      "artist": "조정석"
+    },
+    {
+      "title": "여전히 아름다운지",
+      "artist": "토이"
+    },
+    {
+      "title": "체념",
+      "artist": "빅마마"
+    },
+    {
+      "title": "그대라는 사치",
+      "artist": "한동근"
+    },
+    {
+      "title": "그런 사람 또 없습니다",
+      "artist": "이승철"
+    },
+    {
+      "title": "생각을 멈추다 보면",
+      "artist": "최유리"
+    },
+    {
+      "title": "너였다면(또오해영OST)",
+      "artist": "정승환"
+    },
+    {
+      "title": "바다의 왕자",
+      "artist": "박명수"
+    },
+    {
+      "title": "어제보다 슬픈 오늘",
+      "artist": "우디"
+    },
+    {
+      "title": "취기를 빌려 (취향저격 그녀 X 산들)",
+      "artist": "산들"
+    },
+    {
+      "title": "怪獣の花唄",
+      "artist": "Vaundy"
+    },
+    {
+      "title": "사랑하게 될 거야",
+      "artist": "한로로"
+    },
+    {
+      "title": "0+0",
+      "artist": "한로로"
+    },
+    {
+      "title": "I Love You",
+      "artist": "포지션"
+    },
+    {
+      "title": "서울의 달",
+      "artist": "김건모"
+    },
+    {
+      "title": "광화문에서 (At Gwanghwamun)",
+      "artist": "규현"
+    },
+    {
+      "title": "내게 사랑이 뭐냐고 물어본다면",
+      "artist": "로이킴"
+    },
+    {
+      "title": "기다리다",
+      "artist": "윤하"
+    },
+    {
+      "title": "내 머리가 나빠서(드라마'꽃보다남자'OST)",
+      "artist": "SS501"
+    },
+    {
+      "title": "술 한잔 해요",
+      "artist": "지아"
+    },
+    {
+      "title": "그런일은",
+      "artist": "박화요비"
+    },
+    {
+      "title": "지나오다",
+      "artist": "닐로"
+    },
+    {
+      "title": "One Love",
+      "artist": "MC THE MAX"
+    },
+    {
+      "title": "ベテルギウス(ドラマ'SUPER RICH' OST)",
+      "artist": "優里"
+    },
+    {
+      "title": "잊었니(신들의만찬OST)",
+      "artist": "이승철"
+    },
+    {
+      "title": "Pretty Girl",
+      "artist": "RESCENE(리센느)"
+    },
+    {
+      "title": "Hello",
+      "artist": "허각"
+    },
+    {
+      "title": "붉은 노을",
+      "artist": "빅뱅"
+    },
+    {
+      "title": "ヒロイン",
+      "artist": "back number"
+    },
+    {
+      "title": "당신을 위하여",
+      "artist": "더 크로스"
+    },
+    {
+      "title": "숙녀에게",
+      "artist": "변진섭"
+    },
+    {
+      "title": "빵빵",
+      "artist": "박상철"
+    },
+    {
+      "title": "중독된 사랑",
+      "artist": "조장혁"
+    },
+    {
+      "title": "미인",
+      "artist": "이기찬"
+    },
+    {
+      "title": "그날처럼",
+      "artist": "장덕철"
+    },
+    {
+      "title": "모든 날, 모든 순간 (Every Day, Every Moment)(키스먼저할까요? OST)",
+      "artist": "폴킴"
+    },
+    {
+      "title": "봄이 와도",
+      "artist": "로이킴"
+    },
+    {
+      "title": "예뻤어",
+      "artist": "데이식스"
+    },
+    {
+      "title": "Tears",
+      "artist": "소찬휘"
+    },
+    {
+      "title": "비행기",
+      "artist": "거북이"
+    },
+    {
+      "title": "소녀(응답하라1988 OST)",
+      "artist": "오혁"
+    },
+    {
+      "title": "사랑참...",
+      "artist": "디셈버"
+    },
+    {
+      "title": "다시 만난 세계",
+      "artist": "소녀시대"
+    },
+    {
+      "title": "끝사랑",
+      "artist": "김범수"
+    },
+    {
+      "title": "희재(국화꽃향기OST)",
+      "artist": "성시경"
+    },
+    {
+      "title": "형(兄)",
+      "artist": "노라조"
+    },
+    {
+      "title": "만찬가",
+      "artist": "태연"
+    },
+    {
+      "title": "벌써 일년",
+      "artist": "브라운아이즈"
+    },
+    {
+      "title": "흰수염고래",
+      "artist": "윤도현밴드"
+    },
+    {
+      "title": "봄 내음보다 너를",
+      "artist": "김나영"
+    },
+    {
+      "title": "안아줘",
+      "artist": "정준일"
+    },
+    {
+      "title": "체포하겠어",
+      "artist": "아일릿(ILLIT)"
+    },
+    {
+      "title": "계절의 끝",
+      "artist": "박재정"
+    },
+    {
+      "title": "사계, 그리고 너",
+      "artist": "이창섭"
+    },
+    {
+      "title": "With",
+      "artist": "RESCENE(리센느)"
+    },
+    {
+      "title": "크게 울어라",
+      "artist": "로이킴"
+    },
+    {
+      "title": "하늘땅 별땅",
+      "artist": "UNIS(유니스)"
+    },
+    {
+      "title": "-ERROR",
+      "artist": "niki(Feat.Lily)"
+    },
+    {
+      "title": "삐그덕",
+      "artist": "크러쉬(Feat.IU)"
+    },
+    {
+      "title": "잔불(Still)",
+      "artist": "엔플라잉"
+    },
+    {
+      "title": "Looks Can Kill",
+      "artist": "IVE(아이브)"
+    },
+    {
+      "title": "백화요란(Inside Out)",
+      "artist": "RESCENE(리센느)"
+    },
+    {
+      "title": "なんもねえ(TVアニメ 'ヤニねこ' OP)",
+      "artist": "忘れらんねえよ"
+    },
+    {
+      "title": "하고 싶은 말",
+      "artist": "최열음"
+    },
+    {
+      "title": "Sparkle",
+      "artist": "로이킴"
+    },
+    {
+      "title": "REDRED",
+      "artist": "CORTIS(코르티스)"
+    },
+    {
+      "title": "ICONIC HEART(Korean Ver.)",
+      "artist": "Hearts2Hearts(하츠투하츠)"
+    },
+    {
+      "title": "Surges(大塚製薬 'カロリーメイト' CM)",
+      "artist": "Orangestar(Feat.夏背,ルワン)"
+    },
+    {
+      "title": "애련",
+      "artist": "SPAPA"
+    },
+    {
+      "title": "Count To Love(Korean Ver.)",
+      "artist": "BOYNEXTDOOR"
+    },
+    {
+      "title": "내가 더 사랑한단 이유로",
+      "artist": "방쏭"
+    },
+    {
+      "title": "化けの花",
+      "artist": "なきそ(Feat.初音ミク)"
+    },
+    {
+      "title": "くつずれ('映画ちいかわ 人魚の島のひみつ' OST)",
+      "artist": "ハチワレ(CV:田中誠人)"
+    },
+    {
+      "title": "맥도날드 랩",
+      "artist": "존박,곽진언"
+    },
+    {
+      "title": "미장센",
+      "artist": "에픽하이,다비치"
+    },
+    {
+      "title": "Tokimeki(トヨタ自動車 'カローラクロス' CM)",
+      "artist": "Vaundy"
+    },
+    {
+      "title": "DAYBREAK FRONTLINE",
+      "artist": "Orangestar(Feat.IA)"
+    },
+    {
+      "title": "Dear my crazy soulmate",
+      "artist": "IU"
+    },
+    {
+      "title": "飛ぶ時(TVアニメ '黄泉のツガイ' OP)",
+      "artist": "Vaundy"
+    },
+    {
+      "title": "이 별로부터",
+      "artist": "IU"
+    },
+    {
+      "title": "熱異常",
+      "artist": "いよわ(Feat.足立レイ)"
+    },
+    {
+      "title": "Deja Vu",
+      "artist": "RESCENE(리센느)"
+    },
+    {
+      "title": "사랑하지 않아서 그랬어",
+      "artist": "신예영"
+    },
+    {
+      "title": "Brand New(映画 'スパイダーマン: ブランド・ニュー・デイ' OST)",
+      "artist": "Mrs. GREEN APPLE"
+    },
+    {
+      "title": "Insomnia",
+      "artist": "RIIZE"
+    },
+    {
+      "title": "I SPY",
+      "artist": "NCT WISH"
+    },
+    {
+      "title": "떠나가요, 떠나지마요 : 시대를 초월한 마음",
+      "artist": "순순희(기태),백예슬"
+    },
+    {
+      "title": "ラグトレイン",
+      "artist": "稲葉曇(Feat.歌愛ユキ)"
+    },
+    {
+      "title": "転生林檎",
+      "artist": "ピノキオピー(Feat.初音ミク)"
+    },
+    {
+      "title": "モエチャッカファイア(ゲーム 'ゼンレスゾーンゼロ' OST)",
+      "artist": "弌誠"
+    },
+    {
+      "title": "우리만의 이야기",
+      "artist": "WOODZ(조승연),이승철"
+    },
+    {
+      "title": "푸른 하늘에 단비",
+      "artist": "PLAVE"
+    },
+    {
+      "title": "시, 분, 초",
+      "artist": "해나(HAENA)"
+    },
+    {
+      "title": "SUPERSTAR",
+      "artist": "A2O SOUL"
+    },
+    {
+      "title": "긴 소원 (Birthday Wish)",
+      "artist": "엔믹스(NMIXX)"
+    },
+    {
+      "title": "내 이름을 불러줘",
+      "artist": "TWS(투어스)"
+    },
+    {
+      "title": "여전히 아름다운지",
+      "artist": "tei"
+    },
+    {
+      "title": "LEMON MELON COOKIE",
+      "artist": "TAK(Feat.初音ミク)"
+    },
+    {
+      "title": "Loneliness",
+      "artist": "Mrs. GREEN APPLE"
+    },
+    {
+      "title": "살아보니 그렇더라",
+      "artist": "국악딴따라"
+    },
+    {
+      "title": "CRASH",
+      "artist": "ALLDAY PROJECT"
+    },
+    {
+      "title": "SAIKAI(림버스컴퍼니OST)",
+      "artist": "Mili"
+    },
+    {
+      "title": "물음표",
+      "artist": "한로로"
+    },
+    {
+      "title": "Puppet",
+      "artist": "なとり"
+    },
+    {
+      "title": "DESERVE",
+      "artist": "BABYMONSTER"
+    },
+    {
+      "title": "Trace My Shadow(미스터리수사반OST)",
+      "artist": "잠뜰"
+    },
+    {
+      "title": "イデアが溢れて 眠れない(ドラマ 'サバ缶, 宇宙へ行' OST)",
+      "artist": "Vaundy"
+    },
+    {
+      "title": "좋을텐데",
+      "artist": "윤후"
+    },
+    {
+      "title": "아크라포빅",
+      "artist": "하모(hamo)"
+    },
+    {
+      "title": "동글동글 동글이",
+      "artist": "CUTIE STREET"
+    },
+    {
+      "title": "소년만화",
+      "artist": "QWER"
+    },
+    {
+      "title": "아게하",
+      "artist": "리도어(Redoor)"
+    },
+    {
+      "title": "김성호의 회상",
+      "artist": "임바다"
+    },
+    {
+      "title": "처음 그 날처럼",
+      "artist": "FT Island"
+    },
+    {
+      "title": "너의 차선",
+      "artist": "조선힙합"
+    },
+    {
+      "title": "ANIMAL",
+      "artist": "BOYNEXTDOOR"
+    },
+    {
+      "title": "Star Trace",
+      "artist": "PLAVE"
+    },
+    {
+      "title": "Guitarist",
+      "artist": "도경수(D.O.)"
+    },
+    {
+      "title": "アイ・アイ・ア",
+      "artist": "Ado"
+    },
+    {
+      "title": "만년사랑",
+      "artist": "진진경"
+    },
+    {
+      "title": "안갯길",
+      "artist": "박보검,진영(B1A4)"
+    },
+    {
+      "title": "一難(ドラマ 'トリッパーズ' OST)",
+      "artist": "Penthouse"
+    },
+    {
+      "title": "오아시스",
+      "artist": "정동하"
+    },
+    {
+      "title": "Drip",
+      "artist": "에이티즈"
+    },
+    {
+      "title": "ダイダイダイダイダイ キライ",
+      "artist": "雨良 Amala(Feat.初音ミク,重音テト)"
+    },
+    {
+      "title": "보기 드문 여자",
+      "artist": "YENA(최예나)(Feat.NOWIMYOUNG(나우아임영))"
+    },
+    {
+      "title": "브레인워시",
+      "artist": "희대의(HEEDAE),씨잼,블랙넛"
+    },
+    {
+      "title": "미친 건가",
+      "artist": "주혜린"
+    },
+    {
+      "title": "화해",
+      "artist": "한로로"
+    },
+    {
+      "title": "당신뿐입니다",
+      "artist": "김용빈"
+    },
+    {
+      "title": "나를 사랑하지 말아요",
+      "artist": "허각"
+    },
+    {
+      "title": "내가 웃고 있어요",
+      "artist": "오왠"
+    },
+    {
+      "title": "Be My Star(승리의여신:니케OST)",
+      "artist": "LEVEL NINE,T.T. STAR"
+    },
+    {
+      "title": "Obsessed with Youth",
+      "artist": "Xdinary Heroes"
+    },
+    {
+      "title": "BLESSIN",
+      "artist": "DIMO REX"
+    },
+    {
+      "title": "融解sink",
+      "artist": "Vaundy"
+    },
+    {
+      "title": "나를 외치다",
+      "artist": "박예승"
+    },
+    {
+      "title": "400 Years",
+      "artist": "BOYNEXTDOOR"
+    },
+    {
+      "title": "GO HARD",
+      "artist": "MEOVV(미야오)"
+    },
+    {
+      "title": "パラボラ(アサヒ飲料 'カルピスウォーター' CM)",
+      "artist": "Official髭男dism"
+    },
+    {
+      "title": "봄꿈",
+      "artist": "네네코 마시로"
+    },
+    {
+      "title": "처음 그 자리에",
+      "artist": "송하영(프로미스나인)"
+    },
+    {
+      "title": "快晴",
+      "artist": "Orangestar(Feat.IA)"
+    },
+    {
+      "title": "우주먼지(Fading Away)",
+      "artist": "엔플라잉"
+    },
+    {
+      "title": "みむかゥわナイストライ",
+      "artist": "ぬぬぬぬぬぬぬぬぬぬ...(Feat.初音ミク)"
+    },
+    {
+      "title": "버릇",
+      "artist": "리도어(Redoor)"
+    },
+    {
+      "title": "고독의 괴물",
+      "artist": "50mang(쏘망)(Feat.박범)"
+    }
+  ]
+}
