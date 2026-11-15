@@ -4,8 +4,9 @@
 // The list file in the checkout has just been made again. When it holds the same songs and video ids as the earlier list
 // (the date apart) the script puts the earlier file back and ends. Otherwise it commits that one file to the branch
 // chore/mr-catalog-YYYY-MM, pushes the branch over any earlier push of it, and opens a pull request into main unless one is
-// open for the branch. It runs on main only. The token (MR_CATALOG_REFRESH_TOKEN) reaches git through environment
-// settings and the API in a header, never in an argument or a URL, and no message holds it.
+// open for the branch. It runs on main only. Before it pushes the list it tries two pushes the bot's branch protection must
+// refuse, and stops (deleting what was accepted) if the server takes either. The token (MR_CATALOG_REFRESH_TOKEN) reaches
+// git through environment settings and the API in a header, never in an argument or a URL, and no message holds it.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -16,7 +17,15 @@ const { checkMrCatalogStrict, parseMrCatalog, sameCatalogContent, songKey } = aw
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const LIST_PATH = resolve(dirname(SCRIPT_PATH), '..', 'public', 'catalog', 'mr-catalog.json');
+const WORKFLOW_PATH = resolve(dirname(SCRIPT_PATH), '..', '.gitea', 'workflows', 'mr-catalog-refresh.yml');
 const LIST_PATH_IN_REPOSITORY = 'public/catalog/mr-catalog.json';
+const WORKFLOW_PATH_IN_REPOSITORY = '.gitea/workflows/mr-catalog-refresh.yml';
+// The two pushes the branch protection must refuse: a branch that is no chore/mr-catalog-* branch, and a chore branch
+// that takes a commit changing a file other than the list.
+const GUARD_OTHER_BRANCH = 'bot-guard-check';
+const GUARD_CHORE_BRANCH = 'chore/mr-catalog-guard-check';
+const PULL_PAGE_SIZE = 50;
+const MAX_PULL_PAGES = 40;
 const TOKEN_NAME = 'MR_CATALOG_REFRESH_TOKEN';
 const KOREA_OFFSET_MS = 9 * 60 * 60 * 1000;
 const MAX_LEFT_OUT_LINES = 60;
@@ -78,7 +87,7 @@ function readSettings(env) {
 function readList(readText, path) {
   let value;
   try {
-    value = JSON.parse(readText(path));
+    value = JSON.parse(readText(path).replace(/^\uFEFF/, ''));
   } catch (error) {
     throw new RefreshError(`Could not read the list ${path}: ${error.message}`);
   }
@@ -137,7 +146,8 @@ function pullRequestBody(change, leftOut) {
   return lines.join('\n');
 }
 
-function pushBranch(git, settings, env, branch, month, change) {
+/** The environment of git commands that need no token, and the one of the pushes, which carries it as git's own settings. */
+function gitEnvironments(env, settings) {
   const clean = { ...env, GIT_TERMINAL_PROMPT: '0' };
   delete clean[TOKEN_NAME];
   const authenticated = {
@@ -146,21 +156,55 @@ function pushBranch(git, settings, env, branch, month, change) {
     GIT_CONFIG_KEY_0: `http.${settings.server}/.extraheader`,
     GIT_CONFIG_VALUE_0: `Authorization: token ${settings.token}`
   };
-  const message = `chore(catalog): refresh the popular-song MR list ${month}\n\n${summaryLine(change)}`;
-  const steps = [
-    [['checkout', '-B', branch], clean],
-    [['add', LIST_PATH_IN_REPOSITORY], clean],
-    [['-c', `user.name=${BOT_NAME}`, '-c', `user.email=${BOT_EMAIL}`, 'commit', '-m', message], clean],
-    [['push', '--force', `${settings.server}/${settings.repository}.git`, `HEAD:refs/heads/${branch}`], authenticated]
-  ];
-  for (const [args, stepEnv] of steps) {
-    const result = git(args, stepEnv);
-    if (result.status !== 0) {
-      const subcommand = args.find((arg) => !arg.startsWith('-') && !arg.includes('=')) ?? args[0];
-      const detail = result.stderr.trim().split('\n').slice(0, 3).join(' ');
-      throw new RefreshError(`git ${subcommand} failed${detail === '' ? '' : `: ${detail}`}`);
-    }
+  return { clean, authenticated };
+}
+
+const subcommandOf = (args) => args.find((arg) => !arg.startsWith('-') && !arg.includes('=')) ?? args[0];
+
+/** Runs a git command that has to work. */
+function mustGit(git, args, env) {
+  const result = git(args, env);
+  if (result.status !== 0) {
+    const detail = result.stderr.trim().split('\n').slice(0, 3).join(' ');
+    throw new RefreshError(`git ${subcommandOf(args)} failed${detail === '' ? '' : `: ${detail}`}`);
   }
+}
+
+/** Deletes a branch of the remote that a forbidden push got in, and says that the protection is missing. */
+function refuseUnprotected(git, remote, authenticated, branch, what) {
+  const deleted = git(['push', remote, '--delete', branch], authenticated).status === 0;
+  const fate = deleted ? 'The branch was deleted' : `The branch could not be deleted: delete ${branch} by hand`;
+  throw new RefreshError(`Branch protection missing: ${what} (${branch}) was accepted. ${fate}. No list pull request was made.`);
+}
+
+/**
+ * The bot may change the list file on chore/mr-catalog-* branches and nothing else (redesign §7 봇 제한). The server's
+ * branch protection is what says so, so before the list is pushed the script tries both pushes it must refuse; a push that
+ * fails, for whatever reason, counts as refused. The check leaves the checkout as it found it.
+ */
+function checkBranchProtection(git, readText, writeText, workflowPath, settings, environments) {
+  const remote = `${settings.server}/${settings.repository}.git`;
+  const { clean, authenticated } = environments;
+  if (git(['push', remote, `HEAD:refs/heads/${GUARD_OTHER_BRANCH}`], authenticated).status === 0) {
+    refuseUnprotected(git, remote, authenticated, GUARD_OTHER_BRANCH, 'a push to a branch that is no chore/mr-catalog-* branch');
+  }
+  mustGit(git, ['checkout', '-B', GUARD_CHORE_BRANCH], clean);
+  writeText(workflowPath, `${readText(workflowPath)}\n# branch protection check: the server must refuse this commit\n`);
+  mustGit(git, ['add', WORKFLOW_PATH_IN_REPOSITORY], clean);
+  mustGit(git, ['-c', `user.name=${BOT_NAME}`, '-c', `user.email=${BOT_EMAIL}`, 'commit', '-m', 'chore(catalog): branch protection check, to be refused'], clean);
+  if (git(['push', remote, `HEAD:refs/heads/${GUARD_CHORE_BRANCH}`], authenticated).status === 0) {
+    refuseUnprotected(git, remote, authenticated, GUARD_CHORE_BRANCH, 'a push of a changed workflow file to a chore/mr-catalog-* branch');
+  }
+  mustGit(git, ['checkout', '--detach', 'HEAD~1'], clean);
+}
+
+function pushBranch(git, settings, environments, branch, month, change) {
+  const { clean, authenticated } = environments;
+  const message = `chore(catalog): refresh the popular-song MR list ${month}\n\n${summaryLine(change)}`;
+  mustGit(git, ['checkout', '-B', branch], clean);
+  mustGit(git, ['add', LIST_PATH_IN_REPOSITORY], clean);
+  mustGit(git, ['-c', `user.name=${BOT_NAME}`, '-c', `user.email=${BOT_EMAIL}`, 'commit', '-m', message], clean);
+  mustGit(git, ['push', '--force', `${settings.server}/${settings.repository}.git`, `HEAD:refs/heads/${branch}`], authenticated);
 }
 
 async function callApi(fetchFunction, settings, method, path, body) {
@@ -172,18 +216,29 @@ async function callApi(fetchFunction, settings, method, path, body) {
   return { status: response.status, json: async () => response.json() };
 }
 
-/** The number of the open pull request from the branch into main, or null. */
+/**
+ * The number of the open pull request from the branch of this repository into main, or null. Every page of the open pull
+ * requests is read; a pull request from another repository with a branch of the same name is not the bot's.
+ */
 async function findOpenPullRequest(fetchFunction, settings, branch) {
-  const response = await callApi(fetchFunction, settings, 'GET', '/pulls?state=open&limit=50');
-  if (response.status !== 200) {
-    throw new RefreshError(`Listing the open pull requests answered ${response.status}`);
+  for (let page = 1; page <= MAX_PULL_PAGES; page += 1) {
+    const response = await callApi(fetchFunction, settings, 'GET', `/pulls?state=open&limit=${PULL_PAGE_SIZE}&page=${page}`);
+    if (response.status !== 200) {
+      throw new RefreshError(`Listing the open pull requests answered ${response.status}`);
+    }
+    const pulls = await response.json().catch(() => null);
+    if (!Array.isArray(pulls)) {
+      throw new RefreshError('The open pull requests came back in a form that is no list');
+    }
+    const found = pulls.find((pull) => pull?.head?.ref === branch && pull?.base?.ref === 'main' && pull?.head?.repo?.full_name === settings.repository);
+    if (found) {
+      return found.number;
+    }
+    if (pulls.length < PULL_PAGE_SIZE) {
+      return null;
+    }
   }
-  const pulls = await response.json().catch(() => null);
-  if (!Array.isArray(pulls)) {
-    throw new RefreshError('The open pull requests came back in a form that is no list');
-  }
-  const found = pulls.find((pull) => pull?.head?.ref === branch && pull?.base?.ref === 'main');
-  return found ? found.number : null;
+  throw new RefreshError(`The open pull requests run over ${MAX_PULL_PAGES} pages of ${PULL_PAGE_SIZE}; none of them is the bot's`);
 }
 
 async function openPullRequest(fetchFunction, settings, branch, month, change, leftOut) {
@@ -209,6 +264,7 @@ export async function main(args, deps = {}) {
     readText = (path) => readFileSync(path, 'utf8'),
     writeText = (path, text) => writeFileSync(path, text),
     listPath = LIST_PATH,
+    workflowPath = WORKFLOW_PATH,
     now = new Date(),
     stdout = process.stdout,
     stderr = process.stderr
@@ -242,7 +298,9 @@ export async function main(args, deps = {}) {
       }
       return 0;
     }
-    pushBranch(git, settings, env, branch, month, change);
+    const environments = gitEnvironments(env, settings);
+    checkBranchProtection(git, readText, writeText, workflowPath, settings, environments);
+    pushBranch(git, settings, environments, branch, month, change);
     const open = await findOpenPullRequest(fetchFunction, settings, branch);
     if (open !== null) {
       stdout.write(`Pushed ${branch}; the pull request #${open} is open for it and shows the new list.\n`);

@@ -14,7 +14,7 @@ import * as tj from '../../scripts/fetch-tj-chart.mjs';
 // 100 rows by repeating a real row with other words. Nothing here reaches the network: fetch is a fake.
 
 interface Song { title: string; artist: string }
-interface Row { title: string; artist: string | null }
+interface Row { title: string; artist: string }
 interface Skipped { chart: string; title: string; artist: string; reason: string }
 const api = tj as {
   MIN_SONGS_PER_CHART: number;
@@ -37,7 +37,8 @@ const api = tj as {
 const BUILD_SCRIPT = fileURLToPath(new URL('../../scripts/build-mr-catalog.mjs', import.meta.url));
 const TOP_FIXTURE = readFileSync(new URL('../fixtures/tj/top100-excerpt.json', import.meta.url), 'utf8');
 const HOT_FIXTURE = readFileSync(new URL('../fixtures/tj/hot100-excerpt.html', import.meta.url), 'utf8');
-const NOW = new Date('2026-11-15T03:00:00Z');
+// Not the month the suite runs in, so that a run that asks the wall clock instead of the date it is given shows.
+const NOW = new Date('2027-03-02T03:00:00Z');
 
 /** The rows of the verbatim HOT100 excerpt, each from its `<li>` to the next, and the list head before the first. */
 function hotParts(): { head: string; rows: string[]; tail: string } {
@@ -54,7 +55,7 @@ function hotParts(): { head: string; rows: string[]; tail: string } {
   };
 }
 
-/** A real row (the first of the excerpt) with another title and artist; an artist of null takes the artist's cell out. */
+/** A real row (the first of the excerpt) with another title and artist; an artist of null takes the artist's cell out (a row the page has no artist for). */
 function hotRow(title: string, artist: string | null): string {
   const real = hotParts().rows[0] as string;
   const withTitle = real.replace('꿈꾸던 어른이 되었나요?', title);
@@ -79,7 +80,8 @@ const topPage = (rows: { title: string; artist: string }[], resultCode: unknown 
 const many = (prefix: string, count: number): Song[] => Array.from({ length: count }, (_, index) => ({ title: `${prefix} ${index + 1}`, artist: `${prefix} artist ${index + 1}` }));
 
 interface Call { url: string; init: RequestInit | undefined }
-function fakeFetch(answers: { top?: { status?: number; body: string } | Error; hot?: { status?: number; body: string } | Error }): { fetch: typeof fetch; calls: Call[] } {
+type Answer = { status?: number; body: string } | Error | 'hang';
+function fakeFetch(answers: { top?: Answer; hot?: Answer }): { fetch: typeof fetch; calls: Call[] } {
   const calls: Call[] = [];
   const fetchFake = (async (input: unknown, init?: RequestInit) => {
     const url = String(input);
@@ -90,6 +92,13 @@ function fakeFetch(answers: { top?: { status?: number; body: string } | Error; h
     }
     if (answer instanceof Error) {
       throw answer;
+    }
+    if (answer === 'hang') {
+      // A request that never answers, as a hung server does: only the abort signal it was given ends it.
+      return new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        signal?.addEventListener('abort', () => reject(signal.reason));
+      });
     }
     return new Response(answer.status === 204 ? null : answer.body, { status: answer.status ?? 200 });
   }) as typeof fetch;
@@ -149,7 +158,8 @@ describe('decodeEntities', () => {
     ['&quot;x&quot;', '"x"'],
     ['&apos;s &#39;t &#x27;u', "'s 't 'u"],
     ['a&nbsp;b', 'a b'],
-    ['&#44032;&#xAC00;', '가가'],
+    ['&#44032;&#xAC00;&#XAC00;', '가가가'],
+    ['&#X41;&#x41;&#65;', 'AAA'],
     ['&unknown; &amp', '&unknown; &amp'],
     ['&#x110000; &#99999999999; &#xD800;', '&#x110000; &#99999999999; &#xD800;'],
     ['plain', 'plain']
@@ -178,10 +188,10 @@ describe('parseTop100', () => {
     expect(api.parseTop100(text)).toEqual([{ title: "A & B 's", artist: 'C <D>' }]);
   });
 
-  it('gives an item with no artist field an artist of null, and one with no title an empty title', () => {
-    const text = JSON.stringify({ resultCode: '99', resultData: { items: [{ indexTitle: 'A' }, { indexSong: 'B' }, { indexTitle: 5, indexSong: 'C' }] } });
+  it('gives an item with no artist field, or a null one, an empty artist (the list takes 0-80 characters), and one with no title an empty title', () => {
+    const text = JSON.stringify({ resultCode: '99', resultData: { items: [{ indexTitle: 'A' }, { indexTitle: 'N', indexSong: null }, { indexSong: 'B' }, { indexTitle: 5, indexSong: 'C' }] } });
 
-    expect(api.parseTop100(text)).toEqual([{ title: 'A', artist: null }, { title: '', artist: 'B' }, { title: '', artist: 'C' }]);
+    expect(api.parseTop100(text)).toEqual([{ title: 'A', artist: '' }, { title: 'N', artist: '' }, { title: '', artist: 'B' }, { title: '', artist: 'C' }]);
   });
 
   it.each([
@@ -217,10 +227,10 @@ describe('parseHot100', () => {
     expect(api.parseHot100(HOT_FIXTURE)).toHaveLength(4);
   });
 
-  it('takes a row with no artist cell as a row with an artist of null, and does not shift the rows around it', () => {
+  it('takes a row with no artist cell as a row with an empty artist, and does not shift the rows around it', () => {
     const rows = api.parseHot100(hotPage([{ title: 'First', artist: 'One' }, { title: 'Second', artist: null }, { title: 'Third', artist: 'Three' }]));
 
-    expect(rows).toEqual([{ title: 'First', artist: 'One' }, { title: 'Second', artist: null }, { title: 'Third', artist: 'Three' }]);
+    expect(rows).toEqual([{ title: 'First', artist: 'One' }, { title: 'Second', artist: '' }, { title: 'Third', artist: 'Three' }]);
   });
 
   it('takes an empty artist cell as an empty artist, and a row with no title as an empty title', () => {
@@ -266,8 +276,7 @@ describe('screenSongs', () => {
     ['a title with " | "', { title: 'A | B', artist: 'A' }, /\|/],
     ['an artist with a TAB', { title: 'A', artist: 'B\tC' }, /control/],
     ['a title with a link', { title: 'http://x.y', artist: 'A' }, /:\/\//],
-    ['a title of 81 characters', { title: 'x'.repeat(81), artist: 'A' }, /80/],
-    ['a row with no artist', { title: 'A', artist: null }, /no artist/]
+    ['a title of 81 characters', { title: 'x'.repeat(81), artist: 'A' }, /80/]
   ])('leaves out %s, and names the song and the reason', (_name, row, reason) => {
     const { songs, skipped } = api.screenSongs([{ title: 'Keep', artist: 'Me' }, row, { title: 'Also', artist: 'Me' }], 'HOT100');
 
@@ -345,8 +354,8 @@ describe('fetchChart: the requests', () => {
     expect(String((top?.init?.headers as Record<string, string>)['Content-Type'])).toMatch(/^application\/x-www-form-urlencoded/);
     expect(Object.fromEntries(new URLSearchParams(String(top?.init?.body)))).toEqual({
       chartType: 'TOP',
-      searchStartDate: '2026-10-01',
-      searchEndDate: '2026-10-31',
+      searchStartDate: '2027-02-01',
+      searchEndDate: '2027-02-28',
       strType: ''
     });
     const hot = calls.find((call) => call.url === api.HOT100_URL);
@@ -366,6 +375,22 @@ describe('fetchChart: the requests', () => {
     for (const call of calls) {
       expect(call.init?.signal).toBeInstanceOf(AbortSignal);
     }
+  });
+
+  it.each(['top', 'hot'] as const)('ends a %s request that never answers when the signal it was given aborts, and only then', async (hung) => {
+    const controller = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+    const { fetch: fetchFake } = fakeFetch({ ...goodAnswers(), [hung]: 'hang' });
+    let outcome: unknown = 'pending';
+    const run = api.fetchChart({ fetch: fetchFake, now: NOW }).then((result) => (outcome = result), (error: unknown) => (outcome = error));
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(outcome).toBe('pending');
+    controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+    await run;
+
+    expect(outcome).toBeInstanceOf(api.ChartFetchError);
+    expect(String((outcome as Error).message)).toMatch(new RegExp(`${hung === 'top' ? 'TOP100' : 'HOT100'}.*timeout`, 'i'));
   });
 
   it('follows no redirect to another host', async () => {
@@ -392,7 +417,7 @@ describe('fetchChart: the chart', () => {
     expect(read.items[0]).toEqual({ title: 'Top 1', artist: 'Top artist 1' });
     expect(read.items[100]).toEqual({ title: 'Hot 1', artist: 'Hot artist 1' });
     expect(result.counts).toEqual({ top: 100, hot: 100, total: 190 });
-    expect(result.chartText.split('\n')[0]).toContain('2026-10-01');
+    expect(result.chartText.split('\n')[0]).toBe('# TJ Media TOP100 (2027-02-01..2027-02-28) then HOT100 additions, fetched 2027-03-02');
   });
 
   it('leaves out the songs the list would refuse, from both charts, and names each', async () => {
@@ -423,6 +448,27 @@ describe('fetchChart: the chart', () => {
     const { fetch: fetchFake } = fakeFetch({ top: { body: topPage(top) }, hot: { body: hotPage(many('Hot', 100)) } });
 
     await expect(api.fetchChart({ fetch: fetchFake, now: NOW })).rejects.toThrow(/TOP100.*89/);
+  });
+
+  it('counts the songs left after the ones left out in the HOT100 as well: 90 rows with one refused is 89', async () => {
+    const hot = [...many('Hot', 89), { title: '#x', artist: 'A' }];
+    const { fetch: fetchFake } = fakeFetch({ top: { body: topPage(many('Top', 100)) }, hot: { body: hotPage(hot) } });
+
+    await expect(api.fetchChart({ fetch: fetchFake, now: NOW })).rejects.toThrow(/HOT100.*89/);
+  });
+
+  it('keeps a song the chart has no artist for, with an empty artist, from the TOP100 and from the HOT100', async () => {
+    const top = JSON.stringify({ resultCode: '99', resultData: { items: [...many('Top', 99).map((song) => ({ indexTitle: song.title, indexSong: song.artist })), { indexTitle: 'Top without artist' }] } });
+    const hot = hotPage([...many('Hot', 99), { title: 'Hot without artist', artist: null }]);
+    const { fetch: fetchFake } = fakeFetch({ top: { body: top }, hot: { body: hot } });
+
+    const result = await api.fetchChart({ fetch: fetchFake, now: NOW });
+
+    expect(result.skipped).toEqual([]);
+    expect(result.counts).toEqual({ top: 100, hot: 100, total: 200 });
+    const items = parseChartText(result.chartText).items;
+    expect(items).toContainEqual({ title: 'Top without artist', artist: '' });
+    expect(items).toContainEqual({ title: 'Hot without artist', artist: '' });
   });
 
   it('counts a chart by its own songs, not after the two are merged', async () => {
@@ -484,12 +530,15 @@ describe('fetchChart: an answer that is no good', () => {
     await expect(api.fetchChart({ fetch: slow.fetch, now: NOW })).rejects.toThrow(/TOP100.*timeout/i);
   });
 
-  it('does not ask again after a failure', async () => {
-    const { fetch: fetchFake, calls } = fakeFetch({ top: new TypeError('fetch failed'), hot: goodAnswers().hot });
+  it.each([
+    ['TOP100', 'top', api.TOP100_URL],
+    ['HOT100', 'hot', api.HOT100_URL]
+  ] as const)('does not ask the %s again after a failure', async (_chart, key, url) => {
+    const { fetch: fetchFake, calls } = fakeFetch({ ...goodAnswers(), [key]: new TypeError('fetch failed') });
 
     await expect(api.fetchChart({ fetch: fetchFake, now: NOW })).rejects.toThrow();
 
-    expect(calls.filter((call) => call.url === api.TOP100_URL)).toHaveLength(1);
+    expect(calls.filter((call) => call.url === url)).toHaveLength(1);
   });
 });
 

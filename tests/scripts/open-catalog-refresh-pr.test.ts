@@ -19,6 +19,15 @@ const TOKEN = 'tok-3f9a1c7e5b2d4a60-SECRET';
 const SERVER = 'https://gitea.example.test';
 const REPO = 'owner/vocal-drill';
 const LIST = '/repo/public/catalog/mr-catalog.json';
+const WORKFLOW = '/repo/.gitea/workflows/mr-catalog-refresh.yml';
+const WORKFLOW_TEXT = 'name: Vocal Drill MR catalog refresh\n';
+const WORKFLOW_IN_REPOSITORY = '.gitea/workflows/mr-catalog-refresh.yml';
+const CHORE_BRANCH = 'chore/mr-catalog-2026-11';
+const GUARD_OTHER = 'bot-guard-check';
+const GUARD_CHORE = 'chore/mr-catalog-guard-check';
+const REMOTE = `${SERVER}/${REPO}.git`;
+// The git commands before the list is pushed: the two forbidden pushes of the branch protection check and what they need.
+const GUARD_COMMANDS = 6;
 const ID = 'dQw4w9WgXcQ';
 const NOW = new Date('2026-11-15T03:00:00Z');
 
@@ -40,24 +49,50 @@ interface Rig {
   http: HttpCall[];
   out: () => string;
   err: () => string;
+  writes: [string, string][];
   run: (args?: string[], overrides?: { env?: Record<string, string | undefined>; now?: Date }) => Promise<number>;
 }
 
-function rig(options: { before?: string; after?: string; skipped?: Skipped[]; replies?: Reply[]; gitFails?: { subcommand: string; stderr: string } } = {}): Rig {
+/** What a git command of the run does: the two forbidden pushes of the protection check are refused unless the options say otherwise. */
+interface GitOptions {
+  /** Commands (by position) that fail, with what git says. A forbidden push failing is a refusal, which is what the check wants. */
+  failAt?: Record<number, string>;
+  /** The forbidden pushes that the server accepts: 'other' (not a chore branch), 'chore' (a commit that changes a workflow file). */
+  accepts?: ('other' | 'chore')[];
+  /** Deleting the branch of an accepted forbidden push fails. */
+  deleteFails?: boolean;
+}
+
+function rig(options: { before?: string; after?: string; skipped?: Skipped[]; replies?: Reply[]; git?: GitOptions } = {}): Rig {
   const files = new Map<string, string>([
     ['before.json', options.before ?? BEFORE],
     [LIST, options.after ?? AFTER],
+    [WORKFLOW, WORKFLOW_TEXT],
     ['skipped.json', JSON.stringify(options.skipped ?? [])]
   ]);
+  const writes: [string, string][] = [];
   const gitCalls: GitCall[] = [];
   const http: HttpCall[] = [];
   const replies = [...(options.replies ?? [{ status: 200, body: [] }, { status: 201, body: { number: 7 } }])];
   let out = '';
   let err = '';
   const git = (args: string[], env: Record<string, string | undefined>) => {
+    const index = gitCalls.length;
     gitCalls.push({ args, env });
-    const failing = options.gitFails !== undefined && args.includes(options.gitFails.subcommand);
-    return { status: failing ? 1 : 0, stdout: '', stderr: failing ? options.gitFails?.stderr ?? '' : '' };
+    const failure = options.git?.failAt?.[index];
+    if (failure !== undefined) {
+      return { status: 1, stdout: '', stderr: failure };
+    }
+    const target = args.find((arg) => arg.startsWith('HEAD:refs/heads/'))?.slice('HEAD:refs/heads/'.length);
+    const forbidden = target === GUARD_OTHER ? 'other' : target === GUARD_CHORE ? 'chore' : undefined;
+    if (forbidden !== undefined) {
+      const accepted = options.git?.accepts?.includes(forbidden) ?? false;
+      return { status: accepted ? 0 : 1, stdout: '', stderr: accepted ? '' : 'remote: error: protected branch hook declined' };
+    }
+    if (args.includes('--delete') && options.git?.deleteFails) {
+      return { status: 1, stdout: '', stderr: 'remote: could not delete' };
+    }
+    return { status: 0, stdout: '', stderr: '' };
   };
   const fetchFake = async (url: string, init: RequestInit = {}) => {
     http.push({ method: init.method ?? 'GET', url: String(url), headers: (init.headers ?? {}) as Record<string, string>, body: init.body === undefined ? undefined : String(init.body) });
@@ -81,6 +116,7 @@ function rig(options: { before?: string; after?: string; skipped?: Skipped[]; re
     files,
     gitCalls,
     http,
+    writes,
     out: () => out,
     err: () => err,
     run: (args = ['before.json', 'skipped.json'], overrides = {}) =>
@@ -89,8 +125,12 @@ function rig(options: { before?: string; after?: string; skipped?: Skipped[]; re
         git,
         fetch: fetchFake,
         readText,
-        writeText: (path: string, text: string) => void files.set(path, text),
+        writeText: (path: string, text: string) => {
+          writes.push([path, text]);
+          files.set(path, text);
+        },
         listPath: LIST,
+        workflowPath: WORKFLOW,
         now: overrides.now ?? NOW,
         stdout: { write: (text: string) => void (out += text) },
         stderr: { write: (text: string) => void (err += text) }
@@ -210,6 +250,45 @@ describe('the arguments and the settings', () => {
   });
 });
 
+describe('the settings are checked before the lists are compared', () => {
+  it.each([
+    ['a branch other than main', { REFRESH_REF: 'refs/heads/feature' }, /main/],
+    ['no token', { MR_CATALOG_REFRESH_TOKEN: '' }, /MR_CATALOG_REFRESH_TOKEN/],
+    ['no server address', { REFRESH_SERVER_URL: '' }, /REFRESH_SERVER_URL/],
+    ['no repository', { REFRESH_REPOSITORY: '' }, /REFRESH_REPOSITORY/]
+  ])('fails for %s even when the list did not change, and touches nothing', async (_name, change, reason) => {
+    const rigged = rig({ after: BEFORE });
+
+    expect(await rigged.run(undefined, { env: { ...baseEnv(), ...change } })).toBe(1);
+
+    expect(rigged.err()).toMatch(reason);
+    expect(rigged.writes).toEqual([]);
+    expect(rigged.gitCalls).toEqual([]);
+  });
+});
+
+describe('a list file that starts with a byte order mark', () => {
+  const withBom = (text: string) => `\uFEFF${text}`;
+
+  it('is read like any other, in the earlier list and in the new one', async () => {
+    const rigged = rig({ before: withBom(BEFORE), after: withBom(AFTER) });
+
+    expect(await rigged.run()).toBe(0);
+
+    expect(rigged.http.map((call) => call.method)).toEqual(['GET', 'POST']);
+  });
+
+  it('is put back as it was when the list did not change', async () => {
+    const before = withBom(listText([item('A', 'a')], '2026-10-01'));
+    const rigged = rig({ before, after: withBom(listText([item('A', 'a')], '2026-11-15')) });
+
+    expect(await rigged.run()).toBe(0);
+
+    expect(rigged.files.get(LIST)).toBe(before);
+    expect(rigged.out()).toMatch(/unchanged/i);
+  });
+});
+
 describe('a list that did not change', () => {
   it('does nothing but put the earlier file back when only the date differs: no branch, no push, no request', async () => {
     const rigged = rig({ before: listText([item('A', 'a', ID)], '2026-10-01'), after: listText([item('A', 'a', ID)], '2026-11-15') });
@@ -234,35 +313,30 @@ describe('a list that did not change', () => {
 
     expect(await rigged.run()).toBe(0);
 
-    expect(rigged.gitCalls.length).toBe(4);
+    expect(rigged.gitCalls.length).toBe(GUARD_COMMANDS + 4);
     expect(rigged.http.length).toBe(2);
   });
 });
 
+const BOT = ['-c', 'user.name=Vocal Drill catalog bot', '-c', 'user.email=catalog-bot@users.noreply.invalid'];
+
 describe('the branch, the commit and the push', () => {
-  it('runs exactly four git commands: the branch, the add of the list file only, the commit and the forced push of that branch', async () => {
+  /** The git commands after the protection check: the ones that put the list on its branch. */
+  const real = (rigged: Rig): GitCall[] => rigged.gitCalls.slice(GUARD_COMMANDS);
+
+  it('runs exactly four git commands for the list: the branch, the add of the list file only, the commit with nothing else in it, and the forced push of that branch', async () => {
     const rigged = rig();
 
     expect(await rigged.run()).toBe(0);
 
-    const args = rigged.gitCalls.map((call) => call.args);
-    expect(args[0]).toEqual(['checkout', '-B', 'chore/mr-catalog-2026-11']);
-    expect(args[1]).toEqual(['add', 'public/catalog/mr-catalog.json']);
-    expect(args[2]).toEqual(expect.arrayContaining(['commit', '-m']));
-    expect(args[2]?.filter((arg) => arg.startsWith('user.'))).toHaveLength(2);
-    expect(args[3]).toEqual(['push', '--force', `${SERVER}/${REPO}.git`, 'HEAD:refs/heads/chore/mr-catalog-2026-11']);
-    expect(args).toHaveLength(4);
-  });
-
-  it('commits as a bot identity of its own, with the month in the message', async () => {
-    const rigged = rig();
-
-    await rigged.run();
-
-    const commit = rigged.gitCalls[2]?.args.join(' ') ?? '';
-    expect(commit).toMatch(/-c user\.name=[^ ]/);
-    expect(commit).toMatch(/-c user\.email=\S+@\S+/);
-    expect(commit).toContain('2026-11');
+    const args = real(rigged).map((call) => call.args);
+    expect(args).toEqual([
+      ['checkout', '-B', CHORE_BRANCH],
+      ['add', 'public/catalog/mr-catalog.json'],
+      [...BOT, 'commit', '-m', expect.stringMatching(/^chore\(catalog\): refresh the popular-song MR list 2026-11\n\n3 songs \(was 3\): 1 added, 1 removed, 1 with a video id$/)],
+      ['push', '--force', REMOTE, `HEAD:refs/heads/${CHORE_BRANCH}`]
+    ]);
+    expect(rigged.gitCalls).toHaveLength(GUARD_COMMANDS + 4);
   });
 
   it('uses the month in Korea time for the branch, whatever the UTC month is', async () => {
@@ -270,21 +344,22 @@ describe('the branch, the commit and the push', () => {
 
     await rigged.run(undefined, { now: new Date('2026-12-31T16:00:00Z') });
 
-    expect(rigged.gitCalls[0]?.args).toEqual(['checkout', '-B', 'chore/mr-catalog-2027-01']);
-    expect(rigged.gitCalls[3]?.args[3]).toBe('HEAD:refs/heads/chore/mr-catalog-2027-01');
+    expect(real(rigged)[0]?.args).toEqual(['checkout', '-B', 'chore/mr-catalog-2027-01']);
+    expect(real(rigged)[3]?.args[3]).toBe('HEAD:refs/heads/chore/mr-catalog-2027-01');
+    expect(real(rigged)[2]?.args.at(-1)).toMatch(/list 2027-01\n/);
   });
 
-  it('never uses --force-with-lease and never pushes any other ref', async () => {
+  it('never uses --force-with-lease, and pushes only the three refs it names', async () => {
     const rigged = rig();
 
     await rigged.run();
 
     const flat = rigged.gitCalls.flatMap((call) => call.args);
     expect(flat.some((arg) => arg.includes('force-with-lease'))).toBe(false);
-    expect(flat.filter((arg) => arg.startsWith('HEAD:'))).toEqual(['HEAD:refs/heads/chore/mr-catalog-2026-11']);
+    expect(flat.filter((arg) => arg.startsWith('HEAD:'))).toEqual([`HEAD:refs/heads/${GUARD_OTHER}`, `HEAD:refs/heads/${GUARD_CHORE}`, `HEAD:refs/heads/${CHORE_BRANCH}`]);
   });
 
-  it('gives git the token through environment settings only: in no argument, and in no command but the push', async () => {
+  it('gives git the token through environment settings only: in no argument of any command, and in the environment of the three pushes alone', async () => {
     const rigged = rig();
 
     await rigged.run();
@@ -292,36 +367,179 @@ describe('the branch, the commit and the push', () => {
     for (const call of rigged.gitCalls) {
       expect(call.args.join('\n')).not.toContain(TOKEN);
       expect(call.args.join('\n')).not.toContain(b64(TOKEN));
+      expect(call.env.MR_CATALOG_REFRESH_TOKEN).toBeUndefined();
+      const isPush = call.args[0] === 'push';
+      expect(call.env.GIT_CONFIG_VALUE_0 !== undefined).toBe(isPush);
+      if (isPush) {
+        expect(call.env.GIT_CONFIG_COUNT).toBe('1');
+        expect(call.env.GIT_CONFIG_KEY_0).toBe(`http.${SERVER}/.extraheader`);
+        expect(call.env.GIT_CONFIG_VALUE_0).toBe(`Authorization: token ${TOKEN}`);
+      } else {
+        expect(JSON.stringify(call.env)).not.toContain(TOKEN);
+        expect(call.env.GIT_CONFIG_COUNT).toBeUndefined();
+      }
     }
-    const push = rigged.gitCalls[3];
-    expect(push?.env.GIT_CONFIG_COUNT).toBe('1');
-    expect(push?.env.GIT_CONFIG_KEY_0).toBe(`http.${SERVER}/.extraheader`);
-    expect(push?.env.GIT_CONFIG_VALUE_0).toBe(`Authorization: token ${TOKEN}`);
-    expect(push?.env.MR_CATALOG_REFRESH_TOKEN).toBeUndefined();
-    for (const call of rigged.gitCalls.slice(0, 3)) {
-      expect(JSON.stringify(call.env)).not.toContain(TOKEN);
-      expect(call.env.GIT_CONFIG_COUNT).toBeUndefined();
-    }
+    expect(rigged.gitCalls.filter((call) => call.args[0] === 'push')).toHaveLength(3);
   });
 
-  it('stops at a failed git command with the command named, the rest not run, and no token in what it says', async () => {
-    for (const subcommand of ['checkout', 'add', 'commit', 'push']) {
-      const rigged = rig({ gitFails: { subcommand, stderr: `fatal: could not read Authorization: token ${TOKEN} (${b64(TOKEN)})` } });
+  it.each([1, 2, 3, 5, 6, 7, 8, 9])('stops at the failed git command number %i with the command named, the rest not run, and no token in what it says', async (index) => {
+    const rigged = rig({ git: { failAt: { [index]: `fatal: could not read Authorization: token ${TOKEN} (${b64(TOKEN)})` } } });
+
+    expect(await rigged.run()).toBe(1);
+
+    expect(rigged.err()).toContain(`git ${rigged.gitCalls[index]?.args.find((arg) => /^(checkout|add|commit|push)$/.test(arg))} failed`);
+    expect(rigged.gitCalls).toHaveLength(index + 1);
+    expect(rigged.http).toEqual([]);
+    expectNoLeak(rigged);
+  });
+
+  it('does not push the list for a failed command before it', async () => {
+    const rigged = rig({ git: { failAt: { [GUARD_COMMANDS + 2]: 'nothing' } } });
+
+    await rigged.run();
+
+    expect(rigged.gitCalls.filter((call) => call.args[0] === 'push' && call.args.some((arg) => arg.endsWith(CHORE_BRANCH)))).toEqual([]);
+  });
+});
+
+describe('the branch protection check', () => {
+  const pushes = (rigged: Rig) => rigged.gitCalls.filter((call) => call.args[0] === 'push').map((call) => call.args);
+
+  it('tries a push to a branch that is no chore/mr-catalog-* branch, then a push of a commit that changes a workflow file to a chore branch, before it pushes the list', async () => {
+    const rigged = rig();
+
+    expect(await rigged.run()).toBe(0);
+
+    expect(rigged.gitCalls.slice(0, GUARD_COMMANDS).map((call) => call.args)).toEqual([
+      ['push', REMOTE, `HEAD:refs/heads/${GUARD_OTHER}`],
+      ['checkout', '-B', GUARD_CHORE],
+      ['add', WORKFLOW_IN_REPOSITORY],
+      [...BOT, 'commit', '-m', expect.stringContaining('branch protection')],
+      ['push', REMOTE, `HEAD:refs/heads/${GUARD_CHORE}`],
+      ['checkout', '--detach', 'HEAD~1']
+    ]);
+    expect(GUARD_OTHER).not.toMatch(/^chore\/mr-catalog-/);
+    expect(GUARD_CHORE).toMatch(/^chore\/mr-catalog-/);
+    expect(GUARD_CHORE).not.toBe(CHORE_BRANCH);
+  });
+
+  it('changes the workflow file for the second push and no other file, and leaves the list as the run made it', async () => {
+    const rigged = rig();
+
+    await rigged.run();
+
+    expect(rigged.writes.filter(([path]) => path === WORKFLOW)).toHaveLength(1);
+    expect(rigged.files.get(WORKFLOW)).not.toBe(WORKFLOW_TEXT);
+    expect(rigged.files.get(WORKFLOW)?.startsWith(WORKFLOW_TEXT)).toBe(true);
+    expect(rigged.writes.filter(([path]) => path !== WORKFLOW)).toEqual([]);
+    expect(rigged.files.get(LIST)).toBe(AFTER);
+  });
+
+  it('goes on to push the list and open the pull request when both forbidden pushes are refused', async () => {
+    const rigged = rig();
+
+    expect(await rigged.run()).toBe(0);
+
+    expect(pushes(rigged).map((args) => args.at(-1))).toEqual([`HEAD:refs/heads/${GUARD_OTHER}`, `HEAD:refs/heads/${GUARD_CHORE}`, `HEAD:refs/heads/${CHORE_BRANCH}`]);
+    expect(rigged.http.map((call) => call.method)).toEqual(['GET', 'POST']);
+  });
+
+  it('stops when a push to a branch that is no chore branch is accepted: it deletes that branch, says the protection is missing, pushes no list and opens no pull request', async () => {
+    const rigged = rig({ git: { accepts: ['other'] } });
+
+    expect(await rigged.run()).toBe(1);
+
+    expect(rigged.gitCalls.map((call) => call.args)).toEqual([
+      ['push', REMOTE, `HEAD:refs/heads/${GUARD_OTHER}`],
+      ['push', REMOTE, '--delete', GUARD_OTHER]
+    ]);
+    expect(rigged.err()).toMatch(/branch protection missing/i);
+    expect(rigged.err()).toContain(GUARD_OTHER);
+    expect(rigged.http).toEqual([]);
+    expectNoLeak(rigged);
+  });
+
+  it('stops when a push of a workflow file to a chore branch is accepted: it deletes that branch, says the protection is missing, pushes no list and opens no pull request', async () => {
+    const rigged = rig({ git: { accepts: ['chore'] } });
+
+    expect(await rigged.run()).toBe(1);
+
+    expect(pushes(rigged)).toEqual([
+      ['push', REMOTE, `HEAD:refs/heads/${GUARD_OTHER}`],
+      ['push', REMOTE, `HEAD:refs/heads/${GUARD_CHORE}`],
+      ['push', REMOTE, '--delete', GUARD_CHORE]
+    ]);
+    expect(rigged.err()).toMatch(/branch protection missing/i);
+    expect(rigged.err()).toContain(GUARD_CHORE);
+    expect(rigged.http).toEqual([]);
+    expectNoLeak(rigged);
+  });
+
+  it('stops for both pushes accepted, deleting both branches, and still opens no pull request', async () => {
+    const rigged = rig({ git: { accepts: ['other', 'chore'] } });
+
+    expect(await rigged.run()).toBe(1);
+
+    expect(rigged.err()).toMatch(/branch protection missing/i);
+    expect(rigged.http).toEqual([]);
+    expect(pushes(rigged).filter((args) => args.includes('--delete')).map((args) => args.at(-1))).toContain(GUARD_OTHER);
+  });
+
+  it('says that the accepted branch could not be deleted, and that it has to be removed by hand', async () => {
+    for (const accepts of [['other'], ['chore']] as ('other' | 'chore')[][]) {
+      const rigged = rig({ git: { accepts, deleteFails: true } });
 
       expect(await rigged.run()).toBe(1);
 
-      expect(rigged.err()).toContain(subcommand);
+      expect(rigged.err()).toMatch(/branch protection missing/i);
+      expect(rigged.err()).toMatch(/delete .* by hand|by hand/i);
+      expect(rigged.err()).toContain(accepts[0] === 'other' ? GUARD_OTHER : GUARD_CHORE);
       expect(rigged.http).toEqual([]);
+    }
+  });
+
+  it('gives git the token for the forbidden pushes and their deletes only through the environment', async () => {
+    for (const accepts of [[], ['other'], ['chore']] as ('other' | 'chore')[][]) {
+      const rigged = rig({ git: { accepts } });
+
+      await rigged.run();
+
+      for (const call of rigged.gitCalls) {
+        expect(call.args.join('\n')).not.toContain(TOKEN);
+        expect(call.args.join('\n')).not.toContain(b64(TOKEN));
+        expect(call.env.GIT_CONFIG_VALUE_0 !== undefined).toBe(call.args[0] === 'push');
+      }
       expectNoLeak(rigged);
     }
   });
 
-  it('does not push for a failed command before it', async () => {
-    const rigged = rig({ gitFails: { subcommand: 'commit', stderr: 'nothing' } });
+  it('does not try the forbidden pushes on a run that changes nothing, or on a dry run', async () => {
+    const same = rig({ after: BEFORE });
+    await same.run();
+    const dry = rig();
+    await dry.run(['before.json', 'skipped.json', '--dry-run']);
 
-    await rigged.run();
+    expect(same.gitCalls).toEqual([]);
+    expect(dry.gitCalls).toEqual([]);
+  });
 
-    expect(rigged.gitCalls.some((call) => call.args[0] === 'push')).toBe(false);
+  it('stops without pushing the list when a command the check needs fails, naming it', async () => {
+    for (const index of [1, 2, 3, 5]) {
+      const rigged = rig({ git: { failAt: { [index]: 'fatal: nope' } } });
+
+      expect(await rigged.run()).toBe(1);
+
+      expect(rigged.http).toEqual([]);
+      expect(pushes(rigged).some((args) => args.at(-1) === `HEAD:refs/heads/${CHORE_BRANCH}`)).toBe(false);
+    }
+  });
+
+  it('treats a forbidden push that fails for any reason as refused, and the list push after it decides', async () => {
+    const rigged = rig({ git: { failAt: { 0: `fatal: unable to access: token ${TOKEN}`, 4: 'fatal: timeout' } } });
+
+    expect(await rigged.run()).toBe(0);
+
+    expectNoLeak(rigged);
   });
 });
 
@@ -334,7 +552,7 @@ describe('the pull request', () => {
     expect(await rigged.run()).toBe(0);
 
     expect(rigged.http.map((call) => [call.method, call.url])).toEqual([
-      ['GET', `${PULLS}?state=open&limit=50`],
+      ['GET', `${PULLS}?state=open&limit=50&page=1`],
       ['POST', PULLS]
     ]);
     const body = JSON.parse(rigged.http[1]?.body ?? '{}') as Record<string, string>;
@@ -358,7 +576,7 @@ describe('the pull request', () => {
   });
 
   it('opens no second pull request when one is open for the branch, though it pushed the branch again', async () => {
-    const rigged = rig({ replies: [{ status: 200, body: [{ number: 3, head: { ref: 'chore/mr-catalog-2026-11' }, base: { ref: 'main' } }] }] });
+    const rigged = rig({ replies: [{ status: 200, body: [{ number: 3, head: { ref: 'chore/mr-catalog-2026-11', repo: { full_name: REPO } }, base: { ref: 'main' } }] }] });
 
     expect(await rigged.run()).toBe(0);
 
@@ -369,10 +587,10 @@ describe('the pull request', () => {
 
   it('opens its own when the open pull requests are for other branches, or for this branch into another base', async () => {
     const others = [
-      { number: 1, head: { ref: 'chore/mr-catalog-2026-10' }, base: { ref: 'main' } },
-      { number: 2, head: { ref: 'feat/x' }, base: { ref: 'main' } },
-      { number: 4, head: { ref: 'chore/mr-catalog-2026-11' }, base: { ref: 'release' } },
-      { number: 5, head: { ref: 'chore/mr-catalog-2026-11-b' }, base: { ref: 'main' } },
+      { number: 1, head: { ref: 'chore/mr-catalog-2026-10', repo: { full_name: REPO } }, base: { ref: 'main' } },
+      { number: 2, head: { ref: 'feat/x', repo: { full_name: REPO } }, base: { ref: 'main' } },
+      { number: 4, head: { ref: 'chore/mr-catalog-2026-11', repo: { full_name: REPO } }, base: { ref: 'release' } },
+      { number: 5, head: { ref: 'chore/mr-catalog-2026-11-b', repo: { full_name: REPO } }, base: { ref: 'main' } },
       { number: 6 }
     ];
     const rigged = rig({ replies: [{ status: 200, body: others }, { status: 201, body: { number: 8 } }] });
@@ -421,6 +639,59 @@ describe('the pull request', () => {
 
     expect(rigged.err()).toMatch(/fetch failed/);
     expectNoLeak(rigged);
+  });
+
+  it('does not take a pull request from another repository for the one of the bot, though its branch has the same name', async () => {
+    const fork = { number: 7, head: { ref: CHORE_BRANCH, repo: { full_name: 'someone/fork' } }, base: { ref: 'main' } };
+    const gone = { number: 8, head: { ref: CHORE_BRANCH, repo: null }, base: { ref: 'main' } };
+    const rigged = rig({ replies: [{ status: 200, body: [fork, gone] }, { status: 201, body: { number: 9 } }] });
+
+    expect(await rigged.run()).toBe(0);
+
+    expect(rigged.http.map((call) => call.method)).toEqual(['GET', 'POST']);
+    expect(rigged.out()).toMatch(/#9/);
+  });
+
+  const filler = (count: number, from = 100) => Array.from({ length: count }, (_, index) => ({ number: from + index, head: { ref: `feat/x${from + index}`, repo: { full_name: REPO } }, base: { ref: 'main' } }));
+  const mine = { number: 3, head: { ref: CHORE_BRANCH, repo: { full_name: REPO } }, base: { ref: 'main' } };
+
+  it('looks through every page of the open pull requests, 50 to a page, and finds its own on a later one', async () => {
+    const rigged = rig({ replies: [{ status: 200, body: filler(50) }, { status: 200, body: filler(50, 200) }, { status: 200, body: [mine] }] });
+
+    expect(await rigged.run()).toBe(0);
+
+    expect(rigged.http.map((call) => [call.method, call.url])).toEqual([
+      ['GET', `${PULLS}?state=open&limit=50&page=1`],
+      ['GET', `${PULLS}?state=open&limit=50&page=2`],
+      ['GET', `${PULLS}?state=open&limit=50&page=3`]
+    ]);
+    expect(rigged.out()).toMatch(/#3/);
+  });
+
+  it('opens its own when no page has one, and stops asking at a page that is not full', async () => {
+    const rigged = rig({ replies: [{ status: 200, body: filler(50) }, { status: 200, body: filler(7, 200) }, { status: 201, body: { number: 9 } }] });
+
+    expect(await rigged.run()).toBe(0);
+
+    expect(rigged.http.map((call) => call.method)).toEqual(['GET', 'GET', 'POST']);
+  });
+
+  it('asks again after a full page that is followed by an empty one', async () => {
+    const rigged = rig({ replies: [{ status: 200, body: filler(50) }, { status: 200, body: [] }, { status: 201, body: { number: 9 } }] });
+
+    expect(await rigged.run()).toBe(0);
+
+    expect(rigged.http.map((call) => call.method)).toEqual(['GET', 'GET', 'POST']);
+  });
+
+  it('gives up with an error, and opens nothing, when 40 full pages hold no pull request of its own', async () => {
+    const rigged = rig({ replies: Array.from({ length: 40 }, (_, index): Reply => ({ status: 200, body: filler(50, 1000 * (index + 1)) })) });
+
+    expect(await rigged.run()).toBe(1);
+
+    expect(rigged.http).toHaveLength(40);
+    expect(rigged.http.every((call) => call.method === 'GET')).toBe(true);
+    expect(rigged.err()).toMatch(/40 pages/);
   });
 
   it('treats an answer that is no list of pull requests as a failure', async () => {
@@ -472,6 +743,15 @@ describe('the pull request text', () => {
     expect(text).toContain('and 15 more');
     expect(text).toContain('`Song 59`');
     expect(text).not.toContain('`Song 60`');
+  });
+
+  it('counts each number of its own: songs, songs before, added, removed and with a video id', async () => {
+    const before = listText([item('A', 'a', ID), item('B', 'b'), item('Gone', 'g')]);
+    const after = listText([item('A', 'a', ID), item('B', 'b'), item('N1', 'n'), item('N2', 'n', 'abcdefghijk')], '2026-11-15');
+
+    const text = await body(rig({ before, after }));
+
+    expect(text).toContain('- 4 songs (was 3): 2 added, 1 removed, 2 with a video id');
   });
 
   it('says nothing of the token', async () => {

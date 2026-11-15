@@ -58,7 +58,7 @@ export function decodeEntities(text) {
   });
 }
 
-/** The rows of the TOP100 answer, in rank order; an artist of null is a row that has none. */
+/** The rows of the TOP100 answer, in rank order; a row with no artist has an empty one, as the list takes it. */
 export function parseTop100(text) {
   let answer;
   try {
@@ -75,7 +75,7 @@ export function parseTop100(text) {
   }
   return items.map((item) => ({
     title: typeof item.indexTitle === 'string' ? decodeEntities(item.indexTitle) : '',
-    artist: typeof item.indexSong === 'string' ? decodeEntities(item.indexSong) : null
+    artist: typeof item.indexSong === 'string' ? decodeEntities(item.indexSong) : ''
   }));
 }
 
@@ -83,7 +83,7 @@ const HOT100_ROW_OPENER = /<ul class="grid-container list[^"]*">/g;
 const HOT100_TITLE = /<span class="ellipsis1">([\s\S]*?)<\/span>/;
 const HOT100_ARTIST = /class="grid-item title4 singer"[^>]*>\s*<p>\s*<span>([\s\S]*?)<\/span>/;
 
-const cellText = (match) => (match ? decodeEntities(match[1].replace(/<[^>]*>/g, '')) : null);
+const cellText = (match) => (match ? decodeEntities(match[1].replace(/<[^>]*>/g, '')) : '');
 
 /**
  * The rows of the HOT100 page, in rank order. A row runs from its opener to the next one (it holds a list of its own, so no
@@ -93,7 +93,7 @@ export function parseHot100(html) {
   const starts = [...html.matchAll(HOT100_ROW_OPENER)].map((match) => match.index);
   return starts.map((start, index) => {
     const row = html.slice(start, starts[index + 1] ?? html.length);
-    return { title: cellText(HOT100_TITLE.exec(row)) ?? '', artist: cellText(HOT100_ARTIST.exec(row)) };
+    return { title: cellText(HOT100_TITLE.exec(row)), artist: cellText(HOT100_ARTIST.exec(row)) };
   });
 }
 
@@ -109,8 +109,8 @@ export function screenSongs(rows, chart) {
     if (title === '') {
       throw new ChartFetchError(`The ${chart} chart has a song with an empty title`);
     }
-    const artist = (row.artist ?? '').normalize('NFC').trim();
-    const reason = row.artist === null ? 'the row has no artist' : chartSongRefusal(title, artist);
+    const artist = row.artist.normalize('NFC').trim();
+    const reason = chartSongRefusal(title, artist);
     if (reason === null) {
       songs.push({ title, artist });
     } else {
