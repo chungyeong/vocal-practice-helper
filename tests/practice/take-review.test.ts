@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 import { reviewTake } from '../../src/practice/take-review';
 import { TakeRig } from './fixtures/take-review-rig';
 
@@ -236,5 +237,181 @@ describe('reviewTake graph data', () => {
       { startSec: 12, endSec: 15, midi: 64 },
       { startSec: 16, endSec: 20, midi: 66 }
     ]);
+  });
+});
+
+describe('reviewTake long notes', () => {
+  // A held note of 2.1 s from A, sung in 10 frames 0.21 s apart (no smoothing between frames), followed by the
+  // 62 that the take is not counted against: 1.2 s of voice on it, which is under 60 % of the long rest of the section.
+  const NOTE_REFERENCE: ReferencePitchEvent[] = [{ timeSec: A, midi: 60 }, { timeSec: A + 2.1, midi: 62 }];
+
+  function noteRig(devs: readonly number[], reference: ReferencePitchEvent[] = NOTE_REFERENCE, rate = 1): TakeRig {
+    const rig = new TakeRig({ reference, rate });
+    devs.forEach((dev, index) => rig.frame(A + index * 0.21, 60, dev));
+    rig.mark(A + devs.length * 0.21);
+    rig.sing(A + 2.2, A + 3.4, 62, 0);
+    return rig;
+  }
+
+  const longNotesOf = (rig: TakeRig) => reviewTake(rig.take()).longNotes;
+  const STEADY = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+  it('counts a sung held note of 0.8 s or more as steady', () => {
+    expect(longNotesOf(noteRig(STEADY))).toEqual({ counted: 1, steady: 1, firstDroop: null });
+  });
+
+  it('has none when no reference note lasts 0.8 s, and none for a take without enough voice', () => {
+    const shortNotes = [{ timeSec: A, midi: 60 }, { timeSec: A + 0.7, midi: 62 }, { timeSec: A + 1.4, midi: 64 }, { timeSec: A + 2.1, midi: 62 }];
+    expect(longNotesOf(noteRig(STEADY, shortNotes))).toBeNull();
+    const shortVoice = new TakeRig({ reference: NOTE_REFERENCE }).sing(A, A + 0.9, 60, 0).mark(A + 0.9);
+    expect(reviewTake(shortVoice.take()).longNotes).toBeNull();
+  });
+
+  it('cuts a note at 0.8 s after clipping to the end of the section', () => {
+    const tail = (startSec: number) => {
+      const rig = new TakeRig({ reference: [{ timeSec: A, midi: 60 }, { timeSec: startSec, midi: 62 }] });
+      rig.sing(A, A + 1.2, 60, 0);
+      for (let sec = startSec; sec < 20 - 1e-9; sec += 0.1) {
+        rig.frame(sec, 62, 0);
+      }
+      return rig.mark(20);
+    };
+    // The last note lasts 0.80 s up to B and is covered; at 0.79 s it is too short.
+    expect(longNotesOf(tail(19.2))).toEqual({ counted: 1, steady: 1, firstDroop: null });
+    expect(longNotesOf(tail(19.21))).toBeNull();
+  });
+
+  it('measures a note that began before A from A', () => {
+    const rig = new TakeRig({ reference: [{ timeSec: A - 5, midi: 60 }, { timeSec: A + 0.5, midi: 62 }] });
+    rig.sing(A, A + 0.5, 60, 0).sing(A + 0.5, A + 1.7, 62, 0).mark(A + 1.7);
+    expect(longNotesOf(rig)).toBeNull();
+  });
+
+  it('merges neighbouring events of the same note into one long note and splits it at a gap', () => {
+    const merged = [{ timeSec: A, midi: 60 }, { timeSec: A + 0.5, midi: 60 }, { timeSec: A + 1.0, midi: 60 }, { timeSec: A + 2.1, midi: 62 }];
+    expect(longNotesOf(noteRig(STEADY, merged))).toEqual({ counted: 1, steady: 1, firstDroop: null });
+    const gap = [{ timeSec: A, midi: 60 }, { timeSec: A + 0.5, midi: null }, { timeSec: A + 0.6, midi: 60 }, { timeSec: A + 2.1, midi: 62 }];
+    // 0.5 s and 1.5 s: the second one is long, the 0.1 s hole has no target.
+    expect(longNotesOf(noteRig(STEADY, gap))).toMatchObject({ counted: 1 });
+    const split = [{ timeSec: A, midi: 60 }, { timeSec: A + 0.7, midi: null }, { timeSec: A + 0.8, midi: 60 }, { timeSec: A + 1.4, midi: null }, { timeSec: A + 1.5, midi: 60 }, { timeSec: A + 2.1, midi: 62 }];
+    expect(longNotesOf(noteRig(STEADY, split))).toBeNull();
+  });
+
+  it('judges against a reference with a short excursion dropped, like the practice verdict', () => {
+    // An analysed 80 for 0.29 s inside a held 60 is dropped: no spot, and the 60 around it is still sung.
+    const reference = [
+      { timeSec: A, midi: 60, origin: 'analysis' as const },
+      { timeSec: A + 0.5, midi: 80, origin: 'analysis' as const },
+      { timeSec: A + 0.79, midi: 60, origin: 'analysis' as const },
+      { timeSec: A + 2.1, midi: 62, origin: 'analysis' as const }
+    ];
+    const review = reviewTake(noteRig(STEADY.map(() => 0), reference).take());
+    expect(review.spotCount).toBe(0);
+    expect(review.referenceNotes.map((note) => [note.startSec, note.midi])).toEqual([[A, 60], [A + 0.79, 60], [A + 2.1, 62]]);
+  });
+
+  it('needs the note to be sung for 60 % of its length', () => {
+    const covered = (sungSec: number) => {
+      const rig = new TakeRig({ reference: [{ timeSec: A, midi: 60 }, { timeSec: A + 1, midi: 62 }] });
+      rig.sing(A, A + sungSec, 60, 0).mark(A + sungSec);
+      rig.sing(A + 1, A + 2.2, 62, 0).mark(A + 2.2);
+      return longNotesOf(rig);
+    };
+    expect(covered(0.6)).toMatchObject({ counted: 1 });
+    expect(covered(0.59)).toBeNull();
+  });
+
+  it('calls a note steady at 80 % of its frames within 25 cents of its median, not at 70 %', () => {
+    const eighty = [0, 0, 0, 0, 0, 0, 0, 0, -50, 50];
+    const seventy = [0, 0, 0, 0, 0, 0, 0, -50, -50, 50];
+    expect(longNotesOf(noteRig(eighty))).toMatchObject({ counted: 1, steady: 1 });
+    expect(longNotesOf(noteRig(seventy))).toMatchObject({ counted: 1, steady: 0 });
+  });
+
+  it('measures the 25 cents from the median of the note, so a steady note off its target is steady', () => {
+    expect(longNotesOf(noteRig([30, 30, 30, 30, 30, 30, 30, 30, 30, 30]))).toMatchObject({ steady: 1 });
+    expect(longNotesOf(noteRig([0, 0, 0, 0, 0, 0, 0, 25.1, 25.1, 25.1]))).toMatchObject({ steady: 0 });
+    expect(longNotesOf(noteRig([0, 0, 0, 0, 0, 0, 0, 25, 25, 25]))).toMatchObject({ steady: 1 });
+  });
+
+  it('finds an end that drops over 30 cents under the median of the note, and then the note is not steady', () => {
+    const droop = (last: number) => noteRig([0, 0, 0, 0, 0, 0, 0, 0, 0, last]);
+    expect(longNotesOf(droop(-31))).toEqual({ counted: 1, steady: 0, firstDroop: { startSec: A, offsetSec: 0 } });
+    expect(longNotesOf(droop(-29))).toEqual({ counted: 1, steady: 1, firstDroop: null });
+    expect(longNotesOf(droop(-30))).toMatchObject({ steady: 1, firstDroop: null });
+    // A raised end is not a droop.
+    expect(longNotesOf(droop(31))).toMatchObject({ firstDroop: null });
+  });
+
+  it('names the earliest drooping note', () => {
+    const rig = new TakeRig({ reference: [{ timeSec: A, midi: 60 }, { timeSec: A + 2.1, midi: 62 }, { timeSec: A + 4.2, midi: 64 }, { timeSec: A + 6.3, midi: 66 }] });
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0].forEach((dev, index) => rig.frame(A + index * 0.21, 60, dev));
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, -40].forEach((dev, index) => rig.frame(A + 2.1 + index * 0.21, 62, dev));
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, -50].forEach((dev, index) => rig.frame(A + 4.2 + index * 0.21, 64, dev));
+    rig.mark(A + 6.3);
+    const stats = reviewTake(rig.take()).longNotes;
+    expect(stats).toMatchObject({ counted: 3, steady: 1 });
+    expect(stats?.firstDroop?.offsetSec).toBeCloseTo(2.1, 9);
+    expect(stats?.firstDroop?.startSec).toBeCloseTo(A + 2.1, 9);
+  });
+
+  it('gives the same long-note result at tempo 0.5, 0.75 and 1', () => {
+    // Frames 0.1 s apart (200 ms of recording at tempo 0.5): the last 0.3 s of the note sags by 60 cents.
+    const build = (rate: number) => {
+      const rig = new TakeRig({ reference: NOTE_REFERENCE, rate });
+      for (let index = 0; index < 21; index += 1) {
+        rig.frame(A + index * 0.1, 60, index < 18 ? 0 : -60);
+      }
+      return reviewTake(rig.mark(A + 2.1).sing(A + 2.2, A + 3.4, 62, 0).take());
+    };
+    const normal = build(1);
+    expect(normal.longNotes).toEqual({ counted: 1, steady: 0, firstDroop: { startSec: A, offsetSec: 0 } });
+    expect(build(0.75)).toEqual(normal);
+    expect(build(0.5)).toEqual(normal);
+  });
+
+  describe('without a reference', () => {
+    const sungNotes = (parts: readonly (readonly [number, number, number])[], rate = 1): TakeRig => {
+      const rig = new TakeRig({ reference: [], rate });
+      for (const [fromSec, toSec, midi] of parts) {
+        for (let sec = fromSec; sec < toSec - 1e-9; sec += 0.1) {
+          rig.frame(A + sec, midi, 0);
+        }
+      }
+      return rig.mark(A + parts[parts.length - 1][1]);
+    };
+
+    it('takes 0.8 s within 40 cents of its own median as a long note', () => {
+      expect(longNotesOf(sungNotes([[0, 1.0, 60], [1.0, 2.0, 64]]))).toEqual({ counted: 2, steady: 2, firstDroop: null });
+      // Drifting 0.5 semitone every 0.3 s never stays within 40 cents for 0.8 s.
+      const drifting = sungNotes([[0, 0.3, 60], [0.3, 0.6, 60.5], [0.6, 0.9, 61], [0.9, 1.2, 61.5], [1.2, 1.5, 62]]);
+      expect(longNotesOf(drifting)).toBeNull();
+    });
+
+    it('uses the mean of the sung cent pitch over 0.2 s, so a short wobble does not end the note', () => {
+      const rig = new TakeRig({ reference: [] });
+      for (let index = 0; index < 12; index += 1) {
+        // 0.1 s apart, the pitch alternates 30 cents above and below 60: each 0.2 s average stays within 15 cents.
+        rig.frame(A + index * 0.1, 60, index % 2 === 0 ? 30 : -30);
+      }
+      rig.mark(A + 1.2);
+      expect(longNotesOf(rig)).toMatchObject({ counted: 1 });
+    });
+
+    it('finds a droop at the end of a sung note', () => {
+      const rig = new TakeRig({ reference: [] });
+      for (let index = 0; index < 21; index += 1) {
+        // 1.1 s on pitch, then 1.0 s at 36 cents under it: within 40 cents of the median, but the end sags over 30.
+        rig.frame(A + index * 0.1, 60, index < 11 ? 0 : -36);
+      }
+      rig.mark(A + 2.1);
+      expect(longNotesOf(rig)).toMatchObject({ counted: 1, steady: 0, firstDroop: { offsetSec: 0 } });
+    });
+
+    it('gives the same result at tempo 0.5 and 1', () => {
+      const parts = [[0, 1.0, 60], [1.0, 2.0, 64]] as const;
+      expect(reviewTake(sungNotes(parts, 0.5).take())).toEqual(reviewTake(sungNotes(parts, 1).take()));
+      expect(reviewTake(sungNotes(parts, 0.75).take())).toEqual(reviewTake(sungNotes(parts, 1).take()));
+    });
   });
 });

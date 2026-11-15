@@ -15,6 +15,14 @@ const SPOT_MIN_SEC = 0.3;
 const SEMITONE_MAX_CENTS = 150;
 const MAX_LISTED_SPOTS = 3;
 const ON_TARGET_CENTS = 25;
+const LONG_NOTE_MIN_SEC = 0.8;
+const LONG_NOTE_MIN_COVERAGE = 0.6;
+const STEADY_BAND_CENTS = 25;
+const STEADY_MIN_SHARE = 0.8;
+const DROOP_TAIL_SEC = 0.3;
+const DROOP_MIN_CENTS = 30;
+// Without a reference a long note is a stretch that stays this close to its own median.
+const FREE_NOTE_BAND_CENTS = 40;
 // Absorbs float error in sums of fractional seconds and percentages.
 const EPSILON = 1e-9;
 
@@ -54,6 +62,14 @@ export interface CurvePoint {
   midi: number;
 }
 
+export interface LongNoteStats {
+  /** Long notes the take was sung on for at least 60 % of their length. */
+  counted: number;
+  steady: number;
+  /** The earliest counted note whose end sagged; its start. */
+  firstDroop: { startSec: number; offsetSec: number } | null;
+}
+
 export interface TakeReview {
   hasReference: boolean;
   /** A counted frame was judged against an automatic-analysis reference. */
@@ -65,6 +81,7 @@ export interface TakeReview {
   /** All spots found; `spots` is at most three of them in time order. */
   spotCount: number;
   spots: OffSpot[];
+  longNotes: LongNoteStats | null;
   detail: { onTargetPercent: number; meanDeviationCents: number } | null;
   referenceNotes: ReferenceNote[];
   /** The sung pitch inside the section, one run per stretch of connected voiced frames. */
@@ -80,6 +97,8 @@ interface ReviewFrame {
   /** Null when the take has no reference. */
   target: { midi: number; origin: 'manual' | 'analysis' } | null;
   deviation: number | null;
+  /** The deviation (the sung cent pitch without a reference) averaged over the last 0.2 s of source time. */
+  smoothed: number;
 }
 
 /** Judges one saved section take on its own. */
@@ -91,8 +110,9 @@ export function reviewTake(input: ReviewTake): TakeReview {
   const frames = section ? usedFrames(input.pitchSamples, section, reference, hasReference, take.semitones) : [];
   const voicedSec = frames.reduce((sum, frame) => sum + frame.lengthSec, 0);
   const shortVoice = voicedSec + EPSILON < MIN_VOICED_SEC;
-  const smoothed = smoothedValues(frames, (frame) => frame.deviation ?? frame.pitchMidi * 100);
-  const spots = shortVoice || !hasReference ? [] : findSpots(frames, smoothed, section?.startSec ?? 0);
+  applySmoothing(frames);
+  const spots = shortVoice || !hasReference ? [] : findSpots(frames, section?.startSec ?? 0);
+  const referenceNotes = section ? referenceNotesOf(reference, section, take.semitones) : [];
   return {
     hasReference,
     estimate: frames.some((frame) => frame.target?.origin === 'analysis'),
@@ -100,8 +120,9 @@ export function reviewTake(input: ReviewTake): TakeReview {
     shortVoice,
     spotCount: spots.length,
     spots: pickListedSpots(spots),
+    longNotes: shortVoice ? null : longNoteStats(hasReference ? referencedNotes(frames, referenceNotes) : freeNotes(frames), section?.startSec ?? 0),
     detail: hasReference && !shortVoice ? detailOf(frames, voicedSec) : null,
-    referenceNotes: section ? referenceNotesOf(reference, section, take.semitones) : [],
+    referenceNotes,
     curve: section ? curveOf(input.pitchSamples, section) : []
   };
 }
@@ -142,7 +163,8 @@ function usedFrames(
       lengthSec: frameLengthSec(sample, sourceSec, samples[index + 1], section.endSec),
       pitchMidi: sungMidi + sample.cents / 100,
       target: held,
-      deviation: held ? targetDeviationCents(sample, held.midi) : null
+      deviation: held ? targetDeviationCents(sample, held.midi) : null,
+      smoothed: 0
     });
   }
   return frames;
@@ -170,9 +192,10 @@ function sameTarget(left: ReviewFrame, right: ReviewFrame): boolean {
   return left.target?.midi === right.target?.midi;
 }
 
-/** Each frame's value averaged over the frames of the last 0.2 s of source time that connect to it on the same target. */
-function smoothedValues(frames: readonly ReviewFrame[], valueOf: (frame: ReviewFrame) => number): number[] {
-  return frames.map((frame, index) => {
+/** Sets each frame's smoothed value: its own value averaged with the frames of the last 0.2 s of source time that connect to it on the same target. */
+function applySmoothing(frames: readonly ReviewFrame[]): void {
+  const valueOf = (frame: ReviewFrame) => frame.deviation ?? frame.pitchMidi * 100;
+  frames.forEach((frame, index) => {
     let sum = valueOf(frame);
     let count = 1;
     for (let back = index - 1; back >= 0; back -= 1) {
@@ -183,7 +206,7 @@ function smoothedValues(frames: readonly ReviewFrame[], valueOf: (frame: ReviewF
       sum += valueOf(earlier);
       count += 1;
     }
-    return sum / count;
+    frame.smoothed = sum / count;
   });
 }
 
@@ -194,15 +217,15 @@ function medianOf(values: readonly number[]): number {
 }
 
 /** Runs of frames on one target whose smoothed deviation stays over 50 cents the same way for at least 0.3 s. */
-function findSpots(frames: readonly ReviewFrame[], smoothed: readonly number[], startSec: number): OffSpot[] {
+function findSpots(frames: readonly ReviewFrame[], startSec: number): OffSpot[] {
   const spots: OffSpot[] = [];
   let begin = 0;
   for (let index = 1; index <= frames.length; index += 1) {
-    const continues = index < frames.length && continuesSpot(frames, smoothed, index);
+    const continues = index < frames.length && continuesSpot(frames, index);
     if (continues) {
       continue;
     }
-    const spot = spotOf(frames, smoothed, begin, index, startSec);
+    const spot = spotOf(frames, begin, index, startSec);
     if (spot) {
       spots.push(spot);
     }
@@ -215,18 +238,18 @@ function isOff(value: number): boolean {
   return Math.abs(value) > SPOT_MIN_CENTS + EPSILON;
 }
 
-function continuesSpot(frames: readonly ReviewFrame[], smoothed: readonly number[], index: number): boolean {
+function continuesSpot(frames: readonly ReviewFrame[], index: number): boolean {
   return (
-    isOff(smoothed[index])
-    && isOff(smoothed[index - 1])
-    && Math.sign(smoothed[index]) === Math.sign(smoothed[index - 1])
+    isOff(frames[index].smoothed)
+    && isOff(frames[index - 1].smoothed)
+    && Math.sign(frames[index].smoothed) === Math.sign(frames[index - 1].smoothed)
     && sameTarget(frames[index], frames[index - 1])
     && connected(frames[index - 1], frames[index])
   );
 }
 
-function spotOf(frames: readonly ReviewFrame[], smoothed: readonly number[], begin: number, end: number, startSec: number): OffSpot | null {
-  if (!isOff(smoothed[begin])) {
+function spotOf(frames: readonly ReviewFrame[], begin: number, end: number, startSec: number): OffSpot | null {
+  if (!isOff(frames[begin].smoothed)) {
     return null;
   }
   const run = frames.slice(begin, end);
@@ -234,7 +257,7 @@ function spotOf(frames: readonly ReviewFrame[], smoothed: readonly number[], beg
   if (durationSec + EPSILON < SPOT_MIN_SEC) {
     return null;
   }
-  const medianCents = medianOf(smoothed.slice(begin, end));
+  const medianCents = medianOf(run.map((frame) => frame.smoothed));
   return {
     startSec: run[0].sourceSec,
     offsetSec: run[0].sourceSec - startSec,
@@ -321,4 +344,72 @@ function closeRun(runs: CurvePoint[][], current: CurvePoint[]): CurvePoint[] {
     runs.push(current);
   }
   return [];
+}
+
+/** A note a take is judged on for steadiness: its time span and the frames sung on it. */
+interface SungNote {
+  startSec: number;
+  endSec: number;
+  frames: ReviewFrame[];
+}
+
+/** The reference notes of 0.8 s or more, with the frames of the take that fall on them; a note needs 60 % of its length sung. */
+function referencedNotes(frames: readonly ReviewFrame[], notes: readonly ReferenceNote[]): SungNote[] {
+  return notes
+    .filter((note) => note.endSec - note.startSec + EPSILON >= LONG_NOTE_MIN_SEC)
+    .map((note) => ({ ...note, frames: frames.filter((frame) => frame.sourceSec >= note.startSec && frame.sourceSec < note.endSec) }))
+    .filter((note) => sungSec(note) + EPSILON >= LONG_NOTE_MIN_COVERAGE * (note.endSec - note.startSec));
+}
+
+/** Sung seconds of a note: each frame's length, cut at the note's end. */
+function sungSec(note: SungNote): number {
+  return note.frames.reduce((sum, frame) => sum + Math.max(0, Math.min(frame.sourceSec + frame.lengthSec, note.endSec) - frame.sourceSec), 0);
+}
+
+/** Without a reference: stretches of connected frames that stay within 40 cents of the median so far, of 0.8 s or more. */
+function freeNotes(frames: readonly ReviewFrame[]): SungNote[] {
+  const notes: SungNote[] = [];
+  let run: ReviewFrame[] = [];
+  const close = () => {
+    const last = run.at(-1);
+    if (last && run.reduce((sum, frame) => sum + frame.lengthSec, 0) + EPSILON >= LONG_NOTE_MIN_SEC) {
+      notes.push({ startSec: run[0].sourceSec, endSec: last.sourceSec + last.lengthSec, frames: run });
+    }
+    run = [];
+  };
+  frames.forEach((frame, index) => {
+    const breaks = index > 0 && !connected(frames[index - 1], frame);
+    if (breaks || (run.length > 0 && Math.abs(frame.smoothed - medianOf(run.map((entry) => entry.smoothed))) > FREE_NOTE_BAND_CENTS + EPSILON)) {
+      close();
+    }
+    run.push(frame);
+  });
+  close();
+  return notes;
+}
+
+function longNoteStats(notes: readonly SungNote[], startSec: number): LongNoteStats | null {
+  if (notes.length === 0) {
+    return null;
+  }
+  let steady = 0;
+  let firstDroop: LongNoteStats['firstDroop'] = null;
+  for (const note of notes) {
+    const verdict = noteVerdict(note);
+    steady += verdict === 'steady' ? 1 : 0;
+    firstDroop ??= verdict === 'droop' ? { startSec: note.startSec, offsetSec: note.startSec - startSec } : null;
+  }
+  return { counted: notes.length, steady, firstDroop };
+}
+
+/** 'droop' when the last 0.3 s sits over 30 cents under the median of the note, else 'steady' at 80 % of the frames within 25 cents of it. */
+function noteVerdict(note: SungNote): 'steady' | 'droop' | 'unsteady' {
+  const median = medianOf(note.frames.map((frame) => frame.smoothed));
+  const tail = note.frames.filter((frame) => frame.sourceSec >= note.endSec - DROOP_TAIL_SEC - EPSILON);
+  if (tail.length > 0 && median - medianOf(tail.map((frame) => frame.smoothed)) > DROOP_MIN_CENTS + EPSILON) {
+    return 'droop';
+  }
+  const total = note.frames.reduce((sum, frame) => sum + frame.lengthSec, 0);
+  const near = note.frames.reduce((sum, frame) => sum + (Math.abs(frame.smoothed - median) <= STEADY_BAND_CENTS + EPSILON ? frame.lengthSec : 0), 0);
+  return near + EPSILON >= STEADY_MIN_SHARE * total ? 'steady' : 'unsteady';
 }
