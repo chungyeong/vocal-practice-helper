@@ -583,13 +583,19 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     }
     app.setLivePitch(targeted);
   };
-  // A section take whose save a failed write cut short is lost: its pieces are deleted, not kept as a recoverable draft.
-  const discardLostTake = async (token: RecordingOperationToken): Promise<boolean> => {
+  // The one place that decides a section take's save that did not succeed, whatever failed (a fatal write report, the
+  // final write, the delete of its pieces): the take is lost, its pieces are deleted where possible (a draft that stays
+  // is in the recovery list) and the recorder shows the take line. Whole and free recordings never come here.
+  const loseSectionTake = async (token: RecordingOperationToken, intent: RecordingStopIntent): Promise<boolean> => {
     const lost = activeTake;
-    if (takeRecorder.state !== 'ending' || !fatalRecordingTokens.has(token) || lost?.token !== token || lost.recordingId === null) {
+    if (intent !== 'save' || takeRecorder.state !== 'ending' || lost?.token !== token || lost.recordingId === null) {
       return false;
     }
-    await store.discardRecordingDraft(lost.recordingId);
+    try {
+      await store.discardRecordingDraft(lost.recordingId);
+    } catch {
+      // The pieces stay as a recoverable draft, which the list refresh below shows; the student is told the take is lost.
+    }
     await recovery.refresh();
     return true;
   };
@@ -610,15 +616,10 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         }
       })
       .catch(async (error: unknown) => {
-        let cause = error;
-        try {
-          if (await discardLostTake(token)) {
-            return 'write-failed' as const;
-          }
-        } catch (discardError) {
-          cause = discardError;
+        if (await loseSectionTake(token, intent)) {
+          return 'write-failed' as const;
         }
-        return recovery.failRecordingStop(cause, {
+        return recovery.failRecordingStop(error, {
           fatal: () => fatalRecordingTokens.has(token),
           current: () => currentRecordingToken === token
         });

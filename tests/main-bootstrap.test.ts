@@ -71,6 +71,8 @@ const harness = vi.hoisted(() => ({
   failRecordingDiscard: false,
   /** While set, the storage write of the last piece fails when a recording is stopped: the recorder reports it, then stop() rejects. */
   failRecordingFinalWrite: false,
+  /** While set, saving a recording fails without the recorder reporting a fatal write (the final write is refused). */
+  failRecordingFinalSave: false,
   /** How often a frame target was resolved. */
   frameTargetCalls: 0,
   /** Song audio engines main.ts created; a test moves their playback position. */
@@ -358,6 +360,9 @@ vi.mock('../src/media/recording', async (importOriginal) => {
         await new Promise((resolve) => {
           setTimeout(resolve, 0);
         });
+        if (harness.failRecordingFinalSave) {
+          throw new Error('the recording could not be finalized');
+        }
         if (harness.failRecordingFinalWrite) {
           const failure = new Error('the last piece could not be written');
           options.onFatalError?.(failure);
@@ -768,6 +773,7 @@ beforeEach(() => {
   harness.playGate = null;
   harness.failRecordingDiscard = false;
   harness.failRecordingFinalWrite = false;
+  harness.failRecordingFinalSave = false;
   harness.frameTargetCalls = 0;
   harness.audioEngines = [];
   harness.playedSegments = [];
@@ -4960,6 +4966,9 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
 
     expect(harness.songStops).toBe(songStops + 1);
     expect(buttonState(root)).toBe('idle');
+    // A take that could not be deleted is not "lost by a failed save": the recovery line is the one that tells it.
+    expect(practiceMessage(root)).not.toBe(practiceRuntimeMessage('en', 'take-write-failed'));
+    expect(practiceMessage(root)).toContain('Practice notes');
   });
 
   // Redesign 2026-11 §6 R3-1: a take is the pass as it was sung; changes made during it belong to the passes after it.
@@ -5096,6 +5105,65 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     expect(buttonState(root)).toBe('idle');
     expect(await savedRecordings()).toEqual([]);
     expect(await leftDrafts()).toEqual([]);
+  });
+
+  // Redesign 2026-11 §6 R3-1 (delta review 2, E1 and E2): whatever fails while a section take is saved, the take is not
+  // saved, its pieces are deleted where possible, and the one line the student reads is the take line.
+  it('says the take was not saved when the save fails without a fatal write report, and deletes its pieces', async () => {
+    const root = await boot();
+    await recordTake(root);
+    harness.failRecordingFinalSave = true;
+
+    endPass();
+    await vi.waitFor(() => expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'take-write-failed')));
+    await settle();
+
+    expect(currentView(root)).toBe('practice');
+    expect(buttonState(root)).toBe('idle');
+    expect(await savedRecordings()).toEqual([]);
+    expect(await leftDrafts()).toEqual([]);
+  });
+
+  it.each([
+    ['a fatal write report', 'failRecordingFinalWrite'],
+    ['a refused final save', 'failRecordingFinalSave']
+  ] as const)('says the take was not saved when %s is followed by a failed delete of its pieces, and leaves the draft to the recovery list', async (_case, failure) => {
+    const root = await boot();
+    await recordTake(root);
+    harness[failure] = true;
+    const store = harness.realStore;
+    if (!store) {
+      throw new Error('the store is not open');
+    }
+    vi.spyOn(store, 'discardRecordingDraft').mockRejectedValue(new Error('the pieces could not be deleted'));
+    const loadsBefore = harness.recoverableListLoads;
+
+    endPass();
+    await vi.waitFor(() => expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'take-write-failed')));
+    await settle();
+
+    expect(currentView(root)).toBe('practice');
+    expect(buttonState(root)).toBe('idle');
+    expect(await savedRecordings()).toEqual([]);
+    expect(await leftDrafts()).toHaveLength(1);
+    // The draft that stayed is in the recovery list the student can open.
+    expect(harness.recoverableListLoads).toBeGreaterThan(loadsBefore);
+  });
+
+  it('keeps the recovery line for a whole recording whose save fails', async () => {
+    harness.stored = storedSettings({ wholeSongRecording: true });
+    const root = await boot();
+    await openSong(root);
+    await pressRecord(root);
+    await vi.waitFor(() => expect(buttonState(root)).toBe('recording'));
+    harness.failRecordingFinalSave = true;
+
+    click(root, '[data-action="toggle-recording"]');
+    await vi.waitFor(() => expect(practiceMessage(root)).not.toBeFalsy());
+    await settle();
+
+    expect(practiceMessage(root)).not.toBe(practiceRuntimeMessage('en', 'take-write-failed'));
+    expect(practiceMessage(root)).toContain('Practice notes');
   });
 
   it('reads the recovery list again after a song was deleted with its recordings', async () => {
