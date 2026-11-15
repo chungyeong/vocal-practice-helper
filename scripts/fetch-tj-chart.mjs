@@ -13,7 +13,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import './ts-resolve.mjs';
 
-const { chartSongRefusal } = await import('../src/catalog/mr-catalog.ts');
+const { chartSongRefusal, songKey } = await import('../src/catalog/mr-catalog.ts');
 
 export const HOT100_URL = 'https://www.tjmedia.com/chart/hot100';
 export const TOP100_URL = 'https://www.tjmedia.com/legacy/api/topAndHot100';
@@ -119,8 +119,6 @@ export function screenSongs(rows, chart) {
   }
   return { songs, skipped };
 }
-
-const songKey = (song) => `${song.title.normalize('NFC').trim().toLowerCase()}\u0000${song.artist.normalize('NFC').trim().toLowerCase()}`;
 
 /** The TOP100 songs, then the HOT100 songs the TOP100 lacks; a song is counted once however it is spelled. */
 export function mergeCharts(top, hot) {

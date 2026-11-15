@@ -168,7 +168,7 @@ export function catalogSearchUrl(item: MrCatalogItem): string {
 }
 
 /** The key two entries of the same song share: the title and the artist in the NFC form, trimmed, letter case ignored. */
-function songKey(item: MrCatalogItem): string {
+export function songKey(item: { readonly title: string; readonly artist: string }): string {
   return `${searchForm(item.title.trim())}\u0000${searchForm(item.artist.trim())}`;
 }
 
