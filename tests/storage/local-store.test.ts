@@ -1680,8 +1680,10 @@ describe('LocalPracticeStore', () => {
         const recovered = await store.recoverRecording('crashed-section-take');
         const listed = await store.listRecoverableRecordings();
 
-        expect(recovered?.take).toEqual(FREE_TAKE);
-        expect(listed.map((entry) => takeOf(entry))).toEqual([FREE_TAKE]);
+        const freeTake = { mode: 'free', section: null, semitones: 0, tempoRate: 1, source: null, reference: [], passStartAudioMs: null };
+        expect(recovered?.take).toEqual(freeTake);
+        // The list is read as it is, not through the reader that fills a missing take.
+        expect(listed.map((entry) => entry.take)).toEqual([freeTake]);
       });
     });
 

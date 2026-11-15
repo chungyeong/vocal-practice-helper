@@ -1119,6 +1119,19 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       expect(onWholeSongRecordingChange).toHaveBeenCalledExactlyOnceWith(true);
     });
 
+    // A new render of the Practice screen (here the language changes) draws the lock from the recorder's state, not from a press.
+    it.each(['armed', 'take-recording'] as const)('keeps the recording mode and the switch locked while the recorder is %s when the screen is drawn again', async (state) => {
+      const app = await openPractice();
+      app.setRecordingState(state);
+
+      app.setLanguagePreference('en');
+      openSettings();
+
+      expect(wholeSongSwitch().disabled).toBe(true);
+      expect(control('[data-recording-mode="camera"]').disabled).toBe(true);
+      expect(control('[data-recording-mode="audio"]').disabled).toBe(true);
+    });
+
     it('hands focus from a locked control to the close button like the recording mode does', async () => {
       const app = await openPractice();
       openSettings();

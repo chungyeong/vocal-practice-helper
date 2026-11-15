@@ -511,6 +511,20 @@ describe('the record button of a take (R3-1)', () => {
       expect(onToggleRecording).toHaveBeenCalledOnce();
     });
 
+    it('keeps the button refused while the recording starts or ends when the screen is drawn again', async () => {
+      const onToggleRecording = vi.fn(async () => 'idle' as const);
+      const app = await openPractice({ onToggleRecording });
+      app.setRecordingState('take-recording');
+      app.setRecordingBusy(true);
+
+      app.setLanguagePreference('ko');
+
+      expect(record().disabled).toBe(true);
+      record().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await settle();
+      expect(onToggleRecording).not.toHaveBeenCalled();
+    });
+
     it('stays pressable while waiting even when the microphone is not ready, so the wait can be cancelled', async () => {
       const app = mount({ onStartPitchMonitor: () => new Promise<void>(() => undefined) });
       app.navigate('practice');

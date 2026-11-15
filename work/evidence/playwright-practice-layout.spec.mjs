@@ -1090,7 +1090,9 @@ function longestPracticeCopy(locale) {
     restLabel: practiceRestLabel(locale, 20, 20, 10),
     repeatListStale: uiFeedbackMessage(locale, 'repeat-settings-list-stale'),
     takeArmed: practiceRuntimeMessage(locale, 'take-armed'),
-    takeNotSaved: practiceRuntimeMessage(locale, 'take-not-saved')
+    takeNotSaved: practiceRuntimeMessage(locale, 'take-not-saved'),
+    takeStartTooSlow: practiceRuntimeMessage(locale, 'take-start-too-slow'),
+    takeWriteFailed: practiceRuntimeMessage(locale, 'take-write-failed')
   };
 }
 
@@ -1121,6 +1123,8 @@ test('keeps the longest status line, repeat count and rest copy of every locale 
       ['.practice-screen > .practice-message', copy.progress],
       ['.practice-screen > .practice-message', copy.takeArmed],
       ['.practice-screen > .practice-message', copy.takeNotSaved],
+      ['.practice-screen > .practice-message', copy.takeStartTooSlow],
+      ['.practice-screen > .practice-message', copy.takeWriteFailed],
       ['.practice-stage', copy.stage]
     ]) {
       await writeLine(page, selector, text);

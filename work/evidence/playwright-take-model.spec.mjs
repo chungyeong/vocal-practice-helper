@@ -175,8 +175,19 @@ test.describe('the take of one repeat of a file song', () => {
     expect(recordings[0].take).toMatchObject({ mode: 'section', semitones: 0, tempoRate: 1, source: 'file', section: { startSec: 0 } });
     expect(recordings[0].take.section.endSec).toBeGreaterThan(2.5);
     expect(recordings[0].take.reference.length).toBeGreaterThanOrEqual(1);
-    expect(Number.isFinite(recordings[0].take.passStartAudioMs)).toBe(true);
-    expect(recordings[0].sourceTimes.some((time) => Number.isFinite(time))).toBe(true);
+    // The recorder runs before the pass sounds, so the pass starts at 0 ms or later (never before the recording).
+    expect(recordings[0].take.passStartAudioMs).toBeGreaterThanOrEqual(0);
+    // The song's own time only grows through the take, and every frame before the pass reached its first sound has none.
+    const { sourceTimes } = recordings[0];
+    const firstSound = sourceTimes.findIndex((time) => Number.isFinite(time));
+    expect(firstSound).toBeGreaterThanOrEqual(0);
+    expect(sourceTimes.slice(0, firstSound).every((time) => time === null)).toBe(true);
+    const heard = sourceTimes.slice(firstSound).filter((time) => Number.isFinite(time));
+    expect(heard.length).toBeGreaterThan(1);
+    for (let index = 1; index < heard.length; index += 1) {
+      expect(heard[index]).toBeGreaterThanOrEqual(heard[index - 1]);
+    }
+    expect(heard[0]).toBeLessThan(1);
   });
 
   test('takes the repeat after the one playing when the button is pressed in the middle of a pass', async ({ page }) => {
@@ -223,6 +234,8 @@ test.describe('the take of one repeat of a file song', () => {
     test.setTimeout(60_000);
     await addSong(page, tone(8));
     await pressRecord(page);
+    // The recording is prepared first (microphone, draft): Play before the button waits would not be the take's pass.
+    await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'armed');
     await playButton(page).click();
     await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'take-recording', { timeout: 10_000 });
     await page.waitForTimeout(500);
@@ -238,13 +251,29 @@ test.describe('the take of one repeat of a file song', () => {
     test.setTimeout(60_000);
     await addSong(page, tone(8));
     await pressRecord(page);
+    // The recording is prepared first (microphone, draft): Play before the button waits would not be the take's pass.
+    await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'armed');
     await playButton(page).click();
     await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'take-recording', { timeout: 10_000 });
+    // Records whether the notice was on the screen at any moment, not only whether it is there when looked at.
+    await page.evaluate((text) => {
+      window.__noticeSeen = false;
+      new MutationObserver((mutations) => {
+        for (const mutation of mutations) {
+          const added = [...mutation.addedNodes].some((node) => node.textContent?.includes(text));
+          if (added || (mutation.type === 'characterData' && mutation.target.textContent?.includes(text))) {
+            window.__noticeSeen = true;
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    }, NOT_SAVED);
 
     await page.getByRole('button', { name: '연습 끝내기' }).click();
 
     await expect(currentView(page)).toHaveAttribute('data-view', 'home');
     await expect(page.locator('[data-view="home"]')).not.toContainText(NOT_SAVED);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.__noticeSeen)).toBe(false);
     await expect.poll(() => stored(page)).toEqual({ recordings: [], drafts: 0, chunks: 0 });
   });
 });
