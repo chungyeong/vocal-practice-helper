@@ -2959,7 +2959,7 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
     sectionLabel: 'Tramo',
     recordLabel: 'Grabar',
     recordingLabel: 'Grabando',
-    recordArmedLabel: 'En espera',
+    recordArmedLabel: 'Espera',
     settingsLabel: 'Ajustes',
     settingsSheetTitle: 'Ajustes de práctica',
     rangeSheetTitle: 'Tramo',

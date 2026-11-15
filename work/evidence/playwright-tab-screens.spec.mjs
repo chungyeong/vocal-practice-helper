@@ -27,12 +27,13 @@ function seedSettings(page, settings = {}) {
     }
     const record = { id: 'app-settings', onboardingCompleted: true, ...extra };
     window.__seededSettings = record;
-    const request = indexedDB.open('vocal-practice-helper', 2);
+    const request = indexedDB.open('vocal-practice-helper', 3);
     request.addEventListener('upgradeneeded', () => {
       const database = request.result;
       for (const [name, keyPath] of [['templates', 'id'], ['blobs', 'key'], ['recordings', 'id'], ['activeRecordings', 'id'], ['appSettings', 'id']]) {
         database.createObjectStore(name, { keyPath });
       }
+      request.transaction.objectStore('recordings').createIndex('byTemplateId', 'templateId');
       database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
       request.transaction.objectStore('appSettings').put(record);
     });
@@ -637,32 +638,51 @@ async function chooseLanguageFromMySongs(page, locale) {
   await chooseLanguage(page, locale);
 }
 
-// Redesign §4 R1-4: a take of free sing is listed in Settings as free sing, a take of a deleted song as a deleted song.
+// Redesign §4 R1-4: a take of free sing is listed in Settings as free sing, a take whose song is gone as a deleted song.
+// A song's recordings are deleted with it now (redesign §6 R3-1), so the take of a deleted song is one that was saved
+// before: the test puts such a take into the store, as the version before left it.
 test('names a free sing take and a take of a deleted song in the saved recordings of Settings', async ({ page, context }, testInfo) => {
   test.setTimeout(60_000);
   await context.grantPermissions(['microphone'], { origin: new URL(testInfo.project.use.baseURL).origin });
-  const record = async () => {
-    await expect(page.locator('[data-action="toggle-recording"]')).toBeEnabled({ timeout: 15_000 });
-    await page.locator('[data-action="toggle-recording"]').click();
-    await page.locator('[data-action="confirm-start-recording"]').click();
-    await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('aria-label', '녹음 저장', { timeout: 10_000 });
-    await page.waitForTimeout(600);
-    await page.locator('[data-action="toggle-recording"]').click();
-    await expect(page.locator('[data-view="result-audio"]')).toBeVisible({ timeout: 10_000 });
-    await pressBack(page);
-    await expect(page.locator('[data-view="home"]')).toBeVisible();
-  };
   await page.goto('/');
   await page.locator('[data-action="start-free-sing"]').click();
-  await record();
-  await addSong(page);
-  await record();
-  await tab(page, 'open-my-songs').click();
-  await page.locator('[data-action="toggle-song-row"]').click();
-  await page.locator('[data-action="request-delete-template"]').click();
-  await page.locator('[data-action="confirm-delete-template"]').click();
-  await expect(page.locator('[data-song-row]')).toHaveCount(0);
-  await tab(page, 'open-home').click();
+  await expect(page.locator('[data-action="toggle-recording"]')).toBeEnabled({ timeout: 15_000 });
+  await page.locator('[data-action="toggle-recording"]').click();
+  await page.locator('[data-action="confirm-start-recording"]').click();
+  await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('aria-label', '녹음 저장', { timeout: 10_000 });
+  await page.waitForTimeout(600);
+  await page.locator('[data-action="toggle-recording"]').click();
+  await expect(page.locator('[data-view="result-audio"]')).toBeVisible({ timeout: 10_000 });
+  await pressBack(page);
+  await expect(page.locator('[data-view="home"]')).toBeVisible();
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('vocal-practice-helper');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const transaction = database.transaction('recordings', 'readwrite');
+      transaction.objectStore('recordings').put({
+        id: 'take-of-a-deleted-song',
+        templateId: 'a-song-that-is-gone',
+        mimeType: 'audio/webm',
+        hasVideo: false,
+        width: null,
+        height: null,
+        frameRate: null,
+        audioBitrate: 128_000,
+        durationMs: 1_000,
+        createdAt: Date.now() + 60_000,
+        blob: new Blob(['saved before'], { type: 'audio/webm' }),
+        isFinal: true,
+        pitchSamples: []
+      });
+      transaction.oncomplete = () => {
+        database.close();
+        resolve(undefined);
+      };
+      transaction.onerror = () => reject(transaction.error);
+    };
+  }));
 
   await page.locator('[data-action="open-settings"]').click();
 
@@ -741,6 +761,8 @@ test('fits every Settings row title and button, and the result screen of a saved
 test('keeps the saved recording of a song named without spaces inside Settings at 320, 360 and 412 px in every locale', async ({ page, context }, testInfo) => {
   test.setTimeout(120_000);
   await context.grantPermissions(['microphone'], { origin: new URL(testInfo.project.use.baseURL).origin });
+  // The whole-song switch is on: the recording of the song starts at once (redesign §6 R3-1).
+  await seedSettings(page, { wholeSongRecording: true });
   await page.goto('/');
   await addSong(page, { ...MELODY, name: 'vocal_practice_track_final_v2.wav' });
   const record = page.locator('[data-action="toggle-recording"]');

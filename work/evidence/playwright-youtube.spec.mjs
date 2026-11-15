@@ -27,12 +27,13 @@ function seedStore(page, { settings = {}, templates = [], lastPractice = null } 
       return;
     }
     window.__seeded = true;
-    const request = indexedDB.open('vocal-practice-helper', 2);
+    const request = indexedDB.open('vocal-practice-helper', 3);
     request.addEventListener('upgradeneeded', () => {
       const database = request.result;
       for (const [name, keyPath] of [['templates', 'id'], ['blobs', 'key'], ['recordings', 'id'], ['activeRecordings', 'id'], ['appSettings', 'id']]) {
         database.createObjectStore(name, { keyPath });
       }
+      request.transaction.objectStore('recordings').createIndex('byTemplateId', 'templateId');
       database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
       const settingsStore = request.transaction.objectStore('appSettings');
       settingsStore.put({ id: 'app-settings', onboardingCompleted: true, ...seed.settings });
