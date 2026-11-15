@@ -10,7 +10,7 @@ import * as tj from '../../scripts/fetch-tj-chart.mjs';
 // Redesign 2026-11 §7 "R2-3 구현 기준" 월 1회 갱신: scripts/fetch-tj-chart.mjs gets the TJ Media HOT100 page and the TOP100
 // data once each, writes the chart text the list script reads, leaves out and names a song the list would refuse, and stops
 // (writing nothing) on a bad answer. The pages here are excerpts of the real ones (tests/fixtures/tj/, fetched 2026-11-15:
-// the list head and rows 1-3 and 100 of the HOT100 page, the first 3 items of the TOP100 answer, both verbatim), grown to
+// the list head and rows 1-3 and 100 of the HOT100 page, white space at line ends removed, and the first 3 items of the TOP100 answer, both otherwise verbatim), grown to
 // 100 rows by repeating a real row with other words. Nothing here reaches the network: fetch is a fake.
 
 interface Song { title: string; artist: string }
