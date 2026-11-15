@@ -24,6 +24,7 @@ import { dropShortReferenceExcursions, heldReferenceMidiAt, type ReferencePitchE
 import { createLiveVerdictTracker, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
 import type { RecordingButtonState } from '../practice/take-recorder';
 import { shownSeconds, type ReviewTake } from '../practice/take-review';
+import { temporarySegment } from '../practice/take-review-playback';
 import { createOctaveNoticeTracker, summarizeTake, targetDeviationCents, targetPitchStatus, type OctaveNotice, type OctaveNoticeTracker, type TakeSection, type TakeSummary } from '../practice/target-pitch';
 import {
   advancePitchViewport,
@@ -67,6 +68,7 @@ import {
   updateKeyPending,
   updateLaneReference,
   updatePracticeMedia,
+  updatePracticeTemporary,
   recordButtonDisabled,
   isRecordingRunning,
   updateRecordingControls,
@@ -606,6 +608,8 @@ interface PracticeDisplayState {
   wholeSongRecording: boolean;
   /** The S5 sheet of the take just saved (redesign §6 R3-2); empty when none is open. */
   takeReviewSheet: string;
+  /** A temporary range hangs: its label and the button that ends it show (redesign §6 R3-2). */
+  temporaryRange: boolean;
 }
 
 /** What Home, My songs and the add-song sheet render beyond the lists renderView already takes (redesign §4 R1-4). */
@@ -650,6 +654,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
   // The range last stored for the song in Practice; a failed range save shows it again.
   let practiceRangeStored: Segment | null = null;
+  // A temporary range (redesign §6 R3-2) shows in the template while it hangs; the range it replaced is what ending it
+  // goes back to. It is never stored.
+  let temporaryRange = false;
+  let rangeBeforeTemporary: Segment | null = null;
   // The save failure of this Practice visit (range, sections, key, tempo, last practice song) or the A/B notice, on the
   // practice failure line apart from the status line and mirrored in the sheets (redesign §5-5 R1-3).
   let practiceFailureMessage = '';
@@ -899,7 +907,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     recordingState,
     recordingBusy,
     wholeSongRecording,
-    takeReviewSheet: takeReviewSheetNow()
+    takeReviewSheet: takeReviewSheetNow(),
+    temporaryRange
   });
 
   const libraryView = (): LibraryViewState => ({
@@ -1779,6 +1788,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (leavesPractice) {
       // Every way out of Practice ends its visit: End practice, back, a recording's result (redesign §4 R1-4).
       options.onPracticeVisitEnded?.();
+      forgetTemporaryRange();
     }
     // The first time Practice is left the Android ad choice sheet may ask on Home, also after a restart (S12).
     const firstPracticeLeave = leavesPractice && platform === 'android' && !practiceVisited;
@@ -1961,6 +1971,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         takeReview.togglePlay(index);
       } else {
         drawTakeReviewSheet();
+      }
+      return true;
+    }
+    if (action === 'review-practice-spot') {
+      const reviewed = takeReview.current;
+      const spot = reviewed?.spots[reviewed.selectedSpot];
+      const songSec = practiceRangeOf(practiceTemplate)?.sourceDurationSec ?? null;
+      if (reviewed && spot) {
+        closePracticeSheet();
+        beginTemporaryRange(temporarySegment(spot.startSec, reviewed.section, songSec));
       }
       return true;
     }
@@ -2371,6 +2391,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     clearViewMessage();
     beginViewIntent();
     options.onStartFreeSing?.();
+    forgetTemporaryRange();
     practiceTemplate = { name: '', type: 'free', semitoneShift: 0, loopCount: 1, restSeconds: 0 };
     practiceRangeStored = null;
     practiceSections = [];
@@ -3490,10 +3511,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'select-section') {
       const section = practiceSections.find((saved) => saved.id === target.closest<HTMLElement>('[data-section-id]')?.dataset.sectionId);
+      if (section) {
+        endTemporaryRange();
+      }
       const range = practiceRangeOf(practiceTemplate);
       if (section && range) {
         changePracticeRange(segmentForStorage({ startSec: section.startSec, endSec: section.endSec, sourceDurationSec: range.sourceDurationSec }));
       }
+      return;
+    }
+    if (action === 'end-temporary-range') {
+      endTemporaryRange();
       return;
     }
     if (action === 'save-section') {
@@ -3673,6 +3701,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   // Every template Practice may show; the stored range, sections, key and tempo are the ones a failed save goes back to.
   const setPracticeTemplate = (template: PracticeTemplate) => {
+    forgetTemporaryRange();
     practiceTemplate = toPracticeViewTemplate(template);
     practiceRangeStored = template.segment;
     practiceSections = template.sections ?? [];
@@ -3729,6 +3758,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const refreshPracticeRange = () => {
     updatePracticeRange(root, practiceTemplate);
     updatePracticeMedia(root, rangeDragPreview ?? practiceRangeOf(practiceTemplate), playheadSourceSec);
+    updatePracticeTemporary(root, temporaryRange);
     updateSectionPanel();
   };
 
@@ -3775,7 +3805,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         if (page !== viewGeneration) {
           return;
         }
-        practiceTemplate = { ...practiceTemplate, segment: practiceRangeStored };
+        // A temporary range stays; ending it goes back to the stored one.
+        if (temporaryRange) {
+          rangeBeforeTemporary = practiceRangeStored;
+        } else {
+          practiceTemplate = { ...practiceTemplate, segment: practiceRangeStored };
+        }
         updateRestDisplay();
         refreshPracticeRange();
         // The reverted move no longer applies from the next pass, also when a queued key notice hides it and would
@@ -3803,6 +3838,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       refreshPracticeRange();
       return;
     }
+    if (temporaryRange) {
+      showTemporaryRange(templateId, practiceRange(segment, range.sourceDurationSec));
+      return;
+    }
     practiceTemplate = { ...practiceTemplate, segment };
     updateRestDisplay();
     showPracticeFailure('');
@@ -3811,6 +3850,56 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       setPracticeMessage(uiFeedbackMessage(locale, 'queued-range'), true);
     }
     savePracticeRange(templateId, segment);
+  };
+
+  /** Plays a temporary range from the next pass and shows it; nothing is stored (redesign §6 R3-2). */
+  const showTemporaryRange = (templateId: string, segment: Segment) => {
+    practiceTemplate = { ...practiceTemplate, segment };
+    updateRestDisplay();
+    showPracticeFailure('');
+    refreshPracticeRange();
+    if (playbackState !== 'idle') {
+      setPracticeMessage(uiFeedbackMessage(locale, 'queued-range'), true);
+    }
+    options.onTemporaryRangeChange?.(templateId, segment, rangeBeforeTemporary);
+  };
+
+  /** Hangs a temporary range over the current one; another one hanging is replaced and the original range is kept. */
+  const beginTemporaryRange = (segment: Segment) => {
+    const templateId = practiceTemplate.id;
+    if (!templateId || !practiceRangeOf(practiceTemplate)) {
+      return;
+    }
+    if (!temporaryRange) {
+      temporaryRange = true;
+      rangeBeforeTemporary = practiceTemplate.segment ?? null;
+    }
+    showTemporaryRange(templateId, segment);
+  };
+
+  /** Ends the temporary range: the range it replaced plays from the next pass again. */
+  const endTemporaryRange = () => {
+    const templateId = practiceTemplate.id;
+    if (!temporaryRange || !templateId) {
+      return;
+    }
+    temporaryRange = false;
+    practiceTemplate = { ...practiceTemplate, segment: rangeBeforeTemporary };
+    options.onTemporaryRangeChange?.(templateId, null, rangeBeforeTemporary);
+    updateRestDisplay();
+    refreshPracticeRange();
+    if (playbackState !== 'idle') {
+      setPracticeMessage(uiFeedbackMessage(locale, 'queued-range'), true);
+    }
+  };
+
+  /** Forgets a temporary range with the visit that had it; the wiring drops its own with the visit. */
+  const forgetTemporaryRange = () => {
+    if (temporaryRange) {
+      practiceTemplate = { ...practiceTemplate, segment: rangeBeforeTemporary };
+    }
+    temporaryRange = false;
+    rangeBeforeTemporary = null;
   };
 
   /** Moves a range edge 0.1 s; the session plays it from the next pass (Practice range fine-tune 2, 3). */
@@ -4064,6 +4153,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const typed = truncateCodePoints((root.querySelector<HTMLInputElement>('[name="section-new-name"]')?.value ?? newSectionNameDraft).trim(), MAX_SECTION_NAME_LENGTH);
     const name = typed || copy.defaultName(nextSectionNumber(practiceSections, copy.defaultName));
     newSectionNameDraft = '';
+    // The temporary range becomes the range of the new section (redesign §6 R3-2).
+    if (temporaryRange) {
+      endTemporaryRange();
+      changePracticeRange(segmentForStorage(range));
+    }
     savePracticeSections([...practiceSections, { id: crypto.randomUUID(), name, startSec: range.startSec, endSec: range.endSec, memo: '' }]);
   };
 
@@ -4984,8 +5078,8 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
   });
   const youtube = isSong ? template.youtube : undefined;
   const media = youtube
-    ? youtubeMediaMarkup({ locale, range, status: display.youtubeStatus, searchUrl: mrSearchUrl(youtube.title) })
-    : isSong ? songMediaMarkup(locale, template.waveformPeaks ?? [], range) : isWarmup ? warmupMediaMarkup(locale) : '';
+    ? youtubeMediaMarkup({ locale, range, status: display.youtubeStatus, searchUrl: mrSearchUrl(youtube.title), temporary: display.temporaryRange })
+    : isSong ? songMediaMarkup(locale, template.waveformPeaks ?? [], range, display.temporaryRange) : isWarmup ? warmupMediaMarkup(locale) : '';
   // Below a YouTube song's player only the lane scrolls on a short screen; the player and the transport stay.
   const laneArea = youtube ? `<div class="practice-lane-scroll" data-practice-lane-scroll>${lane}</div>` : lane;
   const screen = `<div class="practice-screen" data-practice-screen data-practice-kind="${template.type}">${practiceHeaderMarkup(practiceTitleOf(template, locale))}${media}${laneArea}<p class="practice-message" role="status"></p>${practiceFailureLineMarkup('screen')}${practiceTransportMarkup({

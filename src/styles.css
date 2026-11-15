@@ -497,6 +497,10 @@ input, select {
 .practice-range-handle { position: absolute; inset-block-start: 0; inset-inline-start: clamp(0px, calc(var(--handle-at, 0%) - 1.375rem), calc(100% - 2.75rem)); z-index: 1; inline-size: 2.75rem; block-size: 2.75rem; cursor: ew-resize; touch-action: none; -webkit-user-select: none; user-select: none; }
 .practice-ab-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 .practice-ab { min-block-size: var(--control-height); padding-inline: var(--space-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.practice-temporary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.practice-temporary[hidden] { display: none; }
+.practice-temporary-label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 600; }
+.practice-temporary-back { flex: none; min-block-size: var(--control-height); padding-inline: var(--space-3); white-space: nowrap; }
 .practice-waveform { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; color: var(--color-focus-muted); }
 .practice-waveform rect { fill: currentColor; }
 .practice-range-bar { position: absolute; inset-inline: 0; inset-block-start: 50%; block-size: 0.25rem; margin-block-start: -0.125rem; background: var(--color-focus-line); }
