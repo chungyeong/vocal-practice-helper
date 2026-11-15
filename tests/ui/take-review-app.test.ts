@@ -361,4 +361,111 @@ describe('the take result sheet over Practice (redesign §6 R3-2)', () => {
       expect(root.querySelector('[data-review-spot][data-spot-index="1"]')?.getAttribute('aria-current')).toBe('true');
     });
   });
+
+  describe('the buttons of the sheet', () => {
+    const readyMicrophone = (): Promise<void> => vi.waitFor(() => expect(control('[data-action="toggle-recording"]').disabled).toBe(false));
+
+    it('sing again closes the sheet, arms a take without the first-recording question and starts the pass only once it is armed', async () => {
+      const events: string[] = [];
+      let arm: (state: 'armed') => void = () => undefined;
+      const armed = new Promise<'armed'>((resolve) => {
+        arm = resolve;
+      });
+      const onToggleRecording = vi.fn(() => {
+        events.push('record');
+        return armed;
+      });
+      const onTogglePlayback = vi.fn(async () => {
+        events.push('play');
+        return 'playing' as const;
+      });
+      const app = await openPractice({ onToggleRecording, onTogglePlayback });
+      await readyMicrophone();
+      showTake(app);
+
+      control('[data-action="review-sing-again"]').click();
+
+      expect(layer()).toBeNull();
+      expect(root.querySelector('[data-action="confirm-start-recording"]')).toBeNull();
+      expect(onToggleRecording).toHaveBeenCalledOnce();
+      expect(onTogglePlayback).not.toHaveBeenCalled();
+      arm('armed');
+      await vi.waitFor(() => expect(onTogglePlayback).toHaveBeenCalledOnce());
+      expect(events).toEqual(['record', 'play']);
+    });
+
+    it('does not start the pass when the take could not be armed', async () => {
+      const onToggleRecording = vi.fn(async () => false);
+      const onTogglePlayback = vi.fn(async () => 'playing' as const);
+      const app = await openPractice({ onToggleRecording, onTogglePlayback });
+      await readyMicrophone();
+      showTake(app);
+
+      control('[data-action="review-sing-again"]').click();
+
+      await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledOnce());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(onTogglePlayback).not.toHaveBeenCalled();
+    });
+
+    it('only closes the sheet while the microphone is not ready', async () => {
+      const onToggleRecording = vi.fn(async () => 'armed' as const);
+      const onTogglePlayback = vi.fn(async () => 'playing' as const);
+      const app = await openPractice({ onToggleRecording, onTogglePlayback, onStartPitchMonitor: () => new Promise<void>(() => undefined) });
+      showTake(app);
+
+      control('[data-action="review-sing-again"]').click();
+
+      expect(layer()).toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(onToggleRecording).not.toHaveBeenCalled();
+      expect(onTogglePlayback).not.toHaveBeenCalled();
+    });
+
+    it('only closes the sheet while another take is waiting or being recorded', async () => {
+      const onToggleRecording = vi.fn(async () => 'armed' as const);
+      const onTogglePlayback = vi.fn(async () => 'playing' as const);
+      const app = await openPractice({ onToggleRecording, onTogglePlayback });
+      await readyMicrophone();
+      app.setRecordingState('armed');
+      showTake(app);
+
+      control('[data-action="review-sing-again"]').click();
+
+      expect(layer()).toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(onToggleRecording).not.toHaveBeenCalled();
+      expect(onTogglePlayback).not.toHaveBeenCalled();
+    });
+
+    it('shows only sing again when no spot is off pitch, and the practice button for the chosen spot otherwise', async () => {
+      const app = await openPractice();
+      showTake(app, takeOf({}, []));
+
+      expect(root.querySelector('[data-action="review-sing-again"]')).not.toBeNull();
+      expect(root.querySelector('[data-action="review-practice-spot"]')).toBeNull();
+      control('[data-sheet="take-review"] [data-action="close-sheet"]').click();
+
+      showTake(app);
+      control('[data-review-spot][data-spot-index="2"]').click();
+      expect(text('[data-action="review-practice-spot"]')).toBe(takeReviewCopy('ko').practiceSpot('0:05'));
+    });
+
+    it('shows only sing again for a take without a reference and for one with too little voice', async () => {
+      const app = await openPractice();
+      const noReference = new TakeRig({ reference: [] });
+      noReference.sing(A + 1, A + 6, 60, 0).mark(A + 6);
+      showTake(app, noReference.take());
+      expect(root.querySelector('[data-review-no-reference]')).not.toBeNull();
+      expect(root.querySelectorAll('[data-review-actions] button')).toHaveLength(1);
+      control('[data-sheet="take-review"] [data-action="close-sheet"]').click();
+
+      const shortVoice = new TakeRig({});
+      shortVoice.sing(A + 1, A + 1.5, 60, 0).mark(A + 1.5);
+      showTake(app, shortVoice.take());
+      expect(root.querySelector('[data-review-short-voice]')).not.toBeNull();
+      expect(root.querySelectorAll('[data-review-actions] button')).toHaveLength(1);
+      expect(root.querySelector('[data-action="review-sing-again"]')).not.toBeNull();
+    });
+  });
 });
