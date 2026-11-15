@@ -23,6 +23,7 @@ import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pit
 import { dropShortReferenceExcursions, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 import { createLiveVerdictTracker, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
 import type { RecordingButtonState } from '../practice/take-recorder';
+import { shownSeconds } from '../practice/take-review';
 import { createOctaveNoticeTracker, summarizeTake, targetDeviationCents, targetPitchStatus, type OctaveNotice, type OctaveNoticeTracker, type TakeSection, type TakeSummary } from '../practice/target-pitch';
 import {
   advancePitchViewport,
@@ -5460,11 +5461,6 @@ function takeSummaryMarkup(summary: TakeSummary, locale: AppLocale): string {
     : `<p data-take-summary-no-sections>${escapeHtml(copy.noSections)}</p>`;
   const estimate = summary.againstEstimate ? `<p data-take-summary-estimate>${escapeHtml(copy.estimateNote)}</p>` : '';
   return `<section class="take-summary" data-take-summary="summary" aria-labelledby="take-summary-title">${heading}<p data-take-summary-on-target>${escapeHtml(copy.onTarget(summary.onTargetPercent))}</p><p data-take-summary-mean>${escapeHtml(copy.meanDeviation(summary.meanDeviationCents))}</p>${sections}${estimate}</section>`;
-}
-
-// Seconds shown with one decimal, cut down so a time under 1.0 s is never written 1.0.
-function shownSeconds(seconds: number): number {
-  return Math.floor(seconds * 10 + 1e-9) / 10;
 }
 
 // A section's start rounded down and end rounded up to whole seconds, as m:ss

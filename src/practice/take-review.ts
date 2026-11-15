@@ -486,3 +486,8 @@ export function formatReviewTime(sec: number): string {
   const whole = Math.max(0, Math.floor(sec + 1e-6));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
+
+/** Seconds with one decimal, cut down so a time under 1.0 s is never written 1.0. */
+export function shownSeconds(seconds: number): number {
+  return Math.floor(seconds * 10 + EPSILON) / 10;
+}

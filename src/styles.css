@@ -41,6 +41,7 @@
   --color-focus-curve-on: #4cc38a;
   --color-focus-curve-off: #f0b13e;
   --color-focus-reference: #8f98a3;
+  --color-review-high: #a86a00;
   --shadow-focus: 0 0 0 0.125rem var(--color-surface-raised), 0 0 0 0.25rem var(--color-primary);
   --shadow-raised: 0 0.75rem 2rem rgb(20 40 65 / 10%);
   --space-1: 0.25rem;
@@ -178,6 +179,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   --color-focus-curve-on: #5ccf8e;
   --color-focus-curve-off: #f2b84b;
   --color-focus-reference: #9aa3ad;
+  --color-review-high: #f0b13e;
   --shadow-focus: 0 0 0 0.125rem var(--color-surface-raised), 0 0 0 0.25rem var(--color-primary);
   --shadow-raised: 0 0.75rem 2rem rgb(0 0 0 / 22%);
 }
@@ -216,6 +218,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
     --color-focus-curve-on: #5ccf8e;
     --color-focus-curve-off: #f2b84b;
     --color-focus-reference: #9aa3ad;
+    --color-review-high: #f0b13e;
     --shadow-focus: 0 0 0 0.125rem var(--color-surface-raised), 0 0 0 0.25rem var(--color-primary);
     --shadow-raised: 0 0.75rem 2rem rgb(0 0 0 / 22%);
   }
@@ -735,6 +738,35 @@ input, select {
 .sheet-header h2 { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-copy { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 .sheet-body > p:has(> [data-privacy-policy]) { margin: 0; font-size: var(--text-sm); }
+
+/* Redesign 2026-11 §6 R3-2: the take result (S5), in a sheet over Practice and as the full screen of a past take. */
+.take-review { display: grid; gap: var(--space-3); min-inline-size: 0; }
+[data-sheet="take-review"] .sheet-header h2 { color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 650; }
+.take-review-headline { margin: 0; font-size: var(--text-2xl); font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; }
+.take-review-compare { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); }
+.take-review-reason, .take-review-none { margin: 0; line-height: var(--leading-body); }
+.take-review-graph { display: block; inline-size: 100%; block-size: auto; border-radius: var(--radius-md); background: var(--color-secondary); color: var(--color-primary); }
+.take-review-graph text { fill: var(--color-ink-muted); font-family: var(--font-sans); font-size: 0.625rem; }
+.take-review-reference rect { fill: var(--color-line-strong); opacity: 0.55; }
+.take-review-marks circle[data-spot-direction="low"] { stroke: var(--color-primary); }
+.take-review-marks circle[data-spot-direction="high"] { stroke: var(--color-review-high); }
+.take-review-graph [data-review-playhead] { color: var(--color-ink); }
+.take-review-spots { display: grid; margin: 0; padding: 0; list-style: none; }
+.take-review-spot { display: grid; grid-template-columns: 2.25rem 1rem minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); inline-size: 100%; min-block-size: var(--control-height); padding: var(--space-1) 0; border: 0; border-block-end: var(--border-hairline) solid var(--color-line); border-radius: 0; background: transparent; color: var(--color-ink); font: inherit; font-size: var(--text-sm); text-align: start; }
+.take-review-spots li:last-child .take-review-spot { border-block-end: 0; }
+.take-review-spot[aria-current="true"] { font-weight: 750; }
+.take-review-spot .spot-time { color: var(--color-ink-muted); font-variant-numeric: tabular-nums; }
+.take-review-spot .spot-text { min-inline-size: 0; white-space: nowrap; }
+.take-review-spot[data-spot-direction="low"] .spot-symbol, .take-review-spot[data-spot-direction="low"] .spot-word { color: var(--color-primary); }
+.take-review-spot[data-spot-direction="high"] .spot-symbol, .take-review-spot[data-spot-direction="high"] .spot-word { color: var(--color-review-high); }
+.take-review-spot .spot-play { display: grid; place-items: center; color: var(--color-primary); }
+.take-review-long-notes { display: grid; gap: var(--space-1); font-size: var(--text-sm); }
+.take-review-long-notes p { margin: 0; }
+.take-review-actions { display: grid; gap: var(--space-2); }
+.take-review-actions .button { inline-size: 100%; min-inline-size: 0; }
+.take-review-details { font-size: var(--text-sm); }
+.take-review-details summary { min-block-size: var(--control-height); color: var(--color-primary); font-weight: 750; text-align: center; }
+.take-review-details p { margin: var(--space-1) 0 0; }
 
 /* Redesign 2026-11 §4 R1-5: onboarding (S1), three steps with the step marker and a skip on each. */
 .onboarding { display: grid; align-content: start; gap: var(--space-6); }
