@@ -7,7 +7,7 @@ export const APP_LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
 
 export type AppLocale = (typeof APP_LOCALES)[number];
 export type LanguagePreference = 'system' | AppLocale;
-export type PracticeRuntimeMessageKey = 'playing' | 'preparing-shift' | 'rest' | 'paused' | 'interrupted' | 'backgrounded' | 'complete' | 'recording-limit' | 'take-armed' | 'take-not-saved';
+export type PracticeRuntimeMessageKey = 'playing' | 'preparing-shift' | 'rest' | 'paused' | 'interrupted' | 'backgrounded' | 'complete' | 'recording-limit' | 'take-armed' | 'take-not-saved' | 'take-start-too-slow' | 'take-write-failed';
 
 export interface PracticeRuntimeMessageParameters {
   pass?: number;
@@ -1549,7 +1549,9 @@ export function practiceRuntimeMessage(
       complete: '설정한 반복 연습이 끝났습니다.',
       'recording-limit': '최대 10분에 도달해 녹음을 저장합니다.',
       'take-armed': '다음 반복을 녹음해요',
-      'take-not-saved': '끝까지 부르지 않아 저장하지 않았어요'
+      'take-not-saved': '끝까지 부르지 않아 저장하지 않았어요',
+      'take-start-too-slow': '녹음을 시작하지 못해 저장하지 않았어요',
+      'take-write-failed': '녹음을 저장하지 못해 이 테이크는 저장하지 않았어요'
     },
     en: {
       playing: `Playing pass ${pass}.`,
@@ -1561,7 +1563,9 @@ export function practiceRuntimeMessage(
       complete: 'The scheduled practice repeats are complete.',
       'recording-limit': 'The 10-minute limit was reached. Saving the recording.',
       'take-armed': 'Recording the next repeat',
-      'take-not-saved': 'Not saved: not sung to the end'
+      'take-not-saved': 'Not saved: not sung to the end',
+      'take-start-too-slow': 'Not saved: the recording did not start',
+      'take-write-failed': 'Not saved: the recording could not be saved'
     },
     ja: {
       playing: `${pass}回目を再生中です。`,
@@ -1573,7 +1577,9 @@ export function practiceRuntimeMessage(
       complete: '設定した反復練習が終了しました。',
       'recording-limit': '10分の上限に達したため、録音を保存します。',
       'take-armed': '次の反復を録音します',
-      'take-not-saved': '最後まで歌わず、保存しませんでした'
+      'take-not-saved': '最後まで歌わず、保存しませんでした',
+      'take-start-too-slow': '録音が始まらず、保存しませんでした',
+      'take-write-failed': '保存に失敗し、このテイクは保存しませんでした'
     },
     'zh-CN': {
       playing: `正在播放第 ${pass} 次。`,
@@ -1585,7 +1591,9 @@ export function practiceRuntimeMessage(
       complete: '设定的重复练习已完成。',
       'recording-limit': '已达到 10 分钟上限，正在保存录音。',
       'take-armed': '将录制下一次重复',
-      'take-not-saved': '没有唱到最后，所以没有保存'
+      'take-not-saved': '没有唱到最后，所以没有保存',
+      'take-start-too-slow': '录音没有开始，所以没有保存',
+      'take-write-failed': '保存失败，这次录音没有保存'
     },
     'zh-TW': {
       playing: `正在播放第 ${pass} 次。`,
@@ -1597,7 +1605,9 @@ export function practiceRuntimeMessage(
       complete: '設定的重複練習已完成。',
       'recording-limit': '已達 10 分鐘上限，正在儲存錄音。',
       'take-armed': '將錄製下一次重複',
-      'take-not-saved': '沒有唱到最後，所以沒有儲存'
+      'take-not-saved': '沒有唱到最後，所以沒有儲存',
+      'take-start-too-slow': '錄音沒有開始，所以沒有儲存',
+      'take-write-failed': '儲存失敗，這次錄音沒有儲存'
     },
     es: {
       playing: `Reproduciendo repetición ${pass}.`,
@@ -1609,7 +1619,9 @@ export function practiceRuntimeMessage(
       complete: 'Las repeticiones programadas terminaron.',
       'recording-limit': 'Se alcanzó el límite de 10 minutos. Guardando la grabación.',
       'take-armed': 'Se grabará la próxima repetición',
-      'take-not-saved': 'No guardado: no llegaste al final'
+      'take-not-saved': 'No guardado: no llegaste al final',
+      'take-start-too-slow': 'No guardado: la grabación no empezó',
+      'take-write-failed': 'No guardado: no se pudo guardar'
     }
   };
   return messages[locale][key];

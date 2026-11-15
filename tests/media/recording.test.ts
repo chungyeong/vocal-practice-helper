@@ -2,6 +2,7 @@ import {
   choosePlayableRecordingMimeType,
   chooseRecordingMimeType,
   requestRecordingStreams,
+  prepareLocalRecording,
   startLocalRecording,
   type ActiveLocalRecording,
   type MediaDevicesLike,
@@ -195,6 +196,10 @@ function createRecordingHarness(config: RecordingHarnessConfig = {}) {
       this.dispatch('dataavailable', { data: blob });
     }
 
+    emitEvent(type: string) {
+      this.dispatch(type, {});
+    }
+
     private dispatch(type: string, event: { data?: Blob }) {
       this.listeners.get(type)?.forEach((listener) => listener(event));
     }
@@ -269,6 +274,19 @@ function createRecordingHarness(config: RecordingHarnessConfig = {}) {
     sink,
     videoElement,
     visibilityListeners,
+    prepare: (overrides: Partial<HardenedStartRecordingOptions> = {}) => prepareLocalRecording({
+      recordingId: 'recording-1',
+      templateId: 'song-template',
+      sink,
+      includeCamera: config.includeCamera,
+      mediaDevices: { getUserMedia },
+      mediaSupport: support,
+      createRecorder,
+      onFallback,
+      onFatalError,
+      now: () => 10,
+      ...overrides
+    } as StartRecordingOptions),
     start: (overrides: Partial<HardenedStartRecordingOptions> = {}) => startHardenedRecording({
       recordingId: 'recording-1',
       templateId: 'song-template',
@@ -1026,6 +1044,132 @@ describe('take recording (R3-1)', () => {
 
       await expect(withTimeout(active.discard(), 'discard with delete failure')).rejects.toBe(discardError);
     });
+  });
+});
+
+// Redesign 2026-11 §6 R3-1 (ADV-F2): the take is prepared when the button is pressed (microphone, camera, draft) and
+// the recorder starts when the pass is decided, so the pass can wait for it.
+describe('a recording prepared before it starts (R3-1)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the microphone and makes the draft without starting the recorder', async () => {
+    const harness = createRecordingHarness();
+
+    const prepared = await withTimeout(harness.prepare(), 'prepare');
+
+    expect(prepared.hasVideo).toBe(false);
+    expect(harness.getUserMedia).toHaveBeenCalledOnce();
+    expect(harness.drafts).toHaveLength(1);
+    expect(harness.recorderInstances).toHaveLength(1);
+    expect(harness.recorderInstances[0].state).toBe('inactive');
+    expect(harness.microphoneTrack.stop).not.toHaveBeenCalled();
+  });
+
+  it('starts the recorder on start and settles started only when the recorder reports that it runs', async () => {
+    const harness = createRecordingHarness();
+    const prepared = await withTimeout(harness.prepare(), 'prepare');
+
+    const { started } = await withTimeout(prepared.start({ afterWait: true }), 'start');
+    let settled = false;
+    void started.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+
+    expect(harness.recorderInstances[0].state).toBe('recording');
+    expect(settled).toBe(false);
+    harness.recorderInstances[0].emitEvent('start');
+    await withTimeout(started, 'started');
+    expect(settled).toBe(true);
+  });
+
+  it('rejects started when the recorder reports an error', async () => {
+    const harness = createRecordingHarness();
+    const prepared = await withTimeout(harness.prepare(), 'prepare');
+    const { started } = await withTimeout(prepared.start({ afterWait: true }), 'start');
+
+    harness.recorderInstances[0].emitEvent('error');
+
+    await expect(withTimeout(started, 'started')).rejects.toThrow('The recorder could not start.');
+  });
+
+  it('counts the length of a recording started after a wait from the start of the recorder, and its elapsed time too', async () => {
+    const harness = createRecordingHarness();
+    let clock = 1_000;
+    const prepared = await withTimeout(harness.prepare({ now: () => clock }), 'prepare');
+    clock = 6_000;
+    const { recording } = await withTimeout(prepared.start({ afterWait: true }), 'start');
+    clock = 6_700;
+
+    expect(recording.elapsedMs()).toBe(700);
+    await withTimeout(recording.stop(), 'stop');
+
+    expect(vi.mocked(harness.sink.finalizeRecording).mock.calls[0]?.[1]).toBe(700);
+  });
+
+  it('counts the length of a recording that is started at once from the making of its draft', async () => {
+    const harness = createRecordingHarness();
+    let clock = 1_000;
+    const active = await withTimeout(harness.start({ now: () => clock }), 'start');
+    clock = 1_900;
+
+    await withTimeout(active.stop(), 'stop');
+
+    expect(vi.mocked(harness.sink.finalizeRecording).mock.calls[0]?.[1]).toBe(900);
+  });
+
+  it('releases the microphone and discards the empty draft when a prepared recording is cancelled, and again does nothing', async () => {
+    const harness = createRecordingHarness();
+    const prepared = await withTimeout(harness.prepare(), 'prepare');
+
+    await withTimeout(prepared.cancel(), 'cancel');
+    await withTimeout(prepared.cancel(), 'second cancel');
+
+    expect(harness.microphoneTrack.stop).toHaveBeenCalledOnce();
+    expect(harness.sink.discardRecordingDraft).toHaveBeenCalledExactlyOnceWith('recording-1');
+    expect(harness.recorderInstances[0].state).toBe('inactive');
+  });
+
+  it('releases the camera too when a prepared camera recording is cancelled', async () => {
+    const harness = createRecordingHarness({ includeCamera: true });
+    const prepared = await withTimeout(harness.prepare({ includeCamera: true }), 'prepare');
+
+    await withTimeout(prepared.cancel(), 'cancel');
+
+    expect(harness.cameraTrack.stop).toHaveBeenCalled();
+    expect(harness.compositionTrack.stop).toHaveBeenCalled();
+  });
+
+  it('still discards the draft and reports the failure when releasing the microphone fails on cancel', async () => {
+    const harness = createRecordingHarness({ microphoneStopError: new Error('mic would not stop') });
+    const prepared = await withTimeout(harness.prepare(), 'prepare');
+
+    await expect(withTimeout(prepared.cancel(), 'cancel')).rejects.toThrow();
+
+    expect(harness.sink.discardRecordingDraft).toHaveBeenCalledOnce();
+  });
+
+  it('makes no draft and starts nothing when the microphone is refused while preparing', async () => {
+    const harness = createRecordingHarness();
+    harness.getUserMedia.mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
+
+    await expect(withTimeout(harness.prepare(), 'prepare')).rejects.toThrow('Denied');
+
+    expect(harness.drafts).toEqual([]);
+    expect(harness.recorderInstances).toEqual([]);
+  });
+
+  it('cleans up a prepared recording whose recorder cannot start, and rejects start', async () => {
+    const harness = createRecordingHarness({ recorderStartError: new Error('recorder refused') });
+    const prepared = await withTimeout(harness.prepare(), 'prepare');
+
+    await expect(withTimeout(prepared.start({ afterWait: true }), 'start')).rejects.toThrow('recorder refused');
+
+    expect(harness.microphoneTrack.stop).toHaveBeenCalled();
+    expect(harness.sink.discardRecordingDraft).toHaveBeenCalledOnce();
   });
 });
 

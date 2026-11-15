@@ -21,11 +21,12 @@ type RecordingOperationCoordinatorFactory = <Recording, Result>(
   stopRecording: (recording: Recording, intent: RecordingStopIntent) => Promise<Result>
 ) => RecordingOperationCoordinator<Recording, Result>;
 
-type AttachRecordingOrCleanup = <Recording extends { discard(): Promise<void> }, Result>(
+type AttachRecordingOrCleanup = <Recording extends { stop(): Promise<unknown>; discard(): Promise<void> }, Result>(
   coordinator: RecordingOperationCoordinator<Recording, Result>,
   token: RecordingOperationToken,
   recording: Recording,
-  onCleanupError?: (error: unknown) => void
+  onCleanupError?: (error: unknown) => void,
+  unattached?: RecordingStopIntent
 ) => Promise<boolean>;
 
 type ResolveStartedResourceOwnership = (
@@ -53,16 +54,17 @@ function createCoordinator<Recording, Result>(
   return coordinatorFactory(stopRecording);
 }
 
-function attachOrCleanup<Recording extends { discard(): Promise<void> }, Result>(
+function attachOrCleanup<Recording extends { stop(): Promise<unknown>; discard(): Promise<void> }, Result>(
   coordinator: RecordingOperationCoordinator<Recording, Result>,
   token: RecordingOperationToken,
   recording: Recording,
-  onCleanupError?: (error: unknown) => void
+  onCleanupError?: (error: unknown) => void,
+  unattached?: RecordingStopIntent
 ): Promise<boolean> {
   if (!attachRecordingOrCleanup) {
     throw new Error('attachRecordingOrCleanup is not implemented');
   }
-  return attachRecordingOrCleanup(coordinator, token, recording, onCleanupError);
+  return attachRecordingOrCleanup(coordinator, token, recording, onCleanupError, unattached);
 }
 
 function resolveResourceOwnership(
@@ -235,35 +237,37 @@ describe('recording lifecycle', () => {
     expect(coordinator.complete(second)).toBe(true);
   });
 
-  it('attaches an owned recording without discarding it', async () => {
+  it.each(['save', 'discard'] as const)('attaches an owned recording without stopping or discarding it (%s)', async (unattached) => {
+    const stop = vi.fn(async () => 'recording');
     const discard = vi.fn(async () => undefined);
-    const coordinator = createCoordinator<{ discard(): Promise<void> }, string>(async () => 'recording');
+    const coordinator = createCoordinator<{ stop(): Promise<string>; discard(): Promise<void> }, string>(async () => 'recording');
     const token = coordinator.begin();
     if (!token) {
       throw new Error('Recording operation was not created.');
     }
 
-    await expect(attachOrCleanup(coordinator, token, { discard })).resolves.toBe(true);
+    await expect(attachOrCleanup(coordinator, token, { stop, discard }, undefined, unattached)).resolves.toBe(true);
 
+    expect(stop).not.toHaveBeenCalled();
     expect(discard).not.toHaveBeenCalled();
     expect(coordinator.isActive(token)).toBe(true);
   });
 
   it('awaits a rejected attach cleanup before releasing ownership', async () => {
     let finishCleanup: (() => void) | undefined;
-    const discard = vi.fn(() => new Promise<void>((resolve) => {
+    const stop = vi.fn(() => new Promise<void>((resolve) => {
       finishCleanup = resolve;
     }));
-    const coordinator = createCoordinator<{ discard(): Promise<void> }, void>(async () => undefined);
+    const coordinator = createCoordinator<{ stop(): Promise<void>; discard(): Promise<void> }, void>(async () => undefined);
     const token = coordinator.begin();
     if (!token) {
       throw new Error('Recording operation was not created.');
     }
     expect(coordinator.markFatal(token)).toBe(true);
 
-    const attached = attachOrCleanup(coordinator, token, { discard });
+    const attached = attachOrCleanup(coordinator, token, { stop, discard: async () => undefined });
 
-    expect(discard).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledOnce();
     expect(coordinator.begin()).toBeNull();
     finishCleanup?.();
     await expect(attached).resolves.toBe(false);
@@ -275,7 +279,7 @@ describe('recording lifecycle', () => {
     const onCleanupError = vi.fn(() => {
       throw new Error('observer failed');
     });
-    const coordinator = createCoordinator<{ discard(): Promise<void> }, never>(() => Promise.reject(new Error('unused')));
+    const coordinator = createCoordinator<{ stop(): Promise<never>; discard(): Promise<void> }, never>(() => Promise.reject(new Error('unused')));
     const token = coordinator.begin();
     if (!token) {
       throw new Error('Recording operation was not created.');
@@ -283,6 +287,7 @@ describe('recording lifecycle', () => {
     expect(coordinator.markFatal(token)).toBe(true);
 
     await expect(attachOrCleanup(coordinator, token, {
+      stop: () => Promise.reject(cleanupError),
       discard: () => Promise.reject(cleanupError)
     }, onCleanupError)).resolves.toBe(false);
 
@@ -290,10 +295,10 @@ describe('recording lifecycle', () => {
     expect(coordinator.begin()).not.toBeNull();
   });
 
-  // Redesign 2026-11 §6 R3-1: a take that was cut off while it started is never saved, in any recording mode.
-  it.each([['fatal write failure', 'fatal'], ['an abort that released ownership', 'complete']] as const)(
-    'discards a recording that could not be attached after %s and never finalizes it',
-    async (_name, how) => {
+  // Redesign 2026-11 §6 R3-1: a whole-song or free recording that cannot be attached is stopped as it was before the take
+  // model (it saves what it has); only a take of one repeat that was cut off is discarded and never saved.
+  describe.each([['fatal write failure', 'fatal'], ['an abort that released ownership', 'complete']] as const)('a recording that could not be attached after %s', (_name, how) => {
+    function unattachedRecording() {
       const finalize = vi.fn(async () => 'saved');
       const recording = { stop: finalize, discard: vi.fn(async () => undefined) };
       const coordinator = createCoordinator<typeof recording, string>((target, intent) => (
@@ -308,13 +313,27 @@ describe('recording lifecycle', () => {
       } else {
         coordinator.complete(token);
       }
+      return { recording, coordinator, token, finalize };
+    }
+
+    it('is stopped, so it saves what it has, by default (a whole-song or free recording)', async () => {
+      const { recording, coordinator, token, finalize } = unattachedRecording();
 
       await expect(attachOrCleanup(coordinator, token, recording)).resolves.toBe(false);
 
+      expect(finalize).toHaveBeenCalledOnce();
+      expect(recording.discard).not.toHaveBeenCalled();
+    });
+
+    it('is discarded and never finalized when it is a take of one repeat', async () => {
+      const { recording, coordinator, token, finalize } = unattachedRecording();
+
+      await expect(attachOrCleanup(coordinator, token, recording, undefined, 'discard')).resolves.toBe(false);
+
       expect(recording.discard).toHaveBeenCalledOnce();
       expect(finalize).not.toHaveBeenCalled();
-    }
-  );
+    });
+  });
 
   it('stops a resource acquired after ownership became inactive and waits for cleanup', async () => {
     let finishStart: (() => void) | undefined;

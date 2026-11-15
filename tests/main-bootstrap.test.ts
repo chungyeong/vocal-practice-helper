@@ -53,14 +53,22 @@ const harness = vi.hoisted(() => ({
   stopRecording: null as (() => Promise<LocalRecording>) | null,
   /** While set, a recorder writes a draft and its chunk, saves with the take it is asked for at its stop and deletes the draft on a discard. */
   realisticRecording: false,
-  /** The recorders main.ts started while realisticRecording was set, with how often each was stopped (saved) and discarded. */
-  takeRecordings: [] as Array<{ options: StartRecordingOptions; stops: number; discards: number }>,
-  /** While set, a recorder waits for it before it is started (the microphone and the recorder come up late). */
+  /** Every recorder main.ts got (prepared or started), with how often it was stopped (saved), discarded and cancelled. */
+  takeRecordings: [] as Array<{ options: StartRecordingOptions; stops: number; discards: number; cancels: number; started: boolean }>,
+  /** The options of every recording main.ts prepared before it was started (a take that waits for its pass). */
+  recordingPrepares: [] as StartRecordingOptions[],
+  /** While set, getting a recorder ready waits for it (the microphone permission prompt is open). */
   recordingStartGate: null as Promise<void> | null,
-  /** While set, starting a recorder fails with it. */
+  /** While set, getting a recorder ready fails with it (the microphone is refused). */
   recordingStartFailure: null as unknown,
+  /** While set, a prepared recorder reports that it runs only when this settles. */
+  recorderStartedGate: null as Promise<void> | null,
+  /** While set, a prepared recorder reports an error instead of running. */
+  recorderStartFailure: null as unknown,
   /** While set, a song pass waits for it before it reports it started (a key render takes its time). */
   playGate: null as Promise<void> | null,
+  /** While set, deleting a take's recording fails after it was counted. */
+  failRecordingDiscard: false,
   /** How often a frame target was resolved. */
   frameTargetCalls: 0,
   /** Song audio engines main.ts created; a test moves their playback position. */
@@ -85,6 +93,8 @@ const harness = vi.hoisted(() => ({
   songInterruptions: [] as Array<() => void>,
   /** While set, pausing the song audio engine throws. */
   failSongPause: false,
+  /** How often main.ts paused the song audio engine. */
+  songPauses: 0,
   /** While set, deleting the database fails with an error other than a blocked deletion. */
   failDeleteDatabase: false,
   /** While set, deleting the database fails as blocked by another open connection. */
@@ -216,6 +226,7 @@ vi.mock('../src/audio/engine', () => ({
       return undefined;
     }
     async pause() {
+      harness.songPauses += 1;
       if (harness.failSongPause) {
         throw new Error(INTERNAL_ERROR_TEXT);
       }
@@ -307,39 +318,19 @@ vi.mock('../src/audio/next-live-pitch-monitor', async (importOriginal) => {
 vi.mock('../src/media/export', () => ({ createWebExportPort: () => ({}), exportLocalRecording: async () => 'downloaded' }));
 vi.mock('../src/media/recording', async (importOriginal) => {
   const original = await importOriginal<typeof import('../src/media/recording')>();
-  return {
-    ...original,
-    startLocalRecording: async (options: StartRecordingOptions): Promise<ActiveLocalRecording> => {
-      harness.recordingStarts.push(options);
-      if (harness.recordingStartGate) {
-        await harness.recordingStartGate;
-      }
-      if (harness.recordingStartFailure) {
-        throw harness.recordingStartFailure;
-      }
-      if (harness.realisticRecording) {
-        const startedAt = Date.now();
-        const record = { options, stops: 0, discards: 0 };
-        harness.takeRecordings.push(record);
-        const sink = options.sink;
-        await sink.startRecordingDraft({
-          id: options.recordingId, templateId: options.templateId, mimeType: 'audio/webm', hasVideo: false,
-          width: null, height: null, frameRate: null, audioBitrate: 128_000, durationMs: 0, createdAt: startedAt
-        });
-        await sink.appendRecordingChunk(options.recordingId, new Blob(['take'], { type: 'audio/webm' }));
-        return {
-          hasVideo: false,
-          stop: async () => {
-            record.stops += 1;
-            return sink.finalizeRecording(options.recordingId, 1_000, options.getPitchSamples?.() ?? [], options.getTake?.());
-          },
-          discard: async () => {
-            record.discards += 1;
-            await sink.discardRecordingDraft(options.recordingId);
-          },
-          elapsedMs: () => Date.now() - startedAt
-        };
-      }
+  interface FakeRecord { options: StartRecordingOptions; stops: number; discards: number; cancels: number; started: boolean }
+  // A recorder that writes a draft and its piece, saves with the take it is asked for when it is stopped (as the real
+  // one does, after its own clean-up has run) and deletes the draft when it is discarded or cancelled.
+  const writeDraft = async (options: StartRecordingOptions) => {
+    await options.sink.startRecordingDraft({
+      id: options.recordingId, templateId: options.templateId, mimeType: 'audio/webm', hasVideo: false,
+      width: null, height: null, frameRate: null, audioBitrate: 128_000, durationMs: 0, createdAt: Date.now()
+    });
+    await options.sink.appendRecordingChunk(options.recordingId, new Blob(['take'], { type: 'audio/webm' }));
+  };
+  const activeRecording = (record: FakeRecord, startedAt: number): ActiveLocalRecording => {
+    const { options } = record;
+    if (!harness.realisticRecording) {
       return {
         hasVideo: false,
         stop: () => {
@@ -350,6 +341,75 @@ vi.mock('../src/media/recording', async (importOriginal) => {
         },
         discard: async () => undefined,
         elapsedMs: () => 0
+      };
+    }
+    return {
+      hasVideo: false,
+      stop: async () => {
+        record.stops += 1;
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+        return options.sink.finalizeRecording(options.recordingId, 1_000, options.getPitchSamples?.() ?? [], options.getTake?.());
+      },
+      discard: async () => {
+        record.discards += 1;
+        if (harness.failRecordingDiscard) {
+          throw new Error('the recording could not be deleted');
+        }
+        await options.sink.discardRecordingDraft(options.recordingId);
+      },
+      elapsedMs: () => Date.now() - startedAt
+    };
+  };
+  const newRecord = (options: StartRecordingOptions): FakeRecord => {
+    const record = { options, stops: 0, discards: 0, cancels: 0, started: false };
+    harness.takeRecordings.push(record);
+    return record;
+  };
+  const beforeRecorder = async () => {
+    if (harness.recordingStartGate) {
+      await harness.recordingStartGate;
+    }
+    if (harness.recordingStartFailure) {
+      throw harness.recordingStartFailure;
+    }
+  };
+  return {
+    ...original,
+    startLocalRecording: async (options: StartRecordingOptions): Promise<ActiveLocalRecording> => {
+      harness.recordingStarts.push(options);
+      await beforeRecorder();
+      const record = newRecord(options);
+      if (harness.realisticRecording) {
+        await writeDraft(options);
+      }
+      record.started = true;
+      return activeRecording(record, Date.now());
+    },
+    prepareLocalRecording: async (options: StartRecordingOptions) => {
+      harness.recordingPrepares.push(options);
+      await beforeRecorder();
+      const record = newRecord(options);
+      if (harness.realisticRecording) {
+        await writeDraft(options);
+      }
+      return {
+        hasVideo: false,
+        start: async () => {
+          harness.recordingStarts.push(options);
+          record.started = true;
+          const started = harness.recorderStartFailure
+            ? Promise.reject(harness.recorderStartFailure)
+            : (harness.recorderStartedGate ?? Promise.resolve());
+          return { recording: activeRecording(record, Date.now()), started };
+        },
+        cancel: async () => {
+          record.cancels += 1;
+          if (harness.realisticRecording) {
+            await options.sink.discardRecordingDraft(options.recordingId);
+          }
+        }
       };
     }
   };
@@ -687,9 +747,13 @@ beforeEach(() => {
   harness.stopRecording = null;
   harness.realisticRecording = false;
   harness.takeRecordings = [];
+  harness.recordingPrepares = [];
   harness.recordingStartGate = null;
   harness.recordingStartFailure = null;
+  harness.recorderStartedGate = null;
+  harness.recorderStartFailure = null;
   harness.playGate = null;
+  harness.failRecordingDiscard = false;
   harness.frameTargetCalls = 0;
   harness.audioEngines = [];
   harness.playedSegments = [];
@@ -703,6 +767,7 @@ beforeEach(() => {
   harness.songPassEnds = [];
   harness.songInterruptions = [];
   harness.failSongPause = false;
+  harness.songPauses = 0;
   harness.failDeleteDatabase = false;
   harness.blockDeleteDatabase = false;
   harness.deleteDatabaseCalls = 0;
@@ -3367,17 +3432,17 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     await expect(readClipboard()).resolves.toBeNull();
   });
 
-  async function addFromLink(root: HTMLElement): Promise<PracticeTemplate> {
+  async function addFromLink(root: HTMLElement, videoId = VIDEO): Promise<PracticeTemplate> {
     click(root, '[data-action="open-youtube-link-sheet"]');
     const input = root.querySelector<HTMLInputElement>('input[name="youtube-link"]');
     if (!input) {
       throw new Error('no link field');
     }
-    input.value = `Watch: https://www.youtube.com/watch?v=${VIDEO}&t=30s`;
+    input.value = `Watch: https://www.youtube.com/watch?v=${videoId}&t=30s`;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     click(root, '[data-action="open-youtube-link"]');
     await vi.waitFor(() => expect(currentView(root)).toBe('practice'), COLD_BOOT_WAIT);
-    const song = (await harness.realStore?.listTemplates())?.find(isYouTubeTemplate);
+    const song = (await harness.realStore?.listTemplates())?.find((template) => isYouTubeTemplate(template) && template.source.videoId === videoId);
     if (!song) {
       throw new Error('no YouTube song was stored');
     }
@@ -3607,6 +3672,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
       click(root, '[data-action="toggle-playback"]');
       await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
       await vi.waitFor(() => expect(player().state).toBe(1));
+      await settle();
 
       player().tap(0);
       await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'), { timeout: 6_000 });
@@ -3626,11 +3692,88 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
       click(root, '[data-action="toggle-playback"]');
       await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
       await vi.waitFor(() => expect(player().state).toBe(1));
+      await settle();
 
       player().tap(0);
       await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'), { timeout: 6_000 });
 
       expect((await savedTake()).take).toMatchObject({ mode: 'free', section: null, source: null, passStartAudioMs: null });
+    });
+
+    // Redesign 2026-11 §6 R3-1 (ADV-F1): the rate saved is the one the player applied when the pass began to play.
+    it('saves the rate the player applied when it was still loading at Play, once it is ready', async () => {
+      FakeMainPlayer.becomesReady = false;
+      const root = await boot();
+      await addFromLink(root);
+      await vi.waitFor(() => expect(FakeMainPlayer.created).toHaveLength(1));
+      await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+      harness.appOptions?.onTempoRateChange?.(0.75);
+      click(root, '[data-action="toggle-recording"]');
+      click(root, '[data-action="confirm-start-recording"]');
+      await vi.waitFor(() => expect(buttonState(root)).toBe('armed'));
+      click(root, '[data-action="toggle-playback"]');
+      await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(1));
+      await settle();
+
+      player().isReady = true;
+      player().options.events.onReady({ target: player() });
+      await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
+      await vi.waitFor(() => expect(player().state).toBe(1));
+      await settle();
+      player().tap(0);
+      await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'), { timeout: 6_000 });
+
+      expect(player().calls).toContain('rate:0.75');
+      expect((await savedTake()).take?.tempoRate).toBe(0.75);
+    });
+
+    // Redesign 2026-11 §6 R3-1: a whole recording of a video of unknown length is still a whole recording of YouTube, without a section.
+    it('saves a whole recording of a video whose length was never told as a whole recording of YouTube', async () => {
+      harness.stored = storedSettings({ wholeSongRecording: true });
+      const root = await boot();
+      await addFromLink(root);
+      await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+      player().getDuration = () => 0;
+      click(root, '[data-action="toggle-recording"]');
+      click(root, '[data-action="confirm-start-recording"]');
+      await vi.waitFor(() => expect(buttonState(root)).toBe('recording'));
+      click(root, '[data-action="toggle-recording"]');
+      await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'), { timeout: 6_000 });
+
+      expect((await savedTake()).take).toMatchObject({ mode: 'whole', section: null, source: 'youtube', semitones: 0, tempoRate: 1 });
+    });
+
+    // The length of the video that was shown before must not be taken for the length of the next one.
+    it('does not give a take of a video of unknown length the length told for the video before it', async () => {
+      const root = await boot();
+      const first = await addFromLink(root);
+      await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+      // The first video tells its length (200 s) once it plays.
+      click(root, '[data-action="toggle-playback"]');
+      await vi.waitFor(async () => expect((await harness.realStore?.getTemplate(first.id))?.source.durationSec).toBe(200));
+      click(root, '[data-action="toggle-playback"]');
+      await vi.waitFor(() => expect(player().state).toBe(2));
+
+      // A second video, whose length is never told.
+      click(root, '[data-action="open-library"]');
+      await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+      await addFromLink(root, 'abcdefghijk');
+      await vi.waitFor(() => expect(FakeMainPlayer.created).toHaveLength(2));
+      const second = FakeMainPlayer.created[1];
+      second.getDuration = () => 0;
+      second.getVideoUrl = () => 'https://www.youtube.com/watch?v=abcdefghijk';
+      await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+      click(root, '[data-action="toggle-recording"]');
+      click(root, '[data-action="confirm-start-recording"]');
+      await vi.waitFor(() => expect(buttonState(root)).toBe('armed'));
+      click(root, '[data-action="toggle-playback"]');
+      await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
+      await vi.waitFor(() => expect(second.state).toBe(1));
+      await settle();
+      second.tap(0);
+      await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'), { timeout: 6_000 });
+
+      expect((await savedTake()).take).toMatchObject({ mode: 'free', section: null });
     });
 
     it('deletes the take and says so when the video fails during it', async () => {
@@ -4010,6 +4153,55 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     return button;
   }
 
+  /** Holds back the timers of the given delays, so a test fires them itself; every other timer runs as it is. */
+  function captureTimers(...delays: number[]): Map<number, Array<() => void>> {
+    const captured = new Map<number, Array<() => void>>(delays.map((delay) => [delay, []]));
+    const realSetTimeout = window.setTimeout.bind(window);
+    vi.spyOn(window, 'setTimeout').mockImplementation(((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+      const held = timeout === undefined ? undefined : captured.get(timeout);
+      if (held && typeof handler === 'function') {
+        held.push(handler as () => void);
+        return 0;
+      }
+      return realSetTimeout(handler, timeout, ...args);
+    }) as typeof window.setTimeout);
+    return captured;
+  }
+
+  /** Records whether the text was ever put on the screen, also when it was gone again before a test looked. */
+  function watchForText(root: HTMLElement, text: string): { appeared: () => boolean; stop: () => void } {
+    let seen = false;
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        const added = Array.from(mutation.addedNodes).some((node) => node.textContent?.includes(text));
+        if (added || (mutation.type === 'characterData' && mutation.target.textContent?.includes(text))) {
+          seen = true;
+        }
+      }
+    });
+    observer.observe(root, { childList: true, subtree: true, characterData: true });
+    return {
+      appeared: () => {
+        for (const mutation of observer.takeRecords()) {
+          if (Array.from(mutation.addedNodes).some((node) => node.textContent?.includes(text))) {
+            seen = true;
+          }
+        }
+        return seen || (root.textContent ?? '').includes(text);
+      },
+      stop: () => observer.disconnect()
+    };
+  }
+
+  /** A promise a test settles itself. */
+  function gate(): { promise: Promise<void>; open: () => void } {
+    let open: () => void = () => undefined;
+    const promise = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return { promise, open };
+  }
+
   const buttonState = (root: HTMLElement) => recordButton(root).dataset.recordingState;
 
   async function openSong(root: HTMLElement): Promise<void> {
@@ -4200,13 +4392,27 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     expect(take.pitchSamples?.map((sample) => sample.sourceTimeSec)).toEqual([null, 6]);
   });
 
-  it('measures a pass that started before the recording existed as a negative start', async () => {
+  // Redesign 2026-11 §6 R3-1 (ADV-F2): the recording of a take is prepared when the button is pressed, and the pass is
+  // played only after the recorder runs, so the first sound is never missed and the pass starts at 0 ms or later.
+  it('prepares the recording when the button is pressed and starts the recorder when the pass is decided', async () => {
+    const root = await boot();
+    await openSong(root);
+
+    await armTake(root);
+
+    expect(harness.recordingPrepares).toHaveLength(1);
+    expect(harness.recordingStarts).toHaveLength(0);
+    expect(harness.takeRecordings[0]).toMatchObject({ started: false, cancels: 0 });
+    await playSong(root);
+    await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(1));
+    expect(harness.takeRecordings[0].started).toBe(true);
+  });
+
+  it('plays the pass only after the recorder reports that it runs, and saves the pass start as 0 ms or later', async () => {
     let nowMs = 1_000_000;
     vi.spyOn(Date, 'now').mockImplementation(() => nowMs);
-    let release: () => void = () => undefined;
-    harness.recordingStartGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const running = gate();
+    harness.recorderStartedGate = running.promise;
     const root = await boot();
     await openSong(root);
     await armTake(root);
@@ -4214,36 +4420,129 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(1));
     await settle();
 
-    // The song sounds at once; the recorder is up 300 ms later.
+    // The recorder was started but does not run yet: nothing of the song sounds.
+    expect(harness.playedKeys).toEqual([]);
+    expect(buttonState(root)).not.toBe('take-recording');
     nowMs = 1_000_300;
-    release();
+    running.open();
     await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
+    await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(1));
     endPass();
     await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
 
-    expect((await savedTake()).take?.passStartAudioMs).toBe(-300);
+    expect((await savedTake()).take?.passStartAudioMs).toBe(300);
   });
 
-  it('deletes the take of a repeat that ends before the recorder has started', async () => {
-    let release: () => void = () => undefined;
-    harness.recordingStartGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+  it('gives up a take whose recorder does not run within two seconds, says so, plays the pass and saves nothing', async () => {
+    const timers = captureTimers(2_000);
+    harness.recorderStartedGate = new Promise<void>(() => undefined);
     const root = await boot();
     await openSong(root);
     await armTake(root);
-    await playSong(root);
-    await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(1));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(timers.get(2_000)).toHaveLength(1));
+    await settle();
+    expect(harness.playedKeys).toEqual([]);
 
-    endPass();
-    release();
-    await settle(30);
+    timers.get(2_000)?.[0]();
+    await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(1));
+    await vi.waitFor(() => expect(buttonState(root)).toBe('idle'));
+    await settle();
 
-    // The pass ended before the recording existed: it is not a take of the whole pass.
-    expect(harness.takeRecordings[0]?.stops ?? 0).toBe(0);
+    expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'take-start-too-slow'));
+    expect(harness.takeRecordings[0]).toMatchObject({ stops: 0, discards: 1 });
+    expect(transport(root)).toBe('playing');
     expect(await savedRecordings()).toEqual([]);
     expect(await leftDrafts()).toEqual([]);
+  });
+
+  it('shows the start failure and ends the take, and plays the pass, when the recorder reports an error', async () => {
+    harness.recorderStartFailure = new Error('the recorder could not start');
+    const root = await boot();
+    await openSong(root);
+    await armTake(root);
+
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(buttonState(root)).toBe('idle'));
+    await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(1));
+    await settle();
+
+    expect(harness.takeRecordings[0]).toMatchObject({ stops: 0, discards: 1 });
+    expect(await savedRecordings()).toEqual([]);
+    expect(await leftDrafts()).toEqual([]);
+  });
+
+  it('releases what was prepared when the waiting is ended by a second press, and starts nothing', async () => {
+    const root = await boot();
+    await openSong(root);
+    await armTake(root);
+
+    click(root, '[data-action="toggle-recording"]');
+    await vi.waitFor(() => expect(buttonState(root)).toBe('idle'));
+    await settle();
+    await playSong(root);
+
+    expect(harness.takeRecordings[0]).toMatchObject({ cancels: 1, started: false });
+    expect(harness.recordingStarts).toHaveLength(0);
+    expect(await leftDrafts()).toEqual([]);
+  });
+
+  it('releases what was prepared when the student leaves while the button waits', async () => {
+    const root = await boot();
+    await openSong(root);
+    await armTake(root);
+
+    click(root, '[data-action="open-library"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+    await settle();
+
+    expect(harness.takeRecordings[0].cancels).toBe(1);
+    expect(await leftDrafts()).toEqual([]);
+  });
+
+  it('releases the prepared recording when the microphone fails while the button waits', async () => {
+    const root = await boot();
+    await openSong(root);
+    await armTake(root);
+
+    startedMonitor().onFailure?.(new Error(INTERNAL_ERROR_TEXT));
+    await vi.waitFor(() => expect(buttonState(root)).toBe('idle'));
+    await settle();
+
+    expect(harness.takeRecordings[0].cancels).toBe(1);
+    expect(await leftDrafts()).toEqual([]);
+  });
+
+  it('does not arm when the microphone is refused while the recording is prepared, and shows why', async () => {
+    harness.recordingStartFailure = new DOMException('Permission denied', 'NotAllowedError');
+    const root = await boot();
+    await openSong(root);
+
+    await pressRecord(root);
+    await settle();
+
     expect(buttonState(root)).toBe('idle');
+    expect(practiceMessage(root)).toBe(uiFeedbackMessage('en', 'microphone-recording'));
+    expect(root.textContent).not.toContain(ARMED);
+    await playSong(root);
+    expect(harness.recordingStarts).toHaveLength(0);
+  });
+
+  it('holds the record button while the recording is prepared', async () => {
+    const prompt = gate();
+    harness.recordingStartGate = prompt.promise;
+    const root = await boot();
+    await openSong(root);
+
+    click(root, '[data-action="toggle-recording"]');
+    click(root, '[data-action="confirm-start-recording"]');
+    await settle();
+    expect(recordButton(root).disabled).toBe(true);
+    expect(buttonState(root)).toBe('idle');
+    prompt.open();
+
+    await vi.waitFor(() => expect(buttonState(root)).toBe('armed'));
+    expect(recordButton(root).disabled).toBe(false);
   });
 
   it('saves the whole song as one recording when the whole-song switch is on', async () => {
@@ -4315,6 +4614,7 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     expect(harness.takeRecordings[0]).toMatchObject({ stops: 0, discards: 1 });
     expect(await savedRecordings()).toEqual([]);
     expect(await leftDrafts()).toEqual([]);
+    expect(practiceMessage(root)).toBe(NOT_SAVED);
   });
 
   it('deletes the take when the system interrupts the song during it', async () => {
@@ -4334,21 +4634,26 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
   it('deletes the take without a notice when the student ends the practice during it', async () => {
     const root = await boot();
     await recordTake(root);
+    const notice = watchForText(root, NOT_SAVED);
 
     click(root, '[data-action="open-library"]');
     await vi.waitFor(() => expect(currentView(root)).toBe('home'));
     await vi.waitFor(() => expect(harness.takeRecordings[0].discards).toBe(1));
+    await settle();
 
     expect(harness.takeRecordings[0].stops).toBe(0);
     expect(await savedRecordings()).toEqual([]);
     expect(await leftDrafts()).toEqual([]);
-    expect(root.textContent).not.toContain(NOT_SAVED);
+    // Not shown even for a moment: there is no screen for it.
+    expect(notice.appeared()).toBe(false);
+    notice.stop();
   });
 
   it('ends the waiting without a notice when the student ends the practice, and a later practice starts unarmed', async () => {
     const root = await boot();
     await openSong(root);
     await armTake(root);
+    const notice = watchForText(root, NOT_SAVED);
 
     click(root, '[data-action="open-library"]');
     await vi.waitFor(() => expect(currentView(root)).toBe('home'));
@@ -4357,7 +4662,8 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
 
     expect(buttonState(root)).toBe('idle');
     expect(harness.recordingStarts).toHaveLength(0);
-    expect(root.textContent).not.toContain(NOT_SAVED);
+    expect(notice.appeared()).toBe(false);
+    notice.stop();
   });
 
   it('deletes the take when the microphone fails during it, and ends the waiting when it fails while waiting', async () => {
@@ -4372,6 +4678,8 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     expect(await savedRecordings()).toEqual([]);
     expect(await leftDrafts()).toEqual([]);
     expect(transport(root)).toBe('idle');
+    // The student stays on the Practice screen, so the take that was dropped is said so (the microphone notice is the retry gate).
+    expect(root.textContent).toContain(NOT_SAVED);
   });
 
   it('ends the waiting with only the microphone notice when the microphone fails while it waits', async () => {
@@ -4389,62 +4697,62 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
   });
 
   it('deletes a take that is still starting when its repeat is paused, and saves nothing', async () => {
-    let release: () => void = () => undefined;
-    harness.recordingStartGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const running = gate();
+    harness.recorderStartedGate = running.promise;
     const root = await boot();
     await openSong(root);
     await armTake(root);
-    await playSong(root);
+    click(root, '[data-action="toggle-playback"]');
     await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(1));
 
+    // Paused while the recorder starts: the pass starts once the recorder runs and is paused at once.
     click(root, '[data-action="toggle-playback"]');
-    await vi.waitFor(() => expect(transport(root)).toBe('paused'));
-    release();
+    await settle();
+    running.open();
     await vi.waitFor(() => expect(harness.takeRecordings[0]?.discards).toBe(1));
     await vi.waitFor(() => expect(buttonState(root)).toBe('idle'));
 
     // The recorder of a take that was cut off while it started is deleted, never finalized.
     expect(harness.takeRecordings[0].stops).toBe(0);
+    expect(harness.songPauses).toBeGreaterThan(0);
+    expect(transport(root)).toBe('paused');
     expect(await savedRecordings()).toEqual([]);
     expect(await leftDrafts()).toEqual([]);
   });
 
-  it('deletes a take that is still starting when the student ends the practice', async () => {
-    let release: () => void = () => undefined;
-    harness.recordingStartGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+  it('deletes a take that is still starting when the student ends the practice, and plays no pass', async () => {
+    const running = gate();
+    harness.recorderStartedGate = running.promise;
     const root = await boot();
     await openSong(root);
     await armTake(root);
-    await playSong(root);
+    click(root, '[data-action="toggle-playback"]');
     await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(1));
 
     click(root, '[data-action="open-library"]');
     await vi.waitFor(() => expect(currentView(root)).toBe('home'));
-    release();
+    running.open();
     await vi.waitFor(() => expect(harness.takeRecordings[0]?.discards).toBe(1));
+    await settle();
 
     expect(harness.takeRecordings[0].stops).toBe(0);
+    expect(harness.playedKeys).toEqual([]);
     expect(await savedRecordings()).toEqual([]);
     expect(await leftDrafts()).toEqual([]);
   });
 
-  it('does not take the record button while the recording starts', async () => {
-    let release: () => void = () => undefined;
-    harness.recordingStartGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+  it('does not take the record button while the recorder starts', async () => {
+    const running = gate();
+    harness.recorderStartedGate = running.promise;
     const root = await boot();
     await openSong(root);
     await armTake(root);
-    await playSong(root);
+    click(root, '[data-action="toggle-playback"]');
     await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(1));
+    await settle();
 
     expect(recordButton(root).disabled).toBe(true);
-    release();
+    running.open();
     await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
     expect(recordButton(root).disabled).toBe(false);
   });
@@ -4494,21 +4802,22 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     expect((await savedTake()).take?.mode).toBe('whole');
   });
 
-  it('shows the storage notice and ends the waiting when the take cannot start for lack of storage', async () => {
+  it('shows the storage notice and does not arm the button when the take cannot be prepared for lack of storage', async () => {
     stubLowStorage();
     const root = await boot();
     await openSong(root);
-    await armTake(root);
 
-    click(root, '[data-action="toggle-playback"]');
+    await pressRecord(root);
     await vi.waitFor(() => expect(practiceMessage(root)).toBe(uiFeedbackMessage('en', 'recording-storage-low')));
-    await vi.waitFor(() => expect(buttonState(root)).toBe('idle'));
 
+    expect(buttonState(root)).toBe('idle');
+    expect(harness.recordingPrepares).toHaveLength(0);
     expect(harness.recordingStarts).toHaveLength(0);
-    expect(transport(root)).toBe('playing');
+    await playSong(root);
+    expect(harness.recordingStarts).toHaveLength(0);
   });
 
-  it('shows the write failure, not the not-saved notice, when the recording cannot write during a take', async () => {
+  it('says the take was not saved when the recording cannot write during a take, with no other notice', async () => {
     const root = await boot();
     await recordTake(root);
 
@@ -4516,9 +4825,151 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     await vi.waitFor(() => expect(buttonState(root)).toBe('idle'));
     await settle();
 
-    expect(practiceMessage(root)).toBe(uiFeedbackMessage('en', 'recording-write-failed'));
+    expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'take-write-failed'));
+    expect(practiceMessage(root)).not.toBe(uiFeedbackMessage('en', 'recording-write-failed'));
     expect(harness.takeRecordings[0].stops).toBe(0);
     expect(await savedRecordings()).toEqual([]);
+  });
+
+  /** Moves the key by that many semitones, a step at a time as the key buttons do. */
+  function shiftKey(semitones: number): void {
+    for (let step = 0; step < Math.abs(semitones); step += 1) {
+      harness.appOptions?.onSemitoneChange?.(semitones > 0 ? 1 : -1);
+    }
+  }
+
+  // Redesign 2026-11 §6 R3-1 (ADV-F3): a microphone failure always stops the practice, also when the take cannot be deleted.
+  it('stops the practice when the microphone fails during a take, though the take could not be deleted', async () => {
+    const root = await boot();
+    await recordTake(root);
+    harness.failRecordingDiscard = true;
+    const songStops = harness.songStops;
+
+    startedMonitor().onFailure?.(new Error(INTERNAL_ERROR_TEXT));
+    await vi.waitFor(() => expect(harness.takeRecordings[0].discards).toBe(1));
+    await vi.waitFor(() => expect(transport(root)).toBe('idle'));
+
+    expect(harness.songStops).toBe(songStops + 1);
+    expect(buttonState(root)).toBe('idle');
+  });
+
+  // Redesign 2026-11 §6 R3-1: a take is the pass as it was sung; changes made during it belong to the passes after it.
+  it('saves the key, tempo and range of the pass that was sung, not the ones changed during it, with no rest between repeats', async () => {
+    harness.templates = [warmupTemplate(), songTemplate({ segment: SECTION, referencePitches: REFERENCE, loopCount: 2, restSeconds: 0, semitoneShift: 1, tempoRate: 0.8 })];
+    const root = await boot();
+    await recordTake(root);
+
+    shiftKey(3);
+    harness.appOptions?.onTempoRateChange?.(0.5);
+    await harness.appOptions?.onPracticeRangeChange?.('s1', { startSec: 8, endSec: 10, sourceDurationSec: 30 });
+    endPass();
+    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+
+    expect((await savedTake()).take).toMatchObject({
+      mode: 'section',
+      section: { startSec: 5, endSec: 12 },
+      semitones: 1,
+      tempoRate: 0.8,
+      reference: [expect.objectContaining({ timeSec: 0 }), expect.objectContaining({ timeSec: 6 }), expect.objectContaining({ timeSec: 9 })]
+    });
+  });
+
+  // Redesign 2026-11 §6 R3-1 (ADV-F4): a whole recording is of the first pass played after the press.
+  it('saves a whole recording at the key and tempo of the first pass played after the press, though they changed before Play', async () => {
+    harness.stored = storedSettings({ wholeSongRecording: true });
+    const root = await boot();
+    await openSong(root);
+    await pressRecord(root);
+    await vi.waitFor(() => expect(buttonState(root)).toBe('recording'));
+
+    shiftKey(2);
+    harness.appOptions?.onTempoRateChange?.(0.75);
+    await playSong(root);
+    shiftKey(-3);
+    harness.appOptions?.onTempoRateChange?.(0.5);
+    click(root, '[data-action="toggle-recording"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+
+    expect(harness.playedKeys[0]).toEqual({ semitoneShift: 2, tempoRate: 0.75 });
+    expect((await savedTake()).take).toMatchObject({ mode: 'whole', section: null, semitones: 2, tempoRate: 0.75, source: 'file' });
+  });
+
+  it('saves a whole recording started in the middle of a pass at the key and tempo that sound then', async () => {
+    harness.stored = storedSettings({ wholeSongRecording: true });
+    const root = await boot();
+    await openSong(root);
+    shiftKey(2);
+    harness.appOptions?.onTempoRateChange?.(0.75);
+    await playSong(root);
+
+    await pressRecord(root);
+    await vi.waitFor(() => expect(buttonState(root)).toBe('recording'));
+    shiftKey(-3);
+    click(root, '[data-action="toggle-recording"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+
+    expect((await savedTake()).take).toMatchObject({ mode: 'whole', semitones: 2, tempoRate: 0.75 });
+  });
+
+  // Redesign 2026-11 §6 R3-1 (NEW-1): only a section take is dropped when the write fails; a whole or free recording keeps what was saved.
+  it.each([
+    ['whole', true],
+    ['free', false]
+  ] as const)('keeps the saved part and says so when the write of a %s recording fails', async (kind, wholeSongRecording) => {
+    harness.stored = storedSettings({ wholeSongRecording });
+    const root = await boot();
+    if (kind === 'whole') {
+      await openSong(root);
+    } else {
+      click(root, '[data-action="open-my-songs"]');
+      click(root, '[data-warmup-row="w1"] [data-action="open-template"]');
+      await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
+    }
+    await pressRecord(root);
+    await vi.waitFor(() => expect(buttonState(root)).toBe('recording'));
+
+    harness.takeRecordings[0].options.onFatalError?.(new Error(INTERNAL_ERROR_TEXT));
+    await vi.waitFor(() => expect(buttonState(root)).toBe('idle'));
+    await settle();
+
+    expect(practiceMessage(root)).toBe(uiFeedbackMessage('en', 'recording-write-failed'));
+    expect(practiceMessage(root)).not.toBe(practiceRuntimeMessage('en', 'take-write-failed'));
+    expect(harness.takeRecordings[0].discards).toBe(0);
+  });
+
+  // Redesign 2026-11 §6 R3-1: a pause that fails in the background stops the song, and the take with it.
+  it('deletes the take and says so when the pause in the background fails and the song is stopped', async () => {
+    harness.failSongPause = true;
+    const root = await boot();
+    await recordTake(root);
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(buttonState(root)).toBe('idle'));
+    await settle();
+
+    expect(harness.takeRecordings[0]).toMatchObject({ stops: 0, discards: 1 });
+    expect(await savedRecordings()).toEqual([]);
+    expect(await leftDrafts()).toEqual([]);
+    expect(transport(root)).toBe('idle');
+  });
+
+  // Redesign 2026-11 §6 R3-1: a waiting button is ended when playback fails; a pause that fails in the background is such a failure.
+  it('ends the waiting and releases what was prepared when the pause in the background fails and the song is stopped', async () => {
+    harness.failSongPause = true;
+    const root = await boot();
+    await openSong(root);
+    await playSong(root);
+    await armTake(root);
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(buttonState(root)).toBe('idle'));
+    await settle();
+
+    expect(harness.takeRecordings[0].cancels).toBe(1);
+    expect(await leftDrafts()).toEqual([]);
+    expect(transport(root)).toBe('idle');
   });
 
   it('reads the recovery list again after a song was deleted with its recordings', async () => {

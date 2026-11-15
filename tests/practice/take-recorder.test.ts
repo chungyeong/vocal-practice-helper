@@ -2,6 +2,7 @@ import type { PracticeProgressEvent } from '../../src/app-runtime';
 import { createTakeRecorder, type TakeEndReason, type TakeRecorderPorts } from '../../src/practice/take-recorder';
 
 const NOT_SAVED = 'NOT_SAVED';
+const notSavedFor = (reason: string) => `${NOT_SAVED}:${reason}`;
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -25,23 +26,39 @@ const rest = (nextPass: number): PracticeProgressEvent => ({ type: 'rest', nextP
 const complete: PracticeProgressEvent = { type: 'complete' };
 const paused: PracticeProgressEvent = { type: 'paused' };
 
+type BeginAnswer = 'started' | 'too-slow' | boolean;
+
 /**
  * A take recorder on fake ports. `log` lists every port call in order, so a test can tell what happened before what;
- * begin and end settle only when the test says so unless they are given an answer up front.
+ * prepare, begin and end settle only when the test says so unless they are given an answer up front.
  */
-function createHarness(config: { begin?: boolean | Error | 'manual'; end?: Error | 'manual' } = {}) {
+function createHarness(config: { prepare?: Error | 'manual'; release?: Error; begin?: BeginAnswer | Error | 'manual'; end?: Error | 'manual' } = {}) {
   const log: string[] = [];
-  const beginCalls: Array<Deferred<boolean>> = [];
+  const prepareCalls: Array<Deferred<void>> = [];
+  const beginCalls: Array<Deferred<BeginAnswer>> = [];
   const endCalls: Array<Deferred<void>> = [];
   const ports: TakeRecorderPorts<'audio' | 'camera'> = {
-    begin: vi.fn((mode: 'audio' | 'camera') => {
-      log.push(`begin:${mode}`);
+    prepare: vi.fn((mode: 'audio' | 'camera') => {
+      log.push(`prepare:${mode}`);
+      if (config.prepare === 'manual') {
+        const call = deferred<void>();
+        prepareCalls.push(call);
+        return call.promise;
+      }
+      return config.prepare instanceof Error ? Promise.reject(config.prepare) : Promise.resolve();
+    }),
+    release: vi.fn(() => {
+      log.push('release');
+      return config.release ? Promise.reject(config.release) : Promise.resolve();
+    }),
+    begin: vi.fn(() => {
+      log.push('begin');
       if (config.begin === 'manual') {
-        const call = deferred<boolean>();
+        const call = deferred<BeginAnswer>();
         beginCalls.push(call);
         return call.promise;
       }
-      return config.begin instanceof Error ? Promise.reject(config.begin) : Promise.resolve(config.begin ?? true);
+      return config.begin instanceof Error ? Promise.reject(config.begin) : Promise.resolve(config.begin ?? 'started');
     }),
     end: vi.fn((intent: 'save' | 'discard') => {
       log.push(`end:${intent}`);
@@ -55,7 +72,7 @@ function createHarness(config: { begin?: boolean | Error | 'manual'; end?: Error
     passStarted: vi.fn(() => {
       log.push('pass-started');
     }),
-    notSavedMessage: () => NOT_SAVED,
+    notSavedMessage: (reason) => notSavedFor(reason),
     view: {
       setRecordingState: vi.fn((state: string) => {
         log.push(`state:${state}`);
@@ -73,21 +90,87 @@ function createHarness(config: { begin?: boolean | Error | 'manual'; end?: Error
   };
   const recorder = createTakeRecorder(ports);
   const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-  return { recorder, ports, log, beginCalls, endCalls, flush };
+  return { recorder, ports, log, prepareCalls, beginCalls, endCalls, flush };
 }
 
 describe('take recorder (R3-1)', () => {
   describe('arming', () => {
-    it('arms on the first press, starting nothing, and reports the armed button', async () => {
-      const { recorder, ports } = createHarness();
+    it('prepares the recording on the first press and arms, starting nothing, and reports the armed button', async () => {
+      const { recorder, ports, log } = createHarness();
 
       await expect(recorder.press('audio')).resolves.toBe('armed');
 
       expect(recorder.state).toBe('armed');
+      expect(ports.prepare).toHaveBeenCalledExactlyOnceWith('audio');
       expect(ports.begin).not.toHaveBeenCalled();
+      expect(log).toEqual(['busy:true', 'prepare:audio', 'busy:false', 'state:armed']);
     });
 
-    it('a second press cancels the arming and saves nothing, with no notice', async () => {
+    it('is busy while the recording is prepared, refuses a press then, and arms when it is ready', async () => {
+      const harness = createHarness({ prepare: 'manual' });
+
+      const pressing = harness.recorder.press('audio');
+      expect(harness.recorder.state).toBe('preparing');
+      await expect(harness.recorder.press('camera')).resolves.toBe('idle');
+      expect(harness.ports.prepare).toHaveBeenCalledOnce();
+      harness.prepareCalls[0]?.resolve();
+
+      await expect(pressing).resolves.toBe('armed');
+      expect(harness.recorder.state).toBe('armed');
+    });
+
+    it('does not arm and shows the start failure when the recording cannot be prepared', async () => {
+      const failure = new Error('microphone refused');
+      const harness = createHarness({ prepare: failure });
+
+      await expect(harness.recorder.press('audio')).resolves.toBe('idle');
+      await harness.recorder.handleSessionEvent(play(1));
+
+      expect(harness.recorder.state).toBe('idle');
+      expect(harness.ports.view.showRecordingStartFailure).toHaveBeenCalledExactlyOnceWith(failure);
+      expect(harness.ports.begin).not.toHaveBeenCalled();
+      expect(harness.ports.release).not.toHaveBeenCalled();
+      expect(harness.log).toEqual(['busy:true', 'prepare:audio', 'busy:false', 'start-failure:microphone refused']);
+    });
+
+    it('releases a recording that became ready after the waiting was ended while it was prepared', async () => {
+      const harness = createHarness({ prepare: 'manual' });
+      const pressing = harness.recorder.press('audio');
+
+      await harness.recorder.abort('left');
+      harness.prepareCalls[0]?.resolve();
+
+      await expect(pressing).resolves.toBe('idle');
+      expect(harness.recorder.state).toBe('idle');
+      expect(harness.ports.release).toHaveBeenCalledOnce();
+      await harness.recorder.handleSessionEvent(play(1));
+      expect(harness.ports.begin).not.toHaveBeenCalled();
+    });
+
+    it('does not release anything when the recording that was being prepared failed after the waiting was ended', async () => {
+      const harness = createHarness({ prepare: 'manual' });
+      const pressing = harness.recorder.press('audio');
+
+      await harness.recorder.abort('microphone-failed');
+      harness.prepareCalls[0]?.reject(new Error('refused'));
+
+      await expect(pressing).resolves.toBe('idle');
+      expect(harness.ports.release).not.toHaveBeenCalled();
+    });
+
+    it('the pass that is decided while the recording is still being prepared is not the take', async () => {
+      const harness = createHarness({ prepare: 'manual' });
+      const pressing = harness.recorder.press('audio');
+
+      await harness.recorder.handleSessionEvent(play(1));
+      harness.prepareCalls[0]?.resolve();
+      await pressing;
+
+      expect(harness.ports.begin).not.toHaveBeenCalled();
+      expect(harness.recorder.state).toBe('armed');
+    });
+
+    it('a second press cancels the arming, releases what was prepared and saves nothing, with no notice', async () => {
       const { recorder, ports, log } = createHarness();
       await recorder.press('audio');
 
@@ -95,9 +178,21 @@ describe('take recorder (R3-1)', () => {
       await recorder.handleSessionEvent(play(1));
 
       expect(recorder.state).toBe('idle');
+      expect(ports.release).toHaveBeenCalledOnce();
       expect(ports.begin).not.toHaveBeenCalled();
       expect(ports.end).not.toHaveBeenCalled();
-      expect(log).not.toContain(`message:${NOT_SAVED}`);
+      expect(log.some((entry) => entry.startsWith('message:'))).toBe(false);
+    });
+
+    it('shows the waiting end before the prepared recording is released, and hands a failed release to the caller', async () => {
+      const harness = createHarness({ release: new Error('draft would not go') });
+      await harness.recorder.press('audio');
+      harness.log.length = 0;
+
+      await expect(harness.recorder.press('audio')).rejects.toThrow('draft would not go');
+
+      expect(harness.recorder.state).toBe('idle');
+      expect(harness.log).toEqual(['state:idle', 'release']);
     });
 
     it('arms while the practice is stopped, and the first pass of the next run is the take', async () => {
@@ -106,7 +201,8 @@ describe('take recorder (R3-1)', () => {
 
       await recorder.handleSessionEvent(play(1));
 
-      expect(ports.begin).toHaveBeenCalledExactlyOnceWith('camera');
+      expect(ports.prepare).toHaveBeenCalledExactlyOnceWith('camera');
+      expect(ports.begin).toHaveBeenCalledOnce();
     });
 
     it('arms in the middle of a pass and waits for the next pass instead of recording the one playing', async () => {
@@ -169,7 +265,9 @@ describe('take recorder (R3-1)', () => {
       await recorder.handleSessionEvent(play(1));
 
       expect(recorder.state).toBe('idle');
-      expect(log).toEqual(['state:idle']);
+      expect(log.slice(-2)).toEqual(['state:idle', 'release']);
+      expect(ports.release).toHaveBeenCalledOnce();
+      expect(log.some((entry) => entry.startsWith('message:'))).toBe(false);
       expect(ports.begin).not.toHaveBeenCalled();
     });
 
@@ -194,15 +292,16 @@ describe('take recorder (R3-1)', () => {
     it('begins when the pass is decided, before it is heard, and shows the take recording once the recording started', async () => {
       const harness = createHarness({ begin: 'manual' });
       await harness.recorder.press('audio');
+      harness.log.length = 0;
 
       const playing = harness.recorder.handleSessionEvent(play(1));
 
-      expect(harness.log).toEqual(['busy:true', 'begin:audio']);
+      expect(harness.log).toEqual(['busy:true', 'begin']);
       expect(harness.recorder.state).toBe('starting');
-      harness.beginCalls[0]?.resolve(true);
+      harness.beginCalls[0]?.resolve('started');
       await playing;
       expect(harness.recorder.state).toBe('recording');
-      expect(harness.log).toEqual(['busy:true', 'begin:audio', 'busy:false', 'state:take-recording']);
+      expect(harness.log).toEqual(['busy:true', 'begin', 'busy:false', 'state:take-recording']);
     });
 
     it('saves at the rest, shows idle, and gives no notice', async () => {
@@ -334,7 +433,7 @@ describe('take recorder (R3-1)', () => {
       ['going to the background', { type: 'playback-backgrounded' }, 'backgrounded'],
       ['an interruption', { type: 'playback-interrupted' }, 'interrupted'],
       ['a playback failure', { type: 'playback-failed', reason: 'unknown' }, 'playback-failed']
-    ] as Array<[string, PracticeProgressEvent, TakeEndReason]>)('discards the recording on %s, shows idle, then the notice, and releases the arming', async (_name, event) => {
+    ] as Array<[string, PracticeProgressEvent, TakeEndReason]>)('discards the recording on %s, shows idle, then the notice, and releases the arming', async (_name, event, reason) => {
       const harness = createHarness();
       await harness.recorder.press('audio');
       await harness.recorder.handleSessionEvent(play(1));
@@ -343,7 +442,7 @@ describe('take recorder (R3-1)', () => {
 
       await harness.recorder.handleSessionEvent(event);
 
-      expect(harness.log).toEqual(['busy:true', 'end:discard', 'busy:false', 'state:idle', `message:${NOT_SAVED}`]);
+      expect(harness.log).toEqual(['busy:true', 'end:discard', 'busy:false', 'state:idle', `message:${notSavedFor(reason)}`]);
       expect(harness.ports.end).not.toHaveBeenCalledWith('save');
       await harness.recorder.handleSessionEvent(play(2));
       expect(harness.ports.begin).toHaveBeenCalledOnce();
@@ -359,7 +458,7 @@ describe('take recorder (R3-1)', () => {
 
       await expect(harness.recorder.press('audio')).resolves.toBe('idle');
 
-      expect(harness.log).toEqual(['busy:true', 'end:discard', 'busy:false', 'state:idle', `message:${NOT_SAVED}`]);
+      expect(harness.log).toEqual(['busy:true', 'end:discard', 'busy:false', 'state:idle', `message:${notSavedFor('record-button')}`]);
     });
 
     it('discards a take whose pass ended before it was heard', async () => {
@@ -370,7 +469,7 @@ describe('take recorder (R3-1)', () => {
       await harness.recorder.handleSessionEvent(rest(2));
 
       expect(harness.ports.end).toHaveBeenCalledExactlyOnceWith('discard');
-      expect(harness.log).toContain(`message:${NOT_SAVED}`);
+      expect(harness.log).toContain(`message:${notSavedFor('pass-too-short')}`);
     });
 
     it('waits for the recording to start before it discards a take that was paused while starting, and says so once', async () => {
@@ -385,7 +484,7 @@ describe('take recorder (R3-1)', () => {
       await playing;
 
       expect(harness.ports.end).toHaveBeenCalledExactlyOnceWith('discard');
-      expect(harness.log.filter((entry) => entry === `message:${NOT_SAVED}`)).toHaveLength(1);
+      expect(harness.log.filter((entry) => entry.startsWith(`message:${NOT_SAVED}`))).toEqual([`message:${notSavedFor('paused')}`]);
       expect(harness.recorder.state).toBe('idle');
     });
 
@@ -400,7 +499,7 @@ describe('take recorder (R3-1)', () => {
       await playing;
 
       expect(harness.ports.end).toHaveBeenCalledExactlyOnceWith('discard');
-      expect(harness.log).toContain(`message:${NOT_SAVED}`);
+      expect(harness.log).toContain(`message:${notSavedFor('pass-too-short')}`);
     });
 
     it('does nothing more when the recording never started and a pause comes while it was starting', async () => {
@@ -413,8 +512,34 @@ describe('take recorder (R3-1)', () => {
       await playing;
 
       expect(harness.ports.end).not.toHaveBeenCalled();
-      expect(harness.log).not.toContain(`message:${NOT_SAVED}`);
+      expect(harness.log.some((entry) => entry.startsWith('message:'))).toBe(false);
       expect(harness.recorder.state).toBe('idle');
+    });
+
+    it('discards a recording that did not run in time, tells so with its own notice and holds nothing back', async () => {
+      const harness = createHarness({ begin: 'too-slow' });
+      await harness.recorder.press('audio');
+      harness.log.length = 0;
+
+      await harness.recorder.handleSessionEvent(play(1));
+
+      expect(harness.log).toEqual(['busy:true', 'begin', 'end:discard', 'busy:false', 'state:idle', `message:${notSavedFor('start-too-slow')}`]);
+      expect(harness.ports.end).not.toHaveBeenCalledWith('save');
+      expect(harness.recorder.state).toBe('idle');
+      await harness.recorder.handleSessionEvent(started(1));
+      expect(harness.ports.passStarted).not.toHaveBeenCalled();
+    });
+
+    it('lets a pause that came while the recording started decide the notice when it also ran too slowly', async () => {
+      const harness = createHarness({ begin: 'manual' });
+      await harness.recorder.press('audio');
+      const playing = harness.recorder.handleSessionEvent(play(1));
+      await harness.recorder.handleSessionEvent(paused);
+
+      harness.beginCalls[0]?.resolve('too-slow');
+      await playing;
+
+      expect(harness.log.filter((entry) => entry.startsWith(`message:${NOT_SAVED}`))).toEqual([`message:${notSavedFor('paused')}`]);
     });
   });
 
@@ -500,8 +625,8 @@ describe('take recorder (R3-1)', () => {
       ['microphone-failed', true],
       ['limit', true],
       ['left', false],
-      ['write-failed', false]
-    ] as Array<[TakeEndReason, boolean]>)('discards a recording on %s and shows the notice only when it is %s', async (reason, notice) => {
+      ['write-failed', true]
+    ] as Array<[TakeEndReason, boolean]>)('discards a recording on %s and shows its own notice only when that is %s', async (reason, notice) => {
       const harness = createHarness();
       await harness.recorder.press('audio');
       await harness.recorder.handleSessionEvent(play(1));
@@ -511,20 +636,30 @@ describe('take recorder (R3-1)', () => {
       await harness.recorder.abort(reason);
 
       expect(harness.ports.end).toHaveBeenCalledExactlyOnceWith('discard');
-      expect(harness.log.includes(`message:${NOT_SAVED}`)).toBe(notice);
+      expect(harness.log.includes(`message:${notSavedFor(reason)}`)).toBe(notice);
       expect(harness.log.at(notice ? -2 : -1)).toBe('state:idle');
       expect(harness.recorder.state).toBe('idle');
     });
 
-    it('releases an arming without ending anything or showing a notice', async () => {
+    it('releases an arming and what was prepared, without ending anything or showing a notice', async () => {
       const harness = createHarness();
       await harness.recorder.press('audio');
+      harness.log.length = 0;
 
       await harness.recorder.abort('microphone-failed');
 
       expect(harness.recorder.state).toBe('idle');
       expect(harness.ports.end).not.toHaveBeenCalled();
-      expect(harness.log).toEqual(['state:idle']);
+      expect(harness.log).toEqual(['state:idle', 'release']);
+    });
+
+    it('still ends the waiting on screen and rejects when the prepared recording cannot be released', async () => {
+      const harness = createHarness({ release: new Error('camera would not stop') });
+      await harness.recorder.press('camera');
+
+      await expect(harness.recorder.abort('left')).rejects.toThrow('camera would not stop');
+
+      expect(harness.recorder.state).toBe('idle');
     });
 
     it('does nothing when there is no take', async () => {
@@ -546,7 +681,7 @@ describe('take recorder (R3-1)', () => {
       await Promise.all([playing, aborting]);
 
       expect(harness.ports.end).toHaveBeenCalledExactlyOnceWith('discard');
-      expect(harness.log).not.toContain(`message:${NOT_SAVED}`);
+      expect(harness.log.some((entry) => entry.startsWith('message:'))).toBe(false);
     });
 
     it('waits for a save already ending, and does not discard it', async () => {
@@ -566,28 +701,6 @@ describe('take recorder (R3-1)', () => {
       await Promise.all([resting, aborting]);
 
       expect(harness.ports.end).toHaveBeenCalledExactlyOnceWith('save');
-    });
-  });
-
-  describe('reset', () => {
-    it('releases an arming without a notice', async () => {
-      const harness = createHarness();
-      await harness.recorder.press('audio');
-
-      harness.recorder.reset();
-
-      expect(harness.recorder.state).toBe('idle');
-      expect(harness.log).toEqual(['state:idle']);
-    });
-
-    it('leaves a take being recorded alone', async () => {
-      const harness = createHarness();
-      await harness.recorder.press('audio');
-      await harness.recorder.handleSessionEvent(play(1));
-
-      harness.recorder.reset();
-
-      expect(harness.recorder.state).toBe('recording');
     });
   });
 });

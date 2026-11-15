@@ -158,7 +158,7 @@ describe('local interface translations', () => {
   });
 
   it.each<AppLocale>(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'])('provides every typed practice runtime status for %s', (locale) => {
-    for (const key of ['playing', 'preparing-shift', 'rest', 'paused', 'interrupted', 'backgrounded', 'complete', 'recording-limit', 'take-armed', 'take-not-saved'] as const) {
+    for (const key of ['playing', 'preparing-shift', 'rest', 'paused', 'interrupted', 'backgrounded', 'complete', 'recording-limit', 'take-armed', 'take-not-saved', 'take-start-too-slow', 'take-write-failed'] as const) {
       const message: unknown = practiceRuntimeMessage(locale, key, { pass: 1, semitoneShift: 0, nextPass: 2 });
       expect(typeof message, `${locale} ${key}`).toBe('string');
       expect(String(message).trim().length, `${locale} ${key}`).toBeGreaterThan(0);
@@ -1298,10 +1298,12 @@ describe('the take copy (R3-1)', () => {
   const NON_KOREAN = ['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
   const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 
-  it('words the two take status lines as the SDD says in Korean and in every other language without Korean left in', () => {
+  it('words the take status lines as the SDD says in Korean and in every other language without Korean left in', () => {
     expect(practiceRuntimeMessage('ko', 'take-armed')).toBe('다음 반복을 녹음해요');
     expect(practiceRuntimeMessage('ko', 'take-not-saved')).toBe('끝까지 부르지 않아 저장하지 않았어요');
-    for (const key of ['take-armed', 'take-not-saved'] as const) {
+    expect(practiceRuntimeMessage('ko', 'take-start-too-slow')).toBe('녹음을 시작하지 못해 저장하지 않았어요');
+    expect(practiceRuntimeMessage('ko', 'take-write-failed')).toBe('녹음을 저장하지 못해 이 테이크는 저장하지 않았어요');
+    for (const key of ['take-armed', 'take-not-saved', 'take-start-too-slow', 'take-write-failed'] as const) {
       const english = practiceRuntimeMessage('en', key);
       for (const locale of NON_KOREAN) {
         const message = practiceRuntimeMessage(locale, key);
@@ -1313,6 +1315,8 @@ describe('the take copy (R3-1)', () => {
       }
     }
     for (const locale of LOCALES) {
+      const lines = (['take-armed', 'take-not-saved', 'take-start-too-slow', 'take-write-failed', 'recording-limit'] as const).map((key) => practiceRuntimeMessage(locale, key));
+      expect(new Set(lines).size, locale).toBe(lines.length);
       expect(practiceRuntimeMessage(locale, 'take-armed'), locale).not.toBe(practiceRuntimeMessage(locale, 'take-not-saved'));
       expect(practiceRuntimeMessage(locale, 'take-not-saved'), locale).not.toBe(practiceRuntimeMessage(locale, 'recording-limit'));
     }

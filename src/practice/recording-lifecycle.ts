@@ -104,20 +104,26 @@ export function createRecordingOperationCoordinator<Recording, Result>(
 }
 
 /**
- * Attaches a started recording to its operation, or discards it when the operation no longer owns it: a recording that
- * could not be attached is never saved, in any mode.
+ * Attaches a started recording to its operation. A recording the operation no longer owns is cleaned up: a whole-song or
+ * free recording is stopped, which saves what it has, as it was before the take model; a take of one repeat is
+ * discarded, because a take that was cut off is never saved (redesign §6 R3-1).
  */
-export async function attachRecordingOrCleanup<Recording extends DiscardableRecording, Result>(
+export async function attachRecordingOrCleanup<Recording extends StoppableRecording<unknown> & DiscardableRecording, Result>(
   coordinator: RecordingOperationCoordinator<Recording, Result>,
   token: RecordingOperationToken,
   recording: Recording,
-  onCleanupError?: (error: unknown) => void
+  onCleanupError?: (error: unknown) => void,
+  unattached: RecordingStopIntent = 'save'
 ): Promise<boolean> {
   if (coordinator.attach(token, recording)) {
     return true;
   }
   try {
-    await recording.discard();
+    if (unattached === 'save') {
+      await recording.stop();
+    } else {
+      await recording.discard();
+    }
   } catch (error) {
     try {
       onCleanupError?.(error);

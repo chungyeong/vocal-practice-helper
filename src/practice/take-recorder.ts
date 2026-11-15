@@ -3,9 +3,9 @@ import type { PracticeProgressEvent } from '../app-runtime';
 /** What the record button shows (redesign §6 R3-1): 'armed' waits for the next repeat and is not recording. */
 export type RecordingButtonState = 'idle' | 'armed' | 'recording' | 'take-recording';
 
-export type TakeRecorderState = 'idle' | 'armed' | 'starting' | 'recording' | 'ending';
+export type TakeRecorderState = 'idle' | 'preparing' | 'armed' | 'starting' | 'recording' | 'ending';
 
-/** Why a take ended without reaching the end of its pass; every reason but 'left' and 'write-failed' tells the student. */
+/** Why a take ended without reaching the end of its pass; every reason but 'left' tells the student (each has its own line). */
 export type TakeEndReason =
   | 'record-button'
   | 'paused'
@@ -14,18 +14,28 @@ export type TakeEndReason =
   | 'playback-failed'
   | 'microphone-failed'
   | 'pass-too-short'
+  | 'start-too-slow'
   | 'left'
   | 'limit'
   | 'write-failed';
 
 export interface TakeRecorderPorts<Mode> {
-  /** Starts the recording; true when it runs, false when none was started, a rejection when it could not start. */
-  begin(mode: Mode): Promise<boolean>;
+  /** Gets the recording ready when the button is pressed (storage, microphone, camera, draft); a rejection says why it could not. */
+  prepare(mode: Mode): Promise<void>;
+  /** Releases what prepare made, for a take that will not start (the waiting ended). */
+  release(): Promise<void>;
+  /**
+   * Starts the prepared recording when the pass is decided; the pass is held until this settles. 'started' when it runs,
+   * 'too-slow' when it did not run in time (the recording exists and is discarded), false when none was started, a
+   * rejection when it could not start.
+   */
+  begin(): Promise<'started' | 'too-slow' | boolean>;
   /** Ends the recording, saving it or deleting it. */
   end(intent: 'save' | 'discard'): Promise<void>;
   /** The take's pass has started playing (called once, also while the recording is still starting). */
   passStarted(): void;
-  notSavedMessage(): string;
+  /** The line that tells why a discarded take was not saved. */
+  notSavedMessage(reason: TakeEndReason): string;
   view: {
     setRecordingState(state: RecordingButtonState): void;
     /** The record button cannot be pressed while the recording starts or ends. */
@@ -37,14 +47,12 @@ export interface TakeRecorderPorts<Mode> {
 
 export interface TakeRecorder<Mode> {
   readonly state: TakeRecorderState;
-  /** The record button of a song take: arms, disarms, or discards the take being recorded. */
+  /** The record button of a song take: prepares and arms, disarms, or discards the take being recorded. */
   press(mode: Mode): Promise<RecordingButtonState>;
   /** The practice's progress events; resolves when the work they started has settled. */
   handleSessionEvent(event: PracticeProgressEvent): Promise<void>;
   /** Ends whatever the recorder holds without saving it: an arming is released, a take is discarded. */
   abort(reason: TakeEndReason): Promise<void>;
-  /** Releases an arming without a notice; a take being recorded is not touched (use abort). */
-  reset(): void;
 }
 
 interface TakeInProgress {
@@ -53,7 +61,7 @@ interface TakeInProgress {
   pendingDiscard: TakeEndReason | null;
 }
 
-const SILENT_REASONS: readonly TakeEndReason[] = ['left', 'write-failed'];
+const SILENT_REASONS: readonly TakeEndReason[] = ['left'];
 
 /**
  * Records the next repeat of the practice as one take (redesign §6 R3-1): a press arms it, the pass that is decided
@@ -62,23 +70,47 @@ const SILENT_REASONS: readonly TakeEndReason[] = ['left', 'write-failed'];
  */
 export function createTakeRecorder<Mode>(ports: TakeRecorderPorts<Mode>): TakeRecorder<Mode> {
   let state: TakeRecorderState = 'idle';
-  let armedMode: Mode | null = null;
   let take: TakeInProgress | null = null;
   let ending: Promise<void> | null = null;
+  // The waiting was ended while the recording was still being prepared: it is released when it is ready.
+  let prepareAborted = false;
 
   const setState = (next: TakeRecorderState) => {
-    const wasBusy = state === 'starting' || state === 'ending';
-    const busy = next === 'starting' || next === 'ending';
+    const isBusy = (value: TakeRecorderState) => value === 'preparing' || value === 'starting' || value === 'ending';
+    const wasBusy = isBusy(state);
+    const busy = isBusy(next);
     state = next;
     if (wasBusy !== busy) {
       ports.view.setRecordingBusy(busy);
     }
   };
 
-  const disarm = () => {
-    armedMode = null;
+  // The waiting ends at once on the screen; what was prepared is released after it.
+  const disarm = (): Promise<void> => {
     setState('idle');
     ports.view.setRecordingState('idle');
+    return ports.release();
+  };
+
+  const prepare = async (mode: Mode): Promise<RecordingButtonState> => {
+    prepareAborted = false;
+    setState('preparing');
+    try {
+      await ports.prepare(mode);
+    } catch (error) {
+      setState('idle');
+      ports.view.showRecordingStartFailure(error);
+      return 'idle';
+    }
+    if (prepareAborted) {
+      prepareAborted = false;
+      setState('idle');
+      await ports.release();
+      return 'idle';
+    }
+    setState('armed');
+    ports.view.setRecordingState('armed');
+    return 'armed';
   };
 
   const finish = (intent: 'save' | 'discard', reason: TakeEndReason | null): Promise<void> => {
@@ -93,19 +125,19 @@ export function createTakeRecorder<Mode>(ports: TakeRecorderPorts<Mode>): TakeRe
         ports.view.setRecordingState('idle');
       }
       if (intent === 'discard' && reason !== null && !SILENT_REASONS.includes(reason)) {
-        ports.view.setPracticeMessage(ports.notSavedMessage());
+        ports.view.setPracticeMessage(ports.notSavedMessage(reason));
       }
     })();
     return ending;
   };
 
-  const startTake = async (mode: Mode, pass: number): Promise<void> => {
+  const startTake = async (pass: number): Promise<void> => {
     const current: TakeInProgress = { pass, playbackStarted: false, pendingDiscard: null };
     take = current;
     setState('starting');
-    let started: boolean;
+    let started: 'started' | 'too-slow' | boolean;
     try {
-      started = await ports.begin(mode);
+      started = await ports.begin();
     } catch (error) {
       take = null;
       setState('idle');
@@ -121,6 +153,10 @@ export function createTakeRecorder<Mode>(ports: TakeRecorderPorts<Mode>): TakeRe
     }
     if (current.pendingDiscard !== null) {
       await finish('discard', current.pendingDiscard);
+      return;
+    }
+    if (started === 'too-slow') {
+      await finish('discard', 'start-too-slow');
       return;
     }
     setState('recording');
@@ -147,11 +183,11 @@ export function createTakeRecorder<Mode>(ports: TakeRecorderPorts<Mode>): TakeRe
   };
 
   const interrupt = (reason: TakeEndReason): Promise<void> => {
-    if (state === 'armed') {
-      if (reason === 'playback-failed') {
-        disarm();
-      }
+    if (state === 'preparing') {
       return Promise.resolve();
+    }
+    if (state === 'armed') {
+      return reason === 'playback-failed' ? disarm() : Promise.resolve();
     }
     return discardTake(reason);
   };
@@ -170,11 +206,11 @@ export function createTakeRecorder<Mode>(ports: TakeRecorderPorts<Mode>): TakeRe
     async press(mode) {
       switch (state) {
         case 'idle':
-          armedMode = mode;
-          setState('armed');
-          return 'armed';
+          return prepare(mode);
+        case 'preparing':
+          return 'idle';
         case 'armed':
-          disarm();
+          await disarm();
           return 'idle';
         case 'starting':
           return 'armed';
@@ -188,7 +224,7 @@ export function createTakeRecorder<Mode>(ports: TakeRecorderPorts<Mode>): TakeRe
     handleSessionEvent(event) {
       switch (event.type) {
         case 'play':
-          return state === 'armed' && armedMode !== null ? startTake(armedMode, event.pass) : Promise.resolve();
+          return state === 'armed' ? startTake(event.pass) : Promise.resolve();
         case 'playback-started':
           passPlaybackStarted(event.pass);
           return Promise.resolve();
@@ -208,16 +244,14 @@ export function createTakeRecorder<Mode>(ports: TakeRecorderPorts<Mode>): TakeRe
       }
     },
     abort(reason) {
-      if (state === 'armed') {
-        disarm();
+      if (state === 'preparing') {
+        prepareAborted = true;
         return Promise.resolve();
       }
-      return discardTake(reason);
-    },
-    reset() {
       if (state === 'armed') {
-        disarm();
+        return disarm();
       }
+      return discardTake(reason);
     }
   };
 }

@@ -12,7 +12,7 @@ import type { DetectedPitch } from './audio/pitch';
 import { WarmupAudioEngine } from './audio/warmup-engine';
 import { parseMrCatalog, type MrCatalog } from './catalog/mr-catalog';
 import type { Segment } from './domain/models';
-import { assessRecordingStorage, startLocalRecording, type ActiveLocalRecording } from './media/recording';
+import { assessRecordingStorage, prepareLocalRecording, startLocalRecording, type ActiveLocalRecording, type PreparedLocalRecording, type StartRecordingOptions } from './media/recording';
 import { createWebExportPort, exportLocalRecording } from './media/export';
 import { drawPitchOverlay } from './media/pitch-overlay';
 import { handlePracticeRuntimeFailure, installBackgroundPause } from './practice/lifecycle';
@@ -72,13 +72,25 @@ type RecordingMode = Parameters<NonNullable<RenderAppOptions['onToggleRecording'
 /** The recording being made: what is known of how it is sung, and when its pass started in its audio (redesign §6 R3-1). */
 interface ActiveTake {
   token: RecordingOperationToken;
-  /** The take information, read when the recording stops; passStartAudioMs is set from the fields below. */
-  readInfo: () => TakeInfo;
+  /** The take information, read when the recording stops; a take that waits for its pass has none yet. */
+  readInfo: (() => TakeInfo) | null;
   recording: ActiveLocalRecording | null;
   /** When the pass started playing, until the recording exists to measure it against. */
   passStartedAt: number | null;
   passStartAudioMs: number | null;
+  /** The key and tempo of the pass that was heard (the YouTube rate the player applied), once it started. */
+  played: PlayedPass | null;
+  /** A whole-song recording that was started while the song stood still takes the key and tempo of its first pass. */
+  awaitingFirstPass: boolean;
 }
+
+interface PlayedPass {
+  semitones: number;
+  tempoRate: number;
+}
+
+/** How long the recorder of a take may take to run before the take is given up (redesign §6 R3-1). */
+const RECORDER_START_LIMIT_MS = 2_000;
 
 /** What a take of a song is sung at, taken when the take starts. */
 interface TakeStart {
@@ -298,17 +310,59 @@ function receiveShares(app: LocalPracticeApp): void {
  * engine pauses the run as a whole (Playback lifecycle): with a YouTube song the video is paused with it, as for the
  * background, so the run and the video agree and Resume plays it again.
  */
-function createSongPlayback(audio: LocalAudioEngine, youtube: YouTubePlayer, youtubeSongCurrent: () => boolean) {
+function createSongPlayback(
+  audio: LocalAudioEngine,
+  youtube: YouTubePlayer,
+  youtubeSongCurrent: () => boolean,
+  holdPlayback: () => Promise<void> | null
+) {
+  const startSong = (request: PlayRequest & { tempoRate: number }) => (youtubeSongCurrent()
+    ? youtube.play({ segment: request.segment, tempoRate: request.tempoRate, onEnded: request.onEnded })
+    : audio.play(request));
+  const pauseSong = () => (youtubeSongCurrent() ? youtube.pause() : audio.pause());
+  // The pass of a take waits for its recorder (redesign §6 R3-1); a pause or a stop that comes meanwhile is kept.
+  let held: { cancelled: boolean; paused: boolean } | null = null;
   return {
-    play: (request: PlayRequest & { tempoRate: number }) => (youtubeSongCurrent()
-      ? youtube.play({ segment: request.segment, tempoRate: request.tempoRate, onEnded: request.onEnded })
-      : audio.play(request)),
+    play: async (request: PlayRequest & { tempoRate: number }) => {
+      const hold = holdPlayback();
+      if (!hold) {
+        return startSong(request);
+      }
+      const waiting = { cancelled: false, paused: false };
+      held = waiting;
+      await hold;
+      if (held === waiting) {
+        held = null;
+      }
+      if (waiting.cancelled) {
+        return 'cancelled' as const;
+      }
+      const result = await startSong(request);
+      if (waiting.paused) {
+        await pauseSong();
+      }
+      return result;
+    },
     stop: () => {
+      if (held) {
+        held.cancelled = true;
+      }
       youtube.stop();
       audio.stop();
     },
-    pause: () => (youtubeSongCurrent() ? youtube.pause() : audio.pause()),
-    resume: () => (youtubeSongCurrent() ? youtube.resume() : audio.resume()),
+    pause: () => {
+      if (held) {
+        held.paused = true;
+      }
+      return pauseSong();
+    },
+    resume: () => {
+      if (held) {
+        held.paused = false;
+        return Promise.resolve();
+      }
+      return youtubeSongCurrent() ? youtube.resume() : audio.resume();
+    },
     onInterrupted: (listener: () => void) => audio.onInterrupted(() => {
       if (youtubeSongCurrent()) {
         youtube.pause();
@@ -374,12 +428,18 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   // The practice's progress goes to the Practice view and to the take that waits for or records a repeat (redesign §6 R3-1).
   const onSessionEvent = (event: PracticeProgressEvent) => {
     progressPresenter.handleSessionEvent(event);
+    if (event.type === 'playback-started' && activeTake?.awaitingFirstPass) {
+      activeTake.played = playedPass();
+      activeTake.awaitingFirstPass = false;
+    }
     takeRecorder.handleSessionEvent(event).catch(() => {
       // A take that could not be saved or deleted was reported by stopActiveRecording, with the recovery guidance.
     });
   };
   // The length the YouTube player told for the video on show; 0 until it does (a take of a video of unknown length).
   let latestYoutubeDurationSec = 0;
+  // While the recorder of a take starts, the pass it records is held back (redesign §6 R3-1).
+  let playbackHold: Promise<void> | null = null;
   // The YouTube song in Practice plays in its player; its position is the song's position (redesign §7 R2-1).
   const youtubeSongCurrent = () => {
     const current = practice.currentTemplate();
@@ -419,7 +479,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     }
   });
   const session = new LocalPracticeSession(
-    createSongPlayback(audio, youtube, youtubeSongCurrent),
+    createSongPlayback(audio, youtube, youtubeSongCurrent, () => playbackHold),
     (reason) => {
       app.setPitchShiftCapability(audio.getPitchShiftCapability());
       app.setPlaybackFailure(reason);
@@ -456,7 +516,11 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     stopRecordingIfActive: async () => {
       // Leaving the screen ends a take that waits or records without saving it; the student leaves (redesign §6 R3-1).
       if (takeRecorder.state !== 'idle') {
-        await takeRecorder.abort('left');
+        try {
+          await takeRecorder.abort('left');
+        } catch {
+          // A take that could not be deleted was reported by stopActiveRecording; the student still leaves.
+        }
         return false;
       }
       if (!currentRecordingToken) {
@@ -552,17 +616,30 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       source: youtubeSong ? 'youtube' : 'file'
     };
   };
-  // The pass started playing: the audio before it is the lead-in, which may begin before the recording exists.
-  const measurePassStart = (take: ActiveTake) => {
-    if (take.recording && take.passStartedAt !== null) {
-      take.passStartAudioMs = take.recording.elapsedMs() - (Date.now() - take.passStartedAt);
+  // The key and tempo of the pass that sounds now; YouTube has no key, and its rate is the one the player applied.
+  const playedPass = (): PlayedPass => {
+    const youtubeSong = youtubeSongCurrent();
+    return {
+      semitones: youtubeSong ? 0 : session.activeSemitoneShift,
+      tempoRate: youtubeSong ? appliedYouTubeRate(session.activeTempoRate, youtube.playbackRates) : session.activeTempoRate
+    };
+  };
+  // The pass started playing, after the recorder ran: its start in the audio is how long the recorder has run.
+  const markTakePassStart = () => {
+    const take = activeTake;
+    if (take?.recording) {
+      take.passStartedAt = Date.now();
+      take.passStartAudioMs = take.recording.elapsedMs();
+      take.played = playedPass();
     }
   };
-  const markTakePassStart = () => {
-    if (activeTake) {
-      activeTake.passStartedAt = Date.now();
-      measurePassStart(activeTake);
+  // The take as the store keeps it: the pass and the key and tempo that were heard, and where the pass began in the audio.
+  const takeToSave = (take: ActiveTake): TakeInfo => {
+    const info = take.readInfo ? take.readInfo() : { ...FREE_TAKE, reference: [] };
+    if (info.mode === 'section') {
+      return { ...info, ...take.played, passStartAudioMs: take.passStartAudioMs };
     }
+    return info.mode === 'whole' && take.played ? { ...info, ...take.played } : info;
   };
   // The recording of a take ends at the limit without being saved, any other recording is saved as it is (redesign §6 R3-1).
   const endRecordingAtLimit = (token: RecordingOperationToken) => {
@@ -586,69 +663,70 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     }
     fatalRecordingTokens.add(token);
     clearRecordingLimitTimer(token);
-    // A take is deleted with its recording; the button follows once that is done.
-    const isTake = takeRecorder.state !== 'idle';
-    if (!isTake) {
-      app.setRecordingActive(false);
+    // A take is deleted with its pieces and says so; a whole-song or free recording keeps what was saved.
+    if (takeRecorder.state !== 'idle') {
+      takeRecorder.abort('write-failed')
+        .catch(() => {
+          // The localized write failure remains actionable after cleanup failure.
+        })
+        .finally(recovery.refresh);
+      return;
     }
+    app.setRecordingActive(false);
     app.setPracticeMessage(uiFeedbackMessage(runtimeLocale.current(), 'recording-write-failed'));
-    (isTake ? takeRecorder.abort('write-failed') : stopActiveRecording(token))
+    stopActiveRecording(token)
       .catch(() => {
         // The localized write failure remains actionable after cleanup failure.
       })
       .finally(recovery.refresh);
   };
-  // Starts a recording that ends with stopActiveRecording (save) or discard; resolves whether it runs.
-  const startRecording = async (mode: RecordingMode, templateId: string | null, readTake: () => TakeInfo): Promise<boolean> => {
+  // The options both kinds of recording start with: the recording of a take and the toggle recording.
+  const recordingOptions = (mode: RecordingMode, templateId: string | null, token: RecordingOperationToken, take: ActiveTake): StartRecordingOptions => ({
+    recordingId: crypto.randomUUID(),
+    templateId,
+    sink: store,
+    drawPitchOverlay: (context, width, height) => drawPitchOverlay(context, width, height, latestPitch, recordingPitchSamples, runtimeLocale.current()),
+    getPitchSamples: () => recordingPitchSamples,
+    getTake: () => takeToSave(take),
+    includeCamera: mode === 'camera',
+    onFallback: (reason) => {
+      if (currentRecordingToken !== token) {
+        return;
+      }
+      const feedbackKey = {
+        'video-unsupported': 'recording-video-unsupported',
+        'camera-denied': 'recording-camera-denied',
+        'camera-unavailable': 'recording-camera-unavailable'
+      } as const;
+      app.setPracticeMessage(uiFeedbackMessage(runtimeLocale.current(), feedbackKey[reason]));
+    },
+    onFatalError: () => failRecordingWrite(token)
+  });
+  const assertStorageForRecording = async () => {
+    const storage = 'storage' in navigator ? navigator.storage : undefined;
+    const storageAssessment = await assessRecordingStorage(storage);
+    if (!storageAssessment.allowed) {
+      throw new CatalogCopyError(uiFeedbackMessage(runtimeLocale.current(), 'recording-storage-low'));
+    }
+  };
+  const armLimitTimer = (token: RecordingOperationToken) => {
+    const timerId = window.setTimeout(() => endRecordingAtLimit(token), MAX_RECORDING_DURATION_MS);
+    recordingLimitTimer = { token, timerId };
+  };
+  // Starts the recording of the whole song or of a recording without a song; it ends with stopActiveRecording.
+  const startPlainRecording = async (mode: RecordingMode, templateId: string | null, readTake: () => TakeInfo, awaitingFirstPass: boolean): Promise<boolean> => {
     const token = recordingCoordinator.begin();
     if (!token) {
       return false;
     }
     currentRecordingToken = token;
-    const take: ActiveTake = { token, readInfo: readTake, recording: null, passStartedAt: null, passStartAudioMs: null };
+    const take: ActiveTake = { token, readInfo: readTake, recording: null, passStartedAt: null, passStartAudioMs: null, played: null, awaitingFirstPass };
     activeTake = take;
     try {
-      const storage = 'storage' in navigator ? navigator.storage : undefined;
-      const storageAssessment = await assessRecordingStorage(storage);
-      if (!storageAssessment.allowed) {
-        throw new CatalogCopyError(uiFeedbackMessage(runtimeLocale.current(), 'recording-storage-low'));
-      }
+      await assertStorageForRecording();
       recordingPitchSamples = [];
-      const startedRecording = await startLocalRecording({
-        recordingId: crypto.randomUUID(),
-        templateId,
-        sink: store,
-        drawPitchOverlay: (context, width, height) => drawPitchOverlay(context, width, height, latestPitch, recordingPitchSamples, runtimeLocale.current()),
-        getPitchSamples: () => recordingPitchSamples,
-        getTake: () => {
-          const info = take.readInfo();
-          return info.mode === 'section' ? { ...info, passStartAudioMs: take.passStartAudioMs } : info;
-        },
-        includeCamera: mode === 'camera',
-        onFallback: (reason) => {
-          if (currentRecordingToken !== token) {
-            return;
-          }
-          const feedbackKey = {
-            'video-unsupported': 'recording-video-unsupported',
-            'camera-denied': 'recording-camera-denied',
-            'camera-unavailable': 'recording-camera-unavailable'
-          } as const;
-          app.setPracticeMessage(uiFeedbackMessage(runtimeLocale.current(), feedbackKey[reason]));
-        },
-        onFatalError: () => failRecordingWrite(token)
-      });
-      const attached = await attachRecordingOrCleanup(
-        recordingCoordinator,
-        token,
-        startedRecording,
-        () => {
-          void recovery.refresh();
-          if (currentRecordingToken === token && !fatalRecordingTokens.has(token)) {
-            app.setPracticeMessage(recordingRecoveryMessage(runtimeLocale.current()));
-          }
-        }
-      );
+      const startedRecording = await startLocalRecording(recordingOptions(mode, templateId, token, take));
+      const attached = await attachRecordingOrCleanup(recordingCoordinator, token, startedRecording, onUnattachedCleanupError(token));
       if (!attached) {
         if (currentRecordingToken === token) {
           currentRecordingToken = null;
@@ -657,12 +735,10 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         return false;
       }
       take.recording = startedRecording;
-      measurePassStart(take);
       if (!recordingCoordinator.isActive(token)) {
         return false;
       }
-      const timerId = window.setTimeout(() => endRecordingAtLimit(token), MAX_RECORDING_DURATION_MS);
-      recordingLimitTimer = { token, timerId };
+      armLimitTimer(token);
       return recordingCoordinator.isActive(token);
     } catch (error) {
       clearRecordingLimitTimer(token);
@@ -674,18 +750,125 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       throw error;
     }
   };
-  takeRecorder = createTakeRecorder<RecordingMode>({
-    begin: (mode) => {
-      const template = practice.currentTemplate();
-      if (template?.type !== 'song') {
-        return Promise.resolve(false);
+  const onUnattachedCleanupError = (token: RecordingOperationToken) => () => {
+    void recovery.refresh();
+    if (currentRecordingToken === token && !fatalRecordingTokens.has(token)) {
+      app.setPracticeMessage(recordingRecoveryMessage(runtimeLocale.current()));
+    }
+  };
+  // The take that waits for its pass: its microphone, camera and draft are ready, its recorder is not started.
+  let preparedTake: { token: RecordingOperationToken; prepared: PreparedLocalRecording; take: ActiveTake } | null = null;
+  const prepareTake = async (mode: RecordingMode): Promise<void> => {
+    const template = practice.currentTemplate();
+    const token = recordingCoordinator.begin();
+    if (template?.type !== 'song' || !token) {
+      throw new Error('A take needs a song and no other recording in progress.');
+    }
+    currentRecordingToken = token;
+    const take: ActiveTake = { token, readInfo: null, recording: null, passStartedAt: null, passStartAudioMs: null, played: null, awaitingFirstPass: false };
+    activeTake = take;
+    try {
+      await assertStorageForRecording();
+      const prepared = await prepareLocalRecording(recordingOptions(mode, template.id, token, take));
+      preparedTake = { token, prepared, take };
+    } catch (error) {
+      recordingCoordinator.complete(token);
+      if (currentRecordingToken === token) {
+        currentRecordingToken = null;
+        activeTake = null;
       }
-      const reader = sectionTakeReader(takeStart(template), session.activePassSegment, () => latestYoutubeDurationSec);
-      return startRecording(mode, template.id, reader);
-    },
+      throw error;
+    }
+  };
+  const releasePreparedTake = async (): Promise<void> => {
+    const pending = preparedTake;
+    if (!pending) {
+      return;
+    }
+    preparedTake = null;
+    try {
+      await pending.prepared.cancel();
+    } catch (error) {
+      void recovery.refresh();
+      throw error;
+    } finally {
+      recordingCoordinator.complete(pending.token);
+      if (currentRecordingToken === pending.token) {
+        currentRecordingToken = null;
+        activeTake = null;
+      }
+    }
+  };
+  // The recorder of a take runs before the pass it records sounds; one that does not run in time is given up.
+  const waitForRecorder = async (started: Promise<void>): Promise<boolean> => {
+    let timerId = 0;
+    const tooSlow = new Promise<false>((resolve) => {
+      timerId = window.setTimeout(() => resolve(false), RECORDER_START_LIMIT_MS);
+    });
+    try {
+      return await Promise.race([started.then(() => true as const), tooSlow]);
+    } finally {
+      window.clearTimeout(timerId);
+    }
+  };
+  const beginTake = async (): Promise<'started' | 'too-slow' | boolean> => {
+    const template = practice.currentTemplate();
+    const pending = preparedTake;
+    if (!pending || template?.type !== 'song') {
+      await releasePreparedTake();
+      return false;
+    }
+    preparedTake = null;
+    const { token, prepared, take } = pending;
+    let release: () => void = () => undefined;
+    playbackHold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      take.readInfo = sectionTakeReader(takeStart(template), session.activePassSegment, () => latestYoutubeDurationSec);
+      recordingPitchSamples = [];
+      const { recording, started } = await prepared.start({ afterWait: true });
+      const attached = await attachRecordingOrCleanup(recordingCoordinator, token, recording, onUnattachedCleanupError(token), 'discard');
+      if (!attached) {
+        if (currentRecordingToken === token) {
+          currentRecordingToken = null;
+          activeTake = null;
+        }
+        return false;
+      }
+      take.recording = recording;
+      armLimitTimer(token);
+      try {
+        return (await waitForRecorder(started)) ? 'started' : 'too-slow';
+      } catch (error) {
+        await stopActiveRecording(token, 'discard').catch(() => undefined);
+        throw error;
+      } finally {
+        // A recorder that failed after it was given up on goes with its discarded take.
+        started.catch(() => undefined);
+      }
+    } catch (error) {
+      clearRecordingLimitTimer(token);
+      if (recordingCoordinator.complete(token) && currentRecordingToken === token) {
+        currentRecordingToken = null;
+        activeTake = null;
+      }
+      throw error;
+    } finally {
+      playbackHold = null;
+      release();
+    }
+  };
+  takeRecorder = createTakeRecorder<RecordingMode>({
+    prepare: prepareTake,
+    release: releasePreparedTake,
+    begin: beginTake,
     end: (intent) => (currentRecordingToken ? stopActiveRecording(currentRecordingToken, intent) : Promise.resolve()),
     passStarted: markTakePassStart,
-    notSavedMessage: () => practiceRuntimeMessage(runtimeLocale.current(), 'take-not-saved'),
+    notSavedMessage: (reason) => practiceRuntimeMessage(
+      runtimeLocale.current(),
+      reason === 'write-failed' ? 'take-write-failed' : reason === 'start-too-slow' ? 'take-start-too-slow' : 'take-not-saved'
+    ),
     view: {
       setRecordingState: (state) => app.setRecordingState(state),
       setRecordingBusy: (busy) => app.setRecordingBusy(busy),
@@ -776,7 +959,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         const recordingToken = currentRecordingToken;
         // A take that waits or records is dropped without saving, and the practice stops with it.
         const stopActiveWork = takeRecorder.state !== 'idle'
-          ? () => takeRecorder.abort('microphone-failed').then(stopPractice)
+          ? () => takeRecorder.abort('microphone-failed').finally(stopPractice)
           : recordingToken
             ? () => stopActiveRecording(recordingToken)
             : stopPractice;
@@ -800,7 +983,9 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         return takeRecorder.press(mode);
       }
       const info = plainTakeInfo(template?.type === 'song' ? takeStart(template) : null);
-      return startRecording(mode, template?.id ?? null, () => info);
+      // A recording of the whole song that starts while the song stands still takes the key and tempo of its first pass.
+      const awaitingFirstPass = template?.type === 'song' && session.playbackState !== 'playing';
+      return startPlainRecording(mode, template?.id ?? null, () => info, awaitingFirstPass);
     },
     onExportRecording: (recording) => exportLocalRecording(recording, exportPort),
     onDeleteRecording: (recordingId) => store.deleteRecording(recordingId),
