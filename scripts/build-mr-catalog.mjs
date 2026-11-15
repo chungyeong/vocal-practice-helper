@@ -2,33 +2,21 @@
 // Builds the popular-song MR list from a hand-copied karaoke chart (redesign 2026-11 §7 "R2-3 구현 기준" 스크립트):
 //   node scripts/build-mr-catalog.mjs <chart file> [output file]
 // The output defaults to public/catalog/mr-catalog.json. The owner runs it on the development PC; the app's build and
-// CI never do, and the tests run it only in a temporary folder with an output path there. It reads the chart and writes
-// the file, and uses no network.
+// CI never do, and the tests run it only in a temporary folder with an output path there; the monthly refresh workflow
+// runs it too. It reads the chart and the output file as it is (a song keeps the video id the file holds for it) and
+// writes the file, and uses no network.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import './ts-resolve.mjs';
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 
 /** Where the app's build looks for the list, from the repository root, whatever the working folder is. */
 export const DEFAULT_OUTPUT = resolve(dirname(SCRIPT_PATH), '..', 'public', 'catalog', 'mr-catalog.json');
 
-// The list's rules live in TypeScript the app shares (and the R2-1 link check with them). Node strips the types, but
-// resolves no extensionless import, so a relative one is looked up as a .ts file.
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if ((specifier.startsWith('./') || specifier.startsWith('../')) && !/\.[a-z]+$/i.test(specifier) && context.parentURL) {
-      const candidate = new URL(`${specifier}.ts`, context.parentURL);
-      if (existsSync(fileURLToPath(candidate))) {
-        return nextResolve(candidate.href, context);
-      }
-    }
-    return nextResolve(specifier, context);
-  }
-});
-
-const { checkMrCatalogStrict, parseChartText } = await import('../src/catalog/mr-catalog.ts');
+// The list's rules live in TypeScript the app shares (and the R2-1 link check with them); ts-resolve.mjs lets Node load it.
+const { carryOverVideoIds, checkMrCatalogStrict, parseChartText, parseMrCatalog } = await import('../src/catalog/mr-catalog.ts');
 
 /** The date of the PC the script runs on, as YYYY-MM-DD. */
 export function localDate(now) {
@@ -68,6 +56,26 @@ function writeWhole(path, text) {
   }
 }
 
+/**
+ * The songs of the list the output file holds now: none when there is no file; an error message when the file cannot be
+ * read as a list, so that a damaged list is never written over.
+ */
+function readEarlierList(path) {
+  if (!existsSync(path)) {
+    return { items: [] };
+  }
+  try {
+    const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path)));
+    const problems = checkMrCatalogStrict(value);
+    if (problems.length > 0) {
+      return { error: problems.join('; ') };
+    }
+    return { items: parseMrCatalog(value).items };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
 /** Runs the script for its arguments and returns the exit code. */
 export function main(args) {
   if (args.length < 1 || args.length > 2) {
@@ -95,7 +103,13 @@ export function main(args) {
   if (items.length === 0) {
     return fail(1, [`The chart ${chartPath} has no songs: nothing was written.`]);
   }
-  const catalog = { version: 1, updated: localDate(new Date()), items };
+  const earlier = readEarlierList(outputPath);
+  if (earlier.error !== undefined) {
+    return fail(1, [`Could not read the earlier list ${outputPath}: ${earlier.error}`, 'Nothing was written; fix or remove that file first.']);
+  }
+  const kept = carryOverVideoIds(items, earlier.items);
+  const carried = kept.filter((item, index) => item.videoId !== undefined && items[index].videoId === undefined).length;
+  const catalog = { version: 1, updated: localDate(new Date()), items: kept };
   const problems = checkMrCatalogStrict(catalog);
   if (problems.length > 0) {
     return fail(1, [...problems, 'The list does not pass the check: nothing was written.']);
@@ -105,8 +119,8 @@ export function main(args) {
   } catch (error) {
     return fail(1, [`Could not write ${outputPath}: ${error.message}`]);
   }
-  const withVideo = items.filter((item) => item.videoId !== undefined).length;
-  process.stdout.write(`Wrote ${items.length} songs (${withVideo} with a video) to ${outputPath}\n`);
+  const withVideo = kept.filter((item) => item.videoId !== undefined).length;
+  process.stdout.write(`Wrote ${kept.length} songs (${withVideo} with a video, ${carried} carried over from the earlier list) to ${outputPath}\n`);
   return 0;
 }
 
