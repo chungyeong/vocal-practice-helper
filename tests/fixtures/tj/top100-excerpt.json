@@ -1,0 +1,42 @@
+{
+  "resultCode": "99",
+  "resultData": {
+    "itemsTotalCount": 100,
+    "items": [
+      {
+        "rank": "1",
+        "pro": 14260,
+        "indexTitle": "행복하지 말아요",
+        "indexSong": "MC THE MAX",
+        "word": "양재선",
+        "com": "외국곡",
+        "icongubun": "",
+        "mv_yn": "N",
+        "imgthumb_path": "https://www.tjmedia.com/SONG_ALBUMIMG/SONG_MATCH/014260_thumb.jpg"
+      },
+      {
+        "rank": "2",
+        "pro": 71127,
+        "indexTitle": "꿈꾸던 어른이 되었나요?",
+        "indexSong": "머무르",
+        "word": "머무르 (1),머무르 (2)",
+        "com": "머무르 (1),머무르 (2)(생성형 AI 활용)",
+        "icongubun": "",
+        "mv_yn": "N",
+        "imgthumb_path": "https://www.tjmedia.com/SONG_ALBUMIMG/SONG_MATCH/071127_thumb.jpg"
+      },
+      {
+        "rank": "3",
+        "pro": 83945,
+        "indexTitle": "Drowning",
+        "indexSong": "WOODZ(조승연)",
+        "word": "WOODZ",
+        "com": "WOODZ,네이슨(NATHAN),HOHO",
+        "icongubun": "",
+        "mv_yn": "Y",
+        "imgthumb_path": "https://www.tjmedia.com/SONG_ALBUMIMG/ALBUM/A000772_thumb.jpg"
+      }
+    ]
+  },
+  "resultMsg": "성공"
+}
