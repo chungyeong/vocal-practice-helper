@@ -1080,6 +1080,104 @@ describe('practice wiring for template deletion on the real store', () => {
   });
 });
 
+describe('practice wiring after a song was deleted with its recordings (redesign §6 R3-1)', () => {
+  async function createHarness(afterTemplateDeleted: () => void, store?: LocalPracticeStore) {
+    const real = store ?? await LocalPracticeStore.open(`practice-wiring-${crypto.randomUUID()}`);
+    await real.saveTemplate(songTemplate('s'));
+    const view = {
+      setPitchShiftCapability: vi.fn(),
+      setPlaybackFailure: vi.fn(),
+      setPracticePass: vi.fn(),
+      setTemplates: vi.fn(),
+      setWarmupTargetNote: vi.fn(),
+      setWarmupRunActive: vi.fn(),
+      setPlaybackState: vi.fn(),
+      setRestCountdown: vi.fn(),
+      setLastPracticeTemplateId: vi.fn(),
+      showLastPracticeSaveFailure: vi.fn(),
+      setReferenceAnalysisProgress: vi.fn(),
+      setPracticeReference: vi.fn(),
+      showPracticeVisitFailure: vi.fn(),
+      updatePracticeSong: vi.fn()
+    };
+    const wiring = createPracticeWiring({
+      store: real,
+      audio: {
+        load: vi.fn(async () => 120),
+        unload: vi.fn(),
+        preflightPitchShift: vi.fn(async () => ENABLED),
+        analyzeReferencePitches: vi.fn(() => new Promise<ReferencePitchEvent[]>(() => undefined))
+      },
+      session: {
+        playbackState: 'idle',
+        setTemplate: vi.fn(),
+        start: vi.fn(async () => undefined),
+        pause: vi.fn(async () => undefined),
+        resume: vi.fn(async () => undefined),
+        pauseForBackground: vi.fn(async () => undefined),
+        stop: vi.fn(),
+        changeSemitone: vi.fn(),
+        changeTempo: vi.fn(),
+        updateSegment: vi.fn()
+      },
+      warmup: { play: vi.fn<WarmupAudioEngine['play']>(async () => undefined), stop: vi.fn(), stopForBackground: vi.fn() },
+      pitchMonitor: { stop: vi.fn(async () => undefined) },
+      startPractice: vi.fn(async () => songTemplate('started')),
+      stopRecordingIfActive: vi.fn(async () => false),
+      runtimeLocale: { current: () => 'en' },
+      fetchYouTubeTitle: async () => null,
+      afterTemplateDeleted,
+      view: () => view,
+      progress: () => ({ beginSongRun: vi.fn(), endSongRun: vi.fn(), handleWarmupEvent: vi.fn() })
+    });
+    return { real, handlers: wiring.handlers };
+  }
+
+  it('tells the app once the song is gone from the store, so the lists of recordings are read again', async () => {
+    const seenAtCall: Array<string | null> = [];
+    const holder: { real: LocalPracticeStore | null } = { real: null };
+    const harness = await createHarness(() => {
+      void holder.real?.getTemplate('s').then((template) => seenAtCall.push(template?.id ?? null));
+    });
+    holder.real = harness.real;
+
+    await harness.handlers.onDeleteTemplate('s');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(seenAtCall).toEqual([null]);
+  });
+
+  it('tells the app also when the song list could not be read again after the deletion', async () => {
+    const real = await LocalPracticeStore.open(`practice-wiring-${crypto.randomUUID()}`);
+    const failingList = Object.assign(Object.create(real) as LocalPracticeStore, {
+      listTemplates: async () => {
+        throw new Error('IndexedDB internal detail');
+      }
+    });
+    const afterTemplateDeleted = vi.fn();
+    const harness = await createHarness(afterTemplateDeleted, failingList);
+
+    await expect(harness.handlers.onDeleteTemplate('s')).resolves.toBe('list-refresh-failed');
+
+    expect(afterTemplateDeleted).toHaveBeenCalledOnce();
+  });
+
+  it('does not tell the app when the deletion failed', async () => {
+    const real = await LocalPracticeStore.open(`practice-wiring-${crypto.randomUUID()}`);
+    const failingDelete = Object.assign(Object.create(real) as LocalPracticeStore, {
+      deleteTemplate: async () => {
+        throw new Error('the transaction was aborted');
+      }
+    });
+    const afterTemplateDeleted = vi.fn();
+    const harness = await createHarness(afterTemplateDeleted, failingDelete);
+
+    await expect(harness.handlers.onDeleteTemplate('s')).rejects.toThrow('the transaction was aborted');
+
+    expect(afterTemplateDeleted).not.toHaveBeenCalled();
+  });
+});
+
 describe('practice range moves in the wiring (Practice range fine-tune 3, 4)', () => {
   const S0 = { startSec: 10, endSec: 20, sourceDurationSec: 120 };
   const S1 = { startSec: 10, endSec: 19.9, sourceDurationSec: 120 };
