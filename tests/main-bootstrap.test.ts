@@ -305,7 +305,9 @@ vi.mock('../src/media/recording', async (importOriginal) => {
             throw new Error('the test did not set how the recorder stops');
           }
           return harness.stopRecording();
-        }
+        },
+        discard: async () => undefined,
+        elapsedMs: () => 0
       };
     }
   };

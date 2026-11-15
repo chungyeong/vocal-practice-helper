@@ -1,4 +1,4 @@
-import type { LocalRecording, RecordingDraft } from '../storage/local-store';
+import type { LocalRecording, RecordingDraft, TakeInfo } from '../storage/local-store';
 import { decimatePitchSamples, type DetectedPitch } from '../audio/pitch';
 import { CatalogCopyError } from '../i18n/catalog';
 
@@ -39,7 +39,12 @@ export interface RecordingStreamRequestOptions {
 export interface RecordingChunkSink {
   startRecordingDraft(draft: RecordingDraft): Promise<void>;
   appendRecordingChunk(recordingId: string, blob: Blob): Promise<void>;
-  finalizeRecording(recordingId: string, durationMs: number, pitchSamples?: readonly DetectedPitch[]): Promise<LocalRecording>;
+  finalizeRecording(
+    recordingId: string,
+    durationMs: number,
+    pitchSamples?: readonly DetectedPitch[],
+    take?: TakeInfo
+  ): Promise<LocalRecording>;
   discardRecordingDraft(recordingId: string): Promise<void>;
 }
 
@@ -52,6 +57,8 @@ export interface StartRecordingOptions {
   sink: RecordingChunkSink;
   drawPitchOverlay?: (context: CanvasRenderingContext2D, width: number, height: number) => void;
   getPitchSamples?: () => readonly DetectedPitch[];
+  /** Read once when the recording stops; a recording without it is saved as a free take. */
+  getTake?: () => TakeInfo;
   includeCamera?: boolean;
   mediaDevices?: MediaDevicesLike;
   mediaSupport?: RecordingMediaSupport;
@@ -64,6 +71,13 @@ export interface StartRecordingOptions {
 export interface ActiveLocalRecording {
   hasVideo: boolean;
   stop(): Promise<LocalRecording>;
+  /**
+   * Ends the recording and deletes its draft and chunks without saving. Idempotent; after it, stop rejects. After
+   * stop it waits for the stop and deletes nothing.
+   */
+  discard(): Promise<void>;
+  /** Milliseconds since the recorder started, on the clock the recording was given (the start of its audio). */
+  elapsedMs(): number;
 }
 
 const RECORDING_CONTAINERS: RecordingContainer[] = [
@@ -168,6 +182,7 @@ export async function startLocalRecording(options: StartRecordingOptions): Promi
   let discardPromise: Promise<void> | null = null;
   let failureCleanupPromise: Promise<void> | null = null;
   let stopPromise: Promise<LocalRecording> | null = null;
+  let discardRequest: Promise<void> | null = null;
 
   const stopRecorder = (): Promise<void> => {
     if (!recorder || recorder.state === 'inactive') {
@@ -285,7 +300,11 @@ export async function startLocalRecording(options: StartRecordingOptions): Promi
     });
 
     recorder.start(1_000);
+    const recorderStartedAt = now();
     const stop = (): Promise<LocalRecording> => {
+      if (discardRequest) {
+        return Promise.reject(new Error('The recording was discarded, so it cannot be saved.'));
+      }
       if (!stopPromise) {
         stopPromise = (async () => {
           const cleanupError = await cleanupResources().then(
@@ -305,13 +324,34 @@ export async function startLocalRecording(options: StartRecordingOptions): Promi
           return options.sink.finalizeRecording(
             draft.id,
             now() - startedAt,
-            decimatePitchSamples(options.getPitchSamples?.() ?? [])
+            decimatePitchSamples(options.getPitchSamples?.() ?? []),
+            options.getTake?.()
           );
         })();
       }
       return stopPromise;
     };
-    return { hasVideo: supportsVideo, stop };
+    const discard = (): Promise<void> => {
+      if (stopPromise) {
+        // The stop's own caller gets its outcome; a discard after it has nothing left to delete.
+        return stopPromise.then(() => undefined, () => undefined);
+      }
+      discardRequest ??= (async () => {
+        const cleanupError = await cleanupResources().then(
+          () => null,
+          (error: unknown) => error
+        );
+        await pendingWrites;
+        await failureCleanupPromise;
+        discardPromise ??= options.sink.discardRecordingDraft(draft.id);
+        await discardPromise;
+        if (cleanupError) {
+          throw cleanupError;
+        }
+      })();
+      return discardRequest;
+    };
+    return { hasVideo: supportsVideo, stop, discard, elapsedMs: () => now() - recorderStartedAt };
   } catch (error) {
     const secondaryErrors = await collectSecondaryErrors([cleanupResources(), discardEmptyDraft()]);
     attachSecondaryErrors(error, secondaryErrors);
