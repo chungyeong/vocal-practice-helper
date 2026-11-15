@@ -120,7 +120,7 @@ describe('local practice runtime', () => {
 
   it('plays each configured local loop and applies a queued key change on the next pass', async () => {
     let onEnded: (() => void) | undefined;
-    const play = vi.fn(async (request: { onEnded: () => void }) => {
+    const play = vi.fn(async (request: { segment: PracticeTemplate['segment']; onEnded: () => void }) => {
       onEnded = request.onEnded;
     });
     const stop = vi.fn();
@@ -153,7 +153,7 @@ describe('local practice runtime', () => {
   it('applies changed repeat settings after the current pass without restarting it', async () => {
     let onEnded: (() => void) | undefined;
     const events: string[] = [];
-    const play = vi.fn(async (request: { onEnded: () => void }) => {
+    const play = vi.fn(async (request: { segment: PracticeTemplate['segment']; onEnded: () => void }) => {
       onEnded = request.onEnded;
     });
     const stop = vi.fn();
@@ -182,7 +182,7 @@ describe('local practice runtime', () => {
 
   it('returns to idle after the final pass and can start a new practice run', async () => {
     let onEnded: (() => void) | undefined;
-    const play = vi.fn(async (request: { onEnded: () => void }) => {
+    const play = vi.fn(async (request: { segment: PracticeTemplate['segment']; onEnded: () => void }) => {
       onEnded = request.onEnded;
     });
     const session = new LocalPracticeSession({ play, stop: vi.fn() });
@@ -357,7 +357,7 @@ describe('local practice runtime', () => {
 
   it('promotes simultaneous queued tempo and key changes together on the next pass with a single play call', async () => {
     let onEnded: (() => void) | undefined;
-    const play = vi.fn(async (request: { onEnded: () => void }) => {
+    const play = vi.fn(async (request: { segment: PracticeTemplate['segment']; onEnded: () => void }) => {
       onEnded = request.onEnded;
     });
     const session = new LocalPracticeSession({ play, stop: vi.fn() });
@@ -1326,6 +1326,90 @@ describe('a moved practice range follows the next-pass rule (Practice range fine
 
     await vi.waitFor(() => expect(harness.play).toHaveBeenCalledTimes(1));
     expect(harness.segments()).toEqual([MOVED]);
+  });
+});
+
+describe('the range of the pass playing now (R3-1)', () => {
+  const ORIGINAL = { startSec: 10, endSec: 20, sourceDurationSec: 120 };
+  const MOVED = { startSec: 12, endSec: 19.9, sourceDurationSec: 120 };
+
+  function passSession(segment: PracticeTemplate['segment'] = ORIGINAL) {
+    let onEnded: (() => void) | undefined;
+    const seen: Array<{ type: string; segment: PracticeTemplate['segment'] | undefined }> = [];
+    const play = vi.fn(async (request: { segment: PracticeTemplate['segment']; onEnded: () => void }) => {
+      onEnded = request.onEnded;
+    });
+    const stop = vi.fn();
+    const session: LocalPracticeSession = new LocalPracticeSession(
+      { play, stop, pause: async () => undefined, resume: async () => undefined },
+      undefined,
+      (event) => {
+        if (event.type === 'play' || event.type === 'playback-started' || event.type === 'rest' || event.type === 'complete') {
+          seen.push({ type: event.type, segment: session.activePassSegment });
+        }
+      }
+    );
+    session.setTemplate({
+      id: 'template-pass', name: 'Chorus', type: 'song',
+      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 1, decodeStatus: 'ready', blobKey: 'template-pass:source' },
+      segment, semitoneShift: 0, loopCount: 2, restSeconds: 0, createdAt: 1, updatedAt: 1
+    });
+    return { session, play, seen, endPass: () => onEnded?.() };
+  }
+
+  it('is the range of the pass already when the pass is announced, before it is heard', async () => {
+    const harness = passSession();
+
+    await harness.session.start();
+
+    expect(harness.seen[0]).toEqual({ type: 'play', segment: ORIGINAL });
+    expect(harness.session.activePassSegment).toEqual(ORIGINAL);
+  });
+
+  it('keeps the range of the playing pass when the range moves in the middle of it, and takes the moved range with the next pass', async () => {
+    const harness = passSession();
+    await harness.session.start();
+    await vi.waitFor(() => expect(harness.play).toHaveBeenCalledTimes(1));
+
+    harness.session.updateSegment(MOVED);
+    expect(harness.session.activePassSegment).toEqual(ORIGINAL);
+    harness.endPass();
+    await vi.waitFor(() => expect(harness.play).toHaveBeenCalledTimes(2));
+
+    expect(harness.seen.filter((entry) => entry.type === 'play').map((entry) => entry.segment)).toEqual([ORIGINAL, MOVED]);
+    expect(harness.session.activePassSegment).toEqual(MOVED);
+    expect(harness.play.mock.calls.map(([request]) => request.segment)).toEqual([ORIGINAL, MOVED]);
+  });
+
+  it('is null for a song practised over its whole source', async () => {
+    const harness = passSession(null);
+
+    await harness.session.start();
+
+    expect(harness.seen[0]).toEqual({ type: 'play', segment: null });
+  });
+
+  it('is null when no run is playing: before the first pass and after the run ends', async () => {
+    const harness = passSession();
+    expect(harness.session.activePassSegment).toBeNull();
+
+    await harness.session.start();
+    await vi.waitFor(() => expect(harness.play).toHaveBeenCalledTimes(1));
+    harness.endPass();
+    await vi.waitFor(() => expect(harness.play).toHaveBeenCalledTimes(2));
+    harness.endPass();
+
+    expect(harness.seen.at(-1)).toEqual({ type: 'complete', segment: ORIGINAL });
+    expect(harness.session.activePassSegment).toBeNull();
+  });
+
+  it('is null after the run is stopped', async () => {
+    const harness = passSession();
+    await harness.session.start();
+
+    harness.session.stop();
+
+    expect(harness.session.activePassSegment).toBeNull();
   });
 });
 

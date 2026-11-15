@@ -1494,7 +1494,7 @@ describe('local practice app views', () => {
     expect(root.querySelector('.confirm-dialog[role="dialog"]')?.textContent).toContain('이어폰');
     root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
 
-    await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledWith('audio'));
+    await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledWith('audio', { wholeSong: false }));
   });
 
   it('localizes the English recording preflight notice, privacy copy, and actions', () => {
@@ -1524,7 +1524,7 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.click();
     root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
 
-    await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledWith('camera'));
+    await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledWith('camera', { wholeSong: false }));
   });
 
   it('keeps a recording finalization recovery message instead of replacing it with a generic permission error', async () => {

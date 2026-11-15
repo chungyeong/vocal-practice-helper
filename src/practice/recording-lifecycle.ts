@@ -2,6 +2,13 @@ export interface StoppableRecording<T> {
   stop(): Promise<T>;
 }
 
+export interface DiscardableRecording {
+  discard(): Promise<void>;
+}
+
+/** What a stop does with the recording: save it, or end it and delete it (redesign §6 R3-1 중간 멈춤). */
+export type RecordingStopIntent = 'save' | 'discard';
+
 export interface RecordingOperationToken {
   readonly id: symbol;
 }
@@ -11,7 +18,7 @@ export interface RecordingOperationCoordinator<Recording, Result> {
   attach(token: RecordingOperationToken, recording: Recording): boolean;
   markFatal(token: RecordingOperationToken): boolean;
   isActive(token: RecordingOperationToken): boolean;
-  stop(token: RecordingOperationToken): Promise<Result> | null;
+  stop(token: RecordingOperationToken, intent?: RecordingStopIntent): Promise<Result> | null;
   complete(token: RecordingOperationToken): boolean;
 }
 
@@ -24,7 +31,7 @@ interface RecordingOperation<Recording, Result> {
 }
 
 export function createRecordingOperationCoordinator<Recording, Result>(
-  stopRecording: (recording: Recording) => Promise<Result>
+  stopRecording: (recording: Recording, intent: RecordingStopIntent) => Promise<Result>
 ): RecordingOperationCoordinator<Recording, Result> {
   let current: RecordingOperation<Recording, Result> | null = null;
 
@@ -54,7 +61,7 @@ export function createRecordingOperationCoordinator<Recording, Result>(
     isActive(token) {
       return Boolean(current && current.token === token && current.recording && !current.fatal && !current.stopping);
     },
-    stop(token) {
+    stop(token, intent = 'save') {
       if (!current || current.token !== token || current.recording === null) {
         return null;
       }
@@ -80,7 +87,7 @@ export function createRecordingOperationCoordinator<Recording, Result>(
       });
       operation.stopPromise = stopPromise;
       try {
-        resolveStop(stopRecording(recording));
+        resolveStop(stopRecording(recording, intent));
       } catch (error) {
         rejectStop(error);
       }
@@ -96,17 +103,27 @@ export function createRecordingOperationCoordinator<Recording, Result>(
   };
 }
 
-export async function attachRecordingOrCleanup<Recording extends StoppableRecording<unknown>, Result>(
+/**
+ * Attaches a started recording to its operation. A recording the operation no longer owns is cleaned up: a whole-song or
+ * free recording is stopped, which saves what it has, as it was before the take model; a take of one repeat is
+ * discarded, because a take that was cut off is never saved (redesign §6 R3-1).
+ */
+export async function attachRecordingOrCleanup<Recording extends StoppableRecording<unknown> & DiscardableRecording, Result>(
   coordinator: RecordingOperationCoordinator<Recording, Result>,
   token: RecordingOperationToken,
   recording: Recording,
-  onCleanupError?: (error: unknown) => void
+  onCleanupError?: (error: unknown) => void,
+  unattached: RecordingStopIntent = 'save'
 ): Promise<boolean> {
   if (coordinator.attach(token, recording)) {
     return true;
   }
   try {
-    await recording.stop();
+    if (unattached === 'save') {
+      await recording.stop();
+    } else {
+      await recording.discard();
+    }
   } catch (error) {
     try {
       onCleanupError?.(error);

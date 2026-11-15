@@ -23,12 +23,13 @@ function seedSettings(page, settings = {}) {
     }
     const record = { id: 'app-settings', onboardingCompleted: true, ...extra };
     window.__seededSettings = record;
-    const request = indexedDB.open('vocal-practice-helper', 2);
+    const request = indexedDB.open('vocal-practice-helper', 3);
     request.addEventListener('upgradeneeded', () => {
       const database = request.result;
       for (const [name, keyPath] of [['templates', 'id'], ['blobs', 'key'], ['recordings', 'id'], ['activeRecordings', 'id'], ['appSettings', 'id']]) {
         database.createObjectStore(name, { keyPath });
       }
+      request.transaction.objectStore('recordings').createIndex('byTemplateId', 'templateId');
       database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
       request.transaction.objectStore('appSettings').put(record);
     });
@@ -156,12 +157,12 @@ test('goes back to My songs from a song opened there and from a take opened ther
   await grantMicrophone(context, testInfo);
   await page.goto('/');
   await addSongPractice(page);
+  // Redesign §6 R3-1: on a song the record button waits for the next repeat, which is saved as a take when its pass ends.
   await page.locator('[data-action="toggle-recording"]').click();
   await page.locator('[data-action="confirm-start-recording"]').click();
-  await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('aria-label', 'Save recording', { timeout: 10_000 });
-  await page.waitForTimeout(500);
-  await page.locator('[data-action="toggle-recording"]').click();
-  await expect(currentView(page)).toHaveAttribute('data-view', 'result-audio', { timeout: 10_000 });
+  await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('data-recording-state', 'armed');
+  await page.locator('[data-action="toggle-playback"]').click();
+  await expect(currentView(page)).toHaveAttribute('data-view', 'result-audio', { timeout: 30_000 });
   await pressBack(page);
   await expect(currentView(page)).toHaveAttribute('data-view', 'home');
 

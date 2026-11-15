@@ -1,4 +1,4 @@
-import type { LocalRecording, RecordingDraft } from '../storage/local-store';
+import type { LocalRecording, RecordingDraft, TakeInfo } from '../storage/local-store';
 import { decimatePitchSamples, type DetectedPitch } from '../audio/pitch';
 import { CatalogCopyError } from '../i18n/catalog';
 
@@ -39,7 +39,12 @@ export interface RecordingStreamRequestOptions {
 export interface RecordingChunkSink {
   startRecordingDraft(draft: RecordingDraft): Promise<void>;
   appendRecordingChunk(recordingId: string, blob: Blob): Promise<void>;
-  finalizeRecording(recordingId: string, durationMs: number, pitchSamples?: readonly DetectedPitch[]): Promise<LocalRecording>;
+  finalizeRecording(
+    recordingId: string,
+    durationMs: number,
+    pitchSamples?: readonly DetectedPitch[],
+    take?: TakeInfo
+  ): Promise<LocalRecording>;
   discardRecordingDraft(recordingId: string): Promise<void>;
 }
 
@@ -52,6 +57,8 @@ export interface StartRecordingOptions {
   sink: RecordingChunkSink;
   drawPitchOverlay?: (context: CanvasRenderingContext2D, width: number, height: number) => void;
   getPitchSamples?: () => readonly DetectedPitch[];
+  /** Read once when the recording stops; a recording without it is saved as a free take. */
+  getTake?: () => TakeInfo;
   includeCamera?: boolean;
   mediaDevices?: MediaDevicesLike;
   mediaSupport?: RecordingMediaSupport;
@@ -64,6 +71,13 @@ export interface StartRecordingOptions {
 export interface ActiveLocalRecording {
   hasVideo: boolean;
   stop(): Promise<LocalRecording>;
+  /**
+   * Ends the recording and deletes its draft and chunks without saving. Idempotent; after it, stop rejects. After
+   * stop it waits for the stop and deletes nothing.
+   */
+  discard(): Promise<void>;
+  /** Milliseconds since the recorder started, on the clock the recording was given (the start of its audio). */
+  elapsedMs(): number;
 }
 
 const RECORDING_CONTAINERS: RecordingContainer[] = [
@@ -137,7 +151,27 @@ async function requestRecordingStreamsWithStatus(
   }
 }
 
+/**
+ * A recording that is ready but has not started: the microphone (and camera) is open and the draft exists, so the
+ * recorder can start at once when the pass it records is decided (redesign §6 R3-1).
+ */
+export interface PreparedLocalRecording {
+  hasVideo: boolean;
+  /**
+   * Starts the recorder. With `afterWait` the length of the recording counts from this call (the draft was made
+   * before the wait) and `started` settles when the recorder reports that it runs; without it `started` is settled.
+   */
+  start(options?: { afterWait?: boolean }): Promise<{ recording: ActiveLocalRecording; started: Promise<void> }>;
+  /** Releases the microphone, the camera and the empty draft of a recording that never started. */
+  cancel(): Promise<void>;
+}
+
 export async function startLocalRecording(options: StartRecordingOptions): Promise<ActiveLocalRecording> {
+  const prepared = await prepareLocalRecording(options);
+  return (await prepared.start()).recording;
+}
+
+export async function prepareLocalRecording(options: StartRecordingOptions): Promise<PreparedLocalRecording> {
   const mediaDevices = options.mediaDevices ?? navigator.mediaDevices;
   const mediaSupport = options.mediaSupport ?? {
     canRecord: MediaRecorder.isTypeSupported.bind(MediaRecorder),
@@ -168,6 +202,7 @@ export async function startLocalRecording(options: StartRecordingOptions): Promi
   let discardPromise: Promise<void> | null = null;
   let failureCleanupPromise: Promise<void> | null = null;
   let stopPromise: Promise<LocalRecording> | null = null;
+  let discardRequest: Promise<void> | null = null;
 
   const stopRecorder = (): Promise<void> => {
     if (!recorder || recorder.state === 'inactive') {
@@ -284,34 +319,87 @@ export async function startLocalRecording(options: StartRecordingOptions): Promi
         .catch((error: unknown) => failRecording(error));
     });
 
-    recorder.start(1_000);
-    const stop = (): Promise<LocalRecording> => {
-      if (!stopPromise) {
-        stopPromise = (async () => {
+    const preparedRecorder = recorder;
+    const start = async (startOptions: { afterWait?: boolean } = {}) => {
+      let started: Promise<void> = Promise.resolve();
+      if (startOptions.afterWait) {
+        started = new Promise<void>((resolve, reject) => {
+          preparedRecorder.addEventListener('start', () => resolve(), { once: true });
+          preparedRecorder.addEventListener('error', () => reject(new Error('The recorder could not start.')), { once: true });
+        });
+      }
+      try {
+        preparedRecorder.start(1_000);
+      } catch (error) {
+        const secondaryErrors = await collectSecondaryErrors([cleanupResources(), discardEmptyDraft()]);
+        attachSecondaryErrors(error, secondaryErrors);
+        throw error;
+      }
+      const recorderStartedAt = now();
+      const lengthFrom = startOptions.afterWait ? recorderStartedAt : startedAt;
+      return { recording: activeRecording(recorderStartedAt, lengthFrom), started };
+    };
+    const cancel = async (): Promise<void> => {
+      const cleanupError = await cleanupResources().then(() => null, (error: unknown) => error);
+      await discardEmptyDraft();
+      if (cleanupError) {
+        throw cleanupError;
+      }
+    };
+    const activeRecording = (recorderStartedAt: number, lengthFrom: number): ActiveLocalRecording => {
+      const stop = (): Promise<LocalRecording> => {
+        if (discardRequest) {
+          return Promise.reject(new Error('The recording was discarded, so it cannot be saved.'));
+        }
+        if (!stopPromise) {
+          stopPromise = (async () => {
+            const cleanupError = await cleanupResources().then(
+              () => null,
+              (error: unknown) => error
+            );
+            await pendingWrites;
+            if (failureCleanupPromise) {
+              await failureCleanupPromise;
+            }
+            if (writerError) {
+              throw writerError;
+            }
+            if (cleanupError) {
+              throw cleanupError;
+            }
+            return options.sink.finalizeRecording(
+              draft.id,
+              now() - lengthFrom,
+              decimatePitchSamples(options.getPitchSamples?.() ?? []),
+              options.getTake?.()
+            );
+          })();
+        }
+        return stopPromise;
+      };
+      const discard = (): Promise<void> => {
+        if (stopPromise) {
+          // The stop's own caller gets its outcome; a discard after it has nothing left to delete.
+          return stopPromise.then(() => undefined, () => undefined);
+        }
+        discardRequest ??= (async () => {
           const cleanupError = await cleanupResources().then(
             () => null,
             (error: unknown) => error
           );
           await pendingWrites;
-          if (failureCleanupPromise) {
-            await failureCleanupPromise;
-          }
-          if (writerError) {
-            throw writerError;
-          }
+          await failureCleanupPromise;
+          discardPromise ??= options.sink.discardRecordingDraft(draft.id);
+          await discardPromise;
           if (cleanupError) {
             throw cleanupError;
           }
-          return options.sink.finalizeRecording(
-            draft.id,
-            now() - startedAt,
-            decimatePitchSamples(options.getPitchSamples?.() ?? [])
-          );
         })();
-      }
-      return stopPromise;
+        return discardRequest;
+      };
+      return { hasVideo: supportsVideo, stop, discard, elapsedMs: () => now() - recorderStartedAt };
     };
-    return { hasVideo: supportsVideo, stop };
+    return { hasVideo: supportsVideo, start, cancel };
   } catch (error) {
     const secondaryErrors = await collectSecondaryErrors([cleanupResources(), discardEmptyDraft()]);
     attachSecondaryErrors(error, secondaryErrors);

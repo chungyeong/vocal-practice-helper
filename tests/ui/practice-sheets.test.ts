@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { renderApp as renderProductionApp, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
-import { playbackFailureMessage, practiceRestLabel, practiceRuntimeMessage, uiFeedbackMessage } from '../../src/i18n/catalog';
+import { playbackFailureMessage, practiceRestLabel, practiceRuntimeMessage, practiceScreenCopy, uiFeedbackMessage } from '../../src/i18n/catalog';
 import { LocalPracticeSession } from '../../src/app-runtime';
 import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
@@ -1008,6 +1008,138 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       openSettings();
 
       expect(rerun()).toBeNull();
+    });
+  });
+  // Redesign 2026-11 §6 R3-1 (곡 전체 녹음, 세부 규칙): S4a of a song has one "고급" row with the whole-song switch, the
+  // switch is an app setting that is off by default, and the recording mode and the switch are locked unless the
+  // recorder is idle.
+  describe('the advanced row (R3-1)', () => {
+    const advancedRow = () => sheet('practice-settings')?.querySelector<HTMLElement>('[data-sheet-row="advanced"]') ?? null;
+    const wholeSongSwitch = () => control('[data-action="toggle-whole-song-recording"]');
+
+    it('is the last row of a song, titled 고급, holding a 곡 전체 녹음 switch that is off', async () => {
+      await openPractice();
+      openSettings();
+
+      const rows = Array.from(sheet('practice-settings')?.querySelectorAll<HTMLElement>('[data-sheet-row]') ?? []).map((row) => row.dataset.sheetRow);
+      expect(rows.at(-1)).toBe('advanced');
+      expect(rows.filter((row) => row === 'advanced')).toHaveLength(1);
+      expect(advancedRow()?.textContent).toContain('고급');
+      expect(advancedRow()?.textContent).toContain('곡 전체 녹음');
+      expect(wholeSongSwitch().getAttribute('role')).toBe('switch');
+      expect(wholeSongSwitch().getAttribute('aria-checked')).toBe('false');
+    });
+
+    it('is in every locale in its own words', async () => {
+      for (const locale of ['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
+        root.replaceChildren();
+        await openPractice(createTemplate(), { locale, languagePreference: locale });
+        openSettings();
+        const copy = practiceScreenCopy(locale);
+
+        expect(advancedRow()?.textContent, locale).toContain(copy.advancedLegend);
+        expect(advancedRow()?.textContent, locale).toContain(copy.wholeSongRecordingLegend);
+        expect(advancedRow()?.textContent, locale).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
+        apps.forEach((app) => app.destroy());
+        apps = [];
+      }
+    });
+
+    it.each([['a warm-up', createWarmup()], ['free sing', null]] as const)('is not offered for %s', async (_name, template) => {
+      if (template) {
+        await openPractice(template);
+      } else {
+        renderApp();
+        root.querySelector<HTMLButtonElement>('[data-action="start-free-sing"]')?.click();
+        await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+      }
+      openSettings();
+
+      expect(advancedRow()).toBeNull();
+      expect(sheet('practice-settings')?.querySelector('[data-action="toggle-whole-song-recording"]')).toBeNull();
+    });
+
+    it('turns the switch on at once, hands the choice to the settings, and keeps S4a open', async () => {
+      const onWholeSongRecordingChange = vi.fn(async () => undefined);
+      await openPractice(createTemplate(), { onWholeSongRecordingChange });
+      openSettings();
+
+      wholeSongSwitch().click();
+
+      expect(wholeSongSwitch().getAttribute('aria-checked')).toBe('true');
+      expect(onWholeSongRecordingChange).toHaveBeenCalledExactlyOnceWith(true);
+      expect(isOpen('practice-settings')).toBe(true);
+      wholeSongSwitch().click();
+      expect(wholeSongSwitch().getAttribute('aria-checked')).toBe('false');
+      expect(onWholeSongRecordingChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it('starts on what was stored, and a stored on survives the screen being drawn again', async () => {
+      const app = await openPractice(createTemplate(), { wholeSongRecording: true });
+      openSettings();
+      expect(wholeSongSwitch().getAttribute('aria-checked')).toBe('true');
+
+      app.setLanguagePreference('en');
+
+      expect(wholeSongSwitch().getAttribute('aria-checked')).toBe('true');
+    });
+
+    it('puts the switch back when the app says its save failed', async () => {
+      const app = await openPractice(createTemplate(), { onWholeSongRecordingChange: () => undefined });
+      openSettings();
+      wholeSongSwitch().click();
+      expect(wholeSongSwitch().getAttribute('aria-checked')).toBe('true');
+
+      app.setWholeSongRecording(false);
+
+      expect(wholeSongSwitch().getAttribute('aria-checked')).toBe('false');
+      expect(isOpen('practice-settings')).toBe(true);
+    });
+
+    it.each(['armed', 'take-recording', 'recording'] as const)('locks the recording mode and the switch while the recorder is %s, and a press changes nothing', async (state) => {
+      const onWholeSongRecordingChange = vi.fn();
+      const app = await openPractice(createTemplate(), { onWholeSongRecordingChange });
+      openSettings();
+
+      app.setRecordingState(state);
+
+      expect(wholeSongSwitch().disabled).toBe(true);
+      expect(control('[data-recording-mode="camera"]').disabled).toBe(true);
+      expect(control('[data-recording-mode="audio"]').disabled).toBe(true);
+      wholeSongSwitch().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      control('[data-recording-mode="camera"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(onWholeSongRecordingChange).not.toHaveBeenCalled();
+      expect(wholeSongSwitch().getAttribute('aria-checked')).toBe('false');
+      expect(control('[data-recording-mode="audio"]').getAttribute('aria-pressed')).toBe('true');
+
+      app.setRecordingState('idle');
+      expect(wholeSongSwitch().disabled).toBe(false);
+      expect(control('[data-recording-mode="camera"]').disabled).toBe(false);
+      wholeSongSwitch().click();
+      expect(onWholeSongRecordingChange).toHaveBeenCalledExactlyOnceWith(true);
+    });
+
+    // A new render of the Practice screen (here the language changes) draws the lock from the recorder's state, not from a press.
+    it.each(['armed', 'take-recording'] as const)('keeps the recording mode and the switch locked while the recorder is %s when the screen is drawn again', async (state) => {
+      const app = await openPractice();
+      app.setRecordingState(state);
+
+      app.setLanguagePreference('en');
+      openSettings();
+
+      expect(wholeSongSwitch().disabled).toBe(true);
+      expect(control('[data-recording-mode="camera"]').disabled).toBe(true);
+      expect(control('[data-recording-mode="audio"]').disabled).toBe(true);
+    });
+
+    it('hands focus from a locked control to the close button like the recording mode does', async () => {
+      const app = await openPractice();
+      openSettings();
+      wholeSongSwitch().focus();
+
+      app.setRecordingState('armed');
+
+      expect(focusedControl()).toBe('close');
     });
   });
 });

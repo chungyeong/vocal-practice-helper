@@ -3,6 +3,7 @@ import {
   heldReferenceAt,
   heldReferenceMidiAt,
   normalizeReferencePitchEvents,
+  referenceEventsForSection,
   type ReferencePitchEvent
 } from '../../src/practice/reference-pitch';
 
@@ -636,3 +637,62 @@ function bruteForceDropShortExcursions(events: readonly ReferencePitchEvent[]): 
   }
   return events.map((event, index) => (dropped[index] ? { ...event, midi: null } : event));
 }
+
+describe('reference events over a section (R3-1 take.reference)', () => {
+  const events: ReferencePitchEvent[] = [
+    { timeSec: 1, midi: 60 },
+    { timeSec: 4, midi: 62, origin: 'analysis', confidence: 0.8 },
+    { timeSec: 6, midi: null, origin: 'analysis' },
+    { timeSec: 8, midi: 64 },
+    { timeSec: 10, midi: 65 },
+    { timeSec: 12, midi: 67 }
+  ];
+
+  it('keeps the note held at the start and every event inside the section, in time order, at the original pitch', () => {
+    expect(referenceEventsForSection(events, { startSec: 5, endSec: 10.5 })).toEqual([
+      { timeSec: 4, midi: 62, origin: 'analysis', confidence: 0.8 },
+      { timeSec: 6, midi: null, origin: 'analysis' },
+      { timeSec: 8, midi: 64 },
+      { timeSec: 10, midi: 65 }
+    ]);
+  });
+
+  it('takes an event exactly at the start as the held one and leaves the one before it out', () => {
+    expect(referenceEventsForSection(events, { startSec: 4, endSec: 7 })).toEqual([
+      { timeSec: 4, midi: 62, origin: 'analysis', confidence: 0.8 },
+      { timeSec: 6, midi: null, origin: 'analysis' }
+    ]);
+  });
+
+  it('leaves out an event exactly at the end, and the ones after it', () => {
+    expect(referenceEventsForSection(events, { startSec: 7, endSec: 10 }).map((event) => event.timeSec)).toEqual([6, 8]);
+  });
+
+  it('keeps a gap held at the start as the held event', () => {
+    expect(referenceEventsForSection(events, { startSec: 6.5, endSec: 7 })).toEqual([{ timeSec: 6, midi: null, origin: 'analysis' }]);
+  });
+
+  it('has no held event before the first event, and keeps only the events inside', () => {
+    expect(referenceEventsForSection(events, { startSec: 0, endSec: 5 }).map((event) => event.timeSec)).toEqual([1, 4]);
+  });
+
+  it('is empty for a section with no reference at or before it and none inside, and for no events', () => {
+    expect(referenceEventsForSection(events, { startSec: 0, endSec: 0.5 })).toEqual([]);
+    expect(referenceEventsForSection([], { startSec: 0, endSec: 10 })).toEqual([]);
+  });
+
+  it('ignores non-finite times, which the store keeps last', () => {
+    const withBroken: ReferencePitchEvent[] = [...events, { timeSec: Number.NaN, midi: 70 }, { timeSec: Number.POSITIVE_INFINITY, midi: 71 }, { timeSec: Number.NEGATIVE_INFINITY, midi: 72 }];
+
+    expect(referenceEventsForSection(withBroken, { startSec: 11, endSec: 20 }).map((event) => event.timeSec)).toEqual([10, 12]);
+  });
+
+  it('hands out copies, so changing the result changes neither the input nor a later result', () => {
+    const first = referenceEventsForSection(events, { startSec: 5, endSec: 9 });
+    first[0].midi = 99;
+    first.pop();
+
+    expect(events[1].midi).toBe(62);
+    expect(referenceEventsForSection(events, { startSec: 5, endSec: 9 })[0].midi).toBe(62);
+  });
+});

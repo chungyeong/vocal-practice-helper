@@ -34,4 +34,17 @@ describe('local pitch analysis', () => {
     expect(decimatePitchSamples(samples)).toEqual([samples[0], samples[2], samples[3]]);
     expect(decimatePitchSamples(samples).map((sample) => sample.target)).toEqual([targets[0], targets[2], targets[3]]);
   });
+
+  it('keeps the source time of every persisted frame and drops the ones of the frames it drops (R3-1)', () => {
+    const sourceTimes = [10, 10.05, 10.1, 10.15, null, 10.25];
+    const samples = [0, 50, 100, 150, 200, 250].map((timestampMs, index) => ({
+      ...frequencyToDetectedPitch(220, timestampMs, 0.9),
+      sourceTimeSec: sourceTimes[index]
+    }));
+
+    const persisted = decimatePitchSamples(samples);
+
+    expect(persisted.map((sample) => sample.timestampMs)).toEqual([0, 100, 200]);
+    expect(persisted.map((sample) => sample.sourceTimeSec)).toEqual([10, 10.1, null]);
+  });
 });

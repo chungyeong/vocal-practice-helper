@@ -54,6 +54,8 @@ export interface PracticeWiringDependencies {
   activeSemitoneShift?: () => number;
   /** The oEmbed title of a YouTube video, or null when it could not be read (redesign §7 R2-1 제목). */
   fetchYouTubeTitle(videoId: string): Promise<string | null>;
+  /** Called after a song was deleted with its recordings, so a list of recordings that was read earlier is read again (redesign §6 R3-1). */
+  afterTemplateDeleted?: () => void;
 }
 
 export type PracticeWiringHandlers = Required<Pick<
@@ -572,6 +574,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     },
     onDeleteTemplate: async (templateId) => {
       await store.deleteTemplate(templateId);
+      dependencies.afterTemplateDeleted?.();
       let templates: PracticeTemplate[];
       try {
         templates = await store.listTemplates();

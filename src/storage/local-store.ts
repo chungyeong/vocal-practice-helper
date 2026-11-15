@@ -7,11 +7,12 @@ import { normalizeLanguagePreference, YOUTUBE_VIDEO_NAMES, type LanguagePreferen
 import { youtubeSongName } from '../youtube/link';
 import { isNoteNotation, type NoteNotation } from '../ui/note-notation';
 
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const TEMPLATE_STORE = 'templates';
 const BLOB_STORE = 'blobs';
 const RECORDING_STORE = 'recordings';
 const RECORDING_CHUNK_STORE = 'recordingChunks';
+const RECORDING_BY_TEMPLATE_INDEX = 'byTemplateId';
 const ACTIVE_RECORDING_STORE = 'activeRecordings';
 const APP_SETTINGS_STORE = 'appSettings';
 const APP_SETTINGS_ID = 'app-settings';
@@ -37,6 +38,8 @@ export interface AppSettings {
   onboardingCompleted: boolean;
   /** The student has left Practice once: the Android ad choice sheet (S12) asks on the next Home (redesign §4 R1-5). */
   practiceVisited: boolean;
+  /** Record the whole song as one take instead of the next repeat (redesign §6 R3-1 곡 전체 녹음); off by default. */
+  wholeSongRecording: boolean;
 }
 
 /**
@@ -118,10 +121,43 @@ export interface RecordingDraft {
   createdAt: number;
 }
 
+export type TakeMode = 'section' | 'whole' | 'free';
+export type TakeSource = 'file' | 'youtube' | null;
+
+/**
+ * What a recording knows about how it was sung (redesign §6 R3-1 테이크 모델), so a result or a comparison can
+ * line it up with the song. Only 'section' takes carry a section and the pass start in the audio.
+ */
+export interface TakeInfo {
+  mode: TakeMode;
+  /** The A–B seconds of the repeat that was recorded; null for every other mode. */
+  section: { startSec: number; endSec: number } | null;
+  semitones: number;
+  tempoRate: number;
+  source: TakeSource;
+  /** A copy of the reference events over the section at the start of the take, at the original pitch. */
+  reference: ReferencePitchEvent[];
+  /** Milliseconds from the start of the recorded audio to the start of the pass; null when not a section take. */
+  passStartAudioMs: number | null;
+}
+
+/** The take of a recording sung without a song, and what a recording without valid take information reads as. */
+export const FREE_TAKE: TakeInfo = {
+  mode: 'free',
+  section: null,
+  semitones: 0,
+  tempoRate: 1,
+  source: null,
+  reference: [],
+  passStartAudioMs: null
+};
+
 export interface LocalRecording extends RecordingDraft {
   blob: Blob;
   isFinal: boolean;
   pitchSamples: DetectedPitch[];
+  /** Absent only on a recording read as stored before the take model; every read fills it (see takeOf). */
+  take?: TakeInfo;
 }
 
 export interface RecordingSummary {
@@ -227,6 +263,11 @@ function openDatabase(name: string): Promise<IDBDatabase> {
         }
         if (!database.objectStoreNames.contains(RECORDING_STORE)) {
           database.createObjectStore(RECORDING_STORE, { keyPath: 'id' });
+        }
+        // Version 3: find a song's recordings without reading them all. Existing recordings stay as they are.
+        const recordings = request.transaction?.objectStore(RECORDING_STORE);
+        if (recordings && !recordings.indexNames.contains(RECORDING_BY_TEMPLATE_INDEX)) {
+          recordings.createIndex(RECORDING_BY_TEMPLATE_INDEX, 'templateId');
         }
         if (!database.objectStoreNames.contains(RECORDING_CHUNK_STORE)) {
           const chunks = database.createObjectStore(RECORDING_CHUNK_STORE, { keyPath: 'id' });
@@ -531,21 +572,52 @@ export class LocalPracticeStore {
     return normalizeTemplate(updatedTemplate);
   }
 
-  /** Deletes a template with its source Blob, and clears the last practice song in the same transaction when it is this one. */
+  /**
+   * Deletes a template with its source Blob, its recordings (finished ones, unfinished drafts and their chunks), and
+   * the last practice song when it is this one, all in one transaction: a failure part-way changes nothing.
+   */
   async deleteTemplate(templateId: string): Promise<void> {
-    const transaction = this.database.transaction([TEMPLATE_STORE, BLOB_STORE, APP_SETTINGS_STORE], 'readwrite');
-    const templateStore = transaction.objectStore(TEMPLATE_STORE);
-    const settingsStore = transaction.objectStore(APP_SETTINGS_STORE);
-    const template = (await requestAsPromise(templateStore.get(templateId))) as PracticeTemplate | undefined;
-    if (template?.source.blobKey) {
-      transaction.objectStore(BLOB_STORE).delete(template.source.blobKey);
-    }
-    templateStore.delete(templateId);
-    const lastPractice = (await requestAsPromise(settingsStore.get(LAST_PRACTICE_ID))) as Partial<LastPracticeEntry> | undefined;
-    if (lastPractice?.templateId === templateId) {
-      settingsStore.delete(LAST_PRACTICE_ID);
+    const transaction = this.database.transaction(
+      [TEMPLATE_STORE, BLOB_STORE, APP_SETTINGS_STORE, RECORDING_STORE, ACTIVE_RECORDING_STORE, RECORDING_CHUNK_STORE],
+      'readwrite'
+    );
+    try {
+      const templateStore = transaction.objectStore(TEMPLATE_STORE);
+      const settingsStore = transaction.objectStore(APP_SETTINGS_STORE);
+      const template = (await requestAsPromise(templateStore.get(templateId))) as PracticeTemplate | undefined;
+      if (template?.source.blobKey) {
+        transaction.objectStore(BLOB_STORE).delete(template.source.blobKey);
+      }
+      templateStore.delete(templateId);
+      const lastPractice = (await requestAsPromise(settingsStore.get(LAST_PRACTICE_ID))) as Partial<LastPracticeEntry> | undefined;
+      if (lastPractice?.templateId === templateId) {
+        settingsStore.delete(LAST_PRACTICE_ID);
+      }
+      await this.deleteRecordingsOfTemplate(transaction, templateId);
+    } catch (error) {
+      transaction.abort();
+      throw error;
     }
     await transactionAsPromise(transaction);
+  }
+
+  private async deleteRecordingsOfTemplate(transaction: IDBTransaction, templateId: string): Promise<void> {
+    const recordingStore = transaction.objectStore(RECORDING_STORE);
+    const activeStore = transaction.objectStore(ACTIVE_RECORDING_STORE);
+    const chunkStore = transaction.objectStore(RECORDING_CHUNK_STORE);
+    const finished = (await requestAsPromise(
+      recordingStore.index(RECORDING_BY_TEMPLATE_INDEX).getAllKeys(templateId)
+    )) as string[];
+    const drafts = (await requestAsPromise(activeStore.getAll())) as ActiveRecording[];
+    const recordingIds = [...finished, ...drafts.filter((active) => active.draft.templateId === templateId).map((active) => active.id)];
+    for (const recordingId of recordingIds) {
+      const chunkKeys = (await requestAsPromise(chunkStore.index('byRecordingId').getAllKeys(recordingId))) as string[];
+      for (const chunkKey of chunkKeys) {
+        chunkStore.delete(chunkKey);
+      }
+      recordingStore.delete(recordingId);
+      activeStore.delete(recordingId);
+    }
   }
 
   async getAppSettings(): Promise<AppSettings> {
@@ -563,7 +635,8 @@ export class LocalPracticeStore {
       noteNotation: isNoteNotation(saved?.noteNotation) ? saved.noteNotation : 'both',
       showReference: typeof saved?.showReference === 'boolean' ? saved.showReference : true,
       onboardingCompleted: saved?.onboardingCompleted === true,
-      practiceVisited: saved?.practiceVisited === true
+      practiceVisited: saved?.practiceVisited === true,
+      wholeSongRecording: saved?.wholeSongRecording === true
     };
   }
 
@@ -639,7 +712,8 @@ export class LocalPracticeStore {
   async finalizeRecording(
     recordingId: string,
     durationMs: number,
-    pitchSamples: readonly DetectedPitch[] = []
+    pitchSamples: readonly DetectedPitch[] = [],
+    take: TakeInfo = FREE_TAKE
   ): Promise<LocalRecording> {
     const active = await this.getActiveRecording(recordingId);
     if (!active) {
@@ -652,7 +726,8 @@ export class LocalPracticeStore {
       durationMs,
       blob: new Blob(chunks.map((chunk) => chunk.blob), { type: active.draft.mimeType }),
       isFinal: true,
-      pitchSamples: [...pitchSamples]
+      pitchSamples: [...pitchSamples],
+      take
     };
 
     const transaction = this.database.transaction(
@@ -716,12 +791,13 @@ export class LocalPracticeStore {
       return null;
     }
 
-    return {
+    // A draft left by a crash carries no take information and reads as a free take (redesign §6 R3-1).
+    return normalizeRecording({
       ...active.draft,
       blob: new Blob(chunks.map((chunk) => chunk.blob), { type: active.draft.mimeType }),
       isFinal: false,
       pitchSamples: []
-    };
+    });
   }
 
   async listRecoverableRecordings(): Promise<LocalRecording[]> {
@@ -796,7 +872,60 @@ export class LocalPracticeStore {
 }
 
 function normalizeRecording(recording: LocalRecording): LocalRecording {
-  return { ...recording, pitchSamples: recording.pitchSamples ?? [] };
+  const pitchSamples = (recording.pitchSamples ?? []).map((sample) => ({
+    ...sample,
+    sourceTimeSec: isFiniteNumber(sample.sourceTimeSec) ? sample.sourceTimeSec : null
+  }));
+  return { ...recording, pitchSamples, take: takeOf(recording) };
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isValidSection(section: unknown): section is { startSec: number; endSec: number } {
+  const candidate = section as { startSec?: unknown; endSec?: unknown } | null;
+  return (
+    typeof candidate === 'object' &&
+    candidate !== null &&
+    isFiniteNumber(candidate.startSec) &&
+    isFiniteNumber(candidate.endSec) &&
+    candidate.endSec > candidate.startSec
+  );
+}
+
+/**
+ * The take information of a recording: its own when valid, a free take for a recording stored before the take
+ * model or holding information this version cannot read (a section take without a usable section included).
+ * The start of the pass in the audio reads as null when not finite; a whole or free take has neither it nor a section.
+ */
+export function takeOf(recording: Pick<LocalRecording, 'take'>): TakeInfo {
+  const stored: unknown = recording.take;
+  if (typeof stored !== 'object' || stored === null) {
+    return { ...FREE_TAKE, reference: [] };
+  }
+  const { mode, section, semitones, tempoRate, source, reference, passStartAudioMs } = stored as Partial<Record<keyof TakeInfo, unknown>>;
+  const isSection = mode === 'section';
+  if (
+    !(isSection || mode === 'whole' || mode === 'free') ||
+    (isSection && !isValidSection(section)) ||
+    !isFiniteNumber(semitones) ||
+    !isFiniteNumber(tempoRate) ||
+    tempoRate <= 0 ||
+    !(source === 'file' || source === 'youtube' || source === null) ||
+    !Array.isArray(reference)
+  ) {
+    return { ...FREE_TAKE, reference: [] };
+  }
+  return {
+    mode,
+    section: isSection && isValidSection(section) ? { startSec: section.startSec, endSec: section.endSec } : null,
+    semitones,
+    tempoRate,
+    source,
+    reference: [...(reference as ReferencePitchEvent[])],
+    passStartAudioMs: isSection && isFiniteNumber(passStartAudioMs) ? passStartAudioMs : null
+  };
 }
 
 function normalizeTemplate(template: PracticeTemplate): PracticeTemplate {

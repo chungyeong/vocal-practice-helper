@@ -22,6 +22,7 @@ import type { PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
 import { dropShortReferenceExcursions, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 import { createLiveVerdictTracker, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
+import type { RecordingButtonState } from '../practice/take-recorder';
 import { createOctaveNoticeTracker, summarizeTake, targetDeviationCents, targetPitchStatus, type OctaveNotice, type OctaveNoticeTracker, type TakeSection, type TakeSummary } from '../practice/target-pitch';
 import {
   advancePitchViewport,
@@ -65,6 +66,8 @@ import {
   updateKeyPending,
   updateLaneReference,
   updatePracticeMedia,
+  recordButtonDisabled,
+  isRecordingRunning,
   updateRecordingControls,
   updateTransportPlayback,
   warmupMediaMarkup,
@@ -100,6 +103,7 @@ import {
   playbackFailureMessage,
   practicePassLabel,
   practiceRestLabel,
+  practiceRuntimeMessage,
   practiceScreenCopy,
   practiceTargetStatus,
   resolveAppLocale,
@@ -207,6 +211,7 @@ const SETTINGS_SAVE_FAILURE_KEYS: Record<SettingsField, UiFeedbackMessageKey> = 
   microphoneCalibrationCents: 'settings-calibration-save-failed',
   noteNotation: 'settings-notation-save-failed',
   showReference: 'settings-reference-display-save-failed',
+  wholeSongRecording: 'settings-whole-song-recording-save-failed',
   onboardingCompleted: 'settings-save-failed',
   practiceVisited: 'settings-save-failed'
 };
@@ -234,6 +239,16 @@ export interface LocalPracticeApp {
   setPitchShiftCapability(capability: PitchShiftCapability): void;
   setRecordingActive(isActive: boolean): void;
   /**
+   * What the record button shows (redesign §6 R3-1): 'armed' waits for the next repeat and is not recording, and the
+   * recording mode and the whole-song switch are locked unless it is 'idle'. setRecordingActive(true) is 'recording'
+   * and (false) ends a running recording, leaving a wait alone.
+   */
+  setRecordingState(state: RecordingButtonState): void;
+  /** The recording is starting or ending, so the record button takes no press. */
+  setRecordingBusy(busy: boolean): void;
+  /** A recording could not start: says why on the status line, as a failed press of the record button does. */
+  showRecordingStartFailure(error: unknown): void;
+  /**
    * A warm-up run started (its first pass began) or ended. The warm-up engine's run events decide it, not the transport;
    * a stop of practice and a failed play, which the engine reports no event for, end it too.
    */
@@ -248,6 +263,7 @@ export interface LocalPracticeApp {
   setCalibrationCents(cents: number): void;
   setNoteNotation(notation: NoteNotation): void;
   setShowReference(show: boolean): void;
+  setWholeSongRecording(on: boolean): void;
   /** Says a settings change was not saved, on the status line of the current view. */
   showSettingsSaveFailure(field: SettingsField): void;
   /** Whether Settings offers Google's ad privacy options form (Android only, Native app ads 5). */
@@ -388,6 +404,9 @@ export interface RenderAppOptions {
   /** Default true. Whether Practice shows the reference notes (redesign §5-1 S4a). */
   showReference?: boolean;
   onShowReferenceChange?: (show: boolean) => Promise<void> | void;
+  /** Default false. Whether the record button of a song records the whole song instead of the next repeat (redesign §6 R3-1). */
+  wholeSongRecording?: boolean;
+  onWholeSongRecordingChange?: (on: boolean) => Promise<void> | void;
   // A pending template open or start no longer applies: the student began another view change.
   // With a template id (that template is being deleted), only an open of that template is dropped.
   onCancelPendingTemplateLoad?: (templateId?: string) => void;
@@ -482,7 +501,11 @@ export interface RenderAppOptions {
   onResetSemitone?: () => Promise<PracticeSaveResult> | PracticeSaveResult | void;
   onTempoRateChange?: (tempoRate: number) => Promise<PracticeSaveResult> | PracticeSaveResult | void;
   onStartPitchMonitor?: (onFailure: (error: unknown) => void) => Promise<void> | void;
-  onToggleRecording?: (mode: RecordingMode) => Promise<boolean> | boolean;
+  /**
+   * The record button was pressed (after the question when none was running). It answers what the button shows now; a
+   * boolean is the old answer: true is a running recording, false none.
+   */
+  onToggleRecording?: (mode: RecordingMode, options: { wholeSong: boolean }) => Promise<RecordingButtonState | boolean> | RecordingButtonState | boolean;
   onExportRecording?: (recording: LocalRecording) => Promise<'shared' | 'downloaded'> | 'shared' | 'downloaded';
   onDeleteRecording?: (recordingId: string) => Promise<void> | void;
   onOpenTemplate?: (templateId: string) => Promise<PracticeTemplate | null> | PracticeTemplate | null;
@@ -562,6 +585,9 @@ interface PracticeDisplayState {
   /** The status of the YouTube player and the playback rates it offers from 0.5 to 1 (redesign §7 R2-1). */
   youtubeStatus: YouTubePlayerStatus;
   youtubeRates: readonly number[];
+  recordingState: RecordingButtonState;
+  recordingBusy: boolean;
+  wholeSongRecording: boolean;
 }
 
 /** What Home, My songs and the add-song sheet render beyond the lists renderView already takes (redesign §4 R1-4). */
@@ -594,6 +620,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let adConsent: AdConsent = options.adConsent ?? 'unknown';
   let noteNotation: NoteNotation = options.noteNotation ?? 'both';
   let showReference = options.showReference ?? true;
+  let wholeSongRecording = options.wholeSongRecording ?? false;
   let pitchShiftEnabled = options.pitchShiftEnabled ?? true;
   let pitchShiftReason = options.pitchShiftReason ?? null;
   let practiceTemplate: PracticeViewTemplate = {
@@ -713,7 +740,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let resultOrigin: ResultOrigin = 'tab';
   // The saved recording being read for its result view, owned by the open's view intent.
   let savedRecordingOpening: { recordingId: string; isLatest: () => boolean } | null = null;
+  // What the record button shows. A waiting take ('armed') is not a recording: recordingActive is true only while one runs.
+  let recordingState: RecordingButtonState = 'idle';
   let recordingActive = false;
+  // The take recorder is starting or ending its recording: the record button takes no press.
+  let recordingBusy = false;
+  // The latest progress notice kept off the status line while a take waits; it shows when the wait ends and playback goes on.
+  let heldProgressNotice: string | null = null;
   // A recording start or stop is being handled; recordingActive tells only once it settled.
   let recordingToggling = false;
   let recordingMode: RecordingMode = 'audio';
@@ -844,7 +877,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     laneSize,
     referenceProgress: referenceProgressText() || null,
     youtubeStatus: youtubePlayerStatus,
-    youtubeRates: youtubePlaybackRates
+    youtubeRates: youtubePlaybackRates,
+    recordingState,
+    recordingBusy,
+    wholeSongRecording
   });
 
   const libraryView = (): LibraryViewState => ({
@@ -902,6 +938,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     localizeRenderedCopy(root, locale);
     if (statusMessage?.view === view) {
       writeStatusLine(root, view, statusMessage.text);
+    } else if (view === 'practice' && recordingState === 'armed') {
+      writeStatusLine(root, view, takeArmedLine());
     }
     if (isTabView(view)) {
       applyTabScreenState(focusedSheetControl, focusedSelection);
@@ -1098,6 +1136,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     root.querySelector<HTMLElement>('[data-action="open-earphone-guide"]')?.focus();
   };
 
+  /** The status line text while a take waits for the next repeat, or '' when none waits (redesign §6 R3-1). */
+  const takeArmedLine = (): string => (recordingState === 'armed' ? practiceRuntimeMessage(locale, 'take-armed') : '');
   /** The status line text of the running reference analysis, or '' when none runs (redesign §4 R1-4). */
   const referenceProgressText = (): string => {
     if (referenceAnalysisPercent === null) {
@@ -1112,14 +1152,20 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if ((views && !views.includes(view)) || !STATUS_LINE_SELECTORS[view]) {
       return;
     }
-    // A practice line left without a message shows the progress of a running reference analysis.
-    const text = message || (view === 'practice' ? referenceProgressText() : '');
-    statusMessage = text ? { view, text, recoveryListStale } : null;
+    // A practice line left without a message says a take waits for the next repeat, or shows the progress of a running
+    // reference analysis. The waiting line is kept out of statusMessage: it ends with the wait, in the language shown.
+    const armedLine = message === '' && view === 'practice' ? takeArmedLine() : '';
+    const text = message || armedLine || (view === 'practice' ? referenceProgressText() : '');
+    statusMessage = text && armedLine === '' ? { view, text, recoveryListStale } : null;
     writeStatusLine(root, view, text);
   };
   // Home, My songs and onboarding ③, where a song is added and the warm-up started (redesign §4 R1-4, R1-5).
   const setMessage = (message: string) => showViewMessage(['home', 'my-songs', 'onboarding'], message);
   const setPracticeMessage = (message: string, notice = false) => {
+    if (notice && message && recordingState === 'armed') {
+      heldProgressNotice = message;
+      return;
+    }
     if (notice && message) {
       practiceNoticeTexts.add(message);
     }
@@ -1675,7 +1721,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       mediaState: 'verifying'
     };
     resultOrigin = origin;
+    recordingState = 'idle';
     recordingActive = false;
+    heldProgressNotice = null;
     navigate(recording.hasVideo ? 'result-video' : 'result-audio');
   };
 
@@ -1744,34 +1792,68 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }));
   };
 
+  /** Says why a recording could not start or be saved, on the status line of Practice. */
+  const showRecordingFailure = (error: unknown) => {
+    if (isMicrophonePermissionError(error)) {
+      setPracticeMessage(uiFeedbackMessage(locale, 'microphone-recording'));
+      return;
+    }
+    setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'recording-generic'), locale));
+  };
+
+  /** Whether the record button takes no press now, as its markup says (redesign §6 R3-1 detail rules). */
+  const refreshRecordButton = () => {
+    const button = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
+    if (button) {
+      button.disabled = recordButtonDisabled(recordingState, recordingBusy, practiceMicrophoneState);
+    }
+  };
+
+  /**
+   * Shows what the record button is now. A waiting take takes the status line and keeps the progress notices off it
+   * until the wait ends; a take that runs brings back the pass that plays.
+   */
+  const applyRecordingState = (next: RecordingButtonState) => {
+    const previous = recordingState;
+    recordingState = next;
+    recordingActive = isRecordingRunning(next);
+    updateRecordingControls(root, next, locale);
+    refreshRecordButton();
+    if (next === 'armed' && previous !== 'armed') {
+      heldProgressNotice = null;
+      clearViewMessage();
+    }
+    if (previous === 'armed' && next !== 'armed') {
+      const held = heldProgressNotice;
+      heldProgressNotice = null;
+      const shown = statusMessage?.view === 'practice' ? statusMessage.text : '';
+      if (held !== null && playbackState !== 'idle' && shown === '') {
+        setPracticeMessage(held, true);
+      } else if (shown === '') {
+        clearViewMessage();
+      }
+    }
+    reportPracticeActivity();
+    scheduleShareProcessing();
+  };
+
   const runRecordingToggle = () => {
     const button = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
     if (button) {
       button.disabled = true;
     }
     recordingToggling = true;
-    void Promise.resolve(options.onToggleRecording?.(recordingMode))
-      .then((active) => {
-        recordingActive = active ?? false;
-        updateRecordingControls(root, recordingActive, locale);
-        reportPracticeActivity();
+    void Promise.resolve(options.onToggleRecording?.(recordingMode, { wholeSong: wholeSongRecording }))
+      .then((result) => {
+        applyRecordingState(result === true ? 'recording' : result === false || result === undefined ? 'idle' : result);
       })
       .catch((error: unknown) => {
-        recordingActive = false;
-        updateRecordingControls(root, recordingActive, locale);
-        reportPracticeActivity();
-        if (isMicrophonePermissionError(error)) {
-          setPracticeMessage(uiFeedbackMessage(locale, 'microphone-recording'));
-          return;
-        }
-        setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'recording-generic'), locale));
+        applyRecordingState('idle');
+        showRecordingFailure(error);
       })
       .finally(() => {
-        // A new recording waits for the microphone, which may have failed while the toggle settled; a running one can always be saved.
-        const current = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
-        if (current) {
-          current.disabled = !recordingActive && practiceMicrophoneState !== 'ready';
-        }
+        // A new recording waits for the microphone, which may have failed while the toggle settled; a waiting or running one can always be cancelled or saved.
+        refreshRecordButton();
         recordingToggling = false;
         scheduleShareProcessing();
       });
@@ -3330,7 +3412,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'toggle-recording') {
-      if (!recordingActive) {
+      if (recordingBusy) {
+        return;
+      }
+      // The question of a new recording comes only from idle; a press while waiting or recording is the cancel or the save.
+      if (recordingState === 'idle') {
         recordingPreflightVisible = true;
         render();
         return;
@@ -3338,7 +3424,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       runRecordingToggle();
       return;
     }
-    if (action === 'set-recording-mode' && !recordingActive) {
+    if (action === 'toggle-whole-song-recording') {
+      if (recordingState !== 'idle') {
+        return;
+      }
+      wholeSongRecording = !wholeSongRecording;
+      const selected = wholeSongRecording;
+      persistSetting('wholeSongRecording', () => options.onWholeSongRecordingChange?.(selected));
+      render();
+      return;
+    }
+    if (action === 'set-recording-mode' && recordingState === 'idle') {
       const requestedMode = target.closest<HTMLElement>('[data-recording-mode]')?.dataset.recordingMode;
       if (requestedMode === 'audio' || requestedMode === 'camera') {
         recordingMode = requestedMode;
@@ -4318,6 +4414,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         render();
       }
     },
+    setWholeSongRecording: (on) => {
+      wholeSongRecording = on;
+      if (view === 'practice') {
+        render();
+      }
+    },
     showSettingsSaveFailure,
     handleBack,
     setAdPrivacyOptionsAvailable: (available) => {
@@ -4393,16 +4495,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
     },
     setRecordingActive: (isActive) => {
-      recordingActive = isActive;
-      updateRecordingControls(root, recordingActive, locale);
-      // A recording that ended while the microphone was not ready leaves no new one to start.
-      const record = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
-      if (record && !recordingActive && practiceMicrophoneState !== 'ready') {
-        record.disabled = true;
+      // The end of a recording leaves a wait for the next repeat as it is: that is no recording that ended.
+      if (isActive || recordingActive) {
+        applyRecordingState(isActive ? 'recording' : 'idle');
       }
-      reportPracticeActivity();
-      scheduleShareProcessing();
     },
+    setRecordingState: (state) => applyRecordingState(state),
+    setRecordingBusy: (busy) => {
+      recordingBusy = busy;
+      refreshRecordButton();
+    },
+    showRecordingStartFailure: (error) => showRecordingFailure(error),
     setWarmupRunActive: (isActive) => {
       warmupRunActive = isActive;
       reportPracticeActivity();
@@ -4719,6 +4822,8 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
     playbackState: options.playbackState,
     microphone: options.microphone,
     recordingActive: options.recordingActive,
+    recordingState: display.recordingState,
+    recordingBusy: display.recordingBusy,
     songUnplayable: youtube !== undefined && display.youtubeStatus !== 'loading' && display.youtubeStatus !== 'ready'
   })}</div>`;
   const settingsSheet = practiceSettingsSheetMarkup({
@@ -4729,6 +4834,8 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
     graphRange: `${pitchViewportControlsMarkup(options.fixedHighestMidi, options.viewport, noteName)}<div class="pitch-range-summary" aria-label="${S.fullPracticeRange}"><span>${S.fullPracticeRange}</span><strong data-pitch-low>—</strong><span>${S.rangeConnector}</span><strong data-pitch-high>—</strong></div>`,
     recordingMode: options.recordingMode,
     recordingActive: options.recordingActive,
+    recordingLocked: display.recordingState !== 'idle',
+    wholeSongRecording: display.wholeSongRecording,
     referenceProgress: display.referenceProgress,
     // A YouTube song is never analysed, so there is no reference to make again (redesign §7 R2-1, reference).
     referenceRerun: !youtube

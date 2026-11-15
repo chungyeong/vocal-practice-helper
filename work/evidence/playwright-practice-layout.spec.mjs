@@ -29,12 +29,13 @@ function seedSettings(page, settings = {}) {
     }
     const record = { id: 'app-settings', onboardingCompleted: true, ...extra };
     window.__seededSettings = record;
-    const request = indexedDB.open('vocal-practice-helper', 2);
+    const request = indexedDB.open('vocal-practice-helper', 3);
     request.addEventListener('upgradeneeded', () => {
       const database = request.result;
       for (const [name, keyPath] of [['templates', 'id'], ['blobs', 'key'], ['recordings', 'id'], ['activeRecordings', 'id'], ['appSettings', 'id']]) {
         database.createObjectStore(name, { keyPath });
       }
+      request.transaction.objectStore('recordings').createIndex('byTemplateId', 'templateId');
       database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
       request.transaction.objectStore('appSettings').put(record);
     });
@@ -575,6 +576,8 @@ async function grantMicrophone(context, testInfo) {
 test('fits a song while it records, with its S4a open and closed again, in every viewport', async ({ page, context }, testInfo) => {
   test.setTimeout(90_000);
   await grantMicrophone(context, testInfo);
+  // The whole-song switch is on: the recording starts at once and runs until it is stopped.
+  await seedSettings(page, { wholeSongRecording: true });
   await createSongPractice(page);
   await waitForMicrophone(page);
   await startTake(page);
@@ -585,6 +588,29 @@ test('fits a song while it records, with its S4a open and closed again, in every
   await closeSheet(page);
   problems.push(...(await problemsAtEveryViewport(page, 'song recording S4a closed')));
   await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('data-recording-active', 'true');
+  expect(problems).toEqual([]);
+});
+
+// Redesign §6 R3-1: the record button of a song waits for the next repeat; the wait is no recording, the S4a locks the
+// recording mode and the whole-song switch, and nothing leaves the screen.
+test('fits a song while its record button waits for the next repeat, with its S4a open and closed again, in every viewport', async ({ page, context }, testInfo) => {
+  test.setTimeout(90_000);
+  await grantMicrophone(context, testInfo);
+  await createSongPractice(page);
+  await waitForMicrophone(page);
+  const record = page.locator('[data-action="toggle-recording"]');
+  await record.click();
+  await page.locator('[data-action="confirm-start-recording"]').click();
+  await expect(record).toHaveAttribute('data-recording-state', 'armed');
+  await expect(record).toHaveAttribute('data-recording-active', 'false');
+  const problems = await problemsAtEveryViewport(page, 'song waiting for a take');
+
+  await openSheet(page, 'open-practice-settings', 'practice-settings');
+  await expect(page.locator('[data-action="toggle-whole-song-recording"]')).toBeDisabled();
+  problems.push(...(await problemsAtEveryViewport(page, 'song waiting for a take S4a open')));
+  await closeSheet(page);
+  problems.push(...(await problemsAtEveryViewport(page, 'song waiting for a take S4a closed')));
+  await expect(record).toHaveAttribute('data-recording-state', 'armed');
   expect(problems).toEqual([]);
 });
 
@@ -914,6 +940,7 @@ const LONG_NAME_80 = Array.from(LONG_NAME.trim()).slice(0, 80).join('');
 test('fits an 80-character song name with emoji and combining marks, also while a Spanish Practice records, in every viewport', async ({ page, context }, testInfo) => {
   test.setTimeout(120_000);
   await grantMicrophone(context, testInfo);
+  await seedSettings(page, { wholeSongRecording: true });
   expect(Array.from(LONG_NAME.trim()).length).toBeGreaterThan(80);
   expect(Array.from(LONG_NAME_80).at(-1)).toBe('\u{1F3A4}');
   expect(LONG_NAME.trim().slice(0, 80).isWellFormed()).toBe(false);
@@ -1049,7 +1076,8 @@ function textFitProblems(page, { oneLine = [], wraps = [] }) {
 
 /**
  * The longest copy of each locale the practice status lines take, from the catalog: the rest before pass 20, pass 20
- * playing, the analysis at 99 %, the transport's "20/20" (redesign §4 R1-6: one line each), the lane's rest
+ * playing, the analysis at 99 %, the take's waiting line and its not-saved line (redesign §6 R3-1), the transport's
+ * "20/20" (redesign §4 R1-6: one line each), the lane's rest
  * "20/20 · 10" and the stale-list notice of a repeat save on the failure line (both may wrap). Reaching pass 20 or
  * 99 % takes minutes of audio, so each line is given its longest text in place and measured where the app shows it.
  */
@@ -1060,7 +1088,11 @@ function longestPracticeCopy(locale) {
     progress: uiFeedbackMessage(locale, 'reference-analysis-progress', { percent: 99 }),
     stage: practicePassLabel(locale, 20, 20),
     restLabel: practiceRestLabel(locale, 20, 20, 10),
-    repeatListStale: uiFeedbackMessage(locale, 'repeat-settings-list-stale')
+    repeatListStale: uiFeedbackMessage(locale, 'repeat-settings-list-stale'),
+    takeArmed: practiceRuntimeMessage(locale, 'take-armed'),
+    takeNotSaved: practiceRuntimeMessage(locale, 'take-not-saved'),
+    takeStartTooSlow: practiceRuntimeMessage(locale, 'take-start-too-slow'),
+    takeWriteFailed: practiceRuntimeMessage(locale, 'take-write-failed')
   };
 }
 
@@ -1089,6 +1121,10 @@ test('keeps the longest status line, repeat count and rest copy of every locale 
       ['.practice-screen > .practice-message', copy.rest],
       ['.practice-screen > .practice-message', copy.playing],
       ['.practice-screen > .practice-message', copy.progress],
+      ['.practice-screen > .practice-message', copy.takeArmed],
+      ['.practice-screen > .practice-message', copy.takeNotSaved],
+      ['.practice-screen > .practice-message', copy.takeStartTooSlow],
+      ['.practice-screen > .practice-message', copy.takeWriteFailed],
       ['.practice-stage', copy.stage]
     ]) {
       await writeLine(page, selector, text);
@@ -1169,6 +1205,11 @@ test('fits the longest copy of every locale in the transport and S4a at 320 px, 
     await page.setViewportSize({ width: 320, height: 568 });
     await settle(page);
     problems.push(...(await copyFitProblems(page)).map((problem) => `${locale} transport: ${problem}`));
+    // The record button that waits for the next repeat shows its own label (redesign §6 R3-1).
+    await page.locator('[data-action="toggle-recording"]').click();
+    await page.locator('[data-action="confirm-start-recording"]').click();
+    await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('data-recording-state', 'armed');
+    problems.push(...(await copyFitProblems(page)).map((problem) => `${locale} armed transport: ${problem}`));
     // Korean screens name notes "2옥 미 · E4" (the default), every other locale "E4" only (redesign §5-2).
     const axis = await page.locator('[data-pitch-axis] [data-pitch-octave-label]').allTextContents();
     const pattern = locale === 'ko' ? /^−?\d+옥 [도레미파솔라시]♯? · [A-G]♯?-?\d$/ : /^[A-G]♯?-?\d$/;
@@ -1196,6 +1237,9 @@ test('fits the longest copy of every locale in the transport and S4a at 320 px, 
     }
     await openSheet(page, 'open-practice-settings', 'practice-settings');
     problems.push(...(await copyFitProblems(page)).map((problem) => `${locale} S4a: ${problem}`));
+    // The 고급 row of a song, with its switch locked while the button waits, fits the sheet (redesign §6 R3-1).
+    await expect(page.locator('[data-sheet-row="advanced"]')).toBeVisible();
+    await expect(page.locator('[data-action="toggle-whole-song-recording"]')).toBeDisabled();
     const options = await page.locator('select[name="pitch-viewport-highest"] option:not([value=""])').allTextContents();
     for (const name of options) {
       if (!pattern.test(name)) {
@@ -1206,6 +1250,8 @@ test('fits the longest copy of every locale in the transport and S4a at 320 px, 
     await openSheet(page, 'open-range-sheet', 'range');
     problems.push(...(await copyFitProblems(page)).map((problem) => `${locale} range sheet: ${problem}`));
     await closeSheet(page);
+    await page.locator('[data-action="toggle-recording"]').click();
+    await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('data-recording-state', 'idle');
   }
   expect(problems).toEqual([]);
 });

@@ -589,14 +589,14 @@ describe('My songs and the add-song sheet (redesign §4 R1-4, S7 and S3)', () =>
   });
 
   describe('deleting a song', () => {
-    it('asks with the confirmation that says recordings stay, and deletes on confirm', async () => {
+    it('asks with the confirmation that says the recordings of the song are deleted too, and deletes on confirm', async () => {
       const onDeleteTemplate = vi.fn(async () => undefined);
       await openMySongs([createTemplate()], { onDeleteTemplate });
       toggle('song-1');
 
       click('[data-song-row="song-1"] [data-action="request-delete-template"]');
       expect(onDeleteTemplate).not.toHaveBeenCalled();
-      expect(element('[role="alertdialog"]').textContent).toContain('녹음 결과는 삭제하지 않습니다.');
+      expect(element('[role="alertdialog"]').textContent).toContain('이 곡의 녹음도 함께 삭제됩니다.');
       click('[data-action="confirm-delete-template"]');
 
       await vi.waitFor(() => expect(onDeleteTemplate).toHaveBeenCalledWith('song-1'));
