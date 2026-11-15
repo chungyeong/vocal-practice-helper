@@ -36,7 +36,8 @@ describe('carryOverVideoIds', () => {
     expect(result).toEqual([song('Y', ''), song('X', '', ID)]);
   });
 
-  it('does not match a title that runs into the artist (a separator between the two)', () => {
+  it('does not match a song whose title and artist only run together into the same words', () => {
+    expect(carryOverVideoIds([song('A B', 'C')], [song('A', 'B C', ID)])).toEqual([song('A B', 'C')]);
     expect(carryOverVideoIds([song('A B', '')], [song('A', 'B', ID)])).toEqual([song('A B', '')]);
   });
 
