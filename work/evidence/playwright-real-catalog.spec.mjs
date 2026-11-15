@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { catalogSearchUrl } from '../../src/catalog/mr-catalog.ts';
 
 // Redesign 2026-11 §7 "R2-3 구현 기준" 지금 상태: the production build of the REAL list (playwright.real.config.ts builds
 // into dist-e2e-real with public/catalog/mr-catalog.json as the repository holds it). Nothing here serves or fakes the
@@ -76,8 +75,10 @@ test('opens the YouTube search of a song without a video outside the app, and ad
   const [popup] = await Promise.all([page.waitForEvent('popup'), page.locator('[data-sheet="add-song"] [data-mr-catalog-row]').nth(index).click()]);
   await popup.waitForLoadState();
 
-  expect(popup.url()).toBe(catalogSearchUrl(LIST.items[index]));
-  expect(popup.url()).toContain('https://www.youtube.com/results?search_query=');
+  // Written out here, not taken from the app's own function: the address is what the owner's phone opens.
+  const { title, artist } = LIST.items[index];
+  expect(artist, 'the song has an artist').not.toBe('');
+  expect(popup.url()).toBe(`https://www.youtube.com/results?search_query=${encodeURIComponent(`${title} ${artist} MR`)}`);
   await expect(page.locator('[data-view="home"]')).toBeVisible();
   await expect(page.locator('[data-sheet-layer="add-song"]')).toBeVisible();
 });
