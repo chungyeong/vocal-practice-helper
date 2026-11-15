@@ -442,7 +442,10 @@ export interface PracticeTargetStatusInput {
 
 export interface TakeSummaryCopy {
   title: string;
-  notEnough: string;
+  /** The voiced time in seconds, one decimal; "0.6" is written 0.6 (0,6 in Spanish). */
+  shortVoice(seconds: number): string;
+  shortTargetedVoice(seconds: number): string;
+  noReference: string;
   onTarget(percent: number): string;
   meanDeviation(cents: number): string;
   sectionsTitle: string;
@@ -454,7 +457,9 @@ export interface TakeSummaryCopy {
 const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
   ko: {
     title: '테이크 요약',
-    notEnough: '목표음에 맞춰 부른 구간이 충분하지 않아 요약할 수 없습니다.',
+    shortVoice: (seconds) => `목소리가 잡힌 시간이 짧았어요(${seconds.toFixed(1)}초). 이어폰을 끼고 마이크에 가까이 다시 해 볼까요?`,
+    shortTargetedVoice: (seconds) => `기준선이 있는 부분에서 목소리가 잡힌 시간이 짧았어요(${seconds.toFixed(1)}초). 이어폰을 끼고 마이크에 가까이 다시 해 볼까요?`,
+    noReference: '기준선이 없어 음 높이는 요약하지 않았어요',
     onTarget: (percent) => `목표음 ±25센트 이내: ${percent}%`,
     meanDeviation: (cents) => `평균 차이: ${cents}센트`,
     sectionsTitle: '계속 높거나 낮았던 구간',
@@ -464,7 +469,9 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
   },
   en: {
     title: 'Take summary',
-    notEnough: 'Not enough singing against a target note to summarize this take.',
+    shortVoice: (seconds) => `Your voice was picked up for only a short time (${seconds.toFixed(1)} s). Put earphones in, move closer to the microphone and try again?`,
+    shortTargetedVoice: (seconds) => `Your voice was picked up for only a short time where the song has a reference line (${seconds.toFixed(1)} s). Put earphones in, move closer to the microphone and try again?`,
+    noReference: 'This song has no reference line, so the pitch was not summarized.',
     onTarget: (percent) => `Within ±25 cents of the target: ${percent}%`,
     meanDeviation: (cents) => `Average deviation: ${cents} cents`,
     sectionsTitle: 'Sections that stayed high or low',
@@ -474,7 +481,9 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
   },
   ja: {
     title: 'テイクの要約',
-    notEnough: '目標音に合わせて歌った部分が少ないため、このテイクは要約できません。',
+    shortVoice: (seconds) => `声が拾えた時間が短かったです(${seconds.toFixed(1)}秒)。イヤホンをつけて、マイクに近づけてもう一度試してみませんか？`,
+    shortTargetedVoice: (seconds) => `基準線のある部分で声が拾えた時間が短かったです(${seconds.toFixed(1)}秒)。イヤホンをつけて、マイクに近づけてもう一度試してみませんか？`,
+    noReference: '基準線がないため、音の高さは要約しませんでした',
     onTarget: (percent) => `目標音から±25セント以内: ${percent}%`,
     meanDeviation: (cents) => `平均のずれ: ${cents}セント`,
     sectionsTitle: '高め・低めが続いた区間',
@@ -484,7 +493,9 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
   },
   'zh-CN': {
     title: '本次录音小结',
-    notEnough: '对照目标音演唱的时间不足，无法为本次录音生成小结。',
+    shortVoice: (seconds) => `拾取到声音的时间很短（${seconds.toFixed(1)} 秒）。戴上耳机、靠近麦克风再试一次吧？`,
+    shortTargetedVoice: (seconds) => `有基准线的部分拾取到声音的时间很短（${seconds.toFixed(1)} 秒）。戴上耳机、靠近麦克风再试一次吧？`,
+    noReference: '没有基准线，所以没有总结音高',
     onTarget: (percent) => `与目标音相差 ±25 音分以内：${percent}%`,
     meanDeviation: (cents) => `平均偏差：${cents} 音分`,
     sectionsTitle: '持续偏高或偏低的段落',
@@ -494,7 +505,9 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
   },
   'zh-TW': {
     title: '本次錄音摘要',
-    notEnough: '對照目標音演唱的時間不足，無法為本次錄音產生摘要。',
+    shortVoice: (seconds) => `收到聲音的時間很短（${seconds.toFixed(1)} 秒）。戴上耳機、靠近麥克風再試一次吧？`,
+    shortTargetedVoice: (seconds) => `有基準線的部分收到聲音的時間很短（${seconds.toFixed(1)} 秒）。戴上耳機、靠近麥克風再試一次吧？`,
+    noReference: '沒有基準線，所以沒有總結音高',
     onTarget: (percent) => `與目標音相差 ±25 音分以內：${percent}%`,
     meanDeviation: (cents) => `平均偏差：${cents} 音分`,
     sectionsTitle: '持續偏高或偏低的段落',
@@ -504,7 +517,9 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
   },
   es: {
     title: 'Resumen de la toma',
-    notEnough: 'No hay suficiente canto con una nota objetivo para resumir esta toma.',
+    shortVoice: (seconds) => `Se captó tu voz solo un momento (${seconds.toFixed(1).replace('.', ',')} s). ¿Probamos de nuevo con auriculares y más cerca del micrófono?`,
+    shortTargetedVoice: (seconds) => `Se captó tu voz solo un momento en la parte con línea de referencia (${seconds.toFixed(1).replace('.', ',')} s). ¿Probamos de nuevo con auriculares y más cerca del micrófono?`,
+    noReference: 'La canción no tiene línea de referencia, así que no se resumió la afinación.',
     onTarget: (percent) => `Dentro de ±25 cents del objetivo: ${percent} %`,
     meanDeviation: (cents) => `Desviación media: ${cents} cents`,
     sectionsTitle: 'Secciones que se mantuvieron altas o bajas',

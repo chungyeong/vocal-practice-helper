@@ -32,7 +32,9 @@ const playbackFailureMessage = (catalogModule as unknown as {
 type TargetStatus = { verdict: 'on-target' | 'high' | 'low'; targetNote: string; kind: 'warmup' | 'estimate' | 'manual' };
 interface TakeSummaryCopyShape {
   title: string;
-  notEnough: string;
+  shortVoice(seconds: number): string;
+  shortTargetedVoice(seconds: number): string;
+  noReference: string;
   onTarget(percent: number): string;
   meanDeviation(cents: number): string;
   sectionsTitle: string;
@@ -635,11 +637,24 @@ describe('local interface translations', () => {
         .toEqual({ note: localizeAppCopy(locale, '감지 전'), status: localizeAppCopy(locale, '입력 대기') });
     });
 
+    it('words the Korean reasons as the SDD gives them and never says "cannot be summarized"', () => {
+      const copy = takeSummaryCopy?.('ko');
+      expect(copy?.shortVoice(0.6)).toBe('목소리가 잡힌 시간이 짧았어요(0.6초). 이어폰을 끼고 마이크에 가까이 다시 해 볼까요?');
+      expect(copy?.shortTargetedVoice(0.6)).toBe('기준선이 있는 부분에서 목소리가 잡힌 시간이 짧았어요(0.6초). 이어폰을 끼고 마이크에 가까이 다시 해 볼까요?');
+      expect(copy?.noReference).toBe('기준선이 없어 음 높이는 요약하지 않았어요');
+      for (const locale of LOCALES) {
+        const all = JSON.stringify(takeSummaryCopy?.(locale).shortVoice(0.6)) + takeSummaryCopy?.(locale).noReference;
+        expect(all).not.toContain('요약할 수 없습니다');
+      }
+    });
+
     it('words the English take summary with its numbers and the estimate caveat', () => {
       expect(typeof takeSummaryCopy).toBe('function');
       const copy = takeSummaryCopy?.('en');
       expect(copy?.title).toBe('Take summary');
-      expect(copy?.notEnough).toBe('Not enough singing against a target note to summarize this take.');
+      expect(copy?.shortVoice(0.6)).toBe('Your voice was picked up for only a short time (0.6 s). Put earphones in, move closer to the microphone and try again?');
+      expect(copy?.shortTargetedVoice(0.4)).toBe('Your voice was picked up for only a short time where the song has a reference line (0.4 s). Put earphones in, move closer to the microphone and try again?');
+      expect(copy?.noReference).toBe('This song has no reference line, so the pitch was not summarized.');
       expect(copy?.onTarget(87)).toBe('Within ±25 cents of the target: 87%');
       expect(copy?.meanDeviation(12)).toBe('Average deviation: 12 cents');
       expect(copy?.section('high', '0:12', '0:13')).toBe('0:12–0:13 high');
@@ -655,7 +670,9 @@ describe('local interface translations', () => {
       }
       const lines = {
         title: copy.title,
-        notEnough: copy.notEnough,
+        shortVoice: copy.shortVoice(0.6),
+        shortTargetedVoice: copy.shortTargetedVoice(0.4),
+        noReference: copy.noReference,
         onTarget: copy.onTarget(87),
         meanDeviation: copy.meanDeviation(12),
         sectionsTitle: copy.sectionsTitle,
@@ -666,7 +683,9 @@ describe('local interface translations', () => {
       };
       const englishLines = {
         title: english.title,
-        notEnough: english.notEnough,
+        shortVoice: english.shortVoice(0.6),
+        shortTargetedVoice: english.shortTargetedVoice(0.4),
+        noReference: english.noReference,
         onTarget: english.onTarget(87),
         meanDeviation: english.meanDeviation(12),
         sectionsTitle: english.sectionsTitle,
@@ -678,6 +697,9 @@ describe('local interface translations', () => {
 
       expect(lines.onTarget).toContain('87');
       expect(lines.meanDeviation).toContain('12');
+      expect(lines.shortVoice).toMatch(locale === 'es' ? /0,6/ : /0\.6/);
+      expect(lines.shortTargetedVoice).toMatch(locale === 'es' ? /0,4/ : /0\.4/);
+      expect(lines.shortVoice).not.toBe(lines.shortTargetedVoice);
       expect(lines.high).toContain('0:12');
       expect(lines.high).toContain('0:13');
       expect(lines.high).not.toBe(lines.low);

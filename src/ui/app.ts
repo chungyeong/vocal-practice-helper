@@ -5450,7 +5450,8 @@ function takeSummaryMarkup(summary: TakeSummary, locale: AppLocale): string {
   const copy = takeSummaryCopy(locale);
   const heading = `<h2 id="take-summary-title">${escapeHtml(copy.title)}</h2>`;
   if (summary.kind === 'not-enough') {
-    return `<section class="take-summary" data-take-summary="not-enough" aria-labelledby="take-summary-title">${heading}<p data-take-summary-not-enough>${escapeHtml(copy.notEnough)}</p></section>`;
+    const text = summary.reason === 'no-reference' ? copy.noReference : summary.reason === 'short-voice' ? copy.shortVoice(shownSeconds(summary.seconds)) : copy.shortTargetedVoice(shownSeconds(summary.seconds));
+    return `<section class="take-summary" data-take-summary="not-enough" aria-labelledby="take-summary-title">${heading}<p data-take-summary-not-enough data-take-summary-reason="${summary.reason}">${escapeHtml(text)}</p></section>`;
   }
   const sections = summary.sections.length > 0
     ? `<h3>${escapeHtml(copy.sectionsTitle)}</h3><ol data-take-summary-sections>${summary.sections.map((section) => (
@@ -5459,6 +5460,11 @@ function takeSummaryMarkup(summary: TakeSummary, locale: AppLocale): string {
     : `<p data-take-summary-no-sections>${escapeHtml(copy.noSections)}</p>`;
   const estimate = summary.againstEstimate ? `<p data-take-summary-estimate>${escapeHtml(copy.estimateNote)}</p>` : '';
   return `<section class="take-summary" data-take-summary="summary" aria-labelledby="take-summary-title">${heading}<p data-take-summary-on-target>${escapeHtml(copy.onTarget(summary.onTargetPercent))}</p><p data-take-summary-mean>${escapeHtml(copy.meanDeviation(summary.meanDeviationCents))}</p>${sections}${estimate}</section>`;
+}
+
+// Seconds shown with one decimal, cut down so a time under 1.0 s is never written 1.0.
+function shownSeconds(seconds: number): number {
+  return Math.floor(seconds * 10 + 1e-9) / 10;
 }
 
 // A section's start rounded down and end rounded up to whole seconds, as m:ss

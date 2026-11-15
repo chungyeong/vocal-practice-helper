@@ -264,16 +264,61 @@ describe('the take summary (Target-note feedback 3-5)', () => {
     const justUnder = [...run(0, 1_100, 100, (offsetMs) => frame(offsetMs, 'A4', 0)), frame(1_199, 'A4', 0)];
 
     expect(summarizeTake(exactlyOneSecond).kind).toBe('summary');
-    expect(summarizeTake(justUnder)).toEqual({ kind: 'not-enough' });
+    expect(summarizeTake(justUnder)).toMatchObject({ kind: 'not-enough', reason: 'short-targeted-voice' });
   });
 
   it('says not enough for a take without frames, without targets, or with only unvoiced targeted frames', () => {
-    expect(summarizeTake([])).toEqual({ kind: 'not-enough' });
+    expect(summarizeTake([])).toEqual({ kind: 'not-enough', reason: 'short-voice', seconds: 0 });
     expect(summarizeTake(run(0, 3_000, 100, (offsetMs): DetectedPitch => ({
       timestampMs: T0 + offsetMs, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true
-    })))).toEqual({ kind: 'not-enough' });
-    expect(summarizeTake(run(0, 3_000, 100, (offsetMs) => frame(offsetMs, 'A4', 0, null)))).toEqual({ kind: 'not-enough' });
-    expect(summarizeTake(run(0, 3_000, 100, (offsetMs) => frame(offsetMs, '—', 0, A4, false)))).toEqual({ kind: 'not-enough' });
+    })))).toEqual({ kind: 'not-enough', reason: 'no-reference' });
+    expect(summarizeTake(run(0, 3_000, 100, (offsetMs) => frame(offsetMs, 'A4', 0, null)))).toEqual({ kind: 'not-enough', reason: 'no-reference' });
+    expect(summarizeTake(run(0, 3_000, 100, (offsetMs) => frame(offsetMs, '—', 0, A4, false)))).toEqual({ kind: 'not-enough', reason: 'short-voice', seconds: 0 });
+  });
+
+  describe('the reason a take cannot be summarized (redesign §6 R3-2)', () => {
+    /** Voiced frames every 100 ms from 0 up to but not including `toMs`, then an unvoiced frame at `endMs`. */
+    const voicedThenEnd = (toMs: number, endMs: number, target: PitchTarget | null) => [
+      ...run(0, toMs - 100, 100, (offsetMs) => frame(offsetMs, 'A4', 0, target)),
+      frame(endMs, '—', 0, target, false)
+    ];
+
+    it('names short voice with its seconds when the voiced time is under 1.0 s, even without a reference', () => {
+      expect(summarizeTake(voicedThenEnd(600, 600, null))).toEqual({ kind: 'not-enough', reason: 'short-voice', seconds: 0.6 });
+      expect(summarizeTake(voicedThenEnd(600, 600, A4))).toEqual({ kind: 'not-enough', reason: 'short-voice', seconds: 0.6 });
+      expect(summarizeTake(voicedThenEnd(1_000, 999, null))).toMatchObject({ reason: 'short-voice' });
+      expect(summarizeTake(voicedThenEnd(1_000, 1_000, null))).toEqual({ kind: 'not-enough', reason: 'no-reference' });
+    });
+
+    it('names a missing reference when there is 1.0 s of voice and no frame has a target', () => {
+      expect(summarizeTake(voicedThenEnd(1_200, 1_200, null))).toEqual({ kind: 'not-enough', reason: 'no-reference' });
+    });
+
+    it('names short targeted voice with the seconds of targeted frames when only part of the voice has a target', () => {
+      const frames = [
+        ...run(0, 900, 100, (offsetMs) => frame(offsetMs, 'A4', 0, null)),
+        ...run(1_000, 1_800, 100, (offsetMs) => frame(offsetMs, 'A4', 0, A4)),
+        frame(1_900, '—', 0, A4, false)
+      ];
+      // The targeted frames start a target at 1 000 (a 150 ms window): 1 200-1 800 count, 7 frames of 100 ms.
+      expect(summarizeTake(frames)).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 0.7 });
+    });
+
+    it('counts a gap over 250 ms as no voiced time, and a gap of 250 ms as 250', () => {
+      const withGap = (gapMs: number) => [
+        ...run(0, 800, 100, (offsetMs) => frame(offsetMs, 'A4', 0, null)),
+        frame(800 + gapMs, 'A4', 0, null),
+        frame(900 + gapMs, '—', 0, null, false)
+      ];
+      // 8 frames of 100 ms, the frame before the gap, and the frame after it.
+      expect(summarizeTake(withGap(251))).toEqual({ kind: 'not-enough', reason: 'short-voice', seconds: 0.9 });
+      expect(summarizeTake(withGap(250))).toEqual({ kind: 'not-enough', reason: 'no-reference' });
+    });
+
+    it('does not let a malformed timestamp add voiced time', () => {
+      const frames = run(0, 800, 100, (offsetMs) => ({ ...frame(offsetMs, 'A4', 0, null), timestampMs: offsetMs === 400 ? Number.NaN : T0 + offsetMs }));
+      expect(summarizeTake(frames)).toMatchObject({ reason: 'short-voice' });
+    });
   });
 
   it('excludes unvoiced and untargeted frames from the share, the mean and the 1 s threshold', () => {
@@ -285,14 +330,14 @@ describe('the take summary (Target-note feedback 3-5)', () => {
     // Counted: the voiced frames 200-2800, 100 ms each.
     expect(summary(withUnvoiced(3_000))).toMatchObject({ onTargetPercent: 100, meanDeviationCents: 0, sections: [] });
     // Only 900 ms of voiced frames up to 2 000 ms: unvoiced time does not reach the threshold.
-    expect(summarizeTake(withUnvoiced(2_000))).toEqual({ kind: 'not-enough' });
+    expect(summarizeTake(withUnvoiced(2_000))).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 0.9 });
 
     // Every other frame has no target, so each targeted frame starts a target
     // and lies in its own 150 ms window: nothing is counted.
     const withUntargeted = run(0, 3_000, 100, (offsetMs) => (
       offsetMs % 200 === 0 ? frame(offsetMs, 'A4', 0) : frame(offsetMs, 'A4', 300, null)
     ));
-    expect(summarizeTake(withUntargeted)).toEqual({ kind: 'not-enough' });
+    expect(summarizeTake(withUntargeted)).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 0 });
 
     const mixed = [
       ...run(0, 1_500, 100, (offsetMs) => frame(offsetMs, 'A4', 0)),
@@ -476,7 +521,7 @@ describe('the take summary (Target-note feedback 3-5)', () => {
     ];
     for (const target of malformed) {
       const frames = run(0, 2_000, 100, (offsetMs) => ({ ...frame(offsetMs, 'A4', 0), target: target as PitchTarget }));
-      expect(summarizeTake(frames), JSON.stringify(target)).toEqual({ kind: 'not-enough' });
+      expect(summarizeTake(frames), JSON.stringify(target)).toEqual({ kind: 'not-enough', reason: 'no-reference' });
     }
     const valid = run(0, 1_500, 100, (offsetMs) => frame(offsetMs, 'A4', 0));
     const withMalformedTail = [...valid, ...run(1_600, 3_000, 100, (offsetMs) => ({ ...frame(offsetMs, 'A4', 300), target: { midi: Number.NaN, kind: 'warmup' } as PitchTarget }))];
@@ -507,7 +552,7 @@ describe('the take summary (Target-note feedback 3-5)', () => {
   it('counts a MIDI target only as a whole note from 0 to 127, in the summary and in the live status', () => {
     for (const midi of [1e308, 60.5, -1e9, 128, -1]) {
       const frames = run(0, 2_000, 100, (offsetMs) => frame(offsetMs, 'A4', 0, { midi, kind: 'estimate' }));
-      expect(summarizeTake(frames), String(midi)).toEqual({ kind: 'not-enough' });
+      expect(summarizeTake(frames), String(midi)).toEqual({ kind: 'not-enough', reason: 'no-reference' });
       expect(targetPitchStatus({ voiced: true, note: 'A4', cents: 0, target: { midi, kind: 'estimate' } }), String(midi)).toBeNull();
     }
     // A reference note shifted to the edges of the MIDI range is still a target.

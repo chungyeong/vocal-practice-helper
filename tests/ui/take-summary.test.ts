@@ -149,20 +149,34 @@ describe('the take summary on the result view (Target-note feedback 3-5)', () =>
   it.each([
     ['stored without targets', run(0, 3_000, 100, (offsetMs): DetectedPitch => ({
       timestampMs: T0 + offsetMs, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true
-    }))],
-    ['with less than 1 s of targeted singing', run(0, 1_100, 100, (offsetMs) => frame(offsetMs, 'A4', 0))],
-    ['without pitch frames', []]
-  ])('says there is not enough targeted singing instead of numbers for a recording %s', (_case, frames) => {
+    })), 'no-reference', takeSummaryCopy('en').noReference],
+    ['with less than 1 s of targeted singing', run(0, 1_100, 100, (offsetMs) => frame(offsetMs, 'A4', 0)), 'short-targeted-voice', takeSummaryCopy('en').shortTargetedVoice(0.9)],
+    ['with 0.6 s of singing', run(0, 500, 100, (offsetMs) => frame(offsetMs, 'A4', 0)).concat(frame(600, '—', 0, null, false)), 'short-voice', takeSummaryCopy('en').shortVoice(0.6)],
+    ['without pitch frames', [], 'short-voice', takeSummaryCopy('en').shortVoice(0)]
+  ])('says why a recording %s cannot be summarized instead of numbers', (_case, frames, reason, text) => {
     const app = renderApp(root, { locale: 'en', languagePreference: 'en', onStartPitchMonitor: () => undefined });
 
     app.showRecording(createRecording(frames));
 
     expect(root.querySelector('[data-take-summary]')?.getAttribute('data-take-summary')).toBe('not-enough');
-    expect(summaryText(root, '[data-take-summary-not-enough]')).toBe(takeSummaryCopy('en').notEnough);
+    expect(root.querySelector('[data-take-summary-not-enough]')?.getAttribute('data-take-summary-reason')).toBe(reason);
+    expect(summaryText(root, '[data-take-summary-not-enough]')).toBe(text);
     expect(root.querySelector('[data-take-summary-on-target]')).toBeNull();
     expect(root.querySelector('[data-take-summary-mean]')).toBeNull();
     expect(root.querySelector('[data-take-summary-sections]')).toBeNull();
     expect(root.querySelector('[data-take-summary]')?.textContent).not.toMatch(/\d+%/);
+  });
+
+  it('keeps the sung range of a recording without a reference', () => {
+    const app = renderApp(root, { locale: 'en', languagePreference: 'en', onStartPitchMonitor: () => undefined });
+
+    app.showRecording(createRecording(run(0, 3_000, 100, (offsetMs): DetectedPitch => ({
+      timestampMs: T0 + offsetMs, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true
+    }))));
+
+    expect(root.querySelector('[data-take-summary-not-enough]')?.getAttribute('data-take-summary-reason')).toBe('no-reference');
+    expect(root.querySelector('[data-result-pitch-low]')?.textContent).toBe('A4');
+    expect(root.querySelector('[data-result-pitch-high]')?.textContent).toBe('A4');
   });
 
   it('computes the summary once per opened recording and words it in a language chosen on the result view', () => {
@@ -195,7 +209,7 @@ describe('the take summary on the result view (Target-note feedback 3-5)', () =>
     expect(summaryText(root, '[data-take-summary-estimate]')).toBe(copy.estimateNote);
 
     app.showRecording(createRecording([], { id: 'empty-take' }));
-    expect(summaryText(root, '[data-take-summary-not-enough]')).toBe(copy.notEnough);
+    expect(summaryText(root, '[data-take-summary-not-enough]')).toBe(copy.shortVoice(0));
     if (locale !== 'ko') {
       expect(root.querySelector('[data-take-summary]')?.textContent).not.toMatch(HANGUL);
     }
