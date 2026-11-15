@@ -22,7 +22,7 @@ export const REQUEST_TIMEOUT_MS = 30_000;
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const KOREA_OFFSET_MS = 9 * 60 * 60 * 1000;
-const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00A0' };
 
 /** A chart that cannot be used; its message names the chart and the fault, never the page's own text. */
 export class ChartFetchError extends Error {}

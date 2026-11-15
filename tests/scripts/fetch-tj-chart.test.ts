@@ -91,7 +91,7 @@ function fakeFetch(answers: { top?: { status?: number; body: string } | Error; h
     if (answer instanceof Error) {
       throw answer;
     }
-    return new Response(answer.body, { status: answer.status ?? 200 });
+    return new Response(answer.status === 204 ? null : answer.body, { status: answer.status ?? 200 });
   }) as typeof fetch;
   return { fetch: fetchFake, calls };
 }
@@ -234,6 +234,12 @@ describe('parseHot100', () => {
     const rows = api.parseHot100(hotPage([{ title: 'A &amp; B<br>C', artist: 'D &#39;E' }]));
 
     expect(rows).toEqual([{ title: 'A & BC', artist: "D 'E" }]);
+  });
+
+  it('keeps text that an entity turned into angle brackets, which is no tag', () => {
+    const rows = api.parseHot100(hotPage([{ title: 'I &lt;3 you &gt; me', artist: 'A' }]));
+
+    expect(rows).toEqual([{ title: 'I <3 you > me', artist: 'A' }]);
   });
 
   it('gives no rows for a page that has none (a changed or an error page)', () => {

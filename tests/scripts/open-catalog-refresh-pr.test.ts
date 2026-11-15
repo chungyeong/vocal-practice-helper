@@ -171,7 +171,7 @@ describe('the arguments and the settings', () => {
     expect(rigged.http).toEqual([]);
   });
 
-  it.each(['owner', 'owner/', '/repo', 'a/b/c', 'owner/repo name', '../x/y', 'owner/repo?x=1'])('refuses the repository %s, which would reach another path of the API', async (repository) => {
+  it.each(['owner', 'owner/', '/repo', 'a/b/c', 'owner/repo name', '../x/y', 'owner/repo?x=1', '../x', './x', 'x/..', 'x/.', '../..'])('refuses the repository %s, which would reach another path of the API', async (repository) => {
     const rigged = rig();
 
     expect(await rigged.run(undefined, { env: { ...baseEnv(), REFRESH_REPOSITORY: repository } })).toBe(1);
@@ -410,6 +410,7 @@ describe('the pull request', () => {
     expect(await rigged.run()).toBe(1);
 
     expect(rigged.err()).toContain(String(status));
+    expect(rigged.err()).not.toContain('bad');
     expectNoLeak(rigged);
   });
 
