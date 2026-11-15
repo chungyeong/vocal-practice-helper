@@ -432,6 +432,11 @@ export interface RenderAppOptions {
   onPracticeRepeatSettingsChange?: (settings: Pick<PracticeTemplate, 'loopCount' | 'restSeconds'>) => Promise<PracticeTemplate | SavedWithStaleList> | PracticeTemplate | SavedWithStaleList;
   // A moved practice range of the song in Practice; a rejection means it was not saved and the range went back to the stored one.
   onPracticeRangeChange?: (templateId: string, segment: Segment | null) => Promise<PracticeSaveResult> | PracticeSaveResult;
+  /**
+   * The range of the song in Practice is a temporary one, played from the next pass and never saved (redesign §6 R3-2);
+   * null ends it and `restore` is the range that plays again.
+   */
+  onTemporaryRangeChange?: (templateId: string, segment: Segment | null, restore: Segment | null) => void;
   /** The whole saved-section list of the song in Practice (redesign §5-5 R1-3); a rejection means it was not saved. */
   onPracticeSectionsChange?: (templateId: string, sections: SavedSection[]) => Promise<PracticeSaveResult> | PracticeSaveResult;
   /** The engine's play position in source seconds; null while nothing sounds, a render wait included (redesign §5-5 A/B). */
