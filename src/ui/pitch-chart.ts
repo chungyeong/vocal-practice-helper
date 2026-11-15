@@ -329,6 +329,92 @@ export function projectUpcomingReferenceBlocks(
   return blocks;
 }
 
+export interface ReviewGraphInput {
+  /** The section A and B in song source seconds: the x axis runs from A to B. */
+  startSec: number;
+  endSec: number;
+  /** Reference notes of the take with the key added, clipped to the section. */
+  referenceNotes: readonly { startSec: number; endSec: number; midi: number }[];
+  /** The sung pitch, one array per connected stretch. */
+  curve: readonly (readonly { sourceSec: number; midi: number }[])[];
+  /** The off-target spots whose start gets a circle. */
+  spots: readonly { startSec: number; medianCents: number; targetMidi: number; direction: 'high' | 'low' }[];
+}
+
+export interface ReviewGraphGeometry {
+  lowMidi: number;
+  highMidi: number;
+  xAt(sourceSec: number): number;
+  yAt(midi: number): number;
+  referenceBars: { x: number; y: number; width: number; height: number; midi: number }[];
+  curve: { points: { x: number; y: number }[] }[];
+  spotMarks: { x: number; y: number; direction: 'high' | 'low' }[];
+  /** Up to four natural notes to label on the vertical axis. */
+  axis: { midi: number; y: number }[];
+}
+
+const REVIEW_MIN_SPAN_SEMITONES = 6;
+const REVIEW_MAX_AXIS_LABELS = 4;
+
+/**
+ * Lays out the take review graph (redesign §6 R3-2): the section time from A across the frame, a vertical range
+ * that holds the curve, the reference bars and the spot marks with a semitone of room, at least six semitones tall.
+ */
+export function projectReviewGraph(input: ReviewGraphInput, frame: LaneFrame): ReviewGraphGeometry {
+  const spotMidis = input.spots.map((spot) => spot.targetMidi + spot.medianCents / 100);
+  const midis = [...input.curve.flat().map((point) => point.midi), ...input.referenceNotes.flatMap((note) => [note.midi - 0.5, note.midi + 0.5]), ...spotMidis];
+  const { lowMidi, highMidi } = reviewGraphRange(midis);
+  const durationSec = Math.max(1e-9, input.endSec - input.startSec);
+  const xAt = (sourceSec: number) => frame.left + clamp((sourceSec - input.startSec) / durationSec, 0, 1) * frame.width;
+  const yAt = (midi: number) => frame.top + frame.height - ((midi - lowMidi) / (highMidi - lowMidi)) * frame.height;
+  return {
+    lowMidi,
+    highMidi,
+    xAt,
+    yAt,
+    referenceBars: input.referenceNotes.map((note) => ({
+      x: xAt(note.startSec),
+      y: yAt(note.midi + 0.5),
+      width: xAt(note.endSec) - xAt(note.startSec),
+      height: yAt(note.midi - 0.5) - yAt(note.midi + 0.5),
+      midi: note.midi
+    })),
+    curve: input.curve.map((run) => ({ points: run.map((point) => ({ x: xAt(point.sourceSec), y: yAt(point.midi) })) })),
+    spotMarks: input.spots.map((spot) => ({ x: xAt(spot.startSec), y: yAt(spot.targetMidi + spot.medianCents / 100), direction: spot.direction })),
+    axis: reviewGraphAxis(lowMidi, highMidi, yAt)
+  };
+}
+
+/** A whole-semitone range around the pitches, a semitone of room each side, at least six semitones tall. */
+function reviewGraphRange(midis: readonly number[]): { lowMidi: number; highMidi: number } {
+  const finite = midis.filter(Number.isFinite);
+  if (finite.length === 0) {
+    return { lowMidi: 57, highMidi: 63 };
+  }
+  let lowMidi = Math.floor(Math.min(...finite)) - 1;
+  let highMidi = Math.ceil(Math.max(...finite)) + 1;
+  const missing = REVIEW_MIN_SPAN_SEMITONES - (highMidi - lowMidi);
+  if (missing > 0) {
+    lowMidi -= Math.floor(missing / 2);
+    highMidi += Math.ceil(missing / 2);
+  }
+  return { lowMidi, highMidi };
+}
+
+function reviewGraphAxis(lowMidi: number, highMidi: number, yAt: (midi: number) => number): { midi: number; y: number }[] {
+  const naturals: number[] = [];
+  for (let midi = Math.ceil(lowMidi); midi <= highMidi; midi += 1) {
+    if (naturalPitchClassIndex(midi) !== -1) {
+      naturals.push(midi);
+    }
+  }
+  let step = 1;
+  while (Math.ceil(naturals.length / step) > REVIEW_MAX_AXIS_LABELS) {
+    step += 1;
+  }
+  return naturals.filter((_, index) => index % step === 0).map((midi) => ({ midi, y: yAt(midi) }));
+}
+
 /** The index of the last finite-time event at or before the time, or -1 when every event is later. */
 function lastEventIndexAtOrBefore(events: readonly ReferencePitchEvent[], timeSec: number): number {
   let low = 0;
