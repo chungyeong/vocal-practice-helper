@@ -17,13 +17,13 @@ import {
 import { MAX_SONG_NAME_LENGTH } from '../domain/library';
 import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
 import type { SettingsField } from '../settings/settings-persistence';
-import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isYouTubeTemplate, type AdConsent, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
+import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isYouTubeTemplate, takeOf, type AdConsent, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
 import type { PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
 import { dropShortReferenceExcursions, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 import { createLiveVerdictTracker, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
 import type { RecordingButtonState } from '../practice/take-recorder';
-import { shownSeconds, type ReviewTake } from '../practice/take-review';
+import { sameSection, shownSeconds, type ReviewTake } from '../practice/take-review';
 import { temporarySegment } from '../practice/take-review-playback';
 import { createOctaveNoticeTracker, summarizeTake, targetDeviationCents, targetPitchStatus, type OctaveNotice, type OctaveNoticeTracker, type TakeSection, type TakeSummary } from '../practice/target-pitch';
 import {
@@ -90,7 +90,7 @@ import { adChoiceSheetMarkup, homeScreenMarkup, homeShowsYouTubeTitle, tabBarMar
 import { earphoneSheetMarkup, onboardingScreenMarkup, type OnboardingMicrophone, type OnboardingScreenState, type OnboardingStep } from './onboarding-screen';
 import { createWebBackHistory } from './web-back-history';
 import { createTakeReviewController, type ReviewAudio } from './take-review-controller';
-import { takeReviewSheetMarkup } from './take-review-sheet';
+import { takeReviewScreenMarkup, takeReviewSheetMarkup } from './take-review-sheet';
 import { addSongSheetMarkup, copiedLinkButtonMarkup, mrCatalogBodyMarkup, mySongsScreenMarkup, type CatalogSheetState, type CopiedLink, type SongTakes } from './my-songs-screen';
 import { mrSearchUrl, parseYouTubeLink } from '../youtube/link';
 import type { MrCatalog, MrCatalogItem } from '../catalog/mr-catalog';
@@ -124,7 +124,7 @@ import {
   type LanguagePreference
 } from '../i18n/catalog';
 
-type View = 'launch' | 'onboarding' | 'home' | 'my-songs' | 'practice' | 'result-audio' | 'result-video' | 'settings';
+type View = 'launch' | 'onboarding' | 'home' | 'my-songs' | 'practice' | 'result-audio' | 'result-video' | 'take-review' | 'settings';
 export type AppViewName = View;
 /** 'android' is the Capacitor Android app, which shows Google AdMob ads (Native app ads); every other build is 'web'. */
 export type AppPlatform = 'web' | 'android';
@@ -207,6 +207,7 @@ const STATUS_LINE_SELECTORS: Partial<Record<View, string>> = {
   practice: '.practice-message',
   'result-audio': '[data-result-message]',
   'result-video': '[data-result-message]',
+  'take-review': '[data-result-message]',
   settings: '.settings-message'
 };
 const SETTINGS_SAVE_FAILURE_KEYS: Record<SettingsField, UiFeedbackMessageKey> = {
@@ -529,6 +530,16 @@ export interface RenderAppOptions {
   onListRecordings?: () => Promise<readonly RecordingSummary[]> | readonly RecordingSummary[];
   // Reads a saved recording from local storage for its result view; null means it is missing.
   onOpenSavedRecording?: (recordingId: string) => Promise<LocalRecording | null> | LocalRecording | null;
+  /**
+   * The section takes of a song, read for the number and the comparison of a past take opened full screen (redesign §6
+   * R3-2); a rejection opens the take without them.
+   */
+  onReadSongTakes?: (templateId: string) => Promise<readonly ReviewTake[]> | readonly ReviewTake[];
+  /**
+   * The saved sections and the length of the song of a past take, for the name of its section and the buttons that open
+   * the song; null when the song is gone (the buttons are not shown), and so for a rejection.
+   */
+  onReadTakeContext?: (templateId: string) => Promise<{ sections: readonly SavedSection[]; durationSec: number } | null> | { sections: readonly SavedSection[]; durationSec: number } | null;
   /** Resolves once everything was deleted and the page reload into the initial state was asked for. */
   onDeleteAllData?: () => Promise<void> | void;
   /** Default 'web'. 'android' asks for the ad choice in a sheet after the first practice and labels it for AdMob. */
@@ -565,6 +576,20 @@ interface SettingsViewState {
   earphoneSheetOpen: boolean;
   /** The saved recordings could not be listed: their count is not shown as 0. */
   savedRecordingsFailed: boolean;
+}
+
+/** What a past section take is shown with full screen: the takes of its song, the song's sections and its length (null: the song is gone). */
+interface PastTakeReview {
+  songTakes: readonly ReviewTake[] | null;
+  sections: readonly SavedSection[];
+  songSec: number | null;
+}
+
+/** A past section take whose song is opened in Practice: its section, the spot to practise (null: sing again) and which button. */
+interface TakeToPractice {
+  section: { startSec: number; endSec: number };
+  spotSec: number | null;
+  singAgain: boolean;
 }
 
 interface RecordingViewState {
@@ -610,6 +635,8 @@ interface PracticeDisplayState {
   takeReviewSheet: string;
   /** A temporary range hangs: its label and the button that ends it show (redesign §6 R3-2). */
   temporaryRange: boolean;
+  /** The result of the past section take shown full screen (redesign §6 R3-2); empty in any other view. */
+  takeReviewScreen: string;
 }
 
 /** What Home, My songs and the add-song sheet render beyond the lists renderView already takes (redesign §4 R1-4). */
@@ -908,7 +935,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     recordingBusy,
     wholeSongRecording,
     takeReviewSheet: takeReviewSheetNow(),
-    temporaryRange
+    temporaryRange,
+    takeReviewScreen: takeReviewScreenNow()
   });
 
   const libraryView = (): LibraryViewState => ({
@@ -1203,7 +1231,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const setSettingsMessage = (message: string) => showViewMessage(['settings'], message);
   // A saved recording opens from Settings or, as a take, from My songs; its failure is said where it was opened.
   const setRecordingListMessage = (message: string) => showViewMessage(['settings', 'my-songs'], message);
-  const setResultMessage = (message: string) => showViewMessage(['result-audio', 'result-video'], localizeAppCopy(locale, message));
+  const setResultMessage = (message: string) => showViewMessage(['result-audio', 'result-video', 'take-review'], localizeAppCopy(locale, message));
   const showCurrentViewMessage = (message: string) => showViewMessage(null, message);
   // A discard succeeded but the recovery list did not reload; a later successful load clears this.
   const showRecoveryListStale = () => showViewMessage(['home'], uiFeedbackMessage(locale, 'recording-discard-list-stale'), true);
@@ -1428,6 +1456,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // A result that came while a sheet or dialog was open: shown once they are closed, only the latest.
   let pendingTakeReview: { recording: LocalRecording; songTakes: readonly ReviewTake[] | null } | null = null;
 
+  // The past take shown full screen: the song it was sung on, when that song is still there, for the buttons that open it.
+  let reviewScreen: { songSec: number | null; actions: boolean } | null = null;
+  // Sing again from the full screen: the first-recording question comes once the song's Practice has its microphone,
+  // and after it is answered the take is armed and the pass played (redesign §6 R3-2).
+  let singAgainStage: 'waiting-for-microphone' | 'asked' | null = null;
+
+  const takeReviewScreenNow = (): string => {
+    const model = view === 'take-review' ? takeReview.model(locale, noteNotation, reviewScreen?.actions ?? false) : null;
+    return model ? takeReviewScreenMarkup(model) : '';
+  };
+
   const takeReviewSheetNow = (): string => {
     const model = view === 'practice' ? takeReview.model(locale, noteNotation, true) : null;
     return model ? takeReviewSheetMarkup(model) : '';
@@ -1435,6 +1474,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   /** Draws the sheet again from the state as it is now, keeping its scroll position and the focused control. */
   const drawTakeReviewSheet = () => {
+    if (view === 'take-review') {
+      drawTakeReviewScreen();
+      return;
+    }
     const layer = root.querySelector<HTMLElement>('[data-sheet-layer="take-review"]');
     const sheet = view === 'practice' ? takeReview.model(locale, noteNotation, true) : null;
     if (!layer || !sheet) {
@@ -1454,6 +1497,23 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (focusSelector) {
       root.querySelector<HTMLElement>(`[data-sheet="take-review"] ${focusSelector}`)?.focus();
+    }
+  };
+
+  /** Draws the full screen result again, keeping the focused control. */
+  const drawTakeReviewScreen = () => {
+    const holder = root.querySelector<HTMLElement>('[data-take-review-screen]');
+    const markup = takeReviewScreenNow();
+    if (!holder || markup === '') {
+      return;
+    }
+    const focused = holder.querySelector<HTMLElement>(':focus');
+    const focusSelector = focused?.dataset.spotIndex !== undefined
+      ? `[data-review-spot][data-spot-index="${focused.dataset.spotIndex}"]`
+      : focused?.dataset.action ? `[data-action="${focused.dataset.action}"]` : focused?.matches('summary') ? 'summary' : null;
+    holder.innerHTML = markup;
+    if (focusSelector) {
+      holder.querySelector<HTMLElement>(focusSelector)?.focus();
     }
   };
 
@@ -1621,6 +1681,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (state !== 'ready') {
       recordingPreflightVisible = false;
     }
+    if (singAgainStage === 'waiting-for-microphone') {
+      recordingPreflightVisible = state === 'ready';
+      singAgainStage = state === 'ready' ? 'asked' : null;
+    }
     render();
   };
 
@@ -1731,7 +1795,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     openSheet = null;
     // A result sheet and the result waiting behind a sheet belong to the Practice page they came to; its audio stops.
-    takeReview.close();
+    // The full screen result of a past take opens its take before it is shown.
+    if (nextView !== 'take-review') {
+      takeReview.close();
+    }
+    if (nextView !== 'practice') {
+      singAgainStage = null;
+    }
     pendingTakeReview = null;
     // The add-song sheet belongs to the page it was opened on; a song name typed in My songs is still saved.
     addSongSheetOpen = false;
@@ -1826,11 +1896,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     URL.revokeObjectURL(recording.objectUrl);
     recording = null;
+    reviewScreen = null;
     resultOrigin = 'tab';
   };
 
   /** Shows a recording whose object URL was already created, so a failed creation keeps the current one. */
-  const showRecording = (localRecording: LocalRecording, objectUrl: string, origin: ResultOrigin) => {
+  const showRecording = (localRecording: LocalRecording, objectUrl: string, origin: ResultOrigin, review?: PastTakeReview) => {
     releaseRecording();
     recording = {
       id: localRecording.id,
@@ -1846,7 +1917,32 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     recordingState = 'idle';
     recordingActive = false;
     heldProgressNotice = null;
+    // A section take read from the store opens the take review in the place of the result page (redesign §6 R3-2).
+    if (review && takeReview.open({ recording: localRecording, songTakes: review.songTakes, sections: review.sections })) {
+      reviewScreen = { songSec: review.songSec, actions: review.songSec !== null };
+      navigate('take-review');
+      return;
+    }
     navigate(recording.hasVideo ? 'result-video' : 'result-audio');
+  };
+
+  /**
+   * What the full screen result of a saved section take needs besides the take: the takes of its song and the song's
+   * sections and length. A read that fails leaves its part out (no number or comparison, no names, no buttons).
+   */
+  const readPastTakeReview = async (saved: LocalRecording): Promise<PastTakeReview | undefined> => {
+    const templateId = saved.templateId;
+    if (takeOf(saved).mode !== 'section' || templateId === null) {
+      return undefined;
+    }
+    const read = <T>(reader: ((id: string) => Promise<T> | T) | undefined): Promise<T | null> => new Promise<T>((resolve) => {
+      if (!reader) {
+        throw new Error('No reader for the song of a take.');
+      }
+      resolve(reader(templateId));
+    }).catch(() => null);
+    const [songTakes, context] = await Promise.all([read(options.onReadSongTakes), read(options.onReadTakeContext)]);
+    return { songTakes, sections: context?.sections ?? [], songSec: context?.durationSec ?? null };
   };
 
   // A settled deletion closes its own dialog, not one the student opened meanwhile for another row.
@@ -1881,7 +1977,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       // A handler that throws rejects this promise and is reported like a failed read.
       resolve(options.onOpenSavedRecording(recordingId));
     })
-      .then((saved) => {
+      .then(async (saved) => ({ saved, review: saved ? await readPastTakeReview(saved) : undefined }))
+      .then(({ saved, review }) => {
         if (!isLatestIntent()) {
           return;
         }
@@ -1902,7 +1999,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           setRecordingListMessage(uiFeedbackMessage(locale, 'recording-open-unreadable'));
           return;
         }
-        showRecording(saved, objectUrl, origin);
+        showRecording(saved, objectUrl, origin, review);
       })
       .catch((error: unknown) => {
         if (!isLatestIntent()) {
@@ -1974,6 +2071,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       return true;
     }
+    if ((action === 'review-practice-spot' || action === 'review-sing-again') && view === 'take-review') {
+      openSongOfPastTake(action === 'review-sing-again');
+      return true;
+    }
     if (action === 'review-practice-spot') {
       const reviewed = takeReview.current;
       const spot = reviewed?.spots[reviewed.selectedSpot];
@@ -1992,6 +2093,20 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return true;
     }
     return false;
+  };
+
+  /** The buttons of the full screen result open the song of the take in Practice; the song may be gone by now (no buttons then). */
+  const openSongOfPastTake = (singAgain: boolean) => {
+    const reviewed = takeReview.current;
+    const templateId = reviewed?.recording.templateId;
+    if (!reviewed || !templateId || !reviewScreen?.actions) {
+      return;
+    }
+    const spot = reviewed.spots[reviewed.selectedSpot];
+    if (!singAgain && !spot) {
+      return;
+    }
+    openTemplateInPractice(templateId, { section: reviewed.section, spotSec: singAgain ? null : spot.startSec, singAgain });
   };
 
   /** The press of the play and pause button of the transport. */
@@ -2067,6 +2182,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     render();
   };
   const cancelRecordingPreflight = () => {
+    singAgainStage = null;
     recordingPreflightVisible = false;
     render();
     flushPendingTakeReview();
@@ -2903,6 +3019,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         return 'handled';
       case 'result-audio':
       case 'result-video':
+      case 'take-review':
         if (resultOrigin === 'settings') {
           openSettings();
         } else {
@@ -3461,7 +3578,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const recordingId = target.closest<HTMLElement>('[data-recording-id]')?.dataset.recordingId;
       if (recordingId) {
         // Discarding from a result page leaves it for Home; from Home it only updates the list.
-        const isLatestIntent = view === 'result-audio' || view === 'result-video' ? beginViewIntent() : null;
+        const isLatestIntent = isResultView(view) ? beginViewIntent() : null;
         const page = viewGeneration;
         clearViewMessage();
         void Promise.resolve(options.onDiscardRecoverableRecording?.(recordingId))
@@ -3579,10 +3696,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (action === 'confirm-start-recording') {
+      const singsAgain = singAgainStage === 'asked';
+      singAgainStage = null;
       recordingPreflightVisible = false;
       render();
       if (practiceMicrophoneState === 'ready') {
-        runRecordingToggle();
+        runRecordingToggle(singsAgain ? pressTransportPlay : undefined);
       }
       flushPendingTakeReview();
       return;
@@ -3717,7 +3836,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
    * Opens a saved template in Practice, from its row in the list or from the resume row; a newer view intent
    * supersedes it.
    */
-  const openTemplateInPractice = (templateId: string) => {
+  const openTemplateInPractice = (templateId: string, fromTake?: TakeToPractice) => {
     clearViewMessage();
     const isLatestIntent = beginTemplateLoadIntent();
     trackViewOpening(isLatestIntent, Promise.resolve(options.onOpenTemplate?.(templateId))
@@ -3727,14 +3846,34 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         }
         setPracticeTemplate(template);
         activeReferenceSemitoneShift = template.semitoneShift;
+        singAgainStage = fromTake?.singAgain ? 'waiting-for-microphone' : null;
         navigate('practice');
         reportPracticeOpened(template);
+        if (fromTake) {
+          hangTakeRange(fromTake);
+        }
       })
       .catch((error: unknown) => {
         if (isLatestIntent()) {
           setMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
         }
       }));
+  };
+
+  /**
+   * The range a past take is practised on in the Practice just opened for it (redesign §6 R3-2): one second either side
+   * of its spot, or its section when that differs from the song's current range (0.05 s); the song keeps its own key and tempo.
+   */
+  const hangTakeRange = (fromTake: TakeToPractice) => {
+    const range = practiceRangeOf(practiceTemplate);
+    if (!range) {
+      return;
+    }
+    if (fromTake.spotSec !== null) {
+      beginTemporaryRange(temporarySegment(fromTake.spotSec, fromTake.section, range.sourceDurationSec));
+    } else if (!sameSection(range, fromTake.section)) {
+      beginTemporaryRange({ startSec: fromTake.section.startSec, endSec: fromTake.section.endSec, sourceDurationSec: range.sourceDurationSec });
+    }
   };
 
   // Tells the wiring that this Practice visit shows the template, so its visit starts; a song is also stored as the
@@ -4929,7 +5068,7 @@ function renderView(
     }
   }
 
-  if (view === 'result-audio' || view === 'result-video') {
+  if (view === 'result-audio' || view === 'result-video' || view === 'take-review') {
     const hasVideo = recording?.hasVideo ?? view === 'result-video';
     const mediaState = recording?.mediaState ?? 'verifying';
     const controls = mediaState === 'playable' ? ' controls' : '';
@@ -4939,11 +5078,14 @@ function renderView(
     const resultDeleteAction = recording?.isFinal === false
       ? `<button class="button button-quiet" type="button" data-action="discard-recoverable-recording" data-recording-id="${escapeAttribute(recording.id)}">${S.deleteRecoveredOriginalAction}</button>`
       : `<button class="button button-danger" type="button" data-action="request-delete-recording">${S.deleteAction}</button>`;
-    const pitchReview = recordedPitchReviewMarkup(recording?.pitchSamples ?? [], locale, practiceDisplay.notation);
-    const takeSummary = recording ? takeSummaryMarkup(recording.takeSummary, locale) : '';
+    const actions = `<div class="result-actions"><button class="button button-secondary" type="button" data-action="export-recording">${S.exportAsFileAction}</button>${resultDeleteAction}</div><p data-result-media-status class="result-message" role="status">${RESULT_MEDIA_STATUS[mediaState]}</p><p data-result-message class="result-message" role="status"></p>`;
+    const header = resultBackToSettings ? subpageHeader(S.practiceResultHeader, 'open-settings', S.settings) : subpageHeader(S.practiceResultHeader, 'open-library', tabLabel);
+    const page = view === 'take-review'
+      ? `<section class="result-page take-review-page" data-result-state="${mediaState}" aria-labelledby="result-title"><div data-take-review-screen>${practiceDisplay.takeReviewScreen}</div>${media}${actions}</section>`
+      : `<section class="result-page" data-result-state="${mediaState}" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${recordedPitchReviewMarkup(recording?.pitchSamples ?? [], locale, practiceDisplay.notation)}${recording ? takeSummaryMarkup(recording.takeSummary, locale) : ''}${actions}</section>`;
     container.innerHTML = `
-      ${resultBackToSettings ? subpageHeader(S.practiceResultHeader, 'open-settings', S.settings) : subpageHeader(S.practiceResultHeader, 'open-library', tabLabel)}
-      <section class="result-page" data-result-state="${mediaState}" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${pitchReview}${takeSummary}<div class="result-actions"><button class="button button-secondary" type="button" data-action="export-recording">${S.exportAsFileAction}</button>${resultDeleteAction}</div><p data-result-media-status class="result-message" role="status">${RESULT_MEDIA_STATUS[mediaState]}</p><p data-result-message class="result-message" role="status"></p></section>${pendingRecordingDeletion ? recordingDeletionDialog() : ''}
+      ${header}
+      ${page}${pendingRecordingDeletion ? recordingDeletionDialog() : ''}
     `;
   }
 
@@ -5271,7 +5413,7 @@ function isTabView(view: View): view is TabView {
 }
 
 function isResultView(view: View): boolean {
-  return view === 'result-audio' || view === 'result-video';
+  return view === 'result-audio' || view === 'result-video' || view === 'take-review';
 }
 
 function savedRecordingDeletionDialog(recording: RecordingSummary, copy: SettingsDataCopy, locale: AppLocale): string {

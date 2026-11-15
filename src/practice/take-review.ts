@@ -422,7 +422,8 @@ interface SectionRange {
   endSec: number;
 }
 
-function sameRange(left: SectionRange, right: SectionRange): boolean {
+/** Whether two ranges have the same start and the same end within 0.05 s. */
+export function sameSection(left: SectionRange, right: SectionRange): boolean {
   return Math.abs(left.startSec - right.startSec) <= SAME_SECTION_SEC + EPSILON && Math.abs(left.endSec - right.endSec) <= SAME_SECTION_SEC + EPSILON;
 }
 
@@ -435,7 +436,7 @@ function sameGroup(cur: ReviewTake, other: ReviewTake): boolean {
     && cur.templateId !== null
     && other.templateId === cur.templateId
     && other.take.semitones === cur.take.semitones
-    && sameRange(cur.take.section, other.take.section)
+    && sameSection(cur.take.section, other.take.section)
   );
 }
 
@@ -478,7 +479,7 @@ export function takeOrdinal(cur: ReviewTake, all: readonly ReviewTake[]): number
 
 /** The name of the saved section that has this range (0.05 s on each end), or null. */
 export function sectionNameFor(sections: readonly SavedSection[], section: SectionRange): string | null {
-  return sections.find((saved) => sameRange(saved, section))?.name ?? null;
+  return sections.find((saved) => sameSection(saved, section))?.name ?? null;
 }
 
 /** A time as m:ss, rounded down. */

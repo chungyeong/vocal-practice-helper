@@ -57,6 +57,11 @@ export function takeReviewTitle(model: TakeReviewModel): string {
   return takeReviewCopy(model.locale).title(name, model.ordinal);
 }
 
+/** The full screen of a past take: its title over the part the sheet shows too. */
+export function takeReviewScreenMarkup(model: TakeReviewModel): string {
+  return `<h1 class="take-review-title" id="result-title" data-review-title>${escapeHtml(takeReviewTitle(model))}</h1>${takeReviewBodyMarkup(model)}`;
+}
+
 /** The part both the sheet and the full screen show. */
 export function takeReviewBodyMarkup(model: TakeReviewModel): string {
   const { review } = model;

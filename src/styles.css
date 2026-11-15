@@ -772,6 +772,10 @@ input, select {
 .take-review-details { font-size: var(--text-sm); }
 .take-review-details summary { min-block-size: var(--control-height); color: var(--color-primary); font-weight: 750; text-align: center; }
 .take-review-details p { margin: var(--space-1) 0 0; }
+.take-review-page { display: grid; gap: var(--space-4); }
+.take-review-page > * { min-inline-size: 0; }
+.take-review-page audio, .take-review-page video { margin: 0; }
+.take-review-title { margin: 0 0 var(--space-3); font-size: var(--text-lg); font-weight: 750; overflow-wrap: anywhere; }
 
 /* Redesign 2026-11 §4 R1-5: onboarding (S1), three steps with the step marker and a skip on each. */
 .onboarding { display: grid; align-content: start; gap: var(--space-6); }
