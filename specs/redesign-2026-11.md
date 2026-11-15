@@ -317,7 +317,7 @@
   - 정책 반영(2026-11-14): YouTube API 서비스 개발자 정책 III.E.4에 따르면 Data API로 받은 데이터(영상 ID 포함)는 30일까지만 저장할 수 있다. 그런데 API에서 고른 영상 ID는 저장소 기록, 배포 파일, APK, 그 목록으로 만든 곡에 기한 없이 남는다(계획 리뷰 1). 그래서 R2-3은 Data API를 쓰지 않는다.
     - 목록은 노래방 차트(제목·가수)다. 처음 목록은 소유자가 승인한 TJ미디어 차트로 만들었고, 그 뒤로는 아래 월 1회 갱신이 같은 차트에서 다시 만든다.
     - 소유자가 직접 확인한 MR 링크가 있으면 그 영상 ID를 곡에 붙인다. 사람이 YouTube에서 고른 링크는 API 데이터가 아니다. 학생이 붙여넣은 링크와 같다.
-    - YouTube Data API와 API 키는 쓰지 않는다. 목록을 다시 만드는 일은 아래 월 1회 갱신 하나뿐이고, 그 결과는 PR로 올라와 사람이 확인해 머지한다.
+    - YouTube Data API와 API 키는 쓰지 않는다. 목록을 다시 만드는 일은 아래 월 1회 갱신 하나뿐이고, 그 결과는 이슈로 알려지고, 사람이 PR로 반영한다.
   - 목록 파일: `public/catalog/mr-catalog.json`이다. 앱 빌드에 들어가 웹은 같은 오리진에서, Android 앱은 앱 안(https://localhost)에서 읽는다. 그래서 CSP·CORS·서버 헤더는 바꾸지 않는다. 목록을 바꾸려면 파일을 고쳐 다시 배포·출시한다.
     - 모양: `{"version": 1, "updated": "YYYY-MM-DD", "items": [{"title": "...", "artist": "...", "videoId": "..."}]}`이다. `videoId`는 없을 수 있다.
     - 전체 검사: version이 1이 아니거나, updated가 날짜가 아니거나, items가 배열이 아니면 목록을 쓰지 않는다(읽기 실패로 본다).
@@ -381,7 +381,7 @@
     - 이슈로 알리기(2026-11-16 소유자 결정, 감사·재검토에서 봇 쓰기 권한의 위험이 계속 나와 바꿈): 봇은 저장소에 코드를 올리지 않는다(브랜치·태그·PR 없음). 목록이 바뀌었으면 제목 "인기곡 MR 목록 갱신 YYYY-MM"인 이슈를 연다. 같은 제목의 열린 이슈가 있으면 그 이슈의 본문을 바꾼다. 본문: 기간, 곡 수, 새로 들어온 곡과 빠진 곡(제목 — 가수), 뺀 곡과 이유, 그리고 새 목록 파일 전체를 접힌 코드 블록(```json)으로 넣는다(196곡 기준 약 20KB). 반영은 사람이(또는 요청받은 Claude가) 이슈의 목록으로 `public/catalog/mr-catalog.json`을 바꾸는 PR을 만들어 한다. dry_run이면 이슈를 만들지 않고 본문을 로그에 쓴다.
     - 토큰: 이 저장소의 Actions job 토큰은 읽기 전용이다(docs/DEPLOYMENT.md). 이슈를 여는 데만 저장소 secret `MR_CATALOG_REFRESH_TOKEN`을 쓴다: 이 저장소에 읽기 권한만 있는 전용 봇 계정의 토큰, 범위는 이슈 쓰기와 저장소 읽기만. 그래서 토큰이 새도 코드·브랜치·태그·워크플로·배포 secret에는 닿지 않는다(최악은 이슈 스팸). 이 워크플로는 일정과 수동 실행으로만 돌고 PR 이벤트로는 돌지 않는다. secret이 없으면 차트를 받기 전에 그 이유를 말하고 실패한다(dry_run은 secret 없이 돈다). checkout은 `persist-credentials: false`이고, 토큰은 이슈를 여는 단계의 env에만 둔다. 토큰 값은 로그에 내지 않는다. 받은 원본 페이지는 저장하지 않는다.
     - 갱신된 목록은 앱 빌드에 들어가므로 다음 앱 업데이트(웹은 다음 배포) 때 사용자에게 간다.
-  - 지금 상태: 목록 파일(`public/catalog/mr-catalog.json`)을 2026-11-15에 넣었다. 소유자가 승인한 TJ미디어 TOP100(2026-11-01~15)과 HOT100 추가분 차트 196곡이고, 아직 영상 ID가 없어 모든 줄이 YouTube 검색을 연다. 그래서 실제 빌드(`dist/`)에서 진입이 보인다. 실제 목록 빌드 e2e(`playwright.real.config.ts`, 출력 폴더 `dist-e2e-real/`, `npm run test:e2e:real`)가 진입, 파일에서 읽은 줄, 영상 없는 줄의 YouTube 검색 열기를 확인하고, CI는 브라우저 점검 다음에 이것을 돌린다. 시험용 목록의 e2e(`dist-e2e/`)는 그대로 둔다. 영상 ID를 붙이는 일(소유자가 MR 링크를 확인해 차트 줄 뒤에 ` | 링크`를 더하고 스크립트를 다시 돌린다)은 이 항목 밖이다. 월 1회 갱신(R2-3c)은 `scripts/fetch-tj-chart.mjs`, `scripts/open-catalog-refresh-pr.mjs`, `.gitea/workflows/mr-catalog-refresh.yml`로 구현했다. 소유자가 secret `MR_CATALOG_REFRESH_TOKEN`을 넣기 전에는 워크플로가 그 이유를 말하고 실패하며, 넣는 방법과 첫 실행 점검은 docs/DEPLOYMENT.md에 있다.
+  - 지금 상태: 목록 파일(`public/catalog/mr-catalog.json`)을 2026-11-15에 넣었다. 소유자가 승인한 TJ미디어 TOP100(2026-11-01~15)과 HOT100 추가분 차트 196곡이고, 아직 영상 ID가 없어 모든 줄이 YouTube 검색을 연다. 그래서 실제 빌드(`dist/`)에서 진입이 보인다. 실제 목록 빌드 e2e(`playwright.real.config.ts`, 출력 폴더 `dist-e2e-real/`, `npm run test:e2e:real`)가 진입, 파일에서 읽은 줄, 영상 없는 줄의 YouTube 검색 열기를 확인하고, CI는 브라우저 점검 다음에 이것을 돌린다. 시험용 목록의 e2e(`dist-e2e/`)는 그대로 둔다. 영상 ID를 붙이는 일(소유자가 MR 링크를 확인해 차트 줄 뒤에 ` | 링크`를 더하고 스크립트를 다시 돌린다)은 이 항목 밖이다. 월 1회 갱신(R2-3c)은 `scripts/fetch-tj-chart.mjs`, `scripts/open-catalog-refresh-issue.mjs`, `.gitea/workflows/mr-catalog-refresh.yml`로 구현했다. 소유자가 secret `MR_CATALOG_REFRESH_TOKEN`을 넣기 전에는 워크플로가 그 이유를 말하고 실패하며, 넣는 방법과 첫 실행 점검은 docs/DEPLOYMENT.md에 있다.
 
 ## 8. 광고(Android)
 
