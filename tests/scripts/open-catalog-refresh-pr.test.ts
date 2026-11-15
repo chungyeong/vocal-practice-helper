@@ -21,7 +21,8 @@ const REPO = 'owner/vocal-drill';
 const LIST = '/repo/public/catalog/mr-catalog.json';
 const WORKFLOW = '/repo/.gitea/workflows/mr-catalog-refresh.yml';
 const WORKFLOW_TEXT = 'name: Vocal Drill MR catalog refresh\n';
-const WORKFLOW_IN_REPOSITORY = '.gitea/workflows/mr-catalog-refresh.yml';
+// The same path from the root of the repository (written so, since the Docker context leaves that folder out and this test reads no file).
+const WORKFLOW_IN_REPOSITORY = WORKFLOW.slice('/repo/'.length);
 const CHORE_BRANCH = 'chore/mr-catalog-2026-11';
 const GUARD_OTHER = 'bot-guard-check';
 const GUARD_CHORE = 'chore/mr-catalog-guard-check';
