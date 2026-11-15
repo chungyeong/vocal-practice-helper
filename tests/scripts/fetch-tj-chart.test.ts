@@ -18,6 +18,7 @@ interface Row { title: string; artist: string }
 interface Skipped { chart: string; title: string; artist: string; reason: string }
 const api = tj as {
   MIN_SONGS_PER_CHART: number;
+  MAX_SONGS_WITHOUT_ARTIST: number;
   REQUEST_TIMEOUT_MS: number;
   HOT100_URL: string;
   TOP100_URL: string;
@@ -126,6 +127,7 @@ describe('the time and place of the requests', () => {
     expect(api.HOT100_URL).toBe('https://www.tjmedia.com/chart/hot100');
     expect(api.TOP100_URL).toBe('https://www.tjmedia.com/legacy/api/topAndHot100');
     expect(api.MIN_SONGS_PER_CHART).toBe(90);
+    expect(api.MAX_SONGS_WITHOUT_ARTIST).toBe(10);
     expect(api.REQUEST_TIMEOUT_MS).toBe(30_000);
   });
 
@@ -469,6 +471,51 @@ describe('fetchChart: the chart', () => {
     const items = parseChartText(result.chartText).items;
     expect(items).toContainEqual({ title: 'Top without artist', artist: '' });
     expect(items).toContainEqual({ title: 'Hot without artist', artist: '' });
+  });
+
+  describe('songs without an artist', () => {
+    const without = (count: number): { title: string; artist: string }[] => Array.from({ length: count }, (_, index) => ({ title: `No artist ${index}`, artist: '' }));
+
+    it.each([
+      ['TOP100', (n: number) => ({ top: { body: topPage([...many('Top', 100 - n), ...without(n)]) }, hot: goodAnswers().hot })],
+      ['HOT100', (n: number) => ({ top: goodAnswers().top, hot: { body: hotPage([...many('Hot', 100 - n), ...without(n).map((row) => ({ title: row.title, artist: null }))]) } })]
+    ])('takes 10 songs without an artist in the %s and stops at 11', async (chart, answers) => {
+      const ok = fakeFetch(answers(10));
+      await expect(api.fetchChart({ fetch: ok.fetch, now: NOW })).resolves.toMatchObject({ skipped: [] });
+
+      const refused = fakeFetch(answers(11));
+      await expect(api.fetchChart({ fetch: refused.fetch, now: NOW })).rejects.toThrow(new RegExp(`${chart}.*11 songs without an artist.*10`));
+    });
+
+    it('counts the songs without an artist of one chart, not of the two together', async () => {
+      const { fetch: fetchFake } = fakeFetch({
+        top: { body: topPage([...many('Top', 94), ...without(6)]) },
+        hot: { body: hotPage([...many('Hot', 94), ...without(6).map((row) => ({ title: `Hot ${row.title}`, artist: null }))]) }
+      });
+
+      await expect(api.fetchChart({ fetch: fetchFake, now: NOW })).resolves.toMatchObject({ counts: { top: 100, hot: 100 } });
+    });
+
+    it('counts an artist of white space only as no artist, and a song with an artist as one', async () => {
+      const blanks = Array.from({ length: 11 }, (_, index) => ({ title: `Blank ${index}`, artist: ' \u00A0 ' }));
+      const { fetch: fetchFake } = fakeFetch({ top: { body: topPage([...many('Top', 89), ...blanks]) }, hot: goodAnswers().hot });
+
+      await expect(api.fetchChart({ fetch: fetchFake, now: NOW })).rejects.toThrow(/TOP100.*11 songs without an artist/);
+    });
+
+    it('stops for a HOT100 page whose artist cells changed their class, which gives every row an empty artist', async () => {
+      const page = hotPage(many('Hot', 100)).replaceAll('grid-item title4 singer', 'grid-item title4 performer');
+      const { fetch: fetchFake } = fakeFetch({ top: goodAnswers().top, hot: { body: page } });
+
+      await expect(api.fetchChart({ fetch: fetchFake, now: NOW })).rejects.toThrow(/HOT100.*100 songs without an artist/);
+    });
+
+    it('counts the songs without an artist that are left out for another reason as well', async () => {
+      const refused = Array.from({ length: 11 }, (_, index) => ({ title: `#${index}`, artist: '' }));
+      const { fetch: fetchFake } = fakeFetch({ top: { body: topPage([...many('Top', 90), ...refused]) }, hot: goodAnswers().hot });
+
+      await expect(api.fetchChart({ fetch: fetchFake, now: NOW })).rejects.toThrow(/TOP100.*11 songs without an artist/);
+    });
   });
 
   it('counts a chart by its own songs, not after the two are merged', async () => {

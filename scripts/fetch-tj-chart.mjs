@@ -6,7 +6,8 @@
 // a 30 second limit per request, and writes the chart text scripts/build-mr-catalog.mjs reads: the TOP100 in rank order,
 // then the HOT100 songs the TOP100 lacks, as "title<TAB>artist" lines under one comment line. A song the list would refuse
 // is left out and named (printed, and written as JSON to the second file). It stops, writing nothing, for an answer that
-// is not 200, a TOP100 resultCode that is not "99", a chart with fewer than 90 songs left, or a song with an empty title.
+// is not 200, a TOP100 resultCode that is not "99", a chart with fewer than 90 songs left, a song with an empty title, or
+// more than 10 songs without an artist in one chart.
 // With no chart file the chart goes to stdout and what the script says goes to stderr. The page itself is never written.
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -18,6 +19,7 @@ const { chartSongRefusal, songKey } = await import('../src/catalog/mr-catalog.ts
 export const HOT100_URL = 'https://www.tjmedia.com/chart/hot100';
 export const TOP100_URL = 'https://www.tjmedia.com/legacy/api/topAndHot100';
 export const MIN_SONGS_PER_CHART = 90;
+export const MAX_SONGS_WITHOUT_ARTIST = 10;
 export const REQUEST_TIMEOUT_MS = 30_000;
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
@@ -99,23 +101,29 @@ export function parseHot100(html) {
 
 /**
  * The songs of a chart's rows that can go into the list, in the NFC form and trimmed, and the ones left out with the
- * reason. A row with an empty title stops the refresh (the chart is not what it was).
+ * reason. A row with an empty title stops the refresh (the chart is not what it was), and so do more than 10 songs without
+ * an artist in one chart (the page's markup may have changed so that no artist is found).
  */
 export function screenSongs(rows, chart) {
   const songs = [];
   const skipped = [];
+  let withoutArtist = 0;
   for (const row of rows) {
     const title = row.title.normalize('NFC').trim();
     if (title === '') {
       throw new ChartFetchError(`The ${chart} chart has a song with an empty title`);
     }
     const artist = row.artist.normalize('NFC').trim();
+    withoutArtist += artist === '' ? 1 : 0;
     const reason = chartSongRefusal(title, artist);
     if (reason === null) {
       songs.push({ title, artist });
     } else {
       skipped.push({ chart, title, artist, reason });
     }
+  }
+  if (withoutArtist > MAX_SONGS_WITHOUT_ARTIST) {
+    throw new ChartFetchError(`The ${chart} chart has ${withoutArtist} songs without an artist, more than the ${MAX_SONGS_WITHOUT_ARTIST} allowed: the page may have changed`);
   }
   return { songs, skipped };
 }
