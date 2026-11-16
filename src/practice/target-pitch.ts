@@ -183,7 +183,7 @@ function octaveSide(deviation: number | null): OctaveNotice | null {
  */
 export function summarizeTake(frames: readonly TakeFrame[]): TakeSummary {
   const sections = createSectionCollector();
-  const totals: TakeTotals = { countedMs: 0, onTargetMs: 0, weightedDeviation: 0, againstEstimate: false, voicedMs: 0, targetFrames: 0 };
+  const totals: TakeTotals = { countedMs: 0, onTargetMs: 0, weightedDeviation: 0, againstEstimate: false, voicedMs: 0, targetFrames: 0, targetedMs: 0 };
   let takeStartMs: number | null = null;
   let previousTarget: PitchTarget | null = null;
   let windowEndMs = Number.NEGATIVE_INFINITY;
@@ -206,6 +206,7 @@ export function summarizeTake(frames: readonly TakeFrame[]): TakeSummary {
       continue;
     }
     totals.targetFrames += 1;
+    totals.targetedMs += voicedFrameMs(frame, next);
     const gapMs = next && Number.isFinite(next.timestampMs) ? Math.max(0, next.timestampMs - timestampMs) : 0;
     if (timestampMs >= windowEndMs) {
       countFrame(totals, sections, target, deviation, timestampMs - takeStartMs, Math.min(gapMs, MAX_FRAME_COUNTED_MS));
@@ -223,6 +224,8 @@ interface TakeTotals {
   voicedMs: number;
   /** Voiced frames with a valid target and a readable deviation, counted or not. */
   targetFrames: number;
+  /** The time of those frames until the next frame, a gap over 250 ms counting 0: what the short-targeted-voice reason shows. */
+  targetedMs: number;
   countedMs: number;
   onTargetMs: number;
   weightedDeviation: number;
@@ -269,7 +272,7 @@ function completedSummary(totals: TakeTotals, sections: SectionCollector): TakeS
     return { kind: 'not-enough', reason: 'no-reference' };
   }
   if (totals.countedMs < MIN_SUMMARY_COUNTED_MS) {
-    return { kind: 'not-enough', reason: 'short-targeted-voice', seconds: totals.countedMs / 1_000 };
+    return { kind: 'not-enough', reason: 'short-targeted-voice', seconds: totals.targetedMs / 1_000 };
   }
   return {
     kind: 'summary',

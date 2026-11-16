@@ -204,28 +204,45 @@ describe('reviewTake off-target spots', () => {
       rig.sing(A + 5, A + 5.29, 60, 120, 0.01).mark(A + 5.29);
       return reviewTake(rig.take());
     };
-    const normal = build(1);
+    // The details are summarizeTake's, which counts 150 ms of recording time after a target change: not tempo-free.
+    const withoutDetail = (rate: number) => ({ ...build(rate), detail: null });
+    const normal = withoutDetail(1);
     expect(normal.spotCount).toBe(2);
-    expect(build(0.5)).toEqual(normal);
-    expect(build(0.75)).toEqual(normal);
+    expect(withoutDetail(0.5)).toEqual(normal);
+    expect(withoutDetail(0.75)).toEqual(normal);
   });
 });
 
 describe('reviewTake detail', () => {
-  it('reports the share within 25 cents and the mean deviation of the counted frames', () => {
+  // The details are what summarizeTake says over the frames inside the section (redesign §6 R3-2, 세부 결정 3): it counts
+  // no frame for 150 ms after the target changes, so the first two 0.1 s frames of a take are not counted.
+  it('reports the share within 25 cents and the mean deviation summarizeTake gives, from the counted frames', () => {
     const rig = new TakeRig().sing(A, A + 1, 60, 0).sing(A + 1, A + 2, 60, 100).mark(A + 2);
-    expect(reviewTake(rig.take()).detail).toEqual({ onTargetPercent: 50, meanDeviationCents: 50 });
+    // 8 frames on the note and 10 off by 100 cents are counted: 44 % and a mean of 56 cents.
+    expect(reviewTake(rig.take()).detail).toEqual({ onTargetPercent: 44, meanDeviationCents: 56 });
+  });
+
+  it('counts the mean without a sign and the band of 25 cents from either side', () => {
+    // 1.2 s at -25 cents (the first 0.2 s is not counted: 1.0 s), then 1.0 s at -25.1 cents.
+    const rig = new TakeRig().sing(A, A + 1.2, 60, -25).sing(A + 1.2, A + 2.2, 60, -25.1).mark(A + 2.2);
+    expect(reviewTake(rig.take()).detail).toEqual({ onTargetPercent: 50, meanDeviationCents: 25 });
   });
 
   it('floors the share and keeps an exact whole percent', () => {
-    const rig = new TakeRig().sing(A, A + 1.5, 60, 10, 0.1).sing(A + 1.5, A + 2, 60, 100, 0.1).mark(A + 2);
-    // 1.5 of 2.0 s is exactly 75 %.
+    const rig = new TakeRig().sing(A, A + 1.7, 60, 10, 0.1).sing(A + 1.7, A + 2.2, 60, 100, 0.1).mark(A + 2.2);
+    // 15 of 20 counted frames: exactly 75 %.
     expect(reviewTake(rig.take()).detail?.onTargetPercent).toBe(75);
   });
 
-  it('has no detail for a short take or a take without a reference', () => {
+  it('has no detail where summarizeTake gives no summary: a short take, no reference, or under 1.0 s of counted time', () => {
     expect(reviewTake(new TakeRig().sing(A, A + 0.5, 60, 0).mark(A + 0.5).take()).detail).toBeNull();
     expect(reviewTake(new TakeRig({ reference: [] }).sing(A, A + 2, 60, 0).mark(A + 2).take()).detail).toBeNull();
+    // 1.2 s of voice over three notes of 0.4 s: the first 150 ms of each is not counted, 0.75 s are.
+    const notes = new TakeRig({ reference: [{ timeSec: A, midi: 60 }, { timeSec: A + 0.4, midi: 62 }, { timeSec: A + 0.8, midi: 64 }, { timeSec: A + 1.2, midi: 65 }] });
+    notes.sing(A, A + 0.4, 60, 0).sing(A + 0.4, A + 0.8, 62, 0).sing(A + 0.8, A + 1.2, 64, 0).mark(A + 1.2);
+    const review = reviewTake(notes.take());
+    expect(review.shortVoice).toBe(false);
+    expect(review.detail).toBeNull();
   });
 
   it('marks a take against an analysed reference as an estimate', () => {
@@ -384,8 +401,8 @@ describe('reviewTake long notes', () => {
     };
     const normal = build(1);
     expect(normal.longNotes).toEqual({ counted: 1, steady: 0, firstDroop: { startSec: A, offsetSec: 0 } });
-    expect(build(0.75)).toEqual(normal);
-    expect(build(0.5)).toEqual(normal);
+    expect(build(0.75).longNotes).toEqual(normal.longNotes);
+    expect(build(0.5).longNotes).toEqual(normal.longNotes);
   });
 
   describe('without a reference', () => {
@@ -571,5 +588,82 @@ describe('section names and times', () => {
     expect(formatReviewTime(125.4)).toBe('2:05');
     expect(formatReviewTime(7 - 1e-12)).toBe('0:07');
     expect(formatReviewTime(-0.5)).toBe('0:00');
+  });
+});
+
+describe('reviewTake fix cycle 1: boundaries the first tests did not pin', () => {
+  const spotsOf = (rig: TakeRig) => reviewTake(rig.sing(A + 8, A + 9.2, 60, 0).mark(A + 9.2).take());
+  const longNotesOf = (rig: TakeRig) => reviewTake(rig.take()).longNotes;
+
+  it('picks the three spots of the largest size without a sign: a big low one beats a small high one', () => {
+    const rig = new TakeRig();
+    rig.sing(A, A + 1, 60, 60).mark(A + 1);
+    rig.sing(A + 2, A + 3, 60, -150).mark(A + 3);
+    rig.sing(A + 4, A + 5, 60, 70).mark(A + 5);
+    rig.sing(A + 6, A + 7, 60, 80).mark(A + 7);
+    const review = spotsOf(rig);
+    expect(review.spotCount).toBe(4);
+    expect(review.spots.map((spot) => Math.round(spot.offsetSec))).toEqual([2, 4, 6]);
+  });
+
+  it('averages a deviation only with frames of the same target, 0.1 s apart too', () => {
+    const rig = new TakeRig({ reference: [{ timeSec: A, midi: 60 }, { timeSec: A + 0.5, midi: 62 }, { timeSec: A + 3, midi: 60 }] });
+    rig.sing(A, A + 0.5, 60, 0).sing(A + 0.5, A + 1.5, 62, 80);
+    const review = spotsOf(rig.mark(A + 1.5));
+    expect(review.spots[0].offsetSec).toBeCloseTo(0.5, 9);
+    expect(review.spots[0].medianCents).toBeCloseTo(80, 6);
+  });
+
+  it('cuts the length of the last frame in the section at B', () => {
+    // The frame at A + 0.9 is followed by a sample at A + 1.1, 200 ms later: its 0.2 s end at B after 0.1 s.
+    const rig = new TakeRig({ startSec: A, endSec: A + 1 }).sing(A, A + 1, 60, 0).mark(A + 1.1);
+    expect(reviewTake(rig.take()).voicedSec).toBeCloseTo(1, 9);
+  });
+
+  it('reads a reference of only rests as no reference', () => {
+    const rig = new TakeRig({ reference: [{ timeSec: A, midi: null }] }).sing(A, A + 1.5, 60, 0).mark(A + 1.5);
+    expect(reviewTake(rig.take())).toMatchObject({ hasReference: false, spotCount: 0, spots: [], detail: null });
+  });
+
+  it('joins equal neighbouring reference events into one note: three pieces under 0.8 s make one long note', () => {
+    const reference = [{ timeSec: A, midi: 60 }, { timeSec: A + 0.5, midi: 60 }, { timeSec: A + 1.0, midi: 60 }, { timeSec: A + 1.5, midi: null }];
+    const rig = new TakeRig({ reference }).sing(A, A + 1.5, 60, 0).mark(A + 1.5);
+    expect(longNotesOf(rig)).toEqual({ counted: 1, steady: 1, firstDroop: null });
+  });
+
+  it('looks at the last 0.3 s of a note for a sag, not at its last frame', () => {
+    // Only the very last frame is 120 cents low: the median of the last 0.3 s is on the note.
+    const rig = new TakeRig({ reference: [{ timeSec: A, midi: 60 }, { timeSec: A + 1, midi: null }] });
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, -120].forEach((dev, index) => rig.frame(A + index * 0.1, 60, dev));
+    rig.mark(A + 1);
+    rig.sing(A + 2, A + 3.2, 62, 0).mark(A + 3.2);
+    expect(longNotesOf(rig)).toMatchObject({ counted: 1, steady: 1, firstDroop: null });
+  });
+
+  it('cuts the sung time of a note at its end when the last frame reaches over it', () => {
+    // Frames from A + 0.45 every 0.1 s, the last at A + 0.95 lasting up to A + 1.05: 0.55 s of the 1.0 s note are sung.
+    const rig = new TakeRig({ reference: [{ timeSec: A, midi: 60 }, { timeSec: A + 1, midi: 62 }, { timeSec: A + 4, midi: null }] });
+    rig.sing(A + 0.45, A + 1, 60, 0).sing(A + 1.05, A + 2.25, 62, 0).mark(A + 2.25);
+    expect(longNotesOf(rig)).toBeNull();
+  });
+
+  it('splits a free long note at a gap over 250 ms', () => {
+    const rig = new TakeRig({ reference: [] });
+    // 0.6 s and 0.7 s of the same pitch, 0.4 s apart: 1.3 s of voice, but no stretch of 0.8 s.
+    rig.sing(A, A + 0.7, 60, 0).sing(A + 1.1, A + 1.8, 60, 0).mark(A + 1.8);
+    expect(reviewTake(rig.take()).shortVoice).toBe(false);
+    expect(longNotesOf(rig)).toBeNull();
+  });
+
+  it('leaves the frames after B out of the details', () => {
+    const rig = new TakeRig().sing(A, A + 2, 60, 0).mark(A + 2).sing(A + 10, A + 12, 60, 100).mark(A + 12);
+    expect(reviewTake(rig.take()).detail).toEqual({ onTargetPercent: 100, meanDeviationCents: 0 });
+  });
+
+  it('keeps a sung frame at or after B out of the curve', () => {
+    const rig = new TakeRig().sing(A + 9.7, A + 10, 60, 0).frame(A + 10, 60, 0).frame(A + 10.1, 60, 0);
+    const { curve } = reviewTake(rig.take());
+    expect(curve.flat().every((point) => point.sourceSec < A + 10)).toBe(true);
+    expect(curve.flat()).toHaveLength(3);
   });
 });

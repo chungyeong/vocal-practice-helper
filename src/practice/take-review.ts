@@ -3,7 +3,7 @@ import type { SavedSection } from '../domain/sections';
 import type { TakeInfo } from '../storage/local-store';
 import { noteToMidi } from '../ui/pitch-chart';
 import { dropShortReferenceExcursions, heldReferenceAt, type ReferencePitchEvent } from './reference-pitch';
-import { targetDeviationCents } from './target-pitch';
+import { resolveFrameTarget, summarizeTake, targetDeviationCents, type TakeFrame } from './target-pitch';
 
 // redesign-2026-11.md §6 "R3-2 구현 기준": what a section take says about the voice against the song. Lengths and
 // limits are in source time (the song's own time, so a slower tempo gives the same review); only the gap between
@@ -15,14 +15,14 @@ const SPOT_MIN_CENTS = 50;
 const SPOT_MIN_SEC = 0.3;
 const SEMITONE_MAX_CENTS = 150;
 const MAX_LISTED_SPOTS = 3;
-const ON_TARGET_CENTS = 25;
 const LONG_NOTE_MIN_SEC = 0.8;
 const LONG_NOTE_MIN_COVERAGE = 0.6;
 const STEADY_BAND_CENTS = 25;
 const STEADY_MIN_SHARE = 0.8;
 const DROOP_TAIL_SEC = 0.3;
 const DROOP_MIN_CENTS = 30;
-// Without a reference a long note is a stretch that stays this close to its own median.
+// Without a reference a long note is a stretch that stays this close to its own median; like the stable stretch of
+// Practice (redesign §5-3), a frame farther than this from the median so far starts a new stretch.
 const FREE_NOTE_BAND_CENTS = 40;
 // Two section ends are the same section when each is within this many seconds.
 const SAME_SECTION_SEC = 0.05;
@@ -124,7 +124,7 @@ export function reviewTake(input: ReviewTake): TakeReview {
     spotCount: spots.length,
     spots: pickListedSpots(spots),
     longNotes: shortVoice ? null : longNoteStats(hasReference ? referencedNotes(frames, referenceNotes) : freeNotes(frames), section?.startSec ?? 0),
-    detail: hasReference && !shortVoice ? detailOf(frames, voicedSec) : null,
+    detail: hasReference && !shortVoice && section ? detailOf(input.pitchSamples, section, reference, take.semitones) : null,
     referenceNotes,
     curve: section ? curveOf(input.pitchSamples, section) : []
   };
@@ -284,20 +284,27 @@ function pickListedSpots(spots: readonly OffSpot[]): OffSpot[] {
     .sort((left, right) => left.startSec - right.startSec);
 }
 
-function detailOf(frames: readonly ReviewFrame[], voicedSec: number): TakeReview['detail'] {
-  let onTargetSec = 0;
-  let weighted = 0;
-  for (const frame of frames) {
-    const deviation = frame.deviation ?? 0;
-    weighted += Math.abs(deviation) * frame.lengthSec;
-    if (Math.abs(deviation) <= ON_TARGET_CENTS) {
-      onTargetSec += frame.lengthSec;
+/**
+ * The share on target and the mean deviation as summarizeTake counts them over the frames inside A up to B, so the sheet
+ * says what the take summary says; null where summarizeTake finds too little targeted voice.
+ */
+function detailOf(
+  samples: readonly DetectedPitch[],
+  section: { startSec: number; endSec: number },
+  reference: readonly ReferencePitchEvent[],
+  semitones: number
+): TakeReview['detail'] {
+  const frames: TakeFrame[] = [];
+  for (const sample of samples) {
+    const sourceSec = sample.sourceTimeSec;
+    if (typeof sourceSec !== 'number' || !Number.isFinite(sourceSec) || sourceSec < section.startSec || sourceSec >= section.endSec) {
+      continue;
     }
+    const target = resolveFrameTarget({ warmupTargetNote: null, referencePitches: reference, sourceTimeSec: sourceSec, semitoneShift: semitones });
+    frames.push({ timestampMs: sample.timestampMs, note: sample.note, cents: sample.cents, voiced: sample.voiced, target });
   }
-  return {
-    onTargetPercent: Math.floor((100 * onTargetSec) / voicedSec + EPSILON),
-    meanDeviationCents: Math.round(weighted / voicedSec)
-  };
+  const summary = summarizeTake(frames);
+  return summary.kind === 'summary' ? { onTargetPercent: summary.onTargetPercent, meanDeviationCents: summary.meanDeviationCents } : null;
 }
 
 /** The reference notes inside A up to B with the key added: equal neighbours merged, gaps and dropped notes left out. */

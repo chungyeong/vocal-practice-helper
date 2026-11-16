@@ -182,6 +182,8 @@ describe('the graph, the long notes and the details', () => {
     expect(root.querySelector('[data-review-reference-bar]')).toBeNull();
     expect(root.querySelectorAll('[data-review-curve] path').length).toBeGreaterThan(0);
     expect(root.querySelector('[data-review-spots]')).toBeNull();
+    // Nothing was compared, so it cannot say that nothing strayed.
+    expect(root.querySelector('[data-review-no-spots]')).toBeNull();
     expect(root.querySelector('[data-review-details]')).toBeNull();
     expect(root.querySelector('[data-action="review-practice-spot"]')).toBeNull();
     expect(root.querySelector('[data-action="review-sing-again"]')).not.toBeNull();
@@ -236,6 +238,12 @@ describe('a take with too little voice', () => {
     }
     expect(root.querySelectorAll('button')).toHaveLength(1);
     expect(root.querySelector('[data-action="review-sing-again"]')?.textContent).toBe('다시 부르기');
+  });
+
+  it('shows the seconds rounded down: 0.96 s says 0.9', () => {
+    const review = reviewTake(new TakeRig().sing(A, A + 0.86, 60, 0, 0.1).frame(A + 0.9, 60, 0).mark(A + 0.96).take());
+    expect(review.voicedSec).toBeCloseTo(0.96, 9);
+    expect(text(render(modelOf(review)), '[data-review-short-voice]')).toContain('(0.9초)');
   });
 });
 

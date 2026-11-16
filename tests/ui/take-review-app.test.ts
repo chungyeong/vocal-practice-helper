@@ -101,8 +101,7 @@ describe('the take result sheet over Practice (redesign §6 R3-2)', () => {
     return app;
   }
 
-  async function openPractice(options: RenderAppOptions = {}): Promise<LocalPracticeApp> {
-    const template = createTemplate();
+  async function openPractice(options: RenderAppOptions = {}, template = createTemplate()): Promise<LocalPracticeApp> {
     const app = renderApp({ onOpenTemplate: async () => template, ...options });
     app.setTemplates([template]);
     root.querySelector<HTMLButtonElement>('[data-action="open-template"][data-template-id="song-1"]')?.click();
@@ -122,10 +121,22 @@ describe('the take result sheet over Practice (redesign §6 R3-2)', () => {
   const showTake = (app: LocalPracticeApp, take: ReviewTake = takeOf(), songTakes: ReviewTake[] | null = [take], hasVideo = false) => app.showTakeReview({ recording: recordingFor(take, hasVideo), songTakes });
   const text = (selector: string) => root.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
 
+  describe('the title', () => {
+    it('names the saved section of the song that the take was sung on, and numbers the take among the takes of that section', async () => {
+      const section = { id: 's-chorus', name: '후렴', startSec: A, endSec: 20, memo: '' };
+      const app = await openPractice({}, createTemplate({ sections: [section] }));
+
+      showTake(app, takeOf({ id: 'second', createdAt: 2 }), [takeOf({ id: 'first', createdAt: 1 }), takeOf({ id: 'second', createdAt: 2 })]);
+
+      expect(text('[data-sheet="take-review"] .sheet-title, [data-sheet="take-review"] h2')).toBe('후렴 · 2번째로 부른 것');
+    });
+  });
+
   describe('opening and closing', () => {
     it('rises over Practice with the result, focus inside, the screen behind it inert and no banner', async () => {
       const onOverlayOpenChange = vi.fn();
-      const app = await openPractice({ onOverlayOpenChange });
+      const onViewChange = vi.fn();
+      const app = await openPractice({ onOverlayOpenChange, onViewChange });
 
       showTake(app);
 
@@ -136,7 +147,8 @@ describe('the take result sheet over Practice (redesign §6 R3-2)', () => {
       expect(root.querySelector('[data-sheet="take-review"]')?.contains(document.activeElement)).toBe(true);
       expect(root.querySelector('[data-practice-screen]')?.hasAttribute('inert')).toBe(true);
       expect(onOverlayOpenChange).toHaveBeenLastCalledWith(true);
-      expect(root.querySelector('[data-native-ad], [data-ad-slot], .ad-banner')).toBeNull();
+      // The banner belongs to Home alone and hides while a sheet is open: the view stays Practice and the overlay is reported open.
+      expect(onViewChange).toHaveBeenLastCalledWith('practice');
     });
 
     it.each([
@@ -344,6 +356,24 @@ describe('the take result sheet over Practice (redesign §6 R3-2)', () => {
       expect(revoked).toHaveLength(2);
     });
 
+    it('stops when the app goes to the background', async () => {
+      const app = await openPractice();
+      showTake(app, takeOf({ passStartAudioMs: 250 }));
+      control('[data-review-spot][data-spot-index="0"]').click();
+      expect(audios[0].pauseCalls).toBe(0);
+
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      try {
+        document.dispatchEvent(new Event('visibilitychange'));
+      } finally {
+        Reflect.deleteProperty(document, 'visibilityState');
+      }
+
+      expect(audios[0].pauseCalls).toBe(1);
+      expect(control('[data-review-spot][data-spot-index="0"]').dataset.spotPlaying).toBe('false');
+      expect(isOpen()).toBe(true);
+    });
+
     it('plays a camera take as audio only, with no video in the sheet', async () => {
       const app = await openPractice();
       showTake(app, takeOf({ passStartAudioMs: 250 }), undefined, true);
@@ -396,6 +426,47 @@ describe('the take result sheet over Practice (redesign §6 R3-2)', () => {
       arm('armed');
       await vi.waitFor(() => expect(onTogglePlayback).toHaveBeenCalledOnce());
       expect(events).toEqual(['record', 'play']);
+    });
+
+    it('arms a section take whatever the whole-song switch says', async () => {
+      const onToggleRecording = vi.fn(async () => 'armed' as const);
+      const app = await openPractice({ onToggleRecording, onTogglePlayback: async () => 'playing' as const, wholeSongRecording: true });
+      await readyMicrophone();
+      showTake(app);
+
+      control('[data-action="review-sing-again"]').click();
+
+      await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledOnce());
+      expect(onToggleRecording).toHaveBeenCalledWith(expect.anything(), { wholeSong: false });
+    });
+
+    it('only arms the take when the practice is already playing, and does not press play (a press would pause it)', async () => {
+      const onToggleRecording = vi.fn(async () => 'armed' as const);
+      const onTogglePlayback = vi.fn(async () => 'paused' as const);
+      const app = await openPractice({ onToggleRecording, onTogglePlayback });
+      await readyMicrophone();
+      showTake(app);
+      app.setPlaybackState('playing');
+
+      control('[data-action="review-sing-again"]').click();
+
+      await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledOnce());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(onTogglePlayback).not.toHaveBeenCalled();
+    });
+
+    it('arms a section take from the first-recording question of sing again whatever the whole-song switch says', async () => {
+      const onToggleRecording = vi.fn(async () => 'armed' as const);
+      const onTogglePlayback = vi.fn(async () => 'playing' as const);
+      const app = await openPractice({ onToggleRecording, onTogglePlayback, wholeSongRecording: true });
+      await readyMicrophone();
+      showTake(app);
+      app.setPlaybackState('playing');
+
+      control('[data-action="review-sing-again"]').click();
+
+      await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledWith(expect.anything(), { wholeSong: false }));
+      expect(onTogglePlayback).not.toHaveBeenCalled();
     });
 
     it('does not start the pass when the take could not be armed', async () => {

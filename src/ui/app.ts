@@ -2087,7 +2087,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (action === 'review-sing-again') {
       closePracticeSheet();
       if (practiceMicrophoneState === 'ready' && recordingState === 'idle' && !recordingBusy) {
-        runRecordingToggle(pressTransportPlay);
+        runRecordingToggle(playUnlessPlaying, false);
       }
       return true;
     }
@@ -2127,13 +2127,24 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   };
 
-  const runRecordingToggle = (onArmed?: () => void) => {
+  /**
+   * Sing again plays only a practice that is not playing: a practice that already plays (a press of play while the
+   * sheet was being made) only gets the take armed and the next pass is the take (redesign §6 R3-2, detail decision 3).
+   */
+  const playUnlessPlaying = () => {
+    if (playbackState !== 'playing') {
+      pressTransportPlay();
+    }
+  };
+
+  /** `wholeSong` is the switch of the settings; sing again passes false because it always arms a section take. */
+  const runRecordingToggle = (onArmed?: () => void, wholeSong = wholeSongRecording) => {
     const button = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
     if (button) {
       button.disabled = true;
     }
     recordingToggling = true;
-    void Promise.resolve(options.onToggleRecording?.(recordingMode, { wholeSong: wholeSongRecording }))
+    void Promise.resolve(options.onToggleRecording?.(recordingMode, { wholeSong }))
       .then((result) => {
         applyRecordingState(result === true ? 'recording' : result === false || result === undefined ? 'idle' : result);
         // The waiting take is ready: only now may the pass it is to record start (redesign §6 R3-2, sing again).
@@ -3700,7 +3711,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       recordingPreflightVisible = false;
       render();
       if (practiceMicrophoneState === 'ready') {
-        runRecordingToggle(singsAgain ? pressTransportPlay : undefined);
+        if (singsAgain) {
+          runRecordingToggle(playUnlessPlaying, false);
+        } else {
+          runRecordingToggle();
+        }
       }
       flushPendingTakeReview();
       return;
@@ -4242,9 +4257,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   /**
    * Saves the whole saved-section list of the song in Practice in the background; the sheet shows it at once. A
    * result that settles after the student left only lists it (Failure visibility 5); a failure shows the stored list
-   * again and says it was not saved.
+   * again and says it was not saved. `onSaved` runs only when the list was stored and the student is still in the visit.
    */
-  const savePracticeSections = (sections: SavedSection[]) => {
+  const savePracticeSections = (sections: SavedSection[], onSaved?: () => void) => {
     const templateId = practiceTemplate.id;
     if (!templateId) {
       return;
@@ -4270,6 +4285,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           return;
         }
         practiceSectionsStored = storedSections;
+        onSaved?.();
       })
       .catch(() => {
         if (page !== viewGeneration) {
@@ -4291,12 +4307,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const typed = truncateCodePoints((root.querySelector<HTMLInputElement>('[name="section-new-name"]')?.value ?? newSectionNameDraft).trim(), MAX_SECTION_NAME_LENGTH);
     const name = typed || copy.defaultName(nextSectionNumber(practiceSections, copy.defaultName));
     newSectionNameDraft = '';
-    // The temporary range becomes the range of the new section (redesign §6 R3-2).
-    if (temporaryRange) {
-      endTemporaryRange();
-      changePracticeRange(segmentForStorage(range));
-    }
-    savePracticeSections([...practiceSections, { id: crypto.randomUUID(), name, startSec: range.startSec, endSec: range.endSec, memo: '' }]);
+    // The temporary range becomes the range of the new section once the section is stored (redesign §6 R3-2); a section
+    // that is not stored leaves the temporary range hanging and nothing of it written.
+    const becomesRange = temporaryRange
+      ? () => {
+        endTemporaryRange();
+        changePracticeRange(segmentForStorage(range));
+      }
+      : undefined;
+    savePracticeSections([...practiceSections, { id: crypto.randomUUID(), name, startSec: range.startSec, endSec: range.endSec, memo: '' }], becomesRange);
   };
 
   /**
@@ -4631,6 +4650,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   root.addEventListener('pointerup', onPointerEnd);
   root.addEventListener('pointercancel', onPointerEnd);
   root.addEventListener('lostpointercapture', onLostPointerCapture);
+  // The app in the background stops the audio of a take in the sheet or on the full screen (redesign §6 R3-2, detail decision 3).
+  const onVisibilityChange = () => {
+    if (root.ownerDocument.visibilityState === 'hidden') {
+      takeReview.stop();
+    }
+  };
+  root.ownerDocument.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('vocaldrill:back', onBackEvent);
   window.addEventListener('resize', onViewportChange);
   root.addEventListener('scroll', onViewportChange, true);
@@ -4941,6 +4967,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       root.removeEventListener('pointerup', onPointerEnd);
       root.removeEventListener('pointercancel', onPointerEnd);
       root.removeEventListener('lostpointercapture', onLostPointerCapture);
+      root.ownerDocument.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('vocaldrill:back', onBackEvent);
       window.removeEventListener('resize', onViewportChange);
       root.removeEventListener('scroll', onViewportChange, true);

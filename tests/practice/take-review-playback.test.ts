@@ -56,12 +56,9 @@ describe('the temporary section around a spot', () => {
     expect(temporarySegment(15, section, null)).toEqual({ startSec: 14, endSec: 16, sourceDurationSec: 20 });
   });
 
-  it('is at least half a second long', () => {
+  it('stays inside the section at both ends', () => {
     const narrow = { startSec: 10, endSec: 10.6 };
-    const segment = temporarySegment(10.55, narrow, 200);
-    expect(segment.endSec - segment.startSec).toBeGreaterThanOrEqual(0.5);
-    expect(segment.startSec).toBeGreaterThanOrEqual(10);
-    expect(segment.endSec).toBeLessThanOrEqual(10.6);
+    expect(temporarySegment(10.55, narrow, 200)).toEqual({ startSec: 10, endSec: 10.6, sourceDurationSec: 200 });
     const tail = temporarySegment(19.99, section, 200);
     expect(tail.endSec).toBe(20);
     expect(tail.startSec).toBeCloseTo(18.99, 9);

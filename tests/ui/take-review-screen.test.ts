@@ -234,6 +234,24 @@ describe('the result of a past section take, full screen (redesign §6 R3-2)', (
     });
   });
 
+  describe('the app in the background', () => {
+    it('stops the audio of the take', async () => {
+      await openTake(takeOf());
+      control('[data-review-spot][data-spot-index="1"]').click();
+      expect(audios[0].pauseCalls).toBe(0);
+
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      try {
+        document.dispatchEvent(new Event('visibilitychange'));
+      } finally {
+        Reflect.deleteProperty(document, 'visibilityState');
+      }
+
+      expect(audios[0].pauseCalls).toBe(1);
+      expect(control('[data-review-spot][data-spot-index="1"]').dataset.spotPlaying).toBe('false');
+    });
+  });
+
   describe('the dialogs and the back of the view', () => {
     it('asks before deleting, reports the dialog as an overlay, closes it with back and deletes back to the tab', async () => {
       const onDeleteRecording = vi.fn(async () => undefined);
@@ -307,6 +325,18 @@ describe('the result of a past section take, full screen (redesign §6 R3-2)', (
       expect(root.querySelector('[data-practice-temporary]')?.hasAttribute('hidden')).toBe(false);
     });
 
+    it('arms a section take from the first-recording question whatever the whole-song switch says', async () => {
+      const onToggleRecording = vi.fn(async () => 'armed' as const);
+      await openTake(takeOf(), { onToggleRecording, onTogglePlayback: async () => 'playing' as const, wholeSongRecording: true });
+
+      control('[data-action="review-sing-again"]').click();
+      await vi.waitFor(() => expect(root.querySelector('[data-action="confirm-start-recording"]')).not.toBeNull());
+      control('[data-action="confirm-start-recording"]').click();
+
+      await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledOnce());
+      expect(onToggleRecording).toHaveBeenCalledWith(expect.anything(), { wholeSong: false });
+    });
+
     it('hangs nothing when the section of the take is the current range of the song within 0.05 s', async () => {
       const onTemporaryRangeChange = vi.fn();
       const template = createTemplate({ segment: { startSec: A + 0.04, endSec: 20 - 0.05, sourceDurationSec: 120 } });
@@ -360,6 +390,29 @@ describe('the result of a past section take, full screen (redesign §6 R3-2)', (
       expect(onToggleRecording).not.toHaveBeenCalled();
     });
 
+    it('does not arm the first-recording answer of a later recording after a microphone that failed', async () => {
+      const onToggleRecording = vi.fn(async () => 'armed' as const);
+      const onTogglePlayback = vi.fn(async () => 'playing' as const);
+      let attempts = 0;
+      await openTake(takeOf(), {
+        onToggleRecording,
+        onTogglePlayback,
+        onStartPitchMonitor: () => (attempts++ === 0 ? Promise.reject(new Error('failed')) : undefined)
+      });
+
+      control('[data-action="review-sing-again"]').click();
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      await vi.waitFor(() => expect(root.querySelector('[data-action="retry-microphone"]')).not.toBeNull());
+      control('[data-action="retry-microphone"]').click();
+      await vi.waitFor(() => expect(control('[data-action="toggle-recording"]').disabled).toBe(false));
+      control('[data-action="toggle-recording"]').click();
+      control('[data-action="confirm-start-recording"]').click();
+      await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledOnce());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(onTogglePlayback).not.toHaveBeenCalled();
+    });
+
     it('opens the song with the chosen spot as the temporary range, and asks nothing', async () => {
       const onTemporaryRangeChange = vi.fn();
       const onToggleRecording = vi.fn(async () => 'armed' as const);
@@ -370,10 +423,12 @@ describe('the result of a past section take, full screen (redesign §6 R3-2)', (
       await vi.waitFor(() => expect(view()).toBe('practice'));
 
       expect(onTemporaryRangeChange).toHaveBeenCalledOnce();
-      const [templateId, segment] = onTemporaryRangeChange.mock.calls[0] as [string, { startSec: number; endSec: number }];
-      expect(templateId).toBe('song-1');
-      expect(segment.endSec - segment.startSec).toBeCloseTo(2, 5);
-      expect(segment.startSec).toBeGreaterThanOrEqual(A);
+      // The second row (the spot at A + 3 s): one second either side of it, with the length of the song (120 s) for the range.
+      expect(onTemporaryRangeChange.mock.calls[0]?.[0]).toBe('song-1');
+      const segment = onTemporaryRangeChange.mock.calls[0]?.[1] as { startSec: number; endSec: number; sourceDurationSec: number };
+      expect(segment.startSec).toBeCloseTo(A + 2, 5);
+      expect(segment.endSec).toBeCloseTo(A + 4, 5);
+      expect(segment.sourceDurationSec).toBe(120);
       expect(root.querySelector('[data-action="confirm-start-recording"]')).toBeNull();
       expect(onToggleRecording).not.toHaveBeenCalled();
     });

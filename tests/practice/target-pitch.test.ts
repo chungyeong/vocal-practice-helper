@@ -300,8 +300,15 @@ describe('the take summary (Target-note feedback 3-5)', () => {
         ...run(1_000, 1_800, 100, (offsetMs) => frame(offsetMs, 'A4', 0, A4)),
         frame(1_900, '—', 0, A4, false)
       ];
-      // The targeted frames start a target at 1 000 (a 150 ms window): 1 200-1 800 count, 7 frames of 100 ms.
-      expect(summarizeTake(frames)).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 0.7 });
+      // The seconds are the time of the targeted frames, 9 of 100 ms; the target change at 1 000 (a 150 ms window) leaves 7 counted.
+      expect(summarizeTake(frames)).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 0.9 });
+    });
+
+    it('shows the targeted time, not the counted time, over notes that each lose 150 ms to the target change', () => {
+      // Four notes of 200 ms: 0.8 s of targeted voice (under 1.0 s), of which 0.2 s count; the voice itself is 1.0 s.
+      const notes = [60, 62, 64, 65].flatMap((midi, index) => run(index * 200, index * 200 + 100, 100, (offsetMs) => frame(offsetMs, 'A4', 0, { midi, kind: 'manual' })));
+      const frames = [...notes, ...run(800, 1_000, 100, (offsetMs) => frame(offsetMs, 'A4', 0, null)), frame(1_100, '—', 0, null, false)];
+      expect(summarizeTake(frames)).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 0.8 });
     });
 
     it('counts a gap over 250 ms as no voiced time, and a gap of 250 ms as 250', () => {
@@ -329,15 +336,15 @@ describe('the take summary (Target-note feedback 3-5)', () => {
 
     // Counted: the voiced frames 200-2800, 100 ms each.
     expect(summary(withUnvoiced(3_000))).toMatchObject({ onTargetPercent: 100, meanDeviationCents: 0, sections: [] });
-    // Only 900 ms of voiced frames up to 2 000 ms: unvoiced time does not reach the threshold.
-    expect(summarizeTake(withUnvoiced(2_000))).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 0.9 });
+    // Only 900 ms of voiced frames count up to 2 000 ms (the first is in the 150 ms window): not enough; the targeted time is 1.0 s.
+    expect(summarizeTake(withUnvoiced(2_000))).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 1 });
 
     // Every other frame has no target, so each targeted frame starts a target
     // and lies in its own 150 ms window: nothing is counted.
     const withUntargeted = run(0, 3_000, 100, (offsetMs) => (
       offsetMs % 200 === 0 ? frame(offsetMs, 'A4', 0) : frame(offsetMs, 'A4', 300, null)
     ));
-    expect(summarizeTake(withUntargeted)).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 0 });
+    expect(summarizeTake(withUntargeted)).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 1.5 });
 
     const mixed = [
       ...run(0, 1_500, 100, (offsetMs) => frame(offsetMs, 'A4', 0)),

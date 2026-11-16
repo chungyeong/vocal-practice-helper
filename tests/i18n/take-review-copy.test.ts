@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APP_LOCALES, takeReviewCopy, type AppLocale } from '../../src/i18n/catalog';
+import { APP_LOCALES, liveVerdictWords, takeReviewCopy, type AppLocale } from '../../src/i18n/catalog';
 
 // redesign-2026-11.md §6 R3-2 문구: six locales, past-tense steps, no score, grade or praise.
 const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
@@ -8,7 +8,6 @@ function lines(locale: AppLocale): Record<string, string> {
   const copy = takeReviewCopy(locale);
   return {
     sheetLabel: copy.sheetLabel,
-    fullScreenTitle: copy.fullScreenTitle,
     title: copy.title('Chorus', 3),
     titleWithoutNumber: copy.title('Chorus', null),
     headline: copy.headline(2),
@@ -120,5 +119,38 @@ describe('the take review copy', () => {
       expect(copy.headline(1)).toBe('1 punto desviado');
       expect(copy.headline(3)).toBe('3 puntos desviados');
     }
+  });
+});
+
+describe('the take review copy says which way and how much in every language', () => {
+  const words = (locale: AppLocale) => {
+    const copy = takeReviewCopy(locale);
+    return {
+      semitoneHigh: copy.spotWord('semitone', 'high'),
+      semitoneLow: copy.spotWord('semitone', 'low'),
+      other: copy.spotWord('other', 'low'),
+      fewer: copy.compareLine(-3),
+      more: copy.compareLine(3),
+      same: copy.compareLine(0),
+      compared: copy.headlineCompared(5, 2),
+      longNotes: copy.longNotes(3, 2)
+    };
+  };
+
+  it.each([
+    ['en', { semitoneHigh: 'was quite high', semitoneLow: 'was quite low', other: 'was another note', fewer: '3 fewer than last time', more: '3 more than last time', same: 'Same as last time', compared: 'Off-pitch spots 5 → 2', longNotes: '2 of 3 long notes were steady' }],
+    ['es', { semitoneHigh: 'estuvo muy alto', semitoneLow: 'estuvo muy bajo', other: 'fue otra nota', fewer: '3 menos que la última vez', more: '3 más que la última vez', same: 'Igual que la última vez', compared: 'Puntos desviados 5 → 2', longNotes: '2 de 3 notas largas estables' }],
+    ['ja', { semitoneHigh: '半音ほど高かったです', semitoneLow: '半音ほど低かったです', other: '違う音でした', fewer: '前回より3か所減りました', more: '前回より3か所増えました', same: '前回と同じです', compared: '外れた箇所 5 → 2か所', longNotes: '長い音 3個中 2個が安定していました' }],
+    ['zh-CN', { semitoneHigh: '当时高了约半音', semitoneLow: '当时低了约半音', other: '当时是另一个音', fewer: '比上次少了 3 处', more: '比上次多了 3 处', same: '与上次相同', compared: '偏离处 5 → 2 处', longNotes: '3 个长音中有 2 个稳定' }],
+    ['zh-TW', { semitoneHigh: '當時高了約半音', semitoneLow: '當時低了約半音', other: '當時是另一個音', fewer: '比上次少了 3 處', more: '比上次多了 3 處', same: '與上次相同', compared: '偏離處 5 → 2 處', longNotes: '3 個長音中有 2 個穩定' }]
+  ] as const)('words the lines of %s as the table gives them', (locale, expected) => {
+    expect(words(locale)).toEqual(expected);
+  });
+
+  it.each(['zh-CN', 'zh-TW'] as const)('does not give a spot the present-tense words of the live Practice verdict in %s', (locale) => {
+    const copy = takeReviewCopy(locale);
+    expect(copy.spotWord('semitone', 'low')).not.toBe(liveVerdictWords(locale, { step: 'semitone', direction: 'low' }));
+    expect(copy.spotWord('semitone', 'high')).not.toBe(liveVerdictWords(locale, { step: 'semitone', direction: 'high' }));
+    expect(copy.spotWord('other', 'high')).not.toBe(liveVerdictWords(locale, { step: 'other', direction: 'high' }));
   });
 });

@@ -532,7 +532,6 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
 /** The take result sheet and screen (redesign §6 R3-2); steps are in the past tense and never score or praise. */
 export interface TakeReviewCopy {
   sheetLabel: string;
-  fullScreenTitle: string;
   /** The section name (or its A–B times) and the take number; no number when the takes could not be read. */
   title(name: string, ordinal: number | null): string;
   headline(spots: number): string;
@@ -558,7 +557,6 @@ export interface TakeReviewCopy {
 const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
   ko: {
     sheetLabel: '이번 테이크 결과',
-    fullScreenTitle: '테이크 결과',
     title: (name, ordinal) => (ordinal === null ? name : `${name} · ${ordinal}번째로 부른 것`),
     headline: (spots) => `벗어난 곳 ${spots}곳`,
     headlineCompared: (previous, current) => `벗어난 곳 ${previous} → ${current}곳`,
@@ -580,7 +578,6 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
   },
   en: {
     sheetLabel: 'Result of this take',
-    fullScreenTitle: 'Take result',
     title: (name, ordinal) => (ordinal === null ? name : `${name} · take ${ordinal}`),
     headline: (spots) => `${spots} ${spots === 1 ? 'spot' : 'spots'} off pitch`,
     headlineCompared: (previous, current) => `Off-pitch spots ${previous} → ${current}`,
@@ -602,7 +599,6 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
   },
   ja: {
     sheetLabel: 'このテイクの結果',
-    fullScreenTitle: 'テイクの結果',
     title: (name, ordinal) => (ordinal === null ? name : `${name} · ${ordinal}回目`),
     headline: (spots) => `外れた箇所 ${spots}か所`,
     headlineCompared: (previous, current) => `外れた箇所 ${previous} → ${current}か所`,
@@ -624,13 +620,12 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
   },
   'zh-CN': {
     sheetLabel: '本次录音的结果',
-    fullScreenTitle: '录音结果',
     title: (name, ordinal) => (ordinal === null ? name : `${name} · 第 ${ordinal} 次`),
     headline: (spots) => `偏离处 ${spots} 处`,
     headlineCompared: (previous, current) => `偏离处 ${previous} → ${current} 处`,
     compareLine: (delta) => (delta === 0 ? '与上次相同' : `比上次${delta < 0 ? '少' : '多'}了 ${Math.abs(delta)} 处`),
     noSpots: '没有偏离超过半音的地方',
-    spotWord: (step, direction) => (step === 'other' ? '是另一个音' : direction === 'low' ? '低了约半音' : '高了约半音'),
+    spotWord: (step, direction) => (step === 'other' ? '当时是另一个音' : direction === 'low' ? '当时低了约半音' : '当时高了约半音'),
     playFrom: (time) => `从 ${time} 播放`,
     stopPlaying: '停止播放',
     longNotes: (counted, steady) => `${counted} 个长音中有 ${steady} 个稳定`,
@@ -646,13 +641,12 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
   },
   'zh-TW': {
     sheetLabel: '本次錄音的結果',
-    fullScreenTitle: '錄音結果',
     title: (name, ordinal) => (ordinal === null ? name : `${name} · 第 ${ordinal} 次`),
     headline: (spots) => `偏離處 ${spots} 處`,
     headlineCompared: (previous, current) => `偏離處 ${previous} → ${current} 處`,
     compareLine: (delta) => (delta === 0 ? '與上次相同' : `比上次${delta < 0 ? '少' : '多'}了 ${Math.abs(delta)} 處`),
     noSpots: '沒有偏離超過半音的地方',
-    spotWord: (step, direction) => (step === 'other' ? '是另一個音' : direction === 'low' ? '低了約半音' : '高了約半音'),
+    spotWord: (step, direction) => (step === 'other' ? '當時是另一個音' : direction === 'low' ? '當時低了約半音' : '當時高了約半音'),
     playFrom: (time) => `從 ${time} 播放`,
     stopPlaying: '停止播放',
     longNotes: (counted, steady) => `${counted} 個長音中有 ${steady} 個穩定`,
@@ -668,7 +662,6 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
   },
   es: {
     sheetLabel: 'Resultado de esta toma',
-    fullScreenTitle: 'Resultado de la toma',
     title: (name, ordinal) => (ordinal === null ? name : `${name} · toma ${ordinal}`),
     headline: (spots) => `${spots} ${spots === 1 ? 'punto desviado' : 'puntos desviados'}`,
     headlineCompared: (previous, current) => `Puntos desviados ${previous} → ${current}`,

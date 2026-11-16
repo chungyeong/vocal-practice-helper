@@ -327,7 +327,8 @@ describe('the temporary range of a spot (redesign §6 R3-2)', () => {
 
       control('[data-action="save-section"]').click();
 
-      expect(onPracticeRangeChange).toHaveBeenCalledOnce();
+      // The range is written only once the section is stored.
+      await vi.waitFor(() => expect(onPracticeRangeChange).toHaveBeenCalledOnce());
       expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', hung);
       expect(onPracticeSectionsChange).toHaveBeenCalledOnce();
       const saved = onPracticeSectionsChange.mock.calls[0]?.[1] ?? [];
@@ -335,6 +336,23 @@ describe('the temporary range of a spot (redesign §6 R3-2)', () => {
       expect(lastTemporary(onTemporaryRangeChange)[1]).toBeNull();
       expect(showsTemporary()).toBe(false);
       expect(abButton('start').textContent).toContain(`0:${String(Math.floor(hung?.startSec ?? 0)).padStart(2, '0')}`);
+    });
+
+    it('writes nothing of the temporary range when the section cannot be saved, and the temporary range stays', async () => {
+      const onPracticeSectionsChange = vi.fn(async () => {
+        throw new Error('disk full');
+      });
+      const { onTemporaryRangeChange, onPracticeRangeChange } = await practiceSpot(1, { onPracticeSectionsChange });
+      const [, hung] = lastTemporary(onTemporaryRangeChange);
+      await openRangeSheet();
+
+      control('[data-action="save-section"]').click();
+      await vi.waitFor(() => expect(onPracticeSectionsChange).toHaveBeenCalledOnce());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(onPracticeRangeChange).not.toHaveBeenCalled();
+      expect(lastTemporary(onTemporaryRangeChange)[1]).toEqual(hung);
+      expect(showsTemporary()).toBe(true);
     });
 
     it('ends when the student leaves Practice, and a later visit shows the stored range', async () => {
