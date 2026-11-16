@@ -1348,7 +1348,7 @@ const guideMessages: Record<AppLocale, GuideCopy> = {
   en: {
     useAsGuide: 'Use this take as the guide',
     noNotes: 'No note was held long enough to use as a guide',
-    replaceQuestion: 'Replace this section’s guide with this take?',
+    replaceQuestion: 'Replace the guide here with this take?',
     replaceYes: 'Replace',
     replaceNo: 'Cancel',
     saved: 'Saved as this section’s guide',
@@ -1358,7 +1358,7 @@ const guideMessages: Record<AppLocale, GuideCopy> = {
     releaseQuestion: 'Release your take as this section’s guide?',
     releaseYes: 'Release',
     releaseNo: 'Cancel',
-    keyChip: (semitones) => `Suggested key ${signed(semitones)} → practise with my file`
+    keyChip: (semitones) => `Suggested ${signed(semitones)} → use my file`
   },
   ja: {
     useAsGuide: 'このテイクを基準にする',
@@ -1373,7 +1373,7 @@ const guideMessages: Record<AppLocale, GuideCopy> = {
     releaseQuestion: 'この区間の自分のテイクの基準を解除しますか？',
     releaseYes: '解除する',
     releaseNo: 'キャンセル',
-    keyChip: (semitones) => `おすすめキー ${signed(semitones)} → 自分のファイルで練習`
+    keyChip: (semitones) => `おすすめ ${signed(semitones)} → 自分のファイルで練習`
   },
   'zh-CN': {
     useAsGuide: '以此录音为基准',
@@ -1408,17 +1408,17 @@ const guideMessages: Record<AppLocale, GuideCopy> = {
   es: {
     useAsGuide: 'Usar esta toma como guía',
     noNotes: 'Ninguna nota se mantuvo lo bastante para usarla de guía',
-    replaceQuestion: '¿Cambiar la guía de este tramo por esta toma?',
+    replaceQuestion: '¿Cambiar la guía del tramo por esta toma?',
     replaceYes: 'Cambiar',
     replaceNo: 'Cancelar',
     saved: 'Guardada como guía de este tramo',
     saveFailed: 'No se pudo guardar la guía',
     releaseRow: 'Guía: mi toma',
     releaseButton: 'Quitar',
-    releaseQuestion: '¿Quitar mi toma como guía de este tramo?',
+    releaseQuestion: '¿Quitar mi toma como guía del tramo?',
     releaseYes: 'Quitar',
     releaseNo: 'Cancelar',
-    keyChip: (semitones) => `Tono sugerido ${signed(semitones)} → practicar con mi archivo`
+    keyChip: (semitones) => `Sugerido ${signed(semitones)} → usar mi archivo`
   }
 };
 

@@ -405,3 +405,171 @@ test.describe('a blocked video', () => {
     expect(href).toBe(`https://www.youtube.com/results?search_query=${encodeURIComponent(`Karaoke Song MR ${mrSearchKeyWord(-5)}`)}`);
   });
 });
+
+function fitProblems(page, { one = [], two = [] }) {
+  return page.evaluate(({ oneSelectors, twoSelectors }) => {
+    const problems = [];
+    const label = (selector, element) => `${selector} "${(element.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 60)}"`;
+    const shown = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== 'hidden';
+    };
+    const textNodes = (element) => {
+      const nodes = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.textContent.trim() !== '') {
+          nodes.push(node);
+        }
+      }
+      return nodes;
+    };
+    const rectsOf = (nodes, extra) => {
+      const rects = [];
+      for (const node of nodes) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        rects.push(...Array.from(range.getClientRects()).filter((rect) => rect.width > 0));
+      }
+      return extra ? [...rects, extra.getBoundingClientRect()] : rects;
+    };
+    const lineCount = (rects) => {
+      let lines = 0;
+      let lineBottom = -Infinity;
+      for (const rect of [...rects].sort((a, b) => a.top - b.top)) {
+        if (rect.top + rect.height / 2 > lineBottom) {
+          lines += 1;
+          lineBottom = rect.bottom;
+        } else {
+          lineBottom = Math.max(lineBottom, rect.bottom);
+        }
+      }
+      return lines;
+    };
+    const overflows = (element) => element.scrollWidth > element.clientWidth + 0.5;
+    const outside = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.left < -0.5 || box.right > innerWidth + 0.5;
+    };
+    const pageTooWide = () => document.scrollingElement.scrollWidth > innerWidth;
+    for (const [selectors, limit] of [[oneSelectors, 1], [twoSelectors, 2]]) {
+      for (const selector of selectors) {
+        const elements = Array.from(document.querySelectorAll(selector)).filter(shown);
+        if (elements.length === 0) {
+          problems.push(`${selector} is not shown`);
+        }
+        for (const element of elements) {
+          const nodes = textNodes(element);
+          const lines = lineCount(rectsOf(nodes));
+          if (lines > limit) {
+            problems.push(`${label(selector, element)} takes ${lines} lines (at most ${limit})`);
+          }
+          if (overflows(element)) {
+            problems.push(`${label(selector, element)} is cut: ${element.scrollWidth} px in ${element.clientWidth} px`);
+          }
+          if (outside(element)) {
+            problems.push(`${label(selector, element)} leaves the screen`);
+          }
+          if (lines > limit || nodes.length === 0) {
+            continue;
+          }
+          const wasTooWide = pageTooWide();
+          const spacer = document.createElement('span');
+          spacer.style.cssText = 'display: inline-block; inline-size: 12px; block-size: 1px; margin: 0; padding: 0;';
+          nodes[nodes.length - 1].after(spacer);
+          const spacedLines = lineCount(rectsOf(nodes, spacer));
+          const spacedOverflow = overflows(element) || outside(element) || (!wasTooWide && pageTooWide());
+          spacer.remove();
+          if (spacedLines > limit || spacedOverflow) {
+            problems.push(`${label(selector, element)} has less than 12 px to spare`);
+          }
+        }
+      }
+    }
+    if (pageTooWide()) {
+      problems.push(`the page is ${document.scrollingElement.scrollWidth} px wide`);
+    }
+    return problems;
+  }, { oneSelectors: one, twoSelectors: two });
+}
+
+/** The room a text of two lines has left: its width on one line against two lines of the box it is laid out in. */
+function twoLineSpare(page, selector) {
+  return page.evaluate((target) => Array.from(document.querySelectorAll(target)).filter((element) => element.getBoundingClientRect().width > 0).map((element) => {
+    const lineWidth = element.clientWidth;
+    const style = element.style.cssText;
+    element.style.cssText += ';white-space: nowrap; inline-size: max-content; max-inline-size: none; display: inline-block;';
+    const oneLine = element.getBoundingClientRect().width;
+    element.style.cssText = style;
+    return { text: element.textContent.trim(), spare: 1 - oneLine / (2 * lineWidth) };
+  }), selector);
+}
+
+const TWO_LINE_SPARE = 0.15;
+
+for (const [locale, tag] of LOCALES) {
+  test(`keeps every new line of the take guide within its limit at 320 px in ${locale}`, async ({ page }) => {
+    test.setTimeout(150_000);
+    const copy = guideCopy(locale);
+    const problems = [];
+    const check = async (name, groups, spare = []) => {
+      problems.push(...(await fitProblems(page, groups)).map((problem) => `${locale} ${name}: ${problem}`));
+      for (const selector of spare) {
+        for (const { text, spare: left } of await twoLineSpare(page, selector)) {
+          if (left < TWO_LINE_SPARE) {
+            problems.push(`${locale} ${name}: ${selector} "${text}" has ${(left * 100).toFixed(1)} % of two lines to spare`);
+          }
+        }
+      }
+    };
+    await page.setViewportSize({ width: 320, height: 568 });
+    await useLanguage(page, tag);
+    await failGuideWrites(page);
+    await seedStore(page, {
+      // The notes the take makes (60 to 64) do not fit a range of 50 to 60: the chip says -4.
+      settings: { language: locale, rangeTests: [{ ...RANGE, comfortLow: 50, comfortHigh: 60 }] },
+      templates: [youtubeSong({ referencePitches: [{ timeSec: 12, midi: 55, origin: 'manual' }] })],
+      recordings: [take('now', 2_000), take('quiet', 1_000, { bursts: true })]
+    });
+    await openFullScreen(page, 'now');
+    await check('button', { one: ['.take-guide .button'] });
+
+    await guideButton(page).click();
+    await expect(page.locator('[data-guide-dialog]')).toBeVisible();
+    await check('question', { one: ['.guide-dialog .button'], two: ['.guide-dialog h2'] }, ['.guide-dialog h2']);
+    await page.evaluate(() => {
+      window.__failGuide = true;
+    });
+    await page.locator('[data-action="confirm-guide-replace"]').click();
+    await expect(page.locator('[data-guide-message]')).toHaveText(copy.saveFailed);
+    await check('failure', { one: ['.take-guide .button'], two: ['.take-guide-message'] }, ['.take-guide-message']);
+    await page.evaluate(() => {
+      window.__failGuide = false;
+    });
+    await guideButton(page).click();
+    await page.locator('[data-action="confirm-guide-replace"]').click();
+    await expect(page.locator('[data-guide-saved]')).toHaveText(copy.saved);
+    await check('saved', { two: ['.take-guide-saved'] }, ['.take-guide-saved']);
+
+    await openFullScreen(page, 'quiet');
+    await expect(page.locator('[data-guide-none]')).toHaveText(copy.noNotes);
+    await check('no note', { two: ['.take-guide-none'] }, ['.take-guide-none']);
+
+    await openFullScreen(page, 'now');
+    await page.locator('[data-action="review-compare"]').click();
+    await expect(page.locator('[data-compare-layer] [data-guide]')).toBeVisible();
+    await check('comparison', { one: ['.compare-layer .take-guide .button'] });
+
+    await page.goto('/');
+    await page.locator(`[data-action="open-template"][data-template-id="${SONG_ID}"]`).click();
+    await expect(page.locator('[data-practice-screen]')).toBeVisible();
+    await page.locator('[data-action="open-practice-settings"]').click();
+    await expect(page.locator('[data-key-chip="youtube-recommend"]')).toBeVisible();
+    await check('S4a', { one: ['[data-key-chip="youtube-recommend"]'], two: ['.guide-release-line'] }, ['.guide-release-line']);
+    await page.locator('[data-action="release-guide"]').click();
+    await expect(page.locator('[data-guide-release-dialog]')).toBeVisible();
+    await check('release question', { one: ['.guide-dialog .button'], two: ['.guide-dialog h2'] }, ['.guide-dialog h2']);
+
+    expect(problems).toEqual([]);
+  });
+}
