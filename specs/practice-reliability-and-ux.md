@@ -550,10 +550,13 @@ single-buffer cache, pending semantics, and failure degradation.
    (rounded up) as m:ss from the take's first pitch frame. A summary to which an
    `estimate` target contributed says it is measured against an automatic
    estimate and is not an exact grade.
-4. With less than 1 s of voiced targeted time, or for a recording stored
+4. With less than 1 s of counted voiced targeted time, or for a recording stored
    without targets (older recordings, and recovered partial recordings, which
-   keep no pitch frames), the result view says there is not enough targeted
-   singing to summarize instead of showing numbers.
+   keep no pitch frames), the result view says why it cannot summarize instead
+   of showing numbers, in one of three ways (redesign-2026-11 §6 R3-2): under
+   1.0 s of voiced time at all (it gives the seconds), 1.0 s of voice but too
+   little of it against a target (it gives the seconds of the frames that have
+   a target), or no frame with a target (the song has no reference line).
 5. The summary is computed once per opened recording, in time linear in its
    frames, on the device from the stored frames only, and is shown the same
    way for just-finished and Settings-opened recordings. Target fields that

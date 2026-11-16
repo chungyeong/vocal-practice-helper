@@ -1942,5 +1942,72 @@ describe('LocalPracticeStore', () => {
         await expect(store.getAppSettings()).resolves.toMatchObject({ wholeSongRecording: false });
       });
     });
+
+    describe('section takes of a song (R3-2)', () => {
+      const secondSection = { ...SECTION_TAKE, section: { startSec: 60, endSec: 70 } };
+
+      it('lists the section takes of that song with their samples, take and creation time, without the audio', async () => {
+        await store.saveTemplate(createTemplate());
+        await store.startRecordingDraft(createDraft({ id: 'take-a', createdAt: 100 }));
+        await store.appendRecordingChunk('take-a', new Blob(['audio'], { type: 'audio/webm' }));
+        await store.finalizeRecording('take-a', 1_000, [sample(10, { sourceTimeSec: 41 })], SECTION_TAKE);
+
+        const takes = await store.listSectionTakes('song-template');
+
+        expect(takes).toEqual([{
+          id: 'take-a',
+          createdAt: 100,
+          templateId: 'song-template',
+          take: SECTION_TAKE,
+          pitchSamples: [expect.objectContaining({ timestampMs: 10, sourceTimeSec: 41 })]
+        }]);
+        expect(Object.keys(takes[0])).not.toContain('blob');
+      });
+
+      it('leaves out other songs, whole, free and legacy recordings and takes with an unreadable take', async () => {
+        await store.saveTemplate(createTemplate());
+        await store.saveTemplate(createTemplate({ id: 'other-song' }));
+        await saveTake(store, 'section-1', 'song-template', SECTION_TAKE);
+        await saveTake(store, 'section-other', 'other-song', SECTION_TAKE);
+        await saveTake(store, 'whole', 'song-template', { ...SECTION_TAKE, mode: 'whole', section: null, passStartAudioMs: null });
+        await saveTake(store, 'free', null, FREE_TAKE);
+        await saveTake(store, 'legacy', 'song-template');
+        await saveTake(store, 'broken', 'song-template', { ...SECTION_TAKE, section: { startSec: 5, endSec: 5 } });
+
+        const takes = await store.listSectionTakes('song-template');
+
+        expect(takes.map((take) => take.id)).toEqual(['section-1']);
+      });
+
+      it('lists the takes oldest first and gives none for a song without takes or a deleted song', async () => {
+        await store.saveTemplate(createTemplate());
+        await store.startRecordingDraft(createDraft({ id: 'late', createdAt: 300 }));
+        await store.finalizeRecording('late', 1_000, [], SECTION_TAKE);
+        await store.startRecordingDraft(createDraft({ id: 'early', createdAt: 200 }));
+        await store.finalizeRecording('early', 1_000, [], secondSection);
+
+        expect((await store.listSectionTakes('song-template')).map((take) => take.id)).toEqual(['early', 'late']);
+        await expect(store.listSectionTakes('no-such-song')).resolves.toEqual([]);
+        await store.deleteTemplate('song-template');
+        await expect(store.listSectionTakes('song-template')).resolves.toEqual([]);
+      });
+
+      it('reads through the templateId index', async () => {
+        await store.saveTemplate(createTemplate());
+        await saveTake(store, 'take-a', 'song-template', SECTION_TAKE);
+        const used: string[] = [];
+        const original = IDBObjectStore.prototype.index;
+        IDBObjectStore.prototype.index = function indexSpy(this: IDBObjectStore, name: string) {
+          used.push(name);
+          return original.call(this, name);
+        };
+        try {
+          await store.listSectionTakes('song-template');
+        } finally {
+          IDBObjectStore.prototype.index = original;
+        }
+        expect(used).toEqual(['byTemplateId']);
+      });
+    });
   });
 });

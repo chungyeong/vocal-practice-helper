@@ -9,6 +9,7 @@ import {
   pitchShiftCapabilityMessage,
   practiceScreenCopy,
   sectionCopy,
+  takeReviewCopy,
   youtubeCopy,
   type AppLocale
 } from '../i18n/catalog';
@@ -25,7 +26,7 @@ import { formatPracticeTime } from './time';
  * them; copy is Korean source copy the app localizes after rendering, or already written for the locale.
  */
 
-export type PracticeSheet = 'practice-settings' | 'range' | 'add-song';
+export type PracticeSheet = 'practice-settings' | 'range' | 'add-song' | 'take-review';
 /** What Practice shows: a song, a warm-up, or free sing without a song (redesign §4 R1-4, free sing). */
 export type PracticeKind = 'song' | 'warmup' | 'free';
 export type PracticeMicrophoneState = 'idle' | 'requesting' | 'ready' | 'denied' | 'failed';
@@ -77,7 +78,7 @@ export function practiceHeaderMarkup(name: string): string {
  * the song start and end too. Positions are set by updatePracticeMedia, since the content security policy allows
  * no inline style.
  */
-export function songMediaMarkup(locale: AppLocale, waveformPeaks: readonly number[], range: Segment | null): string {
+export function songMediaMarkup(locale: AppLocale, waveformPeaks: readonly number[], range: Segment | null, temporary = false): string {
   const copy = practiceScreenCopy(locale);
   const peaks = waveformPeaks.length > 0
     ? `<svg class="practice-waveform" data-practice-waveform viewBox="0 0 ${waveformPeaks.length * 4} 48" preserveAspectRatio="none" aria-hidden="true">${waveformPeaks.map((peak, index) => {
@@ -85,11 +86,11 @@ export function songMediaMarkup(locale: AppLocale, waveformPeaks: readonly numbe
       return `<rect data-waveform-peak x="${index * 4 + 1}" y="${(24 - height / 2).toFixed(1)}" width="2" height="${height.toFixed(1)}" rx="1"/>`;
     }).join('')}</svg>`
     : '';
-  return `<section class="practice-media" data-practice-media aria-label="${escapeAttribute(copy.mediaAria)}">${rangeBarMarkup(locale, peaks, range)}</section>`;
+  return `<section class="practice-media" data-practice-media aria-label="${escapeAttribute(copy.mediaAria)}">${rangeBarMarkup(locale, peaks, range, temporary)}</section>`;
 }
 
 /** The range bar of a song: the track with the range window, the playhead and the handles, and the A/B row below. */
-function rangeBarMarkup(locale: AppLocale, peaks: string, range: Segment | null): string {
+function rangeBarMarkup(locale: AppLocale, peaks: string, range: Segment | null, temporary: boolean): string {
   const track = `<div class="practice-media-track">${peaks}<span class="practice-range-bar" aria-hidden="true"></span><span class="practice-range-window" data-practice-range-window aria-hidden="true"></span><span class="practice-playhead" data-practice-playhead aria-hidden="true"></span></div>`;
   if (!range) {
     return `<div class="practice-range-track" data-practice-range-track>${track}</div>`;
@@ -97,7 +98,24 @@ function rangeBarMarkup(locale: AppLocale, peaks: string, range: Segment | null)
   const handles = '<span class="practice-range-handle" data-range-handle="start" aria-hidden="true"></span><span class="practice-range-handle" data-range-handle="end" aria-hidden="true"></span>';
   const sections = sectionCopy(locale);
   const tap = (edge: SegmentEdge, label: string) => `<button class="button button-secondary practice-ab" type="button" data-action="tap-range-${edge}" aria-label="${escapeAttribute(label)}" disabled>${abLabel(range, edge)}</button>`;
-  return `<div class="practice-range-track" data-practice-range-track>${track}${handles}</div><div class="practice-ab-row">${tap('start', sections.tapStartLabel)}${tap('end', sections.tapEndLabel)}</div>`;
+  return `<div class="practice-range-track" data-practice-range-track>${track}${handles}</div><div class="practice-ab-row">${tap('start', sections.tapStartLabel)}${tap('end', sections.tapEndLabel)}</div>${temporaryLineMarkup(locale, temporary)}`;
+}
+
+/**
+ * The line of a temporary range (redesign §6 R3-2): its label and the button that goes back to the original range.
+ * It is in the markup whenever the range bar is, hidden while no temporary range hangs.
+ */
+function temporaryLineMarkup(locale: AppLocale, temporary: boolean): string {
+  const copy = takeReviewCopy(locale);
+  return `<div class="practice-temporary" data-practice-temporary${temporary ? '' : ' hidden'}><span class="practice-temporary-label" data-temporary-label>${escapeHtml(copy.temporarySection)}</span><button class="button button-secondary practice-temporary-back" type="button" data-action="end-temporary-range">${escapeHtml(copy.backToSection)}</button></div>`;
+}
+
+/** Shows or hides the temporary range line, in place. */
+export function updatePracticeTemporary(root: HTMLElement, temporary: boolean): void {
+  const line = root.querySelector<HTMLElement>('[data-practice-temporary]');
+  if (line) {
+    line.hidden = !temporary;
+  }
 }
 
 export interface YouTubeMediaOptions {
@@ -107,6 +125,8 @@ export interface YouTubeMediaOptions {
   status: YouTubePlayerStatus;
   /** The YouTube search for an MR of the song, made from its source title; null without one. */
   searchUrl: string | null;
+  /** A temporary range hangs (redesign §6 R3-2). */
+  temporary?: boolean;
 }
 
 /**
@@ -120,7 +140,7 @@ export function youtubeMediaMarkup(options: YouTubeMediaOptions): string {
   const showsPlayer = options.status === 'loading' || options.status === 'ready';
   const slot = `<div class="youtube-slot" data-youtube-slot>${showsPlayer ? '' : youtubePanelMarkup(options)}</div>`;
   const bar = options.range
-    ? rangeBarMarkup(options.locale, '', options.range)
+    ? rangeBarMarkup(options.locale, '', options.range, options.temporary ?? false)
     : `<p class="practice-media-hint" data-youtube-range-hint>${escapeHtml(copy.rangeHint)}</p>`;
   return `<section class="practice-media practice-media-youtube" data-practice-media data-youtube-media data-youtube-status="${options.status}" aria-label="${escapeAttribute(practiceScreenCopy(options.locale).mediaAria)}">${slot}${bar}</section>`;
 }

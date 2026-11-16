@@ -376,6 +376,19 @@ export class LocalPracticeSession {
     this.template = { ...this.template, segment };
   }
 
+  /**
+   * Pauses the run at the rest after the pass that ends now (redesign §6 R3-2), asked while the pass's end is being
+   * reported: the next pass and the whole rest are kept, and a resume continues them. Nothing happens when no run is
+   * going, it is paused already, or the pass is the last (the run ends as it does without it). Returns whether it holds.
+   */
+  holdAtRest(): boolean {
+    if (!this.playing || !this.scheduler?.holdAtNextRest()) {
+      return false;
+    }
+    this.paused = true;
+    return true;
+  }
+
   async pause(): Promise<void> {
     if (!this.playing || this.paused) {
       return;

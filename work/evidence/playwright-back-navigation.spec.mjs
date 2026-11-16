@@ -162,7 +162,12 @@ test('goes back to My songs from a song opened there and from a take opened ther
   await page.locator('[data-action="confirm-start-recording"]').click();
   await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('data-recording-state', 'armed');
   await page.locator('[data-action="toggle-playback"]').click();
-  await expect(currentView(page)).toHaveAttribute('data-view', 'result-audio', { timeout: 30_000 });
+  // Redesign §6 R3-2: the saved take's result rises as a sheet over Practice, which the first back closes.
+  await expect(page.locator('[data-sheet-layer="take-review"]:not([hidden])')).toBeVisible({ timeout: 30_000 });
+  await expect(currentView(page)).toHaveAttribute('data-view', 'practice');
+  await pressBack(page);
+  await expect(page.locator('[data-sheet-layer="take-review"]')).toHaveCount(0);
+  await expect(currentView(page)).toHaveAttribute('data-view', 'practice');
   await pressBack(page);
   await expect(currentView(page)).toHaveAttribute('data-view', 'home');
 
@@ -176,7 +181,8 @@ test('goes back to My songs from a song opened there and from a take opened ther
   await expect(page.locator('[data-action="toggle-song-row"]')).toHaveAttribute('aria-expanded', 'true');
 
   await page.locator('[data-action="open-take"]').click();
-  await expect(currentView(page)).toHaveAttribute('data-view', 'result-audio', { timeout: 10_000 });
+  // A past section take opens full screen in the place of the result page (redesign §6 R3-2).
+  await expect(currentView(page)).toHaveAttribute('data-view', 'take-review', { timeout: 10_000 });
   await expect(page.locator('.notebook-header [data-action="open-library"]')).toHaveText('My songs');
   await pressBack(page);
   await expect(currentView(page)).toHaveAttribute('data-view', 'my-songs');

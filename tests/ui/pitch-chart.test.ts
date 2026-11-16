@@ -8,6 +8,7 @@ import {
   projectUpcomingReferenceBlocks,
   projectReferencePitchLine,
   projectPitchWindow,
+  projectReviewGraph,
   replayPitchViewports,
   summarizePitchRange,
   type PitchChartSample,
@@ -362,5 +363,104 @@ describe('the lane future window', () => {
       { midi: 60, x: 250, width: 10, y: 120 },
       { midi: 62, x: 260, width: 6.667, y: 100 }
     ]);
+  });
+});
+
+// redesign-2026-11.md §6 R3-2 그래프: horizontal = section time from A, vertical = semitones; reference bars (with the
+// key), the sung curve, a circle at the start of each off-target spot; a take without a reference has only the curve.
+describe('projectReviewGraph', () => {
+  const frame = { left: 40, top: 10, width: 300, height: 120 };
+  const base = {
+    startSec: 10,
+    endSec: 20,
+    referenceNotes: [] as { startSec: number; endSec: number; midi: number }[],
+    curve: [] as { sourceSec: number; midi: number }[][],
+    spots: [] as { startSec: number; medianCents: number; targetMidi: number; direction: 'high' | 'low' }[]
+  };
+
+  it('puts section time on the x axis from A and semitones on the y axis, higher notes higher up', () => {
+    const graph = projectReviewGraph({ ...base, curve: [[{ sourceSec: 10, midi: 60 }, { sourceSec: 15, midi: 66 }, { sourceSec: 20, midi: 60 }]] }, frame);
+    expect(graph.xAt(10)).toBe(40);
+    expect(graph.xAt(15)).toBe(190);
+    expect(graph.xAt(20)).toBe(340);
+    const [run] = graph.curve;
+    expect(run.points.map((point) => point.x)).toEqual([40, 190, 340]);
+    expect(run.points[1].y).toBeLessThan(run.points[0].y);
+    expect(graph.yAt(66)).toBeLessThan(graph.yAt(60));
+    // Every semitone is the same height.
+    expect(graph.yAt(60) - graph.yAt(61)).toBeCloseTo(graph.yAt(61) - graph.yAt(62), 9);
+  });
+
+  it('draws a reference bar for each note, one semitone tall and centred on the note, with the key already in the note', () => {
+    const graph = projectReviewGraph({ ...base, referenceNotes: [{ startSec: 10, endSec: 12, midi: 62 }, { startSec: 15, endSec: 20, midi: 64 }], curve: [[{ sourceSec: 11, midi: 62 }]] }, frame);
+    expect(graph.referenceBars).toHaveLength(2);
+    const [first, second] = graph.referenceBars;
+    expect(first).toMatchObject({ x: 40, width: 60, midi: 62 });
+    expect(first.height).toBeCloseTo(graph.yAt(61.5) - graph.yAt(62.5), 9);
+    expect(first.y).toBeCloseTo(graph.yAt(62.5), 9);
+    expect(second).toMatchObject({ x: 190, width: 150, midi: 64 });
+    expect(second.y).toBeLessThan(first.y);
+  });
+
+  it('keeps a point outside the section at the edge of the graph and leaves a semitone of room under the lowest pitch', () => {
+    const graph = projectReviewGraph({ ...base, curve: [[{ sourceSec: 9, midi: 60 }, { sourceSec: 21, midi: 66 }]] }, frame);
+    expect(graph.xAt(9)).toBe(40);
+    expect(graph.xAt(21)).toBe(340);
+    expect(graph.curve[0].points.map((point) => point.x)).toEqual([40, 340]);
+    expect(graph.lowMidi).toBe(59);
+    expect(graph.highMidi).toBe(67);
+    expect(graph.yAt(60)).toBeLessThan(frame.top + frame.height);
+  });
+
+  it('has only the curve for a take without a reference', () => {
+    const graph = projectReviewGraph({ ...base, curve: [[{ sourceSec: 11, midi: 62 }, { sourceSec: 12, midi: 63 }]] }, frame);
+    expect(graph.referenceBars).toEqual([]);
+    expect(graph.curve).toHaveLength(1);
+  });
+
+  it('keeps separate runs separate', () => {
+    const graph = projectReviewGraph({ ...base, curve: [[{ sourceSec: 11, midi: 62 }], [{ sourceSec: 14, midi: 63 }, { sourceSec: 15, midi: 63 }]] }, frame);
+    expect(graph.curve.map((run) => run.points.length)).toEqual([1, 2]);
+  });
+
+  it('marks the start of a spot at the pitch sung there, with its direction', () => {
+    const graph = projectReviewGraph({
+      ...base,
+      referenceNotes: [{ startSec: 10, endSec: 20, midi: 60 }],
+      curve: [[{ sourceSec: 12, midi: 59.2 }]],
+      spots: [{ startSec: 12, medianCents: -80, targetMidi: 60, direction: 'low' }, { startSec: 16, medianCents: 100, targetMidi: 60, direction: 'high' }]
+    }, frame);
+    expect(graph.spotMarks).toHaveLength(2);
+    expect(graph.spotMarks[0]).toMatchObject({ x: graph.xAt(12), y: graph.yAt(59.2), direction: 'low' });
+    expect(graph.spotMarks[1]).toMatchObject({ x: graph.xAt(16), y: graph.yAt(61), direction: 'high' });
+  });
+
+  it('keeps everything inside the frame and gives a flat take at least six semitones of height', () => {
+    const flat = projectReviewGraph({ ...base, curve: [[{ sourceSec: 11, midi: 60 }, { sourceSec: 12, midi: 60 }]] }, frame);
+    expect(flat.highMidi - flat.lowMidi).toBeGreaterThanOrEqual(6);
+    for (const point of flat.curve[0].points) {
+      expect(point.y).toBeGreaterThanOrEqual(frame.top);
+      expect(point.y).toBeLessThanOrEqual(frame.top + frame.height);
+    }
+    const wide = projectReviewGraph({ ...base, referenceNotes: [{ startSec: 10, endSec: 12, midi: 48 }], curve: [[{ sourceSec: 11, midi: 72 }]] }, frame);
+    expect(wide.lowMidi).toBeLessThanOrEqual(47);
+    expect(wide.highMidi).toBeGreaterThanOrEqual(73);
+    expect(wide.referenceBars[0].y + wide.referenceBars[0].height).toBeLessThanOrEqual(frame.top + frame.height + 1e-9);
+  });
+
+  it('gives an empty take a default range and no marks', () => {
+    const graph = projectReviewGraph(base, frame);
+    expect(graph.curve).toEqual([]);
+    expect(graph.highMidi - graph.lowMidi).toBeGreaterThanOrEqual(6);
+  });
+
+  it('labels at most four natural notes of the range, thinned evenly', () => {
+    const graph = projectReviewGraph({ ...base, curve: [[{ sourceSec: 11, midi: 55 }, { sourceSec: 12, midi: 70 }]] }, frame);
+    expect(graph.axis.length).toBeLessThanOrEqual(4);
+    expect(graph.axis.length).toBeGreaterThanOrEqual(2);
+    for (const tick of graph.axis) {
+      expect(tick.y).toBeCloseTo(graph.yAt(tick.midi), 9);
+      expect([0, 2, 4, 5, 7, 9, 11]).toContain(tick.midi % 12);
+    }
   });
 });

@@ -442,7 +442,10 @@ export interface PracticeTargetStatusInput {
 
 export interface TakeSummaryCopy {
   title: string;
-  notEnough: string;
+  /** The voiced time in seconds, one decimal; "0.6" is written 0.6 (0,6 in Spanish). */
+  shortVoice(seconds: number): string;
+  shortTargetedVoice(seconds: number): string;
+  noReference: string;
   onTarget(percent: number): string;
   meanDeviation(cents: number): string;
   sectionsTitle: string;
@@ -454,7 +457,9 @@ export interface TakeSummaryCopy {
 const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
   ko: {
     title: '테이크 요약',
-    notEnough: '목표음에 맞춰 부른 구간이 충분하지 않아 요약할 수 없습니다.',
+    shortVoice: (seconds) => `목소리가 잡힌 시간이 짧았어요(${seconds.toFixed(1)}초). 이어폰을 끼고 마이크에 가까이 다시 해 볼까요?`,
+    shortTargetedVoice: (seconds) => `기준선이 있는 부분에서 목소리가 잡힌 시간이 짧았어요(${seconds.toFixed(1)}초). 이어폰을 끼고 마이크에 가까이 다시 해 볼까요?`,
+    noReference: '기준선이 없어 음 높이는 요약하지 않았어요',
     onTarget: (percent) => `목표음 ±25센트 이내: ${percent}%`,
     meanDeviation: (cents) => `평균 차이: ${cents}센트`,
     sectionsTitle: '계속 높거나 낮았던 구간',
@@ -464,7 +469,9 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
   },
   en: {
     title: 'Take summary',
-    notEnough: 'Not enough singing against a target note to summarize this take.',
+    shortVoice: (seconds) => `Your voice was picked up for only a short time (${seconds.toFixed(1)} s). Put earphones in, move closer to the microphone and try again?`,
+    shortTargetedVoice: (seconds) => `Your voice was picked up for only a short time where the song has a reference line (${seconds.toFixed(1)} s). Put earphones in, move closer to the microphone and try again?`,
+    noReference: 'This song has no reference line, so the pitch was not summarized.',
     onTarget: (percent) => `Within ±25 cents of the target: ${percent}%`,
     meanDeviation: (cents) => `Average deviation: ${cents} cents`,
     sectionsTitle: 'Sections that stayed high or low',
@@ -474,7 +481,9 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
   },
   ja: {
     title: 'テイクの要約',
-    notEnough: '目標音に合わせて歌った部分が少ないため、このテイクは要約できません。',
+    shortVoice: (seconds) => `声が拾えた時間が短かったです(${seconds.toFixed(1)}秒)。イヤホンをつけて、マイクに近づけてもう一度試してみませんか？`,
+    shortTargetedVoice: (seconds) => `基準線のある部分で声が拾えた時間が短かったです(${seconds.toFixed(1)}秒)。イヤホンをつけて、マイクに近づけてもう一度試してみませんか？`,
+    noReference: '基準線がないため、音の高さは要約しませんでした',
     onTarget: (percent) => `目標音から±25セント以内: ${percent}%`,
     meanDeviation: (cents) => `平均のずれ: ${cents}セント`,
     sectionsTitle: '高め・低めが続いた区間',
@@ -484,7 +493,9 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
   },
   'zh-CN': {
     title: '本次录音小结',
-    notEnough: '对照目标音演唱的时间不足，无法为本次录音生成小结。',
+    shortVoice: (seconds) => `拾取到声音的时间很短（${seconds.toFixed(1)} 秒）。戴上耳机、靠近麦克风再试一次吧？`,
+    shortTargetedVoice: (seconds) => `有基准线的部分拾取到声音的时间很短（${seconds.toFixed(1)} 秒）。戴上耳机、靠近麦克风再试一次吧？`,
+    noReference: '没有基准线，所以没有总结音高',
     onTarget: (percent) => `与目标音相差 ±25 音分以内：${percent}%`,
     meanDeviation: (cents) => `平均偏差：${cents} 音分`,
     sectionsTitle: '持续偏高或偏低的段落',
@@ -494,7 +505,9 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
   },
   'zh-TW': {
     title: '本次錄音摘要',
-    notEnough: '對照目標音演唱的時間不足，無法為本次錄音產生摘要。',
+    shortVoice: (seconds) => `收到聲音的時間很短（${seconds.toFixed(1)} 秒）。戴上耳機、靠近麥克風再試一次吧？`,
+    shortTargetedVoice: (seconds) => `有基準線的部分收到聲音的時間很短（${seconds.toFixed(1)} 秒）。戴上耳機、靠近麥克風再試一次吧？`,
+    noReference: '沒有基準線，所以沒有總結音高',
     onTarget: (percent) => `與目標音相差 ±25 音分以內：${percent}%`,
     meanDeviation: (cents) => `平均偏差：${cents} 音分`,
     sectionsTitle: '持續偏高或偏低的段落',
@@ -504,7 +517,9 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
   },
   es: {
     title: 'Resumen de la toma',
-    notEnough: 'No hay suficiente canto con una nota objetivo para resumir esta toma.',
+    shortVoice: (seconds) => `Se captó tu voz solo un momento (${seconds.toFixed(1).replace('.', ',')} s). ¿Probamos de nuevo con auriculares y más cerca del micrófono?`,
+    shortTargetedVoice: (seconds) => `Se captó tu voz solo un momento en la parte con línea de referencia (${seconds.toFixed(1).replace('.', ',')} s). ¿Probamos de nuevo con auriculares y más cerca del micrófono?`,
+    noReference: 'La canción no tiene línea de referencia, así que no se resumió la afinación.',
     onTarget: (percent) => `Dentro de ±25 cents del objetivo: ${percent} %`,
     meanDeviation: (cents) => `Desviación media: ${cents} cents`,
     sectionsTitle: 'Secciones que se mantuvieron altas o bajas',
@@ -513,6 +528,164 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
     estimateNote: 'Medido frente a una estimación automática de la canción; no es una calificación exacta.'
   }
 };
+
+/** The take result sheet and screen (redesign §6 R3-2); steps are in the past tense and never score or praise. */
+export interface TakeReviewCopy {
+  sheetLabel: string;
+  /** The section name (or its A–B times) and the take number; no number when the takes could not be read. */
+  title(name: string, ordinal: number | null): string;
+  headline(spots: number): string;
+  headlineCompared(previous: number, current: number): string;
+  /** The change in spots since the last take: negative is fewer. */
+  compareLine(delta: number): string;
+  noSpots: string;
+  spotWord(step: 'semitone' | 'other', direction: 'high' | 'low'): string;
+  playFrom(time: string): string;
+  stopPlaying: string;
+  longNotes(counted: number, steady: number): string;
+  droop(time: string): string;
+  singAgain: string;
+  practiceSpot(time: string): string;
+  detailsToggle: string;
+  estimateLine: string;
+  noReferenceLine: string;
+  graphLabel: string;
+  temporarySection: string;
+  backToSection: string;
+}
+
+const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
+  ko: {
+    sheetLabel: '이번 테이크 결과',
+    title: (name, ordinal) => (ordinal === null ? name : `${name} · ${ordinal}번째로 부른 것`),
+    headline: (spots) => `벗어난 곳 ${spots}곳`,
+    headlineCompared: (previous, current) => `벗어난 곳 ${previous} → ${current}곳`,
+    compareLine: (delta) => (delta === 0 ? '지난번과 같아요' : `지난번보다 ${Math.abs(delta)}곳 ${delta < 0 ? '줄었어요' : '늘었어요'}`),
+    noSpots: '반음 넘게 벗어난 곳은 없었어요',
+    spotWord: (step, direction) => (step === 'other' ? '다른 음이었어요' : direction === 'low' ? '반음쯤 낮았어요' : '반음쯤 높았어요'),
+    playFrom: (time) => `${time}부터 듣기`,
+    stopPlaying: '듣기 멈춤',
+    longNotes: (counted, steady) => `긴 음 ${counted}개 중 ${steady}개 안정적이었어요`,
+    droop: (time) => `${time} 끝에서 처졌어요`,
+    singAgain: '다시 부르기',
+    practiceSpot: (time) => `${time} 부분만 연습`,
+    detailsToggle: '자세히 보기',
+    estimateLine: '기준선은 자동 분석 추정이에요',
+    noReferenceLine: '기준선이 없는 곡이라 음 높이는 비교하지 않았어요',
+    graphLabel: '구간 시간에 따른 기준선과 내 음 높이',
+    temporarySection: '임시 구간',
+    backToSection: '원래 구간으로'
+  },
+  en: {
+    sheetLabel: 'Result of this take',
+    title: (name, ordinal) => (ordinal === null ? name : `${name} · take ${ordinal}`),
+    headline: (spots) => `${spots} ${spots === 1 ? 'spot' : 'spots'} off pitch`,
+    headlineCompared: (previous, current) => `Off-pitch spots ${previous} → ${current}`,
+    compareLine: (delta) => (delta === 0 ? 'Same as last time' : `${Math.abs(delta)} ${delta < 0 ? 'fewer' : 'more'} than last time`),
+    noSpots: 'Nothing strayed by more than a semitone',
+    spotWord: (step, direction) => (step === 'other' ? 'was another note' : direction === 'low' ? 'was quite low' : 'was quite high'),
+    playFrom: (time) => `Play from ${time}`,
+    stopPlaying: 'Stop playing',
+    longNotes: (counted, steady) => `${steady} of ${counted} long notes were steady`,
+    droop: (time) => `${time} sagged at the end`,
+    singAgain: 'Sing again',
+    practiceSpot: (time) => `Practice only ${time}`,
+    detailsToggle: 'Show details',
+    estimateLine: 'The reference line is an automatic estimate',
+    noReferenceLine: 'This song has no reference line, so pitch was not compared',
+    graphLabel: 'Reference line and my pitch over the section',
+    temporarySection: 'Temporary range',
+    backToSection: 'Back to the range'
+  },
+  ja: {
+    sheetLabel: 'このテイクの結果',
+    title: (name, ordinal) => (ordinal === null ? name : `${name} · ${ordinal}回目`),
+    headline: (spots) => `外れた箇所 ${spots}か所`,
+    headlineCompared: (previous, current) => `外れた箇所 ${previous} → ${current}か所`,
+    compareLine: (delta) => (delta === 0 ? '前回と同じです' : `前回より${Math.abs(delta)}か所${delta < 0 ? '減りました' : '増えました'}`),
+    noSpots: '半音を超えて外れた箇所はありませんでした',
+    spotWord: (step, direction) => (step === 'other' ? '違う音でした' : direction === 'low' ? '半音ほど低かったです' : '半音ほど高かったです'),
+    playFrom: (time) => `${time}から再生`,
+    stopPlaying: '再生を止める',
+    longNotes: (counted, steady) => `長い音 ${counted}個中 ${steady}個が安定していました`,
+    droop: (time) => `${time} 終わりで下がりました`,
+    singAgain: 'もう一度歌う',
+    practiceSpot: (time) => `${time}の部分だけ練習`,
+    detailsToggle: '詳しく見る',
+    estimateLine: '基準線は自動解析の推定です',
+    noReferenceLine: '基準線がない曲のため、音の高さは比べていません',
+    graphLabel: '区間の時間に沿った基準線と自分の音の高さ',
+    temporarySection: '一時区間',
+    backToSection: '元の区間に戻る'
+  },
+  'zh-CN': {
+    sheetLabel: '本次录音的结果',
+    title: (name, ordinal) => (ordinal === null ? name : `${name} · 第 ${ordinal} 次`),
+    headline: (spots) => `偏离处 ${spots} 处`,
+    headlineCompared: (previous, current) => `偏离处 ${previous} → ${current} 处`,
+    compareLine: (delta) => (delta === 0 ? '与上次相同' : `比上次${delta < 0 ? '少' : '多'}了 ${Math.abs(delta)} 处`),
+    noSpots: '没有偏离超过半音的地方',
+    spotWord: (step, direction) => (step === 'other' ? '当时是另一个音' : direction === 'low' ? '当时低了约半音' : '当时高了约半音'),
+    playFrom: (time) => `从 ${time} 播放`,
+    stopPlaying: '停止播放',
+    longNotes: (counted, steady) => `${counted} 个长音中有 ${steady} 个稳定`,
+    droop: (time) => `${time} 结尾下沉了`,
+    singAgain: '再唱一次',
+    practiceSpot: (time) => `只练 ${time} 这段`,
+    detailsToggle: '查看详情',
+    estimateLine: '基准线是自动分析的估计',
+    noReferenceLine: '这首歌没有基准线，所以没有比较音高',
+    graphLabel: '整个段落中的基准线和我的音高',
+    temporarySection: '临时段落',
+    backToSection: '回到原段落'
+  },
+  'zh-TW': {
+    sheetLabel: '本次錄音的結果',
+    title: (name, ordinal) => (ordinal === null ? name : `${name} · 第 ${ordinal} 次`),
+    headline: (spots) => `偏離處 ${spots} 處`,
+    headlineCompared: (previous, current) => `偏離處 ${previous} → ${current} 處`,
+    compareLine: (delta) => (delta === 0 ? '與上次相同' : `比上次${delta < 0 ? '少' : '多'}了 ${Math.abs(delta)} 處`),
+    noSpots: '沒有偏離超過半音的地方',
+    spotWord: (step, direction) => (step === 'other' ? '當時是另一個音' : direction === 'low' ? '當時低了約半音' : '當時高了約半音'),
+    playFrom: (time) => `從 ${time} 播放`,
+    stopPlaying: '停止播放',
+    longNotes: (counted, steady) => `${counted} 個長音中有 ${steady} 個穩定`,
+    droop: (time) => `${time} 結尾下沉了`,
+    singAgain: '再唱一次',
+    practiceSpot: (time) => `只練 ${time} 這段`,
+    detailsToggle: '查看詳情',
+    estimateLine: '基準線是自動分析的估計',
+    noReferenceLine: '這首歌沒有基準線，所以沒有比較音高',
+    graphLabel: '整個段落中的基準線和我的音高',
+    temporarySection: '臨時段落',
+    backToSection: '回到原段落'
+  },
+  es: {
+    sheetLabel: 'Resultado de esta toma',
+    title: (name, ordinal) => (ordinal === null ? name : `${name} · toma ${ordinal}`),
+    headline: (spots) => `${spots} ${spots === 1 ? 'punto desviado' : 'puntos desviados'}`,
+    headlineCompared: (previous, current) => `Puntos desviados ${previous} → ${current}`,
+    compareLine: (delta) => (delta === 0 ? 'Igual que la última vez' : `${Math.abs(delta)} ${delta < 0 ? 'menos' : 'más'} que la última vez`),
+    noSpots: 'Nada se desvió más de un semitono',
+    spotWord: (step, direction) => (step === 'other' ? 'fue otra nota' : direction === 'low' ? 'estuvo muy bajo' : 'estuvo muy alto'),
+    playFrom: (time) => `Reproducir desde ${time}`,
+    stopPlaying: 'Parar',
+    longNotes: (counted, steady) => `${steady} de ${counted} notas largas estables`,
+    droop: (time) => `En ${time} cayó al final`,
+    singAgain: 'Cantar otra vez',
+    practiceSpot: (time) => `Practicar solo ${time}`,
+    detailsToggle: 'Ver detalles',
+    estimateLine: 'La línea de referencia es una estimación automática',
+    noReferenceLine: 'La canción no tiene línea de referencia; no se comparó la afinación',
+    graphLabel: 'Línea de referencia y mi afinación en la sección',
+    temporarySection: 'Tramo temporal',
+    backToSection: 'Volver al tramo'
+  }
+};
+
+export function takeReviewCopy(locale: AppLocale): TakeReviewCopy {
+  return takeReviewMessages[locale];
+}
 
 export interface SettingsDataCopy {
   recordingsTitle: string;

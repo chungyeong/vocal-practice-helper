@@ -69,6 +69,7 @@ export type PracticeWiringHandlers = Required<Pick<
   | 'onLeavePractice'
   | 'onDeleteTemplate'
   | 'onPracticeRangeChange'
+  | 'onTemporaryRangeChange'
   | 'onPracticeSectionsChange'
   | 'onPracticeSongOpened'
   | 'onAddSongFile'
@@ -420,6 +421,12 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
   };
 
   let visit: PracticeVisit | null = null;
+  /** The range played from the next pass instead of the stored one; it lives in this visit and is never saved (redesign §6 R3-2). */
+  let temporary: { templateId: string; segment: Segment } | null = null;
+  /** Moves the session to the temporary range of the template, else to its stored range. */
+  const applySegment = (templateId: string, stored: Segment | null) => {
+    session.updateSegment(temporary?.templateId === templateId ? temporary.segment : stored);
+  };
   /** Replaces the current template with a saved revision of it; false when another template is current. */
   const updateCurrentTemplate = (template: PracticeTemplate): boolean => {
     if (currentTemplate?.id !== template.id) {
@@ -434,6 +441,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
   const endVisit = () => {
     const ended = visit;
     visit = null;
+    temporary = null;
     if (ended?.analysis) {
       ended.analysis.abort();
       ended.analysis = null;
@@ -592,7 +600,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       }
       // The moved range governs the next pass boundary even before its save finished.
       if (currentTemplate?.id === templateId) {
-        session.updateSegment(segment);
+        applySegment(templateId, segment);
       }
       return queueSave(
         templateId,
@@ -602,8 +610,16 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
         (updated) => {
           saves.storedSegment = updated.segment;
         },
-        () => session.updateSegment(saves.storedSegment)
+        () => applySegment(templateId, saves.storedSegment)
       );
+    },
+    // A temporary range moves the session only; ending it (null) puts the given range back (redesign §6 R3-2).
+    onTemporaryRangeChange: (templateId, segment, restore) => {
+      if (currentTemplate?.id !== templateId) {
+        return;
+      }
+      temporary = segment ? { templateId, segment } : null;
+      session.updateSegment(segment ?? restore);
     },
     onPracticeSectionsChange: (templateId, sections: SavedSection[]) => {
       const saves = templateSaves.get(templateId);
@@ -683,7 +699,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
             (updated) => {
               saves.storedSegment = updated.segment;
             },
-            () => session.updateSegment(saves.storedSegment)
+            () => applySegment(templateId, saves.storedSegment)
           );
         } catch (error) {
           // My songs says the section was not saved, so nothing opened.

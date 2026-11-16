@@ -21,6 +21,8 @@ const MAX_OCTAVE_FRAME_GAP_MS = 250;
 // Absorbs floating-point error in sums of fractional performance.now intervals,
 // so an exact whole percent is not rounded down to the one below.
 const PERCENT_EPSILON = 1e-9;
+// The same for the voiced time: fractional performance.now intervals do not add up to exactly 1 000 ms.
+const VOICED_TOLERANCE_MS = 1e-6;
 
 export interface FrameTargetInput {
   /** The warm-up note scheduled now, or null outside a scheduled warm-up note. */
@@ -52,8 +54,17 @@ export interface TakeSection {
   endMs: number;
 }
 
+/**
+ * Why a take cannot be summarized (redesign §6 R3-2): under 1.0 s of voice, 1.0 s of voice but under 1.0 s of it
+ * against a target (the seconds are the targeted ones), or no frame with a target at all.
+ */
+export type NotEnoughReason =
+  | { reason: 'short-voice'; seconds: number }
+  | { reason: 'short-targeted-voice'; seconds: number }
+  | { reason: 'no-reference' };
+
 export type TakeSummary =
-  | { kind: 'not-enough' }
+  | ({ kind: 'not-enough' } & NotEnoughReason)
   | {
       kind: 'summary';
       onTargetPercent: number;
@@ -172,7 +183,7 @@ function octaveSide(deviation: number | null): OctaveNotice | null {
  */
 export function summarizeTake(frames: readonly TakeFrame[]): TakeSummary {
   const sections = createSectionCollector();
-  const totals: TakeTotals = { countedMs: 0, onTargetMs: 0, weightedDeviation: 0, againstEstimate: false };
+  const totals: TakeTotals = { countedMs: 0, onTargetMs: 0, weightedDeviation: 0, againstEstimate: false, voicedMs: 0, targetFrames: 0 };
   let takeStartMs: number | null = null;
   let previousTarget: PitchTarget | null = null;
   let windowEndMs = Number.NEGATIVE_INFINITY;
@@ -180,6 +191,7 @@ export function summarizeTake(frames: readonly TakeFrame[]): TakeSummary {
     const frame = frames[index];
     const next = index + 1 < frames.length ? frames[index + 1] : undefined;
     const timestampMs = frame.timestampMs;
+    totals.voicedMs += voicedFrameMs(frame, next);
     const target = Number.isFinite(timestampMs) ? validTarget(frame.target) : null;
     if (target && !sameTarget(target, previousTarget)) {
       windowEndMs = timestampMs + TARGET_CHANGE_WINDOW_MS;
@@ -193,6 +205,7 @@ export function summarizeTake(frames: readonly TakeFrame[]): TakeSummary {
       sections.end();
       continue;
     }
+    totals.targetFrames += 1;
     const gapMs = next && Number.isFinite(next.timestampMs) ? Math.max(0, next.timestampMs - timestampMs) : 0;
     if (timestampMs >= windowEndMs) {
       countFrame(totals, sections, target, deviation, timestampMs - takeStartMs, Math.min(gapMs, MAX_FRAME_COUNTED_MS));
@@ -206,6 +219,10 @@ export function summarizeTake(frames: readonly TakeFrame[]): TakeSummary {
 }
 
 interface TakeTotals {
+  /** Voiced time with or without a target; a gap over 250 ms to the next frame counts 0. */
+  voicedMs: number;
+  /** Voiced frames with a valid target and a readable deviation, counted or not. */
+  targetFrames: number;
   countedMs: number;
   onTargetMs: number;
   weightedDeviation: number;
@@ -235,9 +252,24 @@ function countFrame(
   }
 }
 
+/** The time a voiced frame lasts until the next frame; 0 for an unvoiced frame, the last frame or a gap over 250 ms. */
+function voicedFrameMs(frame: TakeFrame, next: TakeFrame | undefined): number {
+  if (!frame.voiced || !next || !Number.isFinite(frame.timestampMs) || !Number.isFinite(next.timestampMs)) {
+    return 0;
+  }
+  const gapMs = next.timestampMs - frame.timestampMs;
+  return gapMs >= 0 && gapMs <= MAX_FRAME_COUNTED_MS ? gapMs : 0;
+}
+
 function completedSummary(totals: TakeTotals, sections: SectionCollector): TakeSummary {
+  if (totals.voicedMs < MIN_SUMMARY_COUNTED_MS - VOICED_TOLERANCE_MS) {
+    return { kind: 'not-enough', reason: 'short-voice', seconds: totals.voicedMs / 1_000 };
+  }
+  if (totals.targetFrames === 0) {
+    return { kind: 'not-enough', reason: 'no-reference' };
+  }
   if (totals.countedMs < MIN_SUMMARY_COUNTED_MS) {
-    return { kind: 'not-enough' };
+    return { kind: 'not-enough', reason: 'short-targeted-voice', seconds: totals.countedMs / 1_000 };
   }
   return {
     kind: 'summary',

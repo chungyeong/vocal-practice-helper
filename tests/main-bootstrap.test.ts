@@ -613,6 +613,12 @@ function currentView(root: HTMLElement): string | undefined {
   return root.querySelector<HTMLElement>('[data-view]')?.dataset.view;
 }
 
+/** A saved section take shows its result as the sheet over Practice, not as a result page (redesign §6 R3-2). */
+async function takeSheetShown(root: HTMLElement, options?: { timeout: number }): Promise<void> {
+  await vi.waitFor(() => expect(root.querySelector('[data-sheet-layer="take-review"]')?.hasAttribute('hidden')).toBe(false), options);
+  expect(currentView(root)).toBe('practice');
+}
+
 function click(root: HTMLElement, selector: string): void {
   const element = root.querySelector<HTMLElement>(selector);
   if (!element) {
@@ -3673,7 +3679,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
       startedMonitor().onPitch?.({ timestampMs: 9_000, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
 
       player().tap(0);
-      await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'), { timeout: 6_000 });
+      await takeSheetShown(root, { timeout: 6_000 });
 
       const take = await savedTake();
       expect(player().calls).toContain('rate:0.75');
@@ -3696,7 +3702,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
       await settle();
 
       player().tap(0);
-      await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'), { timeout: 6_000 });
+      await takeSheetShown(root, { timeout: 6_000 });
 
       expect(player().calls).toContain('rate:1');
       expect((await savedTake()).take?.tempoRate).toBe(1);
@@ -3742,7 +3748,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
       await vi.waitFor(() => expect(player().state).toBe(1));
       await settle();
       player().tap(0);
-      await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'), { timeout: 6_000 });
+      await takeSheetShown(root, { timeout: 6_000 });
 
       expect(player().calls).toContain('rate:0.75');
       expect((await savedTake()).take?.tempoRate).toBe(0.75);
@@ -4311,7 +4317,7 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     startedMonitor().onPitch?.(sung(1_000));
 
     endPass();
-    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+    await takeSheetShown(root);
 
     const take = await savedTake();
     expect(take.take).toMatchObject({
@@ -4340,7 +4346,7 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
     expect(await savedRecordings()).toEqual([]);
     endPass();
-    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+    await takeSheetShown(root);
 
     expect(harness.takeRecordings).toHaveLength(1);
     expect((await savedTake()).take?.mode).toBe('section');
@@ -4360,7 +4366,7 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     endPass();
     await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
     endPass();
-    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+    await takeSheetShown(root);
 
     expect((await savedTake()).take).toMatchObject({
       section: { startSec: 6.5, endSec: 11 },
@@ -4379,7 +4385,7 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     harness.analyses[0].resolve([{ timeSec: 5.5, midi: 40, origin: 'analysis', confidence: 0.9 }]);
     await settle();
     endPass();
-    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+    await takeSheetShown(root);
 
     expect((await savedTake()).take?.reference.map((event) => event.midi)).toEqual([60, 62, 64]);
   });
@@ -4406,7 +4412,7 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     harness.audioEngines[0].playbackPositionSec = 6;
     startedMonitor().onPitch?.(sung(900));
     endPass();
-    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+    await takeSheetShown(root);
 
     const take = await savedTake();
     expect(take.take?.passStartAudioMs).toBe(400);
@@ -4449,7 +4455,7 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
     await vi.waitFor(() => expect(harness.playedKeys).toHaveLength(1));
     endPass();
-    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+    await takeSheetShown(root);
 
     expect((await savedTake()).take?.passStartAudioMs).toBe(300);
   });
@@ -4608,6 +4614,8 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     expect(await leftDrafts()).toEqual([]);
     expect(currentView(root)).toBe('practice');
     expect(practiceMessage(root)).toBe(NOT_SAVED);
+    expect(root.querySelector('[data-sheet="take-review"]')).toBeNull();
+    expect(transport(root)).toBe('playing');
   });
 
   it('deletes the take and says so when the practice is paused during it, and waits no more', async () => {
@@ -4622,6 +4630,7 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     expect(await savedRecordings()).toEqual([]);
     expect(await leftDrafts()).toEqual([]);
     expect(practiceMessage(root)).toBe(NOT_SAVED);
+    expect(root.querySelector('[data-sheet="take-review"]')).toBeNull();
   });
 
   it('deletes the take when the app goes to the background during it', async () => {
@@ -4636,6 +4645,7 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     expect(await savedRecordings()).toEqual([]);
     expect(await leftDrafts()).toEqual([]);
     expect(practiceMessage(root)).toBe(NOT_SAVED);
+    expect(root.querySelector('[data-sheet="take-review"]')).toBeNull();
   });
 
   it('deletes the take when the system interrupts the song during it', async () => {
@@ -4650,6 +4660,7 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     expect(harness.takeRecordings[0]).toMatchObject({ stops: 0, discards: 1 });
     expect(await savedRecordings()).toEqual([]);
     expect(practiceMessage(root)).toBe(NOT_SAVED);
+    expect(root.querySelector('[data-sheet="take-review"]')).toBeNull();
   });
 
   it('deletes the take without a notice when the student ends the practice during it', async () => {
@@ -4893,6 +4904,7 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     expect(harness.takeRecordings[0]).toMatchObject({ stops: 0, discards: 1 });
     expect(await savedRecordings()).toEqual([]);
     expect(practiceMessage(root)).toBe(NOT_SAVED);
+    expect(root.querySelector('[data-sheet="take-review"]')).toBeNull();
   });
 
   it('ends a whole-song recording at the ten minute limit and saves it', async () => {
@@ -4981,7 +4993,7 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     harness.appOptions?.onTempoRateChange?.(0.5);
     await harness.appOptions?.onPracticeRangeChange?.('s1', { startSec: 8, endSec: 10, sourceDurationSec: 30 });
     endPass();
-    await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
+    await takeSheetShown(root);
 
     expect((await savedTake()).take).toMatchObject({
       mode: 'section',
@@ -5104,6 +5116,7 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     expect(currentView(root)).toBe('practice');
     expect(buttonState(root)).toBe('idle');
     expect(await savedRecordings()).toEqual([]);
+    expect(root.querySelector('[data-sheet="take-review"]')).toBeNull();
     expect(await leftDrafts()).toEqual([]);
   });
 
@@ -5188,5 +5201,101 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     await armTake(root);
 
     expect(request).not.toHaveBeenCalled();
+  });
+
+  // Redesign 2026-11 §6 R3-2: a saved section take shows its result as the sheet over Practice, which stays paused.
+  describe('the result of a saved take (redesign §6 R3-2)', () => {
+    const sheet = (root: HTMLElement) => root.querySelector('[data-sheet-layer="take-review"]');
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const closeSheet = (root: HTMLElement) => click(root, '[data-sheet="take-review"] [data-action="close-sheet"]');
+
+    it('pauses the practice under the sheet at once, starts no next pass with no rest, and plays the next pass after one press of Play', async () => {
+      harness.templates = [warmupTemplate(), songTemplate({ segment: SECTION, referencePitches: REFERENCE, loopCount: 3, restSeconds: 0 })];
+      const root = await boot();
+      await recordTake(root);
+      const passesBefore = harness.songPassEnds.length;
+
+      endPass();
+      await takeSheetShown(root);
+      await pause(400);
+
+      expect(transport(root)).toBe('paused');
+      expect(harness.songPassEnds).toHaveLength(passesBefore);
+      closeSheet(root);
+      expect(sheet(root)).toBeNull();
+      expect(transport(root)).toBe('paused');
+      expect(harness.songPassEnds).toHaveLength(passesBefore);
+
+      click(root, '[data-action="toggle-playback"]');
+      await vi.waitFor(() => expect(transport(root)).toBe('playing'));
+      await vi.waitFor(() => expect(harness.songPassEnds).toHaveLength(passesBefore + 1));
+    });
+
+    it('starts no next pass during a rest either, and clears the rest countdown from the lane', async () => {
+      harness.templates = [warmupTemplate(), songTemplate({ segment: SECTION, referencePitches: REFERENCE, loopCount: 3, restSeconds: 1 })];
+      const root = await boot();
+      await recordTake(root);
+      const passesBefore = harness.songPassEnds.length;
+
+      endPass();
+      await takeSheetShown(root);
+      await pause(1_500);
+
+      expect(harness.songPassEnds).toHaveLength(passesBefore);
+      expect(transport(root)).toBe('paused');
+      expect(root.querySelector<HTMLElement>('[data-rest-countdown]')?.hidden ?? true).toBe(true);
+    });
+
+    it('leaves a finished practice finished after the last pass, so Play starts from the first pass', async () => {
+      harness.templates = [warmupTemplate(), songTemplate({ segment: SECTION, referencePitches: REFERENCE, loopCount: 1, restSeconds: 0 })];
+      const root = await boot();
+      await recordTake(root);
+      const passesBefore = harness.songPassEnds.length;
+
+      endPass();
+      await takeSheetShown(root);
+      closeSheet(root);
+
+      expect(transport(root)).toBe('idle');
+      click(root, '[data-action="toggle-playback"]');
+      await vi.waitFor(() => expect(transport(root)).toBe('playing'));
+      await vi.waitFor(() => expect(harness.songPassEnds).toHaveLength(passesBefore + 1));
+    });
+
+    it('shows the result of the take just saved as a sheet that has no export or delete', async () => {
+      const root = await boot();
+      await recordTake(root);
+
+      endPass();
+      await takeSheetShown(root);
+
+      expect(root.querySelector('[data-sheet="take-review"] [data-take-review]')).not.toBeNull();
+      expect(root.querySelector('[data-sheet-layer="take-review"] [data-action="export-recording"]')).toBeNull();
+    });
+
+    it('says the take was not saved on its line and shows no sheet when the write fails, with the practice paused', async () => {
+      harness.templates = [warmupTemplate(), songTemplate({ segment: SECTION, referencePitches: REFERENCE, loopCount: 3, restSeconds: 0 })];
+      const root = await boot();
+      await recordTake(root);
+      harness.failRecordingFinalWrite = true;
+
+      endPass();
+      await vi.waitFor(() => expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'take-write-failed')));
+      await settle();
+
+      expect(sheet(root)).toBeNull();
+      expect(transport(root)).toBe('paused');
+    });
+
+    it('does not stop the practice when the take is saved, so closing the sheet leaves a practice to resume', async () => {
+      const root = await boot();
+      await recordTake(root);
+      const stopsBefore = harness.songStops;
+
+      endPass();
+      await takeSheetShown(root);
+
+      expect(harness.songStops).toBe(stopsBefore);
+    });
   });
 });

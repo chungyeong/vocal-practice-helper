@@ -424,7 +424,9 @@ test('records a generated warm-up with fake microphone and camera devices', asyn
   const takeSummary = page.locator('[data-take-summary]');
   await expect(takeSummary).toHaveAttribute('data-take-summary', 'not-enough');
   await expect(takeSummary.locator('h2')).toHaveText('테이크 요약');
-  await expect(takeSummary.locator('[data-take-summary-not-enough]')).toHaveText('목표음에 맞춰 부른 구간이 충분하지 않아 요약할 수 없습니다.');
+  // A warm-up has no reference and the fake device sings nothing the app hears: the reason is the short voice (redesign §6 R3-2).
+  await expect(takeSummary.locator('[data-take-summary-not-enough]')).toHaveAttribute('data-take-summary-reason', 'short-voice');
+  await expect(takeSummary.locator('[data-take-summary-not-enough]')).toHaveText(/^목소리가 잡힌 시간이 짧았어요\(\d+\.\d초\)/);
   await expect(takeSummary.locator('[data-take-summary-on-target]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '파일로 내보내기' })).toBeVisible();
   const download = page.waitForEvent('download');

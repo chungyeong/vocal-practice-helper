@@ -2,7 +2,7 @@
 
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
 import type { DetectedPitch } from '../../src/audio/pitch';
-import { appSourceCopy, localizeAppCopy, uiFeedbackMessage } from '../../src/i18n/catalog';
+import { appSourceCopy, localizeAppCopy, takeSummaryCopy, uiFeedbackMessage } from '../../src/i18n/catalog';
 import { exportLocalRecording } from '../../src/media/export';
 import { createRecoveryWiring } from '../../src/practice/recovery-wiring';
 import { LocalPracticeStore, type LocalRecording } from '../../src/storage/local-store';
@@ -285,7 +285,7 @@ describe('opening a saved recording from Settings shows the result view of that 
     await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'));
 
     expect(root.querySelector('[data-take-summary]')?.getAttribute('data-take-summary')).toBe('not-enough');
-    expect(root.querySelector('[data-take-summary-not-enough]')?.textContent).toBe('Not enough singing against a target note to summarize this take.');
+    expect(root.querySelector('[data-take-summary-not-enough]')?.textContent).toBe(takeSummaryCopy('en').shortVoice(0));
   });
 
   it('shows an empty pitch review for a recording stored without samples', async () => {

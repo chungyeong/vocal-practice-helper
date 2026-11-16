@@ -166,7 +166,7 @@ test.describe('the take of one repeat of a file song', () => {
 
     await playButton(page).click();
     await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'take-recording', { timeout: 10_000 });
-    await expect(currentView(page)).toHaveAttribute('data-view', 'result-audio', { timeout: 20_000 });
+    await expect(page.locator('[data-sheet-layer="take-review"]:not([hidden])')).toBeVisible({ timeout: 20_000 });
 
     const { recordings, drafts, chunks } = await stored(page);
     expect(recordings).toHaveLength(1);
@@ -204,7 +204,7 @@ test.describe('the take of one repeat of a file song', () => {
     await page.waitForTimeout(1_000);
     await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'armed');
     await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'take-recording', { timeout: 15_000 });
-    await expect(currentView(page)).toHaveAttribute('data-view', 'result-audio', { timeout: 20_000 });
+    await expect(page.locator('[data-sheet-layer="take-review"]:not([hidden])')).toBeVisible({ timeout: 20_000 });
 
     const { recordings } = await stored(page);
     expect(recordings).toHaveLength(1);
@@ -466,7 +466,7 @@ test('records one repeat of a YouTube song as a take of the YouTube player', asy
   await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'armed');
   await playButton(page).click();
   await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'take-recording', { timeout: 10_000 });
-  await expect(currentView(page)).toHaveAttribute('data-view', 'result-audio', { timeout: 20_000 });
+  await expect(page.locator('[data-sheet-layer="take-review"]:not([hidden])')).toBeVisible({ timeout: 20_000 });
 
   const { recordings } = await stored(page);
   expect(recordings).toHaveLength(1);

@@ -1397,6 +1397,75 @@ describe('practice range moves in the wiring (Practice range fine-tune 3, 4)', (
     await expect(moved).rejects.toThrow('quota exceeded');
     expect(harness.sessionSegments()).toEqual([S1]);
   });
+
+  // redesign-2026-11.md §6 R3-2: a temporary range plays from the next pass and is never stored.
+  describe('a temporary range', () => {
+    const T = { startSec: 12, endSec: 14, sourceDurationSec: 120 };
+
+    it('moves the session to the temporary range and saves nothing, and back to the given range when it ends', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('a');
+
+      harness.handlers.onTemporaryRangeChange('a', T, S0);
+      expect(harness.sessionSegments()).toEqual([T]);
+      harness.handlers.onTemporaryRangeChange('a', { ...T, endSec: 14.1 }, S0);
+      harness.handlers.onTemporaryRangeChange('a', null, S0);
+
+      expect(harness.sessionSegments()).toEqual([T, { ...T, endSec: 14.1 }, S0]);
+      expect(harness.updateTemplateSegment).not.toHaveBeenCalled();
+    });
+
+    it('is not overwritten by a range save that fails while it applies', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('a');
+      const moved = harness.handlers.onPracticeRangeChange('a', S1);
+      harness.handlers.onTemporaryRangeChange('a', T, S1);
+
+      harness.saves[0]?.reject(new Error('quota exceeded'));
+
+      await expect(moved).rejects.toThrow('quota exceeded');
+      expect(harness.sessionSegments().at(-1)).toEqual(T);
+    });
+
+    it('keeps playing the temporary range when a range is stored meanwhile, which is still saved', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('a');
+      harness.handlers.onTemporaryRangeChange('a', T, S0);
+
+      void harness.handlers.onPracticeRangeChange('a', S2);
+
+      expect(harness.sessionSegments().at(-1)).toEqual(T);
+      expect(harness.updateTemplateSegment).toHaveBeenCalledWith('a', S2, expect.any(Number));
+    });
+
+    it('is gone when the student leaves Practice and when another template opens', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('a');
+      harness.handlers.onTemporaryRangeChange('a', T, S0);
+      harness.handlers.onPracticeVisitEnded();
+      const stored = harness.handlers.onPracticeRangeChange('a', S2);
+      expect(harness.sessionSegments().at(-1)).toEqual(S2);
+      harness.saves[0]?.resolve();
+      await stored;
+
+      harness.handlers.onTemporaryRangeChange('a', T, S2);
+      await harness.handlers.onOpenTemplate('b');
+      await harness.handlers.onOpenTemplate('a');
+      const again = harness.handlers.onPracticeRangeChange('a', S1);
+      expect(harness.sessionSegments().at(-1)).toEqual(S1);
+      harness.saves[1]?.resolve();
+      await again;
+    });
+
+    it('does not move the session of another template', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('b');
+
+      harness.handlers.onTemporaryRangeChange('a', T, S0);
+
+      expect(harness.sessionSegments()).toEqual([]);
+    });
+  });
 });
 
 // Redesign 2026-11 §5-5 "R1-3 구현 기준": saved sections, key and tempo are saved to the song in the order
