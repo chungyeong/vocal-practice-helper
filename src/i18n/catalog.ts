@@ -3050,7 +3050,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
   es: {
     tabBarLabel: 'Pantallas principales',
     homeTab: 'Inicio',
-    mySongsTab: 'Mis canciones',
+    mySongsTab: 'Canciones',
     historyTab: 'Historial',
     homeTitle: 'Práctica de hoy',
     settingsAction: 'Ajustes',

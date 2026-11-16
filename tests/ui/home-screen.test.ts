@@ -16,7 +16,7 @@ const HOME_COPY: Record<Locale, { title: string; tabs: [string, string, string];
   ja: { title: '今日の練習', tabs: ['ホーム', '自分の曲', '記録'], tiles: ['自分のファイル', 'ウォームアップ', '自由に歌う'], empty: '曲を追加するか、そのまま歌ってみましょう', recent: '最近の曲', seeAll: 'すべて表示', resume: '続きを歌う' },
   'zh-CN': { title: '今日练习', tabs: ['首页', '我的歌曲', '记录'], tiles: ['我的文件', '热身', '自由演唱'], empty: '添加一首歌，或直接开唱', recent: '最近的歌曲', seeAll: '查看全部', resume: '继续演唱' },
   'zh-TW': { title: '今日練習', tabs: ['首頁', '我的歌曲', '記錄'], tiles: ['我的檔案', '暖身', '自由演唱'], empty: '新增一首歌，或直接開唱', recent: '最近的歌曲', seeAll: '查看全部', resume: '繼續演唱' },
-  es: { title: 'Práctica de hoy', tabs: ['Inicio', 'Mis canciones', 'Historial'], tiles: ['Mi archivo', 'Calentar', 'Canto libre'], empty: 'Añade una canción o canta sin más', recent: 'Recientes', seeAll: 'Ver todas', resume: 'Seguir cantando' }
+  es: { title: 'Práctica de hoy', tabs: ['Inicio', 'Canciones', 'Historial'], tiles: ['Mi archivo', 'Calentar', 'Canto libre'], empty: 'Añade una canción o canta sin más', recent: 'Recientes', seeAll: 'Ver todas', resume: 'Seguir cantando' }
 };
 
 const BUILTIN_NAMES: Record<Locale, string> = {
