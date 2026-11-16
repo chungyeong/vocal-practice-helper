@@ -152,6 +152,20 @@ describe('the note hold tracker', () => {
     expect(tracker.current()).toBeNull();
   });
 
+  it('ends the hold on an interrupt, keeps the notes held so far, and joins nothing across it even within a gap', () => {
+    const tracker = createNoteHoldTracker();
+    sing(tracker, 60, 0, 700);
+    tracker.interrupt();
+    expect(tracker.current()).toBeNull();
+    sing(tracker, 60, 800, 1_000);
+    expect(bestMs(tracker, 60)).toBe(700);
+    expect(tracker.current()).toEqual({ midi: 60, heldMs: 200 });
+    // Time may start again from zero after an interrupt (a new session of the clock).
+    tracker.interrupt();
+    sing(tracker, 62, 0, 300);
+    expect(bestMs(tracker, 62)).toBe(300);
+  });
+
   it('does not let a frame that is not on a note extend a run beyond the gap', () => {
     const tracker = createNoteHoldTracker();
     sing(tracker, 60, 0, 300);

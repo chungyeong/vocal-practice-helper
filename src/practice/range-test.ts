@@ -40,6 +40,9 @@ export interface NoteHoldTracker {
   current(): NoteHold | null;
   /** For every note that was held, its longest hold in milliseconds. */
   best(): ReadonlyMap<number, number>;
+  /** Ends the hold being counted, wherever the next frame comes: the notes held so far are kept. */
+  interrupt(): void;
+  /** Forgets every hold and every note. */
   reset(): void;
 }
 
@@ -91,6 +94,10 @@ export function createNoteHoldTracker(): NoteHoldTracker {
       return { midi: run.midi, heldMs: run.lastMs - run.startMs };
     },
     best: () => best,
+    interrupt() {
+      run = null;
+      latestMs = Number.NEGATIVE_INFINITY;
+    },
     reset() {
       run = null;
       latestMs = Number.NEGATIVE_INFINITY;
