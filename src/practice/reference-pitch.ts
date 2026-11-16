@@ -93,15 +93,17 @@ export function heldReferenceMidiAt(
  * Copies of the reference events a section of the song covers (redesign §6 R3-1 take.reference): the last event at or
  * before the start, which is the note held when the section begins (a gap included), and every event inside the
  * section (after the start, before the end). At the original pitch, as stored. Events must be in time order with any
- * non-finite times after the finite ones (the order the store returns); non-finite times are ignored.
+ * non-finite times after the finite ones (the order the store returns); non-finite times are ignored. A and B are read
+ * as the stored times are written (rounded to the millisecond), like every other decision about what is inside.
  */
 export function referenceEventsForSection(
   events: readonly ReferencePitchEvent[],
   section: { startSec: number; endSec: number }
 ): ReferencePitchEvent[] {
+  const { startMs, endMs } = boundsOf(section);
   const finite = events.filter((event) => Number.isFinite(event.timeSec));
-  const held = finite.filter((event) => event.timeSec <= section.startSec).at(-1);
-  const inside = finite.filter((event) => event.timeSec > section.startSec && event.timeSec < section.endSec);
+  const held = finite.filter((event) => toMillisecond(event.timeSec) <= startMs).at(-1);
+  const inside = finite.filter((event) => toMillisecond(event.timeSec) > startMs && toMillisecond(event.timeSec) < endMs);
   return (held ? [held, ...inside] : inside).map((event) => ({ ...event }));
 }
 

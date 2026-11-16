@@ -413,3 +413,16 @@ describe('searchKeyOf', () => {
     expect(searchKeyOf(events, [second], range)).toBe(0);
   });
 });
+
+describe('referenceExtent of a range whose A is not a whole millisecond', () => {
+  it('reads the note on the rounded A, not the note held before it', () => {
+    const events: ReferencePitchEvent[] = [
+      { timeSec: 10, midi: 50, origin: 'take' },
+      { timeSec: 12.483, midi: 67, origin: 'take' },
+      { timeSec: 13.9, midi: null, origin: 'take' },
+      { timeSec: 14.483, midi: 50, origin: 'take' }
+    ];
+
+    expect(referenceExtent(events, { startSec: 12.4826, endSec: 14.4826 })).toEqual({ lowest: 67, highest: 67 });
+  });
+});

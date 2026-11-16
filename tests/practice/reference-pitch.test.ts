@@ -981,3 +981,26 @@ describe('replacing and releasing with the rounding of stored times and the stat
     expect(result).toContain(outside);
   });
 });
+
+// redesign-2026-11.md §6 R3-5 세부 결정 3: the copy a section covers reads A and B as the stored times are written.
+describe('the reference copy of a section whose A and B are not whole milliseconds', () => {
+  const stored: ReferencePitchEvent[] = [
+    { timeSec: 10, midi: 50, origin: 'take' },
+    { timeSec: 12.483, midi: 67, origin: 'take' },
+    { timeSec: 13.9, midi: null, origin: 'take' },
+    { timeSec: 14.483, midi: 50, origin: 'take' },
+    { timeSec: 16, midi: null, origin: 'take' }
+  ];
+
+  it('holds the note that sits on the millisecond A rounds to, and leaves out the event on the millisecond B rounds to', () => {
+    const copy = referenceEventsForSection(stored, { startSec: 12.4826, endSec: 14.4826 });
+
+    expect(copy.map((event) => [event.timeSec, event.midi])).toEqual([[12.483, 67], [13.9, null]]);
+  });
+
+  it('takes the note held before A when A rounds down onto nothing, and the event on the rounded B is outside', () => {
+    const copy = referenceEventsForSection(stored, { startSec: 12.4824, endSec: 14.4826 });
+
+    expect(copy.map((event) => event.timeSec)).toEqual([10, 12.483, 13.9]);
+  });
+});

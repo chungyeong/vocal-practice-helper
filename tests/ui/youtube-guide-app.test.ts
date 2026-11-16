@@ -171,6 +171,21 @@ describe('a YouTube song in Practice with a reference made from a take (redesign
       expect(text('[data-youtube-key-hint]')).toBe('키를 바꾸려면 내 파일로 연습하세요');
     });
 
+    it('reads the range with the rounding of the stored times: a spot range of 12.4826 s starts on the note saved at 12.483 s', async () => {
+      const song = youtubeSong({
+        segment: { startSec: 12.4826, endSec: 14.4826, sourceDurationSec: 120 },
+        referencePitches: [
+          { timeSec: 10, midi: 50, origin: 'take' }, { timeSec: 12.483, midi: 67, origin: 'take' },
+          { timeSec: 13.9, midi: null, origin: 'take' }, { timeSec: 14.483, midi: 50, origin: 'take' }
+        ]
+      });
+
+      await openSheetWith({ rangeTests: [{ comfortLow: 60, comfortHigh: 72, strainHigh: null, measuredAt: RANGE.measuredAt }] }, song);
+
+      expect(chip()).toBeNull();
+      expect(text('[data-youtube-key-hint]')).toBe('키를 바꾸려면 내 파일로 연습하세요');
+    });
+
     it('follows the reference while the sheet is open: it appears when a reference arrives and goes when it is gone', async () => {
       const app = await openSheetWith({ rangeTests: [RANGE] }, youtubeSong({ referencePitches: [] }));
       expect(chip()).toBeNull();
@@ -343,6 +358,26 @@ describe('a YouTube song in Practice with a reference made from a take (redesign
       expect(root.querySelector('[data-guide-release-message]')?.textContent ?? '').toBe('');
       expect(dialog()).toBeNull();
       expect(row()).not.toBeNull();
+    });
+
+    it.each([['fails', 'reject'], ['succeeds', 'resolve']] as const)('keeps the question of a newer visit when the write of an older visit %s after S4a was closed and opened again', async (_name, how) => {
+      let settle: (error?: Error) => void = () => undefined;
+      const onReleaseTakeGuide = vi.fn(() => new Promise<void>((resolve, reject) => {
+        settle = (error) => (how === 'reject' ? reject(error) : resolve());
+      }));
+      await openSheetWith({ onReleaseTakeGuide });
+      control('[data-action="release-guide"]').click();
+      control('[data-action="confirm-guide-release"]').click();
+      control('[data-action="close-sheet"]').click();
+      control('[data-action="open-practice-settings"]').click();
+      control('[data-action="release-guide"]').click();
+      expect(dialog()).not.toBeNull();
+
+      settle(new Error('disk full'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(dialog()).not.toBeNull();
+      expect(root.querySelector('[data-guide-release-message]')?.textContent ?? '').toBe('');
     });
 
     it('does not swallow the first back on the page that follows', async () => {
