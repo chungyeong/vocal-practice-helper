@@ -7,7 +7,7 @@ import { createPracticeWiring, type PracticeWiringDependencies } from '../../src
 import { BUILTIN_WARMUP_ID } from '../../src/practice/warmup-template';
 import { builtinWarmupName, newSongName, type AppLocale } from '../../src/i18n/catalog';
 import { isYouTubeTemplate, LocalPracticeStore, type PracticeTemplate } from '../../src/storage/local-store';
-import { guideEventsOf, referenceEventsForSection, type ReferencePitchEvent } from '../../src/practice/reference-pitch';
+import { guideEventsOf, referenceEventsForSection, replaceReferenceInSection, type ReferencePitchEvent } from '../../src/practice/reference-pitch';
 import type { ReferenceAnalysisOptions } from '../../src/audio/reference-analysis';
 import type { PracticeVisitFailure } from '../../src/ui/app';
 import { noteToMidi } from '../../src/ui/pitch-chart';
@@ -2018,7 +2018,7 @@ describe('saved sections, key and tempo saves and the last practice song (redesi
 // time, the automatic reference of an opened song and opening a song with a range from 내 곡. Deciding tests (a)-(o) of
 // the R1-4a plan are named in each title.
 describe('R1-4 wiring (redesign §4 R1-4)', () => {
-  type WriteKind = 'segment' | 'last-practiced' | 'reference';
+  type WriteKind = 'segment' | 'last-practiced' | 'reference' | 'guide';
   interface PendingWrite {
     kind: WriteKind;
     templateId: string;
@@ -2068,8 +2068,8 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       records.set(templateId, updated);
       return updated;
     };
-    const write = (kind: WriteKind, templateId: string, payload: unknown, changes: Partial<PracticeTemplate>) => new Promise<PracticeTemplate>((resolve, reject) => {
-      const pending = { kind, templateId, payload, resolve: () => resolve(update(templateId, changes)), reject };
+    const write = (kind: WriteKind, templateId: string, payload: unknown, changes: Partial<PracticeTemplate> | (() => Partial<PracticeTemplate>)) => new Promise<PracticeTemplate>((resolve, reject) => {
+      const pending = { kind, templateId, payload, resolve: () => resolve(update(templateId, typeof changes === 'function' ? changes() : changes)), reject };
       writes.push(pending);
       if (autoResolve.has(kind)) {
         pending.resolve();
@@ -2100,11 +2100,9 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       setLastPracticeTemplateId: async () => undefined,
       updateTemplateLastPracticedAt: (templateId, at) => write('last-practiced', templateId, at, { lastPracticedAt: at }),
       updateTemplateReferencePitches: (templateId, referencePitches, updatedAt) => write('reference', templateId, referencePitches, { referencePitches, updatedAt }),
-      replaceTemplateReferenceInSection: async (): Promise<never> => {
-        throw new Error('This test writes no guide reference');
-      },
+      replaceTemplateReferenceInSection: (templateId, section, guide, updatedAt) => write('guide', templateId, { section, guide }, () => ({ referencePitches: replaceReferenceInSection(records.get(templateId)?.referencePitches ?? [], section, guide), updatedAt })),
       removeTemplateReferenceOrigin: async (): Promise<never> => {
-        throw new Error('This test writes no guide reference');
+        throw new Error('This test removes no guide reference');
       }
     };
     const audio = {
@@ -2173,6 +2171,47 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
   function audioFile(name: string): File {
     return new File(['local audio'], name, { type: 'audio/mpeg' });
   }
+
+  describe('the guide reference of a take waits for the saves before it (R3-5)', () => {
+    const SECTION = { startSec: 10, endSec: 20 };
+    const GUIDE = guideEventsOf([{ startSec: 11, endSec: 13, midi: 60 }], SECTION);
+
+    it('starts its write only after an earlier range save settled, and a later save of another kind waits for it', async () => {
+      const harness = createR14Harness([songTemplate('a')]);
+      await openInPractice(harness, 'a');
+      const range = harness.handlers.onPracticeRangeChange('a', { startSec: 5, endSec: 30, sourceDurationSec: 120 });
+      await ticks();
+
+      const guide = harness.handlers.onSaveTakeGuide('a', SECTION, GUIDE, true);
+      await ticks();
+
+      expect(harness.writesOf('segment')).toHaveLength(1);
+      expect(harness.writesOf('guide')).toHaveLength(0);
+      harness.writesOf('segment')[0]?.resolve();
+      await range;
+      await vi.waitFor(() => expect(harness.writesOf('guide')).toHaveLength(1));
+      harness.writesOf('guide')[0]?.resolve();
+      await expect(guide).resolves.toBe('saved');
+      expect(harness.records.get('a')?.referencePitches).toEqual(GUIDE.concat([{ timeSec: 20, midi: null, origin: 'take' }]));
+    });
+
+    it('keeps the first guide when a second one is asked before the first settled', async () => {
+      const harness = createR14Harness([songTemplate('a')]);
+      await openInPractice(harness, 'a');
+      const other = guideEventsOf([{ startSec: 31, endSec: 33, midi: 65 }], { startSec: 30, endSec: 40 });
+
+      const first = harness.handlers.onSaveTakeGuide('a', SECTION, GUIDE, true);
+      const second = harness.handlers.onSaveTakeGuide('a', { startSec: 30, endSec: 40 }, other, true);
+      await ticks();
+      expect(harness.writesOf('guide')).toHaveLength(1);
+      harness.writesOf('guide')[0]?.resolve();
+      await vi.waitFor(() => expect(harness.writesOf('guide')).toHaveLength(2));
+      harness.writesOf('guide')[1]?.resolve();
+
+      await expect(Promise.all([first, second])).resolves.toEqual(['saved', 'saved']);
+      expect(harness.records.get('a')?.referencePitches?.map((event) => event.timeSec)).toEqual([10, 11, 13, 20, 30, 31, 33, 40]);
+    });
+  });
 
   describe('adding a song from a file', () => {
     function addHarness(templates: readonly PracticeTemplate[] = []) {

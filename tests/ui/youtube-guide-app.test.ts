@@ -252,6 +252,18 @@ describe('a YouTube song in Practice with a reference made from a take (redesign
       expect(row()).not.toBeNull();
     });
 
+    it('does not keep the question when the sheet is closed with its own button and opened again', async () => {
+      await openSheetWith({ onReleaseTakeGuide: async () => undefined });
+      control('[data-action="release-guide"]').click();
+      expect(root.querySelector('[data-guide-release-dialog]')).not.toBeNull();
+
+      control('[data-action="close-sheet"]').click();
+      control('[data-action="open-practice-settings"]').click();
+
+      expect(root.querySelector('[data-guide-release-dialog]')).toBeNull();
+      expect(row()).not.toBeNull();
+    });
+
     it('asks again after the sheet was closed and opened: the question does not stay', async () => {
       const app = await openSheetWith({ onReleaseTakeGuide: async () => undefined });
       control('[data-action="release-guide"]').click();

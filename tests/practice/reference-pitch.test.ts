@@ -790,6 +790,14 @@ describe('replacing the reference inside a section', () => {
     expect(result.filter((event) => event.timeSec === 20)).toEqual([]);
   });
 
+  it('keeps an event just before A that rounds to the same millisecond as the rest at A: the guide never overwrites an event outside', () => {
+    const justBefore: ReferencePitchEvent = { timeSec: 9.9996, midi: 70, origin: 'manual' };
+    const result = replaceReferenceInSection([justBefore], section, guide());
+    expect(result[0]).toBe(justBefore);
+    expect(result.filter((event) => Math.abs(event.timeSec - 10) < 0.001)).toEqual([justBefore]);
+    expect(result.map((event) => event.timeSec)).toEqual([9.9996, 11, 12, 20]);
+  });
+
   it('keeps events after B whatever the length of the video: nothing is trimmed with a length of 0, unknown or shorter than B', () => {
     const late: ReferencePitchEvent = { timeSec: 300, midi: 65, origin: 'manual' };
     const result = replaceReferenceInSection([late], section, guide());
