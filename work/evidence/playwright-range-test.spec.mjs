@@ -299,6 +299,25 @@ test.describe('from Settings', () => {
     await expect(page.locator('[data-range-stage]')).toHaveText('1 / 2 낮은 쪽');
   });
 
+  test('centres the ladder, before a voice is heard, on the edge of the stored range for the stage', async ({ page }) => {
+    await seedStore(page, { settings: { rangeTests: [{ comfortLow: 55, comfortHigh: 67, strainHigh: null, measuredAt: Date.now() - 86_400_000 }] } });
+    await page.goto('/');
+    await page.locator('[data-action="open-settings"]').click();
+    await page.locator('[data-action="open-range-test"]').click();
+    await listening(page);
+    await page.evaluate(() => window.__tone(0));
+    await page.waitForTimeout(600);
+    const middle = () => page.locator('[data-range-cell]').nth(3).getAttribute('data-range-cell');
+    expect(await middle()).toBe('55');
+    await page.evaluate((hz) => window.__tone(hz), G3);
+    await expect(cell(page, 55)).toHaveAttribute('data-mark', 'comfortable', { timeout: 10_000 });
+    await page.evaluate(() => window.__tone(0));
+    await page.waitForTimeout(600);
+    await page.locator('[data-action="range-done"]').click();
+    await expect(page.locator('[data-range-stage]')).toHaveText('2 / 2 높은 쪽');
+    expect(await middle()).toBe('67');
+  });
+
   test('stops on the background and goes on only with "이어서 하기", keeping the recorded notes', async ({ page }) => {
     await seedStore(page, {});
     await page.goto('/');
