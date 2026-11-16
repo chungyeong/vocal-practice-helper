@@ -304,6 +304,11 @@ test.describe('the comparison', () => {
     await page.locator('[data-action="review-compare"]').click();
     await page.locator('[data-compare-layer] [data-action="review-use-as-guide"]').click();
     await expect(page.locator('[data-compare-layer] [data-guide-dialog]')).toBeVisible();
+    // The question is over the layer, so its own button takes the press (Playwright refuses a press on a covered button).
+    await page.locator('[data-action="cancel-guide-replace"]').click();
+    await expect(page.locator('[data-guide-dialog]')).toHaveCount(0);
+    await page.locator('[data-compare-layer] [data-action="review-use-as-guide"]').click();
+    await expect(page.locator('[data-compare-layer] [data-guide-dialog]')).toBeVisible();
 
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('vocaldrill:back')));
     await expect(page.locator('[data-guide-dialog]')).toHaveCount(0);

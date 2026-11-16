@@ -779,8 +779,6 @@ input, select {
 .take-guide-message, .take-guide-none, .take-guide-saved { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); text-align: center; }
 .take-guide-message { color: var(--color-danger); }
 .take-guide-message:empty { display: none; }
-/* The question sits over the sheet (z-index 3) and over the comparison (z-index 4) that asks it. */
-.guide-dialog { z-index: 5; }
 .take-review-actions .guide-dialog .button { inline-size: auto; }
 .take-review-details { font-size: var(--text-sm); }
 .take-review-details summary { min-block-size: var(--control-height); color: var(--color-primary); font-weight: 750; text-align: center; }
