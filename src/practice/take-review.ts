@@ -2,7 +2,7 @@ import type { DetectedPitch } from '../audio/pitch';
 import type { SavedSection } from '../domain/sections';
 import type { TakeInfo } from '../storage/local-store';
 import { noteToMidi } from '../ui/pitch-chart';
-import { dropShortReferenceExcursions, heldReferenceAt, type ReferenceOrigin, type ReferencePitchEvent } from './reference-pitch';
+import { dropShortReferenceExcursions, heldReferenceAt, type GuideNote, type ReferenceOrigin, type ReferencePitchEvent } from './reference-pitch';
 import { resolveFrameTarget, summarizeTake, targetDeviationCents, type TakeFrame } from './target-pitch';
 
 // redesign-2026-11.md §6 "R3-2 구현 기준": what a section take says about the voice against the song. Lengths and
@@ -16,6 +16,10 @@ const SPOT_MIN_SEC = 0.3;
 const SEMITONE_MAX_CENTS = 150;
 const MAX_LISTED_SPOTS = 3;
 const LONG_NOTE_MIN_SEC = 0.8;
+// redesign-2026-11.md §6 R3-5: a stretch this long becomes a note of the guide reference made from a take.
+const GUIDE_NOTE_MIN_SEC = 0.3;
+const MIN_GUIDE_MIDI = 24;
+const MAX_GUIDE_MIDI = 108;
 const LONG_NOTE_MIN_COVERAGE = 0.6;
 const STEADY_BAND_CENTS = 25;
 const STEADY_MIN_SHARE = 0.8;
@@ -385,12 +389,23 @@ function sungSec(note: SungNote): number {
 
 /** Without a reference: stretches of connected frames that stay within 40 cents of the median so far, of 0.8 s or more. */
 function freeNotes(frames: readonly ReviewFrame[]): SungNote[] {
-  const notes: SungNote[] = [];
+  return freeStretches(frames)
+    .filter((run) => stretchSec(run) + EPSILON >= LONG_NOTE_MIN_SEC)
+    .map((run) => ({ startSec: run[0].sourceSec, endSec: run[run.length - 1].sourceSec + run[run.length - 1].lengthSec, frames: run }));
+}
+
+/** The frame lengths of a stretch added up. */
+function stretchSec(run: readonly ReviewFrame[]): number {
+  return run.reduce((sum, frame) => sum + frame.lengthSec, 0);
+}
+
+/** Runs of connected frames where each frame stays within 40 cents of the median of the run so far. */
+function freeStretches(frames: readonly ReviewFrame[]): ReviewFrame[][] {
+  const runs: ReviewFrame[][] = [];
   let run: ReviewFrame[] = [];
   const close = () => {
-    const last = run.at(-1);
-    if (last && run.reduce((sum, frame) => sum + frame.lengthSec, 0) + EPSILON >= LONG_NOTE_MIN_SEC) {
-      notes.push({ startSec: run[0].sourceSec, endSec: last.sourceSec + last.lengthSec, frames: run });
+    if (run.length > 0) {
+      runs.push(run);
     }
     run = [];
   };
@@ -402,7 +417,7 @@ function freeNotes(frames: readonly ReviewFrame[]): SungNote[] {
     run.push(frame);
   });
   close();
-  return notes;
+  return runs;
 }
 
 function longNoteStats(notes: readonly SungNote[], startSec: number): LongNoteStats | null {
@@ -434,6 +449,43 @@ function noteVerdict(note: SungNote): 'steady' | 'droop' | 'unsteady' {
 interface SectionRange {
   startSec: number;
   endSec: number;
+}
+
+/**
+ * The notes a section take makes as the guide reference (redesign §6 R3-5): the voiced frames inside A up to B read
+ * as in a take without a reference (R3-2 smoothing, stretches that stay within 40 cents), one note per stretch of
+ * 0.3 s of frame time. A note starts and ends at the source time of the first and last frame of its stretch, sits
+ * on the semitone nearest to the median of the smoothed pitch, and is at the original key (the key of the take is
+ * subtracted). A note outside MIDI 24 to 108 is dropped. Notes never overlap, as the stretches are in time order.
+ */
+export function guideNotesOfTake(input: ReviewTake): GuideNote[] {
+  const { section, semitones } = input.take;
+  if (!section) {
+    return [];
+  }
+  const frames = usedFrames(input.pitchSamples, section, [], false, 0);
+  applySmoothing(frames);
+  return freeStretches(frames)
+    .filter((run) => stretchSec(run) + EPSILON >= GUIDE_NOTE_MIN_SEC)
+    .map((run) => ({
+      startSec: run[0].sourceSec,
+      endSec: run[run.length - 1].sourceSec,
+      midi: Math.round(medianOf(run.map((frame) => frame.smoothed)) / 100) - semitones
+    }))
+    .filter((note) => note.midi >= MIN_GUIDE_MIDI && note.midi <= MAX_GUIDE_MIDI);
+}
+
+export type GuideOffer = 'none' | 'button' | 'no-notes';
+
+/**
+ * What the review shows about using a take as the guide reference: nothing (not a YouTube section take, or too
+ * little voice), the button, or the line that no note was held long enough.
+ */
+export function guideOffer(input: ReviewTake, review: TakeReview): GuideOffer {
+  if (input.take.source !== 'youtube' || input.take.mode !== 'section' || input.take.section === null || review.shortVoice) {
+    return 'none';
+  }
+  return guideNotesOfTake(input).length > 0 ? 'button' : 'no-notes';
 }
 
 /** Whether two ranges have the same start and the same end within 0.05 s. */
