@@ -21,6 +21,17 @@ export function reviewAudioStartSec(input: {
   return Math.max(0, audioSec);
 }
 
+/**
+ * Where in the take audio a song time is heard: the pass start plus the time since the section start at the tempo (no
+ * lead-in, unlike a spot). Null when the take does not know when its pass began.
+ */
+export function compareAudioSec(input: { passStartAudioMs: number | null; sectionStartSec: number; sourceSec: number; tempoRate: number }): number | null {
+  if (input.passStartAudioMs === null) {
+    return null;
+  }
+  return Math.max(0, input.passStartAudioMs / 1_000 + (input.sourceSec - input.sectionStartSec) / input.tempoRate);
+}
+
 /** The song time heard at a position of the take audio, kept inside the section; null without a pass start. */
 export function reviewSourceSecAt(audioSec: number, passStartAudioMs: number | null, startSec: number, endSec: number, tempoRate: number): number | null {
   if (passStartAudioMs === null) {
