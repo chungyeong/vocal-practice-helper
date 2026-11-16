@@ -5,6 +5,8 @@ import { formatNoteName, type NoteNotation } from './note-notation';
 import { projectReviewGraph, type LaneFrame } from './pitch-chart';
 import { compareButtonMarkup } from './take-compare-screen';
 import { escapeAttribute, escapeHtml } from './practice-screen';
+import { guideMarkup } from './take-guide-markup';
+import type { GuideView } from './take-guide-controller';
 
 /**
  * The result of a section take (redesign §6 R3-2) as markup: the content of the S5 sheet over Practice and of the
@@ -34,6 +36,8 @@ export interface TakeReviewModel {
   /** An earlier take of the same section and key can be compared with (redesign §6 R3-3). */
   canCompare: boolean;
   detailsOpen: boolean;
+  /** The button that makes the take the guide reference of its section (redesign §6 R3-5); null shows none. */
+  guide?: GuideView | null;
 }
 
 export const GRAPH_WIDTH = 400;
@@ -170,7 +174,7 @@ function actionsMarkup(model: TakeReviewModel): string {
     ? `<button class="button button-secondary" type="button" data-action="review-practice-spot">${escapeHtml(copy.practiceSpot(formatReviewTime(spot.offsetSec)))}</button>`
     : '';
   const compare = model.canCompare && !model.review.shortVoice ? compareButtonMarkup(model.locale) : '';
-  return `<div class="take-review-actions" data-review-actions><button class="button button-primary button-wide" type="button" data-action="review-sing-again">${escapeHtml(copy.singAgain)}</button>${practice}${compare}</div>`;
+  return `<div class="take-review-actions" data-review-actions><button class="button button-primary button-wide" type="button" data-action="review-sing-again">${escapeHtml(copy.singAgain)}</button>${practice}${compare}${guideMarkup(model.locale, model.guide ?? null)}</div>`;
 }
 
 function detailsMarkup(model: TakeReviewModel): string {

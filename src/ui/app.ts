@@ -98,6 +98,7 @@ import { takeCompareLayerMarkup } from './take-compare-screen';
 import { historyScreenMarkup, type HistoryEntry, type HistoryScreenState } from './history-screen';
 import { historyRowOf, historySummaryOf, visibleRows, type HistorySummary } from '../practice/history-list';
 import { createTakeCompareController } from './take-compare-controller';
+import { createTakeGuideController, type GuideSurface } from './take-guide-controller';
 import { createRangeTestController } from './range-test-controller';
 import { rangeTestMarkup, updateRangeTestLive, type RangeTestScreenState } from './range-test-screen';
 import { addSongSheetMarkup, copiedLinkButtonMarkup, mrCatalogBodyMarkup, mySongsScreenMarkup, type CatalogSheetState, type CopiedLink, type SongTakes } from './my-songs-screen';
@@ -960,6 +961,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   // Every sheet and confirmation dialog the app shows over a view (redesign §4 R1-5): the banner hides meanwhile.
   const overlayOpen = () => takeCompare.isOpen
+    || takeGuide.dialogSurface() !== null
     || (view === 'practice' && (openSheet !== null || recordingPreflightVisible))
     || (isTabView(view) && addSongSheetOpen)
     || (view === 'my-songs' && pendingTemplateDeletion !== null)
@@ -1544,6 +1546,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   // The take result (redesign §6 R3-2): the S5 sheet over Practice, with the audio of the take and the spot it plays from.
+  // The button that makes a take the guide reference of its section (redesign §6 R3-5), in the result and in the comparison.
+  const takeGuide = createTakeGuideController({
+    save: (templateId, section, guide, confirmed) => new Promise((resolve) => {
+      if (!options.onSaveTakeGuide) {
+        throw new Error('No writer for the guide reference of a take.');
+      }
+      resolve(options.onSaveTakeGuide(templateId, section, guide, confirmed));
+    }),
+    onChange: (surface) => drawGuide(surface)
+  });
   const takeReview = createTakeReviewController({
     createAudio: (url) => (options.createReviewAudio ? options.createReviewAudio(url) : new Audio(url)),
     createObjectUrl: playableObjectUrl,
@@ -1551,7 +1563,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     requestFrame: (callback) => window.requestAnimationFrame(callback),
     cancelFrame: (id) => window.cancelAnimationFrame(id),
     onChange: () => drawTakeReviewSheet(),
-    onPlayhead: (sourceSec) => moveReviewPlayhead(sourceSec)
+    onPlayhead: (sourceSec) => moveReviewPlayhead(sourceSec),
+    onClosed: () => takeGuide.end('review')
   });
   // The comparison of two takes of one section (redesign §6 R3-3, S6): a full-screen layer over Practice or over the
   // full screen result of a past take, with the audio of each take read only when it is played.
@@ -1563,6 +1576,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     cancelFrame: (id) => window.cancelAnimationFrame(id),
     onChange: () => drawTakeCompare(),
     onPlayhead: (sourceSec) => moveComparePlayhead(sourceSec),
+    onClosed: () => takeGuide.end('compare'),
     readTakeAudio: (recordingId) => new Promise<LocalRecording | null>((resolve) => {
       if (!options.onOpenSavedRecording) {
         throw new Error('No reader for saved recordings.');
@@ -1573,7 +1587,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   const takeCompareNow = (): string => {
     const model = takeCompare.isOpen ? takeCompare.model(locale, noteNotation) : null;
-    return model ? takeCompareLayerMarkup(model, localizeAppCopy(locale, S.resultPreviewUnavailable)) : '';
+    return model ? takeCompareLayerMarkup({ ...model, guide: takeGuide.view('compare') }, localizeAppCopy(locale, S.resultPreviewUnavailable)) : '';
   };
 
   /** Draws the layer again from the state as it is now, keeping its scroll position and the focused control. */
@@ -1656,9 +1670,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     const songName = view === 'practice' ? practiceTemplate.name : reviewScreen?.songName ?? '';
+    const songThereForCompare = view === 'practice' || reviewScreen?.actions === true;
     if (!takeCompare.open({ recording: reviewed.recording, songTakes: reviewed.songTakes, songName, sections: reviewed.sections })) {
       return;
     }
+    takeGuide.begin('compare', songThereForCompare ? reviewed.input : null, reviewed.review);
     takeReview.stop();
     if (view === 'practice') {
       openSheet = null;
@@ -1727,6 +1743,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       case 'compare-toggle-repeat':
         takeCompare.toggleRepeat();
         return true;
+      case 'review-use-as-guide':
+        takeGuide.press('compare');
+        return true;
+      case 'confirm-guide-replace':
+        takeGuide.confirm('compare');
+        return true;
+      case 'cancel-guide-replace':
+        takeGuide.cancel('compare');
+        return true;
       default:
         return false;
     }
@@ -1756,13 +1781,19 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // and after it is answered the take is armed and the pass played (redesign §6 R3-2).
   let singAgainStage: 'waiting-for-microphone' | 'asked' | null = null;
 
+  /** What the result shows now, with the state of its guide button (redesign §6 R3-5). */
+  const reviewModel = (actions: boolean) => {
+    const model = takeReview.model(locale, noteNotation, actions);
+    return model ? { ...model, guide: takeGuide.view('review') } : null;
+  };
+
   const takeReviewScreenNow = (): string => {
-    const model = view === 'take-review' ? takeReview.model(locale, noteNotation, reviewScreen?.actions ?? false) : null;
+    const model = view === 'take-review' ? reviewModel(reviewScreen?.actions ?? false) : null;
     return model ? takeReviewScreenMarkup(model) : '';
   };
 
   const takeReviewSheetNow = (): string => {
-    const model = view === 'practice' ? takeReview.model(locale, noteNotation, true) : null;
+    const model = view === 'practice' ? reviewModel(true) : null;
     return model ? takeReviewSheetMarkup(model) : '';
   };
 
@@ -1773,7 +1804,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     const layer = root.querySelector<HTMLElement>('[data-sheet-layer="take-review"]');
-    const sheet = view === 'practice' ? takeReview.model(locale, noteNotation, true) : null;
+    const sheet = view === 'practice' ? reviewModel(true) : null;
     if (!layer || !sheet) {
       return;
     }
@@ -1830,10 +1861,36 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     line.removeAttribute('hidden');
   };
 
+  /**
+   * Draws the surface of a guide button again after its state changed, and puts the focus where the student is: on the
+   * question while it asks, on the button after it closed, on the saved line in place of the button.
+   */
+  const drawGuide = (surface: GuideSurface) => {
+    const phase = takeGuide.view(surface)?.phase;
+    if (surface === 'compare') {
+      drawTakeCompare();
+    } else {
+      drawTakeReviewSheet();
+    }
+    const scope = surface === 'compare' ? '[data-compare-layer]' : view === 'take-review' ? '[data-take-review-screen]' : '[data-sheet="take-review"]';
+    const focusSelector = phase === 'confirm' ? '[data-action="cancel-guide-replace"]' : phase === 'saved' ? '[data-guide-saved]' : '[data-guide-button]';
+    if (phase !== 'saving') {
+      root.querySelector<HTMLElement>(`${scope} ${focusSelector}`)?.focus();
+    }
+    reportOverlayState();
+  };
+
+  /** Starts the guide button of the result that was just opened; it shows only while the song of the take is there. */
+  const beginReviewGuide = (songThere: boolean) => {
+    const reviewed = takeReview.current;
+    takeGuide.begin('review', songThere ? reviewed?.input ?? null : null, reviewed?.review ?? null);
+  };
+
   const openTakeReviewSheet = (input: { recording: LocalRecording; songTakes: readonly ReviewTake[] | null }) => {
     if (!takeReview.open({ ...input, sections: practiceSections })) {
       return;
     }
+    beginReviewGuide(true);
     openSheet = 'take-review';
     render();
     const sheet = root.querySelector<HTMLElement>('[data-sheet="take-review"]');
@@ -2230,6 +2287,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     // A section take read from the store opens the take review in the place of the result page (redesign §6 R3-2).
     if (review && takeReview.open({ recording: localRecording, songTakes: review.songTakes, sections: review.sections })) {
       reviewScreen = { songSec: review.songSec, actions: review.songSec !== null, songName: review.songName };
+      beginReviewGuide(reviewScreen.actions);
       navigate('take-review');
       return;
     }
@@ -2388,6 +2446,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if ((action === 'review-practice-spot' || action === 'review-sing-again') && view === 'take-review') {
       openSongOfPastTake(action === 'review-sing-again');
+      return true;
+    }
+    if (action === 'review-use-as-guide') {
+      takeGuide.press('review');
+      return true;
+    }
+    if (action === 'confirm-guide-replace') {
+      takeGuide.confirm('review');
+      return true;
+    }
+    if (action === 'cancel-guide-replace') {
+      takeGuide.cancel('review');
       return true;
     }
     if (action === 'review-practice-spot') {
@@ -2558,6 +2628,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   /** Closes the dialog open on the current view like its cancel control; the topmost one first. Returns whether one was open. */
   const closeOpenDialog = (): boolean => {
+    // The question before a take replaces the notes of a section closes first, over the layer that asks it (redesign §6 R3-5).
+    if (takeGuide.closeDialog()) {
+      return true;
+    }
     // The comparison is the topmost layer: its "then" list closes first, then the comparison (redesign §6 R3-3).
     if (takeCompare.isOpen) {
       if (takeCompare.model(locale, noteNotation)?.picking) {

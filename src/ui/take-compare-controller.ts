@@ -5,6 +5,7 @@ import { compareAudioSec, reviewSourceSecAt } from '../practice/take-review-play
 import { compareDefault, sectionNameFor, type ReviewTake } from '../practice/take-review';
 import { takeOf, type LocalRecording } from '../storage/local-store';
 import type { NoteNotation } from './note-notation';
+import type { GuideView } from './take-guide-controller';
 import type { ReviewAudio } from './take-review-controller';
 
 // redesign-2026-11.md §6 R3-3: the comparison of two takes of one section (S6): both curves on one time axis, one
@@ -37,6 +38,8 @@ export interface TakeCompareModel {
   heard: Side | null;
   /** The audio of a take could not be read or played. */
   failed: boolean;
+  /** The button that makes this take the guide reference of its section (redesign §6 R3-5); null shows none. */
+  guide?: GuideView | null;
 }
 
 export interface TakeCompareControllerDeps {
@@ -51,6 +54,8 @@ export interface TakeCompareControllerDeps {
   onPlayhead(sourceSec: number): void;
   /** Reads a stored recording with its audio; null when it is gone. */
   readTakeAudio(recordingId: string): Promise<LocalRecording | null>;
+  /** The comparison closed. */
+  onClosed?(): void;
 }
 
 export interface TakeCompareSource {
@@ -349,6 +354,7 @@ export function createTakeCompareController(deps: TakeCompareControllerDeps): Ta
         releaseSide(state.now);
         releaseSide(state.then);
         state = null;
+        deps.onClosed?.();
       }
     },
     get isOpen() {

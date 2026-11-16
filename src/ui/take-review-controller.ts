@@ -37,6 +37,8 @@ export interface TakeReviewControllerDeps {
   onChange(): void;
   /** The playhead moved (a song time) or stopped (null); it moves without a redraw. */
   onPlayhead(sourceSec: number | null): void;
+  /** The take being reviewed is gone: closed, or replaced by another one. */
+  onClosed?(): void;
 }
 
 /** What the app hands over when a section take is to be reviewed. */
@@ -49,6 +51,7 @@ export interface TakeReviewSource {
 }
 
 interface OpenReview {
+  input: ReviewTake;
   recording: LocalRecording;
   take: TakeInfo & { section: { startSec: number; endSec: number } };
   review: TakeReview;
@@ -76,6 +79,9 @@ export interface TakeReviewController {
   readonly isOpen: boolean;
   /** The take being reviewed, as the app keeps it. */
   readonly current: {
+    /** The take as the review reads it, and its review. */
+    input: ReviewTake;
+    review: TakeReview;
     recording: LocalRecording;
     section: { startSec: number; endSec: number };
     take: TakeInfo;
@@ -119,6 +125,7 @@ export function createTakeReviewController(deps: TakeReviewControllerDeps): Take
   };
 
   const release = (open: OpenReview) => {
+    deps.onClosed?.();
     stopSilently(open);
     if (open.audio && open.stopOnEnd) {
       open.audio.removeEventListener('ended', open.stopOnEnd);
@@ -181,6 +188,7 @@ export function createTakeReviewController(deps: TakeReviewControllerDeps): Take
       const review = reviewTake(current);
       const previous = source.songTakes ? pickPreviousTake(current, source.songTakes) : null;
       state = {
+        input: current,
         recording,
         take: { ...take, section: take.section },
         review,
@@ -212,7 +220,7 @@ export function createTakeReviewController(deps: TakeReviewControllerDeps): Take
     },
     get current() {
       return state
-        ? { recording: state.recording, section: state.take.section, take: state.take, spots: state.review.spots, selectedSpot: state.selectedSpot, songTakes: state.songTakes, sections: state.sections }
+        ? { input: state.input, review: state.review, recording: state.recording, section: state.take.section, take: state.take, spots: state.review.spots, selectedSpot: state.selectedSpot, songTakes: state.songTakes, sections: state.sections }
         : null;
     },
     model(locale, notation, actions) {
