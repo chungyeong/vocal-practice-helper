@@ -3,6 +3,7 @@ import { normalizeSavedSections, type SavedSection } from '../domain/sections';
 import type { DetectedPitch } from '../audio/pitch';
 import type { WarmupDirection, WarmupKind } from '../domain/music';
 import type { ReferencePitchEvent } from '../practice/reference-pitch';
+import { MAX_RANGE_TESTS, type RangeTest } from '../practice/range-test';
 import type { ReviewTake } from '../practice/take-review';
 import { normalizeLanguagePreference, YOUTUBE_VIDEO_NAMES, type LanguagePreference } from '../i18n/catalog';
 import { youtubeSongName } from '../youtube/link';
@@ -41,6 +42,33 @@ export interface AppSettings {
   practiceVisited: boolean;
   /** Record the whole song as one take instead of the next repeat (redesign §6 R3-1 곡 전체 녹음); off by default. */
   wholeSongRecording: boolean;
+  /** The measured vocal ranges, newest first by measuredAt, at most 20 (redesign §6 R3-4); the first is the current one. */
+  rangeTests: readonly RangeTest[];
+}
+
+function isMidiInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 127;
+}
+
+/**
+ * The stored range tests that this version can read: an entry whose comfortable range is not two MIDI integers in order
+ * or whose time is not a number is dropped, a strain note that is not above the comfortable range reads as none; newest
+ * first by time (of equal times the stored order), at most 20.
+ */
+function normalizeRangeTests(value: unknown): RangeTest[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const tests: RangeTest[] = [];
+  for (const entry of value as Array<Partial<RangeTest> | null>) {
+    if (!entry || !isMidiInteger(entry.comfortLow) || !isMidiInteger(entry.comfortHigh) || entry.comfortHigh < entry.comfortLow
+      || typeof entry.measuredAt !== 'number' || !Number.isFinite(entry.measuredAt)) {
+      continue;
+    }
+    const strainHigh = isMidiInteger(entry.strainHigh) && entry.strainHigh > entry.comfortHigh ? entry.strainHigh : null;
+    tests.push({ comfortLow: entry.comfortLow, comfortHigh: entry.comfortHigh, strainHigh, measuredAt: entry.measuredAt });
+  }
+  return tests.sort((left, right) => right.measuredAt - left.measuredAt).slice(0, MAX_RANGE_TESTS);
 }
 
 /**
@@ -650,7 +678,8 @@ export class LocalPracticeStore {
       showReference: typeof saved?.showReference === 'boolean' ? saved.showReference : true,
       onboardingCompleted: saved?.onboardingCompleted === true,
       practiceVisited: saved?.practiceVisited === true,
-      wholeSongRecording: saved?.wholeSongRecording === true
+      wholeSongRecording: saved?.wholeSongRecording === true,
+      rangeTests: normalizeRangeTests(saved?.rangeTests)
     };
   }
 

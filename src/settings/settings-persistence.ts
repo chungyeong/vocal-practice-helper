@@ -8,6 +8,7 @@ export type SettingsField =
   | 'noteNotation'
   | 'showReference'
   | 'wholeSongRecording'
+  | 'rangeTests'
   | 'onboardingCompleted'
   | 'practiceVisited';
 

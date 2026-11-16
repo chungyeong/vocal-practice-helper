@@ -5,9 +5,11 @@ import {
   appSourceCopy as S,
   libraryCopy,
   localizeAppCopy,
+  keyLabel,
   microphoneGateCopy,
   pitchShiftCapabilityMessage,
   practiceScreenCopy,
+  rangeTestCopy,
   sectionCopy,
   takeReviewCopy,
   youtubeCopy,
@@ -530,11 +532,43 @@ export function updateReferenceRerun(root: HTMLElement, progress: string | null)
   }
 }
 
+/** The S4a chip next to the key (redesign §6 R3-4): the recommended key, or the way to find the range it needs. */
+export type KeyChipState =
+  | { kind: 'none' }
+  | { kind: 'find'; disabled: boolean }
+  | { kind: 'recommend'; semitones: number; pressed: boolean; disabled: boolean };
+
 export interface KeyRowOptions {
   locale: AppLocale;
   semitoneText: string;
   pitchShiftEnabled: boolean;
   pitchShiftReason: PitchShiftFailureReason | null;
+  chip?: KeyChipState;
+}
+
+/** The chip as the key row holds it: the recommended key applies it, a pressed one is the key now, the find chip opens S10. */
+export function keyChipMarkup(locale: AppLocale, chip: KeyChipState): string {
+  const copy = rangeTestCopy(locale);
+  if (chip.kind === 'none') {
+    return '';
+  }
+  if (chip.kind === 'find') {
+    return `<button class="button button-secondary key-chip" type="button" data-action="open-range-test" data-range-origin="practice" data-key-chip="find"${chip.disabled ? ' disabled' : ''}>${escapeHtml(copy.findChip)}</button>`;
+  }
+  const pressed = chip.pressed ? ' key-chip-pressed' : '';
+  return `<button class="button button-secondary key-chip${pressed}" type="button" data-action="apply-recommended-key" data-key-chip="recommend" data-recommended-key="${chip.semitones}" aria-pressed="${chip.pressed}" aria-label="${escapeAttribute(copy.recommendChipLabel(keyLabel(locale, chip.semitones)))}"${chip.disabled ? ' disabled' : ''}>${escapeHtml(copy.recommendChip(chip.semitones))}</button>`;
+}
+
+/** Shows the chip in the open key row; nothing happens while S4a is not open. */
+export function updateKeyChip(root: ParentNode, locale: AppLocale, chip: KeyChipState): void {
+  const slot = root.querySelector<HTMLElement>('[data-key-chip-slot]');
+  if (!slot) {
+    return;
+  }
+  const markup = keyChipMarkup(locale, chip);
+  if (slot.innerHTML !== markup) {
+    slot.innerHTML = markup;
+  }
 }
 
 /** The S4a key row: −12…+12 from the next repetition, the pending key, and on a low-memory device why it is off. */
@@ -544,7 +578,7 @@ export function keyRowMarkup(options: KeyRowOptions): string {
   const capability = !options.pitchShiftEnabled && options.pitchShiftReason
     ? `<p class="capability-message">${escapeHtml(pitchShiftCapabilityMessage(options.locale, options.pitchShiftReason))}</p>`
     : '';
-  return `<div class="sheet-row" data-sheet-row="key"><span class="sheet-row-title">${S.keyLabel}</span><div class="practice-key-stepper" role="group" aria-label="${S.currentKeyControls}"><button class="button button-secondary key-stepper-button" type="button" data-action="shift-down" data-sheet-control="key-down" aria-label="${S.lowerKeyAction}"${disabled}>−</button><output data-practice-key>${escapeHtml(options.semitoneText)}</output><button class="button button-secondary key-stepper-button" type="button" data-action="shift-up" data-sheet-control="key-up" aria-label="${S.raiseKeyAction}"${disabled}>+</button><button class="button button-quiet key-reset" type="button" data-action="reset-key" data-sheet-control="key-reset">${S.originalKey}</button></div><p class="sheet-hint">${escapeHtml(copy.keyHint)}</p><p class="sheet-pending" data-key-pending hidden></p>${capability}</div>`;
+  return `<div class="sheet-row" data-sheet-row="key"><span class="sheet-row-title">${S.keyLabel}</span><div class="practice-key-stepper" role="group" aria-label="${S.currentKeyControls}"><button class="button button-secondary key-stepper-button" type="button" data-action="shift-down" data-sheet-control="key-down" aria-label="${S.lowerKeyAction}"${disabled}>−</button><output data-practice-key>${escapeHtml(options.semitoneText)}</output><button class="button button-secondary key-stepper-button" type="button" data-action="shift-up" data-sheet-control="key-up" aria-label="${S.raiseKeyAction}"${disabled}>+</button><button class="button button-quiet key-reset" type="button" data-action="reset-key" data-sheet-control="key-reset">${S.originalKey}</button></div><p class="sheet-hint">${escapeHtml(copy.keyHint)}</p><p class="sheet-pending" data-key-pending hidden></p><div class="key-chip-slot" data-key-chip-slot>${keyChipMarkup(options.locale, options.chip ?? { kind: 'none' })}</div>${capability}</div>`;
 }
 
 /** Shows the key a song will change to once its render is ready, while it plays at another one. */

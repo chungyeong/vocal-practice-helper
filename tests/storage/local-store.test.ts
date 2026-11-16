@@ -249,7 +249,7 @@ describe('LocalPracticeStore', () => {
   });
 
   it('persists the local theme, language, and advertising-consent settings without a network request', async () => {
-    const settings: AppSettings = { id: 'app-settings', theme: 'dark', language: 'zh-TW', adConsent: 'accepted', microphoneCalibrationCents: 12, noteNotation: 'korean', showReference: false, onboardingCompleted: true, practiceVisited: true, wholeSongRecording: true };
+    const settings: AppSettings = { id: 'app-settings', theme: 'dark', language: 'zh-TW', adConsent: 'accepted', microphoneCalibrationCents: 12, noteNotation: 'korean', showReference: false, onboardingCompleted: true, practiceVisited: true, wholeSongRecording: true, rangeTests: [{ comfortLow: 55, comfortHigh: 67, strainHigh: 69, measuredAt: 9 }] };
 
     await store.saveAppSettings(settings);
 
@@ -259,7 +259,7 @@ describe('LocalPracticeStore', () => {
   it('defaults language, microphone calibration, note notation, the reference display, onboarding and the practice visit for existing local settings', async () => {
     await expect(store.getAppSettings()).resolves.toEqual({
       id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-      onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false
+      onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false, rangeTests: []
     });
   });
 
@@ -286,10 +286,10 @@ describe('LocalPracticeStore', () => {
 
   it('keeps a finished onboarding and a visited Practice apart', async () => {
     const base = { id: 'app-settings', theme: 'system', language: 'ko', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true } as const;
-    await store.saveAppSettings({ ...base, onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false });
+    await store.saveAppSettings({ ...base, onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false, rangeTests: [] });
     await expect(store.getAppSettings()).resolves.toMatchObject({ onboardingCompleted: true, practiceVisited: false });
 
-    await store.saveAppSettings({ ...base, onboardingCompleted: false, practiceVisited: true, wholeSongRecording: false });
+    await store.saveAppSettings({ ...base, onboardingCompleted: false, practiceVisited: true, wholeSongRecording: false, rangeTests: [] });
     await expect(store.getAppSettings()).resolves.toMatchObject({ onboardingCompleted: false, practiceVisited: true });
   });
 
@@ -308,7 +308,7 @@ describe('LocalPracticeStore', () => {
     for (const noteNotation of ['both', 'korean', 'scientific'] as const) {
       await store.saveAppSettings({
         id: 'app-settings', theme: 'system', language: 'ko', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation, showReference: false,
-        onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false
+        onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false, rangeTests: []
       });
 
       await expect(store.getAppSettings()).resolves.toMatchObject({ noteNotation, showReference: false });
@@ -1040,7 +1040,7 @@ describe('LocalPracticeStore', () => {
   describe('last practice', () => {
     const defaultSettings: AppSettings = {
       id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-      onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false
+      onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false, rangeTests: []
     };
 
     it('reads no last practice song before one is stored', async () => {
@@ -1925,7 +1925,7 @@ describe('LocalPracticeStore', () => {
         showReference: true,
         onboardingCompleted: false,
         practiceVisited: false,
-        wholeSongRecording: false
+        wholeSongRecording: false, rangeTests: []
       };
 
       it('is off by default and for settings stored before it', async () => {
@@ -1940,6 +1940,70 @@ describe('LocalPracticeStore', () => {
 
         await rawPut(databaseName, 'appSettings', { ...baseSettings, wholeSongRecording: 'yes' });
         await expect(store.getAppSettings()).resolves.toMatchObject({ wholeSongRecording: false });
+      });
+    });
+
+    describe('range tests setting (R3-4)', () => {
+      const test = (measuredAt: number, extra: Record<string, unknown> = {}) => ({ comfortLow: 50, comfortHigh: 62, strainHigh: null, measuredAt, ...extra });
+      const baseSettings: AppSettings = {
+        id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both',
+        showReference: true, onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false, rangeTests: []
+      };
+
+      it('is empty for settings stored before it, or stored as something that is not a list', async () => {
+        await rawPut(databaseName, 'appSettings', { id: 'app-settings', theme: 'dark' });
+        await expect(store.getAppSettings()).resolves.toMatchObject({ theme: 'dark', rangeTests: [] });
+        await rawPut(databaseName, 'appSettings', { ...baseSettings, rangeTests: 'many' });
+        await expect(store.getAppSettings()).resolves.toMatchObject({ rangeTests: [] });
+      });
+
+      it('keeps what was saved, newest first, and a test with a strain note', async () => {
+        await store.saveAppSettings({ ...baseSettings, rangeTests: [test(300, { strainHigh: 66 }), test(200), test(100)] });
+        const read = (await store.getAppSettings()).rangeTests;
+        expect(read.map((entry) => entry.measuredAt)).toEqual([300, 200, 100]);
+        expect(read[0]).toEqual({ comfortLow: 50, comfortHigh: 62, strainHigh: 66, measuredAt: 300 });
+      });
+
+      it('drops entries that cannot be read and keeps the others', async () => {
+        await rawPut(databaseName, 'appSettings', {
+          ...baseSettings,
+          rangeTests: [
+            test(10), null, 'x', test(11, { comfortLow: 50.5 }), test(12, { comfortLow: -1 }), test(13, { comfortHigh: 128 }),
+            test(14, { comfortLow: 70, comfortHigh: 60 }), test(15, { measuredAt: Number.NaN }), test(16, { measuredAt: '16' }), test(17, { comfortLow: undefined }),
+            test(18, { comfortLow: 63 }), test(19, { comfortLow: 62 })
+          ]
+        });
+        await expect(store.getAppSettings()).resolves.toMatchObject({ rangeTests: [test(19, { comfortLow: 62 }), test(10)] });
+      });
+
+      it('reads a strain note that is not above the comfortable range, or not a note, as none', async () => {
+        await rawPut(databaseName, 'appSettings', { ...baseSettings, rangeTests: [test(3, { strainHigh: 62 }), test(2, { strainHigh: 61 }), test(1, { strainHigh: 63.5 })] });
+        expect((await store.getAppSettings()).rangeTests.map((entry) => entry.strainHigh)).toEqual([null, null, null]);
+      });
+
+      it('is gone with the database when all data is deleted, and a store opened again reads none', async () => {
+        const name = `vocal-practice-range-${crypto.randomUUID()}`;
+        const first = await LocalPracticeStore.open(name);
+        await first.saveAppSettings({ ...baseSettings, rangeTests: [test(1)] });
+        await expect(first.getAppSettings()).resolves.toMatchObject({ rangeTests: [test(1)] });
+        await first.deleteDatabase();
+        const second = await LocalPracticeStore.open(name);
+        try {
+          await expect(second.getAppSettings()).resolves.toMatchObject({ rangeTests: [] });
+        } finally {
+          await second.deleteDatabase();
+        }
+      });
+
+      it('sorts by the time measured, keeping the stored order for equal times, and keeps at most 20', async () => {
+        const many = Array.from({ length: 25 }, (_, index) => test(index + 1, { comfortLow: 30 + index }));
+        await rawPut(databaseName, 'appSettings', { ...baseSettings, rangeTests: many });
+        const read = (await store.getAppSettings()).rangeTests;
+        expect(read).toHaveLength(20);
+        expect(read[0].measuredAt).toBe(25);
+        expect(read.at(-1)?.measuredAt).toBe(6);
+        await rawPut(databaseName, 'appSettings', { ...baseSettings, rangeTests: [test(5, { comfortLow: 41 }), test(5, { comfortLow: 40 }), test(9, { comfortLow: 42 })] });
+        expect((await store.getAppSettings()).rangeTests.map((entry) => entry.comfortLow)).toEqual([42, 41, 40]);
       });
     });
 

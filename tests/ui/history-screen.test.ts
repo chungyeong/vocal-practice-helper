@@ -20,7 +20,7 @@ function entry(overrides: Partial<HistoryRecord> = {}, summary: HistorySummary |
 }
 
 function state(shown: HistoryEntry[], overrides: Partial<HistoryScreenState> = {}, locale: AppLocale = 'ko'): HistoryScreenState {
-  return { locale, now: NOW, load: 'ready', total: shown.length, shown, hasMore: false, ...overrides };
+  return { locale, now: NOW, notation: 'both', ranges: [], load: 'ready', total: shown.length, shown, hasMore: false, ...overrides };
 }
 
 function render(model: HistoryScreenState): HTMLElement {
@@ -125,5 +125,75 @@ describe('the History tab screen', () => {
     expect(text(row, '.history-second')).toBe(copy.sectionLine('후렴', keyLabel(locale, -2), copy.spots(2)));
     expect(row.querySelector('[data-tab-bar]')).toBeNull();
     expect(libraryCopy(locale).historyTab.length).toBeGreaterThan(0);
+  });
+});
+
+// redesign-2026-11.md §6 R3-4 "기록 탭(S8) 음역 묶음": above the takes, the latest five ranges, or the empty line, with the button.
+describe('the range group of the History tab', () => {
+  const range = (day: number, extra: Partial<{ comfortLow: number; comfortHigh: number; strainHigh: number | null }> = {}) => ({
+    comfortLow: 55, comfortHigh: 67, strainHigh: null, measuredAt: at(11, day, 10, 0), ...extra
+  });
+
+  it('says no range was found with the button to find it, also with no takes, and has no list', () => {
+    const root = render(state([], { total: 0 }));
+    expect(text(root, '[data-history-ranges] h2')).toBe('음역');
+    expect(text(root, '[data-history-range-empty]')).toBe('아직 음역을 찾지 않았어요');
+    expect(text(root, '[data-history-ranges] [data-action="open-range-test"]')).toBe('음역 찾기');
+    expect(root.querySelector('[data-history-range]')).toBeNull();
+    expect(root.querySelector('[data-history-empty]')).not.toBeNull();
+  });
+
+  it('lists one range with its date, and the button to find again', () => {
+    const root = render(state([entry()], { ranges: [range(16)] }));
+    expect(Array.from(root.querySelectorAll('[data-history-range]')).map((row) => row.textContent)).toEqual(['11월 16일 · 1옥 솔 · G3 ~ 2옥 솔 · G4']);
+    expect(root.querySelector('[data-history-range-empty]')).toBeNull();
+    expect(text(root, '[data-history-ranges] [data-action="open-range-test"]')).toBe('다시 찾기');
+  });
+
+  it('adds the strain note only when the range has one', () => {
+    const root = render(state([], { total: 0, ranges: [range(16, { strainHigh: 69 }), range(15)] }));
+    expect(Array.from(root.querySelectorAll('[data-history-range]')).map((row) => row.textContent)).toEqual([
+      '11월 16일 · 1옥 솔 · G3 ~ 2옥 솔 · G4 · 힘주면 ~2옥 라 · A4',
+      '11월 15일 · 1옥 솔 · G3 ~ 2옥 솔 · G4'
+    ]);
+  });
+
+  it.each([[5, 5], [6, 5], [7, 5]])('shows the latest five of %i ranges: %i rows, the newest first', (count, rows) => {
+    const ranges = Array.from({ length: count }, (_value, index) => range(16 - index));
+    const root = render(state([], { total: 0, ranges }));
+    const shown = Array.from(root.querySelectorAll('[data-history-range]')).map((row) => row.textContent?.slice(0, 7));
+    expect(shown).toHaveLength(rows);
+    expect(shown[0]).toBe('11월 16일');
+    expect(shown.at(-1)).toBe('11월 12일');
+  });
+
+  it('writes the names with the notation of the setting, and says the year of another year but never today or yesterday', () => {
+    const lines = (notation: 'korean' | 'scientific') => Array.from(render(state([], { total: 0, notation, ranges: [range(16, { strainHigh: 69 }), { ...range(16), measuredAt: new Date(2025, 10, 16, 10).getTime() }] })).querySelectorAll('[data-history-range]')).map((row) => row.textContent);
+    expect(lines('korean')).toEqual(['11월 16일 · 1옥 솔 ~ 2옥 솔 · 힘주면 ~2옥 라', '2025년 11월 16일 · 1옥 솔 ~ 2옥 솔']);
+    expect(lines('scientific')).toEqual(['11월 16일 · G3 ~ G4 · 힘주면 ~A4', '2025년 11월 16일 · G3 ~ G4']);
+  });
+
+  it('is shown also when the takes could not be read', () => {
+    const root = render(state([], { total: 0, load: 'failed', ranges: [range(16)] }));
+    expect(root.querySelector('[data-history-range]')).not.toBeNull();
+    expect(text(root, '[data-history-ranges] [data-action="open-range-test"]')).toBe('다시 찾기');
+  });
+
+  it('is above the rows of the takes', () => {
+    const root = render(state([entry()], { ranges: [range(16)] }));
+    const group = root.querySelector('[data-history-ranges]');
+    const row = root.querySelector('[data-history-row]');
+    expect(group && row && (group.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+  });
+
+  it.each(APP_LOCALES)('is written in %s with its own words', (locale) => {
+    const copy = historyCopy(locale);
+    const root = render(state([], { total: 0, ranges: [] }, locale));
+    expect(text(root, '[data-history-range-empty]')).not.toBe('');
+    expect(text(root, '[data-history-range-empty]')).not.toBeNull();
+    if (locale !== 'ko') {
+      expect(text(root, '[data-history-range-empty]')).not.toBe('아직 음역을 찾지 않았어요');
+    }
+    expect(copy.title(0).length).toBeGreaterThan(0);
   });
 });

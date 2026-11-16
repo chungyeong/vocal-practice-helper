@@ -1021,6 +1021,288 @@ export function historyCopy(locale: AppLocale): HistoryCopy {
   return historyMessages[locale];
 }
 
+/** The words of the range test S10 (redesign §6 R3-4), the Settings row, the S4a chip and the History group. */
+export interface RangeTestCopy {
+  title: string;
+  closeLabel: string;
+  stage(stage: 1 | 2): string;
+  instruction(stage: 1 | 2): string;
+  hint(stage: 1 | 2): string;
+  ladderLabel: string;
+  nowLabel: string;
+  /** The seconds a note was held, already formatted for the language. */
+  held(seconds: string): string;
+  comfortLabel: string;
+  strainLabel: string;
+  none: string;
+  range(low: string, high: string): string;
+  strain(note: string): string;
+  recordNote: string;
+  safetyNote: string;
+  done: string;
+  noNotes: string;
+  inverted: string;
+  saveFailed: string;
+  requesting: string;
+  paused: string;
+  resume: string;
+  savedTitle: string;
+  comfortSummary(range: string): string;
+  /** "This section is comfortable at −2 keys" and the button that applies it; `key` is the key as the app writes it. */
+  recommendLine(semitones: number, key: string): string;
+  practiceWith(semitones: number, key: string): string;
+  close: string;
+  /** The S4a chip that applies the recommended key, and the one that starts the test. */
+  recommendChip(semitones: number): string;
+  recommendChipLabel(key: string): string;
+  findChip: string;
+  /** The Settings row and the History group. */
+  groupTitle: string;
+  settingsSummary(range: string): string;
+  find: string;
+  again: string;
+  /** The line of a measured range; `strainNote` is the highest note sung with effort, when there is one. */
+  historyLine(date: string, range: string, strainNote: string | null): string;
+  historyEmpty: string;
+}
+
+const signed = (semitones: number): string => `${semitones < 0 ? '−' : '+'}${Math.abs(semitones)}`;
+
+const rangeTestMessages: Record<AppLocale, RangeTestCopy> = {
+  ko: {
+    title: '음역 찾기',
+    closeLabel: '음역 찾기 닫기',
+    stage: (stage) => (stage === 1 ? '1 / 2 낮은 쪽' : '2 / 2 높은 쪽'),
+    instruction: (stage) => (stage === 1 ? '“아—” 하고 천천히 내려가 보세요' : '“아—” 하고 천천히 올라가 보세요'),
+    hint: (stage) => (stage === 1 ? '편하게 나는 데까지만요. 억지로 내리지 않아도 돼요.' : '편하게 나는 데까지만요. 억지로 올리지 않아도 돼요.'),
+    ladderLabel: '음 사다리',
+    nowLabel: '지금 내는 음',
+    held: (seconds) => `${seconds}초 유지`,
+    comfortLabel: '편하게 낸 음',
+    strainLabel: '힘주면 나는 음',
+    none: '—',
+    range: (low, high) => `${low} ~ ${high}`,
+    strain: (note) => `~ ${note}`,
+    recordNote: '0.5초 이상 흔들림 없이 낸 음만 기록해요.',
+    safetyNote: '목이 조이거나 아프면 바로 멈추세요.',
+    done: '여기까지가 편해요',
+    noNotes: '아직 기록한 음이 없어요. 한 음을 1초쯤 길게 내 보세요',
+    inverted: '높은 쪽을 다시 해 볼까요?',
+    saveFailed: '저장하지 못했어요. 다시 눌러 주세요',
+    requesting: '마이크를 연결하고 있어요',
+    paused: '측정을 멈췄어요. 기록한 음은 그대로 있어요.',
+    resume: '이어서 하기',
+    savedTitle: '편한 음역을 저장했어요',
+    comfortSummary: (range) => `편한 음역 ${range}`,
+    recommendLine: (_semitones, key) => `이 구간은 ${key}가 편해요`,
+    practiceWith: (_semitones, key) => `${key}로 연습하기`,
+    close: '닫기',
+    recommendChip: (semitones) => (semitones === 0 ? '권장 원키' : `권장 ${signed(semitones)}`),
+    recommendChipLabel: (key) => `권장 키 ${key} 적용`,
+    findChip: '음역 찾기',
+    groupTitle: '음역',
+    settingsSummary: (range) => `편한 음역 ${range}`,
+    find: '음역 찾기',
+    again: '다시 찾기',
+    historyLine: (date, range, strainNote) => `${date} · ${range}${strainNote === null ? '' : ` · 힘주면 ~${strainNote}`}`,
+    historyEmpty: '아직 음역을 찾지 않았어요'
+  },
+  en: {
+    title: 'Your range',
+    closeLabel: 'Close the range test',
+    stage: (stage) => (stage === 1 ? '1 / 2 Low' : '2 / 2 High'),
+    instruction: (stage) => (stage === 1 ? 'Slide slowly down on “ah—”' : 'Slide slowly up on “ah—”'),
+    hint: (stage) => (stage === 1 ? 'Only as far as feels easy. No need to push lower.' : 'Only as far as feels easy. No need to push higher.'),
+    ladderLabel: 'Note ladder',
+    nowLabel: 'Note now',
+    held: (seconds) => `held ${seconds} s`,
+    comfortLabel: 'Comfortable notes',
+    strainLabel: 'Notes with effort',
+    none: '—',
+    range: (low, high) => `${low} ~ ${high}`,
+    strain: (note) => `~ ${note}`,
+    recordNote: 'Only notes held steady for 0.5 s or more are recorded.',
+    safetyNote: 'Stop right away if your throat feels tight or hurts.',
+    done: 'Comfortable up to here',
+    noNotes: 'No notes recorded yet. Hold one note for about 1 second.',
+    inverted: 'Shall we redo the high side?',
+    saveFailed: 'Could not save. Press again.',
+    requesting: 'Connecting the microphone…',
+    paused: 'Measuring stopped. Your recorded notes are kept.',
+    resume: 'Resume',
+    savedTitle: 'Comfortable range saved',
+    comfortSummary: (range) => `Comfortable range ${range}`,
+    recommendLine: (semitones, key) => (semitones === 0 ? 'This section is comfortable in the original key' : `This section is comfortable at ${key}`),
+    practiceWith: (semitones, key) => (semitones === 0 ? 'Practise in the original key' : `Practise at ${key}`),
+    close: 'Close',
+    recommendChip: (semitones) => (semitones === 0 ? 'Suggested original' : `Suggested ${signed(semitones)}`),
+    recommendChipLabel: (key) => `Apply the suggested key, ${key}`,
+    findChip: 'Find range',
+    groupTitle: 'Range',
+    settingsSummary: (range) => `Comfortable range ${range}`,
+    find: 'Find range',
+    again: 'Find again',
+    historyLine: (date, range, strainNote) => `${date} · ${range}${strainNote === null ? '' : ` · with effort ~${strainNote}`}`,
+    historyEmpty: 'You have not found your range yet'
+  },
+  ja: {
+    title: '音域を探す',
+    closeLabel: '音域探しを閉じる',
+    stage: (stage) => (stage === 1 ? '1 / 2 低い方' : '2 / 2 高い方'),
+    instruction: (stage) => (stage === 1 ? '「あー」でゆっくり下げて' : '「あー」でゆっくり上げて'),
+    hint: (stage) => (stage === 1 ? '楽に出る所までで大丈夫。無理に下げなくていいですよ。' : '楽に出る所までで大丈夫。無理に上げなくていいですよ。'),
+    ladderLabel: '音のはしご',
+    nowLabel: '今の音',
+    held: (seconds) => `${seconds}秒キープ`,
+    comfortLabel: '楽に出た音',
+    strainLabel: '力むと出る音',
+    none: '—',
+    range: (low, high) => `${low} ~ ${high}`,
+    strain: (note) => `~ ${note}`,
+    recordNote: '0.5秒以上ぶれずに出した音だけ記録します。',
+    safetyNote: '喉が締まる、または痛いときはすぐ止めてください。',
+    done: 'ここまでが楽です',
+    noNotes: 'まだ記録した音がありません。1つの音を1秒ほど長く出してみましょう',
+    inverted: '高い方をもう一度やってみましょうか？',
+    saveFailed: '保存できませんでした。もう一度押してください',
+    requesting: 'マイクに接続しています',
+    paused: '測定を止めました。記録した音はそのままです。',
+    resume: '続ける',
+    savedTitle: '楽な音域を保存しました',
+    comfortSummary: (range) => `楽な音域 ${range}`,
+    recommendLine: (_semitones, key) => `この区間は${key}が楽です`,
+    practiceWith: (_semitones, key) => `${key}で練習する`,
+    close: '閉じる',
+    recommendChip: (semitones) => (semitones === 0 ? 'おすすめ 原キー' : `おすすめ ${signed(semitones)}`),
+    recommendChipLabel: (key) => `おすすめのキー ${key} を適用`,
+    findChip: '音域を探す',
+    groupTitle: '音域',
+    settingsSummary: (range) => `楽な音域 ${range}`,
+    find: '音域を探す',
+    again: 'もう一度探す',
+    historyLine: (date, range, strainNote) => `${date} · ${range}${strainNote === null ? '' : ` · 力むと ~${strainNote}`}`,
+    historyEmpty: 'まだ音域を探していません'
+  },
+  'zh-CN': {
+    title: '寻找音域',
+    closeLabel: '关闭音域测量',
+    stage: (stage) => (stage === 1 ? '1 / 2 低音侧' : '2 / 2 高音侧'),
+    instruction: (stage) => (stage === 1 ? '请用“啊—”慢慢往下唱' : '请用“啊—”慢慢往上唱'),
+    hint: (stage) => (stage === 1 ? '唱到轻松的地方就好，不用勉强往下。' : '唱到轻松的地方就好，不用勉强往上。'),
+    ladderLabel: '音阶梯',
+    nowLabel: '当前音',
+    held: (seconds) => `保持 ${seconds} 秒`,
+    comfortLabel: '轻松唱出的音',
+    strainLabel: '用力才能唱出的音',
+    none: '—',
+    range: (low, high) => `${low} ~ ${high}`,
+    strain: (note) => `~ ${note}`,
+    recordNote: '只记录稳定保持 0.5 秒以上的音。',
+    safetyNote: '如果喉咙发紧或疼痛，请立即停止。',
+    done: '到这里就舒服了',
+    noNotes: '还没有记录到音。请把一个音唱长一些，约 1 秒',
+    inverted: '要不要重新唱高音侧？',
+    saveFailed: '未能保存，请再按一次',
+    requesting: '正在连接麦克风',
+    paused: '测量已暂停，已记录的音保持不变。',
+    resume: '继续',
+    savedTitle: '已保存舒适音域',
+    comfortSummary: (range) => `舒适音域 ${range}`,
+    recommendLine: (semitones, key) => (semitones === 0 ? '这一段用原调比较舒服' : `这一段用 ${key}比较舒服`),
+    practiceWith: (semitones, key) => (semitones === 0 ? '用原调练习' : `用 ${key}练习`),
+    close: '关闭',
+    recommendChip: (semitones) => (semitones === 0 ? '推荐 原调' : `推荐 ${signed(semitones)}`),
+    recommendChipLabel: (key) => `应用推荐调 ${key}`,
+    findChip: '寻找音域',
+    groupTitle: '音域',
+    settingsSummary: (range) => `舒适音域 ${range}`,
+    find: '寻找音域',
+    again: '重新寻找',
+    historyLine: (date, range, strainNote) => `${date} · ${range}${strainNote === null ? '' : ` · 用力时 ~${strainNote}`}`,
+    historyEmpty: '还没有寻找过音域'
+  },
+  'zh-TW': {
+    title: '尋找音域',
+    closeLabel: '關閉音域測量',
+    stage: (stage) => (stage === 1 ? '1 / 2 低音側' : '2 / 2 高音側'),
+    instruction: (stage) => (stage === 1 ? '請用「啊—」慢慢往下唱' : '請用「啊—」慢慢往上唱'),
+    hint: (stage) => (stage === 1 ? '唱到輕鬆的地方就好，不用勉強往下。' : '唱到輕鬆的地方就好，不用勉強往上。'),
+    ladderLabel: '音階梯',
+    nowLabel: '目前的音',
+    held: (seconds) => `維持 ${seconds} 秒`,
+    comfortLabel: '輕鬆唱出的音',
+    strainLabel: '用力才唱得出的音',
+    none: '—',
+    range: (low, high) => `${low} ~ ${high}`,
+    strain: (note) => `~ ${note}`,
+    recordNote: '只記錄穩定維持 0.5 秒以上的音。',
+    safetyNote: '如果喉嚨緊繃或疼痛，請立刻停止。',
+    done: '到這裡就舒服了',
+    noNotes: '還沒有記錄到音。請把一個音唱長一點，約 1 秒',
+    inverted: '要不要重新唱高音側？',
+    saveFailed: '未能儲存，請再按一次',
+    requesting: '正在連接麥克風',
+    paused: '測量已暫停，已記錄的音保持不變。',
+    resume: '繼續',
+    savedTitle: '已儲存舒適音域',
+    comfortSummary: (range) => `舒適音域 ${range}`,
+    recommendLine: (semitones, key) => (semitones === 0 ? '這一段用原調比較舒服' : `這一段用 ${key}比較舒服`),
+    practiceWith: (semitones, key) => (semitones === 0 ? '用原調練習' : `用 ${key}練習`),
+    close: '關閉',
+    recommendChip: (semitones) => (semitones === 0 ? '建議 原調' : `建議 ${signed(semitones)}`),
+    recommendChipLabel: (key) => `套用建議調 ${key}`,
+    findChip: '尋找音域',
+    groupTitle: '音域',
+    settingsSummary: (range) => `舒適音域 ${range}`,
+    find: '尋找音域',
+    again: '重新尋找',
+    historyLine: (date, range, strainNote) => `${date} · ${range}${strainNote === null ? '' : ` · 用力時 ~${strainNote}`}`,
+    historyEmpty: '還沒有尋找過音域'
+  },
+  es: {
+    title: 'Tu rango',
+    closeLabel: 'Cerrar la medición del rango',
+    stage: (stage) => (stage === 1 ? '1 / 2 Graves' : '2 / 2 Agudos'),
+    instruction: (stage) => (stage === 1 ? 'Baja despacio con “aaah”' : 'Sube despacio con “aaah”'),
+    hint: (stage) => (stage === 1 ? 'Solo hasta donde te sea cómodo. No hace falta forzar hacia abajo.' : 'Solo hasta donde te sea cómodo. No hace falta forzar hacia arriba.'),
+    ladderLabel: 'Escalera de notas',
+    nowLabel: 'Nota actual',
+    held: (seconds) => `${seconds} s sostenida`,
+    comfortLabel: 'Notas cómodas',
+    strainLabel: 'Notas con esfuerzo',
+    none: '—',
+    range: (low, high) => `${low} ~ ${high}`,
+    strain: (note) => `~ ${note}`,
+    recordNote: 'Solo se registran notas firmes de 0,5 s o más.',
+    safetyNote: 'Si notas la garganta tensa o te duele, para enseguida.',
+    done: 'Hasta aquí es cómodo',
+    noNotes: 'Aún no hay notas. Sostén una nota durante 1 segundo.',
+    inverted: '¿Repetimos la parte aguda?',
+    saveFailed: 'No se pudo guardar. Vuelve a pulsar.',
+    requesting: 'Conectando el micrófono…',
+    paused: 'Medición detenida. Las notas registradas se conservan.',
+    resume: 'Continuar',
+    savedTitle: 'Rango cómodo guardado',
+    comfortSummary: (range) => `Rango cómodo ${range}`,
+    recommendLine: (semitones, key) => (semitones === 0 ? 'Este tramo es cómodo con el tono original' : `Este tramo es cómodo con ${key}`),
+    practiceWith: (semitones, key) => (semitones === 0 ? 'Practicar con el tono original' : `Practicar con ${key}`),
+    close: 'Cerrar',
+    recommendChip: (semitones) => (semitones === 0 ? 'Sugerido: original' : `Sugerido ${signed(semitones)}`),
+    recommendChipLabel: (key) => `Aplicar el tono sugerido, ${key}`,
+    findChip: 'Encontrar rango',
+    groupTitle: 'Rango',
+    settingsSummary: (range) => `Rango cómodo ${range}`,
+    find: 'Encontrar rango',
+    again: 'Volver a buscar',
+    historyLine: (date, range, strainNote) => `${date} · ${range}${strainNote === null ? '' : ` · con esfuerzo ~${strainNote}`}`,
+    historyEmpty: 'Aún no has buscado tu rango'
+  }
+};
+
+export function rangeTestCopy(locale: AppLocale): RangeTestCopy {
+  return rangeTestMessages[locale];
+}
+
 export interface SettingsDataCopy {
   recordingsTitle: string;
   recordingsDescription: string;

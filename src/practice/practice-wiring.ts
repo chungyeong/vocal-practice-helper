@@ -65,6 +65,7 @@ export type PracticeWiringHandlers = Required<Pick<
   | 'onTogglePlayback'
   | 'onSemitoneChange'
   | 'onResetSemitone'
+  | 'onSemitoneSet'
   | 'onTempoRateChange'
   | 'onLeavePractice'
   | 'onDeleteTemplate'
@@ -736,6 +737,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     onPracticeVisitEnded: endVisit,
     onSemitoneChange: (delta) => changeKey(Math.max(-12, Math.min(12, requestedSemitone + delta))),
     onResetSemitone: () => changeKey(0),
+    onSemitoneSet: (semitoneShift) => changeKey(Math.max(-12, Math.min(12, Math.round(semitoneShift)))),
     onTempoRateChange: (tempoRate) => {
       const clamped = Math.max(0.5, Math.min(1, tempoRate));
       session.changeTempo(clamped);

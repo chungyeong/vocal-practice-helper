@@ -18,11 +18,12 @@ import { MAX_SONG_NAME_LENGTH } from '../domain/library';
 import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
 import type { SettingsField } from '../settings/settings-persistence';
 import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isYouTubeTemplate, takeOf, type AdConsent, type HistoryRecord, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
-import type { PitchTarget } from '../audio/pitch';
+import type { DetectedPitch, PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
 import { dropShortReferenceExcursions, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 import { createLiveVerdictTracker, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
 import type { RecordingButtonState } from '../practice/take-recorder';
+import { appendRangeTest, currentRangeTest, recommendKey, referenceExtent, type RangeTest } from '../practice/range-test';
 import { formatReviewTime, sameSection, shownSeconds, type ReviewTake } from '../practice/take-review';
 import { temporarySegment } from '../practice/take-review-playback';
 import { createOctaveNoticeTracker, summarizeTake, targetDeviationCents, targetPitchStatus, type OctaveNotice, type OctaveNoticeTracker, type TakeSection, type TakeSummary } from '../practice/target-pitch';
@@ -50,6 +51,8 @@ import {
   escapeAttribute,
   escapeHtml,
   keyRowMarkup,
+  updateKeyChip,
+  type KeyChipState,
   laneFrameOf,
   pitchAxisMarkup,
   practiceHeaderMarkup,
@@ -95,6 +98,8 @@ import { takeCompareLayerMarkup } from './take-compare-screen';
 import { historyScreenMarkup, type HistoryEntry, type HistoryScreenState } from './history-screen';
 import { historyRowOf, historySummaryOf, visibleRows, type HistorySummary } from '../practice/history-list';
 import { createTakeCompareController } from './take-compare-controller';
+import { createRangeTestController } from './range-test-controller';
+import { rangeTestMarkup, updateRangeTestLive, type RangeTestScreenState } from './range-test-screen';
 import { addSongSheetMarkup, copiedLinkButtonMarkup, mrCatalogBodyMarkup, mySongsScreenMarkup, type CatalogSheetState, type CopiedLink, type SongTakes } from './my-songs-screen';
 import { mrSearchUrl, parseYouTubeLink } from '../youtube/link';
 import type { MrCatalog, MrCatalogItem } from '../catalog/mr-catalog';
@@ -114,6 +119,7 @@ import {
   practiceRestLabel,
   practiceRuntimeMessage,
   practiceScreenCopy,
+  rangeTestCopy,
   practiceTargetStatus,
   resolveAppLocale,
   sectionCopy,
@@ -129,7 +135,7 @@ import {
   type LanguagePreference
 } from '../i18n/catalog';
 
-type View = 'launch' | 'onboarding' | 'home' | 'my-songs' | 'history' | 'practice' | 'result-audio' | 'result-video' | 'take-review' | 'settings';
+type View = 'launch' | 'onboarding' | 'home' | 'my-songs' | 'history' | 'practice' | 'result-audio' | 'result-video' | 'take-review' | 'settings' | 'range-test';
 export type AppViewName = View;
 /** 'android' is the Capacitor Android app, which shows Google AdMob ads (Native app ads); every other build is 'web'. */
 export type AppPlatform = 'web' | 'android';
@@ -159,6 +165,19 @@ type RecordingMode = 'audio' | 'camera';
 // The page a result view returns to (redesign §4 R1-4): the tab Practice was opened from after a recording, Home after
 // a recovery, My songs for a take opened there (each the last tab shown), Settings for a saved recording opened there.
 type ResultOrigin = 'tab' | 'settings';
+
+/** The song a range test was opened from Practice for: what its recommended key is calculated from (redesign §6 R3-4). */
+interface RangeTestSong {
+  references: readonly ReferencePitchEvent[];
+  /** The saved range of the song (a temporary one ended with the visit), or null for the whole song. */
+  section: { startSec: number; endSec: number } | null;
+}
+
+/** Where the range test was opened from, and so where it goes back to. */
+type RangeTestOrigin =
+  | { kind: 'settings' }
+  | { kind: 'history' }
+  | { kind: 'practice'; templateId: string; song: RangeTestSong | null };
 // The check of a result's local Blob with its media element (truthfulness 3).
 type ResultMediaState = 'verifying' | 'playable' | 'error';
 
@@ -224,6 +243,7 @@ const SETTINGS_SAVE_FAILURE_KEYS: Record<SettingsField, UiFeedbackMessageKey> = 
   noteNotation: 'settings-notation-save-failed',
   showReference: 'settings-reference-display-save-failed',
   wholeSongRecording: 'settings-whole-song-recording-save-failed',
+  rangeTests: 'settings-save-failed',
   onboardingCompleted: 'settings-save-failed',
   practiceVisited: 'settings-save-failed'
 };
@@ -282,6 +302,8 @@ export interface LocalPracticeApp {
   setNoteNotation(notation: NoteNotation): void;
   setShowReference(show: boolean): void;
   setWholeSongRecording(on: boolean): void;
+  /** The stored range tests when a save was reverted (redesign §6 R3-4). */
+  setRangeTests(tests: readonly RangeTest[]): void;
   /** Says a settings change was not saved, on the status line of the current view. */
   showSettingsSaveFailure(field: SettingsField): void;
   /** Whether Settings offers Google's ad privacy options form (Android only, Native app ads 5). */
@@ -425,6 +447,14 @@ export interface RenderAppOptions {
   /** Default false. Whether the record button of a song records the whole song instead of the next repeat (redesign §6 R3-1). */
   wholeSongRecording?: boolean;
   onWholeSongRecordingChange?: (on: boolean) => Promise<void> | void;
+  /** The measured vocal ranges, newest first (redesign §6 R3-4). */
+  rangeTests?: readonly RangeTest[];
+  /** Saves the list of range tests; resolves whether it was stored (a failed save is reverted and not rejected). */
+  onRangeTestsSave?: (tests: readonly RangeTest[]) => Promise<boolean>;
+  /** Starts the microphone for the range test; every live pitch frame goes to `onPitch` (redesign §6 R3-4). */
+  onStartRangeMonitor?: (onPitch: (pitch: DetectedPitch) => void, onFailure: (error: unknown) => void) => Promise<void> | void;
+  /** Stops that microphone; it reports a failure of its own and does not reject. */
+  onStopRangeMonitor?: () => Promise<void> | void;
   // A pending template open or start no longer applies: the student began another view change.
   // With a template id (that template is being deleted), only an open of that template is dropped.
   onCancelPendingTemplateLoad?: (templateId?: string) => void;
@@ -522,6 +552,8 @@ export interface RenderAppOptions {
   // session went back to the stored one.
   onSemitoneChange?: (delta: -1 | 1) => Promise<PracticeSaveResult> | PracticeSaveResult | void;
   onResetSemitone?: () => Promise<PracticeSaveResult> | PracticeSaveResult | void;
+  /** Sets the key to a value (the recommended key of the range test), saved like a key chosen with the buttons. */
+  onSemitoneSet?: (semitoneShift: number) => Promise<PracticeSaveResult> | PracticeSaveResult | void;
   onTempoRateChange?: (tempoRate: number) => Promise<PracticeSaveResult> | PracticeSaveResult | void;
   onStartPitchMonitor?: (onFailure: (error: unknown) => void) => Promise<void> | void;
   /**
@@ -584,6 +616,7 @@ interface NativeAdsViewState {
 
 /** What Settings renders beyond the settings renderView already takes (redesign §4 R1-5 S11). */
 interface SettingsViewState {
+  rangeTests: readonly RangeTest[];
   earphoneSheetOpen: boolean;
   /** The saved recordings could not be listed: their count is not shown as 0. */
   savedRecordingsFailed: boolean;
@@ -658,6 +691,10 @@ interface PracticeDisplayState {
   takeReviewScreen: string;
   /** The comparison layer (redesign §6 R3-3, S6) over Practice or the full screen result; empty when closed. */
   takeCompare: string;
+  /** The range test S10 (redesign §6 R3-4); empty in any other view. */
+  rangeTest: string;
+  /** The chip next to the key in S4a (redesign §6 R3-4). */
+  keyChip: KeyChipState;
 }
 
 /** What Home, My songs and the add-song sheet render beyond the lists renderView already takes (redesign §4 R1-4). */
@@ -692,6 +729,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let noteNotation: NoteNotation = options.noteNotation ?? 'both';
   let showReference = options.showReference ?? true;
   let wholeSongRecording = options.wholeSongRecording ?? false;
+  let rangeTests: readonly RangeTest[] = options.rangeTests ?? [];
+  let rangeOrigin: RangeTestOrigin = { kind: 'settings' };
   let pitchShiftEnabled = options.pitchShiftEnabled ?? true;
   let pitchShiftReason = options.pitchShiftReason ?? null;
   let practiceTemplate: PracticeViewTemplate = {
@@ -930,7 +969,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       overlayOpenReported = open;
       options.onOverlayOpenChange?.(open);
     }
-    backHistory.sync(open || view === 'practice');
+    backHistory.sync(open || view === 'practice' || view === 'range-test');
     reportHomeYouTubeTitle();
   };
 
@@ -965,7 +1004,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     takeReviewSheet: takeReviewSheetNow(),
     temporaryRange,
     takeReviewScreen: takeReviewScreenNow(),
-    takeCompare: takeCompareNow()
+    takeCompare: takeCompareNow(),
+    rangeTest: view === 'range-test' ? rangeTestMarkup(rangeScreenState()) : '',
+    keyChip: keyChipNow()
   });
 
   /** What the History tab shows now: the first pages of the takes, and the summary of those rows only. */
@@ -985,7 +1026,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return { row, summary };
     });
     const load = historyRecords === null ? 'loading' : historyRecords === 'failed' ? 'failed' : 'ready';
-    return { locale, now: Date.now(), load, total: records.length, shown: entries, hasMore };
+    return { locale, now: Date.now(), notation: noteNotation, ranges: rangeTests, load, total: records.length, shown: entries, hasMore };
   };
 
   const libraryView = (): LibraryViewState => ({
@@ -1039,7 +1080,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       step: onboardingStep,
       microphone: onboardingMicrophone,
       busy: addingSong
-    }, { earphoneSheetOpen, savedRecordingsFailed }));
+    }, { earphoneSheetOpen, savedRecordingsFailed, rangeTests }));
     replacingPage = false;
     localizeRenderedCopy(root, locale);
     if (statusMessage?.view === view) {
@@ -1832,6 +1873,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     openSheet = sheet;
     reportOverlayState();
+    refreshKeyChip();
     applySheetState();
     const opened = root.querySelector<HTMLElement>(`[data-sheet="${sheet}"]`);
     if (opened) {
@@ -2046,6 +2088,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     // A result sheet and the result waiting behind a sheet belong to the Practice page they came to; its audio stops.
     // The full screen result of a past take opens its take before it is shown.
     takeCompare.close();
+    if (nextView !== 'range-test') {
+      rangeTest.close();
+    }
     if (nextView !== 'take-review') {
       takeReview.close();
     }
@@ -2286,6 +2331,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (button) {
       button.disabled = recordButtonDisabled(recordingState, recordingBusy, practiceMicrophoneState);
     }
+    // The chip that opens the range test is off while a take waits or any recording runs (redesign §6 R3-4).
+    refreshKeyChip();
   };
 
   /**
@@ -2405,6 +2452,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       button.disabled = true;
     }
     recordingToggling = true;
+    refreshKeyChip();
     void Promise.resolve(options.onToggleRecording?.(recordingMode, { wholeSong }))
       .then((result) => {
         applyRecordingState(result === true ? 'recording' : result === false || result === undefined ? 'idle' : result);
@@ -2418,9 +2466,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         showRecordingFailure(error);
       })
       .finally(() => {
+        recordingToggling = false;
         // A new recording waits for the microphone, which may have failed while the toggle settled; a waiting or running one can always be cancelled or saved.
         refreshRecordButton();
-        recordingToggling = false;
         scheduleShareProcessing();
       });
   };
@@ -3123,7 +3171,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
    * or the launch gate, the ad choice, a recording or its start and stop, a song being prepared, a result, End practice
    * tearing down, an open in flight, or the reload after all data was deleted.
    */
-  const shareWaits = () => view === 'launch' || view === 'onboarding' || isResultView(view) || adChoiceShown()
+  const shareWaits = () => view === 'launch' || view === 'onboarding' || view === 'range-test' || isResultView(view) || adChoiceShown()
     || recordingActive || recordingToggling || addingSong || practiceLeavePending || viewOpening?.() === true
     || pageReloading;
 
@@ -3293,6 +3341,204 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       });
   };
 
+  // ---- The range test S10 and the recommended key (redesign §6 R3-4) ----
+
+  const rangeTest = createRangeTestController({
+    now: () => Date.now(),
+    startMonitor: (onPitch, onFailure) => {
+      if (!options.onStartRangeMonitor) {
+        return Promise.reject(new Error('The microphone cannot be started here.'));
+      }
+      return options.onStartRangeMonitor(onPitch, onFailure);
+    },
+    stopMonitor: () => options.onStopRangeMonitor?.(),
+    // The list is kept only once it was stored: a failed save leaves the list as it was.
+    save: async (test) => {
+      const next = appendRangeTest(rangeTests, test);
+      const stored = options.onRangeTestsSave ? await options.onRangeTestsSave(next) : true;
+      if (stored) {
+        rangeTests = next;
+      }
+      return stored;
+    },
+    isPermissionError: isMicrophonePermissionError,
+    onChange: () => applyRangeTest()
+  });
+
+  /** A take waits or is recorded, whichever kind: the range test cannot be opened from Practice meanwhile. */
+  const recordingInProgress = () => recordingState !== 'idle' || recordingActive || recordingBusy || recordingToggling;
+
+  /** The key the range of the current Practice recommends, or null without a reference or a measured range. */
+  const keyChipNow = (): KeyChipState => {
+    const template = practiceTemplate;
+    if (view !== 'practice' || template.type !== 'song' || template.youtube || !template.id || referenceProgressText() !== '') {
+      return { kind: 'none' };
+    }
+    const range = practiceRangeOf(template);
+    const extent = referenceExtent(template.referencePitches ?? [], range ? { startSec: range.startSec, endSec: range.endSec } : null);
+    if (extent === null) {
+      return { kind: 'none' };
+    }
+    const current = currentRangeTest(rangeTests);
+    if (current === null) {
+      return { kind: 'find', disabled: recordingInProgress() };
+    }
+    const semitones = recommendKey(extent, current);
+    if (semitones === null) {
+      return { kind: 'none' };
+    }
+    const pressed = semitones === template.semitoneShift;
+    return { kind: 'recommend', semitones, pressed, disabled: pressed || !pitchShiftEnabled };
+  };
+
+  const refreshKeyChip = () => updateKeyChip(root, locale, keyChipNow());
+
+  /**
+   * The chip follows what it is made from (the reference, its analysis, the range, the key, the stored range) while S4a
+   * is open; a closed S4a is made again when it opens, and a redraw makes it anyway.
+   */
+  const refreshKeyChipInSheet = () => {
+    if (openSheet !== null) {
+      refreshKeyChip();
+    }
+  };
+
+  /** The key the result of the test suggests for the song Practice was opened from, with whether it can be applied. */
+  const rangeRecommendation = (): { semitones: number; canApply: boolean } | null => {
+    const saved = rangeTest.state().saved;
+    if (rangeOrigin.kind !== 'practice' || rangeOrigin.song === null || saved === null) {
+      return null;
+    }
+    const semitones = recommendKey(referenceExtent(rangeOrigin.song.references, rangeOrigin.song.section), saved);
+    return semitones === null ? null : { semitones, canApply: pitchShiftEnabled };
+  };
+
+  const rangeScreenState = (): RangeTestScreenState => ({ locale, notation: noteNotation, test: rangeTest.state(), recommendation: rangeRecommendation() });
+
+  /** Shows what the test changed: the live parts in place, or the screen again when its build changed. */
+  const applyRangeTest = () => {
+    if (view !== 'range-test' || !rangeTest.isOpen) {
+      return;
+    }
+    if (!updateRangeTestLive(root, rangeScreenState())) {
+      const focused = root.querySelector<HTMLElement>(':focus')?.dataset.action;
+      render();
+      if (focused) {
+        root.querySelector<HTMLElement>(`[data-action="${focused}"]`)?.focus();
+      }
+    }
+  };
+
+  const showRangeTest = (origin: RangeTestOrigin) => {
+    rangeOrigin = origin;
+    // Opened while the app is in the background (Practice was still ending), the microphone waits for the return.
+    rangeTest.open(currentRangeTest(rangeTests), root.ownerDocument.visibilityState === 'hidden');
+    navigate('range-test');
+  };
+
+  /**
+   * Opens the range test. From Practice it first waits for Practice to end as End practice does (the song's sound and
+   * the microphone stop), so the test never opens the microphone before that ended; it does not open while a take
+   * waits or any recording runs, nor when a recording's result opened instead.
+   */
+  const openRangeTest = (kind: RangeTestOrigin['kind']) => {
+    if (kind !== 'practice') {
+      beginViewIntent();
+      showRangeTest({ kind });
+      return;
+    }
+    const template = practiceTemplate;
+    if (view !== 'practice' || !template.id || recordingInProgress() || practiceLeavePending) {
+      return;
+    }
+    const origin: RangeTestOrigin = {
+      kind: 'practice',
+      templateId: template.id,
+      song: template.type === 'song' && !template.youtube
+        ? { references: template.referencePitches ?? [], section: practiceRangeStored ? { startSec: practiceRangeStored.startSec, endSec: practiceRangeStored.endSec } : null }
+        : null
+    };
+    const isLatestIntent = beginViewIntent();
+    practiceLeavePending = true;
+    void Promise.resolve(options.onLeavePractice?.())
+      .then((shouldNavigate) => {
+        if (!isLatestIntent()) {
+          return;
+        }
+        if (shouldNavigate ?? true) {
+          showRangeTest(origin);
+        } else {
+          practiceLeavePending = false;
+          scheduleShareProcessing();
+        }
+      })
+      .catch((error: unknown) => {
+        if (isLatestIntent()) {
+          practiceLeavePending = false;
+          setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'leave-recording-failed'), locale));
+          scheduleShareProcessing();
+        }
+      });
+  };
+
+  /** Goes back to where the test was opened from; Practice opens again with the song's saved range, key and tempo. */
+  const closeRangeTest = (semitoneShift?: number) => {
+    if (view !== 'range-test') {
+      return;
+    }
+    const origin = rangeOrigin;
+    rangeTest.close();
+    if (origin.kind === 'settings') {
+      openSettings();
+    } else if (origin.kind === 'history') {
+      openLibrary('history');
+    } else {
+      openTemplateInPractice(origin.templateId, undefined, { semitoneShift, onFailure: () => openLibrary() });
+    }
+    scheduleShareProcessing();
+  };
+
+  /** The presses of the range test, the chip of S4a and the entries that open it. */
+  const rangeTestAction = (action: string, target: HTMLElement): boolean => {
+    switch (action) {
+      case 'open-range-test': {
+        const kind = target.closest<HTMLElement>('[data-range-origin]')?.dataset.rangeOrigin;
+        if (kind === 'settings' || kind === 'history' || kind === 'practice') {
+          openRangeTest(kind);
+        }
+        return true;
+      }
+      case 'apply-recommended-key': {
+        const chip = keyChipNow();
+        if (view === 'practice' && chip.kind === 'recommend' && !chip.disabled) {
+          changePracticeKey(chip.semitones, options.onSemitoneSet?.(chip.semitones));
+        }
+        return true;
+      }
+      case 'close-range-test':
+        closeRangeTest();
+        return true;
+      case 'range-done':
+        rangeTest.next();
+        return true;
+      case 'range-resume':
+        rangeTest.resume();
+        return true;
+      case 'range-retry-microphone':
+        rangeTest.retryMicrophone();
+        return true;
+      case 'range-apply-key': {
+        const recommendation = rangeRecommendation();
+        if (view === 'range-test' && recommendation !== null && recommendation.canApply) {
+          closeRangeTest(recommendation.semitones);
+        }
+        return true;
+      }
+      default:
+        return false;
+    }
+  };
+
   const handleBack = (): 'handled' | 'exit' => {
     // While a song is being prepared, back is ignored too: the student stays where the song opens (redesign §4 R1-4).
     if (addingSong) {
@@ -3327,6 +3573,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         return 'handled';
       case 'settings':
         openLibrary();
+        return 'handled';
+      case 'range-test':
+        closeRangeTest();
         return 'handled';
       case 'result-audio':
       case 'result-video':
@@ -3568,6 +3817,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (takeCompareAction(action, target)) {
+      return;
+    }
+    if (rangeTestAction(action, target)) {
       return;
     }
     if (takeReviewAction(action, target)) {
@@ -3987,13 +4239,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const semitoneShift = action === 'reset-key'
         ? 0
         : Math.max(-12, Math.min(12, practiceTemplate.semitoneShift + (action === 'shift-down' ? -1 : 1)));
-      const previousShift = practiceTemplate.semitoneShift;
-      practiceTemplate = { ...practiceTemplate, semitoneShift };
-      updatePracticeKey(root, practiceTemplate.semitoneShift, locale);
-      updatePracticeKeyPending();
-      updateRestDisplay();
-      updateQueuedKeyMessage(previousShift);
-      savePracticePlayback('key', action === 'reset-key' ? options.onResetSemitone?.() : options.onSemitoneChange?.(action === 'shift-down' ? -1 : 1));
+      changePracticeKey(semitoneShift, action === 'reset-key' ? options.onResetSemitone?.() : options.onSemitoneChange?.(action === 'shift-down' ? -1 : 1));
       return;
     }
     if (action === 'tempo-down' || action === 'tempo-up' || action === 'reset-tempo') {
@@ -4164,12 +4410,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
    * Opens a saved template in Practice, from its row in the list or from the resume row; a newer view intent
    * supersedes it.
    */
-  const openTemplateInPractice = (templateId: string, fromTake?: TakeToPractice) => {
+  const openTemplateInPractice = (templateId: string, fromTake?: TakeToPractice, after?: { semitoneShift?: number; onFailure?: () => void }) => {
     clearViewMessage();
     const isLatestIntent = beginTemplateLoadIntent();
     trackViewOpening(isLatestIntent, Promise.resolve(options.onOpenTemplate?.(templateId))
       .then((template) => {
-        if (!template || !isLatestIntent()) {
+        if (!isLatestIntent()) {
+          return;
+        }
+        if (!template) {
+          after?.onFailure?.();
           return;
         }
         setPracticeTemplate(template);
@@ -4180,9 +4430,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         if (fromTake) {
           hangTakeRange(fromTake);
         }
+        if (after?.semitoneShift !== undefined && after.semitoneShift !== practiceTemplate.semitoneShift) {
+          // The recommended key of the range test (redesign §6 R3-4): set as the chip of S4a sets it.
+          changePracticeKey(after.semitoneShift, options.onSemitoneSet?.(after.semitoneShift));
+        }
       })
       .catch((error: unknown) => {
         if (isLatestIntent()) {
+          after?.onFailure?.();
           setMessage(messageFromError(error, uiFeedbackMessage(locale, 'template-open-failed'), locale));
         }
       }));
@@ -4227,6 +4482,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     updatePracticeMedia(root, rangeDragPreview ?? practiceRangeOf(practiceTemplate), playheadSourceSec);
     updatePracticeTemporary(root, temporaryRange);
     updateSectionPanel();
+    refreshKeyChipInSheet();
   };
 
   /** The play position an A/B tap uses: only while the song sounds, not resting, paused, stopped or waiting for a render. */
@@ -4727,6 +4983,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           updatePracticeKeyPending();
           updateRestDisplay();
           updateQueuedKeyMessage(previousShift);
+          refreshKeyChip();
         } else {
           // The failed tempo no longer waits for the next pass.
           const failedNotice = uiFeedbackMessage(locale, 'queued-tempo', { tempoPercent: practiceTempoPercent });
@@ -4738,6 +4995,21 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         }
         showPracticeFailure(uiFeedbackMessage(locale, kind === 'key' ? 'key-save-failed' : 'tempo-save-failed'));
       });
+  };
+
+  /**
+   * Sets the key of the song in Practice (the key buttons, the reset and the recommended key chip): it shows at once,
+   * plays from the next repetition and is saved like any key chosen in S4a.
+   */
+  const changePracticeKey = (semitoneShift: number, saving: Promise<PracticeSaveResult> | PracticeSaveResult | void) => {
+    const previousShift = practiceTemplate.semitoneShift;
+    practiceTemplate = { ...practiceTemplate, semitoneShift };
+    updatePracticeKey(root, practiceTemplate.semitoneShift, locale);
+    updatePracticeKeyPending();
+    updateRestDisplay();
+    updateQueuedKeyMessage(previousShift);
+    refreshKeyChip();
+    savePracticePlayback('key', saving);
   };
 
   const onChange = (event: Event) => {
@@ -4971,6 +5243,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (root.ownerDocument.visibilityState === 'hidden') {
       takeReview.stop();
       takeCompare.stop();
+      rangeTest.backgrounded();
     }
   };
   root.ownerDocument.addEventListener('visibilitychange', onVisibilityChange);
@@ -5156,6 +5429,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         render();
       }
     },
+    setRangeTests: (tests) => {
+      rangeTests = tests;
+      if (view === 'settings' || view === 'history' || view === 'practice') {
+        render();
+      }
+    },
     showSettingsSaveFailure,
     handleBack,
     setAdPrivacyOptionsAvailable: (available) => {
@@ -5189,6 +5468,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       // S4a's rerun button is off with the progress beside it while an analysis runs.
       updateReferenceRerun(root, referenceProgressText() || null);
+      refreshKeyChipInSheet();
     },
     setPracticeReference: (templateId, pitches) => {
       if (practiceTemplate.id !== templateId) {
@@ -5201,6 +5481,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         updateLaneReference(root, locale, hasReference && showReference, hasAnalysisReference && showReference);
         updateLivePitchChart();
         updateRestDisplay();
+        refreshKeyChipInSheet();
       }
     },
     showPracticeVisitFailure: (failure) => {
@@ -5301,6 +5582,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       releaseRecording();
       takeReview.close();
       takeCompare.close();
+      rangeTest.close();
     }
   };
 }
@@ -5437,10 +5719,14 @@ function renderView(
     `;
   }
 
+  if (view === 'range-test') {
+    container.innerHTML = practiceDisplay.rangeTest;
+  }
+
   if (view === 'settings') {
     container.innerHTML = `
       ${subpageHeader(S.settings, 'open-library', tabLabel)}
-      <section class="settings-page" aria-labelledby="settings-title"><h1 class="visually-hidden" id="settings-title">${S.settings}</h1>${settingsGroupsMarkup({ locale, theme, languagePreference, calibrationCents, adConsent, nativeAds, notation: practiceDisplay.notation, savedRecordings, savedRecordingControls, savedRecordingsFailed: settingsView.savedRecordingsFailed })}<p class="settings-message" role="status"></p></section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale), locale) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}${earphoneSheetMarkup(locale)}
+      <section class="settings-page" aria-labelledby="settings-title"><h1 class="visually-hidden" id="settings-title">${S.settings}</h1>${settingsGroupsMarkup({ locale, theme, languagePreference, calibrationCents, adConsent, nativeAds, notation: practiceDisplay.notation, savedRecordings, savedRecordingControls, savedRecordingsFailed: settingsView.savedRecordingsFailed, rangeTests: settingsView.rangeTests })}<p class="settings-message" role="status"></p></section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale), locale) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}${earphoneSheetMarkup(locale)}
     `;
   }
 
@@ -5480,6 +5766,7 @@ interface SettingsGroupsState {
   savedRecordings: readonly RecordingSummary[];
   savedRecordingControls: SavedRecordingControls;
   savedRecordingsFailed: boolean;
+  rangeTests: readonly RangeTest[];
 }
 
 /**
@@ -5499,7 +5786,7 @@ function settingsGroupsMarkup(state: SettingsGroupsState): string {
   const about = `<section class="privacy-note" data-about-links><p><a data-third-party-notices href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener noreferrer">${data.noticesLinkLabel}</a></p></section>`
     + `<section class="privacy-note" data-contact-section aria-labelledby="contact-title"><h3 id="contact-title">${data.contactTitle}</h3><p>${data.contactDescription}</p><a class="button button-secondary" data-contact-link href="${CONTACT_MAILTO_HREF}">${data.contactAction}</a></section>`;
   return group('general', copy.general, `${language}${theme}${noteNotationSettings(state.notation, locale)}`)
-    + group('audio', copy.audio, `${calibration}${earphone}`)
+    + group('audio', copy.audio, `${calibration}${rangeSettingsRow(state)}${earphone}`)
     + group('privacy', copy.privacy, privacy)
     + group('data', copy.data, settingsDataSections(state))
     + group('about', copy.about, about);
@@ -5621,7 +5908,8 @@ function songSettingsRows(options: PracticeViewOptions): string {
     locale: options.locale,
     semitoneText: formatLocalizedSemitone(template.semitoneShift, options.locale),
     pitchShiftEnabled,
-    pitchShiftReason: options.pitchShiftReason
+    pitchShiftReason: options.pitchShiftReason,
+    chip: options.display.keyChip
   });
   const tempo = sheetRowMarkup('tempo', S.tempoLabel, `<div class="practice-tempo-stepper" role="group" aria-label="${S.playbackTempoControls}"><button class="button button-secondary key-stepper-button" type="button" data-action="tempo-down" data-sheet-control="tempo-down" aria-label="${S.slowerTempoAction}"${pitchShiftEnabled && tempoPercent > TEMPO_PERCENT_MIN ? '' : ' disabled'}>−</button><output data-practice-tempo>${tempoPercent}%</output><button class="button button-secondary key-stepper-button" type="button" data-action="tempo-up" data-sheet-control="tempo-up" aria-label="${S.fasterTempoAction}"${pitchShiftEnabled && tempoPercent < TEMPO_PERCENT_MAX ? '' : ' disabled'}>+</button><button class="button button-quiet key-reset" type="button" data-action="reset-tempo" data-sheet-control="tempo-reset"${pitchShiftEnabled ? '' : ' disabled'}>${S.originalTempo}</button></div>`);
   return `${key}${tempo}${repeats}`;
@@ -5639,6 +5927,17 @@ function noteNotationSettings(notation: NoteNotation, locale: AppLocale): string
 
 function subpageHeader(label: string, backAction = 'open-library', backLabel: string = S.practiceNotes): string {
   return `<header class="notebook-header"><button class="button button-quiet" type="button" data-action="${backAction}">${backLabel}</button><span class="page-label">${label}</span></header>`;
+}
+
+/** The Settings row of the measured range (redesign §6 R3-4): its summary, two lines at most, and the button that measures. */
+function rangeSettingsRow(state: SettingsGroupsState): string {
+  const copy = rangeTestCopy(state.locale);
+  const current = currentRangeTest(state.rangeTests);
+  const name = (midi: number) => formatNoteName(midi, { locale: state.locale, notation: state.notation });
+  const summary = current === null
+    ? ''
+    : `<p class="range-settings-summary" data-range-summary-text>${escapeHtml(copy.settingsSummary(copy.range(name(current.comfortLow), name(current.comfortHigh))))}</p>`;
+  return `<fieldset class="range-settings" data-range-settings><legend>${escapeHtml(copy.groupTitle)}</legend>${summary}<button class="button button-secondary" type="button" data-action="open-range-test" data-range-origin="settings">${escapeHtml(current === null ? copy.find : copy.again)}</button></fieldset>`;
 }
 
 function languageOption(language: LanguagePreference, label: string, currentLanguage: LanguagePreference): string {

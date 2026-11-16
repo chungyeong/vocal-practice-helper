@@ -5,7 +5,7 @@ import { createSettingsPersistence, type SettingsField, type SettingsPersistence
 
 export type SettingsWiringView = Pick<
   LocalPracticeApp,
-  'setTheme' | 'setLanguagePreference' | 'setAdConsent' | 'setCalibrationCents' | 'setNoteNotation' | 'setShowReference' | 'setWholeSongRecording' | 'showSettingsSaveFailure'
+  'setTheme' | 'setLanguagePreference' | 'setAdConsent' | 'setCalibrationCents' | 'setNoteNotation' | 'setShowReference' | 'setWholeSongRecording' | 'setRangeTests' | 'showSettingsSaveFailure'
 >;
 
 export interface SettingsWiringDependencies {
@@ -31,6 +31,7 @@ export type SettingsWiringHandlers = Required<Pick<
   | 'onNoteNotationChange'
   | 'onShowReferenceChange'
   | 'onWholeSongRecordingChange'
+  | 'onRangeTestsSave'
   | 'onOnboardingCompleted'
   | 'onPracticeVisited'
 >>;
@@ -80,6 +81,9 @@ export function createSettingsWiring(dependencies: SettingsWiringDependencies): 
         case 'wholeSongRecording':
           view().setWholeSongRecording(stored.wholeSongRecording);
           return;
+        case 'rangeTests':
+          view().setRangeTests(stored.rangeTests);
+          return;
         // This launch already went past onboarding and Practice was left: there is nothing to take back.
         case 'onboardingCompleted':
         case 'practiceVisited':
@@ -117,6 +121,8 @@ export function createSettingsWiring(dependencies: SettingsWiringDependencies): 
       onNoteNotationChange: (notation) => save('noteNotation', notation),
       onShowReferenceChange: (show) => save('showReference', show),
       onWholeSongRecordingChange: (on) => save('wholeSongRecording', on),
+      // The range test shows its own failure line, so it needs to know whether the list was stored (redesign §6 R3-4).
+      onRangeTestsSave: (tests) => persistence.change('rangeTests', tests),
       onOnboardingCompleted: () => save('onboardingCompleted', true),
       onPracticeVisited: () => save('practiceVisited', true)
     }

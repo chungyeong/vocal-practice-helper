@@ -32,7 +32,7 @@ function createDeferred<T>(): Deferred<T> {
 const INTERNAL_ERROR_TEXT = 'IndexedDB internal detail';
 const STORED: AppSettings = {
   id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-  onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false
+  onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false, rangeTests: []
 };
 
 function mountSettings(
@@ -433,7 +433,7 @@ describe('the ad choice sheet hands the ads only a saved choice', () => {
     const consents: AdConsent[] = [];
     const view = {
       setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
-      setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), showSettingsSaveFailure: vi.fn()
+      setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), showSettingsSaveFailure: vi.fn()
     };
     const settings = createSettingsWiring({
       store,
@@ -505,7 +505,7 @@ describe('the onboarding and practice visit settings', () => {
     };
     const view = {
       setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
-      setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), showSettingsSaveFailure: vi.fn()
+      setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), showSettingsSaveFailure: vi.fn()
     };
     const settings = createSettingsWiring({
       store,
@@ -617,6 +617,7 @@ describe('the note notation and reference display settings', () => {
       setNoteNotation: vi.fn(),
       setShowReference: vi.fn(),
       setWholeSongRecording: vi.fn(),
+      setRangeTests: vi.fn(),
       showSettingsSaveFailure: vi.fn()
     };
     const settings = createSettingsWiring({
@@ -648,7 +649,7 @@ describe('the note notation and reference display settings', () => {
       const saves: Array<Deferred<void>> = [];
       const view = {
         setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
-        setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), showSettingsSaveFailure: vi.fn()
+        setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), showSettingsSaveFailure: vi.fn()
       };
       const payloads: AppSettings[] = [];
       const settings = createSettingsWiring({
@@ -690,6 +691,58 @@ describe('the note notation and reference display settings', () => {
       expect(view.setWholeSongRecording).toHaveBeenCalledExactlyOnceWith(true);
       expect(view.showSettingsSaveFailure).toHaveBeenCalledExactlyOnceWith('wholeSongRecording');
       expect(view.setShowReference).not.toHaveBeenCalled();
+      expect(view.setNoteNotation).not.toHaveBeenCalled();
+    });
+  });
+
+  // Redesign 2026-11 §6 R3-4: the list of range tests is saved with the other settings, and the app needs to know the result.
+  describe('the range tests', () => {
+    const test = { comfortLow: 50, comfortHigh: 62, strainHigh: null, measuredAt: 1 };
+
+    function mountRange() {
+      const saves: Array<Deferred<void>> = [];
+      const view = {
+        setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
+        setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), showSettingsSaveFailure: vi.fn()
+      };
+      const payloads: AppSettings[] = [];
+      const settings = createSettingsWiring({
+        store: {
+          saveAppSettings: vi.fn((payload: AppSettings) => {
+            payloads.push({ ...payload });
+            const result = createDeferred<void>();
+            saves.push(result);
+            return result.promise;
+          })
+        },
+        stored: { ...STORED },
+        view: () => view,
+        runtimeLocale: { update: vi.fn() },
+        pitchMonitor: { setTuningOffsetCents: vi.fn() }
+      });
+      return { settings, view, saves, payloads };
+    }
+
+    it('saves the list and says it was stored', async () => {
+      const { settings, view, saves, payloads } = mountRange();
+
+      const saving = settings.handlers.onRangeTestsSave([test]);
+      saves[0]?.resolve();
+
+      await expect(saving).resolves.toBe(true);
+      expect(payloads).toEqual([{ ...STORED, rangeTests: [test] }]);
+      expect(view.setRangeTests).not.toHaveBeenCalled();
+    });
+
+    it('says it was not stored, puts the stored list back and reports the failure when the save fails', async () => {
+      const { settings, view, saves } = mountRange();
+
+      const saving = settings.handlers.onRangeTestsSave([test]);
+      saves[0]?.reject(new Error(INTERNAL_ERROR_TEXT));
+
+      await expect(saving).resolves.toBe(false);
+      expect(view.setRangeTests).toHaveBeenCalledExactlyOnceWith([]);
+      expect(view.showSettingsSaveFailure).toHaveBeenCalledExactlyOnceWith('rangeTests');
       expect(view.setNoteNotation).not.toHaveBeenCalled();
     });
   });
