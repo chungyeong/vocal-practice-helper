@@ -224,6 +224,7 @@ const SETTINGS_SAVE_FAILURE_KEYS: Record<SettingsField, UiFeedbackMessageKey> = 
   noteNotation: 'settings-notation-save-failed',
   showReference: 'settings-reference-display-save-failed',
   wholeSongRecording: 'settings-whole-song-recording-save-failed',
+  rangeTests: 'settings-save-failed',
   onboardingCompleted: 'settings-save-failed',
   practiceVisited: 'settings-save-failed'
 };

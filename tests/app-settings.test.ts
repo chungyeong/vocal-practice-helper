@@ -12,7 +12,7 @@ function createSettings(overrides: Partial<AppSettings> = {}): AppSettings {
     showReference: true,
     onboardingCompleted: false,
     practiceVisited: false,
-    wholeSongRecording: false,
+    wholeSongRecording: false, rangeTests: [],
     ...overrides
   };
 }

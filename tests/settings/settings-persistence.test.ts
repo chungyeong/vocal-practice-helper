@@ -25,7 +25,7 @@ function createDeferred<T>(): Deferred<T> {
 
 const STORED: AppSettings = {
   id: 'app-settings', theme: 'light', language: 'en', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-  onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false
+  onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false, rangeTests: []
 };
 
 function createHarness() {
@@ -206,5 +206,30 @@ describe('settings persistence (Failure visibility 2)', () => {
     expect(reverted).toHaveLength(1);
     expect(reverted[0]?.[0]).toBe('wholeSongRecording');
     expect(reverted[0]?.[1]).toMatchObject({ wholeSongRecording: true, theme: 'dark' });
+  });
+
+  // Redesign 2026-11 §6 R3-4: the measured ranges are one more field of the stored settings.
+  it('saves the range tests with the other stored settings, keeps them through a later save of another field and reverts only them when their save fails', async () => {
+    const { persistence, saves, reverted, failures } = createHarness();
+    const first = { comfortLow: 50, comfortHigh: 62, strainHigh: null, measuredAt: 1 };
+    const second = { comfortLow: 52, comfortHigh: 64, strainHigh: 66, measuredAt: 2 };
+
+    const saved = persistence.change('rangeTests', [first]);
+    saves[0]?.result.resolve();
+    await expect(saved).resolves.toBe(true);
+    expect(saves[0]?.payload).toEqual({ ...STORED, rangeTests: [first] });
+
+    const theme = persistence.change('theme', 'dark');
+    saves[1]?.result.resolve();
+    await theme;
+    expect(saves[1]?.payload).toEqual({ ...STORED, rangeTests: [first], theme: 'dark' });
+
+    const failed = persistence.change('rangeTests', [second, first]);
+    saves[2]?.result.reject(new Error('disk full'));
+    await expect(failed).resolves.toBe(false);
+    expect(failures).toEqual(['rangeTests']);
+    expect(reverted).toHaveLength(1);
+    expect(reverted[0]?.[0]).toBe('rangeTests');
+    expect(reverted[0]?.[1]).toMatchObject({ rangeTests: [first], theme: 'dark' });
   });
 });

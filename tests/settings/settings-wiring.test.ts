@@ -32,7 +32,7 @@ function createDeferred<T>(): Deferred<T> {
 const INTERNAL_ERROR_TEXT = 'IndexedDB internal detail';
 const STORED: AppSettings = {
   id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-  onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false
+  onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false, rangeTests: []
 };
 
 function mountSettings(
