@@ -212,6 +212,32 @@ describe('practice wiring shared by main.ts and the Practice flow tests', () => 
     expect(harness.session.changeSemitone).toHaveBeenLastCalledWith(1);
   });
 
+  // Redesign 2026-11 §6 R3-4: the recommended key is set as a value, saved like a key chosen with the buttons.
+  it('sets the key to a value, plays it from the next pass, saves it once and does not save an unchanged key', async () => {
+    const harness = createWiringHarness([songTemplate('a', { semitoneShift: 3 })]);
+    await harness.handlers.onOpenTemplate('a');
+
+    const saved = harness.handlers.onSemitoneSet(-5);
+
+    expect(harness.session.changeSemitone).toHaveBeenLastCalledWith(-5);
+    await expect(saved).resolves.toMatchObject({ id: 'a', semitoneShift: -5 });
+    expect(harness.handlers.onSemitoneSet(-5)).toBeUndefined();
+    harness.handlers.onSemitoneChange(1);
+    expect(harness.session.changeSemitone).toHaveBeenLastCalledWith(-4);
+  });
+
+  it('clamps a key that is set to one octave in either direction and rounds it', async () => {
+    const harness = createWiringHarness([songTemplate('a')]);
+    await harness.handlers.onOpenTemplate('a');
+
+    void harness.handlers.onSemitoneSet(20);
+    expect(harness.session.changeSemitone).toHaveBeenLastCalledWith(12);
+    void harness.handlers.onSemitoneSet(-20);
+    expect(harness.session.changeSemitone).toHaveBeenLastCalledWith(-12);
+    void harness.handlers.onSemitoneSet(2.6);
+    expect(harness.session.changeSemitone).toHaveBeenLastCalledWith(3);
+  });
+
   it('clamps the requested key to one octave in either direction', () => {
     const harness = createWiringHarness([]);
 

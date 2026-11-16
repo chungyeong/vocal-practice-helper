@@ -20,7 +20,7 @@ function entry(overrides: Partial<HistoryRecord> = {}, summary: HistorySummary |
 }
 
 function state(shown: HistoryEntry[], overrides: Partial<HistoryScreenState> = {}, locale: AppLocale = 'ko'): HistoryScreenState {
-  return { locale, now: NOW, load: 'ready', total: shown.length, shown, hasMore: false, ...overrides };
+  return { locale, now: NOW, notation: 'both', ranges: [], load: 'ready', total: shown.length, shown, hasMore: false, ...overrides };
 }
 
 function render(model: HistoryScreenState): HTMLElement {

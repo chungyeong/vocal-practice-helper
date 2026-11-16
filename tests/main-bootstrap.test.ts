@@ -5299,3 +5299,68 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     });
   });
 });
+
+describe('main.ts: the range test (redesign §6 R3-4)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function frame(timestampMs: number, note: string): DetectedPitch {
+    return { timestampMs, frequencyHz: 200, note, cents: 0, confidence: 0.9, voiced: true };
+  }
+
+  function sing(monitor: FakePitchMonitor, note: string, from: number, to: number): void {
+    for (let at = from; at <= to; at += 10) {
+      monitor.onPitch?.(frame(at, note));
+    }
+  }
+
+  it('reads the live pitch with its own sink, stops the microphone when it ends, and writes the range with the other settings', async () => {
+    harness.stored = storedSettings({ language: 'en' });
+    const root = await boot();
+    await openSettings(root);
+    expect(root.querySelector('[data-range-summary-text]')).toBeNull();
+
+    click(root, '[data-action="open-range-test"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('range-test'));
+    await vi.waitFor(() => expect(root.querySelector('[data-range-test]')?.getAttribute('data-range-phase')).toBe('listening'));
+    const monitor = startedMonitor();
+    expect(monitor.starts).toBe(1);
+    sing(monitor, 'G3', 0, 1_100);
+    expect(root.querySelector('[data-range-cell="55"]')?.getAttribute('data-mark')).toBe('comfortable');
+    click(root, '[data-action="range-done"]');
+    sing(monitor, 'G4', 5_000, 6_100);
+    click(root, '[data-action="range-done"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-range-test]')?.getAttribute('data-range-phase')).toBe('result'));
+    expect(monitor.stops).toBeGreaterThan(0);
+
+    click(root, '[data-action="close-range-test"].button');
+    await vi.waitFor(() => expect(currentView(root)).toBe('settings'));
+    expect(root.querySelector('[data-range-summary-text]')?.textContent).toBe('Comfortable range G3 ~ G4');
+
+    const stored = await harness.realStore?.getAppSettings();
+    expect(stored?.rangeTests).toMatchObject([{ comfortLow: 55, comfortHigh: 67, strainHigh: null }]);
+    expect(stored?.theme).toBe('light');
+  });
+
+  it('says the save failed on stage 2 and shows no range when the settings cannot be written', async () => {
+    harness.stored = storedSettings({ language: 'en' });
+    harness.failSettingsSaves = true;
+    const root = await boot();
+    await openSettings(root);
+    click(root, '[data-action="open-range-test"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-range-test]')?.getAttribute('data-range-phase')).toBe('listening'));
+    const monitor = startedMonitor();
+    sing(monitor, 'G3', 0, 1_100);
+    click(root, '[data-action="range-done"]');
+    sing(monitor, 'G4', 5_000, 6_100);
+    click(root, '[data-action="range-done"]');
+
+    await vi.waitFor(() => expect(root.querySelector('[data-range-message]')?.textContent).toBe('Could not save. Press again.'));
+    click(root, '[data-action="close-range-test"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('settings'));
+    expect(root.querySelector('[data-range-summary-text]')).toBeNull();
+    harness.failSettingsSaves = false;
+    expect((await harness.realStore?.getAppSettings())?.rangeTests).toEqual([]);
+  });
+});

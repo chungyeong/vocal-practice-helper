@@ -913,3 +913,14 @@ button.compare-card { cursor: pointer; }
 .range-safety svg { flex: none; }
 .range-gate { display: grid; gap: var(--space-3); padding: var(--space-4); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface-raised); }
 .range-gate > * { margin: 0; }
+
+.history-ranges { display: grid; gap: var(--space-2); margin-block-end: var(--space-4); }
+.history-ranges > * { min-inline-size: 0; margin: 0; }
+.history-range-list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.history-range-row, .history-range-empty { overflow: hidden; color: var(--color-ink); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.range-settings { display: grid; gap: var(--space-2); min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.range-settings legend { padding: 0; font-weight: 800; }
+.range-settings-summary { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); }
+.key-chip-slot:empty { display: none; }
+.key-chip { justify-self: start; min-block-size: var(--control-height); font-size: var(--text-sm); }
+.key-chip-pressed { border: 0.125rem solid var(--color-primary); }

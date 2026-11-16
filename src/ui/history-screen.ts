@@ -1,8 +1,11 @@
-import { historyCopy, keyLabel, libraryCopy, type AppLocale } from '../i18n/catalog';
+import { historyCopy, keyLabel, libraryCopy, rangeTestCopy, type AppLocale } from '../i18n/catalog';
 import { clockTime, groupByDay, type HistoryFirst, type HistoryRow, type HistorySummary } from '../practice/history-list';
 import { formatReviewTime } from '../practice/take-review';
+import type { RangeTest } from '../practice/range-test';
 import { dayLabel, takeDuration } from './my-songs-screen';
+import { formatNoteName, type NoteNotation } from './note-notation';
 import { escapeAttribute, escapeHtml } from './practice-screen';
+import { rangeDateLabel } from './range-test-screen';
 
 // redesign-2026-11.md §6 R3-3 "기록 탭" (S8): every saved take, grouped by the day on the device's calendar.
 
@@ -12,9 +15,15 @@ export interface HistoryEntry {
   summary: HistorySummary | null;
 }
 
+/** The latest measured ranges shown above the takes (redesign §6 R3-4). */
+const RANGE_ROWS = 5;
+
 export interface HistoryScreenState {
   locale: AppLocale;
   now: number;
+  notation: NoteNotation;
+  /** The measured ranges, newest first; shown whether or not the takes are read or there are any. */
+  ranges: readonly RangeTest[];
   /** The list is being read, could not be read, or is read. */
   load: 'loading' | 'failed' | 'ready';
   /** All the takes stored, shown or not. */
@@ -74,6 +83,22 @@ function rowMarkup(entry: HistoryEntry, locale: AppLocale): string {
     + `<span class="history-time">${escapeHtml(time)}</span></button></li>`;
 }
 
+/** The "음역" group: the latest five ranges, or that none was found, and the button that measures. */
+function rangeGroupMarkup(state: HistoryScreenState): string {
+  const copy = rangeTestCopy(state.locale);
+  const name = (midi: number) => formatNoteName(midi, { locale: state.locale, notation: state.notation });
+  const rows = state.ranges.slice(0, RANGE_ROWS).map((test) => {
+    const range = copy.range(name(test.comfortLow), name(test.comfortHigh));
+    const line = copy.historyLine(rangeDateLabel(test.measuredAt, state.now, state.locale), range, test.strainHigh === null ? null : name(test.strainHigh));
+    return `<li class="history-range-row" data-history-range>${escapeHtml(line)}</li>`;
+  }).join('');
+  const body = state.ranges.length === 0
+    ? `<p class="history-range-empty" data-history-range-empty>${escapeHtml(copy.historyEmpty)}</p>`
+    : `<ul class="history-range-list">${rows}</ul>`;
+  const action = state.ranges.length === 0 ? copy.find : copy.again;
+  return `<section class="history-ranges" data-history-ranges aria-labelledby="history-range-title"><h2 class="tab-section-title" id="history-range-title">${escapeHtml(copy.groupTitle)}</h2>${body}<button class="button button-secondary" type="button" data-action="open-range-test" data-range-origin="history">${escapeHtml(action)}</button></section>`;
+}
+
 function groupsMarkup(state: HistoryScreenState): string {
   const libCopy = libraryCopy(state.locale);
   const groups = groupByDay(state.shown.map((entry) => entry.row), state.now);
@@ -98,5 +123,5 @@ export function historyScreenMarkup(state: HistoryScreenState): string {
     const more = state.hasMore ? `<button class="button button-secondary button-wide" type="button" data-action="history-more">${escapeHtml(copy.more)}</button>` : '';
     body = `${groupsMarkup(state)}${more}`;
   }
-  return `<div class="tab-screen history-screen" data-tab-screen data-history-screen>${header}${message}${body}</div>`;
+  return `<div class="tab-screen history-screen" data-tab-screen data-history-screen>${header}${message}${rangeGroupMarkup(state)}${body}</div>`;
 }
