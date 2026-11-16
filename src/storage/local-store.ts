@@ -172,6 +172,19 @@ export interface RecordingSummary {
   createdAt: number;
 }
 
+/** A saved recording as the history lists it (redesign §6 R3-3): its take and pitch samples, never its audio. */
+export interface HistoryRecord {
+  id: string;
+  templateId: string | null;
+  createdAt: number;
+  durationMs: number;
+  hasVideo: boolean;
+  take: TakeInfo;
+  pitchSamples: DetectedPitch[];
+  /** The song or warm-up the recording belongs to; null when it has none or it was deleted. */
+  template: { name: string; kind: TemplateKind; sections: SavedSection[] } | null;
+}
+
 interface BlobEntry {
   key: string;
   blob?: Blob;
@@ -772,6 +785,34 @@ export class LocalPracticeStore {
         pitchSamples: recording.pitchSamples
       }))
       .sort((left, right) => left.createdAt - right.createdAt);
+  }
+
+  /**
+   * Every saved recording, newest first, with its take and pitch samples and the song it belongs to. The audio is
+   * never read: IndexedDB hands out a record whole, so the samples come with it, but the blob stays a handle.
+   */
+  async listHistory(): Promise<HistoryRecord[]> {
+    const transaction = this.database.transaction([RECORDING_STORE, TEMPLATE_STORE], 'readonly');
+    const recordings = (await requestAsPromise(transaction.objectStore(RECORDING_STORE).getAll())) as LocalRecording[];
+    const templates = (await requestAsPromise(transaction.objectStore(TEMPLATE_STORE).getAll())) as PracticeTemplate[];
+    await transactionAsPromise(transaction);
+    const known = new Map(templates.map((template) => [template.id, template]));
+    return recordings
+      .map(normalizeRecording)
+      .map((recording) => {
+        const template = recording.templateId === null ? undefined : known.get(recording.templateId);
+        return {
+          id: recording.id,
+          templateId: recording.templateId,
+          createdAt: recording.createdAt,
+          durationMs: recording.durationMs,
+          hasVideo: recording.hasVideo,
+          take: takeOf(recording),
+          pitchSamples: recording.pitchSamples,
+          template: template ? { name: template.name, kind: template.type, sections: template.sections ?? [] } : null
+        };
+      })
+      .sort((left, right) => right.createdAt - left.createdAt);
   }
 
   async listRecordings(): Promise<RecordingSummary[]> {
