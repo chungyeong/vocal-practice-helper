@@ -1950,7 +1950,7 @@ describe('LocalPracticeStore', () => {
         showReference: true, onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false, rangeTests: []
       };
 
-      it('is empty for settings stored before it, and the database version is not changed', async () => {
+      it('is empty for settings stored before it, or stored as something that is not a list', async () => {
         await rawPut(databaseName, 'appSettings', { id: 'app-settings', theme: 'dark' });
         await expect(store.getAppSettings()).resolves.toMatchObject({ theme: 'dark', rangeTests: [] });
         await rawPut(databaseName, 'appSettings', { ...baseSettings, rangeTests: 'many' });
@@ -1978,6 +1978,20 @@ describe('LocalPracticeStore', () => {
       it('reads a strain note that is not above the comfortable range, or not a note, as none', async () => {
         await rawPut(databaseName, 'appSettings', { ...baseSettings, rangeTests: [test(3, { strainHigh: 62 }), test(2, { strainHigh: 61 }), test(1, { strainHigh: 63.5 })] });
         expect((await store.getAppSettings()).rangeTests.map((entry) => entry.strainHigh)).toEqual([null, null, null]);
+      });
+
+      it('is gone with the database when all data is deleted, and a store opened again reads none', async () => {
+        const name = `vocal-practice-range-${crypto.randomUUID()}`;
+        const first = await LocalPracticeStore.open(name);
+        await first.saveAppSettings({ ...baseSettings, rangeTests: [test(1)] });
+        await expect(first.getAppSettings()).resolves.toMatchObject({ rangeTests: [test(1)] });
+        await first.deleteDatabase();
+        const second = await LocalPracticeStore.open(name);
+        try {
+          await expect(second.getAppSettings()).resolves.toMatchObject({ rangeTests: [] });
+        } finally {
+          await second.deleteDatabase();
+        }
       });
 
       it('sorts by the time measured, keeping the stored order for equal times, and keeps at most 20', async () => {

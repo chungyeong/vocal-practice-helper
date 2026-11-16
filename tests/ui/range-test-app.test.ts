@@ -776,7 +776,7 @@ describe('the range test (redesign §6 R3-4)', () => {
       control('[data-action="open-range-test"]').click();
       await ready();
       expect(text('#range-test-title')).toBe(rangeTestCopy('en').title);
-      expect(text('[data-range-stage]')).toBe('1 / 2 Low side');
+      expect(text('[data-range-stage]')).toBe('1 / 2 Low');
       sing(69, 0, 830);
       expect(text('[data-range-now-note]')).toBe('A4');
       expect(text('[data-range-now-hold]')).toBe('held 0.8 s');

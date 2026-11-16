@@ -1108,9 +1108,9 @@ const rangeTestMessages: Record<AppLocale, RangeTestCopy> = {
     historyEmpty: '아직 음역을 찾지 않았어요'
   },
   en: {
-    title: 'Find your range',
+    title: 'Your range',
     closeLabel: 'Close the range test',
-    stage: (stage) => (stage === 1 ? '1 / 2 Low side' : '2 / 2 High side'),
+    stage: (stage) => (stage === 1 ? '1 / 2 Low' : '2 / 2 High'),
     instruction: (stage) => (stage === 1 ? 'Slide slowly down on “ah—”' : 'Slide slowly up on “ah—”'),
     hint: (stage) => (stage === 1 ? 'Only as far as feels easy. No need to push lower.' : 'Only as far as feels easy. No need to push higher.'),
     ladderLabel: 'Note ladder',
@@ -1260,9 +1260,9 @@ const rangeTestMessages: Record<AppLocale, RangeTestCopy> = {
     historyEmpty: '還沒有尋找過音域'
   },
   es: {
-    title: 'Encontrar tu rango',
+    title: 'Tu rango',
     closeLabel: 'Cerrar la medición del rango',
-    stage: (stage) => (stage === 1 ? '1 / 2 Parte grave' : '2 / 2 Parte aguda'),
+    stage: (stage) => (stage === 1 ? '1 / 2 Graves' : '2 / 2 Agudos'),
     instruction: (stage) => (stage === 1 ? 'Baja despacio con un “aaah”' : 'Sube despacio con un “aaah”'),
     hint: (stage) => (stage === 1 ? 'Solo hasta donde te sea cómodo. No hace falta forzar hacia abajo.' : 'Solo hasta donde te sea cómodo. No hace falta forzar hacia arriba.'),
     ladderLabel: 'Escalera de notas',

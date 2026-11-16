@@ -900,7 +900,7 @@ button.compare-card { cursor: pointer; }
 .range-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding: var(--space-3); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface-raised); }
 .range-summary-row { display: flex; align-items: center; gap: var(--space-2); color: var(--color-ink-muted); font-size: var(--text-sm); }
 .range-summary-label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.range-summary-value { margin: 0; overflow: hidden; font-size: var(--text-lg); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.range-summary-value { margin: 0; font-size: var(--text-lg); font-weight: 800; overflow-wrap: anywhere; }
 .range-dot { flex: none; inline-size: 0.75rem; block-size: 0.75rem; border-radius: 0.2rem; }
 .range-dot-comfort { background: var(--color-range-comfort); }
 .range-dot-strain { background: var(--color-range-strain); }
@@ -917,7 +917,7 @@ button.compare-card { cursor: pointer; }
 .history-ranges { display: grid; gap: var(--space-2); margin-block-end: var(--space-4); }
 .history-ranges > * { min-inline-size: 0; margin: 0; }
 .history-range-list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
-.history-range-row, .history-range-empty { overflow: hidden; color: var(--color-ink); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.history-range-row, .history-range-empty { color: var(--color-ink); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .range-settings { display: grid; gap: var(--space-2); min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .range-settings legend { padding: 0; font-weight: 800; }
 .range-settings-summary { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); }
