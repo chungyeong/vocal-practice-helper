@@ -374,25 +374,49 @@ test.describe('the layout of the result', () => {
 
       const problems = await page.evaluate(() => {
         const found = [];
+        // The number of lines a text takes, from the distinct tops of its client rects (line-height is 'normal' for some of them).
+        const lineCount = (element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return new Set(Array.from(range.getClientRects()).filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top))).size;
+        };
         const overflow = document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth;
         if (overflow > 0) {
           found.push(`the page is ${overflow} px too wide`);
         }
-        for (const row of document.querySelectorAll('[data-review-spot]')) {
-          const text = row.querySelector('.spot-text');
-          const lines = Math.round(text.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight || '16'));
-          if (text.scrollWidth > text.clientWidth + 1 || lines > 1) {
-            found.push(`a spot row wraps or is cut: ${row.textContent}`);
-          }
-        }
-        for (const button of document.querySelectorAll('[data-review-actions] .button')) {
-          if (button.scrollWidth > button.clientWidth + 1) {
-            found.push(`a button is cut: ${button.textContent}`);
+        const oneLine = ['[data-review-compare]', '[data-review-long-notes] p', '[data-review-droop]', '[data-review-no-spots]', '.spot-text', '[data-review-actions] .button'];
+        const twoLines = ['[data-review-headline]', '[data-review-title]'];
+        for (const [selectors, limit] of [[oneLine, 1], [twoLines, 2]]) {
+          for (const element of document.querySelectorAll(selectors.join(', '))) {
+            if (lineCount(element) > limit || element.scrollWidth > element.clientWidth + 1) {
+              found.push(`${element.getAttribute('data-review-title') !== null ? 'the title' : element.className || element.tagName} takes ${lineCount(element)} lines or is cut: ${element.textContent.trim()}`);
+            }
           }
         }
         return found;
       });
       expect(problems).toEqual([]);
+
+      // The temporary range of the first spot, in the same language: its label is not cut to dots and its button stays on one line.
+      await page.locator('[data-action="review-practice-spot"]').click();
+      await expect(page.locator('[data-practice-temporary]')).toBeVisible();
+      const temporary = await page.evaluate(() => {
+        const label = document.querySelector('[data-temporary-label]');
+        const back = document.querySelector('[data-practice-temporary] button');
+        const lines = (element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return new Set(Array.from(range.getClientRects()).filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top))).size;
+        };
+        return {
+          labelCut: label.scrollWidth > label.clientWidth + 1,
+          labelLines: lines(label),
+          buttonLines: lines(back),
+          pageOverflow: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth
+        };
+      });
+      expect(temporary).toEqual({ labelCut: false, labelLines: 1, buttonLines: 1, pageOverflow: expect.any(Number) });
+      expect(temporary.pageOverflow).toBeLessThanOrEqual(0);
     });
   }
 });
@@ -420,6 +444,34 @@ test.describe('a past take, full screen', () => {
     await expect(currentView(page)).toHaveAttribute('data-view', 'take-review');
     await page.locator('.notebook-header [data-action]').first().click();
     await expect(currentView(page)).toHaveAttribute('data-view', 'settings');
+  });
+
+  test('numbers the take among the takes of the song, names its saved section, and has the sing again button', async ({ page }) => {
+    test.setTimeout(120_000);
+    await songWithTake(page);
+    await page.locator('[data-action="review-sing-again"]').click();
+    await expect(sheet(page)).toBeVisible({ timeout: 20_000 });
+    await page.locator('[data-sheet="take-review"] .sheet-close').click();
+    await page.locator('[data-action="open-range-sheet"]').click();
+    await page.locator('[name="section-new-name"]').fill('여기');
+    await page.locator('[data-action="save-section"]').click();
+    await expect.poll(async () => (await stored(page)).templates[0].sections.map((section) => section.name)).toEqual(['여기']);
+    await page.locator('[data-sheet-layer]:not([hidden]) .sheet-close').click();
+    await page.locator('[data-action="open-library"]').first().click();
+    await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
+    await page.locator('[data-action="toggle-song-row"]').click();
+
+    // Each of the two takes is the 1st or the 2nd of the takes of the song, whichever row is opened.
+    const titles = [];
+    for (const row of [0, 1]) {
+      await page.locator('[data-action="open-take"]').nth(row).click();
+      await expect(currentView(page)).toHaveAttribute('data-view', 'take-review');
+      await expect(page.locator('[data-action="review-sing-again"]')).toBeVisible();
+      titles.push((await page.locator('[data-review-title]').textContent()).trim());
+      await page.locator('.notebook-header [data-action]').first().click();
+      await expect(currentView(page)).toHaveAttribute('data-view', 'my-songs');
+    }
+    expect(titles.sort()).toEqual(['여기 · 1번째로 부른 것', '여기 · 2번째로 부른 것']);
   });
 
   test('keeps the result page for a whole-song recording and says why it cannot be summarised', async ({ page }) => {
