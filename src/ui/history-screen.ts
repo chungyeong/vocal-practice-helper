@@ -55,7 +55,7 @@ function secondLine(entry: HistoryEntry, locale: AppLocale): string {
   if (row.mode === 'whole') {
     return copy.wholeLine(takeDuration(row.durationMs));
   }
-  if (row.mode === 'free' || row.section === null) {
+  if (row.section === null) {
     return copy.freeLine(takeDuration(row.durationMs));
   }
   const section = row.section.name ?? `${formatReviewTime(row.section.startSec)}–${formatReviewTime(row.section.endSec)}`;

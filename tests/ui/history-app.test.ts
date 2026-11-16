@@ -239,6 +239,13 @@ describe('the History tab through the app (redesign §6 R3-3)', () => {
       expect(summary).toHaveBeenCalledTimes(150);
     });
 
+    it('does not read the samples of a free or whole take for a summary the row does not show', async () => {
+      const summary = vi.spyOn(historyList, 'historySummaryOf');
+      await openHistory(Array.from({ length: 30 }, (_, index) => freeRecord(`f${index}`, 10_000 - index)));
+      expect(root.querySelectorAll('[data-history-row]')).toHaveLength(30);
+      expect(summary).not.toHaveBeenCalled();
+    });
+
     function app(): LocalPracticeApp {
       return apps[apps.length - 1];
     }

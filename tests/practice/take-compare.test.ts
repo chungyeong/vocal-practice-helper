@@ -61,6 +61,42 @@ describe('the lines of what changed', () => {
     expect(at(0.29)).toHaveLength(0);
   });
 
+  it('counts the 0.3 s that float arithmetic gives as 0.29999999999999893 as shared time', () => {
+    const earlier = stretches([[0.1, 1.1, -90]]);
+    const later = stretches([[0.8, 1.8, 90]]);
+    const [earlierSpot] = reviewTake(earlier).allSpots;
+    const [laterSpot] = reviewTake(later).allSpots;
+    expect(overlapSec(earlierSpot, laterSpot)).toBeLessThan(0.3);
+    expect(changeLines(later, earlier).filter((line) => line.kind === 'spot-still')).toHaveLength(1);
+  });
+
+  it('keeps a spot that is shared for 0.29999999999999893 s from being called fixed, however well the rest of its stretch was sung', () => {
+    const earlier = stretches([[0.2, 1.2, -90]]);
+    const rig = new TakeRig();
+    rig.sing(A + 0.2, A + 0.8, 60, 0).sing(A + 0.8, A + 2, 60, 90).mark(A + 2);
+    const later = rig.sing(A + 8, A + 9.2, 60, 0).mark(A + 9.2).take();
+    const [earlierSpot] = reviewTake(earlier).allSpots;
+    const [laterSpot] = reviewTake(later).allSpots;
+    expect(overlapSec(earlierSpot, laterSpot)).toBeLessThan(0.3);
+    const kinds = changeLines(later, earlier).map((line) => line.kind);
+    expect(kinds).toContain('spot-still');
+    expect(kinds).not.toContain('spot-fixed');
+  });
+
+  it('does not call a stretch fixed when its median is outside 50 cents although no run of 0.3 s is, short runs with gaps between', () => {
+    const broken = (cents: number) => {
+      const rig = new TakeRig();
+      for (const from of [1, 1.4, 1.8]) {
+        rig.frame(A + from, 60, cents).frame(A + from + 0.1, 60, cents).mark(A + from + 0.2);
+      }
+      return rig.sing(A + 8, A + 9.2, 60, 0).mark(A + 9.2).take();
+    };
+    const earlier = stretches([[1, 2, -90]]);
+    expect(reviewTake(broken(60)).allSpots).toHaveLength(0);
+    expect(changeLines(broken(60), earlier).filter((line) => line.kind === 'spot-fixed')).toHaveLength(0);
+    expect(changeLines(broken(40), earlier).filter((line) => line.kind === 'spot-fixed')).toHaveLength(1);
+  });
+
   it('compares with every spot of the take, not with the listed three', () => {
     const many = stretches([[0.5, 1, 90], [2, 2.5, 90], [3.5, 4, 90], [5, 5.5, 90]]);
     const earlier = stretches([[5, 5.5, -90]]);
@@ -149,6 +185,17 @@ describe('how much of a stretch was sung', () => {
     expect(sungInRange(take, A + 4, A + 5).coveredSec).toBe(0);
   });
 
+  it('leaves out a frame that begins exactly at the end of the range from the median', () => {
+    const rig = new TakeRig();
+    rig.frame(A + 1, 60, 0).frame(A + 1.1, 60, 90).frame(A + 1.2, 60, 90).mark(A + 1.3);
+    const take = rig.sing(A + 8, A + 9.2, 60, 0).mark(A + 9.2).take();
+    const inside = sungInRange(take, A + 1, A + 1.2).medianCents;
+    const wider = sungInRange(take, A + 1, A + 1.3).medianCents;
+    expect(inside).not.toBeNull();
+    expect(wider).not.toBeNull();
+    expect(wider).toBeGreaterThan(inside ?? 0);
+  });
+
   it('gives the median of the smoothed deviations of the frames inside, null without frames or a reference', () => {
     const take = stretches([[1, 2, 40]]);
     expect(sungInRange(take, A + 1, A + 2).medianCents).toBeCloseTo(40, 6);
@@ -178,6 +225,7 @@ describe('the earlier takes to choose from', () => {
       takeAt('section', 103, { endSec: 20.2 }),
       takeAt('edge', 104, { endSec: 20.05 }),
       takeAt('newer', 900),
+      takeAt('same-moment', 500),
       current
     ];
     expect(olderComparable(current, all).map((take) => take.id)).toEqual(['edge', 'same']);
@@ -188,6 +236,14 @@ describe('the earlier takes to choose from', () => {
     const short = new TakeRig({ id: 'short', createdAt: 100 }).sing(A + 1, A + 1.5, 60, 0).mark(A + 1.5).take();
     const all = [short, takeAt('no-start', 101, { passStartAudioMs: null }), takeAt('fine', 102)];
     expect(olderComparable(current, all).map((take) => take.id)).toEqual(['fine']);
+  });
+
+  it('give at most 20 cards, newest first', () => {
+    const all = Array.from({ length: 22 }, (_, index) => takeAt(`t${index}`, 100 + index));
+    const cards = thenChoices(takeAt('now', 1_000), all);
+    expect(cards).toHaveLength(20);
+    expect(cards[0].takeId).toBe('t21');
+    expect(cards[19].takeId).toBe('t2');
   });
 
   it('keep a take without a reference, shown as "no reference"', () => {

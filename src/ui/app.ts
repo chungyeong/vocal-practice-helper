@@ -1811,7 +1811,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     for (const layer of root.querySelectorAll<HTMLElement>('[data-sheet-layer]')) {
       layer.hidden = layer.dataset.sheetLayer !== openSheet;
     }
-    root.querySelector('[data-practice-screen]')?.toggleAttribute('inert', openSheet !== null || takeCompare.isOpen);
+    root.querySelector('[data-practice-screen]')?.toggleAttribute('inert', openSheet !== null);
     // A YouTube song's player is out of reach under the sheet too.
     placeYouTubePlayer();
     if (!openSheet || !focusedControl) {

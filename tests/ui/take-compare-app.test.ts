@@ -377,6 +377,32 @@ describe('the comparison of two takes (redesign §6 R3-3, S6)', () => {
       expect(text('[data-compare-position]')).toBe('위치 0:05');
     });
 
+    it('closes when another view takes the screen (a recording that just ended opens its result) and stops its audio', async () => {
+      const app = await openPractice();
+      showNow(app);
+      control('[data-action="review-compare"]').click();
+      control('[data-action="compare-toggle-play"]').click();
+      await vi.waitFor(() => expect(audios.some((audio) => audio.playCalls > 0)).toBe(true));
+
+      app.showRecording(recordingFor(takeOf(THEN_SPOTS, { id: 'whole', createdAt: 5_000 })));
+
+      expect(view()).not.toBe('practice');
+      expect(layer()).toBeNull();
+      expect(audios.filter((audio) => audio.playCalls > 0).every((audio) => audio.pauseCalls > 0)).toBe(true);
+    });
+
+    it('keeps every part of the screen under it inert through a re-render, and lets them go when it closes', async () => {
+      await openFullScreen();
+      control('[data-action="review-compare"]').click();
+
+      apps[0].setLanguagePreference('en');
+
+      expect(layer()).not.toBeNull();
+      expect(root.querySelector('.app-shell > :not([data-compare-layer]):not([inert])')).toBeNull();
+      control('[data-action="close-compare"]').click();
+      expect(root.querySelector('.app-shell > [inert]')).toBeNull();
+    });
+
     it('keeps Tab inside the layer', async () => {
       const app = await openPractice();
       showNow(app);
@@ -400,6 +426,38 @@ describe('the comparison of two takes (redesign §6 R3-3, S6)', () => {
       control('[data-practice-screen] [data-action="toggle-playback"]').click();
 
       expect(onTogglePlayback).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('over a YouTube song', () => {
+    it('covers the player, takes no press on it, and leaves the same player in place, mounted once, when it closes', async () => {
+      const template = createTemplate({ source: { kind: 'youtube', videoId: 'abcdefghijk', title: 'Song', durationSec: 0, blobKey: null }, segment: null, referencePitches: [] });
+      const mounts: HTMLElement[] = [];
+      const onYouTubePlayerUnmount = vi.fn();
+      const app = await openPractice({
+        onYouTubePlayerMount: (host) => {
+          const iframe = document.createElement('iframe');
+          host.replaceChildren(iframe);
+          mounts.push(host);
+        },
+        onYouTubePlayerUnmount
+      }, template);
+      showNow(app);
+      const host = root.querySelector<HTMLElement>('[data-youtube-player-host]');
+      const iframe = host?.querySelector('iframe');
+      expect(host).not.toBeNull();
+
+      control('[data-action="review-compare"]').click();
+
+      expect(layer()).not.toBeNull();
+      expect(root.querySelector('[data-youtube-player-host]')).toBe(host);
+      expect(host?.hasAttribute('inert')).toBe(true);
+      control('[data-action="close-compare"]').click();
+      expect(root.querySelector('[data-youtube-player-host]')).toBe(host);
+      expect(host?.querySelector('iframe')).toBe(iframe);
+      expect(host?.hasAttribute('inert')).toBe(false);
+      expect(mounts).toHaveLength(1);
+      expect(onYouTubePlayerUnmount).not.toHaveBeenCalled();
     });
   });
 
