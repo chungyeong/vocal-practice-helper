@@ -155,7 +155,9 @@ describe('the comparison and history copy', () => {
     expect(takeCompareCopy('zh-CN').spotStill('0:14', 'G4', 'semitone', 'high')).toBe('0:14 G4 — 仍然高了约半音');
     expect(takeCompareCopy('zh-TW').spotFixed('0:07', 'E4', 'semitone', 'low')).toBe('0:07 E4 — 當時低了約半音的地方現在準了');
     expect(historyCopy('en').title(1)).toBe('History · 1 take');
-    expect(historyCopy('es').spots(1)).toBe('1 punto desviado');
+    expect(historyCopy('es').spots(1)).toBe('1 desvío');
+    expect(historyCopy('es').spots(3)).toBe('3 desvíos');
+    expect(historyCopy('en').spots(3)).toBe('3 spots off');
   });
 
   it('writes the key of a take: original, plus and minus with the real minus sign, singular and plural', () => {
