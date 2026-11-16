@@ -975,10 +975,12 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     ...practice.handlers,
     ...recovery.handlers,
     // A past section take opened full screen: the takes of its song, and its song's sections and length (redesign §6 R3-2).
+    // The History tab lists every stored take with its samples and song, never its audio (redesign §6 R3-3).
+    onListHistory: () => store.listHistory(),
     onReadSongTakes: (templateId) => store.listSectionTakes(templateId),
     onReadTakeContext: async (templateId) => {
       const template = await store.getTemplate(templateId);
-      return template?.type === 'song' ? { sections: template.sections ?? [], durationSec: template.source.durationSec } : null;
+      return template?.type === 'song' ? { name: template.name, sections: template.sections ?? [], durationSec: template.source.durationSec } : null;
     },
     // A name typed in My songs writes only the name (redesign §4 R1-4, renaming); a list that could not be reloaded
     // is no rename failure.

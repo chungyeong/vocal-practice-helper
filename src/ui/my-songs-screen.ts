@@ -226,7 +226,7 @@ function warmupGroupMarkup(templates: readonly PracticeTemplate[], copy: Library
   return `<section class="warmup-group" data-warmup-group aria-labelledby="warmup-group-title"><h2 id="warmup-group-title" class="tab-section-title">${escapeHtml(copy.warmupGroupTitle)}</h2><ul class="song-list">${rows}</ul></section>`;
 }
 
-function dayLabel(at: number | undefined, now: number, locale: AppLocale, copy: LibraryCopy): string {
+export function dayLabel(at: number | undefined, now: number, locale: AppLocale, copy: LibraryCopy): string {
   const label = relativeDayLabel(at, now);
   switch (label.kind) {
     case 'today':
@@ -242,7 +242,7 @@ function dayLabel(at: number | undefined, now: number, locale: AppLocale, copy: 
   }
 }
 
-function takeDuration(durationMs: number): string {
+export function takeDuration(durationMs: number): string {
   const wholeSeconds = Math.round(Math.max(0, durationMs) / 1_000);
   return `${Math.floor(wholeSeconds / 60)}:${String(wholeSeconds % 60).padStart(2, '0')}`;
 }

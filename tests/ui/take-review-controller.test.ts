@@ -294,3 +294,36 @@ describe('playing the take from a spot', () => {
     expect(controller.model('ko', 'both', true)?.playingSpot).toBeNull();
   });
 });
+
+describe('whether a comparison is offered', () => {
+  const canCompare = (current: ReviewTake, songTakes: ReviewTake[] | null) => {
+    const { controller } = setup();
+    controller.open({ recording: recordingOf(current), songTakes, sections: [] });
+    return controller.model('ko', 'both', true)?.canCompare;
+  };
+
+  it('is offered with an earlier take of the same section and key that the last-take comparison can use', () => {
+    const current = takeOf(THREE_SPOTS, { id: 'now', createdAt: 500 });
+    expect(canCompare(current, [takeOf(THREE_SPOTS, { id: 'then', createdAt: 100 }), current])).toBe(true);
+  });
+
+  it('is not offered without an earlier take, another key or section, takes that could not be read, or a take that cannot be placed', () => {
+    const current = takeOf(THREE_SPOTS, { id: 'now', createdAt: 500 });
+    expect(canCompare(current, [current])).toBe(false);
+    expect(canCompare(current, null)).toBe(false);
+    expect(canCompare(current, [takeOf(THREE_SPOTS, { id: 'k', createdAt: 100, semitones: 2 }), current])).toBe(false);
+    expect(canCompare(current, [takeOf(THREE_SPOTS, { id: 's', createdAt: 100, endSec: 21 }), current])).toBe(false);
+    expect(canCompare(current, [takeOf(THREE_SPOTS, { id: 'p', createdAt: 100, passStartAudioMs: null }), current])).toBe(false);
+  });
+
+  it('is not offered when the newest earlier take has too little voice, as the last-take line is not shown either', () => {
+    const current = takeOf(THREE_SPOTS, { id: 'now', createdAt: 500 });
+    const short = new TakeRig({ id: 'short', createdAt: 300 }).sing(A + 1, A + 1.5, 60, 0).mark(A + 1.5).take();
+    expect(canCompare(current, [takeOf(THREE_SPOTS, { id: 'old', createdAt: 100 }), short, current])).toBe(false);
+  });
+
+  it('is not offered for a take with too little voice itself', () => {
+    const short = new TakeRig({ id: 'now', createdAt: 500 }).sing(A + 1, A + 1.5, 60, 0).mark(A + 1.5).take();
+    expect(canCompare(short, [takeOf(THREE_SPOTS, { id: 'old', createdAt: 100 }), short])).toBe(false);
+  });
+});

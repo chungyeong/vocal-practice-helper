@@ -1,0 +1,102 @@
+import { historyCopy, keyLabel, libraryCopy, type AppLocale } from '../i18n/catalog';
+import { clockTime, groupByDay, type HistoryFirst, type HistoryRow, type HistorySummary } from '../practice/history-list';
+import { formatReviewTime } from '../practice/take-review';
+import { dayLabel, takeDuration } from './my-songs-screen';
+import { escapeAttribute, escapeHtml } from './practice-screen';
+
+// redesign-2026-11.md §6 R3-3 "기록 탭" (S8): every saved take, grouped by the day on the device's calendar.
+
+/** A shown row with what its second line says; a take that is no section take has no summary. */
+export interface HistoryEntry {
+  row: HistoryRow;
+  summary: HistorySummary | null;
+}
+
+export interface HistoryScreenState {
+  locale: AppLocale;
+  now: number;
+  /** The list is being read, could not be read, or is read. */
+  load: 'loading' | 'failed' | 'ready';
+  /** All the takes stored, shown or not. */
+  total: number;
+  shown: readonly HistoryEntry[];
+  hasMore: boolean;
+}
+
+function firstLine(first: HistoryFirst, locale: AppLocale): string {
+  const copy = historyCopy(locale);
+  switch (first.kind) {
+    case 'song':
+      return first.name;
+    case 'warmup':
+      return copy.warmup;
+    case 'free':
+      return copy.free;
+    case 'deleted':
+      return copy.deletedSong;
+  }
+}
+
+function summaryText(summary: HistorySummary, locale: AppLocale): string {
+  const copy = historyCopy(locale);
+  switch (summary.kind) {
+    case 'spots':
+      return copy.spots(summary.count);
+    case 'no-reference':
+      return copy.noReference;
+    case 'short-voice':
+      return copy.shortVoice;
+  }
+}
+
+function secondLine(entry: HistoryEntry, locale: AppLocale): string {
+  const copy = historyCopy(locale);
+  const { row } = entry;
+  if (row.mode === 'whole') {
+    return copy.wholeLine(takeDuration(row.durationMs));
+  }
+  if (row.mode === 'free' || row.section === null) {
+    return copy.freeLine(takeDuration(row.durationMs));
+  }
+  const section = row.section.name ?? `${formatReviewTime(row.section.startSec)}–${formatReviewTime(row.section.endSec)}`;
+  const summary = entry.summary ? summaryText(entry.summary, locale) : '';
+  return copy.sectionLine(section, keyLabel(locale, row.semitones), summary);
+}
+
+function rowMarkup(entry: HistoryEntry, locale: AppLocale): string {
+  const copy = historyCopy(locale);
+  const first = firstLine(entry.row.first, locale);
+  const second = secondLine(entry, locale);
+  const time = clockTime(entry.row.createdAt);
+  const userCopy = entry.row.first.kind === 'song' ? ' data-user-copy' : '';
+  return `<li><button class="history-row" type="button" data-action="open-take" data-history-row data-recording-id="${escapeAttribute(entry.row.id)}" aria-label="${escapeAttribute(copy.rowLabel(first, second, time))}">`
+    + `<span class="history-row-text"><span class="history-first"${userCopy}>${escapeHtml(first)}</span><span class="history-second">${escapeHtml(second)}</span></span>`
+    + `<span class="history-time">${escapeHtml(time)}</span></button></li>`;
+}
+
+function groupsMarkup(state: HistoryScreenState): string {
+  const libCopy = libraryCopy(state.locale);
+  const groups = groupByDay(state.shown.map((entry) => entry.row), state.now);
+  const byId = new Map(state.shown.map((entry) => [entry.row.id, entry]));
+  return groups.map((group) => {
+    const label = dayLabel(group.rows[0].createdAt, state.now, state.locale, libCopy);
+    const rows = group.rows.map((row) => rowMarkup(byId.get(row.id) as HistoryEntry, state.locale)).join('');
+    return `<section class="history-group" data-history-group="${escapeAttribute(group.dayKey)}"><h2 class="tab-section-title history-day">${escapeHtml(label)}</h2><ul class="history-list">${rows}</ul></section>`;
+  }).join('');
+}
+
+export function historyScreenMarkup(state: HistoryScreenState): string {
+  const copy = historyCopy(state.locale);
+  const ready = state.load === 'ready';
+  const title = ready ? copy.title(state.total) : libraryCopy(state.locale).historyTab;
+  const header = `<header class="tab-header"><h1 id="history-title" class="tab-title" data-history-title>${escapeHtml(title)}</h1></header>`;
+  const message = '<p class="history-message" role="status"></p>';
+  let body = '';
+  if (ready && state.total === 0) {
+    body = `<div class="empty-state" data-history-empty><p>${escapeHtml(copy.empty)}</p><p class="empty-hint">${escapeHtml(copy.emptyHint)}</p></div>`;
+  } else if (ready) {
+    const more = state.hasMore ? `<button class="button button-secondary button-wide" type="button" data-action="history-more">${escapeHtml(copy.more)}</button>` : '';
+    body = `${groupsMarkup(state)}${more}`;
+  }
+  return `<div class="tab-screen history-screen" data-tab-screen data-history-screen>${header}${message}${body}</div>`;
+}

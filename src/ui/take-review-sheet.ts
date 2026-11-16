@@ -3,6 +3,7 @@ import { formatReviewTime, shownSeconds, type OffSpot, type TakeComparison, type
 import { bottomSheetMarkup } from './bottom-sheet';
 import { formatNoteName, type NoteNotation } from './note-notation';
 import { projectReviewGraph, type LaneFrame } from './pitch-chart';
+import { compareButtonMarkup } from './take-compare-screen';
 import { escapeAttribute, escapeHtml } from './practice-screen';
 
 /**
@@ -30,11 +31,13 @@ export interface TakeReviewModel {
   canPlay: boolean;
   /** Sing again and practice the spot; false when the song is gone. */
   actions: boolean;
+  /** An earlier take of the same section and key can be compared with (redesign §6 R3-3). */
+  canCompare: boolean;
   detailsOpen: boolean;
 }
 
-const GRAPH_WIDTH = 400;
-const GRAPH_HEIGHT = 150;
+export const GRAPH_WIDTH = 400;
+export const GRAPH_HEIGHT = 150;
 const GRAPH_TOP = 8;
 const GRAPH_PLOT_HEIGHT = 118;
 const GRAPH_RIGHT_MARGIN = 8;
@@ -82,7 +85,7 @@ function headlineMarkup(model: TakeReviewModel): string {
   return `<h3 class="take-review-headline" data-review-headline>${escapeHtml(headline)}</h3>${line}`;
 }
 
-function graphFrame(locale: AppLocale, notation: NoteNotation): LaneFrame {
+export function graphFrame(locale: AppLocale, notation: NoteNotation): LaneFrame {
   const left = locale !== 'ko' || notation === 'scientific' ? 30 : notation === 'korean' ? 44 : 66;
   return { left, top: GRAPH_TOP, width: GRAPH_WIDTH - left - GRAPH_RIGHT_MARGIN, height: GRAPH_PLOT_HEIGHT };
 }
@@ -113,7 +116,7 @@ function graphMarkup(model: TakeReviewModel): string {
   return `<svg class="take-review-graph" data-review-graph viewBox="0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}" role="img" aria-label="${escapeHtml(copy.graphLabel)}" data-graph-start-sec="${section.startSec}" data-graph-end-sec="${section.endSec}" data-graph-left="${frame.left}" data-graph-width="${frame.width}"><g class="take-review-axis">${ticks}${axisTimes}</g><g class="take-review-reference">${bars}</g><g class="take-review-curve" data-review-curve>${curve}</g><g class="take-review-marks">${marks}</g>${playhead}</svg>`;
 }
 
-function curveRunMarkup(points: readonly { x: number; y: number }[]): string {
+export function curveRunMarkup(points: readonly { x: number; y: number }[]): string {
   if (points.length === 1) {
     return `<circle cx="${points[0].x.toFixed(1)}" cy="${points[0].y.toFixed(1)}" r="2.5" fill="currentColor"/>`;
   }
@@ -166,7 +169,8 @@ function actionsMarkup(model: TakeReviewModel): string {
   const practice = spot
     ? `<button class="button button-secondary" type="button" data-action="review-practice-spot">${escapeHtml(copy.practiceSpot(formatReviewTime(spot.offsetSec)))}</button>`
     : '';
-  return `<div class="take-review-actions" data-review-actions><button class="button button-primary button-wide" type="button" data-action="review-sing-again">${escapeHtml(copy.singAgain)}</button>${practice}</div>`;
+  const compare = model.canCompare && !model.review.shortVoice ? compareButtonMarkup(model.locale) : '';
+  return `<div class="take-review-actions" data-review-actions><button class="button button-primary button-wide" type="button" data-action="review-sing-again">${escapeHtml(copy.singAgain)}</button>${practice}${compare}</div>`;
 }
 
 function detailsMarkup(model: TakeReviewModel): string {

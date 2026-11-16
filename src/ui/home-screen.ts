@@ -12,7 +12,7 @@ import { escapeAttribute, escapeHtml, rangeText } from './practice-screen';
  * Copy is written for the locale; names the student gave are user copy.
  */
 
-export type TabView = 'home' | 'my-songs';
+export type TabView = 'home' | 'my-songs' | 'history';
 
 /** The audio files a song can be added from (redesign §4 R1-4, adding a song). */
 export const SONG_FILE_ACCEPT = 'audio/mpeg,audio/mp4,audio/wav';
@@ -40,6 +40,7 @@ const ICONS = {
   youtube: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg>',
   play: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
   home: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>',
+  history: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7.5V12l3 2"/></svg>',
   songs: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>'
 } as const;
 
@@ -55,11 +56,11 @@ export function homeScreenMarkup(state: HomeScreenState): string {
     + '</div>';
 }
 
-/** The tab bar of Home and My songs; the current tab is marked as the page. */
+/** The tab bar of Home, My songs and History; the current tab is marked as the page. */
 export function tabBarMarkup(locale: AppLocale, current: TabView): string {
   const copy = libraryCopy(locale);
   const tab = (view: TabView, action: string, icon: string, label: string) => `<button class="tab-button" type="button" data-action="${action}"${view === current ? ' aria-current="page"' : ''}>${icon}<span>${escapeHtml(label)}</span></button>`;
-  return `<nav class="tab-bar" data-tab-bar aria-label="${escapeAttribute(copy.tabBarLabel)}">${tab('home', 'open-home', ICONS.home, copy.homeTab)}${tab('my-songs', 'open-my-songs', ICONS.songs, copy.mySongsTab)}</nav>`;
+  return `<nav class="tab-bar" data-tab-bar aria-label="${escapeAttribute(copy.tabBarLabel)}">${tab('home', 'open-home', ICONS.home, copy.homeTab)}${tab('my-songs', 'open-my-songs', ICONS.songs, copy.mySongsTab)}${tab('history', 'open-history', ICONS.history, copy.historyTab)}</nav>`;
 }
 
 /**
