@@ -150,10 +150,9 @@ describe('the take summary on the result view (Target-note feedback 3-5)', () =>
     ['stored without targets', run(0, 3_000, 100, (offsetMs): DetectedPitch => ({
       timestampMs: T0 + offsetMs, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true
     })), 'no-reference', takeSummaryCopy('en').noReference],
-    ['with 1.2 s of singing and 0.96 s of it against a target', [
-      ...run(0, 900, 100, (offsetMs) => frame(offsetMs, 'A4', 0)),
-      frame(960, 'A4', 0, null),
-      ...run(1_060, 1_160, 100, (offsetMs) => frame(offsetMs, 'A4', 0, null)),
+    ['with 1.16 s of targeted singing of which 0.96 s counts', [
+      ...run(0, 1_100, 100, (offsetMs) => frame(offsetMs, 'A4', 0)),
+      frame(1_160, 'A4', 0, null),
       frame(1_260, '—', 0, null, false)
     ], 'short-targeted-voice', takeSummaryCopy('en').shortTargetedVoice(0.9)],
     ['with 0.6 s of singing', run(0, 500, 100, (offsetMs) => frame(offsetMs, 'A4', 0)).concat(frame(600, '—', 0, null, false)), 'short-voice', takeSummaryCopy('en').shortVoice(0.6)],

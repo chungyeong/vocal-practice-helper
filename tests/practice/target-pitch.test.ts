@@ -294,21 +294,22 @@ describe('the take summary (Target-note feedback 3-5)', () => {
       expect(summarizeTake(voicedThenEnd(1_200, 1_200, null))).toEqual({ kind: 'not-enough', reason: 'no-reference' });
     });
 
-    it('names short targeted voice with the seconds of targeted frames when only part of the voice has a target', () => {
+    it('names short targeted voice with the counted seconds when only part of the voice has a target', () => {
       const frames = [
         ...run(0, 900, 100, (offsetMs) => frame(offsetMs, 'A4', 0, null)),
         ...run(1_000, 1_800, 100, (offsetMs) => frame(offsetMs, 'A4', 0, A4)),
         frame(1_900, '—', 0, A4, false)
       ];
-      // The seconds are the time of the targeted frames, 9 of 100 ms; the target change at 1 000 (a 150 ms window) leaves 7 counted.
-      expect(summarizeTake(frames)).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 0.9 });
+      // The seconds are the counted time, the value of the 1.0 s threshold: 9 targeted frames of 100 ms, and the target change at 1 000 (a 150 ms window) leaves 7.
+      expect(summarizeTake(frames)).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 0.7 });
     });
 
-    it('shows the targeted time, not the counted time, over notes that each lose 150 ms to the target change', () => {
-      // Four notes of 200 ms: 0.8 s of targeted voice (under 1.0 s), of which 0.2 s count; the voice itself is 1.0 s.
-      const notes = [60, 62, 64, 65].flatMap((midi, index) => run(index * 200, index * 200 + 100, 100, (offsetMs) => frame(offsetMs, 'A4', 0, { midi, kind: 'manual' })));
-      const frames = [...notes, ...run(800, 1_000, 100, (offsetMs) => frame(offsetMs, 'A4', 0, null)), frame(1_100, '—', 0, null, false)];
-      expect(summarizeTake(frames)).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 0.8 });
+    it('shows the counted time, not the targeted time, when 1.0 s of voice is targeted but little of it counts', () => {
+      // Five notes of 300 ms (1.5 s of targeted voice): the first 150 ms after each target change is not counted, 0.5 s are.
+      const midis = [60, 62, 64, 65, 67];
+      const notes = midis.flatMap((midi, index) => run(index * 300, index * 300 + 200, 100, (offsetMs) => frame(offsetMs, 'A4', 0, { midi, kind: 'manual' })));
+      const frames = [...notes, frame(1_500, '—', 0, null, false)];
+      expect(summarizeTake(frames)).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 0.5 });
     });
 
     it('counts a gap over 250 ms as no voiced time, and a gap of 250 ms as 250', () => {
@@ -336,15 +337,15 @@ describe('the take summary (Target-note feedback 3-5)', () => {
 
     // Counted: the voiced frames 200-2800, 100 ms each.
     expect(summary(withUnvoiced(3_000))).toMatchObject({ onTargetPercent: 100, meanDeviationCents: 0, sections: [] });
-    // Only 900 ms of voiced frames count up to 2 000 ms (the first is in the 150 ms window): not enough; the targeted time is 1.0 s.
-    expect(summarizeTake(withUnvoiced(2_000))).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 1 });
+    // Only 900 ms of voiced frames count up to 2 000 ms (the first is in the 150 ms window): not enough.
+    expect(summarizeTake(withUnvoiced(2_000))).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 0.9 });
 
     // Every other frame has no target, so each targeted frame starts a target
     // and lies in its own 150 ms window: nothing is counted.
     const withUntargeted = run(0, 3_000, 100, (offsetMs) => (
       offsetMs % 200 === 0 ? frame(offsetMs, 'A4', 0) : frame(offsetMs, 'A4', 300, null)
     ));
-    expect(summarizeTake(withUntargeted)).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 1.5 });
+    expect(summarizeTake(withUntargeted)).toEqual({ kind: 'not-enough', reason: 'short-targeted-voice', seconds: 0 });
 
     const mixed = [
       ...run(0, 1_500, 100, (offsetMs) => frame(offsetMs, 'A4', 0)),
