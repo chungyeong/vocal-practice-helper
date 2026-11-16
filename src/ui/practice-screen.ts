@@ -3,6 +3,7 @@ import type { Segment, SegmentEdge } from '../domain/models';
 import { MAX_SAVED_SECTIONS, type SavedSection } from '../domain/sections';
 import {
   appSourceCopy as S,
+  guideCopy,
   libraryCopy,
   localizeAppCopy,
   keyLabel,
@@ -167,9 +168,78 @@ function youtubePanelMarkup(options: YouTubeMediaOptions): string {
     + `<button class="button button-secondary button-wide" type="button" data-action="pick-song-file">${escapeHtml(copy.practiceWithFile)}</button></div></div>`;
 }
 
-/** The S4a line a YouTube song has in place of the key row (redesign §7 R2-1, key). */
-export function youtubeKeyHintRowMarkup(locale: AppLocale): string {
-  return `<div class="sheet-row" data-sheet-row="key"><span class="sheet-row-title">${S.keyLabel}</span><p class="sheet-hint" data-youtube-key-hint>${escapeHtml(youtubeCopy(locale).keyHint)}</p></div>`;
+/**
+ * What the S4a key row of a YouTube song shows (redesign §6 R3-5): the sentence that the key changes with the song's own
+ * file, the sentence with "find range" next to it, or the recommended key as a chip that opens the file picker.
+ */
+export type YouTubeKeyChip =
+  | { kind: 'sentence' }
+  | { kind: 'find'; disabled: boolean }
+  | { kind: 'recommend'; semitones: number };
+
+/** The inside of the key row's slot: the sentence and the chip, or the chip alone. */
+export function youtubeKeyContentMarkup(locale: AppLocale, chip: YouTubeKeyChip): string {
+  const sentence = `<p class="sheet-hint" data-youtube-key-hint>${escapeHtml(youtubeCopy(locale).keyHint)}</p>`;
+  if (chip.kind === 'recommend') {
+    return `<button class="button button-secondary key-chip" type="button" data-action="pick-song-file" data-key-chip="youtube-recommend">${escapeHtml(guideCopy(locale).keyChip(chip.semitones))}</button>`;
+  }
+  if (chip.kind === 'find') {
+    return `${sentence}${keyChipMarkup(locale, chip)}`;
+  }
+  return sentence;
+}
+
+/** The S4a line a YouTube song has in place of the key row (redesign §7 R2-1, key; §6 R3-4, R3-5, chip). */
+export function youtubeKeyHintRowMarkup(locale: AppLocale, chip: YouTubeKeyChip = { kind: 'sentence' }): string {
+  return `<div class="sheet-row" data-sheet-row="key"><span class="sheet-row-title">${S.keyLabel}</span><div class="youtube-key-slot" data-youtube-key-slot>${youtubeKeyContentMarkup(locale, chip)}</div></div>`;
+}
+
+/** Shows the key row of a YouTube song in the open sheet; nothing happens while S4a is not open. */
+export function updateYouTubeKeyRow(root: ParentNode, locale: AppLocale, chip: YouTubeKeyChip): void {
+  const slot = root.querySelector<HTMLElement>('[data-youtube-key-slot]');
+  if (!slot) {
+    return;
+  }
+  const markup = youtubeKeyContentMarkup(locale, chip);
+  if (slot.innerHTML !== markup) {
+    slot.innerHTML = markup;
+  }
+}
+
+/** The phase of the release of a take's guide in S4a: asking, writing, or failed. */
+export type GuideReleasePhase = 'idle' | 'confirm' | 'saving' | 'failed';
+
+/**
+ * The S4a row of a YouTube song whose current range holds a note made from a take (redesign §6 R3-5, release): the
+ * line "guide: my take" with the release button, the question before it, and the line that it could not be saved.
+ */
+export function guideReleaseRowMarkup(locale: AppLocale, phase: GuideReleasePhase | null): string {
+  if (phase === null) {
+    return '';
+  }
+  const copy = guideCopy(locale);
+  const disabled = phase === 'saving' ? ' disabled' : '';
+  const failed = phase === 'failed' ? escapeHtml(copy.saveFailed) : '';
+  const dialog = phase === 'confirm'
+    ? `<section class="confirm-dialog guide-dialog" role="alertdialog" aria-modal="true" aria-labelledby="guide-release-title" data-guide-release-dialog><h2 id="guide-release-title">${escapeHtml(copy.releaseQuestion)}</h2>`
+      + `<div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-guide-release">${escapeHtml(copy.releaseNo)}</button>`
+      + `<button class="button button-primary" type="button" data-action="confirm-guide-release">${escapeHtml(copy.releaseYes)}</button></div></section>`
+    : '';
+  return `<div class="sheet-row guide-release-row" data-sheet-row="guide" data-guide-release-row><p class="sheet-hint guide-release-line">${escapeHtml(copy.releaseRow)} · `
+    + `<button class="button button-quiet guide-release-button" type="button" data-action="release-guide"${disabled}>${escapeHtml(copy.releaseButton)}</button></p>`
+    + `<p class="take-guide-message" data-guide-release-message role="status">${failed}</p>${dialog}</div>`;
+}
+
+/** Shows the release row in the open sheet, or takes it away; nothing happens while S4a is not open. */
+export function updateGuideReleaseRow(root: ParentNode, locale: AppLocale, phase: GuideReleasePhase | null): void {
+  const slot = root.querySelector<HTMLElement>('[data-guide-release-slot]');
+  if (!slot) {
+    return;
+  }
+  const markup = guideReleaseRowMarkup(locale, phase);
+  if (slot.innerHTML !== markup) {
+    slot.innerHTML = markup;
+  }
 }
 
 /**

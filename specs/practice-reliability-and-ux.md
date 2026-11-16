@@ -570,7 +570,7 @@ single-buffer cache, pending semantics, and failure degradation.
 
 1. A song template may contain an optional local reference-pitch sequence. Each
    event stores source-song time, either a MIDI note or an explicit unvoiced
-   gap, and an origin of `manual` or `analysis`. A legacy event without an
+   gap, and an origin of `manual`, `analysis` or `take` (R3-5: a YouTube section guide made from a take). A legacy event without an
    origin is treated as `manual`.
 2. A user must explicitly start local automatic analysis in the source editor.
    It operates on the decoded local file only, yields between batches so the

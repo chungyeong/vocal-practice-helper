@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 import { FREE_TAKE } from '../../src/storage/local-store';
-import { compareTakes, formatReviewTime, pickPreviousTake, reviewTake, sectionNameFor, takeOrdinal, type ReviewTake } from '../../src/practice/take-review';
+import { compareTakes, formatReviewTime, guideNotesOfTake, guideOffer, pickPreviousTake, reviewTake, sectionNameFor, takeOrdinal, type ReviewTake } from '../../src/practice/take-review';
 import { TakeRig } from './fixtures/take-review-rig';
 
 // redesign-2026-11.md §6 "R3-2 구현 기준" 계산: frames, voiced time, off-target spots, details.
@@ -665,5 +665,137 @@ describe('reviewTake fix cycle 1: boundaries the first tests did not pin', () =>
     const { curve } = reviewTake(rig.take());
     expect(curve.flat().every((point) => point.sourceSec < A + 10)).toBe(true);
     expect(curve.flat()).toHaveLength(3);
+  });
+});
+
+// redesign-2026-11.md §6 "R3-5 구현 기준": the notes a take makes as the guide reference of a YouTube section.
+describe('guideNotesOfTake', () => {
+  const youtube = (rig: TakeRig): ReviewTake => {
+    const input = rig.take();
+    return { ...input, take: { ...input.take, source: 'youtube' } };
+  };
+  const notesOf = (rig: TakeRig) => guideNotesOfTake(youtube(rig));
+
+  it('makes a note from a stretch of 0.3 s and none from 0.29 s: the length is the sum of the frame lengths', () => {
+    expect(notesOf(new TakeRig().sing(A, A + 0.3, 60, 0, 0.01).mark(A + 0.3))).toHaveLength(1);
+    expect(notesOf(new TakeRig().sing(A, A + 0.29, 60, 0, 0.01).mark(A + 0.29))).toHaveLength(0);
+  });
+
+  it('starts at the first frame and ends at the last frame, not a frame length later', () => {
+    const notes = notesOf(new TakeRig().sing(A + 1, A + 1.5, 60, 0, 0.01).mark(A + 1.5));
+    expect(notes).toHaveLength(1);
+    expect(notes[0].startSec).toBeCloseTo(A + 1, 9);
+    expect(notes[0].endSec).toBeCloseTo(A + 1.49, 9);
+  });
+
+  it('keeps a stretch that moves less than 40 cents together and splits it over 40 cents, even on the same semitone', () => {
+    const together = notesOf(new TakeRig().sing(A, A + 0.5, 60, 0).sing(A + 0.5, A + 1.1, 60, 39).mark(A + 1.1));
+    expect(together).toHaveLength(1);
+    const split = notesOf(new TakeRig().sing(A, A + 0.5, 60, 0).sing(A + 0.5, A + 1.1, 60, 41).mark(A + 1.1));
+    expect(split.map((note) => note.midi)).toEqual([60, 60]);
+    expect(split[1].startSec).toBeGreaterThan(split[0].endSec);
+  });
+
+  it('gives the semitone nearest to the median of the stretch', () => {
+    expect(notesOf(new TakeRig().sing(A, A + 0.6, 60, 49).mark(A + 0.6))[0].midi).toBe(60);
+    expect(notesOf(new TakeRig().sing(A, A + 0.6, 60, 51).mark(A + 0.6))[0].midi).toBe(61);
+  });
+
+  it('smooths the frames like the result of the take: one frame cracked by 60 cents inside a held note does not split it', () => {
+    const notes = notesOf(new TakeRig().sing(A, A + 0.6, 60, 0).frame(A + 0.6, 60, 60).sing(A + 0.7, A + 1.3, 60, 0).mark(A + 1.3));
+    expect(notes.map((note) => note.midi)).toEqual([60]);
+  });
+
+  it('takes the median, not the mean, of the stretch: 0.3 s at +20 cents then 0.9 s at +55 cents is 61', () => {
+    const notes = notesOf(new TakeRig().sing(A, A + 0.3, 60, 20).sing(A + 0.3, A + 1.2, 60, 55).mark(A + 1.2));
+    expect(notes.map((note) => note.midi)).toEqual([61]);
+  });
+
+  it('makes one note per stretch and a stretch ends at a break over 250 ms between frames', () => {
+    const notes = notesOf(new TakeRig().sing(A, A + 0.6, 60, 0).sing(A + 0.9, A + 1.5, 60, 0).mark(A + 1.5));
+    expect(notes).toHaveLength(2);
+    expect(notes[1].startSec).toBeCloseTo(A + 0.9, 9);
+  });
+
+  it('follows a change of note: the stretches on 60 and 62 are two notes', () => {
+    const notes = notesOf(new TakeRig().sing(A, A + 0.6, 60, 0).sing(A + 0.6, A + 1.5, 62, 0).mark(A + 1.5));
+    expect(notes.map((note) => note.midi)).toEqual([60, 62]);
+  });
+
+  it('subtracts the key of the take so the notes are at the original key', () => {
+    expect(notesOf(new TakeRig({ semitones: 3 }).sing(A, A + 0.6, 60, 0).mark(A + 0.6))[0].midi).toBe(60);
+    expect(notesOf(new TakeRig({ semitones: -2 }).sing(A, A + 0.6, 60, 0).mark(A + 0.6))[0].midi).toBe(60);
+  });
+
+  it('drops a note outside MIDI 24 to 108 after the key is subtracted', () => {
+    expect(notesOf(new TakeRig().sing(A, A + 0.6, 23, 0).mark(A + 0.6))).toHaveLength(0);
+    expect(notesOf(new TakeRig().sing(A, A + 0.6, 109, 0).mark(A + 0.6))).toHaveLength(0);
+    expect(notesOf(new TakeRig().sing(A, A + 0.6, 24, 0).mark(A + 0.6))[0].midi).toBe(24);
+    expect(notesOf(new TakeRig().sing(A, A + 0.6, 108, 0).mark(A + 0.6))[0].midi).toBe(108);
+    expect(notesOf(new TakeRig({ semitones: 5 }).sing(A, A + 0.6, 24, 0).mark(A + 0.6))[0].midi).toBe(24);
+    expect(notesOf(new TakeRig({ semitones: 5 }).sing(A, A + 0.6, 23, 0).mark(A + 0.6))).toHaveLength(0);
+  });
+
+  it('ignores frames before A, from B on, unvoiced frames and frames without a source time', () => {
+    const rig = new TakeRig().sing(A - 1, A, 60, 0).sing(A + 8.8, A + 9.5, 64, 0).sing(A + 10, A + 11, 67, 0).mark(A + 11);
+    rig.samples.push({ ...rig.samples[0], timestampMs: 9_000, sourceTimeSec: null });
+    const notes = notesOf(rig);
+    expect(notes.map((note) => note.midi)).toEqual([64]);
+    expect(notes[0].endSec).toBeLessThan(A + 10);
+  });
+
+  it('does not use the reference copy of the take, so a take can replace the reference it was sung against', () => {
+    const notes = notesOf(new TakeRig({ reference: [{ timeSec: A, midi: 70 }] }).sing(A, A + 0.6, 60, 0).mark(A + 0.6));
+    expect(notes.map((note) => note.midi)).toEqual([60]);
+  });
+
+  it('never overlaps: every note ends before the next starts', () => {
+    const rig = new TakeRig().sing(A, A + 0.6, 60, 0).sing(A + 0.6, A + 1.5, 64, 0).sing(A + 1.5, A + 2.4, 67, 0).mark(A + 2.4);
+    const notes = notesOf(rig);
+    expect(notes.length).toBeGreaterThanOrEqual(3);
+    notes.slice(1).forEach((note, index) => expect(notes[index].endSec).toBeLessThanOrEqual(note.startSec));
+  });
+
+  it('has no notes for a take without a section', () => {
+    const input = youtube(new TakeRig().sing(A, A + 0.6, 60, 0).mark(A + 0.6));
+    expect(guideNotesOfTake({ ...input, take: { ...input.take, section: null } })).toEqual([]);
+  });
+});
+
+describe('guideOffer', () => {
+  const take = (rig: TakeRig, source: 'file' | 'youtube' | null): ReviewTake => {
+    const input = rig.take();
+    return { ...input, take: { ...input.take, source } };
+  };
+  const offerOf = (input: ReviewTake) => guideOffer(input, reviewTake(input));
+  const held = () => new TakeRig().sing(A, A + 1.5, 60, 0).mark(A + 1.5);
+
+  it('offers the button for a YouTube section take that has a note', () => {
+    expect(offerOf(take(held(), 'youtube'))).toBe('button');
+  });
+
+  it('offers nothing for a file song, a take without a source and a free or whole take', () => {
+    expect(offerOf(take(held(), 'file'))).toBe('none');
+    expect(offerOf(take(held(), null))).toBe('none');
+    const input = take(held(), 'youtube');
+    expect(offerOf({ ...input, take: { ...input.take, mode: 'whole' } })).toBe('none');
+    expect(offerOf({ ...input, take: { ...input.take, section: null } })).toBe('none');
+  });
+
+  it('offers nothing when there is too little voice, even when it is one long note', () => {
+    expect(offerOf(take(new TakeRig().sing(A, A + 0.9, 60, 0).mark(A + 0.9), 'youtube'))).toBe('none');
+  });
+
+  it('says there is no note when the voice never stayed for 0.3 s', () => {
+    const rig = new TakeRig();
+    for (let burst = 0; burst < 6; burst += 1) {
+      rig.sing(A + burst * 0.5, A + burst * 0.5 + 0.2, 60, 0).mark(A + burst * 0.5 + 0.2);
+    }
+    expect(reviewTake(rig.take()).shortVoice).toBe(false);
+    expect(offerOf(take(rig, 'youtube'))).toBe('no-notes');
+  });
+
+  it('says there is no note when every note falls outside MIDI 24 to 108', () => {
+    expect(offerOf(take(new TakeRig().sing(A, A + 1.5, 109, 0).mark(A + 1.5), 'youtube'))).toBe('no-notes');
   });
 });

@@ -765,10 +765,10 @@ describe('the range test (redesign §6 R3-4)', () => {
       expect(chip()?.disabled).toBe(false);
     });
 
+    // A YouTube song has its own chips since R3-5 (tests/ui/youtube-guide-app.test.ts), so it is no longer in this list.
     it.each([
       ['a song without a reference', template({ referencePitches: [] })],
       ['a reference of rests only', template({ referencePitches: [{ timeSec: 10, midi: null, origin: 'manual' as const }] })],
-      ['a YouTube song', template({ source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: 'Song', durationSec: 120, blobKey: null } })],
       ['a range holding no note', template({ segment: { startSec: 100, endSec: 110, sourceDurationSec: 120 }, referencePitches: [{ timeSec: 0, midi: null, origin: 'manual' as const }, { timeSec: 115, midi: 60, origin: 'manual' as const }] })]
     ])('has neither the recommended key nor "음역 찾기" for %s', async (_name, song) => {
       await openSheetWith({ rangeTests: [RANGE] }, song);

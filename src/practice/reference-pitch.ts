@@ -1,7 +1,10 @@
+/** 'take' is a note made from one of the user's own takes (redesign-2026-11.md §6 R3-5). */
+export type ReferenceOrigin = 'manual' | 'analysis' | 'take';
+
 export interface ReferencePitchEvent {
   timeSec: number;
   midi: number | null;
-  origin?: 'manual' | 'analysis';
+  origin?: ReferenceOrigin;
   confidence?: number;
 }
 
@@ -39,7 +42,7 @@ export interface HeldReference {
   /** The held note transposed by the semitone shift. */
   midi: number;
   /** A legacy event without an origin is manual. */
-  origin: 'manual' | 'analysis';
+  origin: ReferenceOrigin;
 }
 
 /**
@@ -90,15 +93,17 @@ export function heldReferenceMidiAt(
  * Copies of the reference events a section of the song covers (redesign §6 R3-1 take.reference): the last event at or
  * before the start, which is the note held when the section begins (a gap included), and every event inside the
  * section (after the start, before the end). At the original pitch, as stored. Events must be in time order with any
- * non-finite times after the finite ones (the order the store returns); non-finite times are ignored.
+ * non-finite times after the finite ones (the order the store returns); non-finite times are ignored. A and B are read
+ * as the stored times are written (rounded to the millisecond), like every other decision about what is inside.
  */
 export function referenceEventsForSection(
   events: readonly ReferencePitchEvent[],
   section: { startSec: number; endSec: number }
 ): ReferencePitchEvent[] {
+  const { startMs, endMs } = boundsOf(section);
   const finite = events.filter((event) => Number.isFinite(event.timeSec));
-  const held = finite.filter((event) => event.timeSec <= section.startSec).at(-1);
-  const inside = finite.filter((event) => event.timeSec > section.startSec && event.timeSec < section.endSec);
+  const held = finite.filter((event) => toMillisecond(event.timeSec) <= startMs).at(-1);
+  const inside = finite.filter((event) => toMillisecond(event.timeSec) > startMs && toMillisecond(event.timeSec) < endMs);
   return (held ? [held, ...inside] : inside).map((event) => ({ ...event }));
 }
 
@@ -198,11 +203,157 @@ function isValidReferencePitchEvent(event: ReferencePitchEvent, sourceDurationSe
     event.timeSec >= 0 &&
     event.timeSec <= sourceDurationSec &&
     (event.midi === null || (Number.isInteger(event.midi) && event.midi >= MIN_REFERENCE_MIDI && event.midi <= MAX_REFERENCE_MIDI)) &&
-    (event.origin === undefined || event.origin === 'manual' || event.origin === 'analysis') &&
+    (event.origin === undefined || event.origin === 'manual' || event.origin === 'analysis' || event.origin === 'take') &&
     (event.confidence === undefined || (Number.isFinite(event.confidence) && event.confidence >= 0 && event.confidence <= 1))
   );
 }
 
 function referencePriority(event: ReferencePitchEvent): number {
   return event.origin === 'analysis' ? 0 : 1;
+}
+
+/** A note made from a take: it holds from startSec to endSec at the original key. */
+export interface GuideNote {
+  startSec: number;
+  endSec: number;
+  midi: number;
+}
+
+interface SectionRange {
+  startSec: number;
+  endSec: number;
+}
+
+function toMillisecond(timeSec: number): number {
+  return Number(timeSec.toFixed(3));
+}
+
+/** A and B as the stored times are written: rounded to the millisecond, so a time is inside or outside as it is stored. */
+function boundsOf(section: SectionRange): { startMs: number; endMs: number } {
+  return { startMs: toMillisecond(section.startSec), endMs: toMillisecond(section.endSec) };
+}
+
+function isInSection(event: ReferencePitchEvent, section: SectionRange): boolean {
+  if (!Number.isFinite(event.timeSec)) {
+    return false;
+  }
+  const { startMs, endMs } = boundsOf(section);
+  const timeMs = toMillisecond(event.timeSec);
+  return timeMs >= startMs && timeMs < endMs;
+}
+
+/** The event in effect just before the time: the last finite one stored before it (a later one in the list wins a tie). */
+function lastEventBefore(events: readonly ReferencePitchEvent[], beforeMs: number): ReferencePitchEvent | null {
+  let found: ReferencePitchEvent | null = null;
+  for (const event of events) {
+    if (Number.isFinite(event.timeSec) && toMillisecond(event.timeSec) < beforeMs && (found === null || toMillisecond(event.timeSec) >= toMillisecond(found.timeSec))) {
+      found = event;
+    }
+  }
+  return found;
+}
+
+function hasEventAt(events: readonly ReferencePitchEvent[], timeMs: number): boolean {
+  return events.some((event) => Number.isFinite(event.timeSec) && toMillisecond(event.timeSec) === timeMs);
+}
+
+function inTimeOrder(events: readonly ReferencePitchEvent[]): ReferencePitchEvent[] {
+  const finite = events.filter((event) => Number.isFinite(event.timeSec)).sort((left, right) => left.timeSec - right.timeSec);
+  return [...finite, ...events.filter((event) => !Number.isFinite(event.timeSec))];
+}
+
+/**
+ * The events that keep what is heard from B on as it was: when the change made what is held just before B another
+ * note or a rest, the event that was held there before the change is put at B with its origin (none when an event
+ * already sits at B or nothing changed). A change never moves the reference outside [A, B).
+ */
+function stateAtEnd(
+  before: readonly ReferencePitchEvent[],
+  after: readonly ReferencePitchEvent[],
+  endMs: number,
+  origin: ReferenceOrigin
+): ReferencePitchEvent[] {
+  if (!Number.isFinite(endMs) || hasEventAt(before, endMs)) {
+    return [];
+  }
+  const was = lastEventBefore(before, endMs);
+  if ((was?.midi ?? null) === (lastEventBefore(after, endMs)?.midi ?? null)) {
+    return [];
+  }
+  return [was ? { ...was, timeSec: endMs } : { timeSec: endMs, midi: null, origin }];
+}
+
+/**
+ * The 'take' events of the notes of a take inside a section: one note event per note, a rest where a note ends and no
+ * note follows at once (an earlier note is cut where the next one starts, and a note ends at B at the latest), and a
+ * rest at A when the first note starts later, so that a note held before A does not run into the section. Times are
+ * rounded to the millisecond like every stored reference event. The notes must be in time order.
+ */
+export function guideEventsOf(notes: readonly GuideNote[], section: SectionRange): ReferencePitchEvent[] {
+  if (notes.length === 0) {
+    return [];
+  }
+
+  const events: ReferencePitchEvent[] = [];
+  if (toMillisecond(notes[0].startSec) > toMillisecond(section.startSec)) {
+    events.push({ timeSec: toMillisecond(section.startSec), midi: null, origin: 'take' });
+  }
+  notes.forEach((note, index) => {
+    const startSec = toMillisecond(note.startSec);
+    const endSec = toMillisecond(Math.min(note.endSec, section.endSec));
+    events.push({ timeSec: startSec, midi: note.midi, origin: 'take' });
+    const nextStartSec = index + 1 < notes.length ? toMillisecond(notes[index + 1].startSec) : null;
+    if (nextStartSec === null || nextStartSec > endSec) {
+      events.push({ timeSec: endSec, midi: null, origin: 'take' });
+    }
+  });
+  return events;
+}
+
+/**
+ * The reference events with those from A up to (not including) B replaced by the guide events. Every other event is
+ * kept untouched, whatever its origin or time. A and B are compared as the stored times are written (rounded to the
+ * millisecond), so a guide event inside never lands on the millisecond of a kept one. What is heard from B on stays as
+ * it was: where the guide would change it, the event that was held there before is put at B. The events are not
+ * validated here, so nothing after B is trimmed whatever the video length.
+ */
+export function replaceReferenceInSection(
+  events: readonly ReferencePitchEvent[],
+  section: SectionRange,
+  guide: readonly ReferencePitchEvent[]
+): ReferencePitchEvent[] {
+  const kept = events.filter((event) => !isInSection(event, section));
+  const added = guide.filter((event) => isInSection(event, section));
+  const changed = [...kept, ...added];
+  return inTimeOrder([...changed, ...stateAtEnd(events, changed, boundsOf(section).endMs, 'take')]);
+}
+
+/** Whether a note (not a rest) of the origin, or of any origin, sits from A up to (not including) B. */
+export function hasReferenceNoteInSection(
+  events: readonly ReferencePitchEvent[],
+  section: SectionRange,
+  origin?: ReferenceOrigin
+): boolean {
+  return events.some(
+    (event) => event.midi !== null && isInSection(event, section) && (origin === undefined || event.origin === origin)
+  );
+}
+
+/**
+ * The events without those of the origin from A up to (not including) B, so no note of the origin is left there: a
+ * note of the origin held in from before A is ended by a rest of that origin at A. What is heard from B on stays as
+ * it was (the event held before B is put at B when it changed).
+ */
+export function removeOriginInSection(
+  events: readonly ReferencePitchEvent[],
+  section: SectionRange,
+  origin: ReferenceOrigin
+): ReferencePitchEvent[] {
+  const { startMs, endMs } = boundsOf(section);
+  const kept = events.filter((event) => !(isInSection(event, section) && event.origin === origin));
+  const heldIn = hasEventAt(kept, startMs) ? null : lastEventBefore(kept, startMs);
+  const ended = heldIn !== null && heldIn.origin === origin && heldIn.midi !== null
+    ? [...kept, { timeSec: startMs, midi: null, origin }]
+    : kept;
+  return inTimeOrder([...ended, ...stateAtEnd(events, ended, endMs, origin)]);
 }
