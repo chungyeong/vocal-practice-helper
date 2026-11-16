@@ -96,6 +96,41 @@ describe('the note hold tracker', () => {
     expect(cuts.current()).toEqual({ midi: 64, heldMs: 0 });
   });
 
+  it('treats a voiced frame beyond 35 cents of ANOTHER semitone as a gap as well, whatever its nearest semitone: it neither cuts the hold nor starts a count', () => {
+    const tracker = createNoteHoldTracker();
+    sing(tracker, 67, 0, 500);
+    // G#4 sung 40 cents flat of its own semitone for 200 ms in the middle of a G4 hold.
+    for (let at = 510; at <= 700; at += 10) {
+      tracker.push(voiced(at, 68, 40));
+    }
+    sing(tracker, 67, 710, 1_100);
+    expect(bestMs(tracker, 67)).toBe(1_100);
+    expect(bestMs(tracker, 68)).toBeUndefined();
+    expect(tracker.current()).toEqual({ midi: 67, heldMs: 1_100 });
+  });
+
+  it('cuts the hold when frames of another semitone beyond 35 cents last longer than the gap, and counts nothing for that semitone', () => {
+    const tracker = createNoteHoldTracker();
+    sing(tracker, 67, 0, 500);
+    for (let at = 510; at <= 760; at += 10) {
+      tracker.push(voiced(at, 68, -45));
+    }
+    sing(tracker, 67, 770, 1_100);
+    expect(bestMs(tracker, 67)).toBe(500);
+    expect(bestMs(tracker, 68)).toBeUndefined();
+    expect(tracker.current()).toEqual({ midi: 67, heldMs: 330 });
+  });
+
+  it('starts a new count at the frame of another semitone that is within 35 cents, the first note not joined when it returns', () => {
+    const tracker = createNoteHoldTracker();
+    sing(tracker, 67, 0, 500);
+    tracker.push(voiced(510, 68, 35));
+    sing(tracker, 68, 520, 700);
+    expect(bestMs(tracker, 68)).toBe(190);
+    expect(tracker.current()).toEqual({ midi: 68, heldMs: 190 });
+    expect(bestMs(tracker, 67)).toBe(500);
+  });
+
   it('adds an unvoiced stretch and an out-of-tolerance stretch up to one gap: 250 ms together continues, 251 ms cuts', () => {
     const together = createNoteHoldTracker();
     sing(together, 64, 0, 400);

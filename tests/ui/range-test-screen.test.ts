@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { APP_LOCALES, type AppLocale } from '../../src/i18n/catalog';
 import type { StageSummary } from '../../src/practice/range-test';
 import type { NoteNotation } from '../../src/ui/note-notation';
@@ -295,6 +295,31 @@ describe('the date of a measured range', () => {
     const newYear = new Date(2027, 0, 1, 0, 0).getTime();
     expect(rangeDateLabel(new Date(2026, 11, 31, 23, 59, 59, 999).getTime(), newYear, 'ko')).toBe('2026년 12월 31일');
     expect(rangeDateLabel(newYear, newYear, 'ko')).toBe('1월 1일');
+  });
+
+  describe.each(['Pacific/Kiritimati', 'Pacific/Pago_Pago', 'Asia/Seoul', 'America/Los_Angeles'])('on the calendar of a device in %s', (zone) => {
+    const previous = process.env.TZ;
+
+    beforeEach(() => {
+      process.env.TZ = zone;
+    });
+
+    afterEach(() => {
+      if (previous === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previous;
+      }
+    });
+
+    it('counts the new year from the local midnight, not from the one of UTC', () => {
+      const newYear = new Date(2027, 0, 1, 0, 0).getTime();
+      expect(rangeDateLabel(new Date(2026, 11, 31, 23, 59, 59, 999).getTime(), newYear, 'ko')).toBe('2026년 12월 31일');
+      expect(rangeDateLabel(newYear, newYear, 'ko')).toBe('1월 1일');
+      expect(rangeDateLabel(new Date(2027, 0, 1, 0, 0, 0, 1).getTime(), new Date(2026, 11, 31, 23, 59, 59, 999).getTime(), 'ko')).toBe('2027년 1월 1일');
+      const lateNight = new Date(2026, 5, 30, 23, 30).getTime();
+      expect(rangeDateLabel(lateNight, new Date(2026, 6, 1, 0, 30).getTime(), 'en')).toBe('Jun 30');
+    });
   });
 
   it('never says today or yesterday', () => {

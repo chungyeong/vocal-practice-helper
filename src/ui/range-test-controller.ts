@@ -38,6 +38,7 @@ export interface RangeTestControllerDeps {
   now(): number;
   /** Starts the microphone and the live pitch; the controller's own sink gets every frame. */
   startMonitor(onPitch: (pitch: DetectedPitch) => void, onFailure: (error: unknown) => void): Promise<void> | void;
+  /** Stops the microphone; it reports a failure of its own and does not reject. */
   stopMonitor(): Promise<void> | void;
   /** Stores the new range; resolves whether it was stored. */
   save(test: RangeTest): Promise<boolean>;
@@ -49,8 +50,11 @@ export interface RangeTestControllerDeps {
 export interface RangeTestController {
   readonly isOpen: boolean;
   state(): RangeTestState;
-  /** Opens at stage 1; `previous` is the range found last time, for the ladder before a voice is heard. */
-  open(previous: RangeTest | null): void;
+  /**
+   * Opens at stage 1; `previous` is the range found last time, for the ladder before a voice is heard. Opened while the
+   * app is in the background (`inBackground`) the microphone stays off and the test waits paused for the resume.
+   */
+  open(previous: RangeTest | null, inBackground?: boolean): void;
   /** The button "여기까지가 편해요": stage 1 goes on to stage 2, stage 2 saves. */
   next(): void;
   /** The button "이어서 하기" after the app was in the background. */
@@ -78,6 +82,8 @@ export function createRangeTestController(deps: RangeTestControllerDeps): RangeT
   let attempt = 0;
   let monitorOn = false;
   let backgroundedWhileSaving = false;
+  /** How the microphone failed while the range was being saved, to tell it if the save is not stored. */
+  let failedWhileSaving: 'denied' | 'failed' | null = null;
 
   const initialCenter = (forStage: 1 | 2): number => (forStage === 1 ? previous?.comfortLow : previous?.comfortHigh) ?? DEFAULT_CENTER[forStage];
 
@@ -88,13 +94,19 @@ export function createRangeTestController(deps: RangeTestControllerDeps): RangeT
       return;
     }
     monitorOn = false;
-    void Promise.resolve(deps.stopMonitor()).catch(() => undefined);
+    void deps.stopMonitor();
   };
 
   const fail = (error: unknown) => {
-    phase = deps.isPermissionError(error) ? 'denied' : 'failed';
+    const failure = deps.isPermissionError(error) ? 'denied' : 'failed';
     tracker.interrupt();
     stopMonitor();
+    if (phase === 'saving') {
+      // The save settles on its own: a stored range shows the result and one that is not says the microphone failed too.
+      failedWhileSaving = failure;
+      return;
+    }
+    phase = failure;
     changed();
   };
 
@@ -148,6 +160,7 @@ export function createRangeTestController(deps: RangeTestControllerDeps): RangeT
   const save = (test: RangeTest) => {
     phase = 'saving';
     backgroundedWhileSaving = false;
+    failedWhileSaving = null;
     changed();
     void deps.save(test).then(
       (stored) => settleSave(test, stored),
@@ -166,7 +179,7 @@ export function createRangeTestController(deps: RangeTestControllerDeps): RangeT
       stopMonitor();
     } else {
       message = 'save-failed';
-      phase = backgroundedWhileSaving ? 'paused' : 'listening';
+      phase = backgroundedWhileSaving ? 'paused' : failedWhileSaving ?? 'listening';
     }
     changed();
   };
@@ -216,7 +229,7 @@ export function createRangeTestController(deps: RangeTestControllerDeps): RangeT
         saved
       };
     },
-    open(lastRange) {
+    open(lastRange, inBackground = false) {
       isOpen = true;
       previous = lastRange;
       stage = 1;
@@ -226,6 +239,12 @@ export function createRangeTestController(deps: RangeTestControllerDeps): RangeT
       backgroundedWhileSaving = false;
       tracker.reset();
       center = initialCenter(1);
+      failedWhileSaving = null;
+      if (inBackground) {
+        phase = 'paused';
+        changed();
+        return;
+      }
       startMonitor();
     },
     next() {

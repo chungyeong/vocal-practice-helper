@@ -453,6 +453,7 @@ export interface RenderAppOptions {
   onRangeTestsSave?: (tests: readonly RangeTest[]) => Promise<boolean>;
   /** Starts the microphone for the range test; every live pitch frame goes to `onPitch` (redesign §6 R3-4). */
   onStartRangeMonitor?: (onPitch: (pitch: DetectedPitch) => void, onFailure: (error: unknown) => void) => Promise<void> | void;
+  /** Stops that microphone; it reports a failure of its own and does not reject. */
   onStopRangeMonitor?: () => Promise<void> | void;
   // A pending template open or start no longer applies: the student began another view change.
   // With a template id (that template is being deleted), only an open of that template is dropped.
@@ -1872,6 +1873,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     openSheet = sheet;
     reportOverlayState();
+    refreshKeyChip();
     applySheetState();
     const opened = root.querySelector<HTMLElement>(`[data-sheet="${sheet}"]`);
     if (opened) {
@@ -3391,6 +3393,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   const refreshKeyChip = () => updateKeyChip(root, locale, keyChipNow());
 
+  /**
+   * The chip follows what it is made from (the reference, its analysis, the range, the key, the stored range) while S4a
+   * is open; a closed S4a is made again when it opens, and a redraw makes it anyway.
+   */
+  const refreshKeyChipInSheet = () => {
+    if (openSheet !== null) {
+      refreshKeyChip();
+    }
+  };
+
   /** The key the result of the test suggests for the song Practice was opened from, with whether it can be applied. */
   const rangeRecommendation = (): { semitones: number; canApply: boolean } | null => {
     const saved = rangeTest.state().saved;
@@ -3419,7 +3431,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   const showRangeTest = (origin: RangeTestOrigin) => {
     rangeOrigin = origin;
-    rangeTest.open(currentRangeTest(rangeTests));
+    // Opened while the app is in the background (Practice was still ending), the microphone waits for the return.
+    rangeTest.open(currentRangeTest(rangeTests), root.ownerDocument.visibilityState === 'hidden');
     navigate('range-test');
   };
 
@@ -4469,6 +4482,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     updatePracticeMedia(root, rangeDragPreview ?? practiceRangeOf(practiceTemplate), playheadSourceSec);
     updatePracticeTemporary(root, temporaryRange);
     updateSectionPanel();
+    refreshKeyChipInSheet();
   };
 
   /** The play position an A/B tap uses: only while the song sounds, not resting, paused, stopped or waiting for a render. */
@@ -5454,6 +5468,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       // S4a's rerun button is off with the progress beside it while an analysis runs.
       updateReferenceRerun(root, referenceProgressText() || null);
+      refreshKeyChipInSheet();
     },
     setPracticeReference: (templateId, pitches) => {
       if (practiceTemplate.id !== templateId) {
@@ -5466,6 +5481,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         updateLaneReference(root, locale, hasReference && showReference, hasAnalysisReference && showReference);
         updateLivePitchChart();
         updateRestDisplay();
+        refreshKeyChipInSheet();
       }
     },
     showPracticeVisitFailure: (failure) => {

@@ -4,6 +4,7 @@ import { renderApp as renderProductionApp, type LocalPracticeApp, type RenderApp
 import { rangeTestCopy } from '../../src/i18n/catalog';
 import type { DetectedPitch } from '../../src/audio/pitch';
 import type { SavedSection } from '../../src/domain/sections';
+import type { Segment } from '../../src/domain/models';
 import type { RangeTest } from '../../src/practice/range-test';
 import type { PracticeTemplate } from '../../src/storage/local-store';
 import { recordingFor, TakeRig } from '../practice/fixtures/take-review-rig';
@@ -72,6 +73,7 @@ describe('the range test (redesign §6 R3-4)', () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     apps.forEach((app) => app.destroy());
     apps = [];
     starts = [];
@@ -434,6 +436,8 @@ describe('the range test (redesign §6 R3-4)', () => {
     });
 
     it('shows the five newest ranges with their dates and the strain note, and the button to find again', () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 10, 17, 9));
       const tests = Array.from({ length: 7 }, (_, index) => ({ comfortLow: 50 + index, comfortHigh: 62, strainHigh: index === 0 ? 65 : null, measuredAt: new Date(2026, 10, 16 - index, 10).getTime() }));
       mount({ rangeTests: tests, onListHistory: async () => [] });
       control('[data-tab-bar] [data-action="open-history"]').click();
@@ -594,7 +598,13 @@ describe('the range test (redesign §6 R3-4)', () => {
       const onOpenTemplate = vi.fn(async () => template({ semitoneShift: 3 }));
       const onPracticeTemplateOpened = vi.fn();
       const onPracticeVisitEnded = vi.fn();
-      await openSheetWith({ onOpenTemplate, onPracticeTemplateOpened, onPracticeVisitEnded });
+      const app = await openPractice({ onOpenTemplate, onPracticeTemplateOpened, onPracticeVisitEnded });
+      const spot = new TakeRig({ id: 'now', createdAt: 2_000 }).sing(13, 14.2, 60, 100).mark(14.2).take();
+      app.showTakeReview({ recording: recordingFor(spot), songTakes: [spot] });
+      control('[data-action="review-practice-spot"]').click();
+      await vi.waitFor(() => expect(root.querySelector<HTMLElement>('[data-practice-temporary]')?.hidden).toBe(false));
+      onPracticeTemplateOpened.mockClear();
+      sheetOpen();
       chip()?.click();
       await vi.waitFor(() => expect(view()).toBe('range-test'));
       await ready();
@@ -604,7 +614,7 @@ describe('the range test (redesign §6 R3-4)', () => {
       await vi.waitFor(() => expect(view()).toBe('practice'));
       expect(onOpenTemplate).toHaveBeenCalledTimes(2);
       expect(onOpenTemplate).toHaveBeenLastCalledWith(SONG_ID);
-      expect(onPracticeTemplateOpened).toHaveBeenCalledTimes(2);
+      expect(onPracticeTemplateOpened).toHaveBeenCalledTimes(1);
       expect(onPracticeVisitEnded).toHaveBeenCalledTimes(1);
       expect(log).toEqual(['leave', 'start', 'stop']);
       expect(root.querySelector<HTMLElement>('[data-practice-temporary]')?.hidden).toBe(true);
@@ -669,7 +679,7 @@ describe('the range test (redesign §6 R3-4)', () => {
       expect(chip()?.getAttribute('aria-pressed')).toBe('true');
     });
 
-    it('does not change the key with "닫기", and has no line when the song has no reference', async () => {
+    it('does not change the key with "닫기"', async () => {
       const onSemitoneSet = vi.fn();
       await openSheetWith({ onSemitoneSet });
       chip()?.click();
@@ -842,7 +852,7 @@ describe('the range test (redesign §6 R3-4)', () => {
       expect(onSemitoneSet).not.toHaveBeenCalled();
     });
 
-    it('opens the range test with a press on "음역 찾기" and the chip of a song with another range says another key', async () => {
+    it('says another key for the chip of a song whose range lies in another place', async () => {
       await openSheetWith({ rangeTests: [RANGE] }, template({ segment: { startSec: 60, endSec: 70, sourceDurationSec: 120 } }));
       expect(text('[data-key-chip]')).toBe('권장 −12');
     });
@@ -861,6 +871,334 @@ describe('the range test (redesign §6 R3-4)', () => {
       sing(69, 0, 830);
       expect(text('[data-range-now-note]')).toBe('A4');
       expect(text('[data-range-now-hold]')).toBe('held 0.8 s');
+    });
+  });
+
+
+  describe('the chip of S4a follows what it is made from (fix cycle 1)', () => {
+    const chip = () => root.querySelector<HTMLButtonElement>('[data-key-chip]');
+    const closeSheet = () => control('[data-action="close-sheet"]').click();
+    const openRangeSheet = () => control('[data-action="open-range-sheet"]').click();
+    const noReference = () => template({ referencePitches: [] });
+
+    it('has no chip while the reference is being analysed, whatever range was measured, and has it again when the analysis ends', async () => {
+      const app = await openPractice({ rangeTests: [RANGE] });
+      sheetOpen();
+      expect(text('[data-key-chip]')).toBe('권장 −5');
+
+      app.setReferenceAnalysisProgress(40);
+      expect(chip()).toBeNull();
+      app.setReferenceAnalysisProgress(null);
+      expect(text('[data-key-chip]')).toBe('권장 −5');
+    });
+
+    it.each([
+      ['the reference then the end of the analysis', (app: LocalPracticeApp) => {
+        app.setPracticeReference(SONG_ID, REFERENCE);
+        app.setReferenceAnalysisProgress(null);
+      }],
+      ['the end of the analysis then the reference', (app: LocalPracticeApp) => {
+        app.setReferenceAnalysisProgress(null);
+        app.setPracticeReference(SONG_ID, REFERENCE);
+      }]
+    ])('shows the chip of a song whose reference arrives while S4a is open: %s', async (_name, arrive) => {
+      const app = await openPractice({ rangeTests: [RANGE] }, noReference());
+      app.setReferenceAnalysisProgress(30);
+      sheetOpen();
+      expect(chip()).toBeNull();
+
+      arrive(app);
+
+      expect(text('[data-key-chip]')).toBe('권장 −5');
+      expect(chip()?.dataset.keyChip).toBe('recommend');
+    });
+
+    it('shows "음역 찾기" once the reference of a song arrives while no range was measured, and opens the test', async () => {
+      const app = await openPractice({}, noReference());
+      app.setReferenceAnalysisProgress(30);
+      sheetOpen();
+      expect(chip()).toBeNull();
+      app.setPracticeReference(SONG_ID, REFERENCE);
+      app.setReferenceAnalysisProgress(null);
+      expect(text('[data-key-chip]')).toBe('음역 찾기');
+      chip()?.click();
+      await vi.waitFor(() => expect(view()).toBe('range-test'));
+    });
+
+    it('shows the chip of a reference that arrived while S4a was closed, when S4a opens', async () => {
+      const app = await openPractice({ rangeTests: [RANGE] }, noReference());
+      app.setPracticeReference(SONG_ID, REFERENCE);
+      sheetOpen();
+      expect(text('[data-key-chip]')).toBe('권장 −5');
+    });
+
+    it('takes the chip away when the analysis runs again with S4a open, and a forced press does nothing', async () => {
+      const onSemitoneSet = vi.fn();
+      const app = await openPractice({ rangeTests: [RANGE], onSemitoneSet });
+      sheetOpen();
+      const stale = chip();
+      expect(stale).not.toBeNull();
+
+      app.setReferenceAnalysisProgress(10);
+      expect(chip()).toBeNull();
+      stale?.click();
+      expect(onSemitoneSet).not.toHaveBeenCalled();
+    });
+
+    it('says the key of the section that was picked and applies the same key: the label and the press never differ', async () => {
+      const onSemitoneSet = vi.fn(async (semitoneShift: number) => template({ semitoneShift }));
+      await openPractice({ rangeTests: [RANGE], onSemitoneSet, onPracticeRangeChange: async (_id: string, segment: Segment | null) => template({ segment }) });
+      sheetOpen();
+      expect(text('[data-key-chip]')).toBe('권장 −5');
+      closeSheet();
+      openRangeSheet();
+      control('[data-action="select-section"][data-section-id="s-high"]').click();
+      closeSheet();
+
+      sheetOpen();
+      expect(text('[data-key-chip]')).toBe('권장 −12');
+      chip()?.click();
+
+      expect(onSemitoneSet).toHaveBeenCalledExactlyOnceWith(-12);
+    });
+
+    it('does not keep a pressed chip when the section changes: the new key is offered and the press applies it', async () => {
+      const onSemitoneSet = vi.fn(async (semitoneShift: number) => template({ semitoneShift }));
+      await openPractice({ rangeTests: [RANGE], onSemitoneSet, onPracticeRangeChange: async (_id: string, segment: Segment | null) => template({ segment }) }, template({ semitoneShift: -5 }));
+      sheetOpen();
+      expect(chip()?.getAttribute('aria-pressed')).toBe('true');
+      expect(chip()?.disabled).toBe(true);
+      closeSheet();
+      openRangeSheet();
+      control('[data-action="select-section"][data-section-id="s-high"]').click();
+      closeSheet();
+      sheetOpen();
+
+      expect(chip()?.getAttribute('aria-pressed')).toBe('false');
+      expect(chip()?.disabled).toBe(false);
+      expect(text('[data-key-chip]')).toBe('권장 −12');
+    });
+
+    it('says the key of a range that changes while S4a is open, as a save that failed puts the old range back', async () => {
+      let fail: (error: Error) => void = () => undefined;
+      const onPracticeRangeChange = vi.fn(() => new Promise<never>((_resolve, reject) => {
+        fail = reject;
+      }));
+      await openPractice({ rangeTests: [RANGE], onPracticeRangeChange });
+      openRangeSheet();
+      control('[data-action="select-section"][data-section-id="s-high"]').click();
+      closeSheet();
+      sheetOpen();
+      expect(text('[data-key-chip]')).toBe('권장 −12');
+
+      fail(new Error('disk full'));
+
+      await vi.waitFor(() => expect(text('[data-key-chip]')).toBe('권장 −5'));
+    });
+
+    it('uses the temporary range of a spot while it is up and the stored range again when it ends', async () => {
+      const app = await openPractice({ rangeTests: [RANGE] });
+      const now = new TakeRig({ id: 'now', createdAt: 2_000 }).sing(13, 14.2, 60, 100).mark(14.2).take();
+      app.showTakeReview({ recording: recordingFor(now), songTakes: [now] });
+      control('[data-action="review-practice-spot"]').click();
+      await vi.waitFor(() => expect(root.querySelector<HTMLElement>('[data-practice-temporary]')?.hidden).toBe(false));
+
+      sheetOpen();
+      expect(text('[data-key-chip]')).toBe('권장 원키');
+      closeSheet();
+      control('[data-action="end-temporary-range"]').click();
+      sheetOpen();
+
+      expect(text('[data-key-chip]')).toBe('권장 −5');
+    });
+
+    it('follows a list of ranges that was put back, and the key buttons being locked or unlocked', async () => {
+      const app = await openPractice({ rangeTests: [RANGE] });
+      sheetOpen();
+      expect(text('[data-key-chip]')).toBe('권장 −5');
+
+      app.setRangeTests([]);
+      expect(text('[data-key-chip]')).toBe('음역 찾기');
+      app.setRangeTests([RANGE]);
+      expect(chip()?.disabled).toBe(false);
+      app.setPitchShiftCapability({ enabled: false, reason: 'low-memory' as never, standardPlaybackEnabled: true });
+      expect(chip()?.disabled).toBe(true);
+    });
+
+    it('shows the queued key line when the recommended key is applied while the song plays, and the chip is pressed', async () => {
+      const onSemitoneSet = vi.fn(async (semitoneShift: number) => template({ semitoneShift }));
+      const app = await openPractice({ rangeTests: [RANGE], onSemitoneSet });
+      app.setPlaybackState('playing');
+      sheetOpen();
+
+      chip()?.click();
+
+      expect(root.querySelector('.practice-message')?.textContent).toBe('키 −5 준비 중 · 다음 반복부터 적용');
+      expect(chip()?.getAttribute('aria-pressed')).toBe('true');
+    });
+  });
+
+
+  describe('what is stored, what is shown, and the microphone in the background (fix cycle 1)', () => {
+    const NOW = new Date(2026, 10, 17, 9, 30).getTime();
+
+    async function fromSettings(options: RenderAppOptions = {}) {
+      const app = mount(options);
+      control('[data-action="open-settings"]').click();
+      control('[data-action="open-range-test"]').click();
+      await measure();
+      return app;
+    }
+
+    it('stores the time of the clock of the device with the range and puts it first, before a test measured at an earlier time', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(NOW);
+      const earlier = { comfortLow: 40, comfortHigh: 50, strainHigh: null, measuredAt: NOW - 86_400_000 };
+      const onRangeTestsSave = vi.fn(async () => true);
+
+      await fromSettings({ rangeTests: [earlier], onRangeTestsSave });
+
+      expect(onRangeTestsSave).toHaveBeenCalledTimes(1);
+      const [saved] = onRangeTestsSave.mock.calls[0] as unknown as [RangeTest[]];
+      // The clock of the test is faked and runs a little while the waits go on.
+      expect(saved[0]).toEqual({ comfortLow: 55, comfortHigh: 67, strainHigh: null, measuredAt: expect.any(Number) });
+      expect(saved[0].measuredAt).toBeGreaterThanOrEqual(NOW);
+      expect(saved[0].measuredAt).toBeLessThan(NOW + 5_000);
+      expect(saved[1]).toEqual(earlier);
+      control('[data-action="close-range-test"].button').click();
+      expect(text('[data-range-summary-text]')).toBe('편한 음역 1옥 솔 · G3 ~ 2옥 솔 · G4');
+    });
+
+    it('shows the newest of several ranges in Settings, not the oldest', () => {
+      const older = { comfortLow: 40, comfortHigh: 50, strainHigh: null, measuredAt: 1 };
+      mount({ rangeTests: [RANGE, older] });
+      control('[data-action="open-settings"]').click();
+      expect(text('[data-range-summary-text]')).toBe('편한 음역 1옥 솔 · G3 ~ 2옥 솔 · G4');
+    });
+
+    it('centres the ladder, before a voice is heard, on the low edge of the last range at stage 1 and on its high edge at stage 2', async () => {
+      mount({ rangeTests: [RANGE] });
+      control('[data-action="open-settings"]').click();
+      control('[data-action="open-range-test"]').click();
+      await ready();
+      const middle = () => root.querySelectorAll('[data-range-cell]')[3]?.getAttribute('data-range-cell');
+      expect(middle()).toBe('55');
+      sing(55, 0, 1_100);
+      control('[data-action="range-done"]').click();
+      expect(middle()).toBe('67');
+    });
+
+    it('writes the lines of Settings and History with the scientific names when that is the setting', () => {
+      const tests = [{ comfortLow: 55, comfortHigh: 67, strainHigh: 69, measuredAt: new Date(2026, 10, 16, 10).getTime() }];
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(NOW);
+      mount({ rangeTests: tests, noteNotation: 'scientific', onListHistory: async () => [] });
+      control('[data-action="open-settings"]').click();
+      expect(text('[data-range-summary-text]')).toBe('편한 음역 G3 ~ G4');
+      control('[data-action="open-library"]').click();
+      control('[data-tab-bar] [data-action="open-history"]').click();
+      expect(text('[data-history-range]')).toBe('11월 16일 · G3 ~ G4 · 힘주면 ~A4');
+    });
+
+    it('writes the lines of Settings and History with the Korean names when that is the setting', () => {
+      const tests = [{ comfortLow: 55, comfortHigh: 67, strainHigh: 69, measuredAt: new Date(2026, 10, 16, 10).getTime() }];
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(NOW);
+      mount({ rangeTests: tests, noteNotation: 'korean', onListHistory: async () => [] });
+      control('[data-action="open-settings"]').click();
+      expect(text('[data-range-summary-text]')).toBe('편한 음역 1옥 솔 ~ 2옥 솔');
+      control('[data-action="open-library"]').click();
+      control('[data-tab-bar] [data-action="open-history"]').click();
+      expect(text('[data-history-range]')).toBe('11월 16일 · 1옥 솔 ~ 2옥 솔 · 힘주면 ~2옥 라');
+    });
+
+    it('shows the History group again when the list of ranges is put back after a save that failed', async () => {
+      const app = mount({ rangeTests: [RANGE], onListHistory: async () => [] });
+      control('[data-tab-bar] [data-action="open-history"]').click();
+      expect(root.querySelector('[data-history-range]')).not.toBeNull();
+
+      app.setRangeTests([]);
+
+      expect(text('[data-history-range-empty]')).toBe('아직 음역을 찾지 않았어요');
+      expect(root.querySelector('[data-history-range]')).toBeNull();
+    });
+
+    it('shows the group of ranges in History also when the takes could not be read', async () => {
+      mount({
+        rangeTests: [RANGE],
+        onListHistory: () => {
+          throw new Error('read failed');
+        }
+      });
+      control('[data-tab-bar] [data-action="open-history"]').click();
+      await vi.waitFor(() => expect(text('.history-message')).not.toBe(''));
+      expect(root.querySelector('[data-history-range]')).not.toBeNull();
+      expect(text('[data-history-ranges] [data-action="open-range-test"]')).toBe('다시 찾기');
+    });
+
+    it('keeps one web history entry from History too, and the browser back goes back to History', async () => {
+      mount({ webBackHistory: true, onListHistory: async () => [] });
+      control('[data-tab-bar] [data-action="open-history"]').click();
+      const entry = window.history.state;
+      control('[data-history-ranges] [data-action="open-range-test"]').click();
+      expect(window.history.state).toEqual({ vocalDrill: 'guard' });
+
+      window.history.back();
+
+      await vi.waitFor(() => expect(view()).toBe('history'));
+      expect(window.history.state).toEqual(entry);
+    });
+
+    it('opens paused, with the microphone off, when the app went to the background while Practice was ending, and starts it on "이어서 하기"', async () => {
+      let release: (shouldNavigate: boolean) => void = () => undefined;
+      const onLeavePractice = vi.fn(() => new Promise<boolean>((resolve) => {
+        release = resolve;
+      }));
+      await openPractice({ onLeavePractice });
+      sheetOpen();
+      control('[data-key-chip]').click();
+      await Promise.resolve();
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+
+      release(true);
+      await vi.waitFor(() => expect(view()).toBe('range-test'));
+
+      expect(starts).toHaveLength(0);
+      expect(root.querySelector('[data-range-test]')?.getAttribute('data-range-phase')).toBe('paused');
+      expect(text('[data-action="range-resume"]')).toBe('이어서 하기');
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(starts).toHaveLength(0);
+      control('[data-action="range-resume"]').click();
+      expect(starts).toHaveLength(1);
+      await ready();
+      visibility.mockRestore();
+    });
+
+    it('shows the result and the saved range when the microphone fails while the range is being saved, and saves once', async () => {
+      let stored: (value: boolean) => void = () => undefined;
+      const onRangeTestsSave = vi.fn(() => new Promise<boolean>((resolve) => {
+        stored = resolve;
+      }));
+      mount({ onRangeTestsSave });
+      control('[data-action="open-settings"]').click();
+      control('[data-action="open-range-test"]').click();
+      await ready();
+      sing(55, 0, 1_100);
+      control('[data-action="range-done"]').click();
+      sing(67, 5_000, 6_100);
+      control('[data-action="range-done"]').click();
+      expect(root.querySelector('[data-range-test]')?.getAttribute('data-range-phase')).toBe('saving');
+
+      lastStart().onFailure(new Error('Microphone track ended.'));
+      stored(true);
+
+      await vi.waitFor(() => expect(root.querySelector('[data-range-test]')?.getAttribute('data-range-phase')).toBe('result'));
+      expect(root.querySelector('[data-range-gate]')).toBeNull();
+      expect(text('[data-range-comfort]')).toBe('편한 음역 1옥 솔 · G3 ~ 2옥 솔 · G4');
+      expect(onRangeTestsSave).toHaveBeenCalledTimes(1);
+      expect(log.filter((entry) => entry === 'stop')).not.toHaveLength(0);
     });
   });
 

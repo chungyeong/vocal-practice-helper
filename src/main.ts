@@ -1022,7 +1022,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     },
     // The range test (redesign §6 R3-4) reads the live pitch with a sink of its own and stops the microphone when it ends.
     onStartRangeMonitor: (onPitch, onFailure) => pitchMonitor.start(onPitch, onFailure),
-    onStopRangeMonitor: () => pitchMonitor.stop(),
+    onStopRangeMonitor: () => pitchMonitor.stop().catch((error: unknown) => warnAppShellFailure('stopping the range test microphone', error)),
     onStartPitchMonitor: (onFailure) => {
       return pitchMonitor.start(reportLivePitch, (error) => {
         const recordingToken = currentRecordingToken;

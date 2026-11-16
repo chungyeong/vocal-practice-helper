@@ -47,6 +47,8 @@ function fakeMicrophone(page) {
     oscillator.connect(gain);
     oscillator.start();
     window.__micDenied = false;
+    // While __micHold is set a request for the microphone waits until __micRelease() is called.
+    window.__micHold = false;
     window.__tone = (hz) => {
       gain.gain.setValueAtTime(hz > 0 ? 0.4 : 0, context.currentTime);
       if (hz > 0) {
@@ -57,11 +59,31 @@ function fakeMicrophone(page) {
       if (window.__micDenied) {
         throw new DOMException('Permission denied', 'NotAllowedError');
       }
+      if (window.__micHold) {
+        await new Promise((resolve) => {
+          window.__micRelease = resolve;
+        });
+        window.__micHold = false;
+      }
       await context.resume();
       // Every call gets its own stream: the app stops the tracks of the stream it was given when it ends.
       const destination = context.createMediaStreamDestination();
       gain.connect(destination);
       return destination.stream;
+    };
+  });
+}
+
+/** Makes the write of the app settings fail while window.__failSave is set (the save of a range then fails). */
+function failSaves(page) {
+  return page.addInitScript(() => {
+    window.__failSave = false;
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function guardedPut(value, key) {
+      if (window.__failSave && this.name === 'appSettings' && value?.id === 'app-settings') {
+        throw new DOMException('The disk is full.', 'QuotaExceededError');
+      }
+      return put.call(this, value, key);
     };
   });
 }
@@ -239,6 +261,8 @@ test.describe('from Settings', () => {
     await singComfortable(page, G3, 55);
     await page.locator('[data-action="range-done"]').click();
     await expect(page.locator('[data-range-stage]')).toHaveText('2 / 2 높은 쪽');
+    // A note that would be saved with the button is sung first: back must leave without saving it.
+    await singComfortable(page, G4, 67);
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('vocaldrill:back')));
     await expect(view(page)).toHaveAttribute('data-view', 'settings');
 
@@ -263,6 +287,16 @@ test.describe('from Settings', () => {
     await expect(page.locator('[data-range-message]')).toHaveText(rangeTestCopy('ko').noNotes);
     await expect(page.locator('[data-range-stage]')).toHaveText('1 / 2 낮은 쪽');
     await expect(page.locator('[data-range-now-note]')).toHaveText('—');
+
+    // A note held for a quarter of a second is shorter than 0.5 s: it is not marked and the button still finds no note.
+    await page.evaluate((hz) => window.__tone(hz), G3);
+    await page.waitForTimeout(250);
+    await page.evaluate(() => window.__tone(0));
+    await page.waitForTimeout(700);
+    await expect(cell(page, 55)).toHaveAttribute('data-mark', 'none');
+    await page.locator('[data-action="range-done"]').click();
+    await expect(page.locator('[data-range-message]')).toHaveText(rangeTestCopy('ko').noNotes);
+    await expect(page.locator('[data-range-stage]')).toHaveText('1 / 2 낮은 쪽');
   });
 
   test('stops on the background and goes on only with "이어서 하기", keeping the recorded notes', async ({ page }) => {
@@ -373,10 +407,11 @@ test.describe('from Practice', () => {
 });
 
 test.describe('from History', () => {
-  const NOW = Date.now();
+  // Fixed days of the year of the clock, so that the dates do not depend on the day the test runs on.
+  const YEAR = new Date().getFullYear();
   const RANGES = [
-    { comfortLow: 55, comfortHigh: 67, strainHigh: 69, measuredAt: new Date(2025, 10, 16, 10).getTime() },
-    { comfortLow: 52, comfortHigh: 64, strainHigh: null, measuredAt: NOW - 3 * 24 * 3_600_000 }
+    { comfortLow: 55, comfortHigh: 67, strainHigh: 69, measuredAt: new Date(YEAR - 1, 10, 16, 10).getTime() },
+    { comfortLow: 52, comfortHigh: 64, strainHigh: null, measuredAt: new Date(YEAR, 5, 10, 12).getTime() }
   ];
 
   test('lists the measured ranges above the takes with absolute dates, opens the test from "다시 찾기" and goes back to History', async ({ page }) => {
@@ -387,8 +422,8 @@ test.describe('from History', () => {
     await expect(page.locator('[data-history-ranges] h2')).toHaveText('음역');
     const rows = await page.locator('[data-history-range]').allTextContents();
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toBe(`${new Date(NOW - 3 * 24 * 3_600_000).getMonth() + 1}월 ${new Date(NOW - 3 * 24 * 3_600_000).getDate()}일 · 1옥 미 · E3 ~ 2옥 미 · E4`);
-    expect(rows[1]).toBe('2025년 11월 16일 · 1옥 솔 · G3 ~ 2옥 솔 · G4 · 힘주면 ~2옥 라 · A4');
+    expect(rows[0]).toBe('6월 10일 · 1옥 미 · E3 ~ 2옥 미 · E4');
+    expect(rows[1]).toBe(`${YEAR - 1}년 11월 16일 · 1옥 솔 · G3 ~ 2옥 솔 · G4 · 힘주면 ~2옥 라 · A4`);
     expect(rows[0]).not.toMatch(/오늘|어제/);
     await expect(page.locator('[data-history-ranges] [data-action="open-range-test"]')).toHaveText('다시 찾기');
     await expect(page.locator('[data-history-empty]')).toBeVisible();
@@ -411,81 +446,251 @@ test.describe('from History', () => {
 
     await expect(view(page)).toHaveAttribute('data-view', 'history');
     await expect(page.locator('[data-history-range]')).toHaveCount(1);
-    await expect(page.locator('[data-history-range]')).toContainText('1옥 솔 · G3 ~ 2옥 솔 · G4');
+    const today = await page.evaluate(() => ({ month: new Date().getMonth() + 1, day: new Date().getDate() }));
+    await expect(page.locator('[data-history-range]')).toHaveText(`${today.month}월 ${today.day}일 · 1옥 솔 · G3 ~ 2옥 솔 · G4`);
+  });
+});
+
+test.describe('the time of a measured range', () => {
+  test('is the time of the device clock: the new range is the current one after a reload, before an older one that was stored', async ({ page }) => {
+    const older = { comfortLow: 52, comfortHigh: 64, strainHigh: null, measuredAt: Date.now() - 2 * 24 * 3_600_000 };
+    await seedStore(page, { settings: { rangeTests: [older] } });
+    await page.goto('/');
+    await page.locator('[data-action="open-settings"]').click();
+    await expect(page.locator('[data-range-summary-text]')).toHaveText('편한 음역 1옥 미 · E3 ~ 2옥 미 · E4');
+    await page.locator('[data-action="open-range-test"]').click();
+    await measure(page);
+    const before = Date.now();
+    const stored = await readStoredRanges(page);
+    expect(stored).toHaveLength(2);
+    expect(stored[0]).toMatchObject({ comfortLow: 55, comfortHigh: 67 });
+    expect(stored[0].measuredAt).toBeGreaterThan(before - 60_000);
+    expect(stored[0].measuredAt).toBeLessThanOrEqual(before);
+    expect(stored[1]).toEqual(older);
+
+    await page.reload();
+    await page.locator('[data-action="open-settings"]').click();
+    await expect(page.locator('[data-range-summary-text]')).toHaveText('편한 음역 1옥 솔 · G3 ~ 2옥 솔 · G4');
   });
 });
 
 test.describe('six languages at 320 px', () => {
-  const ONE_LINE = ['.range-title', '.range-stage', '.range-now-label', '.range-now-note', '.range-now-hold', '.range-summary-label', '.range-cell-label', '.range-footer .button', '.range-close'];
-  const TWO_LINES = ['.range-summary-value', '.range-instruction', '.range-hint', '.range-record-note', '.range-safety span', '.range-message', '.range-recommend', '.range-gate p'];
-
-  async function lineProblems(page, selectorsOne, selectorsTwo) {
-    return page.evaluate(({ one, two }) => {
-      const found = [];
-      const lineCount = (element) => {
-        const range = document.createRange();
-        range.selectNodeContents(element);
-        return new Set(Array.from(range.getClientRects()).filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top))).size;
+  // Redesign §6 R3-4: one line for every element but the listed two-line exceptions (the guidance and status sentences,
+  // the range summary values, the History range lines, the Settings description); never three lines. Both are also
+  // checked with 12 px more text, as the Linux CI fonts run wider (redesign §10).
+  function fitProblems(page, { one = [], two = [] }) {
+    return page.evaluate(({ oneSelectors, twoSelectors }) => {
+      const problems = [];
+      const label = (selector, element) => `${selector} "${(element.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 60)}"`;
+      const shown = (element) => {
+        const box = element.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== 'hidden';
       };
-      const overflow = document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth;
-      if (overflow > 0) {
-        found.push(`the page is ${overflow} px too wide`);
-      }
-      for (const [selectors, limit] of [[one, 1], [two, 2]]) {
-        if (selectors.length === 0) {
-          continue;
-        }
-        for (const element of document.querySelectorAll(selectors.join(', '))) {
-          if (element.getClientRects().length === 0) {
-            continue;
-          }
-          if (lineCount(element) > limit || element.scrollWidth > element.clientWidth + 1) {
-            found.push(`${element.className || element.tagName} takes ${lineCount(element)} lines or is cut: ${element.textContent.trim()}`);
+      const textNodes = (element) => {
+        const nodes = [];
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (node.textContent.trim() !== '') {
+            nodes.push(node);
           }
         }
+        return nodes;
+      };
+      const rectsOf = (nodes, extra) => {
+        const rects = [];
+        for (const node of nodes) {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          rects.push(...Array.from(range.getClientRects()).filter((rect) => rect.width > 0));
+        }
+        return extra ? [...rects, extra.getBoundingClientRect()] : rects;
+      };
+      const lineCount = (rects) => {
+        let lines = 0;
+        let lineBottom = -Infinity;
+        for (const rect of [...rects].sort((a, b) => a.top - b.top)) {
+          if (rect.top + rect.height / 2 > lineBottom) {
+            lines += 1;
+            lineBottom = rect.bottom;
+          } else {
+            lineBottom = Math.max(lineBottom, rect.bottom);
+          }
+        }
+        return lines;
+      };
+      const overflows = (element) => element.scrollWidth > element.clientWidth + 0.5;
+      const outside = (element) => {
+        const box = element.getBoundingClientRect();
+        return box.left < -0.5 || box.right > innerWidth + 0.5;
+      };
+      const pageTooWide = () => document.scrollingElement.scrollWidth > innerWidth;
+      for (const [selectors, limit] of [[oneSelectors, 1], [twoSelectors, 2]]) {
+        for (const selector of selectors) {
+          const elements = Array.from(document.querySelectorAll(selector)).filter(shown);
+          if (elements.length === 0) {
+            problems.push(`${selector} is not shown`);
+          }
+          for (const element of elements) {
+            const nodes = textNodes(element);
+            const lines = lineCount(rectsOf(nodes));
+            if (lines > limit) {
+              problems.push(`${label(selector, element)} takes ${lines} lines (at most ${limit})`);
+            }
+            if (overflows(element)) {
+              problems.push(`${label(selector, element)} is cut: ${element.scrollWidth} px in ${element.clientWidth} px`);
+            }
+            if (outside(element)) {
+              problems.push(`${label(selector, element)} leaves the screen`);
+            }
+            if (lines > limit || nodes.length === 0) {
+              continue;
+            }
+            const wasTooWide = pageTooWide();
+            const spacer = document.createElement('span');
+            spacer.style.cssText = 'display: inline-block; inline-size: 12px; block-size: 1px; margin: 0; padding: 0;';
+            nodes[nodes.length - 1].after(spacer);
+            const spacedLines = lineCount(rectsOf(nodes, spacer));
+            const spacedOverflow = overflows(element) || outside(element) || (!wasTooWide && pageTooWide());
+            spacer.remove();
+            if (spacedLines > limit || spacedOverflow) {
+              problems.push(`${label(selector, element)} has less than 12 px to spare`);
+            }
+          }
+        }
       }
-      return found;
-    }, { one: selectorsOne, two: selectorsTwo });
+      if (pageTooWide()) {
+        problems.push(`the page is ${document.scrollingElement.scrollWidth} px wide`);
+      }
+      return problems;
+    }, { oneSelectors: one, twoSelectors: two });
   }
 
+  const hide = (page) => page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const show = (page) => page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const F3 = 175;
+
   for (const [locale, tag] of LOCALES) {
-    test(`keeps the lines of every part of the range test within their limit in ${locale}`, async ({ page }) => {
-      test.setTimeout(90_000);
+    test(`renders every state of the range test at 320 px in ${locale} and keeps its lines within their limit`, async ({ page }) => {
+      test.setTimeout(150_000);
+      const copy = rangeTestCopy(locale);
+      const problems = [];
+      const check = async (name, groups) => {
+        problems.push(...(await fitProblems(page, groups)).map((problem) => `${locale} ${name}: ${problem}`));
+      };
       await page.setViewportSize({ width: 320, height: 568 });
       await useLanguage(page, tag);
+      await failSaves(page);
       await seedStore(page, { templates: [song()], audio: createWavBytes(2, 220).toString('base64'), settings: { language: locale } });
       await page.goto('/');
       await page.locator(`[data-action="open-template"][data-template-id="${SONG_ID}"]`).click();
       await page.locator('[data-action="open-practice-settings"]').click();
+      await check('S4a chip to find', { one: ['.key-chip'] });
+
+      await page.evaluate(() => {
+        window.__micHold = true;
+      });
       await page.locator('[data-key-chip="find"]').click();
+      await expect(rangeTest(page)).toHaveAttribute('data-range-phase', 'requesting');
+      await check('requesting', { one: ['.range-title', '.range-stage'], two: ['.range-message', '.range-instruction', '.range-hint'] });
+      await page.waitForFunction(() => typeof window.__micRelease === 'function');
+      await page.evaluate(() => window.__micRelease());
       await listening(page);
-      const problems = [];
-      await page.evaluate((hz) => window.__tone(hz), G3);
-      await expect(cell(page, 55)).toHaveAttribute('data-mark', /sung|comfortable/, { timeout: 10_000 });
-      problems.push(...(await lineProblems(page, ONE_LINE, TWO_LINES)).map((problem) => `${locale} stage 1: ${problem}`));
-      await singComfortable(page, G3, 55);
+      await page.evaluate(() => window.__tone(0));
+      await check('stage 1', {
+        one: ['.range-title', '.range-stage', '.range-now-label', '.range-now-note', '.range-summary-label', '.range-cell-label', '.range-footer .button'],
+        two: ['.range-instruction', '.range-hint', '.range-record-note', '.range-safety span', '.range-summary-value']
+      });
+
+      await page.waitForTimeout(600);
       await page.locator('[data-action="range-done"]').click();
+      await expect(page.locator('[data-range-message]')).toHaveText(copy.noNotes);
+      await check('no note recorded', { two: ['.range-message'] });
+
+      await singComfortable(page, G3, 55);
+      await check('stage 1 with a note', { one: ['.range-now-note', '.range-now-hold', '.range-footer .button'], two: ['.range-summary-value'] });
+      await hide(page);
+      await expect(rangeTest(page)).toHaveAttribute('data-range-phase', 'paused');
+      await check('paused', { one: ['.range-footer .button'], two: ['.range-message'] });
+      await show(page);
+      await page.locator('[data-action="range-resume"]').click();
+      await listening(page);
+
+      await page.locator('[data-action="range-done"]').click();
+      await expect(page.locator('[data-range-stage]')).toHaveText(copy.stage(2));
+      await check('stage 2', { one: ['.range-title', '.range-stage', '.range-footer .button'], two: ['.range-instruction', '.range-hint'] });
+      await singComfortable(page, F3, 53);
+      // Silence first: a voice heard takes the sentence away again.
+      await page.evaluate(() => window.__tone(0));
+      await page.waitForTimeout(600);
+      await page.locator('[data-action="range-done"]').click();
+      await expect(page.locator('[data-range-message]')).toHaveText(copy.inverted);
+      await check('redo the high side', { two: ['.range-message'] });
+
       await singComfortable(page, G4, 67);
       await page.evaluate((hz) => window.__tone(hz), A4);
       await expect(page.locator('[data-range-strain]')).toBeVisible({ timeout: 10_000 });
-      problems.push(...(await lineProblems(page, ONE_LINE, TWO_LINES)).map((problem) => `${locale} stage 2: ${problem}`));
+      await check('stage 2 with a note and a strain note', { one: ['.range-now-note', '.range-now-hold'], two: ['.range-summary-value'] });
       const done = await page.locator('[data-action="range-done"]').boundingBox();
       expect(done.y + done.height, `${locale}: the button is in view without scrolling`).toBeLessThanOrEqual(568);
+      await page.evaluate(() => {
+        window.__failSave = true;
+      });
+      await page.locator('[data-action="range-done"]').click();
+      await expect(page.locator('[data-range-message]')).toHaveText(copy.saveFailed);
+      await check('save failed', { two: ['.range-message'] });
+      await page.evaluate(() => {
+        window.__failSave = false;
+      });
       await page.locator('[data-action="range-done"]').click();
       await expect(rangeTest(page)).toHaveAttribute('data-range-phase', 'result');
-      problems.push(...(await lineProblems(page, ONE_LINE, TWO_LINES)).map((problem) => `${locale} result: ${problem}`));
+      await check('result', { one: ['.range-footer .button', '.range-title'], two: ['.range-instruction', '.range-summary-value', '.range-recommend'] });
+
+      await page.locator('[data-action="range-apply-key"]').click();
+      await expect(view(page)).toHaveAttribute('data-view', 'practice');
+      await page.locator('[data-action="open-practice-settings"]').click();
+      await expect(page.locator('[data-key-chip="recommend"]')).toHaveAttribute('aria-pressed', 'true');
+      await check('S4a chip recommended', { one: ['.key-chip'] });
+
+      await page.locator('[data-sheet-layer="practice-settings"] button[data-action="close-sheet"]').click();
+      await page.locator('[data-action="open-library"]').click();
+      await page.locator('[data-action="open-settings"]').click();
+      await check('Settings', { one: ['.range-settings legend', '.range-settings .button'], two: ['.range-settings-summary'] });
+      await page.locator('[data-action="open-library"]').click();
+      await page.locator('[data-tab-bar] [data-action="open-history"]').click();
+      await check('History', { one: ['.history-ranges .tab-section-title', '.history-ranges .button'], two: ['.history-range-row'] });
       expect(problems).toEqual([]);
     });
-  }
 
-  test('keeps Settings and History lines within their limit with a measured range', async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 568 });
-    await seedStore(page, { settings: { rangeTests: [{ comfortLow: 55, comfortHigh: 67, strainHigh: 69, measuredAt: new Date(2025, 10, 16, 10).getTime() }] } });
-    await page.goto('/');
-    await page.locator('[data-tab-bar] [data-action="open-history"]').click();
-    expect(await lineProblems(page, ['.history-ranges .button', '.history-range-empty'], ['.history-range-row'])).toEqual([]);
-    await page.locator('[data-tab-bar] [data-action="open-home"]').click();
-    await page.locator('[data-action="open-settings"]').click();
-    expect(await lineProblems(page, ['.range-settings .button', '.range-settings legend'], ['.range-settings-summary'])).toEqual([]);
-  });
+    test(`shows the refused microphone and the one that failed at 320 px in ${locale} within their lines`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 568 });
+      await useLanguage(page, tag);
+      await seedStore(page, { settings: { language: locale } });
+      await page.addInitScript(() => {
+        window.__micDenied = true;
+      });
+      await page.goto('/');
+      await page.locator('[data-action="open-settings"]').click();
+      await page.locator('[data-action="open-range-test"]').click();
+      await expect(page.locator('[data-range-gate]')).toBeVisible();
+      expect(await fitProblems(page, { one: ['.range-gate .button', '.range-title'], two: ['.range-gate h2', '.range-gate p'] })).toEqual([]);
+    });
+
+    test(`keeps the empty History group and the Settings row of a first start at 320 px in ${locale} within their lines`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 568 });
+      await useLanguage(page, tag);
+      await seedStore(page, { settings: { language: locale } });
+      await page.goto('/');
+      await page.locator('[data-tab-bar] [data-action="open-history"]').click();
+      expect(await fitProblems(page, { one: ['.history-ranges .tab-section-title', '.history-ranges .button', '.history-range-empty'] })).toEqual([]);
+      await page.locator('[data-tab-bar] [data-action="open-home"]').click();
+      await page.locator('[data-action="open-settings"]').click();
+      expect(await fitProblems(page, { one: ['.range-settings legend', '.range-settings .button'] })).toEqual([]);
+    });
+  }
 });

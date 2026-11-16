@@ -911,8 +911,10 @@ button.compare-card { cursor: pointer; }
 .range-message { min-block-size: 1.4em; color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
 .range-safety { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-sm); }
 .range-safety svg { flex: none; }
-.range-gate { display: grid; gap: var(--space-3); padding: var(--space-4); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface-raised); }
+.range-gate { display: grid; gap: var(--space-2); }
 .range-gate > * { margin: 0; }
+.range-gate h2 { font-size: var(--text-sm); }
+.range-gate > p:not(.kicker) { color: var(--color-ink-muted); font-size: var(--text-sm); }
 
 .history-ranges { display: grid; gap: var(--space-2); margin-block-end: var(--space-4); }
 .history-ranges > * { min-inline-size: 0; margin: 0; }

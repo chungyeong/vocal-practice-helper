@@ -5343,6 +5343,41 @@ describe('main.ts: the range test (redesign §6 R3-4)', () => {
     expect(stored?.theme).toBe('light');
   });
 
+  it('shows the microphone failure of the practice when the microphone ends during the test, and listens again after the retry', async () => {
+    harness.stored = storedSettings({ language: 'en' });
+    const root = await boot();
+    await openSettings(root);
+    click(root, '[data-action="open-range-test"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-range-test]')?.getAttribute('data-range-phase')).toBe('listening'));
+    const monitor = startedMonitor();
+
+    monitor.onFailure?.(new Error('Microphone track ended.'));
+
+    await vi.waitFor(() => expect(root.querySelector('[data-range-test]')?.getAttribute('data-range-phase')).toBe('failed'));
+    expect(root.querySelector('[data-range-gate]')).not.toBeNull();
+    click(root, '[data-action="range-retry-microphone"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-range-test]')?.getAttribute('data-range-phase')).toBe('listening'));
+  });
+
+  it('reports a microphone that did not stop, and goes on', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    harness.stored = storedSettings({ language: 'en' });
+    const root = await boot();
+    await openSettings(root);
+    click(root, '[data-action="open-range-test"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-range-test]')?.getAttribute('data-range-phase')).toBe('listening'));
+    const monitor = startedMonitor();
+    (monitor as unknown as { stop: () => Promise<void> }).stop = async () => {
+      throw new Error('stop failed');
+    };
+
+    click(root, '[data-action="close-range-test"]');
+
+    await vi.waitFor(() => expect(currentView(root)).toBe('settings'));
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining('stopping the range test microphone'), expect.any(Error)));
+    warn.mockRestore();
+  });
+
   it('says the save failed on stage 2 and shows no range when the settings cannot be written', async () => {
     harness.stored = storedSettings({ language: 'en' });
     harness.failSettingsSaves = true;

@@ -283,7 +283,7 @@ describe('the two stages', () => {
     expect(r.controller.state()).toMatchObject({ phase: 'listening', message: 'save-failed' });
   });
 
-  it('ignores the button outside listening: requesting, paused, denied and the result', async () => {
+  it('ignores the button while the microphone is requested or the test is paused', async () => {
     const r = rig();
     r.controller.open(null);
     r.sing(55, 0, 1_100);
@@ -628,5 +628,123 @@ describe('a late answer of an earlier run does not touch the one that is on scre
     r.controller.close();
     r.controller.open(null);
     expect(r.controller.state().saved).toBeNull();
+  });
+});
+
+describe('the button, the microphone failing and a microphone that is not started (fix cycle 1)', () => {
+  it('ignores the button after a refused or failed microphone, while saving and in the result', async () => {
+    const refused = await listening();
+    refused.sing(55, 0, 1_100);
+    refused.call().onFailure(PERMISSION);
+    refused.controller.next();
+    expect(refused.controller.state()).toMatchObject({ stage: 1, phase: 'denied', message: 'none', low: null });
+
+    const failed = await listening();
+    failed.sing(55, 0, 1_100);
+    failed.call().onFailure(new Error('track ended'));
+    failed.controller.next();
+    expect(failed.controller.state()).toMatchObject({ stage: 1, phase: 'failed', message: 'none', low: null });
+
+    const saving = await listening();
+    saving.sing(55, 0, 1_100);
+    saving.controller.next();
+    saving.sing(67, 5_000, 6_100);
+    saving.controller.next();
+    saving.controller.next();
+    expect(saving.save).toHaveBeenCalledTimes(1);
+    saving.saves[0](true);
+    await flush();
+    saving.controller.next();
+    expect(saving.save).toHaveBeenCalledTimes(1);
+    expect(saving.controller.state().phase).toBe('result');
+  });
+
+  it('starts a new count after a failure of the microphone: the notes held before it are kept but the hold does not join the one after the retry', async () => {
+    const r = await listening();
+    r.sing(55, 0, 600);
+    r.call().onFailure(new Error('track ended'));
+    r.controller.retryMicrophone();
+    await r.settleStart();
+    r.sing(55, 700, 1_300);
+    expect(r.controller.state().summary).toMatchObject({ sung: [55], comfortable: [] });
+    expect(r.controller.state().current).toEqual({ midi: 55, heldMs: 600 });
+  });
+
+  describe('a failure of the microphone while the range is saved', () => {
+    async function saving(): Promise<Rig> {
+      const r = await listening();
+      r.sing(55, 0, 1_100);
+      r.controller.next();
+      r.sing(67, 5_000, 6_100);
+      r.controller.next();
+      expect(r.controller.state().phase).toBe('saving');
+      return r;
+    }
+
+    it('shows the result once the save is stored, stops the microphone, and does not save a second time', async () => {
+      const r = await saving();
+      const stops = r.stop.mock.calls.length;
+      r.call().onFailure(new Error('Microphone track ended.'));
+      expect(r.controller.state().phase).toBe('saving');
+      expect(r.stop.mock.calls.length).toBe(stops + 1);
+      r.saves[0](true);
+      await flush();
+      expect(r.controller.state()).toMatchObject({ phase: 'result', saved: { comfortLow: 55, comfortHigh: 67 } });
+      r.controller.retryMicrophone();
+      r.controller.next();
+      expect(r.save).toHaveBeenCalledTimes(1);
+      expect(r.startCalls).toHaveLength(1);
+    });
+
+    it('shows the result when the failure is a refused microphone as well', async () => {
+      const r = await saving();
+      r.call().onFailure(PERMISSION);
+      r.saves[0](true);
+      await flush();
+      expect(r.controller.state().phase).toBe('result');
+    });
+
+    it('tells the microphone failed, with the save failure, when the save is not stored: retry goes back to stage 2 with its notes and the next press saves again', async () => {
+      const r = await saving();
+      r.call().onFailure(new Error('Microphone track ended.'));
+      r.saves[0](false);
+      await flush();
+      expect(r.controller.state()).toMatchObject({ phase: 'failed', message: 'save-failed', stage: 2 });
+      r.controller.retryMicrophone();
+      await r.settleStart();
+      expect(r.controller.state()).toMatchObject({ phase: 'listening', stage: 2 });
+      expect(r.controller.state().summary.comfortable).toEqual([67]);
+      r.controller.next();
+      expect(r.save).toHaveBeenCalledTimes(2);
+    });
+
+    it('tells the microphone was refused when the save is not stored after a refusal', async () => {
+      const r = await saving();
+      r.call().onFailure(PERMISSION);
+      r.saves[0](false);
+      await flush();
+      expect(r.controller.state()).toMatchObject({ phase: 'denied', message: 'save-failed' });
+    });
+  });
+
+  describe('opened while the app is in the background', () => {
+    it('does not start the microphone and waits paused for "이어서 하기"', async () => {
+      const r = rig();
+      r.controller.open(null, true);
+      expect(r.startCalls).toHaveLength(0);
+      expect(r.controller.state()).toMatchObject({ open: true, stage: 1, phase: 'paused' });
+      r.controller.next();
+      expect(r.controller.state().stage).toBe(1);
+      r.controller.resume();
+      expect(r.startCalls).toHaveLength(1);
+      await r.settleStart();
+      expect(r.controller.state().phase).toBe('listening');
+    });
+
+    it('starts at once when not in the background', () => {
+      const r = rig();
+      r.controller.open(null, false);
+      expect(r.startCalls).toHaveLength(1);
+    });
   });
 });
