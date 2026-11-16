@@ -774,28 +774,21 @@ describe('replacing the reference inside a section', () => {
     expect(result.filter((event) => event.timeSec >= 10 && event.timeSec < 20).map((event) => [event.timeSec, event.midi, event.origin])).toEqual([[10, null, 'take'], [11, 60, 'take'], [12, null, 'take']]);
   });
 
-  it('puts a rest at B when no event sits at B, and none when one does: an event at B is never overwritten', () => {
+  it('puts no rest at B when nothing was held there, and never overwrites or duplicates an event that sits at B', () => {
     const noEventAtB = replaceReferenceInSection([{ timeSec: 25, midi: 64, origin: 'manual' }], section, guide());
-    expect(noEventAtB.map((event) => [event.timeSec, event.midi])).toEqual([[10, null], [11, 60], [12, null], [20, null], [25, 64]]);
+    expect(noEventAtB.map((event) => [event.timeSec, event.midi])).toEqual([[10, null], [11, 60], [12, null], [25, 64]]);
     const atB: ReferencePitchEvent = { timeSec: 20, midi: 64, origin: 'manual' };
     const withEventAtB = replaceReferenceInSection([atB], section, guide());
     expect(withEventAtB.filter((event) => event.timeSec === 20)).toEqual([atB]);
     expect(withEventAtB.find((event) => event.timeSec === 20)).toBe(atB);
   });
 
-  it('never overwrites an event that rounds to the same millisecond as a guide event: the kept one wins', () => {
-    const nearB: ReferencePitchEvent = { timeSec: 20.0004, midi: 64, origin: 'analysis' };
-    const result = replaceReferenceInSection([nearB], section, [{ timeSec: 11, midi: 60, origin: 'take' }, { timeSec: 20, midi: null, origin: 'take' }]);
-    expect(result).toContain(nearB);
-    expect(result.filter((event) => event.timeSec === 20)).toEqual([]);
-  });
-
-  it('keeps an event just before A that rounds to the same millisecond as the rest at A: the guide never overwrites an event outside', () => {
+  it('treats an event just before A that rounds onto A as inside the section, which the rest at A then replaces', () => {
     const justBefore: ReferencePitchEvent = { timeSec: 9.9996, midi: 70, origin: 'manual' };
     const result = replaceReferenceInSection([justBefore], section, guide());
-    expect(result[0]).toBe(justBefore);
-    expect(result.filter((event) => Math.abs(event.timeSec - 10) < 0.001)).toEqual([justBefore]);
-    expect(result.map((event) => event.timeSec)).toEqual([9.9996, 11, 12, 20]);
+    expect(result).not.toContain(justBefore);
+    // It was the note held through B, so what is heard from B on is put back at B.
+    expect(result.map((event) => [event.timeSec, event.midi, event.origin])).toEqual([[10, null, 'take'], [11, 60, 'take'], [12, null, 'take'], [20, 70, 'manual']]);
   });
 
   it('keeps events after B whatever the length of the video: nothing is trimmed with a length of 0, unknown or shorter than B', () => {
@@ -813,7 +806,7 @@ describe('replacing the reference inside a section', () => {
   });
 
   it('asks nothing of the events when the song has none', () => {
-    expect(replaceReferenceInSection([], section, guide())).toEqual([...guide(), { timeSec: 20, midi: null, origin: 'take' }]);
+    expect(replaceReferenceInSection([], section, guide())).toEqual(guide());
   });
 });
 
@@ -834,6 +827,117 @@ describe('the notes inside a section', () => {
       { timeSec: 9, midi: 60, origin: 'take' }, { timeSec: 10, midi: null, origin: 'take' }, { timeSec: 12, midi: 62, origin: 'take' },
       { timeSec: 13, midi: 63, origin: 'manual' }, { timeSec: 14, midi: 64, origin: 'analysis' }, { timeSec: 15, midi: 65 }, { timeSec: 20, midi: 66, origin: 'take' }
     ];
-    expect(removeOriginInSection(events, section, 'take')).toEqual([events[0], events[3], events[4], events[5], events[6]]);
+    // The take note at 9 runs into A, so a rest of that origin at A ends it.
+    expect(removeOriginInSection(events, section, 'take')).toEqual([events[0], { timeSec: 10, midi: null, origin: 'take' }, events[3], events[4], events[5], events[6]]);
+  });
+});
+
+// redesign-2026-11.md §6 R3-5 세부 결정 3: times compare after the rounding the stored times have, and a save or a release
+// leaves what is heard from B on as it was.
+describe('replacing and releasing with the rounding of stored times and the state from B on', () => {
+  const heldMidi = (events: readonly ReferencePitchEvent[], at: number): number | null => heldReferenceAt(events, at, 0)?.midi ?? null;
+
+  it('keeps the note sung from A when A does not sit on a whole millisecond and rounds down', () => {
+    const stored: ReferencePitchEvent[] = [{ timeSec: 10, midi: 56, origin: 'take' }, { timeSec: 20, midi: null, origin: 'take' }];
+    const section = { startSec: 12.4824, endSec: 14.4824 };
+    const guide = guideEventsOf([{ startSec: 12.4824, endSec: 13.4624, midi: 67 }], section);
+
+    const result = replaceReferenceInSection(stored, section, guide);
+
+    expect(heldMidi(result, 12.6)).toBe(67);
+    expect(heldMidi(result, 13.6)).toBeNull();
+  });
+
+  it('keeps the rest at A when A rounds down, so a note held in from before A does not run into the section', () => {
+    const stored: ReferencePitchEvent[] = [{ timeSec: 10, midi: 60, origin: 'take' }, { timeSec: 30, midi: null, origin: 'take' }];
+    const section = { startSec: 10.3454, endSec: 12.3454 };
+
+    const result = replaceReferenceInSection(stored, section, guideEventsOf([{ startSec: 11, endSec: 11.8, midi: 67 }], section));
+
+    expect(heldMidi(result, 10.6)).toBeNull();
+    expect(heldMidi(result, 11.2)).toBe(67);
+  });
+
+  it('treats an A made of float steps like the whole millisecond it rounds to', () => {
+    const stored: ReferencePitchEvent[] = [{ timeSec: 0, midi: 60, origin: 'take' }, { timeSec: 30, midi: null, origin: 'take' }];
+    const section = { startSec: 0.1 + 0.2, endSec: 5 };
+
+    const result = replaceReferenceInSection(stored, section, guideEventsOf([{ startSec: 1, endSec: 2, midi: 67 }], section));
+
+    expect(heldMidi(result, 0.5)).toBeNull();
+  });
+
+  it('counts a stored note on the rounded A as inside, and one on the rounded B as outside', () => {
+    const section = { startSec: 12.4824, endSec: 14.4824 };
+    expect(hasReferenceNoteInSection([{ timeSec: 12.482, midi: 60, origin: 'take' }], section)).toBe(true);
+    expect(hasReferenceNoteInSection([{ timeSec: 14.482, midi: 60, origin: 'take' }], section)).toBe(false);
+    expect(hasReferenceNoteInSection([{ timeSec: 14.4816, midi: 60, origin: 'take' }], section)).toBe(false);
+  });
+
+  it('leaves a note held from before A through B sounding from B on after a save', () => {
+    const stored: ReferencePitchEvent[] = [{ timeSec: 5, midi: 70, origin: 'manual' }];
+    const section = { startSec: 10, endSec: 20 };
+
+    const result = replaceReferenceInSection(stored, section, guideEventsOf([{ startSec: 12, endSec: 15, midi: 60 }], section));
+
+    expect(heldMidi(result, 20.5)).toBe(70);
+    expect(heldReferenceAt(result, 20.5, 0)?.origin).toBe('manual');
+    expect(result.filter((event) => event.timeSec === 20)).toEqual([{ timeSec: 20, midi: 70, origin: 'manual' }]);
+    expect(heldMidi(result, 16)).toBeNull();
+  });
+
+  it('puts a note of the section that is held past B back at B with its origin', () => {
+    const stored: ReferencePitchEvent[] = [{ timeSec: 15, midi: 72, origin: 'analysis', confidence: 0.8 }, { timeSec: 25, midi: null, origin: 'analysis' }];
+    const section = { startSec: 10, endSec: 20 };
+
+    const result = replaceReferenceInSection(stored, section, guideEventsOf([{ startSec: 11, endSec: 13, midi: 60 }], section));
+
+    expect(heldMidi(result, 20.5)).toBe(72);
+    expect(heldReferenceAt(result, 20.5, 0)?.origin).toBe('analysis');
+    expect(heldMidi(result, 25.5)).toBeNull();
+  });
+
+  it('adds no event at B when what is heard from B on did not change', () => {
+    const section = { startSec: 10, endSec: 20 };
+    const none = replaceReferenceInSection([], section, guideEventsOf([{ startSec: 12, endSec: 15, midi: 60 }], section));
+    expect(none.map((event) => event.timeSec)).toEqual([10, 12, 15]);
+    const rest = replaceReferenceInSection([{ timeSec: 5, midi: null, origin: 'manual' }], section, guideEventsOf([{ startSec: 12, endSec: 15, midi: 60 }], section));
+    expect(rest.map((event) => event.timeSec)).toEqual([5, 10, 12, 15]);
+  });
+
+  it('removes a take release range with no take note left in it, a rest at A for a take note held in, and B as it was', () => {
+    const saved = { startSec: 10, endSec: 20 };
+    const stored = replaceReferenceInSection([], saved, guideEventsOf([
+      { startSec: 10.5, endSec: 12.8, midi: 60 }, { startSec: 13, endSec: 13.9, midi: 62 }, { startSec: 15, endSec: 19, midi: 64 }
+    ], saved));
+    const range = { startSec: 12.3, endSec: 14.3 };
+    const beforeB = heldMidi(stored, 14.35);
+
+    const result = removeOriginInSection(stored, range, 'take');
+
+    expect(result.filter((event) => event.midi !== null && event.origin === 'take' && event.timeSec >= 12.3 && event.timeSec < 14.3)).toEqual([]);
+    expect(heldMidi(result, 13.5)).toBeNull();
+    expect(heldMidi(result, 14.35)).toBe(beforeB);
+    expect(heldMidi(result, 15.5)).toBe(64);
+  });
+
+  it('puts a take note of the released range that is held past B back at B', () => {
+    const stored: ReferencePitchEvent[] = [{ timeSec: 12, midi: 62, origin: 'take' }, { timeSec: 25, midi: null, origin: 'take' }];
+
+    const result = removeOriginInSection(stored, { startSec: 10, endSec: 20 }, 'take');
+
+    expect(heldMidi(result, 20.5)).toBe(62);
+    expect(heldMidi(result, 15)).toBeNull();
+    expect(heldMidi(result, 25.5)).toBeNull();
+  });
+
+  it('keeps the other origins of the released range and the rest of the reference as the very same objects', () => {
+    const manual: ReferencePitchEvent = { timeSec: 13, midi: 63, origin: 'manual' };
+    const outside: ReferencePitchEvent = { timeSec: 30, midi: 50, origin: 'take' };
+
+    const result = removeOriginInSection([{ timeSec: 12, midi: 62, origin: 'take' }, manual, outside], { startSec: 10, endSec: 20 }, 'take');
+
+    expect(result).toContain(manual);
+    expect(result).toContain(outside);
   });
 });

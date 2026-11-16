@@ -2176,7 +2176,7 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
     const SECTION = { startSec: 10, endSec: 20 };
     const GUIDE = guideEventsOf([{ startSec: 11, endSec: 13, midi: 60 }], SECTION);
 
-    it('starts its write only after an earlier range save settled, and a later save of another kind waits for it', async () => {
+    it('starts its write only after an earlier range save settled', async () => {
       const harness = createR14Harness([songTemplate('a')]);
       await openInPractice(harness, 'a');
       const range = harness.handlers.onPracticeRangeChange('a', { startSec: 5, endSec: 30, sourceDurationSec: 120 });
@@ -2192,7 +2192,25 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       await vi.waitFor(() => expect(harness.writesOf('guide')).toHaveLength(1));
       harness.writesOf('guide')[0]?.resolve();
       await expect(guide).resolves.toBe('saved');
-      expect(harness.records.get('a')?.referencePitches).toEqual(GUIDE.concat([{ timeSec: 20, midi: null, origin: 'take' }]));
+      expect(harness.records.get('a')?.referencePitches).toEqual(GUIDE);
+    });
+
+    it('lets a later range save wait until the guide write settled', async () => {
+      const harness = createR14Harness([songTemplate('a')]);
+      await openInPractice(harness, 'a');
+      await ticks();
+
+      const guide = harness.handlers.onSaveTakeGuide('a', SECTION, GUIDE, true);
+      await vi.waitFor(() => expect(harness.writesOf('guide')).toHaveLength(1));
+      const range = harness.handlers.onPracticeRangeChange('a', { startSec: 5, endSec: 30, sourceDurationSec: 120 });
+      await ticks();
+
+      expect(harness.writesOf('segment')).toHaveLength(0);
+      harness.writesOf('guide')[0]?.resolve();
+      await expect(guide).resolves.toBe('saved');
+      await vi.waitFor(() => expect(harness.writesOf('segment')).toHaveLength(1));
+      harness.writesOf('segment')[0]?.resolve();
+      await range;
     });
 
     it('keeps the first guide when a second one is asked before the first settled', async () => {
@@ -2209,7 +2227,7 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       harness.writesOf('guide')[1]?.resolve();
 
       await expect(Promise.all([first, second])).resolves.toEqual(['saved', 'saved']);
-      expect(harness.records.get('a')?.referencePitches?.map((event) => event.timeSec)).toEqual([10, 11, 13, 20, 30, 31, 33, 40]);
+      expect(harness.records.get('a')?.referencePitches?.map((event) => event.timeSec)).toEqual([10, 11, 13, 30, 31, 33]);
     });
   });
 
@@ -2946,13 +2964,14 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
       await expect(harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, false)).resolves.toBe('saved');
 
       const stored = (await harness.stored(song.id)).referencePitches;
-      expect(timesOf(stored)).toEqual([[5, 70], [10, null], [11, 60], [13, null], [14, 62], [16, null], [20, null]]);
+      expect(timesOf(stored)).toEqual([[5, 70], [10, null], [11, 60], [13, null], [14, 62], [16, null], [20, 70]]);
       expect(harness.view.setPracticeReference).toHaveBeenLastCalledWith(song.id, stored);
       expect(harness.wiring.currentTemplate()?.referencePitches).toEqual(stored);
       expect(harness.wiring.frameTarget(12)).toEqual({ midi: 60, kind: 'manual' });
       expect(harness.wiring.frameTarget(13.5)).toBeNull();
       expect(harness.wiring.frameTarget(15)).toEqual({ midi: 62, kind: 'manual' });
-      expect(harness.wiring.frameTarget(25)).toBeNull();
+      // The manual 70 held from 5 keeps sounding from B on (세부 결정 3: what is heard from B on stays as it was).
+      expect(harness.wiring.frameTarget(25)).toEqual({ midi: 70, kind: 'manual' });
       expect(timesOf(referenceEventsForSection(harness.wiring.currentTemplate()?.referencePitches ?? [], SECTION))).toEqual([[10, null], [11, 60], [13, null], [14, 62], [16, null]]);
       expect(harness.view.showPracticeVisitFailure).not.toHaveBeenCalled();
     });
@@ -2968,6 +2987,16 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
 
       await expect(harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, true)).resolves.toBe('saved');
       expect(timesOf((await harness.stored(song.id)).referencePitches)).toEqual([[10, null], [11, 60], [13, null], [14, 62], [16, null], [20, 59]]);
+    });
+
+    it('asks when the stored note sits on the millisecond that A rounds to', async () => {
+      const section = { startSec: 12.4824, endSec: 14.4824 };
+      const { harness, song } = await openedSong([{ timeSec: 12.482, midi: 55, origin: 'manual' }]);
+      const writes = vi.spyOn(harness.store, 'replaceTemplateReferenceInSection');
+
+      await expect(harness.handlers.onSaveTakeGuide(song.id, section, guideEventsOf([{ startSec: 13, endSec: 14, midi: 60 }], section), false)).resolves.toBe('needs-confirm');
+
+      expect(writes).not.toHaveBeenCalled();
     });
 
     it('does not ask when the section holds only rests, and saves over them', async () => {
@@ -2999,7 +3028,7 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
       const second = harness.handlers.onSaveTakeGuide(song.id, OTHER_SECTION, OTHER_GUIDE, true);
       await expect(Promise.all([first, second])).resolves.toEqual(['saved', 'saved']);
 
-      expect(timesOf((await harness.stored(song.id)).referencePitches)).toEqual([[10, null], [11, 60], [13, null], [14, 62], [16, null], [20, null], [30, null], [32, 65], [35, null], [40, null]]);
+      expect(timesOf((await harness.stored(song.id)).referencePitches)).toEqual([[10, null], [11, 60], [13, null], [14, 62], [16, null], [30, null], [32, 65], [35, null]]);
       expect(harness.wiring.frameTarget(33)).toEqual({ midi: 65, kind: 'manual' });
       expect(harness.wiring.frameTarget(12)).toEqual({ midi: 60, kind: 'manual' });
     });
@@ -3013,7 +3042,7 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
       await expect(Promise.all([sections, guide])).resolves.toBeDefined();
       const stored = await harness.stored(song.id);
       expect(stored.sections).toHaveLength(1);
-      expect(stored.referencePitches).toHaveLength(6);
+      expect(stored.referencePitches).toHaveLength(5);
       expect(harness.wiring.frameTarget(12)).toEqual({ midi: 60, kind: 'manual' });
     });
 
@@ -3046,7 +3075,8 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
       await harness.handlers.onReleaseTakeGuide(song.id, SECTION);
 
       const stored = (await harness.stored(song.id)).referencePitches;
-      expect(timesOf(stored)).toEqual([[8, 50], [12, 55], [20, null]]);
+      // The take note at 8 runs into A, so a take rest at A ends it; the manual 55 held through B is put back at B by the save.
+      expect(timesOf(stored)).toEqual([[8, 50], [10, null], [12, 55], [20, 55]]);
       expect(harness.wiring.currentTemplate()?.referencePitches).toEqual(stored);
       expect(harness.view.setPracticeReference).toHaveBeenLastCalledWith(song.id, stored);
       expect(harness.wiring.frameTarget(15)).toEqual({ midi: 55, kind: 'manual' });

@@ -226,8 +226,59 @@ function toMillisecond(timeSec: number): number {
   return Number(timeSec.toFixed(3));
 }
 
+/** A and B as the stored times are written: rounded to the millisecond, so a time is inside or outside as it is stored. */
+function boundsOf(section: SectionRange): { startMs: number; endMs: number } {
+  return { startMs: toMillisecond(section.startSec), endMs: toMillisecond(section.endSec) };
+}
+
 function isInSection(event: ReferencePitchEvent, section: SectionRange): boolean {
-  return Number.isFinite(event.timeSec) && event.timeSec >= section.startSec && event.timeSec < section.endSec;
+  if (!Number.isFinite(event.timeSec)) {
+    return false;
+  }
+  const { startMs, endMs } = boundsOf(section);
+  const timeMs = toMillisecond(event.timeSec);
+  return timeMs >= startMs && timeMs < endMs;
+}
+
+/** The event in effect just before the time: the last finite one stored before it (a later one in the list wins a tie). */
+function lastEventBefore(events: readonly ReferencePitchEvent[], beforeMs: number): ReferencePitchEvent | null {
+  let found: ReferencePitchEvent | null = null;
+  for (const event of events) {
+    if (Number.isFinite(event.timeSec) && toMillisecond(event.timeSec) < beforeMs && (found === null || toMillisecond(event.timeSec) >= toMillisecond(found.timeSec))) {
+      found = event;
+    }
+  }
+  return found;
+}
+
+function hasEventAt(events: readonly ReferencePitchEvent[], timeMs: number): boolean {
+  return events.some((event) => Number.isFinite(event.timeSec) && toMillisecond(event.timeSec) === timeMs);
+}
+
+function inTimeOrder(events: readonly ReferencePitchEvent[]): ReferencePitchEvent[] {
+  const finite = events.filter((event) => Number.isFinite(event.timeSec)).sort((left, right) => left.timeSec - right.timeSec);
+  return [...finite, ...events.filter((event) => !Number.isFinite(event.timeSec))];
+}
+
+/**
+ * The events that keep what is heard from B on as it was: when the change made what is held just before B another
+ * note or a rest, the event that was held there before the change is put at B with its origin (none when an event
+ * already sits at B or nothing changed). A change never moves the reference outside [A, B).
+ */
+function stateAtEnd(
+  before: readonly ReferencePitchEvent[],
+  after: readonly ReferencePitchEvent[],
+  endMs: number,
+  origin: ReferenceOrigin
+): ReferencePitchEvent[] {
+  if (!Number.isFinite(endMs) || hasEventAt(before, endMs)) {
+    return [];
+  }
+  const was = lastEventBefore(before, endMs);
+  if ((was?.midi ?? null) === (lastEventBefore(after, endMs)?.midi ?? null)) {
+    return [];
+  }
+  return [was ? { ...was, timeSec: endMs } : { timeSec: endMs, midi: null, origin }];
 }
 
 /**
@@ -259,9 +310,9 @@ export function guideEventsOf(notes: readonly GuideNote[], section: SectionRange
 
 /**
  * The reference events with those from A up to (not including) B replaced by the guide events. Every other event is
- * kept untouched, whatever its origin or time, and is never overwritten: a guide event that falls on the same
- * millisecond as a kept event is dropped. A rest is put at B when no event is kept there, so that the last guide note
- * ends with the section. The events are not validated here, so nothing after B is trimmed whatever the video length.
+ * kept untouched, whatever its origin or time. A and B are compared as the stored times are written (rounded to the
+ * millisecond), so a guide event inside never lands on the millisecond of a kept one. What is heard from B on stays as it was: where the guide would change it, the event that was held
+ * there before is put at B. The events are not validated here, so nothing after B is trimmed whatever the video length.
  */
 export function replaceReferenceInSection(
   events: readonly ReferencePitchEvent[],
@@ -269,14 +320,9 @@ export function replaceReferenceInSection(
   guide: readonly ReferencePitchEvent[]
 ): ReferencePitchEvent[] {
   const kept = events.filter((event) => !isInSection(event, section));
-  const keptTimes = new Set(kept.map((event) => toMillisecond(event.timeSec)));
-  const added = guide.filter((event) => isInSection(event, section) && !keptTimes.has(toMillisecond(event.timeSec)));
-  if (added.length > 0 && !keptTimes.has(toMillisecond(section.endSec))) {
-    added.push({ timeSec: toMillisecond(section.endSec), midi: null, origin: 'take' });
-  }
-  const merged = [...kept, ...added];
-  const finite = merged.filter((event) => Number.isFinite(event.timeSec)).sort((left, right) => left.timeSec - right.timeSec);
-  return [...finite, ...merged.filter((event) => !Number.isFinite(event.timeSec))];
+  const added = guide.filter((event) => isInSection(event, section));
+  const changed = [...kept, ...added];
+  return inTimeOrder([...changed, ...stateAtEnd(events, changed, boundsOf(section).endMs, 'take')]);
 }
 
 /** Whether a note (not a rest) of the origin, or of any origin, sits from A up to (not including) B. */
@@ -290,11 +336,21 @@ export function hasReferenceNoteInSection(
   );
 }
 
-/** The events without those of the origin from A up to (not including) B. */
+/**
+ * The events without those of the origin from A up to (not including) B, so no note of the origin is left there: a
+ * note of the origin held in from before A is ended by a rest of that origin at A. What is heard from B on stays as
+ * it was (the event held before B is put at B when it changed).
+ */
 export function removeOriginInSection(
   events: readonly ReferencePitchEvent[],
   section: SectionRange,
   origin: ReferenceOrigin
 ): ReferencePitchEvent[] {
-  return events.filter((event) => !(isInSection(event, section) && event.origin === origin));
+  const { startMs, endMs } = boundsOf(section);
+  const kept = events.filter((event) => !(isInSection(event, section) && event.origin === origin));
+  const heldIn = hasEventAt(kept, startMs) ? null : lastEventBefore(kept, startMs);
+  const ended = heldIn !== null && heldIn.origin === origin && heldIn.midi !== null
+    ? [...kept, { timeSec: startMs, midi: null, origin }]
+    : kept;
+  return inTimeOrder([...ended, ...stateAtEnd(events, ended, endMs, origin)]);
 }

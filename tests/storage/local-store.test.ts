@@ -1274,12 +1274,12 @@ describe('LocalPracticeStore', () => {
         expect(await readStoredRecord('song-template')).toMatchObject({ referencePitches: stored, updatedAt: 9 });
       });
 
-      it('writes a rest at B only when no event is there, keeps every other field and works for a song with no reference yet', async () => {
+      it('writes nothing at B when the reference there did not change, keeps every other field and works for a song with no reference yet', async () => {
         await store.saveTemplate({ ...createTemplate({ createdAt: 5, updatedAt: 5 }), tempoRate: 0.8 });
 
         const updated = await store.replaceTemplateReferenceInSection('song-template', section, guide, 9);
 
-        expect(updated.referencePitches).toEqual([...guide, { timeSec: 20, midi: null, origin: 'take' }]);
+        expect(updated.referencePitches).toEqual(guide);
         expect(updated).toMatchObject({ ...createTemplate({ createdAt: 5 }), tempoRate: 0.8, updatedAt: 9 });
       });
 
@@ -1316,7 +1316,7 @@ describe('LocalPracticeStore', () => {
         const updated = await store.removeTemplateReferenceOrigin('song-template', section, 'take', 8);
 
         expect(updated.referencePitches).toEqual([
-          { timeSec: 9, midi: 60, origin: 'take' }, { timeSec: 14, midi: 63, origin: 'manual' }, { timeSec: 16, midi: 64, origin: 'analysis' }, { timeSec: 20, midi: 65, origin: 'take' }
+          { timeSec: 9, midi: 60, origin: 'take' }, { timeSec: 10, midi: null, origin: 'take' }, { timeSec: 14, midi: 63, origin: 'manual' }, { timeSec: 16, midi: 64, origin: 'analysis' }, { timeSec: 20, midi: 65, origin: 'take' }
         ]);
         expect(updated.updatedAt).toBe(8);
       });

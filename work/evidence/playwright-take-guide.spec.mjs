@@ -192,7 +192,7 @@ test.describe('the full screen of a past take of a YouTube song', () => {
 
     await expect(page.locator('[data-guide-saved]')).toHaveText(guideCopy('ko').saved);
     await expect(guideButton(page)).toHaveCount(0);
-    expect(await referenceOf(page)).toEqual([[2, 70, 'manual'], [10, null, 'take'], [11, 60, 'take'], [12.9, null, 'take'], [15, 64, 'take'], [16.9, null, 'take'], [20, null, 'take'], [25, 50, 'manual']]);
+    expect(await referenceOf(page)).toEqual([[2, 70, 'manual'], [10, null, 'take'], [11, 60, 'take'], [12.9, null, 'take'], [15, 64, 'take'], [16.9, null, 'take'], [20, 70, 'manual'], [25, 50, 'manual']]);
     await page.reload();
     expect(await referenceOf(page)).toHaveLength(8);
   });
@@ -295,7 +295,7 @@ test.describe('the comparison', () => {
     await page.locator('[data-compare-layer] [data-action="review-use-as-guide"]').click();
 
     await expect(page.locator('[data-compare-layer] [data-guide-saved]')).toHaveText(guideCopy('ko').saved);
-    expect(await referenceOf(page)).toEqual([[10, null, 'take'], [11, 60, 'take'], [12.9, null, 'take'], [15, 64, 'take'], [16.9, null, 'take'], [20, null, 'take']]);
+    expect(await referenceOf(page)).toEqual([[10, null, 'take'], [11, 60, 'take'], [12.9, null, 'take'], [15, 64, 'take'], [16.9, null, 'take']]);
   });
 
   test('closes its question first on back, then the layer', async ({ page }) => {
