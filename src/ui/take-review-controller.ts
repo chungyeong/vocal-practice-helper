@@ -1,6 +1,7 @@
 import type { SavedSection } from '../domain/sections';
 import type { AppLocale } from '../i18n/catalog';
 import {
+  compareDefault,
   compareTakes,
   pickPreviousTake,
   reviewTake,
@@ -53,6 +54,9 @@ interface OpenReview {
   review: TakeReview;
   ordinal: number | null;
   comparison: TakeReviewModel['comparison'];
+  canCompare: boolean;
+  songTakes: readonly ReviewTake[] | null;
+  sections: readonly SavedSection[];
   sectionName: string | null;
   selectedSpot: number;
   playingSpot: number | null;
@@ -71,7 +75,16 @@ export interface TakeReviewController {
   close(): void;
   readonly isOpen: boolean;
   /** The take being reviewed, as the app keeps it. */
-  readonly current: { recording: LocalRecording; section: { startSec: number; endSec: number }; take: TakeInfo; spots: readonly OffSpot[]; selectedSpot: number } | null;
+  readonly current: {
+    recording: LocalRecording;
+    section: { startSec: number; endSec: number };
+    take: TakeInfo;
+    spots: readonly OffSpot[];
+    selectedSpot: number;
+    /** The section takes of the song as they were read; null when they could not be. */
+    songTakes: readonly ReviewTake[] | null;
+    sections: readonly SavedSection[];
+  } | null;
   /** What the markup shows now; null when no take is open. */
   model(locale: AppLocale, notation: NoteNotation, actions: boolean): TakeReviewModel | null;
   selectSpot(index: number): void;
@@ -173,6 +186,9 @@ export function createTakeReviewController(deps: TakeReviewControllerDeps): Take
         review,
         ordinal: source.songTakes ? takeOrdinal(current, source.songTakes) : null,
         comparison: previous ? compareTakes(review, reviewTake(previous)) : null,
+        songTakes: source.songTakes,
+        sections: source.sections,
+        canCompare: !review.shortVoice && source.songTakes !== null && compareDefault(current, source.songTakes) !== null,
         sectionName: sectionNameFor(source.sections, take.section),
         selectedSpot: 0,
         playingSpot: null,
@@ -195,7 +211,9 @@ export function createTakeReviewController(deps: TakeReviewControllerDeps): Take
       return state !== null;
     },
     get current() {
-      return state ? { recording: state.recording, section: state.take.section, take: state.take, spots: state.review.spots, selectedSpot: state.selectedSpot } : null;
+      return state
+        ? { recording: state.recording, section: state.take.section, take: state.take, spots: state.review.spots, selectedSpot: state.selectedSpot, songTakes: state.songTakes, sections: state.sections }
+        : null;
     },
     model(locale, notation, actions) {
       if (!state) {
@@ -214,6 +232,7 @@ export function createTakeReviewController(deps: TakeReviewControllerDeps): Take
         playheadSec: state.playheadSec,
         canPlay: state.take.passStartAudioMs !== null,
         actions,
+        canCompare: state.canCompare,
         detailsOpen: state.detailsOpen
       };
     },

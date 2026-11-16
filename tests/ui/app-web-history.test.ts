@@ -77,11 +77,13 @@ describe('the web browser history of the app (redesign §4 R1-5 웹 뒤로가기
   const onEntry = () => JSON.stringify(window.history.state) === JSON.stringify(GUARD);
   const browserBack = () => window.history.back();
 
-  it('keeps no entry on Home, the tabs and Settings, and a tab switch leaves the history as it is', () => {
+  it('keeps no entry on Home, the tabs (History too) and Settings, and a tab switch leaves the history as it is', () => {
     const pushState = vi.spyOn(window.history, 'pushState');
     mount();
 
     click('[data-action="open-my-songs"]');
+    click('[data-tab-bar] [data-action="open-history"]');
+    expect(view()).toBe('history');
     click('[data-tab-bar] [data-action="open-home"]');
     click('[data-action="open-settings"]');
     click('[data-action="open-library"]');

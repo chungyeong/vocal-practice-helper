@@ -687,6 +687,340 @@ export function takeReviewCopy(locale: AppLocale): TakeReviewCopy {
   return takeReviewMessages[locale];
 }
 
+/** The comparison of two takes of one section (redesign §6 R3-3, S6). */
+export interface TakeCompareCopy {
+  openButton: string;
+  title: string;
+  closeLabel: string;
+  subtitle(song: string, section: string, semitones: number): string;
+  now: string;
+  then: string;
+  cardLine(date: string, ordinal: number): string;
+  noReference: string;
+  listenGroup: string;
+  listenNow: string;
+  listenThen: string;
+  listenAlternate: string;
+  restart: string;
+  play: string;
+  pause: string;
+  repeat: string;
+  pickThen: string;
+  pickerTitle: string;
+  choiceLine(date: string, ordinal: number, spots: string): string;
+  graphLabel: string;
+  position(time: string): string;
+  changesTitle: string;
+  spotFixed(time: string, note: string, step: 'semitone' | 'other', direction: 'high' | 'low'): string;
+  spotStill(time: string, note: string, step: 'semitone' | 'other', direction: 'high' | 'low'): string;
+  longNotes(from: number, to: number): string;
+}
+
+/** "Original key", "-2 keys", "+2 keys" of a take's key shift. */
+const keyWords: Record<AppLocale, (semitones: number) => string> = {
+  ko: (n) => (n === 0 ? '원키' : `${n < 0 ? '−' : '+'}${Math.abs(n)}키`),
+  en: (n) => (n === 0 ? 'Original key' : `${n < 0 ? '−' : '+'}${Math.abs(n)} key${Math.abs(n) === 1 ? '' : 's'}`),
+  ja: (n) => (n === 0 ? '原キー' : `${n < 0 ? '−' : '+'}${Math.abs(n)}キー`),
+  'zh-CN': (n) => (n === 0 ? '原调' : `${n < 0 ? '−' : '+'}${Math.abs(n)} 调`),
+  'zh-TW': (n) => (n === 0 ? '原調' : `${n < 0 ? '−' : '+'}${Math.abs(n)} 調`),
+  es: (n) => (n === 0 ? 'Tono original' : `${n < 0 ? '−' : '+'}${Math.abs(n)} ${Math.abs(n) === 1 ? 'tono' : 'tonos'}`)
+};
+
+export function keyLabel(locale: AppLocale, semitones: number): string {
+  return keyWords[locale](semitones);
+}
+
+const takeCompareMessages: Record<AppLocale, TakeCompareCopy> = {
+  ko: {
+    openButton: '지난번과 비교',
+    title: '테이크 비교',
+    closeLabel: '비교 닫기',
+    subtitle: (song, section, semitones) => `${song} — ${section} · ${keyWords.ko(semitones)}`,
+    now: '이번',
+    then: '그때',
+    cardLine: (date, ordinal) => `${date} · ${ordinal}번째`,
+    noReference: '기준선 없음',
+    listenGroup: '듣기',
+    listenNow: '이번 듣기',
+    listenThen: '그때 듣기',
+    listenAlternate: '번갈아',
+    restart: '구간 처음으로',
+    play: '재생',
+    pause: '일시정지',
+    repeat: '반복',
+    pickThen: '그때 테이크 고르기',
+    pickerTitle: '그때 테이크',
+    choiceLine: (date, ordinal, spots) => `${date} · ${ordinal}번째 · ${spots}`,
+    graphLabel: '두 테이크의 음 높이를 구간 시간에 맞춰 겹친 그래프',
+    position: (time) => `위치 ${time}`,
+    changesTitle: '바뀐 점',
+    spotFixed: (time, note, step, direction) => `${time} ${note} — ${step === 'other' ? '다른 음이었던' : direction === 'low' ? '반음쯤 낮았던' : '반음쯤 높았던'} 곳이 맞았어요`,
+    spotStill: (time, note, step, direction) => `${time} ${note} — 아직 ${step === 'other' ? '다른 음이었어요' : direction === 'low' ? '반음쯤 낮았어요' : '반음쯤 높았어요'}`,
+    longNotes: (from, to) => `긴 음 안정 ${from}개 → ${to}개`
+  },
+  en: {
+    openButton: 'Compare with last time',
+    title: 'Compare takes',
+    closeLabel: 'Close comparison',
+    subtitle: (song, section, semitones) => `${song} — ${section} · ${keyWords.en(semitones)}`,
+    now: 'This',
+    then: 'Then',
+    cardLine: (date, ordinal) => `${date} · take ${ordinal}`,
+    noReference: 'No reference',
+    listenGroup: 'Listen',
+    listenNow: 'Hear this',
+    listenThen: 'Hear then',
+    listenAlternate: 'Alternate',
+    restart: 'Back to the start',
+    play: 'Play',
+    pause: 'Pause',
+    repeat: 'Repeat',
+    pickThen: 'Choose another take',
+    pickerTitle: 'Takes to compare with',
+    choiceLine: (date, ordinal, spots) => `${date} · take ${ordinal} · ${spots}`,
+    graphLabel: 'Pitch of both takes over the section time',
+    position: (time) => `Position ${time}`,
+    changesTitle: 'What changed',
+    spotFixed: (time, note, step, direction) => `${time} ${note} — the part that was ${step === 'other' ? 'another note' : direction === 'low' ? 'quite low' : 'quite high'} is right now`,
+    spotStill: (time, note, step, direction) => `${time} ${note} — was still ${step === 'other' ? 'another note' : direction === 'low' ? 'quite low' : 'quite high'}`,
+    longNotes: (from, to) => `Steady long notes ${from} → ${to}`
+  },
+  ja: {
+    openButton: '前回と比べる',
+    title: 'テイクの比較',
+    closeLabel: '比較を閉じる',
+    subtitle: (song, section, semitones) => `${song} — ${section} · ${keyWords.ja(semitones)}`,
+    now: '今回',
+    then: 'あのとき',
+    cardLine: (date, ordinal) => `${date} · ${ordinal}回目`,
+    noReference: '基準線なし',
+    listenGroup: '聴く',
+    listenNow: '今回',
+    listenThen: 'あのとき',
+    listenAlternate: '交互に',
+    restart: '区間の最初へ',
+    play: '再生',
+    pause: '一時停止',
+    repeat: 'くり返し',
+    pickThen: 'あのときのテイクを選ぶ',
+    pickerTitle: 'あのときのテイク',
+    choiceLine: (date, ordinal, spots) => `${date} · ${ordinal}回目 · ${spots}`,
+    graphLabel: '2つのテイクの音の高さを区間の時間に合わせた図',
+    position: (time) => `位置 ${time}`,
+    changesTitle: '変わったところ',
+    spotFixed: (time, note, step, direction) => `${time} ${note} — ${step === 'other' ? '違う音だった' : direction === 'low' ? '半音ほど低かった' : '半音ほど高かった'}ところが合いました`,
+    spotStill: (time, note, step, direction) => `${time} ${note} — まだ${step === 'other' ? '違う音でした' : direction === 'low' ? '半音ほど低かったです' : '半音ほど高かったです'}`,
+    longNotes: (from, to) => `安定した長い音 ${from}個 → ${to}個`
+  },
+  'zh-CN': {
+    openButton: '与上次比较',
+    title: '录音对比',
+    closeLabel: '关闭对比',
+    subtitle: (song, section, semitones) => `${song} — ${section} · ${keyWords['zh-CN'](semitones)}`,
+    now: '这次',
+    then: '当时',
+    cardLine: (date, ordinal) => `${date} · 第 ${ordinal} 次`,
+    noReference: '没有基准线',
+    listenGroup: '试听',
+    listenNow: '听这次',
+    listenThen: '听当时',
+    listenAlternate: '交替听',
+    restart: '回到段落开头',
+    play: '播放',
+    pause: '暂停',
+    repeat: '重复',
+    pickThen: '选择当时的录音',
+    pickerTitle: '当时的录音',
+    choiceLine: (date, ordinal, spots) => `${date} · 第 ${ordinal} 次 · ${spots}`,
+    graphLabel: '两次录音的音高按段落时间对齐',
+    position: (time) => `位置 ${time}`,
+    changesTitle: '变化',
+    spotFixed: (time, note, step, direction) => `${time} ${note} — 当时${step === 'other' ? '是另一个音' : direction === 'low' ? '低了约半音' : '高了约半音'}的地方现在准了`,
+    spotStill: (time, note, step, direction) => `${time} ${note} — 仍然${step === 'other' ? '是另一个音' : direction === 'low' ? '低了约半音' : '高了约半音'}`,
+    longNotes: (from, to) => `稳定的长音 ${from} 个 → ${to} 个`
+  },
+  'zh-TW': {
+    openButton: '與上次比較',
+    title: '錄音對比',
+    closeLabel: '關閉對比',
+    subtitle: (song, section, semitones) => `${song} — ${section} · ${keyWords['zh-TW'](semitones)}`,
+    now: '這次',
+    then: '當時',
+    cardLine: (date, ordinal) => `${date} · 第 ${ordinal} 次`,
+    noReference: '沒有基準線',
+    listenGroup: '試聽',
+    listenNow: '聽這次',
+    listenThen: '聽當時',
+    listenAlternate: '交替聽',
+    restart: '回到段落開頭',
+    play: '播放',
+    pause: '暫停',
+    repeat: '重複',
+    pickThen: '選擇當時的錄音',
+    pickerTitle: '當時的錄音',
+    choiceLine: (date, ordinal, spots) => `${date} · 第 ${ordinal} 次 · ${spots}`,
+    graphLabel: '兩次錄音的音高按段落時間對齊',
+    position: (time) => `位置 ${time}`,
+    changesTitle: '變化',
+    spotFixed: (time, note, step, direction) => `${time} ${note} — 當時${step === 'other' ? '是另一個音' : direction === 'low' ? '低了約半音' : '高了約半音'}的地方現在準了`,
+    spotStill: (time, note, step, direction) => `${time} ${note} — 仍然${step === 'other' ? '是另一個音' : direction === 'low' ? '低了約半音' : '高了約半音'}`,
+    longNotes: (from, to) => `穩定的長音 ${from} 個 → ${to} 個`
+  },
+  es: {
+    openButton: 'Comparar con la última',
+    title: 'Comparar tomas',
+    closeLabel: 'Cerrar comparación',
+    subtitle: (song, section, semitones) => `${song} — ${section} · ${keyWords.es(semitones)}`,
+    now: 'Esta',
+    then: 'Entonces',
+    cardLine: (date, ordinal) => `${date} · toma ${ordinal}`,
+    noReference: 'Sin referencia',
+    listenGroup: 'Escuchar',
+    listenNow: 'Esta',
+    listenThen: 'Entonces',
+    listenAlternate: 'Alternar',
+    restart: 'Al inicio del tramo',
+    play: 'Reproducir',
+    pause: 'Pausa',
+    repeat: 'Repetir',
+    pickThen: 'Elegir otra toma',
+    pickerTitle: 'Tomas con las que comparar',
+    choiceLine: (date, ordinal, spots) => `${date} · toma ${ordinal} · ${spots}`,
+    graphLabel: 'Afinación de las dos tomas a lo largo del tramo',
+    position: (time) => `Posición ${time}`,
+    changesTitle: 'Qué cambió',
+    spotFixed: (time, note, step, direction) => `${time} ${note} — lo que ${step === 'other' ? 'fue otra nota' : direction === 'low' ? 'estuvo muy bajo' : 'estuvo muy alto'} ya está afinado`,
+    spotStill: (time, note, step, direction) => `${time} ${note} — seguía ${step === 'other' ? 'siendo otra nota' : direction === 'low' ? 'muy bajo' : 'muy alto'}`,
+    longNotes: (from, to) => `Notas largas estables ${from} → ${to}`
+  }
+};
+
+export function takeCompareCopy(locale: AppLocale): TakeCompareCopy {
+  return takeCompareMessages[locale];
+}
+
+/** The history tab (redesign §6 R3-3, S8). */
+export interface HistoryCopy {
+  title(count: number): string;
+  empty: string;
+  emptyHint: string;
+  deletedSong: string;
+  warmup: string;
+  free: string;
+  wholeLine(duration: string): string;
+  freeLine(duration: string): string;
+  sectionLine(section: string, key: string, summary: string): string;
+  spots(count: number): string;
+  noReference: string;
+  shortVoice: string;
+  more: string;
+  /** The aria label of a row: song, then the second line. */
+  rowLabel(song: string, line: string, time: string): string;
+}
+
+const historyMessages: Record<AppLocale, HistoryCopy> = {
+  ko: {
+    title: (count) => `기록 · 테이크 ${count}개`,
+    empty: '아직 녹음한 테이크가 없어요',
+    emptyHint: '연습 화면에서 녹음 버튼을 눌러 보세요',
+    deletedSong: '지운 곡',
+    warmup: '목 풀기',
+    free: '그냥 불러 보기',
+    wholeLine: (duration) => `곡 전체 · ${duration}`,
+    freeLine: (duration) => `그냥 불러 보기 · ${duration}`,
+    sectionLine: (section, key, summary) => `${section} · ${key} · ${summary}`,
+    spots: (count) => `벗어난 곳 ${count}곳`,
+    noReference: '기준선 없음',
+    shortVoice: '목소리 짧음',
+    more: '더 보기',
+    rowLabel: (song, line, time) => `${song}, ${line}, ${time}`
+  },
+  en: {
+    title: (count) => `History · ${count} ${count === 1 ? 'take' : 'takes'}`,
+    empty: 'No takes recorded yet',
+    emptyHint: 'Press the record button on the practice screen',
+    deletedSong: 'Deleted song',
+    warmup: 'Warm-up',
+    free: 'Free sing',
+    wholeLine: (duration) => `Whole song · ${duration}`,
+    freeLine: (duration) => `Free sing · ${duration}`,
+    sectionLine: (section, key, summary) => `${section} · ${key} · ${summary}`,
+    spots: (count) => `${count} ${count === 1 ? 'spot' : 'spots'} off`,
+    noReference: 'No reference',
+    shortVoice: 'Voice too short',
+    more: 'Show more',
+    rowLabel: (song, line, time) => `${song}, ${line}, ${time}`
+  },
+  ja: {
+    title: (count) => `記録 · テイク${count}件`,
+    empty: 'まだ録音したテイクがありません',
+    emptyHint: '練習画面で録音ボタンを押してみましょう',
+    deletedSong: '削除した曲',
+    warmup: 'ウォームアップ',
+    free: 'フリー歌唱',
+    wholeLine: (duration) => `曲全体 · ${duration}`,
+    freeLine: (duration) => `フリー歌唱 · ${duration}`,
+    sectionLine: (section, key, summary) => `${section} · ${key} · ${summary}`,
+    spots: (count) => `外れた箇所 ${count}か所`,
+    noReference: '基準線なし',
+    shortVoice: '声が短い',
+    more: 'もっと見る',
+    rowLabel: (song, line, time) => `${song}、${line}、${time}`
+  },
+  'zh-CN': {
+    title: (count) => `记录 · ${count} 条录音`,
+    empty: '还没有录过音',
+    emptyHint: '在练习页面按录音按钮试试',
+    deletedSong: '已删除的歌曲',
+    warmup: '热身',
+    free: '随便唱唱',
+    wholeLine: (duration) => `整首歌 · ${duration}`,
+    freeLine: (duration) => `随便唱唱 · ${duration}`,
+    sectionLine: (section, key, summary) => `${section} · ${key} · ${summary}`,
+    spots: (count) => `偏离处 ${count} 处`,
+    noReference: '没有基准线',
+    shortVoice: '声音太短',
+    more: '显示更多',
+    rowLabel: (song, line, time) => `${song}，${line}，${time}`
+  },
+  'zh-TW': {
+    title: (count) => `記錄 · ${count} 筆錄音`,
+    empty: '還沒有錄過音',
+    emptyHint: '在練習頁面按錄音按鈕試試',
+    deletedSong: '已刪除的歌曲',
+    warmup: '熱身',
+    free: '隨便唱唱',
+    wholeLine: (duration) => `整首歌 · ${duration}`,
+    freeLine: (duration) => `隨便唱唱 · ${duration}`,
+    sectionLine: (section, key, summary) => `${section} · ${key} · ${summary}`,
+    spots: (count) => `偏離處 ${count} 處`,
+    noReference: '沒有基準線',
+    shortVoice: '聲音太短',
+    more: '顯示更多',
+    rowLabel: (song, line, time) => `${song}，${line}，${time}`
+  },
+  es: {
+    title: (count) => `Historial · ${count} ${count === 1 ? 'toma' : 'tomas'}`,
+    empty: 'Aún no hay tomas grabadas',
+    emptyHint: 'Pulsa el botón de grabar en la pantalla de práctica',
+    deletedSong: 'Canción borrada',
+    warmup: 'Calentamiento',
+    free: 'Canto libre',
+    wholeLine: (duration) => `Canción completa · ${duration}`,
+    freeLine: (duration) => `Canto libre · ${duration}`,
+    sectionLine: (section, key, summary) => `${section} · ${key} · ${summary}`,
+    spots: (count) => `${count} ${count === 1 ? 'desvío' : 'desvíos'}`,
+    noReference: 'Sin referencia',
+    shortVoice: 'Voz muy corta',
+    more: 'Ver más',
+    rowLabel: (song, line, time) => `${song}, ${line}, ${time}`
+  }
+};
+
+export function historyCopy(locale: AppLocale): HistoryCopy {
+  return historyMessages[locale];
+}
+
 export interface SettingsDataCopy {
   recordingsTitle: string;
   recordingsDescription: string;
@@ -2439,6 +2773,7 @@ export interface LibraryCopy {
   tabBarLabel: string;
   homeTab: string;
   mySongsTab: string;
+  historyTab: string;
   homeTitle: string;
   settingsAction: string;
   resumeTitle: string;
@@ -2491,6 +2826,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     tabBarLabel: '주요 화면',
     homeTab: '홈',
     mySongsTab: '내 곡',
+    historyTab: '기록',
     homeTitle: '오늘의 연습',
     settingsAction: '설정',
     resumeTitle: '이어서 연습',
@@ -2535,6 +2871,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     tabBarLabel: 'Main screens',
     homeTab: 'Home',
     mySongsTab: 'My songs',
+    historyTab: 'History',
     homeTitle: "Today's practice",
     settingsAction: 'Settings',
     resumeTitle: 'Continue practice',
@@ -2579,6 +2916,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     tabBarLabel: 'メイン画面',
     homeTab: 'ホーム',
     mySongsTab: '自分の曲',
+    historyTab: '記録',
     homeTitle: '今日の練習',
     settingsAction: '設定',
     resumeTitle: '続きから練習',
@@ -2623,6 +2961,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     tabBarLabel: '主要页面',
     homeTab: '首页',
     mySongsTab: '我的歌曲',
+    historyTab: '记录',
     homeTitle: '今日练习',
     settingsAction: '设置',
     resumeTitle: '继续练习',
@@ -2667,6 +3006,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     tabBarLabel: '主要頁面',
     homeTab: '首頁',
     mySongsTab: '我的歌曲',
+    historyTab: '記錄',
     homeTitle: '今日練習',
     settingsAction: '設定',
     resumeTitle: '繼續練習',
@@ -2710,7 +3050,8 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
   es: {
     tabBarLabel: 'Pantallas principales',
     homeTab: 'Inicio',
-    mySongsTab: 'Mis canciones',
+    mySongsTab: 'Canciones',
+    historyTab: 'Historial',
     homeTitle: 'Práctica de hoy',
     settingsAction: 'Ajustes',
     resumeTitle: 'Seguir practicando',

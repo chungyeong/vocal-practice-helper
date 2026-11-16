@@ -17,13 +17,13 @@ import {
 import { MAX_SONG_NAME_LENGTH } from '../domain/library';
 import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
 import type { SettingsField } from '../settings/settings-persistence';
-import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isYouTubeTemplate, takeOf, type AdConsent, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
+import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isYouTubeTemplate, takeOf, type AdConsent, type HistoryRecord, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
 import type { PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
 import { dropShortReferenceExcursions, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 import { createLiveVerdictTracker, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
 import type { RecordingButtonState } from '../practice/take-recorder';
-import { sameSection, shownSeconds, type ReviewTake } from '../practice/take-review';
+import { formatReviewTime, sameSection, shownSeconds, type ReviewTake } from '../practice/take-review';
 import { temporarySegment } from '../practice/take-review-playback';
 import { createOctaveNoticeTracker, summarizeTake, targetDeviationCents, targetPitchStatus, type OctaveNotice, type OctaveNoticeTracker, type TakeSection, type TakeSummary } from '../practice/target-pitch';
 import {
@@ -91,6 +91,10 @@ import { earphoneSheetMarkup, onboardingScreenMarkup, type OnboardingMicrophone,
 import { createWebBackHistory } from './web-back-history';
 import { createTakeReviewController, type ReviewAudio } from './take-review-controller';
 import { takeReviewScreenMarkup, takeReviewSheetMarkup } from './take-review-sheet';
+import { takeCompareLayerMarkup } from './take-compare-screen';
+import { historyScreenMarkup, type HistoryEntry, type HistoryScreenState } from './history-screen';
+import { historyRowOf, historySummaryOf, visibleRows, type HistorySummary } from '../practice/history-list';
+import { createTakeCompareController } from './take-compare-controller';
 import { addSongSheetMarkup, copiedLinkButtonMarkup, mrCatalogBodyMarkup, mySongsScreenMarkup, type CatalogSheetState, type CopiedLink, type SongTakes } from './my-songs-screen';
 import { mrSearchUrl, parseYouTubeLink } from '../youtube/link';
 import type { MrCatalog, MrCatalogItem } from '../catalog/mr-catalog';
@@ -115,6 +119,7 @@ import {
   sectionCopy,
   settingsDataCopy,
   settingsGroupCopy,
+  takeCompareCopy,
   takeSummaryCopy,
   uiFeedbackMessage,
   youtubeCopy,
@@ -124,7 +129,7 @@ import {
   type LanguagePreference
 } from '../i18n/catalog';
 
-type View = 'launch' | 'onboarding' | 'home' | 'my-songs' | 'practice' | 'result-audio' | 'result-video' | 'take-review' | 'settings';
+type View = 'launch' | 'onboarding' | 'home' | 'my-songs' | 'history' | 'practice' | 'result-audio' | 'result-video' | 'take-review' | 'settings';
 export type AppViewName = View;
 /** 'android' is the Capacitor Android app, which shows Google AdMob ads (Native app ads); every other build is 'web'. */
 export type AppPlatform = 'web' | 'android';
@@ -204,6 +209,7 @@ const STATUS_LINE_SELECTORS: Partial<Record<View, string>> = {
   onboarding: '.onboarding-message',
   home: '.home-message',
   'my-songs': '.my-songs-message',
+  history: '.history-message',
   practice: '.practice-message',
   'result-audio': '[data-result-message]',
   'result-video': '[data-result-message]',
@@ -528,6 +534,11 @@ export interface RenderAppOptions {
   onOpenTemplate?: (templateId: string) => Promise<PracticeTemplate | null> | PracticeTemplate | null;
   onLeavePractice?: () => Promise<boolean> | boolean;
   onListRecordings?: () => Promise<readonly RecordingSummary[]> | readonly RecordingSummary[];
+  /**
+   * Every saved recording for the History tab (redesign §6 R3-3), newest first, with its take, samples and song but not
+   * its audio. A rejection says so on the tab.
+   */
+  onListHistory?: () => Promise<readonly HistoryRecord[]> | readonly HistoryRecord[];
   // Reads a saved recording from local storage for its result view; null means it is missing.
   onOpenSavedRecording?: (recordingId: string) => Promise<LocalRecording | null> | LocalRecording | null;
   /**
@@ -539,7 +550,7 @@ export interface RenderAppOptions {
    * The saved sections and the length of the song of a past take, for the name of its section and the buttons that open
    * the song; null when the song is gone (the buttons are not shown), and so for a rejection.
    */
-  onReadTakeContext?: (templateId: string) => Promise<{ sections: readonly SavedSection[]; durationSec: number } | null> | { sections: readonly SavedSection[]; durationSec: number } | null;
+  onReadTakeContext?: (templateId: string) => Promise<TakeContext | null> | TakeContext | null;
   /** Resolves once everything was deleted and the page reload into the initial state was asked for. */
   onDeleteAllData?: () => Promise<void> | void;
   /** Default 'web'. 'android' asks for the ad choice in a sheet after the first practice and labels it for AdMob. */
@@ -578,11 +589,19 @@ interface SettingsViewState {
   savedRecordingsFailed: boolean;
 }
 
+/** The song of a past take as the full screen result and the comparison need it: its name, saved sections and length. */
+export interface TakeContext {
+  name: string;
+  sections: readonly SavedSection[];
+  durationSec: number;
+}
+
 /** What a past section take is shown with full screen: the takes of its song, the song's sections and its length (null: the song is gone). */
 interface PastTakeReview {
   songTakes: readonly ReviewTake[] | null;
   sections: readonly SavedSection[];
   songSec: number | null;
+  songName: string;
 }
 
 /** A past section take whose song is opened in Practice: its section, the spot to practise (null: sing again) and which button. */
@@ -637,6 +656,8 @@ interface PracticeDisplayState {
   temporaryRange: boolean;
   /** The result of the past section take shown full screen (redesign §6 R3-2); empty in any other view. */
   takeReviewScreen: string;
+  /** The comparison layer (redesign §6 R3-3, S6) over Practice or the full screen result; empty when closed. */
+  takeCompare: string;
 }
 
 /** What Home, My songs and the add-song sheet render beyond the lists renderView already takes (redesign §4 R1-4). */
@@ -654,6 +675,7 @@ interface LibraryViewState {
   expandedTemplateId: string | null;
   renaming: { templateId: string; draft: string } | null;
   songTakes: SongTakes;
+  history: HistoryScreenState | null;
 }
 
 /** A read of the popular-song list that takes longer counts as a failure (redesign §7 R2-3, read). */
@@ -771,6 +793,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // after it changes neither the name nor the line.
   const latestRenames = new Map<string, { revertTo: string }>();
   let songTakes: SongTakes = null;
+  // The History tab (redesign §6 R3-3): the stored takes as last read, the pages shown, and the number of spots of the
+  // takes shown, kept by take id so a take is read for it once.
+  let historyRecords: readonly HistoryRecord[] | 'failed' | null = null;
+  let historyPages = 1;
+  const historySummaries = new Map<string, HistorySummary>();
   // The source position the media area's playhead shows; a frame without one leaves it.
   let playheadSourceSec: number | null = null;
   // The measured lane chart box; the lane is drawn in its pixels.
@@ -885,7 +912,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const adChoiceShown = () => platform === 'android' && view === 'home' && adConsent === 'unknown' && practiceVisited;
 
   // Every sheet and confirmation dialog the app shows over a view (redesign §4 R1-5): the banner hides meanwhile.
-  const overlayOpen = () => (view === 'practice' && (openSheet !== null || recordingPreflightVisible))
+  const overlayOpen = () => takeCompare.isOpen
+    || (view === 'practice' && (openSheet !== null || recordingPreflightVisible))
     || (isTabView(view) && addSongSheetOpen)
     || (view === 'my-songs' && pendingTemplateDeletion !== null)
     || adChoiceShown()
@@ -936,8 +964,29 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     wholeSongRecording,
     takeReviewSheet: takeReviewSheetNow(),
     temporaryRange,
-    takeReviewScreen: takeReviewScreenNow()
+    takeReviewScreen: takeReviewScreenNow(),
+    takeCompare: takeCompareNow()
   });
+
+  /** What the History tab shows now: the first pages of the takes, and the summary of those rows only. */
+  const historyState = (): HistoryScreenState => {
+    const records = Array.isArray(historyRecords) ? historyRecords : [];
+    const { shown, hasMore } = visibleRows(records, historyPages);
+    const entries = shown.map((record): HistoryEntry => {
+      const row = historyRowOf(record);
+      if (row.mode !== 'section') {
+        return { row, summary: null };
+      }
+      let summary = historySummaries.get(record.id);
+      if (!summary) {
+        summary = historySummaryOf(record);
+        historySummaries.set(record.id, summary);
+      }
+      return { row, summary };
+    });
+    const load = historyRecords === null ? 'loading' : historyRecords === 'failed' ? 'failed' : 'ready';
+    return { locale, now: Date.now(), load, total: records.length, shown: entries, hasMore };
+  };
 
   const libraryView = (): LibraryViewState => ({
     lastTab,
@@ -951,7 +1000,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     catalog: catalogSheetState(),
     expandedTemplateId,
     renaming,
-    songTakes
+    songTakes,
+    history: view === 'history' ? historyState() : null
   });
 
   /** What the add-song sheet shows of the popular-song MR list; null when the build has none. */
@@ -1021,6 +1071,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         disableAddSongControls();
       }
     }
+    applyCompareState();
     mountYouTubePlayer();
     updateLivePitchChart();
     if (latestPitch) {
@@ -1108,7 +1159,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     host.style.setProperty('inline-size', `${box.width}px`);
     host.style.setProperty('block-size', `${box.height}px`);
     host.hidden = youtubePlayerStatus !== 'loading' && youtubePlayerStatus !== 'ready';
-    host.toggleAttribute('inert', openSheet !== null || recordingPreflightVisible);
+    host.toggleAttribute('inert', openSheet !== null || recordingPreflightVisible || takeCompare.isOpen);
     shell.style.setProperty('--practice-media-bottom', `${Math.max(0, box.bottom)}px`);
   };
   // The media area moves with the page's size, the viewport and the lane's own scrolling.
@@ -1216,7 +1267,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     writeStatusLine(root, view, text);
   };
   // Home, My songs and onboarding ③, where a song is added and the warm-up started (redesign §4 R1-4, R1-5).
-  const setMessage = (message: string) => showViewMessage(['home', 'my-songs', 'onboarding'], message);
+  const setMessage = (message: string) => showViewMessage(['home', 'my-songs', 'history', 'onboarding'], message);
   const setPracticeMessage = (message: string, notice = false) => {
     if (notice && message && recordingState === 'armed') {
       heldProgressNotice = message;
@@ -1230,7 +1281,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
   const setSettingsMessage = (message: string) => showViewMessage(['settings'], message);
   // A saved recording opens from Settings or, as a take, from My songs; its failure is said where it was opened.
-  const setRecordingListMessage = (message: string) => showViewMessage(['settings', 'my-songs'], message);
+  const setRecordingListMessage = (message: string) => showViewMessage(['settings', 'my-songs', 'history'], message);
   const setResultMessage = (message: string) => showViewMessage(['result-audio', 'result-video', 'take-review'], localizeAppCopy(locale, message));
   const showCurrentViewMessage = (message: string) => showViewMessage(null, message);
   // A discard succeeded but the recovery list did not reload; a later successful load clears this.
@@ -1453,11 +1504,205 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     onChange: () => drawTakeReviewSheet(),
     onPlayhead: (sourceSec) => moveReviewPlayhead(sourceSec)
   });
+  // The comparison of two takes of one section (redesign §6 R3-3, S6): a full-screen layer over Practice or over the
+  // full screen result of a past take, with the audio of each take read only when it is played.
+  const takeCompare = createTakeCompareController({
+    createAudio: (url) => (options.createReviewAudio ? options.createReviewAudio(url) : new Audio(url)),
+    createObjectUrl: playableObjectUrl,
+    revokeObjectUrl: (url) => URL.revokeObjectURL(url),
+    requestFrame: (callback) => window.requestAnimationFrame(callback),
+    cancelFrame: (id) => window.cancelAnimationFrame(id),
+    onChange: () => drawTakeCompare(),
+    onPlayhead: (sourceSec) => moveComparePlayhead(sourceSec),
+    readTakeAudio: (recordingId) => new Promise<LocalRecording | null>((resolve) => {
+      if (!options.onOpenSavedRecording) {
+        throw new Error('No reader for saved recordings.');
+      }
+      resolve(options.onOpenSavedRecording(recordingId));
+    })
+  });
+
+  const takeCompareNow = (): string => {
+    const model = takeCompare.isOpen ? takeCompare.model(locale, noteNotation) : null;
+    return model ? takeCompareLayerMarkup(model, localizeAppCopy(locale, S.resultPreviewUnavailable)) : '';
+  };
+
+  /** Draws the layer again from the state as it is now, keeping its scroll position and the focused control. */
+  const drawTakeCompare = () => {
+    const layer = root.querySelector<HTMLElement>('[data-compare-layer]');
+    const markup = takeCompareNow();
+    if (!layer || markup === '') {
+      return;
+    }
+    const scrollTop = layer.querySelector('.compare-body')?.scrollTop ?? 0;
+    const focused = layer.querySelector<HTMLElement>(':focus');
+    const focusSelector = focused?.dataset.action
+      ? `[data-action="${focused.dataset.action}"]${focused.dataset.listen ? `[data-listen="${focused.dataset.listen}"]` : ''}${focused.dataset.takeId ? `[data-take-id="${focused.dataset.takeId}"]` : ''}`
+      : null;
+    layer.insertAdjacentHTML('beforebegin', markup);
+    layer.remove();
+    const body = root.querySelector('[data-compare-layer] .compare-body');
+    if (body) {
+      body.scrollTop = scrollTop;
+    }
+    if (focusSelector) {
+      root.querySelector<HTMLElement>(`[data-compare-layer] ${focusSelector}`)?.focus();
+    }
+  };
+
+  /** Moves the play position line and its time label without drawing the layer again. */
+  const moveComparePlayhead = (sourceSec: number) => {
+    const graph = root.querySelector<SVGElement>('[data-compare-graph]');
+    const line = graph?.querySelector('[data-compare-playhead]');
+    const label = root.querySelector('[data-compare-position]');
+    if (!graph || !line) {
+      return;
+    }
+    const { graphStartSec, graphEndSec, graphLeft, graphWidth } = graph.dataset;
+    const fraction = (sourceSec - Number(graphStartSec)) / Math.max(1e-9, Number(graphEndSec) - Number(graphStartSec));
+    const x = (Number(graphLeft) + Math.min(1, Math.max(0, fraction)) * Number(graphWidth)).toFixed(1);
+    line.setAttribute('x1', x);
+    line.setAttribute('x2', x);
+    if (label) {
+      label.textContent = takeCompareCopy(locale).position(formatReviewTime(Math.max(0, sourceSec - Number(graphStartSec))));
+    }
+  };
+
+  /** The screen under the layer takes no press and no focus while the layer is open. */
+  let compareInertApplied = false;
+  const applyCompareState = () => {
+    // A render with the comparison closed and nothing marked has nothing to undo (and a long take's page is large).
+    if (!takeCompare.isOpen && !compareInertApplied) {
+      return;
+    }
+    compareInertApplied = takeCompare.isOpen;
+    const shell = root.querySelector<HTMLElement>('.app-shell');
+    if (!shell) {
+      return;
+    }
+    for (let child = shell.firstElementChild; child; child = child.nextElementSibling) {
+      if (!(child instanceof HTMLElement) || child.hasAttribute('data-compare-layer')) {
+        continue;
+      }
+      if (takeCompare.isOpen) {
+        child.setAttribute('inert', '');
+        child.dataset.compareInert = '';
+      } else if (child.dataset.compareInert !== undefined) {
+        child.removeAttribute('inert');
+        delete child.dataset.compareInert;
+      }
+    }
+    if (youtubeHost) {
+      placeYouTubePlayer();
+    }
+  };
+
+  /**
+   * Opens the comparison from the sheet over Practice or from the full screen result: the sheet closes without opening
+   * a waiting result, practice pauses as if the pause button was pressed, and the audio of the take stops.
+   */
+  const openTakeCompare = () => {
+    const reviewed = takeReview.current;
+    if (!reviewed || reviewed.songTakes === null || takeCompare.isOpen || (view !== 'practice' && view !== 'take-review')) {
+      return;
+    }
+    const songName = view === 'practice' ? practiceTemplate.name : reviewScreen?.songName ?? '';
+    if (!takeCompare.open({ recording: reviewed.recording, songTakes: reviewed.songTakes, songName, sections: reviewed.sections })) {
+      return;
+    }
+    takeReview.stop();
+    if (view === 'practice') {
+      openSheet = null;
+      takeReview.close();
+      root.querySelector('[data-sheet-layer="take-review"]')?.remove();
+      if (playbackState === 'playing') {
+        pressTransportPlay();
+      }
+    }
+    root.querySelector('.app-shell')?.insertAdjacentHTML('beforeend', takeCompareNow());
+    reportOverlayState();
+    applySheetState();
+    applyCompareState();
+    root.querySelector<HTMLElement>('[data-compare-layer] [data-action="close-compare"]')?.focus();
+  };
+
+  /** Closes the comparison: Practice or the full screen result shows as it was left, and a result that waited comes up. */
+  const closeTakeCompare = () => {
+    if (!takeCompare.isOpen) {
+      return;
+    }
+    takeCompare.close();
+    root.querySelector('[data-compare-layer]')?.remove();
+    reportOverlayState();
+    applySheetState();
+    applyCompareState();
+    root.querySelector<HTMLElement>('[data-action="toggle-playback"], [data-action="review-compare"]')?.focus();
+    flushPendingTakeReview();
+  };
+
+  /** The presses inside the comparison layer; a press outside it is ignored while it is open, also without inert support. */
+  const takeCompareAction = (action: string, target: HTMLElement): boolean => {
+    if (action === 'review-compare') {
+      openTakeCompare();
+      return true;
+    }
+    if (!takeCompare.isOpen) {
+      return false;
+    }
+    if (!target.closest('[data-compare-layer]')) {
+      return true;
+    }
+    switch (action) {
+      case 'close-compare':
+        closeTakeCompare();
+        return true;
+      case 'compare-pick-then':
+        takeCompare.setPicking(!takeCompare.model(locale, noteNotation)?.picking);
+        return true;
+      case 'compare-choose':
+        takeCompare.pickThen(target.closest<HTMLElement>('[data-take-id]')?.dataset.takeId ?? '');
+        return true;
+      case 'compare-listen': {
+        const listen = target.closest<HTMLElement>('[data-listen]')?.dataset.listen;
+        if (listen === 'now' || listen === 'then' || listen === 'alternate') {
+          takeCompare.setListen(listen);
+        }
+        return true;
+      }
+      case 'compare-restart':
+        takeCompare.restart();
+        return true;
+      case 'compare-toggle-play':
+        takeCompare.togglePlay();
+        return true;
+      case 'compare-toggle-repeat':
+        takeCompare.toggleRepeat();
+        return true;
+      default:
+        return false;
+    }
+  };
+
+  /** A tap on the graph moves the play position to the song time under the finger. */
+  const seekCompareGraph = (event: Event): boolean => {
+    const graph = (event.target as Element).closest<SVGSVGElement>('[data-compare-graph]');
+    if (!graph || !takeCompare.isOpen) {
+      return false;
+    }
+    const { graphStartSec, graphEndSec, graphLeft, graphWidth } = graph.dataset;
+    const box = graph.getBoundingClientRect();
+    const viewWidth = graph.viewBox.baseVal.width || box.width;
+    const x = box.width > 0 ? ((event as MouseEvent).clientX - box.left) / box.width * viewWidth : 0;
+    const fraction = Math.min(1, Math.max(0, (x - Number(graphLeft)) / Math.max(1e-9, Number(graphWidth))));
+    takeCompare.seek(Number(graphStartSec) + fraction * (Number(graphEndSec) - Number(graphStartSec)));
+    return true;
+  };
+
   // A result that came while a sheet or dialog was open: shown once they are closed, only the latest.
   let pendingTakeReview: { recording: LocalRecording; songTakes: readonly ReviewTake[] | null } | null = null;
 
   // The past take shown full screen: the song it was sung on, when that song is still there, for the buttons that open it.
-  let reviewScreen: { songSec: number | null; actions: boolean } | null = null;
+  let reviewScreen: { songSec: number | null; actions: boolean; songName: string } | null = null;
   // Sing again from the full screen: the first-recording question comes once the song's Practice has its microphone,
   // and after it is answered the take is armed and the pass played (redesign §6 R3-2).
   let singAgainStage: 'waiting-for-microphone' | 'asked' | null = null;
@@ -1551,7 +1796,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   /** Opens the result that waited for a sheet or dialog, when none is open any more and Practice is still shown. */
   const flushPendingTakeReview = () => {
     const pending = pendingTakeReview;
-    if (!pending || view !== 'practice' || openSheet !== null || recordingPreflightVisible) {
+    if (!pending || view !== 'practice' || openSheet !== null || recordingPreflightVisible || takeCompare.isOpen) {
       return;
     }
     pendingTakeReview = null;
@@ -1652,6 +1897,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const applyPlaybackState = (state: PlaybackState) => {
     const startsNewRun = state === 'playing' && playbackState === 'idle';
     playbackState = state;
+    // Practice that starts to play under the comparison does not play over its audio (redesign §6 R3-3, detail decision 3).
+    if (state === 'playing') {
+      takeCompare.stop();
+    }
     if (state === 'idle') {
       withdrawWaitingAndProgressNotices();
     }
@@ -1796,6 +2045,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     openSheet = null;
     // A result sheet and the result waiting behind a sheet belong to the Practice page they came to; its audio stops.
     // The full screen result of a past take opens its take before it is shown.
+    takeCompare.close();
     if (nextView !== 'take-review') {
       takeReview.close();
     }
@@ -1867,6 +2117,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (leftRename) {
       commitRename(leftRename, leftRename.draft);
     }
+    if (nextView === 'history' && changesView) {
+      // The list of an earlier visit is not shown while the new read runs (redesign §6 R3-3, detail decision 4).
+      historyRecords = null;
+      historyPages = 1;
+    }
     render();
     if (firstPracticeLeave) {
       persistSetting('practiceVisited', () => options.onPracticeVisited?.());
@@ -1877,6 +2132,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (nextView === 'my-songs' && changesView) {
       // Entering My songs reads the takes again, so a take recorded meanwhile is listed (redesign §4 R1-4).
       refreshSongTakes();
+    }
+    if (nextView === 'history' && changesView) {
+      refreshHistory();
     }
     if (nextView === 'practice' && practiceMicrophoneState === 'idle') {
       runPracticeMicrophoneAttempt();
@@ -1918,7 +2176,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     heldProgressNotice = null;
     // A section take read from the store opens the take review in the place of the result page (redesign §6 R3-2).
     if (review && takeReview.open({ recording: localRecording, songTakes: review.songTakes, sections: review.sections })) {
-      reviewScreen = { songSec: review.songSec, actions: review.songSec !== null };
+      reviewScreen = { songSec: review.songSec, actions: review.songSec !== null, songName: review.songName };
       navigate('take-review');
       return;
     }
@@ -1941,7 +2199,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       resolve(reader(templateId));
     }).catch(() => null);
     const [songTakes, context] = await Promise.all([read(options.onReadSongTakes), read(options.onReadTakeContext)]);
-    return { songTakes, sections: context?.sections ?? [], songSec: context?.durationSec ?? null };
+    return { songTakes, sections: context?.sections ?? [], songSec: context?.durationSec ?? null, songName: context?.name ?? '' };
   };
 
   // A settled deletion closes its own dialog, not one the student opened meanwhile for another row.
@@ -1987,6 +2245,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           savedRecordings = savedRecordings.filter((listed) => listed.id !== recordingId);
           if (Array.isArray(songTakes)) {
             songTakes = songTakes.filter((listed) => listed.id !== recordingId);
+          }
+          if (Array.isArray(historyRecords)) {
+            historyRecords = historyRecords.filter((listed) => listed.id !== recordingId);
           }
           render();
           setRecordingListMessage(uiFeedbackMessage(locale, 'recording-open-missing'));
@@ -2241,6 +2502,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   /** Closes the dialog open on the current view like its cancel control; the topmost one first. Returns whether one was open. */
   const closeOpenDialog = (): boolean => {
+    // The comparison is the topmost layer: its "then" list closes first, then the comparison (redesign §6 R3-3).
+    if (takeCompare.isOpen) {
+      if (takeCompare.model(locale, noteNotation)?.picking) {
+        takeCompare.setPicking(false);
+      } else {
+        closeTakeCompare();
+      }
+      return true;
+    }
     // The popular-song list screen goes back to the link screen first, one step (redesign §7 R2-3, entry).
     if (addSongSheetShown() && catalogScreen === 'list') {
       showCatalogScreen('link');
@@ -2306,6 +2576,36 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       .catch(() => {
         songTakes = 'failed';
         if (view === 'my-songs') {
+          render();
+        }
+        if (page === viewGeneration) {
+          setMessage(uiFeedbackMessage(locale, 'take-list-failed'));
+        }
+      });
+  };
+
+  /** Reads every stored take for the History tab; a failure says so on the tab's line (redesign §6 R3-3). */
+  const refreshHistory = () => {
+    const listHistory = options.onListHistory;
+    historyPages = 1;
+    if (!listHistory) {
+      historyRecords = [];
+      return;
+    }
+    const page = viewGeneration;
+    historyRecords = null;
+    void new Promise<readonly HistoryRecord[]>((resolve) => {
+      resolve(listHistory());
+    })
+      .then((records) => {
+        historyRecords = records;
+        if (view === 'history') {
+          render();
+        }
+      })
+      .catch(() => {
+        historyRecords = 'failed';
+        if (view === 'history') {
           render();
         }
         if (page === viewGeneration) {
@@ -3016,6 +3316,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         showOnboardingStep(onboardingStep === 3 ? 2 : 1);
         return 'handled';
       case 'my-songs':
+      case 'history':
         goToTab('home');
         return 'handled';
       case 'practice':
@@ -3094,6 +3395,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         return true;
       case 'open-my-songs':
         goToTab('my-songs');
+        return true;
+      case 'open-history':
+        goToTab('history');
+        return true;
+      case 'history-more':
+        historyPages += 1;
+        render();
         return true;
       case 'pick-song-file':
         // The system file picker opens at once from the tile or the sheet's file row; a picked file arrives as a change.
@@ -3231,6 +3539,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       endSectionDeleteConfirm();
       updateSectionPanel();
     }
+    if (seekCompareGraph(event)) {
+      return;
+    }
     const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
     if (!action) {
       return;
@@ -3254,6 +3565,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     // The screen behind an open practice sheet takes no taps, also where the browser has no inert support; nor does a
     // YouTube song's panel, whose buttons open the add-song sheet and the file picker.
     if (openSheet !== null && target.closest('[data-practice-screen]')) {
+      return;
+    }
+    if (takeCompareAction(action, target)) {
       return;
     }
     if (takeReviewAction(action, target)) {
@@ -4556,7 +4870,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       ?? (isTabView(view) && addSongSheetOpen ? 'add-song' : null)
       ?? (adChoiceShown() ? 'ad-choice' : null)
       ?? (view === 'settings' && earphoneSheetOpen ? 'earphone' : null);
-    const sheet = openedSheet ? root.querySelector<HTMLElement>(`[data-sheet="${openedSheet}"]`) : null;
+    const sheet = takeCompare.isOpen
+      ? root.querySelector<HTMLElement>('[data-compare-layer]')
+      : openedSheet ? root.querySelector<HTMLElement>(`[data-sheet="${openedSheet}"]`) : null;
     if (sheet && trapSheetFocus(event, sheet)) {
       return;
     }
@@ -4654,6 +4970,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const onVisibilityChange = () => {
     if (root.ownerDocument.visibilityState === 'hidden') {
       takeReview.stop();
+      takeCompare.stop();
     }
   };
   root.ownerDocument.addEventListener('visibilitychange', onVisibilityChange);
@@ -4917,7 +5234,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       if (view !== 'practice') {
         return;
       }
-      if (openSheet !== null || recordingPreflightVisible) {
+      if (openSheet !== null || recordingPreflightVisible || takeCompare.isOpen) {
         pendingTakeReview = input;
         return;
       }
@@ -4983,6 +5300,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       rangeSheetFooterObserver?.disconnect();
       releaseRecording();
       takeReview.close();
+      takeCompare.close();
     }
   };
 }
@@ -5033,7 +5351,7 @@ function renderView(
   if (library.addingSong) {
     container.dataset.addSongBusy = '';
   }
-  const tabLabel = library.lastTab === 'home' ? libraryCopy(locale).homeTab : libraryCopy(locale).mySongsTab;
+  const tabLabel = tabLabelOf(library.lastTab, locale);
 
   if (view === 'launch' && launchAdFrame) {
     container.innerHTML = `
@@ -5070,6 +5388,10 @@ function renderView(
   }
 
 
+
+  if (view === 'history' && library.history) {
+    container.innerHTML = historyScreenMarkup(library.history) + tabBarMarkup(locale, 'history');
+  }
 
   if (view === 'practice') {
     container.innerHTML = practiceViewMarkup({
@@ -5111,7 +5433,7 @@ function renderView(
       : `<section class="result-page" data-result-state="${mediaState}" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${recordedPitchReviewMarkup(recording?.pitchSamples ?? [], locale, practiceDisplay.notation)}${recording ? takeSummaryMarkup(recording.takeSummary, locale) : ''}${actions}</section>`;
     container.innerHTML = `
       ${header}
-      ${page}${pendingRecordingDeletion ? recordingDeletionDialog() : ''}
+      ${page}${pendingRecordingDeletion ? recordingDeletionDialog() : ''}${view === 'take-review' ? practiceDisplay.takeCompare : ''}
     `;
   }
 
@@ -5276,7 +5598,7 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
     referenceRerun: !youtube
   });
   const rangeSheet = isSong && range ? rangeSheetMarkup(locale, practiceRangeControlsMarkup(template)) : '';
-  return `${screen}${settingsSheet}${rangeSheet}${display.takeReviewSheet}`;
+  return `${screen}${settingsSheet}${rangeSheet}${display.takeReviewSheet}${display.takeCompare}`;
 }
 
 /** The name Practice shows: free sing and the built-in warm-up by their name in the language (redesign §4 R1-4). */
@@ -5434,8 +5756,13 @@ function playableObjectUrl(blob: unknown): string | null {
   }
 }
 
+function tabLabelOf(tab: TabView, locale: AppLocale): string {
+  const copy = libraryCopy(locale);
+  return tab === 'home' ? copy.homeTab : tab === 'my-songs' ? copy.mySongsTab : copy.historyTab;
+}
+
 function isTabView(view: View): view is TabView {
-  return view === 'home' || view === 'my-songs';
+  return view === 'home' || view === 'my-songs' || view === 'history';
 }
 
 function isResultView(view: View): boolean {

@@ -120,7 +120,7 @@ describe('the result of a past section take, full screen (redesign §6 R3-2)', (
       onOpenTemplate,
       onOverlayOpenChange,
       onReadSongTakes: async () => [take],
-      onReadTakeContext: async () => ({ sections: [CHORUS], durationSec: 120 }),
+      onReadTakeContext: async () => ({ name: 'My song', sections: [CHORUS], durationSec: 120 }),
       ...options
     });
     apps.push(app);

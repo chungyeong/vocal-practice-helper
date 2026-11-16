@@ -1,0 +1,476 @@
+import { test, expect } from '@playwright/test';
+import { Buffer } from 'node:buffer';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { historyCopy, takeCompareCopy } from '../../src/i18n/catalog.ts';
+import { changeLines } from '../../src/practice/take-compare.ts';
+import { formatReviewTime } from '../../src/practice/take-review.ts';
+import { formatNoteName } from '../../src/ui/note-notation.ts';
+import { recordingFor, TakeRig } from '../../tests/practice/fixtures/take-review-rig.ts';
+
+// Redesign 2026-11 §6 "R3-3 구현 기준" in the production build: the comparison of two takes of one section (S6) is a
+// full-screen layer over a paused Practice and over the full screen result of a past take; the listening, the graph
+// and the lines of what changed are laid out on one line each at 320 px in the six languages.
+
+/** A 16-bit mono WAV the fake microphone plays in a loop: a steady note one semitone above the A3 of the song. */
+function createWav(durationSec, frequencyHz, sampleRate = 16_000) {
+  const samples = sampleRate * durationSec;
+  const wav = Buffer.alloc(44 + samples * 2);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(36 + samples * 2, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(sampleRate, 24);
+  wav.writeUInt32LE(sampleRate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(samples * 2, 40);
+  for (let index = 0; index < samples; index += 1) {
+    wav.writeInt16LE(Math.round(0.4 * 32_767 * Math.sin((2 * Math.PI * frequencyHz * index) / sampleRate)), 44 + index * 2);
+  }
+  return wav;
+}
+
+const SUNG_FILE = join(tmpdir(), 'vocal-drill-take-compare-sung.wav');
+writeFileSync(SUNG_FILE, createWav(10, 233.08));
+
+test.use({
+  launchOptions: {
+    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${SUNG_FILE}`]
+  }
+});
+
+const A = 40;
+const LOCALES = [['ko', ['ko-KR']], ['en', ['en-US']], ['ja', ['ja-JP']], ['zh-CN', ['zh-CN']], ['zh-TW', ['zh-TW']], ['es', ['es-ES']]];
+
+/**
+ * The saved song and three takes of one 5 s section: the oldest took the tempo of the song and no spot to speak of; the
+ * earlier one missed a spot at 0:00 and one at 0:02; the later one sang the first right and still misses the second.
+ */
+function seededLibrary() {
+  const section = { id: 's-1', name: 'Chorus', startSec: A, endSec: A + 5, memo: '' };
+  const reference = [{ timeSec: A, midi: 60 }, { timeSec: A + 2.5, midi: 64 }];
+  const make = (id, createdAt, { passStartAudioMs, first, second }) => {
+    const rig = new TakeRig({ id, createdAt, startSec: A, endSec: A + 5, semitones: -2, reference, templateId: 'song-1', passStartAudioMs });
+    rig.sing(A + 0.5, A + 1.5, 60, first).mark(A + 1.5);
+    rig.sing(A + 2.5, A + 3.5, 64, second).mark(A + 3.5);
+    rig.sing(A + 4, A + 4.8, 64, 0).mark(A + 4.8);
+    const take = rig.take();
+    reviewTakes[id] = take;
+    return { id, templateId: 'song-1', createdAt, durationMs: 6_000, take: take.take, pitchSamples: take.pitchSamples };
+  };
+  const reviewTakes = {};
+  const nowAt = Date.now();
+  const recordings = [
+    make('oldest', nowAt - 10 * 24 * 3_600_000, { passStartAudioMs: 500, first: -90, second: 0 }),
+    make('then', nowAt - 3 * 24 * 3_600_000, { passStartAudioMs: 400, first: -90, second: 100 }),
+    make('now', nowAt - 60_000, { passStartAudioMs: 250, first: 0, second: 100 })
+  ];
+  return {
+    audio: createWav(12, 220, 8_000).toString('base64'),
+    templates: [{
+      id: 'song-1',
+      name: 'A long song name that must be cut to one line on a narrow screen',
+      type: 'song',
+      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 10, decodeStatus: 'ready', blobKey: 'song-1:source' },
+      segment: { startSec: A, endSec: A + 5, sourceDurationSec: 120 },
+      semitoneShift: -2,
+      loopCount: 3,
+      restSeconds: 2,
+      referencePitches: [{ timeSec: A, midi: 60, origin: 'manual' }],
+      sections: [section],
+      createdAt: 1,
+      updatedAt: 1
+    }],
+    recordings,
+    reviewTakes
+  };
+}
+
+function seedStore(page, { audio, templates, recordings }) {
+  return page.addInitScript((seed) => {
+    if (location.protocol === 'about:' || window.__seeded) {
+      return;
+    }
+    window.__seeded = true;
+    const request = indexedDB.open('vocal-practice-helper', 3);
+    request.addEventListener('upgradeneeded', () => {
+      const database = request.result;
+      for (const [name, keyPath] of [['templates', 'id'], ['blobs', 'key'], ['recordings', 'id'], ['activeRecordings', 'id'], ['appSettings', 'id']]) {
+        database.createObjectStore(name, { keyPath });
+      }
+      request.transaction.objectStore('recordings').createIndex('byTemplateId', 'templateId');
+      database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
+      const transaction = request.transaction;
+      transaction.objectStore('appSettings').put({ id: 'app-settings', onboardingCompleted: true });
+      for (const template of seed.templates ?? []) {
+        transaction.objectStore('templates').put(template);
+      }
+      for (const recording of seed.recordings ?? []) {
+        transaction.objectStore('recordings').put({
+          ...recording,
+          mimeType: 'audio/wav',
+          hasVideo: false,
+          width: null,
+          height: null,
+          frameRate: null,
+          audioBitrate: 128_000,
+          blob: new Blob([Uint8Array.from(atob(seed.audio), (character) => character.charCodeAt(0))], { type: 'audio/wav' }),
+          isFinal: true
+        });
+      }
+    });
+    request.addEventListener('success', () => request.result.close());
+  }, { audio, templates, recordings });
+}
+
+test.beforeEach(async ({ page, context }, testInfo) => {
+  const baseURL = testInfo.project.use.baseURL;
+  if (typeof baseURL !== 'string') {
+    throw new Error('The take comparison acceptance tests require a configured Playwright baseURL.');
+  }
+  await context.grantPermissions(['microphone'], { origin: new URL(baseURL).origin });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['ko-KR'] });
+    // The audio of a take is played through an element that is never in the page: its plays and pauses are recorded.
+    window.__audioStarts = [];
+    window.__audioPauses = 0;
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function recordedPlay(...args) {
+      window.__audioStarts.push({ src: this.currentSrc || this.src, at: this.currentTime });
+      return play.apply(this, args);
+    };
+    const pause = HTMLMediaElement.prototype.pause;
+    HTMLMediaElement.prototype.pause = function recordedPause(...args) {
+      window.__audioPauses += 1;
+      return pause.apply(this, args);
+    };
+  });
+});
+
+function createToneWav(durationSec) {
+  return createWav(durationSec, 220, 8_000);
+}
+
+const tone = (durationSec) => ({ name: 'tone.wav', mimeType: 'audio/wav', buffer: createToneWav(durationSec) });
+const currentView = (page) => page.locator('[data-view]');
+const recordButton = (page) => page.locator('[data-action="toggle-recording"]');
+const playButton = (page) => page.locator('[data-action="toggle-playback"]');
+const sheet = (page) => page.locator('[data-sheet-layer="take-review"]:not([hidden])');
+const layer = (page) => page.locator('[data-compare-layer]');
+
+async function openFullScreenFromMySongs(page, takeId) {
+  await page.goto('/');
+  await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
+  await page.locator('[data-action="toggle-song-row"]').click();
+  await page.locator(`[data-action="open-take"][data-recording-id="${takeId}"]`).click();
+  await expect(currentView(page)).toHaveAttribute('data-view', 'take-review');
+}
+
+async function lineProblems(page, oneLine, twoLines) {
+  return page.evaluate(({ oneLine: one, twoLines: two }) => {
+    const found = [];
+    const lineCount = (element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return new Set(Array.from(range.getClientRects()).filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top))).size;
+    };
+    const overflow = document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth;
+    if (overflow > 0) {
+      found.push(`the page is ${overflow} px too wide`);
+    }
+    for (const [selectors, limit] of [[one, 1], [two, 2]]) {
+      for (const element of document.querySelectorAll(selectors.join(', '))) {
+        if (lineCount(element) > limit || element.scrollWidth > element.clientWidth + 1) {
+          found.push(`${element.className || element.tagName} takes ${lineCount(element)} lines or is cut: ${element.textContent.trim()}`);
+        }
+      }
+    }
+    return found;
+  }, { oneLine, twoLines });
+}
+
+// The subtitle ends with the name of the song, which ellipsizes by the spec; the sentences of the change lines and the
+// count of a card may take a second line at 320 px (the spec's own example is 22 characters before the note name).
+const COMPARE_ONE_LINE = ['.compare-heading h1', '.compare-card-line', '.compare-listen-option', '.compare-position', '.compare-choice'];
+const COMPARE_TWO_LINES = ['.compare-card-spots', '.compare-change-text'];
+
+test.describe('over the full screen result of a past take (seeded takes)', () => {
+  test('rises over the result, covers the whole screen, lists the changes in the order of the spec with their times and closes back to the result', async ({ page }) => {
+    const library = seededLibrary();
+    await seedStore(page, library);
+    await openFullScreenFromMySongs(page, 'now');
+    await page.locator('[data-action="review-compare"]').click();
+
+    await expect(layer(page)).toBeVisible();
+    const box = await layer(page).boundingBox();
+    const viewport = page.viewportSize();
+    expect(box.y).toBe(0);
+    expect(box.height).toBeCloseTo(viewport.height, 0);
+    await expect(page.locator('[data-compare-title]')).toHaveText(takeCompareCopy('ko').title);
+    await expect(page.locator('[data-compare-subtitle]')).toContainText('Chorus');
+    await expect(page.locator('[data-compare-subtitle]')).toContainText('−2키');
+    await expect(page.locator('[data-compare-card="now"]')).toContainText('이번');
+    await expect(page.locator('[data-compare-card="then"]')).toContainText('그때');
+    // The earlier take missed 0:00 and 0:02; this take sang the first right and still misses the second.
+    const expected = changeLines(library.reviewTakes.now, library.reviewTakes.then).map((line) => ({
+      kind: line.kind,
+      mark: line.mark,
+      time: formatReviewTime(line.startSec - A),
+      note: formatNoteName(line.targetMidi, { locale: 'ko', notation: 'both' })
+    }));
+    expect(expected.map((line) => line.kind)).toEqual(['spot-fixed', 'spot-still']);
+    const shown = await page.locator('[data-compare-change]').evaluateAll((items) => items.map((item) => ({
+      kind: item.getAttribute('data-compare-change'),
+      mark: item.querySelector('.compare-change-mark').textContent,
+      text: item.querySelector('.compare-change-text').textContent
+    })));
+    const copy = takeCompareCopy('ko');
+    expect(shown).toEqual([
+      { kind: 'spot-fixed', mark: '✓', text: `${expected[0].time} ${expected[0].note} — ${copy.spotFixed('', '', 'semitone', 'low').split('— ')[1]}` },
+      { kind: 'spot-still', mark: '▲', text: `${expected[1].time} ${expected[1].note} — ${copy.spotStill('', '', 'semitone', 'high').split('— ')[1]}` }
+    ]);
+    expect(shown[0].text).toMatch(/^0:00 .* — 반음쯤 낮았던 곳이 맞았어요$/);
+    expect(shown[1].text).toMatch(/^0:02 .* — 아직 반음쯤 높았어요$/);
+    // What is under the layer takes no press.
+    await expect(page.locator('.app-shell > :not([data-compare-layer])').first()).toHaveAttribute('inert', '');
+
+    await page.locator('[data-action="close-compare"]').click();
+    await expect(layer(page)).toHaveCount(0);
+    await expect(currentView(page)).toHaveAttribute('data-view', 'take-review');
+  });
+
+  test('picks an older take with the "then" card, which changes the card and the lines, and closes the list first on back, the layer on the next', async ({ page }) => {
+    const library = seededLibrary();
+    await seedStore(page, library);
+    await openFullScreenFromMySongs(page, 'now');
+    await page.locator('[data-action="review-compare"]').click();
+    const thenLine = () => page.locator('[data-compare-card="then"] [data-compare-card-line]').textContent();
+    const before = await thenLine();
+    expect(before).toContain('2번째');
+
+    await page.locator('[data-action="compare-pick-then"]').click();
+    await expect(page.locator('[data-compare-picker]')).toBeVisible();
+    await expect(page.locator('[data-action="compare-choose"]')).toHaveCount(2);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('vocaldrill:back')));
+    await expect(page.locator('[data-compare-picker]')).toHaveCount(0);
+    await expect(layer(page)).toBeVisible();
+
+    await page.locator('[data-action="compare-pick-then"]').click();
+    await page.locator('[data-action="compare-choose"][data-take-id="oldest"]').click();
+    await expect(page.locator('[data-compare-picker]')).toHaveCount(0);
+    await expect(page.locator('[data-compare-card="then"] [data-compare-card-line]')).toContainText('1번째');
+    expect(await thenLine()).not.toBe(before);
+    const oldestLines = changeLines(library.reviewTakes.now, library.reviewTakes.oldest).map((line) => line.kind);
+    await expect(page.locator('[data-compare-change]')).toHaveCount(oldestLines.length);
+
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('vocaldrill:back')));
+    await expect(layer(page)).toHaveCount(0);
+    await expect(currentView(page)).toHaveAttribute('data-view', 'take-review');
+  });
+
+  test('moves the play position with a tap on the graph and starts each take at the position of its own pass, hands over at B and stops at close', async ({ page }) => {
+    await seedStore(page, seededLibrary());
+    await openFullScreenFromMySongs(page, 'now');
+    await page.locator('[data-action="review-compare"]').click();
+    const graph = page.locator('[data-compare-graph]');
+    const box = await graph.boundingBox();
+    const dataset = await graph.evaluate((element) => ({ left: Number(element.dataset.graphLeft), width: Number(element.dataset.graphWidth) }));
+    const tapAt = async (fraction) => {
+      await page.mouse.click(box.x + ((dataset.left + fraction * dataset.width) / 400) * box.width, box.y + box.height / 2);
+    };
+    const starts = () => page.evaluate(() => window.__audioStarts);
+    const playButton = page.locator('[data-action="compare-toggle-play"]');
+    const before = await page.locator('[data-compare-position]').textContent();
+
+    // The take now (pass start 0.25 s), from 2.05 s after A: the audio is at 2.3 s when play() is called.
+    await tapAt(0.41);
+    await expect(page.locator('[data-compare-position]')).not.toHaveText(before ?? '');
+    await expect(page.locator('[data-compare-position]')).toHaveText('위치 0:02');
+    await playButton.click();
+    await expect.poll(async () => (await starts()).length).toBe(1);
+    expect((await starts())[0].at).toBeCloseTo(0.25 + 5 * 0.41, 1);
+    await expect(playButton).toHaveAttribute('data-playing', 'true');
+    await playButton.click();
+    await expect(playButton).toHaveAttribute('data-playing', 'false');
+
+    // The earlier take (pass start 0.4 s) from the same song time.
+    await page.locator('[data-action="compare-listen"][data-listen="then"]').click();
+    await expect(page.locator('[data-action="compare-listen"][data-listen="then"]')).toHaveAttribute('aria-checked', 'true');
+    await playButton.click();
+    await expect.poll(async () => (await starts()).length).toBe(2);
+    expect((await starts())[1].at).toBeCloseTo(0.4 + 5 * 0.41, 1);
+    await playButton.click();
+
+    // The alternate listening: the take now to B, then the earlier take from its start.
+    await page.locator('[data-action="compare-restart"]').click();
+    await page.locator('[data-action="compare-listen"][data-listen="alternate"]').click();
+    await tapAt(0.97);
+    await playButton.click();
+    await expect.poll(async () => (await starts()).length, { timeout: 8_000 }).toBe(4);
+    expect((await starts())[2].at).toBeCloseTo(0.25 + 5 * 0.97, 1);
+    expect((await starts())[3].at).toBeCloseTo(0.4, 1);
+    await expect(page.locator('[data-compare-position]')).not.toHaveText('위치 0:05');
+
+    const pausesBefore = await page.evaluate(() => window.__audioPauses);
+    await page.locator('[data-action="close-compare"]').click();
+    await expect.poll(() => page.evaluate(() => window.__audioPauses)).toBeGreaterThan(pausesBefore);
+  });
+
+  test('closes with the browser back and keeps the full screen result under it', async ({ page }) => {
+    await seedStore(page, seededLibrary());
+    await openFullScreenFromMySongs(page, 'now');
+    await page.locator('[data-action="review-compare"]').click();
+    await expect(layer(page)).toBeVisible();
+
+    await page.goBack();
+
+    await expect(layer(page)).toHaveCount(0);
+    await expect(currentView(page)).toHaveAttribute('data-view', 'take-review');
+  });
+
+  test('has no button on the earliest take of the section', async ({ page }) => {
+    await seedStore(page, seededLibrary());
+    await openFullScreenFromMySongs(page, 'oldest');
+    await expect(page.locator('[data-action="review-compare"]')).toHaveCount(0);
+  });
+
+  for (const [locale, languages] of LOCALES) {
+    test(`keeps every line of the comparison on one line at 320 px in ${locale}`, async ({ page }) => {
+      await page.addInitScript((value) => {
+        Object.defineProperty(navigator, 'languages', { configurable: true, get: () => value });
+      }, languages);
+      await seedStore(page, seededLibrary());
+      await page.setViewportSize({ width: 320, height: 700 });
+      await openFullScreenFromMySongs(page, 'now');
+      await page.locator('[data-action="review-compare"]').click();
+      await expect(layer(page)).toBeVisible();
+
+      expect(await lineProblems(page, COMPARE_ONE_LINE, COMPARE_TWO_LINES)).toEqual([]);
+      await page.locator('[data-action="compare-pick-then"]').click();
+      await expect(page.locator('[data-compare-picker]')).toBeVisible();
+      expect(await lineProblems(page, COMPARE_ONE_LINE, COMPARE_TWO_LINES)).toEqual([]);
+      await page.locator('[data-action="compare-pick-then"]').click();
+      await expect(page.locator('[data-action="compare-toggle-play"]')).toBeInViewport();
+      await expect(page.locator('[data-compare-graph]')).toBeInViewport();
+    });
+  }
+});
+
+test.describe('over Practice (real recording)', () => {
+  async function songWithTwoTakes(page) {
+    await seedStore(page, {});
+    await page.goto('/');
+    await page.locator('[data-song-file-input]').setInputFiles(tone(3));
+    await expect(page.locator('[data-practice-screen]')).toBeVisible();
+    await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
+    await expect(playButton(page)).toBeEnabled();
+    await expect.poll(() => page.evaluate(() => new Promise((resolve, reject) => {
+      const request = indexedDB.open('vocal-practice-helper');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const all = request.result.transaction('templates', 'readonly').objectStore('templates').getAll();
+        all.onsuccess = () => {
+          request.result.close();
+          resolve(all.result.some((template) => template.type === 'song' && (template.referencePitches ?? []).length > 0));
+        };
+      };
+    })), { timeout: 20_000 }).toBe(true);
+    for (let take = 0; take < 2; take += 1) {
+      if (take === 0) {
+        await recordButton(page).click();
+        await page.locator('[data-action="confirm-start-recording"]').click();
+        await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'armed');
+        await playButton(page).click();
+      } else {
+        await page.locator('[data-action="review-sing-again"]').click();
+      }
+      await expect(sheet(page)).toBeVisible({ timeout: 30_000 });
+    }
+  }
+
+  test('opens from the sheet of the second take: the sheet closes, Practice stays paused under the layer, and closing returns to it', async ({ page }) => {
+    test.setTimeout(120_000);
+    await songWithTwoTakes(page);
+    await expect(page.locator('[data-action="review-compare"]')).toBeVisible();
+
+    await page.locator('[data-action="review-compare"]').click();
+
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(layer(page)).toBeVisible();
+    await expect(currentView(page)).toHaveAttribute('data-view', 'practice');
+    await expect(playButton(page)).toHaveAttribute('data-playback-state', 'paused');
+    await expect(page.locator('[data-practice-screen]')).toHaveAttribute('inert', '');
+
+    await page.locator('[data-action="close-compare"]').click();
+    await expect(layer(page)).toHaveCount(0);
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(currentView(page)).toHaveAttribute('data-view', 'practice');
+    await expect(playButton(page)).toHaveAttribute('data-playback-state', 'paused');
+    await expect(page.locator('[data-practice-screen]')).not.toHaveAttribute('inert', '');
+    await playButton(page).click();
+    await expect(playButton(page)).toHaveAttribute('data-playback-state', 'playing');
+  });
+});
+
+test.describe('the layer above a YouTube player', () => {
+  // The full flow (two YouTube takes, S5, the comparison) needs a recorded take against a fake clock; the player's
+  // covering is checked here on the page's own stacking: the layer's CSS above the real host of the real player, and
+  // the manual device checklist covers the flow. The unit test keeps the host, its iframe and its single mount.
+  test('covers the player: the layer, not the video, takes the press at the middle of the player', async ({ page }) => {
+    const fakeApi = readFileSync(new URL('./fake-youtube-iframe-api.js', import.meta.url), 'utf8');
+    await page.addInitScript((fake) => {
+      window.__fakeYouTube = fake;
+    }, { durationSec: 30 });
+    await page.route((url) => url.hostname !== '127.0.0.1', (route) => route.abort());
+    await page.route('https://www.youtube.com/iframe_api', (route) => route.fulfill({ contentType: 'text/javascript', body: fakeApi }));
+    await page.route('https://www.youtube.com/embed/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body style="margin:0;background:#202020"></body></html>' }));
+    await seedStore(page, {
+      audio: '',
+      templates: [{
+        id: 'yt-1',
+        name: 'Seeded Song',
+        type: 'song',
+        source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: 'Seeded Song', durationSec: 30, blobKey: null },
+        segment: null,
+        semitoneShift: 0,
+        tempoRate: 1,
+        loopCount: 3,
+        restSeconds: 2,
+        referencePitches: [],
+        sections: [],
+        createdAt: 1,
+        updatedAt: 1,
+        lastPracticedAt: 10
+      }],
+      recordings: []
+    });
+    await page.goto('/');
+    await page.locator('[data-action="open-template"][data-template-id="yt-1"]').click();
+    await expect(page.locator('[data-youtube-player-host] iframe')).toHaveCount(1);
+    const host = page.locator('[data-youtube-player-host]');
+    const box = await host.boundingBox();
+    const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const topAt = () => page.evaluate(({ x, y }) => {
+      const element = document.elementFromPoint(x, y);
+      return element?.closest('[data-compare-layer]') ? 'layer' : element?.closest('[data-youtube-player-host]') ? 'player' : (element?.tagName ?? 'none');
+    }, centre);
+    expect(await topAt()).toBe('player');
+
+    await page.evaluate(() => {
+      const layerElement = document.createElement('div');
+      layerElement.className = 'compare-layer';
+      layerElement.setAttribute('data-compare-layer', '');
+      document.querySelector('.app-shell').append(layerElement);
+    });
+
+    expect(await topAt()).toBe('layer');
+    await page.evaluate(() => document.querySelector('[data-compare-layer]')?.remove());
+    expect(await topAt()).toBe('player');
+    await expect(page.locator('[data-youtube-player-host] iframe')).toHaveCount(1);
+  });
+});

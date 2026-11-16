@@ -8,6 +8,7 @@ import {
   projectUpcomingReferenceBlocks,
   projectReferencePitchLine,
   projectPitchWindow,
+  projectCompareGraph,
   projectReviewGraph,
   replayPitchViewports,
   summarizePitchRange,
@@ -462,5 +463,39 @@ describe('projectReviewGraph', () => {
       expect(tick.y).toBeCloseTo(graph.yAt(tick.midi), 9);
       expect([0, 2, 4, 5, 7, 9, 11]).toContain(tick.midi % 12);
     }
+  });
+});
+
+describe('projectCompareGraph', () => {
+  const frame = { left: 40, top: 10, width: 300, height: 120 };
+  const base = { startSec: 10, endSec: 20, referenceNotes: [] as { startSec: number; endSec: number; midi: number }[] };
+
+  it('places both curves by their own song time on one x axis', () => {
+    const graph = projectCompareGraph({ ...base, nowCurve: [[{ sourceSec: 10, midi: 60 }, { sourceSec: 15, midi: 62 }]], thenCurve: [[{ sourceSec: 15, midi: 60 }, { sourceSec: 20, midi: 64 }]] }, frame);
+    expect(graph.nowCurve).toHaveLength(1);
+    expect(graph.thenCurve).toHaveLength(1);
+    expect(graph.nowCurve[0].points.map((point) => point.x)).toEqual([40, 190]);
+    expect(graph.thenCurve[0].points.map((point) => point.x)).toEqual([190, 340]);
+    expect(graph.thenCurve[0].points[0].y).toBe(graph.yAt(60));
+  });
+
+  it('holds both curves in the vertical range, with the same y for the same note in both', () => {
+    const graph = projectCompareGraph({ ...base, nowCurve: [[{ sourceSec: 11, midi: 55 }]], thenCurve: [[{ sourceSec: 11, midi: 70 }]] }, frame);
+    expect(graph.lowMidi).toBeLessThanOrEqual(55);
+    expect(graph.highMidi).toBeGreaterThanOrEqual(70);
+    expect(graph.nowCurve[0].points[0].y).toBe(graph.yAt(55));
+    expect(graph.thenCurve[0].points[0].y).toBe(graph.yAt(70));
+  });
+
+  it('keeps the runs of each curve apart, and draws an empty curve as no run', () => {
+    const graph = projectCompareGraph({ ...base, nowCurve: [], thenCurve: [[{ sourceSec: 11, midi: 60 }], [{ sourceSec: 13, midi: 61 }]] }, frame);
+    expect(graph.nowCurve).toEqual([]);
+    expect(graph.thenCurve).toHaveLength(2);
+  });
+
+  it('draws the reference bars of this take', () => {
+    const graph = projectCompareGraph({ ...base, referenceNotes: [{ startSec: 10, endSec: 12, midi: 62 }], nowCurve: [], thenCurve: [] }, frame);
+    expect(graph.referenceBars).toHaveLength(1);
+    expect(graph.referenceBars[0]).toMatchObject({ x: 40, width: 60, midi: 62 });
   });
 });

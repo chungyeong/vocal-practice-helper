@@ -2009,5 +2009,56 @@ describe('LocalPracticeStore', () => {
         expect(used).toEqual(['byTemplateId']);
       });
     });
+
+    describe('history of all recordings (R3-3)', () => {
+      it('lists every recording newest first with its take, samples and song, and never reads the audio', async () => {
+        await store.saveTemplate(createTemplate());
+        await store.updateTemplateSections('song-template', [{ id: 's1', name: '후렴', startSec: 40, endSec: 50, memo: '' }], 5);
+        await store.saveTemplate(createTemplate({ id: 'warm', name: 'Warm-up', type: 'warmup' }));
+        await store.startRecordingDraft(createDraft({ id: 'early', createdAt: 100 }));
+        await store.finalizeRecording('early', 1_000, [sample(10, { sourceTimeSec: 41 })], SECTION_TAKE);
+        await store.startRecordingDraft(createDraft({ id: 'late', createdAt: 300, templateId: 'warm' }));
+        await store.finalizeRecording('late', 1_000, [], FREE_TAKE);
+        await store.startRecordingDraft(createDraft({ id: 'orphan', createdAt: 200, templateId: 'gone' }));
+        await store.finalizeRecording('orphan', 1_000, [], { ...SECTION_TAKE, mode: 'whole', section: null, passStartAudioMs: null });
+        const reads: string[] = [];
+        const spies = (['arrayBuffer', 'text', 'stream', 'slice'] as const).map((name) => {
+          const original = Blob.prototype[name] as (...args: unknown[]) => unknown;
+          Blob.prototype[name] = function spied(this: Blob, ...args: unknown[]) {
+            reads.push(name);
+            return original.apply(this, args);
+          } as never;
+          return () => {
+            Blob.prototype[name] = original as never;
+          };
+        });
+        const createUrl = vi.spyOn(URL, 'createObjectURL');
+        let history: Awaited<ReturnType<LocalPracticeStore['listHistory']>>;
+        try {
+          history = await store.listHistory();
+        } finally {
+          spies.forEach((restore) => restore());
+        }
+
+        expect(history.map((entry) => entry.id)).toEqual(['late', 'orphan', 'early']);
+        expect(history[0]).toMatchObject({ templateId: 'warm', template: { name: 'Warm-up', kind: 'warmup', sections: [] }, take: FREE_TAKE });
+        expect(history[1]).toMatchObject({ templateId: 'gone', template: null, take: { mode: 'whole' } });
+        expect(history[2]).toMatchObject({ template: { kind: 'song', sections: [expect.objectContaining({ name: '후렴' })] }, take: SECTION_TAKE, pitchSamples: [expect.objectContaining({ sourceTimeSec: 41 })] });
+        expect(Object.keys(history[2])).not.toContain('blob');
+        expect(reads).toEqual([]);
+        expect(createUrl).not.toHaveBeenCalled();
+        createUrl.mockRestore();
+      });
+
+      it('reads a recording stored before the take model as a free take, and a recording without a song as having none', async () => {
+        await saveTake(store, 'legacy', null);
+        const [entry] = await store.listHistory();
+        expect(entry).toMatchObject({ id: 'legacy', templateId: null, template: null, take: FREE_TAKE });
+      });
+
+      it('gives nothing for an empty store', async () => {
+        await expect(store.listHistory()).resolves.toEqual([]);
+      });
+    });
   });
 });

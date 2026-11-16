@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { APP_LOCALES, takeReviewCopy, takeSummaryCopy } from '../../src/i18n/catalog';
+import { APP_LOCALES, takeCompareCopy, takeReviewCopy, takeSummaryCopy } from '../../src/i18n/catalog';
 import { compareTakes, reviewTake, type TakeReview } from '../../src/practice/take-review';
 import { takeReviewBodyMarkup, takeReviewSheetMarkup, type TakeReviewModel } from '../../src/ui/take-review-sheet';
 import { TakeRig } from '../practice/fixtures/take-review-rig';
@@ -31,6 +31,7 @@ function modelOf(review: TakeReview, overrides: Partial<TakeReviewModel> = {}): 
     playheadSec: null,
     canPlay: true,
     actions: true,
+    canCompare: false,
     detailsOpen: false,
     ...overrides
   };
@@ -244,6 +245,29 @@ describe('a take with too little voice', () => {
     const review = reviewTake(new TakeRig().sing(A, A + 0.86, 60, 0, 0.1).frame(A + 0.9, 60, 0).mark(A + 0.96).take());
     expect(review.voicedSec).toBeCloseTo(0.96, 9);
     expect(text(render(modelOf(review)), '[data-review-short-voice]')).toContain('(0.9초)');
+  });
+});
+
+describe('the comparison button', () => {
+  it('is the last button, after sing again and the practice button, only when an earlier take can be compared with', () => {
+    const on = render(modelOf(reviewOf(THREE), { canCompare: true }));
+    expect(Array.from(on.querySelectorAll('[data-review-actions] button')).map((button) => button.getAttribute('data-action'))).toEqual(['review-sing-again', 'review-practice-spot', 'review-compare']);
+    expect(on.querySelector('[data-action="review-compare"]')?.textContent).toBe('지난번과 비교');
+    const off = render(modelOf(reviewOf(THREE), { canCompare: false }));
+    expect(off.querySelector('[data-action="review-compare"]')).toBeNull();
+  });
+
+  it('is not shown without the actions (the song is gone), nor for a take with too little voice', () => {
+    expect(render(modelOf(reviewOf(THREE), { canCompare: true, actions: false })).querySelector('[data-action="review-compare"]')).toBeNull();
+    const short = reviewTake(new TakeRig().sing(A, A + 0.6, 60, 0).mark(A + 0.6).take());
+    expect(render(modelOf(short, { canCompare: true })).querySelector('[data-action="review-compare"]')).toBeNull();
+  });
+
+  it('says it in every language', () => {
+    for (const locale of APP_LOCALES) {
+      const root = render(modelOf(reviewOf(THREE), { locale, canCompare: true }));
+      expect(root.querySelector('[data-action="review-compare"]')?.textContent, locale).toBe(takeCompareCopy(locale).openButton);
+    }
   });
 });
 

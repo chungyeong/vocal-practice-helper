@@ -10,13 +10,13 @@ import { renderApp as renderProductionApp, type LocalPracticeApp, type RenderApp
 const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
 type Locale = (typeof LOCALES)[number];
 
-const HOME_COPY: Record<Locale, { title: string; tabs: [string, string]; tiles: [string, string, string]; empty: string; recent: string; seeAll: string; resume: string }> = {
-  ko: { title: '오늘의 연습', tabs: ['홈', '내 곡'], tiles: ['내 파일', '목 풀기', '그냥 불러 보기'], empty: '곡을 추가하거나 그냥 불러 보세요', recent: '최근 곡', seeAll: '전체 보기', resume: '이어서 부르기' },
-  en: { title: "Today's practice", tabs: ['Home', 'My songs'], tiles: ['My file', 'Warm up', 'Just sing'], empty: 'Add a song, or just sing.', recent: 'Recent songs', seeAll: 'See all', resume: 'Keep singing' },
-  ja: { title: '今日の練習', tabs: ['ホーム', '自分の曲'], tiles: ['自分のファイル', 'ウォームアップ', '自由に歌う'], empty: '曲を追加するか、そのまま歌ってみましょう', recent: '最近の曲', seeAll: 'すべて表示', resume: '続きを歌う' },
-  'zh-CN': { title: '今日练习', tabs: ['首页', '我的歌曲'], tiles: ['我的文件', '热身', '自由演唱'], empty: '添加一首歌，或直接开唱', recent: '最近的歌曲', seeAll: '查看全部', resume: '继续演唱' },
-  'zh-TW': { title: '今日練習', tabs: ['首頁', '我的歌曲'], tiles: ['我的檔案', '暖身', '自由演唱'], empty: '新增一首歌，或直接開唱', recent: '最近的歌曲', seeAll: '查看全部', resume: '繼續演唱' },
-  es: { title: 'Práctica de hoy', tabs: ['Inicio', 'Mis canciones'], tiles: ['Mi archivo', 'Calentar', 'Canto libre'], empty: 'Añade una canción o canta sin más', recent: 'Recientes', seeAll: 'Ver todas', resume: 'Seguir cantando' }
+const HOME_COPY: Record<Locale, { title: string; tabs: [string, string, string]; tiles: [string, string, string]; empty: string; recent: string; seeAll: string; resume: string }> = {
+  ko: { title: '오늘의 연습', tabs: ['홈', '내 곡', '기록'], tiles: ['내 파일', '목 풀기', '그냥 불러 보기'], empty: '곡을 추가하거나 그냥 불러 보세요', recent: '최근 곡', seeAll: '전체 보기', resume: '이어서 부르기' },
+  en: { title: "Today's practice", tabs: ['Home', 'My songs', 'History'], tiles: ['My file', 'Warm up', 'Just sing'], empty: 'Add a song, or just sing.', recent: 'Recent songs', seeAll: 'See all', resume: 'Keep singing' },
+  ja: { title: '今日の練習', tabs: ['ホーム', '自分の曲', '記録'], tiles: ['自分のファイル', 'ウォームアップ', '自由に歌う'], empty: '曲を追加するか、そのまま歌ってみましょう', recent: '最近の曲', seeAll: 'すべて表示', resume: '続きを歌う' },
+  'zh-CN': { title: '今日练习', tabs: ['首页', '我的歌曲', '记录'], tiles: ['我的文件', '热身', '自由演唱'], empty: '添加一首歌，或直接开唱', recent: '最近的歌曲', seeAll: '查看全部', resume: '继续演唱' },
+  'zh-TW': { title: '今日練習', tabs: ['首頁', '我的歌曲', '記錄'], tiles: ['我的檔案', '暖身', '自由演唱'], empty: '新增一首歌，或直接開唱', recent: '最近的歌曲', seeAll: '查看全部', resume: '繼續演唱' },
+  es: { title: 'Práctica de hoy', tabs: ['Inicio', 'Canciones', 'Historial'], tiles: ['Mi archivo', 'Calentar', 'Canto libre'], empty: 'Añade una canción o canta sin más', recent: 'Recientes', seeAll: 'Ver todas', resume: 'Seguir cantando' }
 };
 
 const BUILTIN_NAMES: Record<Locale, string> = {
@@ -190,11 +190,11 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
   });
 
   describe('the tabs', () => {
-    it('are on Home and My songs only, the current one marked, and not on Practice, Settings or a result', async () => {
+    it('are Home, My songs and History only, the current one marked, and not on Practice, Settings or a result', async () => {
       const app = mount({ onOpenTemplate: async () => createTemplate(), onListRecordings: async () => [] });
       app.setTemplates([createTemplate()]);
 
-      expect(tabs()).toHaveLength(2);
+      expect(tabs()).toHaveLength(3);
       expect(element('[data-action="open-home"]').getAttribute('aria-current')).toBe('page');
       expect(element('[data-action="open-my-songs"]').hasAttribute('aria-current')).toBe(false);
 
@@ -202,6 +202,11 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
       expect(view()).toBe('my-songs');
       expect(element('[data-action="open-my-songs"]').getAttribute('aria-current')).toBe('page');
       expect(element('[data-action="open-home"]').hasAttribute('aria-current')).toBe(false);
+
+      click('[data-tab-bar] [data-action="open-history"]');
+      expect(view()).toBe('history');
+      expect(element('[data-action="open-history"]').getAttribute('aria-current')).toBe('page');
+      expect(element('[data-action="open-my-songs"]').hasAttribute('aria-current')).toBe(false);
 
       click('[data-tab-bar] [data-action="open-home"]');
       expect(view()).toBe('home');

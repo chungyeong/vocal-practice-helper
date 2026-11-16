@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reviewAudioStartSec, reviewSourceSecAt, temporarySegment } from '../../src/practice/take-review-playback';
+import { compareAudioSec, reviewAudioStartSec, reviewSourceSecAt, temporarySegment } from '../../src/practice/take-review-playback';
 
 // redesign-2026-11.md §6 R3-2 재생: (spot − A) ÷ speed + passStartAudioMs − 0.5 s; 부분만 연습: ±1 s inside A–B and the song.
 describe('where the take audio starts for a spot', () => {
@@ -62,5 +62,21 @@ describe('the temporary section around a spot', () => {
     const tail = temporarySegment(19.99, section, 200);
     expect(tail.endSec).toBe(20);
     expect(tail.startSec).toBeCloseTo(18.99, 9);
+  });
+});
+
+describe('where the take audio is heard at a song time (comparison)', () => {
+  const base = { passStartAudioMs: 250, sectionStartSec: 10, sourceSec: 12, tempoRate: 1 };
+
+  it('is the pass start plus the time since the section start at the tempo, with no lead-in', () => {
+    expect(compareAudioSec(base)).toBeCloseTo(0.25 + 2, 9);
+    expect(compareAudioSec({ ...base, tempoRate: 0.5 })).toBeCloseTo(0.25 + 4, 9);
+    expect(compareAudioSec({ ...base, tempoRate: 0.75 })).toBeCloseTo(0.25 + 2 / 0.75, 9);
+    expect(compareAudioSec({ ...base, sourceSec: 10 })).toBeCloseTo(0.25, 9);
+  });
+
+  it('is null without a pass start and never negative', () => {
+    expect(compareAudioSec({ ...base, passStartAudioMs: null })).toBeNull();
+    expect(compareAudioSec({ ...base, passStartAudioMs: 0, sourceSec: 9 })).toBe(0);
   });
 });
