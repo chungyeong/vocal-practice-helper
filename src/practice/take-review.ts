@@ -84,6 +84,8 @@ export interface TakeReview {
   /** All spots found; `spots` is at most three of them in time order. */
   spotCount: number;
   spots: OffSpot[];
+  /** Every spot found, in time order (the comparison with another take uses all of them, not the listed three). */
+  allSpots: OffSpot[];
   longNotes: LongNoteStats | null;
   detail: { onTargetPercent: number; meanDeviationCents: number } | null;
   referenceNotes: ReferenceNote[];
@@ -123,6 +125,7 @@ export function reviewTake(input: ReviewTake): TakeReview {
     shortVoice,
     spotCount: spots.length,
     spots: pickListedSpots(spots),
+    allSpots: spots,
     longNotes: shortVoice ? null : longNoteStats(hasReference ? referencedNotes(frames, referenceNotes) : freeNotes(frames), section?.startSec ?? 0),
     detail: hasReference && !shortVoice && section ? detailOf(input.pitchSamples, section, reference, take.semitones) : null,
     referenceNotes,
@@ -459,6 +462,58 @@ export function pickPreviousTake(cur: ReviewTake, all: readonly ReviewTake[]): R
     }
   }
   return newest !== null && !reviewTake(newest).shortVoice ? newest : null;
+}
+
+/**
+ * How much of a stretch of the section the take was sung and how far off it was: the source seconds of the used
+ * frames inside the range (a frame's length is cut at the range end) and the median of their smoothed deviations.
+ * The median is null without a reference or without a frame in the range.
+ */
+export function sungInRange(input: ReviewTake, startSec: number, endSec: number): { coveredSec: number; medianCents: number | null } {
+  const { take } = input;
+  const section = take.section;
+  if (!section) {
+    return { coveredSec: 0, medianCents: null };
+  }
+  const reference = dropShortReferenceExcursions(sortedReference(take.reference));
+  const hasReference = take.reference.some((event) => event.midi !== null);
+  const frames = usedFrames(input.pitchSamples, section, reference, hasReference, take.semitones);
+  applySmoothing(frames);
+  let coveredSec = 0;
+  const inside: number[] = [];
+  for (const frame of frames) {
+    coveredSec += Math.max(0, Math.min(frame.sourceSec + frame.lengthSec, endSec) - Math.max(frame.sourceSec, startSec));
+    if (frame.sourceSec >= startSec && frame.sourceSec < endSec) {
+      inside.push(frame.smoothed);
+    }
+  }
+  return { coveredSec, medianCents: hasReference && inside.length > 0 ? medianOf(inside) : null };
+}
+
+/**
+ * The section takes made before `cur` that a comparison can use, newest first, at most `limit`: the same group as
+ * the last-take comparison, with enough voice and a known pass start (the audio cannot be placed without it).
+ */
+export function olderComparable(cur: ReviewTake, all: readonly ReviewTake[], limit = 20): ReviewTake[] {
+  const older = all
+    .filter((candidate) => candidate.id !== cur.id && candidate.createdAt < cur.createdAt && sameGroup(cur, candidate) && candidate.take.passStartAudioMs !== null)
+    .sort((left, right) => right.createdAt - left.createdAt);
+  const found: ReviewTake[] = [];
+  for (const candidate of older) {
+    if (found.length >= limit) {
+      break;
+    }
+    if (!reviewTake(candidate).shortVoice) {
+      found.push(candidate);
+    }
+  }
+  return found;
+}
+
+/** The take the comparison screen starts with: the one the last-take comparison uses, when its audio can be placed. */
+export function compareDefault(cur: ReviewTake, all: readonly ReviewTake[]): ReviewTake | null {
+  const previous = pickPreviousTake(cur, all);
+  return previous !== null && previous.take.passStartAudioMs !== null ? previous : null;
 }
 
 export interface TakeComparison {
