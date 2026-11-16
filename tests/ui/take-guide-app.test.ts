@@ -377,7 +377,7 @@ describe('the take as the guide reference of a YouTube section (redesign §6 R3-
       const onSaveTakeGuide = vi.fn<NonNullable<RenderAppOptions['onSaveTakeGuide']>>(async () => 'saved');
       await openCompare({ onSaveTakeGuide });
 
-      expect(root.querySelector('[data-compare-layer] [data-action="review-use-as-guide"]')).not.toBeNull();
+      expect(text('[data-compare-layer] [data-action="review-use-as-guide"]')).toBe('이번 테이크를 기준으로');
       control('[data-compare-layer] [data-action="review-use-as-guide"]').click();
       await settle();
 

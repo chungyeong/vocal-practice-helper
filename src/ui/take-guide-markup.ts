@@ -5,8 +5,9 @@ import { escapeHtml } from './practice-screen';
 /**
  * The area of a take's result that makes it the guide reference of its section (redesign §6 R3-5): the button, the
  * question before it replaces notes, the line that it was saved or not, or the one line that no note could be used.
+ * The comparison words the button for the current take only (the "this time" card).
  */
-export function guideMarkup(locale: AppLocale, view: GuideView | null): string {
+export function guideMarkup(locale: AppLocale, view: GuideView | null, surface: 'review' | 'compare'): string {
   if (view === null) {
     return '';
   }
@@ -20,7 +21,7 @@ export function guideMarkup(locale: AppLocale, view: GuideView | null): string {
   const failed = view.phase === 'failed' ? escapeHtml(copy.saveFailed) : '';
   const disabled = view.phase === 'saving' ? ' disabled' : '';
   const dialog = view.phase === 'confirm' ? replaceDialogMarkup(locale) : '';
-  return `<div class="take-guide" data-guide><button class="button button-secondary" type="button" data-action="review-use-as-guide" data-guide-button${disabled}>${escapeHtml(copy.useAsGuide)}</button>`
+  return `<div class="take-guide" data-guide><button class="button button-secondary" type="button" data-action="review-use-as-guide" data-guide-button${disabled}>${escapeHtml(surface === 'compare' ? copy.useCurrentAsGuide : copy.useAsGuide)}</button>`
     + `<p class="take-guide-message" data-guide-message role="status">${failed}</p>${dialog}</div>`;
 }
 

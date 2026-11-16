@@ -1312,6 +1312,8 @@ export function rangeTestCopy(locale: AppLocale): RangeTestCopy {
 export interface GuideCopy {
   /** The button in the take result, and the line that replaces it when no note was held long enough. */
   useAsGuide: string;
+  /** The same button in the comparison, where it applies to the current take only. */
+  useCurrentAsGuide: string;
   noNotes: string;
   /** The question asked before a guide replaces notes already in the section, and its two buttons. */
   replaceQuestion: string;
@@ -1332,6 +1334,7 @@ export interface GuideCopy {
 const guideMessages: Record<AppLocale, GuideCopy> = {
   ko: {
     useAsGuide: '이 테이크를 기준으로',
+    useCurrentAsGuide: '이번 테이크를 기준으로',
     noNotes: '기준으로 쓸 만큼 길게 머문 음이 없었어요',
     replaceQuestion: '이 구간의 기준을 이 테이크로 바꿀까요?',
     replaceYes: '바꾸기',
@@ -1347,6 +1350,7 @@ const guideMessages: Record<AppLocale, GuideCopy> = {
   },
   en: {
     useAsGuide: 'Use this take as the guide',
+    useCurrentAsGuide: 'Use the current take as guide',
     noNotes: 'No note was held long enough to use as a guide',
     replaceQuestion: 'Replace the guide here with this take?',
     replaceYes: 'Replace',
@@ -1362,6 +1366,7 @@ const guideMessages: Record<AppLocale, GuideCopy> = {
   },
   ja: {
     useAsGuide: 'このテイクを基準にする',
+    useCurrentAsGuide: '今回のテイクを基準にする',
     noNotes: '基準にできるほど長く保った音がありませんでした',
     replaceQuestion: 'この区間の基準をこのテイクに置き換えますか？',
     replaceYes: '置き換える',
@@ -1377,6 +1382,7 @@ const guideMessages: Record<AppLocale, GuideCopy> = {
   },
   'zh-CN': {
     useAsGuide: '以此录音为基准',
+    useCurrentAsGuide: '以这次录音为基准',
     noNotes: '没有停留得足够久、可作基准的音',
     replaceQuestion: '把这一段的基准换成这条录音吗？',
     replaceYes: '替换',
@@ -1392,6 +1398,7 @@ const guideMessages: Record<AppLocale, GuideCopy> = {
   },
   'zh-TW': {
     useAsGuide: '以此錄音為基準',
+    useCurrentAsGuide: '以這次錄音為基準',
     noNotes: '沒有停留得足夠久、可作基準的音',
     replaceQuestion: '把這一段的基準換成這則錄音嗎？',
     replaceYes: '取代',
@@ -1407,6 +1414,7 @@ const guideMessages: Record<AppLocale, GuideCopy> = {
   },
   es: {
     useAsGuide: 'Usar esta toma como guía',
+    useCurrentAsGuide: 'Usar la toma actual como guía',
     noNotes: 'Ninguna nota se mantuvo lo bastante para usarla de guía',
     replaceQuestion: '¿Cambiar la guía del tramo por esta toma?',
     replaceYes: 'Cambiar',

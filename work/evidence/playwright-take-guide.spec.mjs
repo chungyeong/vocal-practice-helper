@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
-import { guideCopy, mrSearchKeyWord, youtubeCopy } from '../../src/i18n/catalog.ts';
+import { guideCopy, youtubeCopy } from '../../src/i18n/catalog.ts';
 import { recordingFor, TakeRig } from '../../tests/practice/fixtures/take-review-rig.ts';
 
 // Redesign 2026-11 §6 "R3-5 구현 기준" in the production build: a take of a YouTube song becomes the guide reference of
@@ -291,6 +291,7 @@ test.describe('the comparison', () => {
     await openFullScreen(page, 'now');
     await page.locator('[data-action="review-compare"]').click();
     await expect(page.locator('[data-compare-layer]')).toBeVisible();
+    await expect(page.locator('[data-compare-layer] [data-action="review-use-as-guide"]')).toHaveText('이번 테이크를 기준으로');
 
     await page.locator('[data-compare-layer] [data-action="review-use-as-guide"]').click();
 
@@ -407,7 +408,7 @@ test.describe('a blocked video', () => {
     const search = page.locator('[data-youtube-search]');
     await expect(search).toBeVisible();
     const href = await search.getAttribute('href');
-    expect(href).toBe(`https://www.youtube.com/results?search_query=${encodeURIComponent(`Karaoke Song MR ${mrSearchKeyWord(-5)}`)}`);
+    expect(href).toBe(`https://www.youtube.com/results?search_query=${encodeURIComponent('Karaoke Song MR -5키')}`);
   });
 });
 

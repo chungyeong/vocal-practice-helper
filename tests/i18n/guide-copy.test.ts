@@ -8,6 +8,7 @@ function lines(locale: AppLocale): Record<string, string> {
   const copy = guideCopy(locale);
   return {
     useAsGuide: copy.useAsGuide,
+    useCurrentAsGuide: copy.useCurrentAsGuide,
     noNotes: copy.noNotes,
     replaceQuestion: copy.replaceQuestion,
     replaceYes: copy.replaceYes,
@@ -45,6 +46,7 @@ describe('the guide copy of a take', () => {
   it.each(APP_LOCALES)('tells the saved, failed and none lines and the two questions apart in %s', (locale) => {
     const all = lines(locale);
     expect(new Set([all.saved, all.saveFailed, all.noNotes, all.useAsGuide]).size).toBe(4);
+    expect(all.useCurrentAsGuide, locale).not.toBe(all.useAsGuide);
     expect(new Set([all.replaceQuestion, all.releaseQuestion]).size).toBe(2);
     expect(new Set([all.keyChipDown, all.keyChipUp]).size).toBe(2);
   });
@@ -57,6 +59,7 @@ describe('the guide copy of a take', () => {
   it('words the Korean lines as the SDD gives them', () => {
     const copy = guideCopy('ko');
     expect(copy.useAsGuide).toBe('이 테이크를 기준으로');
+    expect(copy.useCurrentAsGuide).toBe('이번 테이크를 기준으로');
     expect(copy.noNotes).toBe('기준으로 쓸 만큼 길게 머문 음이 없었어요');
     expect(copy.replaceQuestion).toBe('이 구간의 기준을 이 테이크로 바꿀까요?');
     expect(copy.saved).toBe('이 구간의 기준으로 저장했어요');

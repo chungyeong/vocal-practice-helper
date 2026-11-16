@@ -42,7 +42,7 @@ function cardsMarkup(model: TakeCompareModel): string {
     + `<span class="compare-card-spots" data-compare-card-spots>${escapeHtml(spotsText(model.locale, card))}</span>`;
   const now = `<section class="compare-card compare-card-now" data-compare-card="now" aria-label="${escapeAttribute(copy.now)}"><span class="compare-card-label"><span class="compare-swatch compare-swatch-now" aria-hidden="true"></span>${escapeHtml(copy.now)}</span>${body(model.now)}</section>`;
   const then = `<button class="compare-card compare-card-then" type="button" data-compare-card="then" data-action="compare-pick-then" aria-expanded="${model.picking}" aria-label="${escapeAttribute(copy.pickThen)}"><span class="compare-card-label"><span class="compare-swatch compare-swatch-then" aria-hidden="true"></span>${escapeHtml(copy.then)}</span>${body(model.then)}</button>`;
-  return `<div class="compare-cards">${now}${then}</div>${guideMarkup(model.locale, model.guide ?? null)}`;
+  return `<div class="compare-cards">${now}${then}</div>${guideMarkup(model.locale, model.guide ?? null, 'compare')}`;
 }
 
 function pickerMarkup(model: TakeCompareModel): string {

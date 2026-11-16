@@ -174,7 +174,7 @@ function actionsMarkup(model: TakeReviewModel): string {
     ? `<button class="button button-secondary" type="button" data-action="review-practice-spot">${escapeHtml(copy.practiceSpot(formatReviewTime(spot.offsetSec)))}</button>`
     : '';
   const compare = model.canCompare && !model.review.shortVoice ? compareButtonMarkup(model.locale) : '';
-  return `<div class="take-review-actions" data-review-actions><button class="button button-primary button-wide" type="button" data-action="review-sing-again">${escapeHtml(copy.singAgain)}</button>${practice}${compare}${guideMarkup(model.locale, model.guide ?? null)}</div>`;
+  return `<div class="take-review-actions" data-review-actions><button class="button button-primary button-wide" type="button" data-action="review-sing-again">${escapeHtml(copy.singAgain)}</button>${practice}${compare}${guideMarkup(model.locale, model.guide ?? null, 'review')}</div>`;
 }
 
 function detailsMarkup(model: TakeReviewModel): string {

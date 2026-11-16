@@ -4,15 +4,15 @@ import { guideCopy } from '../../src/i18n/catalog';
 import { guideMarkup } from '../../src/ui/take-guide-markup';
 
 // redesign-2026-11.md §6 R3-5: what the button area of a take shows in each phase.
-function render(view: Parameters<typeof guideMarkup>[1], locale: Parameters<typeof guideMarkup>[0] = 'ko'): HTMLElement {
+function render(view: Parameters<typeof guideMarkup>[1], locale: Parameters<typeof guideMarkup>[0] = 'ko', surface: Parameters<typeof guideMarkup>[2] = 'review'): HTMLElement {
   const host = document.createElement('div');
-  host.innerHTML = guideMarkup(locale, view);
+  host.innerHTML = guideMarkup(locale, view, surface);
   return host;
 }
 
 describe('the guide area of a take', () => {
   it('shows nothing without an offer', () => {
-    expect(guideMarkup('ko', null)).toBe('');
+    expect(guideMarkup('ko', null, 'review')).toBe('');
   });
 
   it('shows the one line instead of the button when no note was held long enough', () => {
@@ -56,6 +56,13 @@ describe('the guide area of a take', () => {
     expect(dialog?.querySelector('[data-action="cancel-guide-replace"]')?.textContent).toBe('취소');
     expect(dialog?.querySelector('[data-action="confirm-guide-replace"]')?.textContent).toBe('바꾸기');
     expect(dialog?.getAttribute('aria-labelledby')).toBe(dialog?.querySelector('h2')?.id);
+  });
+
+  it.each(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)('words the button for the current take only in the comparison, in %s', (locale) => {
+    const copy = guideCopy(locale);
+    const button = (surface: 'review' | 'compare') => render({ offer: 'button', phase: 'idle' }, locale, surface).querySelector('[data-action="review-use-as-guide"]')?.textContent;
+    expect(button('compare')).toBe(copy.useCurrentAsGuide);
+    expect(button('review')).toBe(copy.useAsGuide);
   });
 
   it.each(['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)('writes the lines in %s', (locale) => {
