@@ -3650,8 +3650,9 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     const buttonState = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-action="toggle-recording"]')?.dataset.recordingState;
 
     /** Opens a new YouTube song, arms the record button and plays until the take records. */
-    async function recordYouTubeTake(root: HTMLElement, tempoRate = 1): Promise<void> {
-      await addFromLink(root);
+    async function recordYouTubeTake(root: HTMLElement, tempoRate = 1, beforeRecording?: (song: PracticeTemplate) => Promise<void>): Promise<void> {
+      const song = await addFromLink(root);
+      await beforeRecording?.(song);
       await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
       harness.appOptions?.onTempoRateChange?.(tempoRate);
       click(root, '[data-action="toggle-recording"]');
@@ -3685,6 +3686,27 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
       expect(player().calls).toContain('rate:0.75');
       expect(take.take).toMatchObject({ mode: 'section', section: { startSec: 0, endSec: 200 }, semitones: 0, tempoRate: 0.75, source: 'youtube', reference: [] });
       expect(take.pitchSamples).toEqual([expect.objectContaining({ sourceTimeSec: 50 })]);
+    });
+
+    it('copies the guide reference made from an earlier take into the reference of the new take, through the real take path', async () => {
+      const root = await boot();
+      await recordYouTubeTake(root, 1, async (song) => {
+        const onSaveTakeGuide = harness.appOptions?.onSaveTakeGuide;
+        if (!onSaveTakeGuide) {
+          throw new Error('the app has no guide writer');
+        }
+        const section = { startSec: 0, endSec: 200 };
+        const guide = [{ timeSec: 20, midi: 62, origin: 'take' as const }, { timeSec: 24, midi: null, origin: 'take' as const }];
+        await expect(onSaveTakeGuide(song.id, section, guide, true)).resolves.toBe('saved');
+      });
+      player().timeSec = 50;
+      startedMonitor().onPitch?.({ timestampMs: 9_000, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
+
+      player().tap(0);
+      await takeSheetShown(root, { timeout: 6_000 });
+
+      const take = await savedTake();
+      expect(take.take?.reference).toEqual([{ timeSec: 20, midi: 62, origin: 'take' }, { timeSec: 24, midi: null, origin: 'take' }]);
     });
 
     it('saves the rate 1 when the player cannot play the rate that was asked for', async () => {

@@ -291,6 +291,19 @@ describe('a YouTube song in Practice with a reference made from a take (redesign
     });
   });
 
+  describe('the lane of a reference made from a take', () => {
+    it('draws it like a manual reference with no estimate badge, unlike one that was analysed', async () => {
+      await openSheetWith();
+      expect(root.querySelector('[data-reference-curve]')).not.toBeNull();
+      expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
+    });
+
+    it('shows the estimate badge for the same notes when they come from an analysis', async () => {
+      await openSheetWith({}, youtubeSong({ referencePitches: REFERENCE.map((event) => ({ ...event, origin: 'analysis' as const })) }));
+      expect(root.querySelector('[data-reference-estimate-badge]')).not.toBeNull();
+    });
+  });
+
   describe('the release question closes when the student leaves', () => {
     const row = () => root.querySelector<HTMLElement>('[data-guide-release-row]');
     const dialog = () => root.querySelector('[data-guide-release-dialog]');

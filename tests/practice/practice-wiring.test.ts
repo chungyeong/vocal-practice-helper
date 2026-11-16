@@ -7,7 +7,7 @@ import { createPracticeWiring, type PracticeWiringDependencies } from '../../src
 import { BUILTIN_WARMUP_ID } from '../../src/practice/warmup-template';
 import { builtinWarmupName, newSongName, type AppLocale } from '../../src/i18n/catalog';
 import { isYouTubeTemplate, LocalPracticeStore, type PracticeTemplate } from '../../src/storage/local-store';
-import { guideEventsOf, referenceEventsForSection, replaceReferenceInSection, type ReferencePitchEvent } from '../../src/practice/reference-pitch';
+import { guideEventsOf, referenceEventsForSection, removeOriginInSection, replaceReferenceInSection, type ReferencePitchEvent } from '../../src/practice/reference-pitch';
 import type { ReferenceAnalysisOptions } from '../../src/audio/reference-analysis';
 import type { PracticeVisitFailure } from '../../src/ui/app';
 import { noteToMidi } from '../../src/ui/pitch-chart';
@@ -2018,7 +2018,7 @@ describe('saved sections, key and tempo saves and the last practice song (redesi
 // time, the automatic reference of an opened song and opening a song with a range from 내 곡. Deciding tests (a)-(o) of
 // the R1-4a plan are named in each title.
 describe('R1-4 wiring (redesign §4 R1-4)', () => {
-  type WriteKind = 'segment' | 'last-practiced' | 'reference' | 'guide';
+  type WriteKind = 'segment' | 'last-practiced' | 'reference' | 'guide' | 'release';
   interface PendingWrite {
     kind: WriteKind;
     templateId: string;
@@ -2101,9 +2101,7 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       updateTemplateLastPracticedAt: (templateId, at) => write('last-practiced', templateId, at, { lastPracticedAt: at }),
       updateTemplateReferencePitches: (templateId, referencePitches, updatedAt) => write('reference', templateId, referencePitches, { referencePitches, updatedAt }),
       replaceTemplateReferenceInSection: (templateId, section, guide, updatedAt) => write('guide', templateId, { section, guide }, () => ({ referencePitches: replaceReferenceInSection(records.get(templateId)?.referencePitches ?? [], section, guide), updatedAt })),
-      removeTemplateReferenceOrigin: async (): Promise<never> => {
-        throw new Error('This test removes no guide reference');
-      }
+      removeTemplateReferenceOrigin: (templateId, section, origin, updatedAt) => write('release', templateId, { section, origin }, () => ({ referencePitches: removeOriginInSection(records.get(templateId)?.referencePitches ?? [], section, origin), updatedAt }))
     };
     const audio = {
       ...base.audio,
@@ -2192,7 +2190,7 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       await vi.waitFor(() => expect(harness.writesOf('guide')).toHaveLength(1));
       harness.writesOf('guide')[0]?.resolve();
       await expect(guide).resolves.toBe('saved');
-      expect(harness.records.get('a')?.referencePitches).toEqual(GUIDE);
+      expect(harness.records.get('a')?.referencePitches).toEqual([{ timeSec: 10, midi: null, origin: 'take' }, { timeSec: 11, midi: 60, origin: 'take' }, { timeSec: 13, midi: null, origin: 'take' }]);
     });
 
     it('lets a later range save wait until the guide write settled', async () => {
@@ -2211,6 +2209,25 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       await vi.waitFor(() => expect(harness.writesOf('segment')).toHaveLength(1));
       harness.writesOf('segment')[0]?.resolve();
       await range;
+    });
+
+    it('starts a release only after an earlier range save settled', async () => {
+      const harness = createR14Harness([{ ...songTemplate('a'), referencePitches: GUIDE }]);
+      await openInPractice(harness, 'a');
+      const range = harness.handlers.onPracticeRangeChange('a', { startSec: 5, endSec: 30, sourceDurationSec: 120 });
+      await ticks();
+
+      const release = harness.handlers.onReleaseTakeGuide('a', SECTION);
+      await ticks();
+
+      expect(harness.writesOf('segment')).toHaveLength(1);
+      expect(harness.writesOf('release')).toHaveLength(0);
+      harness.writesOf('segment')[0]?.resolve();
+      await range;
+      await vi.waitFor(() => expect(harness.writesOf('release')).toHaveLength(1));
+      harness.writesOf('release')[0]?.resolve();
+      await release;
+      expect(harness.records.get('a')?.referencePitches).toEqual([]);
     });
 
     it('keeps the first guide when a second one is asked before the first settled', async () => {
@@ -2966,6 +2983,7 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
       const stored = (await harness.stored(song.id)).referencePitches;
       expect(timesOf(stored)).toEqual([[5, 70], [10, null], [11, 60], [13, null], [14, 62], [16, null], [20, 70]]);
       expect(harness.view.setPracticeReference).toHaveBeenLastCalledWith(song.id, stored);
+      expect(harness.view.setTemplates).toHaveBeenLastCalledWith([expect.objectContaining({ id: song.id, referencePitches: stored })]);
       expect(harness.wiring.currentTemplate()?.referencePitches).toEqual(stored);
       expect(harness.wiring.frameTarget(12)).toEqual({ midi: 60, kind: 'manual' });
       expect(harness.wiring.frameTarget(13.5)).toBeNull();
@@ -3079,6 +3097,7 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
       expect(timesOf(stored)).toEqual([[8, 50], [10, null], [12, 55], [20, 55]]);
       expect(harness.wiring.currentTemplate()?.referencePitches).toEqual(stored);
       expect(harness.view.setPracticeReference).toHaveBeenLastCalledWith(song.id, stored);
+      expect(harness.view.setTemplates).toHaveBeenLastCalledWith([expect.objectContaining({ id: song.id, referencePitches: stored })]);
       expect(harness.wiring.frameTarget(15)).toEqual({ midi: 55, kind: 'manual' });
     });
 

@@ -701,6 +701,16 @@ describe('guideNotesOfTake', () => {
     expect(notesOf(new TakeRig().sing(A, A + 0.6, 60, 51).mark(A + 0.6))[0].midi).toBe(61);
   });
 
+  it('smooths the frames like the result of the take: one frame cracked by 60 cents inside a held note does not split it', () => {
+    const notes = notesOf(new TakeRig().sing(A, A + 0.6, 60, 0).frame(A + 0.6, 60, 60).sing(A + 0.7, A + 1.3, 60, 0).mark(A + 1.3));
+    expect(notes.map((note) => note.midi)).toEqual([60]);
+  });
+
+  it('takes the median, not the mean, of the stretch: 0.3 s at +20 cents then 0.9 s at +55 cents is 61', () => {
+    const notes = notesOf(new TakeRig().sing(A, A + 0.3, 60, 20).sing(A + 0.3, A + 1.2, 60, 55).mark(A + 1.2));
+    expect(notes.map((note) => note.midi)).toEqual([61]);
+  });
+
   it('makes one note per stretch and a stretch ends at a break over 250 ms between frames', () => {
     const notes = notesOf(new TakeRig().sing(A, A + 0.6, 60, 0).sing(A + 0.9, A + 1.5, 60, 0).mark(A + 1.5));
     expect(notes).toHaveLength(2);
@@ -721,6 +731,7 @@ describe('guideNotesOfTake', () => {
     expect(notesOf(new TakeRig().sing(A, A + 0.6, 23, 0).mark(A + 0.6))).toHaveLength(0);
     expect(notesOf(new TakeRig().sing(A, A + 0.6, 109, 0).mark(A + 0.6))).toHaveLength(0);
     expect(notesOf(new TakeRig().sing(A, A + 0.6, 24, 0).mark(A + 0.6))[0].midi).toBe(24);
+    expect(notesOf(new TakeRig().sing(A, A + 0.6, 108, 0).mark(A + 0.6))[0].midi).toBe(108);
     expect(notesOf(new TakeRig({ semitones: 5 }).sing(A, A + 0.6, 24, 0).mark(A + 0.6))[0].midi).toBe(24);
     expect(notesOf(new TakeRig({ semitones: 5 }).sing(A, A + 0.6, 23, 0).mark(A + 0.6))).toHaveLength(0);
   });

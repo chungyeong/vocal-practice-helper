@@ -114,7 +114,7 @@ describe('the guide state of a surface', () => {
     expect(controller.view('review')?.phase).toBe('saved');
   });
 
-  it('presses once for a double press, and ignores a press while it is saved, asked or has no button', async () => {
+  it('presses once for a double press, and ignores a press while it is asked or has no button', async () => {
     const { controller, save } = harness('needs-confirm');
     const take = youtubeTake();
     controller.begin('review', take, reviewTake(take));
@@ -128,6 +128,21 @@ describe('the guide state of a surface', () => {
     controller.cancel('compare');
     controller.press('compare');
     expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a press once it is saved: the saved line has no button, so nothing is written twice', async () => {
+    const { controller, save } = harness('saved');
+    const take = youtubeTake();
+    controller.begin('review', take, reviewTake(take));
+    controller.press('review');
+    await settle();
+    expect(controller.view('review')?.phase).toBe('saved');
+
+    controller.press('review');
+    await settle();
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(controller.view('review')?.phase).toBe('saved');
   });
 
   it('forgets the state when the surface ends or another take begins, and a late answer changes nothing', async () => {

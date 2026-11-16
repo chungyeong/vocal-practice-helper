@@ -1283,6 +1283,22 @@ describe('LocalPracticeStore', () => {
         expect(updated).toMatchObject({ ...createTemplate({ createdAt: 5 }), tempoRate: 0.8, updatedAt: 9 });
       });
 
+      it('keeps the reference of the song when a take of it is deleted, and removes it with the song', async () => {
+        await store.saveTemplate(createTemplate());
+        await store.replaceTemplateReferenceInSection('song-template', section, guide, 9);
+        const draft = createDraft({ id: 'take-of-song' });
+        await store.startRecordingDraft(draft);
+        await store.appendRecordingChunk(draft.id, new Blob(['take'], { type: 'audio/webm' }));
+        await store.finalizeRecording(draft.id, 1_000);
+
+        await store.deleteRecording(draft.id);
+
+        expect((await store.getTemplate('song-template'))?.referencePitches).toEqual(guide);
+        await store.deleteTemplate('song-template');
+        await expect(store.getTemplate('song-template')).resolves.toBeNull();
+        expect(await readStoredRecord('song-template')).toBeUndefined();
+      });
+
       it('rejects a missing song and a warm-up without creating or changing anything', async () => {
         await expect(store.replaceTemplateReferenceInSection('missing-song', section, guide, 2)).rejects.toSatisfy(isTemplateNotFoundError);
         await expect(store.getTemplate('missing-song')).resolves.toBeNull();

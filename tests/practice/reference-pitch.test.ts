@@ -931,6 +931,18 @@ describe('replacing and releasing with the rounding of stored times and the stat
     expect(heldMidi(result, 25.5)).toBeNull();
   });
 
+  it('keeps an event whose time is not a finite number untouched, after the ordered events, in a save and in a release', () => {
+    const broken: ReferencePitchEvent = { timeSec: Number.NaN, midi: 61, origin: 'manual' };
+    const section = { startSec: 10, endSec: 20 };
+
+    const saved = replaceReferenceInSection([broken, { timeSec: 5, midi: 70, origin: 'manual' }], section, guideEventsOf([{ startSec: 12, endSec: 15, midi: 60 }], section));
+    const released = removeOriginInSection([{ timeSec: 12, midi: 62, origin: 'take' }, broken], section, 'take');
+
+    expect(saved.at(-1)).toBe(broken);
+    expect(released.at(-1)).toBe(broken);
+    expect(released.filter((event) => Number.isFinite(event.timeSec)).every((event) => event.timeSec >= 20)).toBe(true);
+  });
+
   it('keeps the other origins of the released range and the rest of the reference as the very same objects', () => {
     const manual: ReferencePitchEvent = { timeSec: 13, midi: 63, origin: 'manual' };
     const outside: ReferencePitchEvent = { timeSec: 30, midi: 50, origin: 'take' };
