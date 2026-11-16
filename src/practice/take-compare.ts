@@ -30,10 +30,10 @@ export type ChangeLine =
   | { kind: 'long-notes'; mark: '✓' | '▲'; from: number; to: number }
   | ({ kind: 'spot-still'; mark: '▲' } & SpotLine);
 
-/** How many seconds two spots share on the song's time axis. */
+/** How many seconds two spots share on the song's time axis; a spot spans its first to its last frame, gaps inside included. */
 export function overlapSec(left: OffSpot, right: OffSpot): number {
   const start = Math.max(left.startSec, right.startSec);
-  const end = Math.min(left.startSec + left.durationSec, right.startSec + right.durationSec);
+  const end = Math.min(left.endSec, right.endSec);
   return Math.max(0, end - start);
 }
 
@@ -57,8 +57,8 @@ export function changeLines(now: ReviewTake, then: ReviewTake): ChangeLine[] {
       if (shared) {
         continue;
       }
-      const sung = sungInRange(now, spot.startSec, spot.startSec + spot.durationSec);
-      if (sung.medianCents !== null && sung.coveredSec + EPSILON >= SUNG_SHARE * spot.durationSec && Math.abs(sung.medianCents) <= ZONE_CENTS + EPSILON) {
+      const sung = sungInRange(now, spot.startSec, spot.endSec);
+      if (sung.medianCents !== null && sung.coveredSec + EPSILON >= SUNG_SHARE * (spot.endSec - spot.startSec) && Math.abs(sung.medianCents) <= ZONE_CENTS + EPSILON) {
         fixed.push({ kind: 'spot-fixed', mark: '✓', ...spotLine(spot) });
       }
     }

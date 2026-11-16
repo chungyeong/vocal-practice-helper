@@ -13,12 +13,15 @@ class FakeAudio {
   playCalls = 0;
   pauseCalls = 0;
   /** Results of play(), consumed per call; a call after the list answers resolved. */
-  plays: Array<'ok' | 'refuse'> = [];
+  plays: Array<'ok' | 'refuse' | 'fail'> = [];
   listeners = new Map<string, Set<() => void>>();
   constructor(readonly url: string) {}
   play(): Promise<void> {
     this.playCalls += 1;
     const result = this.plays.shift() ?? 'ok';
+    if (result === 'fail') {
+      return Promise.reject(new DOMException('cannot decode', 'NotSupportedError'));
+    }
     return result === 'ok' ? Promise.resolve() : Promise.reject(new DOMException('blocked', 'NotAllowedError'));
   }
   pause(): void {
@@ -478,5 +481,183 @@ describe('stopping and closing', () => {
     await flush();
     controller.open({ recording: recordings.get('now') as LocalRecording, songTakes, songName: 'Song', sections: [] });
     expect(revoked).toHaveLength(1);
+  });
+});
+
+/** Makes the next audio the controller creates fail its first play() for a reason other than a blocked autoplay. */
+function failNextAudio(rig: ReturnType<typeof setup>): void {
+  const create = rig.audios.set.bind(rig.audios);
+  rig.audios.set = (url: string, audio: FakeAudio) => {
+    audio.plays = ['fail'];
+    rig.audios.set = create;
+    return create(url, audio);
+  };
+}
+
+describe('a read that was overtaken by choosing another earlier take (fix cycle 1, SDD 세부 결정 4)', () => {
+  it('drops the result of the earlier read and plays the take that was chosen, reading it', async () => {
+    const older = takeAt('older', 100, { passStartAudioMs: 100 });
+    const releases = new Map<string, (recording: LocalRecording | null) => void>();
+    const rig = setup({ extra: [older], read: (id) => new Promise<LocalRecording | null>((resolve) => { releases.set(id, resolve); }) });
+    rig.controller.setListen('then');
+    rig.controller.togglePlay();
+    rig.controller.setPicking(true);
+    rig.controller.pickThen('older');
+    releases.get('then')?.(rig.recordings.get('then') as LocalRecording);
+    await flush();
+    rig.controller.togglePlay();
+    await flush();
+    releases.get('older')?.(rig.recordings.get('older') as LocalRecording);
+    await flush();
+
+    expect(rig.reads).toEqual(['then', 'older']);
+    expect([...rig.audios.entries()].filter(([, audio]) => audio.playCalls > 0).map(([url]) => url)).toEqual(['blob:older']);
+    expect(rig.controller.model('ko', 'both')).toMatchObject({ playing: true, heard: 'then' });
+    expect(rig.audioOf('then')).toBeUndefined();
+  });
+});
+
+describe('playback that fails (fix cycle 1, SDD 세부 결정 4)', () => {
+  it('stops and says it failed when the audio of the heard take raises an error, and does not count it as the end of the section', async () => {
+    const rig = setup();
+    rig.controller.setListen('alternate');
+    rig.controller.togglePlay();
+    await flush();
+    rig.audioOf('now')?.emit('error');
+    await flush();
+
+    expect(rig.controller.model('ko', 'both')).toMatchObject({ playing: false, failed: true, heard: 'now' });
+    expect(rig.audioOf('then')).toBeUndefined();
+  });
+
+  it('does not repeat the section after an error when repeat is on', async () => {
+    const rig = setup();
+    rig.controller.toggleRepeat();
+    rig.controller.togglePlay();
+    await flush();
+    rig.audioOf('now')?.emit('error');
+    await flush();
+
+    expect(rig.controller.model('ko', 'both')).toMatchObject({ playing: false, failed: true });
+    expect(rig.audioOf('now')?.playCalls).toBe(1);
+  });
+
+  it('ignores an error of the take that is not heard', async () => {
+    const rig = setup();
+    rig.controller.setListen('alternate');
+    rig.controller.togglePlay();
+    await flush();
+    (rig.audioOf('now') as FakeAudio).currentTime = 0.25 + 10;
+    rig.tick();
+    await flush();
+    expect(rig.controller.model('ko', 'both')).toMatchObject({ playing: true, heard: 'then' });
+
+    rig.audioOf('now')?.emit('error');
+
+    expect(rig.controller.model('ko', 'both')).toMatchObject({ playing: true, heard: 'then', failed: false });
+  });
+
+  it('stops and says it failed when play() is rejected for a reason other than a blocked autoplay', async () => {
+    const rig = setup();
+    failNextAudio(rig);
+    rig.controller.togglePlay();
+    await flush();
+
+    expect(rig.controller.model('ko', 'both')).toMatchObject({ playing: false, failed: true });
+    expect(rig.audioOf('now')?.pauseCalls).toBeGreaterThan(0);
+  });
+
+  it('keeps the silent pause for a blocked autoplay at the hand-over and clears a failure with the next start', async () => {
+    const rig = setup();
+    failNextAudio(rig);
+    rig.controller.togglePlay();
+    await flush();
+    expect(rig.controller.model('ko', 'both')?.failed).toBe(true);
+    rig.controller.togglePlay();
+    await flush();
+    expect(rig.controller.model('ko', 'both')).toMatchObject({ playing: true, failed: false });
+  });
+});
+
+describe('each take is placed with its own section start (fix cycle 1, SDD 세부 결정 4)', () => {
+  it('places the earlier take with its own start when the heard take changes, with no lead-in', async () => {
+    const rig = setup({ then: { startSec: A + 0.05, endSec: B + 0.05, passStartAudioMs: 400, rate: 0.5 } });
+    rig.controller.setListen('then');
+    rig.controller.seek(A + 2);
+    rig.controller.togglePlay();
+    await flush();
+
+    expect(rig.audioOf('then')?.currentTime).toBeCloseTo(0.4 + (A + 2 - (A + 0.05)) / 0.5, 9);
+  });
+
+  it('follows the earlier take with its own start and ends at its own end', async () => {
+    const rig = setup({ then: { startSec: A + 0.05, endSec: B + 0.05, passStartAudioMs: 400, rate: 0.5 } });
+    rig.controller.setListen('then');
+    rig.controller.togglePlay();
+    await flush();
+    const audio = rig.audioOf('then') as FakeAudio;
+    audio.currentTime = 0.4 + (A + 3 - (A + 0.05)) / 0.5;
+    rig.tick();
+    expect(rig.playheads.at(-1)).toBeCloseTo(A + 3, 9);
+
+    audio.currentTime = 0.4 + (B + 0.05 - (A + 0.05)) / 0.5;
+    rig.tick();
+    expect(rig.controller.model('ko', 'both')).toMatchObject({ playing: false, heard: null });
+  });
+
+  it('hands over to the earlier take at the start of that take', async () => {
+    const rig = setup({ then: { startSec: A + 0.05, endSec: B + 0.05, passStartAudioMs: 400, rate: 0.5 } });
+    rig.controller.setListen('alternate');
+    rig.controller.togglePlay();
+    await flush();
+    (rig.audioOf('now') as FakeAudio).currentTime = 0.25 + 10;
+    rig.tick();
+    await flush();
+
+    expect(rig.audioOf('then')?.currentTime).toBeCloseTo(0.4, 9);
+  });
+});
+
+describe('switching the mode while playing, and the end of the section (fix cycle 1)', () => {
+  it('keeps the take that is heard when the mode changes to the alternate listening, and hands over at its end', async () => {
+    const rig = setup();
+    rig.controller.togglePlay();
+    await flush();
+
+    rig.controller.setListen('alternate');
+    await flush();
+
+    expect(rig.audioOf('now')?.playCalls).toBe(1);
+    expect(rig.audioOf('then')).toBeUndefined();
+    expect(rig.controller.model('ko', 'both')).toMatchObject({ listen: 'alternate', playing: true, heard: 'now' });
+    (rig.audioOf('now') as FakeAudio).currentTime = 0.25 + 10;
+    rig.tick();
+    await flush();
+    expect(rig.controller.model('ko', 'both')).toMatchObject({ playing: true, heard: 'then' });
+  });
+
+  it('starts at the section start when play is pressed with the position at the end of the section', async () => {
+    const rig = setup();
+    rig.controller.seek(B);
+    rig.controller.togglePlay();
+    await flush();
+
+    expect(rig.audioOf('now')?.currentTime).toBeCloseTo(0.25, 9);
+    expect(rig.controller.model('ko', 'both')?.playheadSec).toBe(A);
+  });
+
+  it('ignores a take that is in the songs takes but not in the list of the same condition', async () => {
+    const otherKey = takeAt('key', 120, { semitones: 2 });
+    const rig = setup({ extra: [otherKey] });
+    rig.controller.setListen('then');
+    rig.controller.togglePlay();
+    await flush();
+    const playing = rig.audioOf('then') as FakeAudio;
+
+    rig.controller.pickThen('key');
+
+    expect(rig.controller.model('ko', 'both')?.then.takeId).toBe('then');
+    expect(playing.pauseCalls).toBe(0);
+    expect(rig.controller.model('ko', 'both')?.playing).toBe(true);
   });
 });

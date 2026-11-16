@@ -173,11 +173,12 @@ describe('the History tab through the app (redesign §6 R3-3)', () => {
 
       control('[data-history-row][data-recording-id="a"]').click();
       await vi.waitFor(() => expect(view()).toBe('take-review'));
+      expect(text('.notebook-header [data-action="open-library"]')).toBe('기록');
 
       expect(root.querySelector('[data-review-headline]')).not.toBeNull();
       control('[data-action="open-library"]').click();
       expect(view()).toBe('history');
-      expect(root.querySelector('[data-history-row]')).not.toBeNull();
+      await vi.waitFor(() => expect(root.querySelector('[data-history-row]')).not.toBeNull());
     });
 
     it('opens a free take on the result page, and Android back returns to History', async () => {
@@ -185,6 +186,7 @@ describe('the History tab through the app (redesign §6 R3-3)', () => {
 
       control('[data-history-row]').click();
       await vi.waitFor(() => expect(view()).toBe('result-audio'));
+      expect(text('.notebook-header [data-action="open-library"]')).toBe('기록');
       window.dispatchEvent(new CustomEvent('vocaldrill:back'));
 
       expect(view()).toBe('history');
@@ -257,6 +259,41 @@ describe('the History tab through the app (redesign §6 R3-3)', () => {
       control('[data-tab-bar] [data-action="open-history"]').click();
       await vi.waitFor(() => expect(root.querySelectorAll('[data-history-row]')).toHaveLength(100));
     });
+  });
+
+  it('shows no row of the earlier visit while the new read is not finished, and reads again on every visit (SDD 세부 결정 4)', async () => {
+    const reads: Array<(records: readonly HistoryRecord[]) => void> = [];
+    let first = true;
+    const onListHistory = vi.fn(() => {
+      if (first) {
+        first = false;
+        return Promise.resolve([sectionRecord('a', 2_000), sectionRecord('b', 1_000)]);
+      }
+      return new Promise<readonly HistoryRecord[]>((resolve) => {
+        reads.push(resolve);
+      });
+    });
+    mount([], { onListHistory });
+    control('[data-tab-bar] [data-action="open-history"]').click();
+    await vi.waitFor(() => expect(root.querySelectorAll('[data-history-row]')).toHaveLength(2));
+    control('[data-tab-bar] [data-action="open-home"]').click();
+
+    control('[data-tab-bar] [data-action="open-history"]').click();
+
+    expect(onListHistory).toHaveBeenCalledTimes(2);
+    expect(root.querySelectorAll('[data-history-row]')).toHaveLength(0);
+    expect(text('[data-history-title]')).toBe('기록');
+    expect(root.querySelector('[data-history-empty]')).toBeNull();
+    reads[0]([sectionRecord('b', 1_000)]);
+    await vi.waitFor(() => expect(root.querySelectorAll('[data-history-row]')).toHaveLength(1));
+    expect(text('[data-history-title]')).toBe('기록 · 테이크 1개');
+  });
+
+  it('does not read the audio of any take to list them', async () => {
+    const onOpenSavedRecording = vi.fn(async () => null);
+    await openHistory([sectionRecord('a', 2_000), freeRecord('f', 1_000)], { onOpenSavedRecording });
+    expect(root.querySelectorAll('[data-history-row]')).toHaveLength(2);
+    expect(onOpenSavedRecording).not.toHaveBeenCalled();
   });
 
   it('reports the History view to the ads, whose banner belongs to Home alone', async () => {

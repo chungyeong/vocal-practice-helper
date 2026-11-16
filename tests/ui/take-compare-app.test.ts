@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { renderApp as renderProductionApp, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
-import { takeCompareCopy } from '../../src/i18n/catalog';
+import { appSourceCopy, localizeAppCopy, takeCompareCopy } from '../../src/i18n/catalog';
 import type { SavedSection } from '../../src/domain/sections';
 import type { LocalRecording, PracticeTemplate, RecordingSummary } from '../../src/storage/local-store';
 import type { ReviewTake } from '../../src/practice/take-review';
@@ -53,6 +53,7 @@ class FakeAudio implements ReviewAudio {
   playCalls = 0;
   pauseCalls = 0;
   playResult: Promise<void> = Promise.resolve();
+  private readonly listeners = new Map<string, Set<() => void>>();
   constructor(readonly url: string) {}
   play(): Promise<void> {
     this.playCalls += 1;
@@ -61,8 +62,15 @@ class FakeAudio implements ReviewAudio {
   pause(): void {
     this.pauseCalls += 1;
   }
-  addEventListener(): void {}
-  removeEventListener(): void {}
+  addEventListener(type: string, listener: () => void): void {
+    this.listeners.set(type, (this.listeners.get(type) ?? new Set()).add(listener));
+  }
+  removeEventListener(type: string, listener: () => void): void {
+    this.listeners.get(type)?.delete(listener);
+  }
+  emit(type: string): void {
+    this.listeners.get(type)?.forEach((listener) => listener());
+  }
 }
 
 describe('the comparison of two takes (redesign §6 R3-3, S6)', () => {
@@ -359,8 +367,93 @@ describe('the comparison of two takes (redesign §6 R3-3, S6)', () => {
       control('[data-action="compare-listen"][data-listen="then"]').click();
       control('[data-action="compare-toggle-play"]').click();
 
-      await vi.waitFor(() => expect(text('[data-compare-message]')).not.toBe(''));
+      await vi.waitFor(() => expect(text('[data-compare-message]')).toBe(localizeAppCopy('ko', appSourceCopy.resultPreviewUnavailable)));
       expect(layer()).not.toBeNull();
+      expect(control('[data-action="compare-toggle-play"]').dataset.playing).toBe('false');
+    });
+
+    it('says the same notice when the audio of the take raises an error while it plays, stops, and clears it with the next play', async () => {
+      const app = await openPractice();
+      showNow(app);
+      control('[data-action="review-compare"]').click();
+      control('[data-action="compare-toggle-play"]').click();
+      await vi.waitFor(() => expect(audios.some((audio) => audio.playCalls > 0)).toBe(true));
+      expect(text('[data-compare-message]')).toBe('');
+
+      audios.find((audio) => audio.playCalls > 0)?.emit('error');
+
+      expect(text('[data-compare-message]')).toBe(localizeAppCopy('ko', appSourceCopy.resultPreviewUnavailable));
+      expect(control('[data-action="compare-toggle-play"]').dataset.playing).toBe('false');
+      control('[data-action="compare-toggle-play"]').click();
+      await vi.waitFor(() => expect(text('[data-compare-message]')).toBe(''));
+    });
+
+    it('moves the play position line and its time with the heard take, from the frame loop', async () => {
+      const frames: Array<() => void> = [];
+      vi.stubGlobal('requestAnimationFrame', (callback: () => void) => frames.push(callback));
+      const app = await openPractice();
+      showNow(app);
+      control('[data-action="review-compare"]').click();
+      const line = () => control<SVGLineElement>('[data-compare-playhead]');
+      const startX = line().getAttribute('x1');
+      control('[data-action="compare-toggle-play"]').click();
+      await vi.waitFor(() => expect(audios.some((audio) => audio.playCalls > 0)).toBe(true));
+      const heard = audios.find((audio) => audio.playCalls > 0) as FakeAudio;
+
+      heard.currentTime = 5.25;
+      frames.at(-1)?.();
+
+      expect(text('[data-compare-position]')).toBe('위치 0:05');
+      expect(line().getAttribute('x1')).not.toBe(startX);
+      const left = Number(control('[data-compare-graph]').dataset.graphLeft);
+      const width = Number(control('[data-compare-graph]').dataset.graphWidth);
+      expect(Number(line().getAttribute('x1'))).toBeCloseTo(left + width / 2, 1);
+      expect(line().getAttribute('x2')).toBe(line().getAttribute('x1'));
+    });
+
+    it('goes back to the start of the section with the skip button and turns repeat on and off with its button', async () => {
+      const app = await openPractice();
+      showNow(app);
+      control('[data-action="review-compare"]').click();
+      const graph = control<SVGSVGElement>('[data-compare-graph]');
+      graph.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 150, right: 400, bottom: 150, x: 0, y: 0, toJSON: () => ({}) });
+      graph.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: Number(graph.dataset.graphLeft) + Number(graph.dataset.graphWidth) / 2 }));
+      expect(text('[data-compare-position]')).toBe('위치 0:05');
+
+      control('[data-action="compare-restart"]').click();
+      expect(text('[data-compare-position]')).toBe('위치 0:00');
+
+      expect(control('[data-action="compare-toggle-repeat"]').getAttribute('aria-pressed')).toBe('false');
+      control('[data-action="compare-toggle-repeat"]').click();
+      expect(control('[data-action="compare-toggle-repeat"]').getAttribute('aria-pressed')).toBe('true');
+      control('[data-action="compare-toggle-play"]').click();
+      await vi.waitFor(() => expect(audios.some((audio) => audio.playCalls > 0)).toBe(true));
+      const heard = audios.find((audio) => audio.playCalls > 0) as FakeAudio;
+      heard.emit('ended');
+      await vi.waitFor(() => expect(heard.playCalls).toBe(2));
+      control('[data-action="compare-toggle-repeat"]').click();
+      expect(control('[data-action="compare-toggle-repeat"]').getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('chooses an older take from the list for the then card, closes the list, and plays that take', async () => {
+      const byId = recordings();
+      const oldest = takeOf(THEN_SPOTS, { id: 'oldest', createdAt: 500 });
+      byId.set('oldest', recordingFor(oldest));
+      const app = await openPractice({ onOpenSavedRecording: async (id) => byId.get(id) ?? null });
+      showNow(app, [oldest, THEN(), NOW()]);
+      control('[data-action="review-compare"]').click();
+      expect(text('[data-compare-card="then"] [data-compare-card-line]')).toContain('2번째');
+
+      control('[data-action="compare-pick-then"]').click();
+      expect(Array.from(root.querySelectorAll('[data-action="compare-choose"]')).map((row) => row.getAttribute('data-take-id'))).toEqual(['then', 'oldest']);
+      control('[data-action="compare-choose"][data-take-id="oldest"]').click();
+
+      expect(root.querySelector('[data-compare-picker]')).toBeNull();
+      expect(text('[data-compare-card="then"] [data-compare-card-line]')).toContain('1번째');
+      expect(text('[data-compare-card="then"] [data-compare-card-spots]')).toBe('벗어난 곳 3곳');
+      control('[data-action="compare-listen"][data-listen="then"]').click();
+      control('[data-action="compare-toggle-play"]').click();
+      await vi.waitFor(() => expect(audios.some((audio) => audio.playCalls > 0)).toBe(true));
     });
 
     it('moves the play position to the song time that a tap on the graph points at', async () => {
@@ -401,6 +494,53 @@ describe('the comparison of two takes (redesign §6 R3-3, S6)', () => {
       expect(root.querySelector('.app-shell > :not([data-compare-layer]):not([inert])')).toBeNull();
       control('[data-action="close-compare"]').click();
       expect(root.querySelector('.app-shell > [inert]')).toBeNull();
+    });
+
+    it('leaves Practice as it was: its visit is not ended, the temporary range and its A–B stay, and the microphone keeps running (open and close)', async () => {
+      const onPracticeVisitEnded = vi.fn();
+      const onLeavePractice = vi.fn(() => true);
+      const onStartPitchMonitor = vi.fn();
+      const app = await openPractice({ onPracticeVisitEnded, onLeavePractice, onStartPitchMonitor });
+      await vi.waitFor(() => expect(control('[data-action="toggle-recording"]').disabled).toBe(false));
+      showNow(app);
+      control('[data-action="review-practice-spot"]').click();
+      await vi.waitFor(() => expect(root.querySelector('[data-practice-temporary]')).not.toBeNull());
+      const range = () => [text('[data-action="tap-range-start"]'), text('[data-action="tap-range-end"]'), text('[data-temporary-label]')];
+      const before = range();
+      expect(before[2]).toBe('임시 구간');
+      showNow(app);
+
+      control('[data-action="review-compare"]').click();
+      expect(layer()).not.toBeNull();
+      control('[data-action="close-compare"]').click();
+
+      expect(layer()).toBeNull();
+      expect(view()).toBe('practice');
+      expect(root.querySelector('[data-practice-temporary]')).not.toBeNull();
+      expect(range()).toEqual(before);
+      expect(control('[data-action="toggle-recording"]').disabled).toBe(false);
+      expect(root.querySelector('[data-microphone-gate]')).toBeNull();
+      expect(onPracticeVisitEnded).not.toHaveBeenCalled();
+      expect(onLeavePractice).not.toHaveBeenCalled();
+      expect(onStartPitchMonitor).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the saved range of Practice and a ready microphone through open and close, so the next take starts at once', async () => {
+      const onToggleRecording = vi.fn(async () => 'armed' as const);
+      const app = await openPractice({ onToggleRecording });
+      await vi.waitFor(() => expect(control('[data-action="toggle-recording"]').disabled).toBe(false));
+      const range = () => [text('[data-action="tap-range-start"]'), text('[data-action="tap-range-end"]')];
+      const before = range();
+      showNow(app);
+
+      control('[data-action="review-compare"]').click();
+      control('[data-action="close-compare"]').click();
+
+      expect(range()).toEqual(before);
+      expect(onToggleRecording).not.toHaveBeenCalled();
+      control('[data-action="toggle-recording"]').click();
+      control('[data-action="confirm-start-recording"]').click();
+      await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledTimes(1));
     });
 
     it('keeps Tab inside the layer', async () => {

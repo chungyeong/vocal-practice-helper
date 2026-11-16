@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import { historyCopy } from '../../src/i18n/catalog.ts';
+import { reviewTake } from '../../src/practice/take-review.ts';
 import { TakeRig } from '../../tests/practice/fixtures/take-review-rig.ts';
 
 // Redesign 2026-11 §6 "R3-3 구현 기준", History tab (S8) in the production build: the third tab, the rows grouped by
@@ -78,7 +79,7 @@ function seedStore(page, seed) {
       for (const template of data.templates) {
         transaction.objectStore('templates').put(template);
       }
-      for (const recording of data.recordings) {
+      for (const { emptyBlob, ...recording } of data.recordings) {
         transaction.objectStore('recordings').put({
           width: null,
           height: null,
@@ -88,7 +89,7 @@ function seedStore(page, seed) {
           mimeType: 'audio/wav',
           isFinal: true,
           ...recording,
-          blob: new Blob([Uint8Array.from(atob(data.audio), (character) => character.charCodeAt(0))], { type: 'audio/wav' })
+          blob: emptyBlob ? new Blob([], { type: 'audio/wav' }) : new Blob([Uint8Array.from(atob(data.audio), (character) => character.charCodeAt(0))], { type: 'audio/wav' })
         });
       }
     });
@@ -118,7 +119,8 @@ function mixedLibrary() {
 
 test.describe('the History tab', () => {
   test('is the third tab with the count of all takes, day groups from newest, rows with song, section, key and spots', async ({ page }) => {
-    await seedStore(page, mixedLibrary());
+    const library = mixedLibrary();
+    await seedStore(page, library);
     await page.goto('/');
     await expect(page.locator('[data-tab-bar] button')).toHaveCount(3);
     await page.locator('[data-tab-bar] [data-action="open-history"]').click();
@@ -130,7 +132,12 @@ test.describe('the History tab', () => {
     expect(days.slice(0, 3)).toEqual(['오늘', '어제', '3일 전']);
     const first = rows(page).first();
     await expect(first.locator('.history-first')).toContainText('A long song name');
-    await expect(first.locator('.history-second')).toHaveText(/^Chorus · 원키 · 벗어난 곳 \d+곳$/);
+    const record = library.recordings.find((entry) => entry.id === 'today');
+    const spots = reviewTake({ id: record.id, createdAt: record.createdAt, templateId: record.templateId, take: record.take, pitchSamples: record.pitchSamples }).spotCount;
+    expect(spots).toBeGreaterThan(0);
+    await expect(first.locator('.history-second')).toHaveText(`Chorus · 원키 · ${historyCopy('ko').spots(spots)}`);
+    const quiet = library.recordings.find((entry) => entry.id === 'yesterday');
+    await expect(rows(page).nth(1).locator('.history-second')).toHaveText(`Chorus · 원키 · ${historyCopy('ko').spots(reviewTake({ id: quiet.id, createdAt: quiet.createdAt, templateId: quiet.templateId, take: quiet.take, pitchSamples: quiet.pitchSamples }).spotCount)}`);
     await expect(first.locator('.history-time')).toHaveText(/^\d\d:\d\d$/);
     await expect(rows(page).nth(2).locator('.history-second')).toHaveText('Chorus · 원키 · 기준선 없음');
     await expect(rows(page).nth(3).locator('.history-first')).toHaveText('그냥 불러 보기');
@@ -158,6 +165,25 @@ test.describe('the History tab', () => {
 
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('vocaldrill:back')));
     await expect(currentView(page)).toHaveAttribute('data-view', 'home');
+  });
+
+  test('says a take that cannot be played is unreadable, keeps History and its list, and opens the others', async ({ page }) => {
+    const now = Date.now();
+    await seedStore(page, library([
+      sectionTake('fine', now - 60_000),
+      { id: 'broken', templateId: null, createdAt: now - 120_000, durationMs: 4_000, take: FREE, pitchSamples: [], emptyBlob: true }
+    ]));
+    await page.goto('/');
+    await page.locator('[data-tab-bar] [data-action="open-history"]').click();
+    await expect(rows(page)).toHaveCount(2);
+
+    await page.locator('[data-history-row][data-recording-id="broken"]').click();
+
+    await expect(page.locator('.history-message')).toHaveText(/\S/);
+    await expect(currentView(page)).toHaveAttribute('data-view', 'history');
+    await expect(rows(page)).toHaveCount(2);
+    await page.locator('[data-history-row][data-recording-id="fine"]').click();
+    await expect(currentView(page)).toHaveAttribute('data-view', 'take-review');
   });
 
   test('says there are no takes yet, with where to make one', async ({ page }) => {

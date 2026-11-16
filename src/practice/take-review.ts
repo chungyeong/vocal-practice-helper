@@ -43,7 +43,10 @@ export interface OffSpot {
   startSec: number;
   /** startSec minus the section start. */
   offsetSec: number;
+  /** Seconds of voice in the spot: the frame lengths added up (short unvoiced gaps inside do not count). */
   durationSec: number;
+  /** The song source time the spot's last frame ends at; startSec to endSec is its span, gaps included. */
+  endSec: number;
   direction: 'high' | 'low';
   step: 'semitone' | 'other';
   /** The median of the spot's smoothed deviations, signed. */
@@ -268,6 +271,7 @@ function spotOf(frames: readonly ReviewFrame[], begin: number, end: number, star
     startSec: run[0].sourceSec,
     offsetSec: run[0].sourceSec - startSec,
     durationSec,
+    endSec: run[run.length - 1].sourceSec + run[run.length - 1].lengthSec,
     direction: medianCents > 0 ? 'high' : 'low',
     step: Math.abs(medianCents) <= SEMITONE_MAX_CENTS ? 'semitone' : 'other',
     medianCents,

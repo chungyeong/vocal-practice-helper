@@ -2117,6 +2117,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (leftRename) {
       commitRename(leftRename, leftRename.draft);
     }
+    if (nextView === 'history' && changesView) {
+      // The list of an earlier visit is not shown while the new read runs (redesign §6 R3-3, detail decision 4).
+      historyRecords = null;
+      historyPages = 1;
+    }
     render();
     if (firstPracticeLeave) {
       persistSetting('practiceVisited', () => options.onPracticeVisited?.());

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changeLines, compareCard, overlapSec, thenChoices } from '../../src/practice/take-compare';
+import { changeLines, compareCard, compareGraph, overlapSec, thenChoices } from '../../src/practice/take-compare';
 import { compareDefault, olderComparable, pickPreviousTake, reviewTake, sungInRange, type ReviewTake } from '../../src/practice/take-review';
 import { TakeRig, type RigOptions } from './fixtures/take-review-rig';
 
@@ -30,12 +30,18 @@ function notes(kinds: readonly ('ok' | 'low' | 'high')[], options: RigOptions = 
 }
 
 describe('the spots that count as the same place', () => {
-  const spot = (startSec: number, durationSec: number) => ({ startSec, offsetSec: 0, durationSec, direction: 'low' as const, step: 'semitone' as const, medianCents: -90, targetMidi: 60 });
+  const spot = (startSec: number, durationSec: number, endSec = startSec + durationSec) => ({ startSec, endSec, offsetSec: 0, durationSec, direction: 'low' as const, step: 'semitone' as const, medianCents: -90, targetMidi: 60 });
 
   it('is the seconds the two spots share on the song time axis', () => {
     expect(overlapSec(spot(11, 1), spot(11.7, 1))).toBeCloseTo(0.3, 9);
     expect(overlapSec(spot(11, 1), spot(13, 1))).toBe(0);
     expect(overlapSec(spot(11, 3), spot(12, 0.5))).toBeCloseTo(0.5, 9);
+  });
+
+  it('measures a spot from its first frame to its last frame, the short unvoiced gaps inside included (SDD 세부 결정 4)', () => {
+    // 0.5 s of frames over a span of 1.2 s: the gaps count.
+    expect(overlapSec(spot(11, 0.5, 12.2), spot(11.9, 0.5, 12.4))).toBeCloseTo(0.3, 9);
+    expect(overlapSec(spot(11, 0.5, 12.2), spot(12.3, 0.5, 12.8))).toBe(0);
   });
 });
 
@@ -95,6 +101,42 @@ describe('the lines of what changed', () => {
     expect(reviewTake(broken(60)).allSpots).toHaveLength(0);
     expect(changeLines(broken(60), earlier).filter((line) => line.kind === 'spot-fixed')).toHaveLength(0);
     expect(changeLines(broken(40), earlier).filter((line) => line.kind === 'spot-fixed')).toHaveLength(1);
+  });
+
+  it('takes the span of a spot with short voicing dropouts from its first to its last frame (SDD 세부 결정 4)', () => {
+    const thenRig = new TakeRig({ id: 'then', createdAt: 100 });
+    thenRig.sing(A + 0.5, A + 1.0, 60, 0, 0.02);
+    for (const [from, to] of [[1.0, 1.2], [1.3, 1.5], [1.6, 1.8], [1.9, 2.2]]) {
+      thenRig.sing(A + from, A + to, 60, 100, 0.02);
+      if (to < 2.2) {
+        for (let at = A + to; at < A + to + 0.1 - 1e-9; at += 0.02) {
+          thenRig.mark(at);
+        }
+      }
+    }
+    const earlier = thenRig.sing(A + 2.2, A + 3, 60, 0, 0.02).mark(A + 3).take();
+    const nowRig = new TakeRig({ id: 'now', createdAt: 200 });
+    nowRig.sing(A + 0.5, A + 1.7, 60, 0, 0.02).sing(A + 1.7, A + 2.4, 60, 100, 0.02);
+    const now = nowRig.sing(A + 2.4, A + 3, 60, 0, 0.02).mark(A + 3).take();
+
+    const [earlierSpot] = reviewTake(earlier).allSpots;
+    expect(earlierSpot.endSec).toBeGreaterThan(A + 2.1);
+    expect(earlierSpot.endSec - earlierSpot.startSec).toBeGreaterThan(earlierSpot.durationSec + 0.2);
+    expect(changeLines(now, earlier).map((line) => `${line.kind} ${line.mark}`)).toEqual(['spot-still ▲']);
+  });
+
+  it('does not call a spot fixed when this take has a fourth spot there that the list of three leaves out', () => {
+    const earlier = stretches([[5, 6, -90]]);
+    const rig = new TakeRig();
+    for (const [from, to, deviation] of [[0.5, 1.5, 120], [2, 3, 120], [3.5, 4.5, 120], [5, 5.6, 0], [5.6, 6.1, 90]] as const) {
+      rig.sing(A + from, A + to, 60, deviation).mark(A + to);
+    }
+    const now = rig.sing(A + 8, A + 9.2, 60, 0).mark(A + 9.2).take();
+    expect(reviewTake(now).allSpots).toHaveLength(4);
+    expect(reviewTake(now).spots.map((spot) => spot.startSec)).not.toContain(reviewTake(now).allSpots[3].startSec);
+    const kinds = changeLines(now, earlier).map((line) => line.kind);
+    expect(kinds).toContain('spot-still');
+    expect(kinds).not.toContain('spot-fixed');
   });
 
   it('compares with every spot of the take, not with the listed three', () => {
@@ -279,5 +321,27 @@ describe('the number on a card', () => {
     const earlier = stretches([[1, 2, -90], [4, 5, -90]], { id: 'earlier', createdAt: 100 });
     expect(compareCard(current, [earlier, current])).toEqual({ takeId: 'now', createdAt: 500, ordinal: 2, spots: 1 });
     expect(compareCard(earlier, [earlier, current])).toEqual({ takeId: 'earlier', createdAt: 100, ordinal: 1, spots: 2 });
+  });
+});
+
+describe('the graph of two takes', () => {
+  it('puts the same sung source second at the same time on both curves whatever the tempo of each take', () => {
+    const now = stretches([[1, 2, 0]], { id: 'now', createdAt: 200 });
+    const then = stretches([[1, 2, 0]], { id: 'then', createdAt: 100, rate: 0.5 });
+    const graph = compareGraph(now, then);
+    expect(graph.thenCurve.map((run) => run.map((point) => point.sourceSec))).toEqual(graph.nowCurve.map((run) => run.map((point) => point.sourceSec)));
+    expect(graph.nowCurve[0][0].sourceSec).toBeGreaterThanOrEqual(A + 1 - 1e-9);
+    expect(graph.nowCurve[0].at(-1)?.sourceSec).toBeLessThanOrEqual(A + 2 + 1e-9);
+  });
+
+  it('takes each curve from its own take and the reference notes from this take, with its key', () => {
+    const now = stretches([[1, 2, 0]], { id: 'now', createdAt: 200, reference: [{ timeSec: A, midi: 60 }], semitones: 0 });
+    const then = stretches([[3, 4, 0], [5, 6, 0]], { id: 'then', createdAt: 100, reference: [{ timeSec: A, midi: 64 }] });
+    const graph = compareGraph(now, then);
+    expect(graph.nowCurve).toHaveLength(reviewTake(now).curve.length);
+    expect(graph.thenCurve).toHaveLength(reviewTake(then).curve.length);
+    expect(graph.thenCurve.length).toBeGreaterThan(graph.nowCurve.length);
+    expect(graph.referenceNotes.map((note) => note.midi)).toEqual(reviewTake(now).referenceNotes.map((note) => note.midi));
+    expect(graph.referenceNotes[0].midi).toBe(60);
   });
 });

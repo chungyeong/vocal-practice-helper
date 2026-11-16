@@ -782,7 +782,7 @@ const takeCompareMessages: Record<AppLocale, TakeCompareCopy> = {
     position: (time) => `Position ${time}`,
     changesTitle: 'What changed',
     spotFixed: (time, note, step, direction) => `${time} ${note} — the part that was ${step === 'other' ? 'another note' : direction === 'low' ? 'quite low' : 'quite high'} is right now`,
-    spotStill: (time, note, step, direction) => `${time} ${note} — still ${step === 'other' ? 'another note' : direction === 'low' ? 'quite low' : 'quite high'}`,
+    spotStill: (time, note, step, direction) => `${time} ${note} — was still ${step === 'other' ? 'another note' : direction === 'low' ? 'quite low' : 'quite high'}`,
     longNotes: (from, to) => `Steady long notes ${from} → ${to}`
   },
   ja: {
@@ -890,7 +890,7 @@ const takeCompareMessages: Record<AppLocale, TakeCompareCopy> = {
     position: (time) => `Posición ${time}`,
     changesTitle: 'Qué cambió',
     spotFixed: (time, note, step, direction) => `${time} ${note} — lo que ${step === 'other' ? 'fue otra nota' : direction === 'low' ? 'estuvo muy bajo' : 'estuvo muy alto'} ya está afinado`,
-    spotStill: (time, note, step, direction) => `${time} ${note} — sigue ${step === 'other' ? 'siendo otra nota' : direction === 'low' ? 'muy bajo' : 'muy alto'}`,
+    spotStill: (time, note, step, direction) => `${time} ${note} — seguía ${step === 'other' ? 'siendo otra nota' : direction === 'low' ? 'muy bajo' : 'muy alto'}`,
     longNotes: (from, to) => `Notas largas estables ${from} → ${to}`
   }
 };

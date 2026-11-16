@@ -86,6 +86,7 @@ interface SideState {
   audio: ReviewAudio | null;
   objectUrl: string | null;
   onEnd: (() => void) | null;
+  onError: (() => void) | null;
 }
 
 interface OpenCompare {
@@ -135,9 +136,9 @@ export function createTakeCompareController(deps: TakeCompareControllerDeps): Ta
   };
 
   const releaseSide = (side: SideState) => {
-    if (side.audio && side.onEnd) {
+    if (side.audio && side.onEnd && side.onError) {
       side.audio.removeEventListener('ended', side.onEnd);
-      side.audio.removeEventListener('error', side.onEnd);
+      side.audio.removeEventListener('error', side.onError);
     }
     if (side.objectUrl !== null) {
       deps.revokeObjectUrl(side.objectUrl);
@@ -145,14 +146,14 @@ export function createTakeCompareController(deps: TakeCompareControllerDeps): Ta
     side.audio = null;
     side.objectUrl = null;
     side.onEnd = null;
+    side.onError = null;
   };
 
   const sideOf = (open: OpenCompare, which: Side): SideState => (which === 'now' ? open.now : open.then);
 
   const firstSide = (open: OpenCompare): Side => (open.listen === 'then' ? 'then' : 'now');
 
-  const attachAudio = (open: OpenCompare, which: Side, recording: LocalRecording): ReviewAudio | null => {
-    const side = sideOf(open, which);
+  const attachAudio = (open: OpenCompare, side: SideState, which: Side, recording: LocalRecording): ReviewAudio | null => {
     const url = deps.createObjectUrl(recording.blob);
     if (url === null) {
       return null;
@@ -166,8 +167,13 @@ export function createTakeCompareController(deps: TakeCompareControllerDeps): Ta
         reachedEnd(open);
       }
     };
+    side.onError = () => {
+      if (state === open && open.playing && open.heard === which) {
+        failPlayback(open);
+      }
+    };
     audio.addEventListener('ended', side.onEnd);
-    audio.addEventListener('error', side.onEnd);
+    audio.addEventListener('error', side.onError);
     return audio;
   };
 
@@ -185,11 +191,22 @@ export function createTakeCompareController(deps: TakeCompareControllerDeps): Ta
         return null;
       }
     }
-    if (state !== open || !recording) {
+    // A read that was overtaken by choosing another earlier take belongs to a side that is gone: its result is dropped.
+    if (state !== open || sideOf(open, which) !== side || !recording) {
       return null;
     }
-    return side.audio ?? attachAudio(open, which, recording);
+    return side.audio ?? attachAudio(open, side, which, recording);
   };
+
+  /** The audio of the heard take could not be played: it stops and the failure notice shows (an error is no end of the section). */
+  const failPlayback = (open: OpenCompare) => {
+    halt(open);
+    open.failed = true;
+    deps.onChange();
+  };
+
+  /** The section a take was sung on; the placement of its audio uses its own start (SDD 세부 결정 4). */
+  const sectionOf = (open: OpenCompare, side: SideState): { startSec: number; endSec: number } => side.take.take.section ?? open.section;
 
   const track = (open: OpenCompare) => {
     open.frameId = deps.requestFrame(() => {
@@ -197,13 +214,14 @@ export function createTakeCompareController(deps: TakeCompareControllerDeps): Ta
       if (state !== open || !open.playing || !open.heard || !audio) {
         return;
       }
-      const { take } = sideOf(open, open.heard);
-      const sec = reviewSourceSecAt(audio.currentTime, take.take.passStartAudioMs, open.section.startSec, open.section.endSec, take.take.tempoRate);
+      const side = sideOf(open, open.heard);
+      const own = sectionOf(open, side);
+      const sec = reviewSourceSecAt(audio.currentTime, side.take.take.passStartAudioMs, own.startSec, own.endSec, side.take.take.tempoRate);
       if (sec !== null) {
         open.positionSec = sec;
         deps.onPlayhead(sec);
       }
-      if (sec !== null && sec >= open.section.endSec - END_EPSILON_SEC) {
+      if (sec !== null && sec >= own.endSec - END_EPSILON_SEC) {
         reachedEnd(open);
         return;
       }
@@ -227,7 +245,7 @@ export function createTakeCompareController(deps: TakeCompareControllerDeps): Ta
       return;
     }
     const side = sideOf(open, which);
-    const at = compareAudioSec({ passStartAudioMs: side.take.take.passStartAudioMs, sectionStartSec: open.section.startSec, sourceSec, tempoRate: side.take.take.tempoRate });
+    const at = compareAudioSec({ passStartAudioMs: side.take.take.passStartAudioMs, sectionStartSec: sectionOf(open, side).startSec, sourceSec, tempoRate: side.take.take.tempoRate });
     if (!audio || at === null) {
       open.playing = false;
       open.failed = true;
@@ -238,11 +256,13 @@ export function createTakeCompareController(deps: TakeCompareControllerDeps): Ta
     track(open);
     try {
       await audio.play();
-    } catch {
+    } catch (error) {
       if (state === open && open.token === token) {
         open.playing = false;
         cancelFrame(open);
         audio.pause();
+        // A blocked autoplay pauses where it is and ▶ goes on; any other refusal is a playback failure.
+        open.failed = !(error instanceof DOMException && error.name === 'NotAllowedError');
         deps.onChange();
       }
     }
@@ -252,20 +272,21 @@ export function createTakeCompareController(deps: TakeCompareControllerDeps): Ta
   const reachedEnd = (open: OpenCompare) => {
     const heard = open.heard;
     const start = open.section.startSec;
+    const startOf = (which: Side) => sectionOf(open, sideOf(open, which)).startSec;
     if (!heard) {
       return;
     }
     if (open.listen === 'alternate') {
       if (heard === 'now') {
-        void startSide(open, 'then', start);
+        void startSide(open, 'then', startOf('then'));
         return;
       }
       if (open.repeat) {
-        void startSide(open, 'now', start);
+        void startSide(open, 'now', startOf('now'));
         return;
       }
     } else if (open.repeat) {
-      void startSide(open, heard, start);
+      void startSide(open, heard, startOf(heard));
       return;
     }
     halt(open);
@@ -276,7 +297,7 @@ export function createTakeCompareController(deps: TakeCompareControllerDeps): Ta
   };
 
   const refresh = (open: OpenCompare, then: ReviewTake) => {
-    open.then = { take: then, recording: null, audio: null, objectUrl: null, onEnd: null };
+    open.then = { take: then, recording: null, audio: null, objectUrl: null, onEnd: null, onError: null };
     open.thenCard = compareCard(then, open.songTakes);
     open.changes = changeLines(open.now.take, then);
     open.graph = compareGraph(open.now.take, then);
@@ -298,8 +319,8 @@ export function createTakeCompareController(deps: TakeCompareControllerDeps): Ta
         return false;
       }
       const open: OpenCompare = {
-        now: { take: now, recording: source.recording, audio: null, objectUrl: null, onEnd: null },
-        then: { take: first, recording: null, audio: null, objectUrl: null, onEnd: null },
+        now: { take: now, recording: source.recording, audio: null, objectUrl: null, onEnd: null, onError: null },
+        then: { take: first, recording: null, audio: null, objectUrl: null, onEnd: null, onError: null },
         songTakes: all,
         songName: source.songName,
         sections: source.sections,
