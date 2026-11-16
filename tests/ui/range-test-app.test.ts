@@ -566,7 +566,10 @@ describe('the range test (redesign §6 R3-4)', () => {
       await Promise.resolve();
       expect(onLeavePractice).not.toHaveBeenCalled();
       answer(false);
-      await vi.waitFor(() => expect(chip()?.disabled).toBe(false));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      expect(chip()?.disabled).toBe(false);
     });
 
     it('goes back to the same song in Practice with its saved key, ends the temporary range and the visit once, and stops the microphone', async () => {
