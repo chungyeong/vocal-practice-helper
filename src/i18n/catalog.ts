@@ -730,6 +730,11 @@ export function keyLabel(locale: AppLocale, semitones: number): string {
   return keyWords[locale](semitones);
 }
 
+/** The key as the search of an MR video writes it, in every language alike: "-2키", "+3키" (ASCII sign); none for the original key. */
+export function mrSearchKeyWord(semitones: number): string {
+  return semitones === 0 ? '' : `${semitones < 0 ? '-' : '+'}${Math.abs(semitones)}키`;
+}
+
 const takeCompareMessages: Record<AppLocale, TakeCompareCopy> = {
   ko: {
     openButton: '지난번과 비교',

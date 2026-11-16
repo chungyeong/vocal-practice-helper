@@ -216,3 +216,20 @@ export function referenceExtent(
   }
   return lowest > highest ? null : { lowest, highest };
 }
+
+/**
+ * The key a blocked video is searched at (redesign §6 R3-5): the recommended key of the first saved section that holds a
+ * reference note, in the order the sections are stored, or of the whole song when none does. 0 without a measured
+ * range or a note.
+ */
+export function searchKeyOf(
+  events: readonly ReferencePitchEvent[],
+  sections: readonly { startSec: number; endSec: number }[],
+  range: Pick<RangeTest, 'comfortLow' | 'comfortHigh'> | null
+): number {
+  if (range === null) {
+    return 0;
+  }
+  const extent = sections.map((section) => referenceExtent(events, section)).find((found) => found !== null) ?? referenceExtent(events, null);
+  return recommendKey(extent, range) ?? 0;
+}

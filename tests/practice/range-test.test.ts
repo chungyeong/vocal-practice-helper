@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 import {
   appendRangeTest,
   buildRangeTest,
@@ -7,6 +8,7 @@ import {
   frameOfPitch,
   MAX_RANGE_TESTS,
   recommendKey,
+  searchKeyOf,
   referenceExtent,
   summarizeStage,
   type NoteHoldTracker,
@@ -373,5 +375,41 @@ describe('referenceExtent', () => {
 
   it('ignores events with a time that is not finite and unordered input', () => {
     expect(referenceExtent([event(5, 70), event(Number.NaN, 90), event(0, 50)], null)).toEqual({ lowest: 50, highest: 70 });
+  });
+});
+
+// redesign-2026-11.md §6 R3-5: the key of the search of a blocked video comes from the first saved section with a reference
+// note, else from the whole song.
+describe('searchKeyOf', () => {
+  const range = { comfortLow: 55, comfortHigh: 67 };
+  const events: ReferencePitchEvent[] = [
+    { timeSec: 10, midi: 60, origin: 'take' },
+    { timeSec: 15, midi: 72, origin: 'take' },
+    { timeSec: 20, midi: null, origin: 'take' },
+    { timeSec: 40, midi: 56, origin: 'manual' },
+    { timeSec: 45, midi: 60, origin: 'manual' },
+    { timeSec: 50, midi: null, origin: 'manual' }
+  ];
+  const first = { startSec: 10, endSec: 20 };
+  const second = { startSec: 40, endSec: 50 };
+
+  it('takes the key of the first saved section that holds a note, in the order the sections are stored', () => {
+    expect(searchKeyOf(events, [first, second], range)).toBe(-5);
+    expect(searchKeyOf(events, [second, first], range)).toBe(0);
+  });
+
+  it('skips a section without a note and falls back to the whole song when no section holds one', () => {
+    const empty = { startSec: 100, endSec: 110 };
+    expect(searchKeyOf(events, [empty, first], range)).toBe(-5);
+    // The whole song spans 56..72, which no key fits into 55..67: the key with the fewest semitones over, the smaller one.
+    expect(searchKeyOf(events, [empty], range)).toBe(-1);
+    expect(searchKeyOf(events, [], range)).toBe(-1);
+  });
+
+  it('is 0 without a measured range, without a reference note or when the song already fits', () => {
+    expect(searchKeyOf(events, [first], null)).toBe(0);
+    expect(searchKeyOf([], [first], range)).toBe(0);
+    expect(searchKeyOf([{ timeSec: 10, midi: null, origin: 'take' }], [], range)).toBe(0);
+    expect(searchKeyOf(events, [second], range)).toBe(0);
   });
 });

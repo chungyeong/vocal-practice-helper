@@ -310,5 +310,53 @@ describe('a YouTube song in Practice with a reference made from a take (redesign
       expect(view()).toBe('range-test');
       expect(onSemitoneSet).not.toHaveBeenCalled();
     });
+
+  describe('the search of a blocked video', () => {
+    const searchHref = () => root.querySelector<HTMLAnchorElement>('[data-youtube-search]')?.href ?? null;
+    const section = (id: string, startSec: number, endSec: number) => ({ id, name: id, startSec, endSec, memo: '' });
+    const searchOf = (query: string) => `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+
+    async function blocked(options: RenderAppOptions = {}, song = youtubeSong()) {
+      const app = await openSheetWith(options, song);
+      control('[data-action="close-sheet"]').click();
+      app.setYouTubePlayerStatus('blocked', []);
+      return app;
+    }
+
+    it('adds the recommended key of the first saved section that holds a note, as "-5키"', async () => {
+      await blocked({ rangeTests: [RANGE] }, youtubeSong({
+        sections: [section('empty', 100, 110), section('chorus', 10, 20), section('verse', 40, 50)],
+        referencePitches: [...REFERENCE, { timeSec: 40, midi: 50, origin: 'take' }, { timeSec: 45, midi: null, origin: 'take' }]
+      }));
+
+      expect(searchHref()).toBe(searchOf('Song MR -5키'));
+    });
+
+    it('uses the whole song when no saved section holds a note, and says + for a key up', async () => {
+      await blocked({ rangeTests: [{ comfortLow: 65, comfortHigh: 80, strainHigh: null, measuredAt: 1 }] }, youtubeSong({
+        sections: [section('empty', 100, 110)],
+        referencePitches: [{ timeSec: 10, midi: 55, origin: 'take' }, { timeSec: 15, midi: 60, origin: 'take' }, { timeSec: 20, midi: null, origin: 'take' }]
+      }));
+
+      expect(searchHref()).toBe(searchOf('Song MR +10키'));
+    });
+
+    it.each([
+      ['a key of 0', { rangeTests: [WIDE] }, youtubeSong()],
+      ['no measured range', {}, youtubeSong()],
+      ['no reference', { rangeTests: [RANGE] }, youtubeSong({ referencePitches: [] })]
+    ] as const)('searches for the title and MR alone with %s', async (_name, options, song) => {
+      await blocked({ ...options }, song);
+
+      expect(searchHref()).toBe(searchOf('Song MR'));
+    });
+
+    it('still asks to paste the link again when the title is missing, whatever the key', async () => {
+      await blocked({ rangeTests: [RANGE] }, youtubeSong({ source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: '', durationSec: 120, blobKey: null } }));
+
+      expect(searchHref()).toBeNull();
+      expect(root.querySelector('[data-youtube-repaste-hint]')).not.toBeNull();
+    });
+  });
   });
 });

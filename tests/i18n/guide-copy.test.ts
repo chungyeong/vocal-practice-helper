@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APP_LOCALES, guideCopy, type AppLocale } from '../../src/i18n/catalog';
+import { APP_LOCALES, guideCopy, mrSearchKeyWord, type AppLocale } from '../../src/i18n/catalog';
 
 // redesign-2026-11.md §6 R3-5 문구: six locales, the Korean lines as the SDD gives them, no score, grade or praise.
 const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
@@ -73,5 +73,14 @@ describe('the guide copy of a take', () => {
     expect(guideCopy('zh-CN').keyChip(-2)).toBe('推荐调 −2 → 用我的文件练习');
     expect(guideCopy('zh-TW').keyChip(-2)).toBe('建議調 −2 → 用我的檔案練習');
     expect(guideCopy('es').keyChip(-2)).toBe('Tono sugerido −2 → practicar con mi archivo');
+  });
+});
+
+describe('the key words of the MR search', () => {
+  it('writes the sign in ASCII and the key as 키, the same in every language, and nothing for the original key', () => {
+    expect(mrSearchKeyWord(-2)).toBe('-2키');
+    expect(mrSearchKeyWord(3)).toBe('+3키');
+    expect(mrSearchKeyWord(-12)).toBe('-12키');
+    expect(mrSearchKeyWord(0)).toBe('');
   });
 });

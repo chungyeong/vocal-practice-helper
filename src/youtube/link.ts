@@ -124,22 +124,23 @@ const EDGE_SEPARATORS = /^[\s|\-–—:·/]+|[\s|\-–—:·/]+$/gu;
 
 /**
  * The words of the MR search of a blocked video (redesign §7 차단·오류): the source title without brackets and what
- * they hold, the MV and official words and emoji, then "MR". A title made only of such words is kept as written.
+ * they hold, the MV and official words and emoji, then "MR" and the key words of the recommended key when there are
+ * some (redesign §6 R3-5). A title made only of such words is kept as written.
  */
-export function mrSearchQuery(title: string): string {
+export function mrSearchQuery(title: string, keyWord = ''): string {
   const cleaned = title
     .replace(BRACKETED, ' ')
     .replace(VIDEO_WORDS, ' ')
     .replace(EMOJI, ' ')
     .replace(/\s+/gu, ' ')
     .replace(EDGE_SEPARATORS, '');
-  return `${cleaned === '' ? title.trim() : cleaned} MR`;
+  return `${cleaned === '' ? title.trim() : cleaned} MR${keyWord === '' ? '' : ` ${keyWord}`}`;
 }
 
 /** The YouTube search for an MR of the video, opened outside the app; null without a source title. */
-export function mrSearchUrl(title: string): string | null {
+export function mrSearchUrl(title: string, keyWord = ''): string | null {
   if (title.trim() === '') {
     return null;
   }
-  return `https://www.youtube.com/results?search_query=${encodeURIComponent(mrSearchQuery(title))}`;
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(mrSearchQuery(title, keyWord))}`;
 }

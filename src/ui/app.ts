@@ -23,7 +23,7 @@ import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pit
 import { dropShortReferenceExcursions, hasReferenceNoteInSection, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 import { createLiveVerdictTracker, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
 import type { RecordingButtonState } from '../practice/take-recorder';
-import { appendRangeTest, currentRangeTest, recommendKey, referenceExtent, type RangeTest } from '../practice/range-test';
+import { appendRangeTest, currentRangeTest, recommendKey, referenceExtent, searchKeyOf, type RangeTest } from '../practice/range-test';
 import { formatReviewTime, sameSection, shownSeconds, type ReviewTake } from '../practice/take-review';
 import { temporarySegment } from '../practice/take-review-playback';
 import { createOctaveNoticeTracker, summarizeTake, targetDeviationCents, targetPitchStatus, type OctaveNotice, type OctaveNoticeTracker, type TakeSection, type TakeSummary } from '../practice/target-pitch';
@@ -119,6 +119,7 @@ import {
   nativeAdCopy,
   localizedDocumentTitle,
   localizeAppCopy,
+  mrSearchKeyWord,
   noteNotationCopy,
   playbackFailureMessage,
   practicePassLabel,
@@ -714,6 +715,8 @@ interface PracticeDisplayState {
   /** The key row of a YouTube song in S4a, and the row that releases the take its reference is made from (redesign §6 R3-5). */
   youtubeKeyChip: YouTubeKeyChip;
   guideRelease: GuideReleasePhase | null;
+  /** The key words the MR search of a blocked YouTube video adds, or '' (redesign §6 R3-5). */
+  searchKeyWord: string;
 }
 
 /** What Home, My songs and the add-song sheet render beyond the lists renderView already takes (redesign §4 R1-4). */
@@ -1028,7 +1031,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     rangeTest: view === 'range-test' ? rangeTestMarkup(rangeScreenState()) : '',
     keyChip: keyChipNow(),
     youtubeKeyChip: youtubeKeyChipNow(),
-    guideRelease: guideReleaseNow()
+    guideRelease: guideReleaseNow(),
+    searchKeyWord: searchKeyWordNow()
   });
 
   /** What the History tab shows now: the first pages of the takes, and the summary of those rows only. */
@@ -3507,6 +3511,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     const semitones = recommendKey(extent, current);
     return semitones === null || semitones === 0 ? { kind: 'sentence' } : { kind: 'recommend', semitones };
+  };
+
+  /** The key the blocked video of a YouTube song is searched at: the recommended key of its first saved section with a note, else of the song. */
+  const searchKeyWordNow = (): string => {
+    const template = practiceTemplate;
+    if (view !== 'practice' || template.type !== 'song' || !template.youtube) {
+      return '';
+    }
+    return mrSearchKeyWord(searchKeyOf(template.referencePitches ?? [], practiceSections, currentRangeTest(rangeTests)));
   };
 
   // The release of the take the reference of a YouTube song's range is made from (redesign §6 R3-5): asking, writing, failed.
@@ -6046,7 +6059,7 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
   });
   const youtube = isSong ? template.youtube : undefined;
   const media = youtube
-    ? youtubeMediaMarkup({ locale, range, status: display.youtubeStatus, searchUrl: mrSearchUrl(youtube.title), temporary: display.temporaryRange })
+    ? youtubeMediaMarkup({ locale, range, status: display.youtubeStatus, searchUrl: mrSearchUrl(youtube.title, display.searchKeyWord), temporary: display.temporaryRange })
     : isSong ? songMediaMarkup(locale, template.waveformPeaks ?? [], range, display.temporaryRange) : isWarmup ? warmupMediaMarkup(locale) : '';
   // Below a YouTube song's player only the lane scrolls on a short screen; the player and the transport stay.
   const laneArea = youtube ? `<div class="practice-lane-scroll" data-practice-lane-scroll>${lane}</div>` : lane;

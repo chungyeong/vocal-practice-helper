@@ -176,6 +176,16 @@ describe('YouTube ids, titles and the MR search', () => {
     expect(mrSearchQuery('Song | official video')).toBe('Song MR');
   });
 
+  it('puts the key words after MR when there are some, and none for an empty one', () => {
+    expect(mrSearchQuery('Song (MV)', '-2키')).toBe('Song MR -2키');
+    expect(mrSearchQuery('Song (MV)', '+3키')).toBe('Song MR +3키');
+    expect(mrSearchQuery('Song (MV)', '')).toBe('Song MR');
+    expect(mrSearchQuery('Song (MV)')).toBe('Song MR');
+    expect(mrSearchUrl('Song', '-2키')).toBe(`https://www.youtube.com/results?search_query=${encodeURIComponent('Song MR -2키')}`);
+    expect(mrSearchUrl('Song', '+3키')).toContain('Song%20MR%20%2B3');
+    expect(mrSearchUrl('', '-2키')).toBeNull();
+  });
+
   it('keeps the title as written when nothing but removable words is left', () => {
     expect(mrSearchQuery('(MV)')).toBe('(MV) MR');
   });
