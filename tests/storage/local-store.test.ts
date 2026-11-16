@@ -10,6 +10,7 @@ import {
   type RecordingDraft,
   type TakeInfo
 } from '../../src/storage/local-store';
+import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 import type { DetectedPitch } from '../../src/audio/pitch';
 import type { SavedSection } from '../../src/domain/sections';
 import { youtubeVideoName } from '../../src/i18n/catalog';
@@ -1247,6 +1248,77 @@ describe('LocalPracticeStore', () => {
 
         await expect(store.updateTemplateReferencePitches('warmup-template', givenEvents, 2)).rejects.toSatisfy(isTemplateNotFoundError);
         await expect(store.getTemplate('warmup-template')).resolves.toEqual(createWarmup());
+      });
+    });
+
+    describe('guide reference of a take in a section (redesign §6 R3-5)', () => {
+      const section = { startSec: 10, endSec: 20 };
+      const guide: ReferencePitchEvent[] = [
+        { timeSec: 10, midi: null, origin: 'take' },
+        { timeSec: 11, midi: 60, origin: 'take' },
+        { timeSec: 12, midi: null, origin: 'take' }
+      ];
+      const manualBefore: ReferencePitchEvent = { timeSec: 5, midi: 70, origin: 'manual' };
+      const atB: ReferencePitchEvent = { timeSec: 20, midi: 64, origin: 'manual' };
+      const farAfter: ReferencePitchEvent = { timeSec: 300, midi: 66, origin: 'analysis' };
+
+      it('replaces the events from A to before B and keeps the others as stored, whatever the stored length of the song', async () => {
+        await store.saveTemplate(createTemplate({
+          referencePitches: [manualBefore, { timeSec: 10, midi: 61, origin: 'manual' }, { timeSec: 15, midi: 62, origin: 'analysis' }, atB, farAfter]
+        }));
+
+        const updated = await store.replaceTemplateReferenceInSection('song-template', section, guide, 9);
+
+        const stored = [manualBefore, ...guide, atB, farAfter];
+        expect(updated).toMatchObject({ referencePitches: stored, updatedAt: 9 });
+        expect(await readStoredRecord('song-template')).toMatchObject({ referencePitches: stored, updatedAt: 9 });
+      });
+
+      it('writes a rest at B only when no event is there, keeps every other field and works for a song with no reference yet', async () => {
+        await store.saveTemplate({ ...createTemplate({ createdAt: 5, updatedAt: 5 }), tempoRate: 0.8 });
+
+        const updated = await store.replaceTemplateReferenceInSection('song-template', section, guide, 9);
+
+        expect(updated.referencePitches).toEqual([...guide, { timeSec: 20, midi: null, origin: 'take' }]);
+        expect(updated).toMatchObject({ ...createTemplate({ createdAt: 5 }), tempoRate: 0.8, updatedAt: 9 });
+      });
+
+      it('rejects a missing song and a warm-up without creating or changing anything', async () => {
+        await expect(store.replaceTemplateReferenceInSection('missing-song', section, guide, 2)).rejects.toSatisfy(isTemplateNotFoundError);
+        await expect(store.getTemplate('missing-song')).resolves.toBeNull();
+        await store.saveTemplate(createWarmup());
+        await expect(store.replaceTemplateReferenceInSection('warmup-template', section, guide, 2)).rejects.toSatisfy(isTemplateNotFoundError);
+        await expect(store.removeTemplateReferenceOrigin('warmup-template', section, 'take', 2)).rejects.toSatisfy(isTemplateNotFoundError);
+        await expect(store.getTemplate('warmup-template')).resolves.toEqual(createWarmup());
+      });
+
+      it('loses nothing when two sections are saved at once with a section list save in between', async () => {
+        await store.saveTemplate(createTemplate({ referencePitches: [manualBefore] }));
+        const other = { startSec: 30, endSec: 40 };
+        const otherGuide: ReferencePitchEvent[] = [{ timeSec: 31, midi: 62, origin: 'take' }, { timeSec: 33, midi: null, origin: 'take' }];
+
+        await Promise.all([
+          store.replaceTemplateReferenceInSection('song-template', section, guide, 3),
+          store.updateTemplateSections('song-template', [chorus], 4),
+          store.replaceTemplateReferenceInSection('song-template', other, otherGuide, 5)
+        ]);
+
+        const stored = await readStoredRecord('song-template');
+        expect(stored).toMatchObject({ sections: [chorus], updatedAt: 5 });
+        expect((stored as { referencePitches: ReferencePitchEvent[] }).referencePitches.map((event) => event.timeSec)).toEqual([5, 10, 11, 12, 20, 31, 33, 40]);
+      });
+
+      it('removes only the events of one origin from A to before B', async () => {
+        await store.saveTemplate(createTemplate({
+          referencePitches: [{ timeSec: 9, midi: 60, origin: 'take' }, ...guide, { timeSec: 14, midi: 63, origin: 'manual' }, { timeSec: 16, midi: 64, origin: 'analysis' }, { timeSec: 20, midi: 65, origin: 'take' }]
+        }));
+
+        const updated = await store.removeTemplateReferenceOrigin('song-template', section, 'take', 8);
+
+        expect(updated.referencePitches).toEqual([
+          { timeSec: 9, midi: 60, origin: 'take' }, { timeSec: 14, midi: 63, origin: 'manual' }, { timeSec: 16, midi: 64, origin: 'analysis' }, { timeSec: 20, midi: 65, origin: 'take' }
+        ]);
+        expect(updated.updatedAt).toBe(8);
       });
     });
 

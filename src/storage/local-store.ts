@@ -2,7 +2,12 @@ import type { Segment } from '../domain/models';
 import { normalizeSavedSections, type SavedSection } from '../domain/sections';
 import type { DetectedPitch } from '../audio/pitch';
 import type { WarmupDirection, WarmupKind } from '../domain/music';
-import type { ReferencePitchEvent } from '../practice/reference-pitch';
+import {
+  removeOriginInSection,
+  replaceReferenceInSection,
+  type ReferenceOrigin,
+  type ReferencePitchEvent
+} from '../practice/reference-pitch';
 import { MAX_RANGE_TESTS, type RangeTest } from '../practice/range-test';
 import type { ReviewTake } from '../practice/take-review';
 import { normalizeLanguagePreference, YOUTUBE_VIDEO_NAMES, type LanguagePreference } from '../i18n/catalog';
@@ -609,6 +614,51 @@ export class LocalPracticeStore {
       throw createTemplateNotFoundError();
     }
     const updatedTemplate = { ...template, referencePitches: pitches, updatedAt };
+    templateStore.put(updatedTemplate);
+    await transactionAsPromise(transaction);
+    return normalizeTemplate(updatedTemplate);
+  }
+
+  /**
+   * Replaces the reference events from A up to (not including) B of a stored song with the guide events of a take,
+   * keeping every event outside, in one transaction (the events are read, changed and written together, so a save
+   * of another section cannot be lost). A missing song or a warm-up is rejected (TemplateNotFoundError).
+   */
+  async replaceTemplateReferenceInSection(
+    templateId: string,
+    section: { startSec: number; endSec: number },
+    guide: readonly ReferencePitchEvent[],
+    updatedAt: number
+  ): Promise<PracticeTemplate> {
+    return this.rewriteTemplateReference(templateId, updatedAt, (events) => replaceReferenceInSection(events, section, guide));
+  }
+
+  /**
+   * Removes the reference events of one origin from A up to (not including) B of a stored song in one transaction.
+   * A missing song or a warm-up is rejected (TemplateNotFoundError).
+   */
+  async removeTemplateReferenceOrigin(
+    templateId: string,
+    section: { startSec: number; endSec: number },
+    origin: ReferenceOrigin,
+    updatedAt: number
+  ): Promise<PracticeTemplate> {
+    return this.rewriteTemplateReference(templateId, updatedAt, (events) => removeOriginInSection(events, section, origin));
+  }
+
+  private async rewriteTemplateReference(
+    templateId: string,
+    updatedAt: number,
+    change: (events: readonly ReferencePitchEvent[]) => ReferencePitchEvent[]
+  ): Promise<PracticeTemplate> {
+    const transaction = this.database.transaction(TEMPLATE_STORE, 'readwrite');
+    const templateStore = transaction.objectStore(TEMPLATE_STORE);
+    const template = (await requestAsPromise(templateStore.get(templateId))) as PracticeTemplate | undefined;
+    if (template?.type !== 'song') {
+      transaction.abort();
+      throw createTemplateNotFoundError();
+    }
+    const updatedTemplate = { ...template, referencePitches: change(template.referencePitches ?? []), updatedAt };
     templateStore.put(updatedTemplate);
     await transactionAsPromise(transaction);
     return normalizeTemplate(updatedTemplate);
