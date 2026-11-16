@@ -1,9 +1,14 @@
 import {
   dropShortReferenceExcursions,
+  guideEventsOf,
+  hasReferenceNoteInSection,
   heldReferenceAt,
   heldReferenceMidiAt,
   normalizeReferencePitchEvents,
   referenceEventsForSection,
+  removeOriginInSection,
+  replaceReferenceInSection,
+  type GuideNote,
   type ReferencePitchEvent
 } from '../../src/practice/reference-pitch';
 
@@ -694,5 +699,133 @@ describe('reference events over a section (R3-1 take.reference)', () => {
 
     expect(events[1].midi).toBe(62);
     expect(referenceEventsForSection(events, { startSec: 5, endSec: 9 })[0].midi).toBe(62);
+  });
+});
+
+// redesign-2026-11.md §6 R3-5: a take as the guide reference of a section, written as events of origin 'take'.
+describe("the 'take' origin of a reference event", () => {
+  it('is a valid origin that normalising keeps, while another origin is still dropped', () => {
+    const kept = normalizeReferencePitchEvents([
+      { timeSec: 1, midi: 60, origin: 'take' },
+      { timeSec: 2, midi: 62, origin: 'bogus' as unknown as 'take' },
+      { timeSec: 3, midi: null, origin: 'take' }
+    ], 10);
+    expect(kept).toEqual([{ timeSec: 1, midi: 60, origin: 'take' }, { timeSec: 3, midi: null, origin: 'take' }]);
+  });
+
+  it('is held with its origin, and a take event beats an analysis event at the same time', () => {
+    expect(heldReferenceAt([{ timeSec: 1, midi: 60, origin: 'take' }], 2, 3)).toEqual({ midi: 63, origin: 'take' });
+    expect(normalizeReferencePitchEvents([{ timeSec: 1, midi: 60, origin: 'take' }, { timeSec: 1, midi: 61, origin: 'analysis' }], 10)).toEqual([{ timeSec: 1, midi: 60, origin: 'take' }]);
+  });
+});
+
+describe('the guide events of the notes of a take', () => {
+  const section = { startSec: 10, endSec: 20 };
+  const note = (startSec: number, endSec: number, midi: number): GuideNote => ({ startSec, endSec, midi });
+
+  it('puts a note event and a rest at its end, and a rest at A when the first note starts later', () => {
+    expect(guideEventsOf([note(11, 12, 60), note(13, 14, 62)], section)).toEqual([
+      { timeSec: 10, midi: null, origin: 'take' },
+      { timeSec: 11, midi: 60, origin: 'take' },
+      { timeSec: 12, midi: null, origin: 'take' },
+      { timeSec: 13, midi: 62, origin: 'take' },
+      { timeSec: 14, midi: null, origin: 'take' }
+    ]);
+  });
+
+  it('has no rest at A when a note starts at A, and no rest between notes that follow each other at once', () => {
+    expect(guideEventsOf([note(10, 11, 60), note(11, 12, 62)], section)).toEqual([
+      { timeSec: 10, midi: 60, origin: 'take' },
+      { timeSec: 11, midi: 62, origin: 'take' },
+      { timeSec: 12, midi: null, origin: 'take' }
+    ]);
+  });
+
+  it('cuts the end of a note at the start of the next one so that notes never overlap', () => {
+    expect(guideEventsOf([note(11, 13, 60), note(12.5, 14, 62)], section)).toEqual([
+      { timeSec: 10, midi: null, origin: 'take' },
+      { timeSec: 11, midi: 60, origin: 'take' },
+      { timeSec: 12.5, midi: 62, origin: 'take' },
+      { timeSec: 14, midi: null, origin: 'take' }
+    ]);
+  });
+
+  it('rounds the times to a millisecond like every reference event, and has nothing for no notes', () => {
+    expect(guideEventsOf([note(11.0004, 12.0006, 60)], section).map((event) => event.timeSec)).toEqual([10, 11, 12.001]);
+    expect(guideEventsOf([], section)).toEqual([]);
+  });
+});
+
+describe('replacing the reference inside a section', () => {
+  const section = { startSec: 10, endSec: 20 };
+  const guide = (): ReferencePitchEvent[] => guideEventsOf([{ startSec: 11, endSec: 12, midi: 60 }], section);
+
+  it('keeps every event before A and from B on as the very same objects, whatever its origin, and drops those from A to before B', () => {
+    const before: ReferencePitchEvent = { timeSec: 5, midi: 70, origin: 'manual' };
+    const atB: ReferencePitchEvent = { timeSec: 20, midi: 64, origin: 'analysis' };
+    const after: ReferencePitchEvent = { timeSec: 30, midi: 66 };
+    const events: ReferencePitchEvent[] = [before, { timeSec: 10, midi: 61, origin: 'manual' }, { timeSec: 15, midi: 62, origin: 'analysis' }, { timeSec: 19.999, midi: 63, origin: 'take' }, atB, after];
+
+    const result = replaceReferenceInSection(events, section, guide());
+
+    expect(result.filter((event) => event.timeSec < 10 || event.timeSec >= 20)).toEqual([before, atB, after]);
+    expect(result[0]).toBe(before);
+    expect(result.find((event) => event.timeSec === 20)).toBe(atB);
+    expect(result.filter((event) => event.timeSec >= 10 && event.timeSec < 20).map((event) => [event.timeSec, event.midi, event.origin])).toEqual([[10, null, 'take'], [11, 60, 'take'], [12, null, 'take']]);
+  });
+
+  it('puts a rest at B when no event sits at B, and none when one does: an event at B is never overwritten', () => {
+    const noEventAtB = replaceReferenceInSection([{ timeSec: 25, midi: 64, origin: 'manual' }], section, guide());
+    expect(noEventAtB.map((event) => [event.timeSec, event.midi])).toEqual([[10, null], [11, 60], [12, null], [20, null], [25, 64]]);
+    const atB: ReferencePitchEvent = { timeSec: 20, midi: 64, origin: 'manual' };
+    const withEventAtB = replaceReferenceInSection([atB], section, guide());
+    expect(withEventAtB.filter((event) => event.timeSec === 20)).toEqual([atB]);
+    expect(withEventAtB.find((event) => event.timeSec === 20)).toBe(atB);
+  });
+
+  it('never overwrites an event that rounds to the same millisecond as a guide event: the kept one wins', () => {
+    const nearB: ReferencePitchEvent = { timeSec: 20.0004, midi: 64, origin: 'analysis' };
+    const result = replaceReferenceInSection([nearB], section, [{ timeSec: 11, midi: 60, origin: 'take' }, { timeSec: 20, midi: null, origin: 'take' }]);
+    expect(result).toContain(nearB);
+    expect(result.filter((event) => event.timeSec === 20)).toEqual([]);
+  });
+
+  it('keeps events after B whatever the length of the video: nothing is trimmed with a length of 0, unknown or shorter than B', () => {
+    const late: ReferencePitchEvent = { timeSec: 300, midi: 65, origin: 'manual' };
+    const result = replaceReferenceInSection([late], section, guide());
+    expect(result).toContain(late);
+    expect(result.at(-1)).toBe(late);
+  });
+
+  it('is the same result when it is done twice, and sorted by time', () => {
+    const events: ReferencePitchEvent[] = [{ timeSec: 40, midi: 60 }, { timeSec: 2, midi: 58, origin: 'manual' }];
+    const once = replaceReferenceInSection(events, section, guide());
+    expect(replaceReferenceInSection(once, section, guide())).toEqual(once);
+    expect(once.map((event) => event.timeSec)).toEqual([...once.map((event) => event.timeSec)].sort((a, b) => a - b));
+  });
+
+  it('asks nothing of the events when the song has none', () => {
+    expect(replaceReferenceInSection([], section, guide())).toEqual([...guide(), { timeSec: 20, midi: null, origin: 'take' }]);
+  });
+});
+
+describe('the notes inside a section', () => {
+  const section = { startSec: 10, endSec: 20 };
+
+  it('counts a note of any origin from A to before B, and not a rest or an event outside', () => {
+    expect(hasReferenceNoteInSection([{ timeSec: 10, midi: 60 }], section)).toBe(true);
+    expect(hasReferenceNoteInSection([{ timeSec: 19.9, midi: 60, origin: 'analysis' }], section)).toBe(true);
+    expect(hasReferenceNoteInSection([{ timeSec: 15, midi: null, origin: 'take' }], section)).toBe(false);
+    expect(hasReferenceNoteInSection([{ timeSec: 9.99, midi: 60 }, { timeSec: 20, midi: 60 }], section)).toBe(false);
+    expect(hasReferenceNoteInSection([{ timeSec: 15, midi: 60, origin: 'take' }], section, 'take')).toBe(true);
+    expect(hasReferenceNoteInSection([{ timeSec: 15, midi: 60, origin: 'manual' }], section, 'take')).toBe(false);
+  });
+
+  it('removes only the events of that origin from A to before B', () => {
+    const events: ReferencePitchEvent[] = [
+      { timeSec: 9, midi: 60, origin: 'take' }, { timeSec: 10, midi: null, origin: 'take' }, { timeSec: 12, midi: 62, origin: 'take' },
+      { timeSec: 13, midi: 63, origin: 'manual' }, { timeSec: 14, midi: 64, origin: 'analysis' }, { timeSec: 15, midi: 65 }, { timeSec: 20, midi: 66, origin: 'take' }
+    ];
+    expect(removeOriginInSection(events, section, 'take')).toEqual([events[0], events[3], events[4], events[5], events[6]]);
   });
 });

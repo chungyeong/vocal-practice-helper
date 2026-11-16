@@ -2,7 +2,7 @@ import type { DetectedPitch } from '../audio/pitch';
 import type { SavedSection } from '../domain/sections';
 import type { TakeInfo } from '../storage/local-store';
 import { noteToMidi } from '../ui/pitch-chart';
-import { dropShortReferenceExcursions, heldReferenceAt, type ReferencePitchEvent } from './reference-pitch';
+import { dropShortReferenceExcursions, heldReferenceAt, type ReferenceOrigin, type ReferencePitchEvent } from './reference-pitch';
 import { resolveFrameTarget, summarizeTake, targetDeviationCents, type TakeFrame } from './target-pitch';
 
 // redesign-2026-11.md §6 "R3-2 구현 기준": what a section take says about the voice against the song. Lengths and
@@ -103,7 +103,7 @@ interface ReviewFrame {
   lengthSec: number;
   pitchMidi: number;
   /** Null when the take has no reference. */
-  target: { midi: number; origin: 'manual' | 'analysis' } | null;
+  target: { midi: number; origin: ReferenceOrigin } | null;
   deviation: number | null;
   /** The deviation (the sung cent pitch without a reference) averaged over the last 0.2 s of source time. */
   smoothed: number;

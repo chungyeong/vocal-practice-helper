@@ -1,7 +1,10 @@
+/** 'take' is a note made from one of the user's own takes (redesign-2026-11.md §6 R3-5). */
+export type ReferenceOrigin = 'manual' | 'analysis' | 'take';
+
 export interface ReferencePitchEvent {
   timeSec: number;
   midi: number | null;
-  origin?: 'manual' | 'analysis';
+  origin?: ReferenceOrigin;
   confidence?: number;
 }
 
@@ -39,7 +42,7 @@ export interface HeldReference {
   /** The held note transposed by the semitone shift. */
   midi: number;
   /** A legacy event without an origin is manual. */
-  origin: 'manual' | 'analysis';
+  origin: ReferenceOrigin;
 }
 
 /**
@@ -198,11 +201,100 @@ function isValidReferencePitchEvent(event: ReferencePitchEvent, sourceDurationSe
     event.timeSec >= 0 &&
     event.timeSec <= sourceDurationSec &&
     (event.midi === null || (Number.isInteger(event.midi) && event.midi >= MIN_REFERENCE_MIDI && event.midi <= MAX_REFERENCE_MIDI)) &&
-    (event.origin === undefined || event.origin === 'manual' || event.origin === 'analysis') &&
+    (event.origin === undefined || event.origin === 'manual' || event.origin === 'analysis' || event.origin === 'take') &&
     (event.confidence === undefined || (Number.isFinite(event.confidence) && event.confidence >= 0 && event.confidence <= 1))
   );
 }
 
 function referencePriority(event: ReferencePitchEvent): number {
   return event.origin === 'analysis' ? 0 : 1;
+}
+
+/** A note made from a take: it holds from startSec to endSec at the original key. */
+export interface GuideNote {
+  startSec: number;
+  endSec: number;
+  midi: number;
+}
+
+interface SectionRange {
+  startSec: number;
+  endSec: number;
+}
+
+function toMillisecond(timeSec: number): number {
+  return Number(timeSec.toFixed(3));
+}
+
+function isInSection(event: ReferencePitchEvent, section: SectionRange): boolean {
+  return Number.isFinite(event.timeSec) && event.timeSec >= section.startSec && event.timeSec < section.endSec;
+}
+
+/**
+ * The 'take' events of the notes of a take inside a section: one note event per note, a rest where a note ends and no
+ * note follows at once (an earlier note is cut where the next one starts, and a note ends at B at the latest), and a
+ * rest at A when the first note starts later, so that a note held before A does not run into the section. Times are
+ * rounded to the millisecond like every stored reference event. The notes must be in time order.
+ */
+export function guideEventsOf(notes: readonly GuideNote[], section: SectionRange): ReferencePitchEvent[] {
+  if (notes.length === 0) {
+    return [];
+  }
+
+  const events: ReferencePitchEvent[] = [];
+  if (toMillisecond(notes[0].startSec) > toMillisecond(section.startSec)) {
+    events.push({ timeSec: toMillisecond(section.startSec), midi: null, origin: 'take' });
+  }
+  notes.forEach((note, index) => {
+    const startSec = toMillisecond(note.startSec);
+    const endSec = toMillisecond(Math.min(note.endSec, section.endSec));
+    events.push({ timeSec: startSec, midi: note.midi, origin: 'take' });
+    const nextStartSec = index + 1 < notes.length ? toMillisecond(notes[index + 1].startSec) : null;
+    if (nextStartSec === null || nextStartSec > endSec) {
+      events.push({ timeSec: endSec, midi: null, origin: 'take' });
+    }
+  });
+  return events;
+}
+
+/**
+ * The reference events with those from A up to (not including) B replaced by the guide events. Every other event is
+ * kept untouched, whatever its origin or time, and is never overwritten: a guide event that falls on the same
+ * millisecond as a kept event is dropped. A rest is put at B when no event is kept there, so that the last guide note
+ * ends with the section. The events are not validated here, so nothing after B is trimmed whatever the video length.
+ */
+export function replaceReferenceInSection(
+  events: readonly ReferencePitchEvent[],
+  section: SectionRange,
+  guide: readonly ReferencePitchEvent[]
+): ReferencePitchEvent[] {
+  const kept = events.filter((event) => !isInSection(event, section));
+  const keptTimes = new Set(kept.map((event) => toMillisecond(event.timeSec)));
+  const added = guide.filter((event) => isInSection(event, section) && !keptTimes.has(toMillisecond(event.timeSec)));
+  if (added.length > 0 && !keptTimes.has(toMillisecond(section.endSec))) {
+    added.push({ timeSec: toMillisecond(section.endSec), midi: null, origin: 'take' });
+  }
+  const merged = [...kept, ...added];
+  const finite = merged.filter((event) => Number.isFinite(event.timeSec)).sort((left, right) => left.timeSec - right.timeSec);
+  return [...finite, ...merged.filter((event) => !Number.isFinite(event.timeSec))];
+}
+
+/** Whether a note (not a rest) of the origin, or of any origin, sits from A up to (not including) B. */
+export function hasReferenceNoteInSection(
+  events: readonly ReferencePitchEvent[],
+  section: SectionRange,
+  origin?: ReferenceOrigin
+): boolean {
+  return events.some(
+    (event) => event.midi !== null && isInSection(event, section) && (origin === undefined || event.origin === origin)
+  );
+}
+
+/** The events without those of the origin from A up to (not including) B. */
+export function removeOriginInSection(
+  events: readonly ReferencePitchEvent[],
+  section: SectionRange,
+  origin: ReferenceOrigin
+): ReferencePitchEvent[] {
+  return events.filter((event) => !(isInSection(event, section) && event.origin === origin));
 }
