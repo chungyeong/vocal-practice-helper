@@ -1368,17 +1368,17 @@ const guideMessages: Record<AppLocale, GuideCopy> = {
     useAsGuide: 'このテイクを基準にする',
     useCurrentAsGuide: '今回のテイクを基準にする',
     noNotes: '基準にできるほど長く保った音がありませんでした',
-    replaceQuestion: 'この区間の基準をこのテイクに置き換えますか？',
-    replaceYes: '置き換える',
-    replaceNo: 'キャンセル',
+    replaceQuestion: 'この区間の基準をこのテイクにしますか？',
+    replaceYes: '置換する',
+    replaceNo: 'やめる',
     saved: 'この区間の基準として保存しました',
     saveFailed: '基準を保存できませんでした',
     releaseRow: '基準：自分のテイク',
     releaseButton: '解除',
-    releaseQuestion: 'この区間の自分のテイクの基準を解除しますか？',
+    releaseQuestion: 'この区間のテイクの基準を解除しますか？',
     releaseYes: '解除する',
-    releaseNo: 'キャンセル',
-    keyChip: (semitones) => `おすすめ ${signed(semitones)} → 自分のファイルで練習`
+    releaseNo: 'やめる',
+    keyChip: (semitones) => `おすすめ ${signed(semitones)} → ファイルで練習`
   },
   'zh-CN': {
     useAsGuide: '以此录音为基准',

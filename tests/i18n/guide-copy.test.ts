@@ -70,9 +70,18 @@ describe('the guide copy of a take', () => {
     expect(copy.keyChip(3)).toBe('권장 키 +3 → 내 파일로 연습');
   });
 
+  it('words the Japanese question and its two buttons short enough for the wider CJK fonts of Linux at 320 px', () => {
+    const copy = guideCopy('ja');
+    expect(copy.replaceQuestion).toBe('この区間の基準をこのテイクにしますか？');
+    expect(copy.replaceYes).toBe('置換する');
+    expect(copy.replaceNo).toBe('やめる');
+    expect(copy.releaseQuestion).toBe('この区間のテイクの基準を解除しますか？');
+    expect(copy.releaseNo).toBe('やめる');
+  });
+
   it('keeps the meaning in the other languages', () => {
     expect(guideCopy('en').keyChip(-2)).toBe('Suggested −2 → use my file');
-    expect(guideCopy('ja').keyChip(-2)).toBe('おすすめ −2 → 自分のファイルで練習');
+    expect(guideCopy('ja').keyChip(-2)).toBe('おすすめ −2 → ファイルで練習');
     expect(guideCopy('zh-CN').keyChip(-2)).toBe('推荐调 −2 → 用我的文件练习');
     expect(guideCopy('zh-TW').keyChip(-2)).toBe('建議調 −2 → 用我的檔案練習');
     expect(guideCopy('es').keyChip(-2)).toBe('Sugerido −2 → usar mi archivo');
