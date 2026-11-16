@@ -385,6 +385,29 @@ export function projectReviewGraph(input: ReviewGraphInput, frame: LaneFrame): R
   };
 }
 
+export interface CompareGraphInput {
+  startSec: number;
+  endSec: number;
+  referenceNotes: readonly { startSec: number; endSec: number; midi: number }[];
+  nowCurve: readonly (readonly { sourceSec: number; midi: number }[])[];
+  thenCurve: readonly (readonly { sourceSec: number; midi: number }[])[];
+}
+
+export interface CompareGraphGeometry extends Omit<ReviewGraphGeometry, 'curve' | 'spotMarks'> {
+  nowCurve: { points: { x: number; y: number }[] }[];
+  thenCurve: { points: { x: number; y: number }[] }[];
+}
+
+/**
+ * Lays out the comparison of two takes (redesign §6 R3-3): the same axes as the take review graph, with both curves
+ * placed by their own song times so a different tempo still puts the same place of the song at the same x.
+ */
+export function projectCompareGraph(input: CompareGraphInput, frame: LaneFrame): CompareGraphGeometry {
+  const laid = projectReviewGraph({ startSec: input.startSec, endSec: input.endSec, referenceNotes: input.referenceNotes, curve: [...input.nowCurve, ...input.thenCurve], spots: [] }, frame);
+  const { curve, spotMarks: _marks, ...axes } = laid;
+  return { ...axes, nowCurve: curve.slice(0, input.nowCurve.length), thenCurve: curve.slice(input.nowCurve.length) };
+}
+
 /** A whole-semitone range around the pitches, a semitone of room each side, at least six semitones tall. */
 function reviewGraphRange(midis: readonly number[]): { lowMidi: number; highMidi: number } {
   const finite = midis.filter(Number.isFinite);
