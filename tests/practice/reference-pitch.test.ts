@@ -998,6 +998,12 @@ describe('the reference copy of a section whose A and B are not whole millisecon
     expect(copy.map((event) => [event.timeSec, event.midi])).toEqual([[12.483, 67], [13.9, null]]);
   });
 
+  it('leaves out the event on the millisecond B rounds to when B itself is a little later', () => {
+    const copy = referenceEventsForSection(stored, { startSec: 12.4826, endSec: 14.4834 });
+
+    expect(copy.map((event) => event.timeSec)).toEqual([12.483, 13.9]);
+  });
+
   it('takes the note held before A when A rounds down onto nothing, and the event on the rounded B is outside', () => {
     const copy = referenceEventsForSection(stored, { startSec: 12.4824, endSec: 14.4826 });
 

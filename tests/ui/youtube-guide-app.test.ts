@@ -380,6 +380,26 @@ describe('a YouTube song in Practice with a reference made from a take (redesign
       expect(root.querySelector('[data-guide-release-message]')?.textContent ?? '').toBe('');
     });
 
+    it('does not let the answer of an older write change the line of a newer write that is still going', async () => {
+      const fails: Array<(error: Error) => void> = [];
+      const onReleaseTakeGuide = vi.fn(() => new Promise<void>((_resolve, reject) => {
+        fails.push(reject);
+      }));
+      await openSheetWith({ onReleaseTakeGuide });
+      control('[data-action="release-guide"]').click();
+      control('[data-action="confirm-guide-release"]').click();
+      control('[data-action="close-sheet"]').click();
+      control('[data-action="open-practice-settings"]').click();
+      control('[data-action="release-guide"]').click();
+      control('[data-action="confirm-guide-release"]').click();
+      expect(fails).toHaveLength(2);
+
+      fails[0](new Error('disk full'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(root.querySelector('[data-guide-release-message]')?.textContent ?? '').toBe('');
+    });
+
     it('does not swallow the first back on the page that follows', async () => {
       const app = await leaveThroughTheChip();
 
