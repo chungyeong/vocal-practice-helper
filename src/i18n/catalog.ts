@@ -1303,6 +1303,124 @@ export function rangeTestCopy(locale: AppLocale): RangeTestCopy {
   return rangeTestMessages[locale];
 }
 
+/** The copy of a take used as the guide reference of a YouTube section (redesign §6 R3-5). */
+export interface GuideCopy {
+  /** The button in the take result, and the line that replaces it when no note was held long enough. */
+  useAsGuide: string;
+  noNotes: string;
+  /** The question asked before a guide replaces notes already in the section, and its two buttons. */
+  replaceQuestion: string;
+  replaceYes: string;
+  replaceNo: string;
+  saved: string;
+  saveFailed: string;
+  /** The S4a row that tells the section's guide is a take, its button, and the question before it is released. */
+  releaseRow: string;
+  releaseButton: string;
+  releaseQuestion: string;
+  releaseYes: string;
+  releaseNo: string;
+  /** The S4a chip of a YouTube song that suggests a key and opens the file picker. */
+  keyChip(semitones: number): string;
+}
+
+const guideMessages: Record<AppLocale, GuideCopy> = {
+  ko: {
+    useAsGuide: '이 테이크를 기준으로',
+    noNotes: '기준으로 쓸 만큼 길게 머문 음이 없었어요',
+    replaceQuestion: '이 구간의 기준을 이 테이크로 바꿀까요?',
+    replaceYes: '바꾸기',
+    replaceNo: '취소',
+    saved: '이 구간의 기준으로 저장했어요',
+    saveFailed: '기준을 저장하지 못했어요',
+    releaseRow: '기준: 내 테이크',
+    releaseButton: '해제',
+    releaseQuestion: '이 구간의 내 테이크 기준을 해제할까요?',
+    releaseYes: '해제',
+    releaseNo: '취소',
+    keyChip: (semitones) => `권장 키 ${signed(semitones)} → 내 파일로 연습`
+  },
+  en: {
+    useAsGuide: 'Use this take as the guide',
+    noNotes: 'No note was held long enough to use as a guide',
+    replaceQuestion: 'Replace this section’s guide with this take?',
+    replaceYes: 'Replace',
+    replaceNo: 'Cancel',
+    saved: 'Saved as this section’s guide',
+    saveFailed: 'Could not save the guide',
+    releaseRow: 'Guide: my take',
+    releaseButton: 'Release',
+    releaseQuestion: 'Release your take as this section’s guide?',
+    releaseYes: 'Release',
+    releaseNo: 'Cancel',
+    keyChip: (semitones) => `Suggested key ${signed(semitones)} → practise with my file`
+  },
+  ja: {
+    useAsGuide: 'このテイクを基準にする',
+    noNotes: '基準にできるほど長く保った音がありませんでした',
+    replaceQuestion: 'この区間の基準をこのテイクに置き換えますか？',
+    replaceYes: '置き換える',
+    replaceNo: 'キャンセル',
+    saved: 'この区間の基準として保存しました',
+    saveFailed: '基準を保存できませんでした',
+    releaseRow: '基準：自分のテイク',
+    releaseButton: '解除',
+    releaseQuestion: 'この区間の自分のテイクの基準を解除しますか？',
+    releaseYes: '解除する',
+    releaseNo: 'キャンセル',
+    keyChip: (semitones) => `おすすめキー ${signed(semitones)} → 自分のファイルで練習`
+  },
+  'zh-CN': {
+    useAsGuide: '以此录音为基准',
+    noNotes: '没有停留得足够久、可作基准的音',
+    replaceQuestion: '把这一段的基准换成这条录音吗？',
+    replaceYes: '替换',
+    replaceNo: '取消',
+    saved: '已保存为这一段的基准',
+    saveFailed: '无法保存基准',
+    releaseRow: '基准：我的录音',
+    releaseButton: '解除',
+    releaseQuestion: '解除这一段以我的录音为基准吗？',
+    releaseYes: '解除',
+    releaseNo: '取消',
+    keyChip: (semitones) => `推荐调 ${signed(semitones)} → 用我的文件练习`
+  },
+  'zh-TW': {
+    useAsGuide: '以此錄音為基準',
+    noNotes: '沒有停留得足夠久、可作基準的音',
+    replaceQuestion: '把這一段的基準換成這則錄音嗎？',
+    replaceYes: '取代',
+    replaceNo: '取消',
+    saved: '已儲存為這一段的基準',
+    saveFailed: '無法儲存基準',
+    releaseRow: '基準：我的錄音',
+    releaseButton: '解除',
+    releaseQuestion: '解除這一段以我的錄音為基準嗎？',
+    releaseYes: '解除',
+    releaseNo: '取消',
+    keyChip: (semitones) => `建議調 ${signed(semitones)} → 用我的檔案練習`
+  },
+  es: {
+    useAsGuide: 'Usar esta toma como guía',
+    noNotes: 'Ninguna nota se mantuvo lo bastante para usarla de guía',
+    replaceQuestion: '¿Cambiar la guía de este tramo por esta toma?',
+    replaceYes: 'Cambiar',
+    replaceNo: 'Cancelar',
+    saved: 'Guardada como guía de este tramo',
+    saveFailed: 'No se pudo guardar la guía',
+    releaseRow: 'Guía: mi toma',
+    releaseButton: 'Quitar',
+    releaseQuestion: '¿Quitar mi toma como guía de este tramo?',
+    releaseYes: 'Quitar',
+    releaseNo: 'Cancelar',
+    keyChip: (semitones) => `Tono sugerido ${signed(semitones)} → practicar con mi archivo`
+  }
+};
+
+export function guideCopy(locale: AppLocale): GuideCopy {
+  return guideMessages[locale];
+}
+
 export interface SettingsDataCopy {
   recordingsTitle: string;
   recordingsDescription: string;
