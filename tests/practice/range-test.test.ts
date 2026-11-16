@@ -138,6 +138,15 @@ describe('the note hold tracker', () => {
     expect(bestMs(tracker, 60)).toBe(600);
   });
 
+  it('does not count an unvoiced frame even when it carries a note on pitch', () => {
+    const tracker = createNoteHoldTracker();
+    for (let at = 0; at <= 1_200; at += 10) {
+      tracker.push({ timestampMs: at, midi: 60, cents: 0, voiced: false });
+    }
+    expect(tracker.best().size).toBe(0);
+    expect(tracker.current()).toBeNull();
+  });
+
   it('ignores frames that are out of order, not finite, or have no note, and a reset forgets everything', () => {
     const tracker = createNoteHoldTracker();
     sing(tracker, 60, 1_000, 1_600);
@@ -190,8 +199,8 @@ describe('frameOfPitch', () => {
 
 describe('summarizeStage', () => {
   it('lists the sung and the comfortable notes with the lowest, the highest comfortable and the highest sung', () => {
-    const summary = summarizeStage(new Map([[55, 1_200], [57, 700], [60, 1_000], [62, 499], [67, 600]]));
-    expect(summary).toEqual({ sung: [55, 57, 60, 67], comfortable: [55, 60], lowestComfortable: 55, highestComfortable: 60, highestSung: 67 });
+    const summary = summarizeStage(new Map([[55, 1_200], [57, 700], [60, 1_000], [62, 499], [64, 999], [66, 500], [67, 600]]));
+    expect(summary).toEqual({ sung: [55, 57, 60, 64, 66, 67], comfortable: [55, 60], lowestComfortable: 55, highestComfortable: 60, highestSung: 67 });
   });
 
   it('has nothing for a stage without a note of 0.5 s', () => {
@@ -235,11 +244,12 @@ describe('the list of tests', () => {
 
   it('puts a new test first and keeps at most 20, dropping the oldest', () => {
     let list: readonly RangeTest[] = [];
-    for (let at = 1; at <= MAX_RANGE_TESTS + 1; at += 1) {
+    for (let at = 1; at <= 21; at += 1) {
       list = appendRangeTest(list, test(at));
     }
-    expect(list).toHaveLength(MAX_RANGE_TESTS);
-    expect(list[0].measuredAt).toBe(MAX_RANGE_TESTS + 1);
+    expect(MAX_RANGE_TESTS).toBe(20);
+    expect(list).toHaveLength(20);
+    expect(list[0].measuredAt).toBe(21);
     expect(list.at(-1)?.measuredAt).toBe(2);
   });
 

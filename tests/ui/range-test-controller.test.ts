@@ -549,3 +549,84 @@ describe('the background and the back button', () => {
     expect(r.changes.count).toBeGreaterThan(before);
   });
 });
+
+describe('a late answer of an earlier run does not touch the one that is on screen', () => {
+  async function toStageTwoSave(): Promise<Rig> {
+    const r = await listening();
+    r.sing(55, 0, 1_100);
+    r.controller.next();
+    r.sing(67, 5_000, 6_100);
+    r.controller.next();
+    expect(r.controller.state().phase).toBe('saving');
+    return r;
+  }
+
+  it('drops the frames of a monitor that was stopped by the background once the microphone was started again', async () => {
+    const r = await listening();
+    const old = r.call();
+    r.controller.backgrounded();
+    r.controller.resume();
+    await r.settleStart();
+    old.onPitch(pitch(0, 60));
+    old.onPitch(pitch(1_100, 60));
+    expect(r.controller.state().summary.sung).toEqual([]);
+    expect(r.controller.state().current).toBeNull();
+    r.sing(55, 2_000, 3_100);
+    expect(r.controller.state().summary.comfortable).toEqual([55]);
+  });
+
+  it('drops the frames that arrive while the range is being saved, after a refused microphone and after a result', async () => {
+    const saving = await toStageTwoSave();
+    const sink = saving.call().onPitch;
+    sink(pitch(8_000, 71));
+    sink(pitch(9_100, 71));
+    expect(saving.controller.state().summary.sung).toEqual([67]);
+    expect(saving.controller.state().center).toBe(67);
+
+    const refused = await listening();
+    const refusedSink = refused.call().onPitch;
+    refused.call().onFailure(PERMISSION);
+    expect(refused.controller.state().phase).toBe('denied');
+    refusedSink(pitch(0, 60));
+    refusedSink(pitch(1_100, 60));
+    expect(refused.controller.state().summary.sung).toEqual([]);
+  });
+
+  it('shows no note being held while the range is saved', async () => {
+    const r = await toStageTwoSave();
+    expect(r.controller.state().current).toBeNull();
+  });
+
+  it('does not let the save of a closed test finish the next one', async () => {
+    const r = await toStageTwoSave();
+    r.controller.close();
+    r.controller.open(null);
+    expect(r.controller.state().phase).toBe('requesting');
+    r.saves[0](true);
+    await flush();
+    expect(r.controller.state()).toMatchObject({ phase: 'requesting', saved: null, stage: 1 });
+  });
+
+  it('does not let the answer of the microphone of a closed test start the listening of the next one', async () => {
+    const r = rig();
+    r.controller.open(null);
+    r.controller.close();
+    r.controller.open(null);
+    r.call(0).resolve();
+    await flush();
+    expect(r.controller.state().phase).toBe('requesting');
+    r.call(1).resolve();
+    await flush();
+    expect(r.controller.state().phase).toBe('listening');
+  });
+
+  it('forgets the saved range of the test before when it opens again', async () => {
+    const r = await toStageTwoSave();
+    r.saves[0](true);
+    await flush();
+    expect(r.controller.state().saved).not.toBeNull();
+    r.controller.close();
+    r.controller.open(null);
+    expect(r.controller.state().saved).toBeNull();
+  });
+});

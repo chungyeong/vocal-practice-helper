@@ -317,6 +317,21 @@ describe('the range test (redesign §6 R3-4)', () => {
   });
 
   describe('the microphone and the background', () => {
+    it('stops the microphone when the app moves to another view while the test is open, and ignores what it hears after', async () => {
+      const app = mount();
+      control('[data-action="open-settings"]').click();
+      control('[data-action="open-range-test"]').click();
+      await ready();
+      const sink = lastStart().onPitch;
+
+      app.navigate('home');
+
+      expect(view()).toBe('home');
+      expect(log).toEqual(['start', 'stop']);
+      sink(pitch(0, 60));
+      expect(root.querySelector('[data-range-test]')).toBeNull();
+    });
+
     it('shows a refused microphone with its retry, and a failed one, and listens after a retry', async () => {
       mount();
       control('[data-action="open-settings"]').click();
@@ -515,6 +530,45 @@ describe('the range test (redesign §6 R3-4)', () => {
       await vi.waitFor(() => expect(view()).toBe('range-test'));
     });
 
+    it('cannot be opened while the microphone is being asked for a recording, also with the button forced on', async () => {
+      const onLeavePractice = vi.fn(async () => true);
+      const app = await openSheetWith({ onLeavePractice });
+      expect(chip()?.disabled).toBe(false);
+
+      app.setRecordingBusy(true);
+
+      expect(chip()?.disabled).toBe(true);
+      chip()?.removeAttribute('disabled');
+      chip()?.click();
+      await Promise.resolve();
+      expect(onLeavePractice).not.toHaveBeenCalled();
+      app.setRecordingBusy(false);
+      expect(chip()?.disabled).toBe(false);
+    });
+
+    it('cannot be opened while the record button is still answering the press that asked for a recording', async () => {
+      const onLeavePractice = vi.fn(async () => true);
+      let answer: (result: boolean) => void = () => undefined;
+      const onToggleRecording = vi.fn(() => new Promise<boolean>((resolve) => {
+        answer = resolve;
+      }));
+      await openPractice({ onLeavePractice, onToggleRecording, onStartPitchMonitor: async () => undefined });
+      await vi.waitFor(() => expect(control('[data-action="toggle-recording"]').disabled).toBe(false));
+      control('[data-action="toggle-recording"]').click();
+      control('[data-action="confirm-start-recording"]').click();
+      expect(onToggleRecording).toHaveBeenCalledTimes(1);
+
+      sheetOpen();
+
+      expect(chip()?.disabled).toBe(true);
+      chip()?.removeAttribute('disabled');
+      chip()?.click();
+      await Promise.resolve();
+      expect(onLeavePractice).not.toHaveBeenCalled();
+      answer(false);
+      await vi.waitFor(() => expect(chip()?.disabled).toBe(false));
+    });
+
     it('goes back to the same song in Practice with its saved key, ends the temporary range and the visit once, and stops the microphone', async () => {
       const onOpenTemplate = vi.fn(async () => template({ semitoneShift: 3 }));
       const onPracticeTemplateOpened = vi.fn();
@@ -707,6 +761,12 @@ describe('the range test (redesign §6 R3-4)', () => {
       chip()?.removeAttribute('disabled');
       chip()?.click();
       expect(onSemitoneSet).toHaveBeenCalledTimes(1);
+    });
+
+    it('recommends from the latest range, not from an older one', async () => {
+      const older = { comfortLow: 40, comfortHigh: 45, strainHigh: null, measuredAt: 1 };
+      await openSheetWith({ rangeTests: [{ ...RANGE, measuredAt: 2 }, older] });
+      expect(text('[data-key-chip]')).toBe('권장 −5');
     });
 
     it('is pressed from the start when the key already is the recommended one', async () => {

@@ -1969,10 +1969,11 @@ describe('LocalPracticeStore', () => {
           ...baseSettings,
           rangeTests: [
             test(10), null, 'x', test(11, { comfortLow: 50.5 }), test(12, { comfortLow: -1 }), test(13, { comfortHigh: 128 }),
-            test(14, { comfortLow: 70, comfortHigh: 60 }), test(15, { measuredAt: Number.NaN }), test(16, { measuredAt: '16' }), test(17, { comfortLow: undefined })
+            test(14, { comfortLow: 70, comfortHigh: 60 }), test(15, { measuredAt: Number.NaN }), test(16, { measuredAt: '16' }), test(17, { comfortLow: undefined }),
+            test(18, { comfortLow: 63 }), test(19, { comfortLow: 62 })
           ]
         });
-        await expect(store.getAppSettings()).resolves.toMatchObject({ rangeTests: [test(10)] });
+        await expect(store.getAppSettings()).resolves.toMatchObject({ rangeTests: [test(19, { comfortLow: 62 }), test(10)] });
       });
 
       it('reads a strain note that is not above the comfortable range, or not a note, as none', async () => {

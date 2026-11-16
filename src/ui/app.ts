@@ -2450,6 +2450,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       button.disabled = true;
     }
     recordingToggling = true;
+    refreshKeyChip();
     void Promise.resolve(options.onToggleRecording?.(recordingMode, { wholeSong }))
       .then((result) => {
         applyRecordingState(result === true ? 'recording' : result === false || result === undefined ? 'idle' : result);
@@ -2463,9 +2464,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         showRecordingFailure(error);
       })
       .finally(() => {
+        recordingToggling = false;
         // A new recording waits for the microphone, which may have failed while the toggle settled; a waiting or running one can always be cancelled or saved.
         refreshRecordButton();
-        recordingToggling = false;
         scheduleShareProcessing();
       });
   };
