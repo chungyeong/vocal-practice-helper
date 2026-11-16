@@ -20,7 +20,7 @@ import type { SettingsField } from '../settings/settings-persistence';
 import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isYouTubeTemplate, takeOf, type AdConsent, type HistoryRecord, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
 import type { DetectedPitch, PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
-import { dropShortReferenceExcursions, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
+import { dropShortReferenceExcursions, hasReferenceNoteInSection, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 import { createLiveVerdictTracker, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
 import type { RecordingButtonState } from '../practice/take-recorder';
 import { appendRangeTest, currentRangeTest, recommendKey, referenceExtent, type RangeTest } from '../practice/range-test';
@@ -52,7 +52,9 @@ import {
   escapeHtml,
   keyRowMarkup,
   updateKeyChip,
+  type GuideReleasePhase,
   type KeyChipState,
+  type YouTubeKeyChip,
   laneFrameOf,
   pitchAxisMarkup,
   practiceHeaderMarkup,
@@ -78,7 +80,10 @@ import {
   updateTransportPlayback,
   warmupMediaMarkup,
   updateReferenceRerun,
+  updateGuideReleaseRow,
+  updateYouTubeKeyRow,
   youtubeKeyHintRowMarkup,
+  guideReleaseRowMarkup,
   youtubeMediaMarkup,
   youtubeTempoRowMarkup,
   updateYouTubeTempo,
@@ -169,6 +174,8 @@ type ResultOrigin = 'tab' | 'settings';
 
 /** The song a range test was opened from Practice for: what its recommended key is calculated from (redesign §6 R3-4). */
 interface RangeTestSong {
+  /** A YouTube song has no key: its result says the key and offers no button to practise at it (redesign §6 R3-5). */
+  youtube: boolean;
   references: readonly ReferencePitchEvent[];
   /** The saved range of the song (a temporary one ended with the visit), or null for the whole song. */
   section: { startSec: number; endSec: number } | null;
@@ -704,6 +711,9 @@ interface PracticeDisplayState {
   rangeTest: string;
   /** The chip next to the key in S4a (redesign §6 R3-4). */
   keyChip: KeyChipState;
+  /** The key row of a YouTube song in S4a, and the row that releases the take its reference is made from (redesign §6 R3-5). */
+  youtubeKeyChip: YouTubeKeyChip;
+  guideRelease: GuideReleasePhase | null;
 }
 
 /** What Home, My songs and the add-song sheet render beyond the lists renderView already takes (redesign §4 R1-4). */
@@ -1016,7 +1026,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     takeReviewScreen: takeReviewScreenNow(),
     takeCompare: takeCompareNow(),
     rangeTest: view === 'range-test' ? rangeTestMarkup(rangeScreenState()) : '',
-    keyChip: keyChipNow()
+    keyChip: keyChipNow(),
+    youtubeKeyChip: youtubeKeyChipNow(),
+    guideRelease: guideReleaseNow()
   });
 
   /** What the History tab shows now: the first pages of the takes, and the summary of those rows only. */
@@ -1960,6 +1972,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       commitSectionDrafts();
     }
     openSheet = null;
+    guideRelease = 'idle';
     if (closing === 'take-review') {
       takeReview.close();
     }
@@ -2630,6 +2643,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const closeOpenDialog = (): boolean => {
     // The question before a take replaces the notes of a section closes first, over the layer that asks it (redesign §6 R3-5).
     if (takeGuide.closeDialog()) {
+      return true;
+    }
+    if (view === 'practice' && guideRelease === 'confirm') {
+      setGuideRelease('idle');
       return true;
     }
     // The comparison is the topmost layer: its "then" list closes first, then the comparison (redesign §6 R3-3).
@@ -3473,7 +3490,51 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     return { kind: 'recommend', semitones, pressed, disabled: pressed || !pitchShiftEnabled };
   };
 
-  const refreshKeyChip = () => updateKeyChip(root, locale, keyChipNow());
+  /** The key row of a YouTube song: the recommended key of the range its reference holds, or where to find the range (redesign §6 R3-5). */
+  const youtubeKeyChipNow = (): YouTubeKeyChip => {
+    const template = practiceTemplate;
+    if (view !== 'practice' || template.type !== 'song' || !template.youtube || !template.id) {
+      return { kind: 'sentence' };
+    }
+    const range = practiceRangeOf(template);
+    const extent = referenceExtent(template.referencePitches ?? [], range ? { startSec: range.startSec, endSec: range.endSec } : null);
+    if (extent === null) {
+      return { kind: 'sentence' };
+    }
+    const current = currentRangeTest(rangeTests);
+    if (current === null) {
+      return { kind: 'find', disabled: recordingInProgress() };
+    }
+    const semitones = recommendKey(extent, current);
+    return semitones === null || semitones === 0 ? { kind: 'sentence' } : { kind: 'recommend', semitones };
+  };
+
+  // The release of the take the reference of a YouTube song's range is made from (redesign §6 R3-5): asking, writing, failed.
+  let guideRelease: GuideReleasePhase = 'idle';
+
+  /** The range whose take notes a release removes: the current range, or the whole song while no range is chosen. */
+  const guideSectionNow = (): { startSec: number; endSec: number } => {
+    const range = practiceRangeOf(practiceTemplate);
+    return range ? { startSec: range.startSec, endSec: range.endSec } : { startSec: 0, endSec: Number.POSITIVE_INFINITY };
+  };
+
+  /** The state of the release row, or null while the current range holds no note made from a take. */
+  const guideReleaseNow = (): GuideReleasePhase | null => {
+    const template = practiceTemplate;
+    if (view !== 'practice' || template.type !== 'song' || !template.youtube || !template.id) {
+      return null;
+    }
+    return hasReferenceNoteInSection(template.referencePitches ?? [], guideSectionNow(), 'take') ? guideRelease : null;
+  };
+
+  const refreshKeyChip = () => {
+    if (practiceTemplate.youtube) {
+      updateYouTubeKeyRow(root, locale, youtubeKeyChipNow());
+      updateGuideReleaseRow(root, locale, guideReleaseNow());
+      return;
+    }
+    updateKeyChip(root, locale, keyChipNow());
+  };
 
   /**
    * The chip follows what it is made from (the reference, its analysis, the range, the key, the stored range) while S4a
@@ -3492,7 +3553,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return null;
     }
     const semitones = recommendKey(referenceExtent(rangeOrigin.song.references, rangeOrigin.song.section), saved);
-    return semitones === null ? null : { semitones, canApply: pitchShiftEnabled };
+    return semitones === null ? null : { semitones, canApply: pitchShiftEnabled && !rangeOrigin.song.youtube };
   };
 
   const rangeScreenState = (): RangeTestScreenState => ({ locale, notation: noteNotation, test: rangeTest.state(), recommendation: rangeRecommendation() });
@@ -3536,8 +3597,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const origin: RangeTestOrigin = {
       kind: 'practice',
       templateId: template.id,
-      song: template.type === 'song' && !template.youtube
-        ? { references: template.referencePitches ?? [], section: practiceRangeStored ? { startSec: practiceRangeStored.startSec, endSec: practiceRangeStored.endSec } : null }
+      song: template.type === 'song'
+        ? { youtube: template.youtube !== undefined, references: template.referencePitches ?? [], section: practiceRangeStored ? { startSec: practiceRangeStored.startSec, endSec: practiceRangeStored.endSec } : null }
         : null
     };
     const isLatestIntent = beginViewIntent();
@@ -3580,6 +3641,43 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     scheduleShareProcessing();
   };
 
+  /** Moves the release row to a phase and puts the focus on what the student acts on next. */
+  const setGuideRelease = (next: GuideReleasePhase) => {
+    guideRelease = next;
+    updateGuideReleaseRow(root, locale, guideReleaseNow());
+    const target = next === 'confirm' ? '[data-action="cancel-guide-release"]' : '[data-action="release-guide"]';
+    if (next !== 'saving') {
+      root.querySelector<HTMLElement>(target)?.focus();
+    }
+  };
+
+  /** Removes the notes made from a take from the current range once the student agreed; a failure keeps the row and says so. */
+  const confirmGuideRelease = () => {
+    const templateId = practiceTemplate.id;
+    if (guideRelease !== 'confirm' || view !== 'practice' || !templateId) {
+      return;
+    }
+    const section = guideSectionNow();
+    setGuideRelease('saving');
+    new Promise<void>((resolve) => {
+      if (!options.onReleaseTakeGuide) {
+        throw new Error('No writer for the guide reference of a take.');
+      }
+      resolve(options.onReleaseTakeGuide(templateId, section));
+    }).then(
+      () => {
+        if (view === 'practice' && practiceTemplate.id === templateId) {
+          setGuideRelease('idle');
+        }
+      },
+      () => {
+        if (view === 'practice' && practiceTemplate.id === templateId) {
+          setGuideRelease('failed');
+        }
+      }
+    );
+  };
+
   /** The presses of the range test, the chip of S4a and the entries that open it. */
   const rangeTestAction = (action: string, target: HTMLElement): boolean => {
     switch (action) {
@@ -3599,6 +3697,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       case 'close-range-test':
         closeRangeTest();
+        return true;
+      case 'release-guide':
+        if (view === 'practice' && guideReleaseNow() !== null && guideRelease !== 'saving') {
+          setGuideRelease('confirm');
+        }
+        return true;
+      case 'cancel-guide-release':
+        setGuideRelease('idle');
+        return true;
+      case 'confirm-guide-release':
+        confirmGuideRelease();
         return true;
       case 'range-done':
         rangeTest.next();
@@ -5984,7 +6093,7 @@ function songSettingsRows(options: PracticeViewOptions): string {
   const repeats = sheetRowMarkup('repeat', S.repeatSettingsLegend, `<div class="sheet-row-pair"><label>${S.repeatLabel}<select name="practice-loop-count" data-sheet-control="loop-count">${loopOptions(template.loopCount)}</select></label><label>${S.restBeforeRepeatLabel}<select name="practice-rest" data-sheet-control="rest">${restOptions(template.restSeconds)}</select></label></div><p class="sheet-hint">${S.repeatSettingsHint}</p>`);
   // A YouTube song has no key, and only the tempos its player offers (redesign §7 R2-1, key and tempo).
   if (template.youtube) {
-    return `${youtubeKeyHintRowMarkup(options.locale)}${youtubeTempoRowMarkup(options.locale, options.display.youtubeRates, tempoPercent)}${repeats}`;
+    return `${youtubeKeyHintRowMarkup(options.locale, options.display.youtubeKeyChip)}<div data-guide-release-slot>${guideReleaseRowMarkup(options.locale, options.display.guideRelease)}</div>${youtubeTempoRowMarkup(options.locale, options.display.youtubeRates, tempoPercent)}${repeats}`;
   }
   const key = keyRowMarkup({
     locale: options.locale,
