@@ -478,6 +478,14 @@ export interface RenderAppOptions {
   onTemporaryRangeChange?: (templateId: string, segment: Segment | null, restore: Segment | null) => void;
   /** The whole saved-section list of the song in Practice (redesign §5-5 R1-3); a rejection means it was not saved. */
   onPracticeSectionsChange?: (templateId: string, sections: SavedSection[]) => Promise<PracticeSaveResult> | PracticeSaveResult;
+  /**
+   * Puts the notes of a take into the reference of the section it was sung on (redesign §6 R3-5), one write after the
+   * song's other saves. Unless `confirmed`, a section that already holds a note is left as it is and 'needs-confirm'
+   * answers; a rejection means nothing was written.
+   */
+  onSaveTakeGuide?: (templateId: string, section: { startSec: number; endSec: number }, guide: ReferencePitchEvent[], confirmed: boolean) => Promise<'saved' | 'needs-confirm'>;
+  /** Removes the reference events that came from a take inside a section (redesign §6 R3-5, release); a rejection means nothing was removed. */
+  onReleaseTakeGuide?: (templateId: string, section: { startSec: number; endSec: number }) => Promise<void>;
   /** The engine's play position in source seconds; null while nothing sounds, a render wait included (redesign §5-5 A/B). */
   playbackSourceSec?: () => number | null;
   /**

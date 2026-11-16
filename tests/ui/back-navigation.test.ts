@@ -695,6 +695,12 @@ describe('the practice activity signal (§9.2)', () => {
           setLastPracticeTemplateId: async () => undefined,
           updateTemplateLastPracticedAt: async () => template,
           updateTemplateReferencePitches: async () => template,
+          replaceTemplateReferenceInSection: async (): Promise<never> => {
+            throw new Error('This test writes no guide reference');
+          },
+          removeTemplateReferenceOrigin: async (): Promise<never> => {
+            throw new Error('This test writes no guide reference');
+          },
           ensureTemplate: async () => template,
           ensureYouTubeTemplate: noYouTubeSong,
           updateYouTubeSource: noYouTubeSong
@@ -833,6 +839,12 @@ describe('the practice activity signal (§9.2)', () => {
           setLastPracticeTemplateId: async () => undefined,
           updateTemplateLastPracticedAt: async () => template,
           updateTemplateReferencePitches: async () => template,
+          replaceTemplateReferenceInSection: async (): Promise<never> => {
+            throw new Error('This test writes no guide reference');
+          },
+          removeTemplateReferenceOrigin: async (): Promise<never> => {
+            throw new Error('This test writes no guide reference');
+          },
           ensureTemplate: async () => template,
           ensureYouTubeTemplate: noYouTubeSong,
           updateYouTubeSource: noYouTubeSong

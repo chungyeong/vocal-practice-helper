@@ -200,6 +200,12 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
     // The recent practice time and reference saves succeed the same way (redesign §4 R1-4).
     updateTemplateLastPracticedAt: async (templateId: string, at: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), lastPracticedAt: at }),
     updateTemplateReferencePitches: async (templateId: string, referencePitches: ReferencePitchEvent[], updatedAt: number): Promise<PracticeTemplate> => ({ ...listedTemplate(templateId), referencePitches, updatedAt }),
+    replaceTemplateReferenceInSection: async (): Promise<never> => {
+      throw new Error('This test writes no guide reference');
+    },
+    removeTemplateReferenceOrigin: async (): Promise<never> => {
+      throw new Error('This test writes no guide reference');
+    },
     ensureTemplate: options.ensureTemplate ?? (async (template: PracticeTemplate): Promise<PracticeTemplate> => byId.get(template.id) ?? template),
     ensureYouTubeTemplate: noYouTubeSong,
     updateYouTubeSource: noYouTubeSong

@@ -12,7 +12,7 @@ import type { LocalPracticeApp, RenderAppOptions, SavedWithStaleList } from '../
 import { stopPracticeLifecycle } from './lifecycle';
 import type { PracticeProgressPresenter } from './practice-progress-presenter';
 import { startReferenceAnalysis, withAnalysisEvents, type ReferenceAnalysisRun } from './reference-analysis-controller';
-import { dropShortReferenceExcursions, type ReferencePitchEvent } from './reference-pitch';
+import { dropShortReferenceExcursions, hasReferenceNoteInSection, type ReferencePitchEvent } from './reference-pitch';
 import { resolveFrameTarget } from './target-pitch';
 import { createTemplateLoader, type TemplateLoaderDependencies } from './template-loader';
 import { BUILTIN_WARMUP_ID } from './warmup-template';
@@ -29,6 +29,7 @@ export interface PracticeWiringDependencies {
     LocalPracticeStore,
     | 'listTemplates' | 'deleteTemplate' | 'updateTemplateSegment' | 'updateTemplateSections' | 'updateTemplatePlayback'
     | 'setLastPracticeTemplateId' | 'updateTemplateLastPracticedAt' | 'updateTemplateReferencePitches' | 'updateYouTubeSource'
+    | 'replaceTemplateReferenceInSection' | 'removeTemplateReferenceOrigin'
   >;
   /** The song engine; it also analyses the decoded song for its automatic reference (redesign §4 R1-4). */
   audio: TemplateLoaderDependencies['audio'] & Pick<LocalAudioEngine, 'analyzeReferencePitches'>;
@@ -81,6 +82,8 @@ export type PracticeWiringHandlers = Required<Pick<
   | 'onRerunReferenceAnalysis'
   | 'onPracticeTemplateOpened'
   | 'onPracticeVisitEnded'
+  | 'onSaveTakeGuide'
+  | 'onReleaseTakeGuide'
 >>;
 
 export interface PracticeWiring {
@@ -363,6 +366,40 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
   };
 
   /**
+   * Runs a write of a template's reference after the saves already asked for, and before the ones asked for later.
+   * Unlike queueSave no write supersedes another: each one changes a different part of the reference, so none is skipped.
+   */
+  const queueReferenceWrite = <T>(saves: TemplateSaves, write: () => Promise<T>): Promise<T> => {
+    const waitsForEarlierSaves = saves.pending > 0;
+    saves.pending += 1;
+    const run = async (): Promise<T> => {
+      try {
+        return await write();
+      } finally {
+        saves.pending -= 1;
+      }
+    };
+    const running = waitsForEarlierSaves ? saves.settled.then(run) : run();
+    saves.settled = running.then(() => undefined, () => undefined);
+    return running;
+  };
+  /** The saved song of a take's reference: the current one, or a song not in Practice read from the store. */
+  const songOfGuide = async (templateId: string): Promise<PracticeTemplate> => {
+    const song = currentTemplate?.id === templateId ? currentTemplate : await store.getTemplate(templateId);
+    if (song?.type !== 'song') {
+      throw new Error(`Cannot change the reference of song ${templateId}: it is not a saved song.`);
+    }
+    return song;
+  };
+  /** Takes a saved revision into the visit and the lane when its song is the current one, and lists it again. */
+  const useSavedReference = async (updated: PracticeTemplate): Promise<void> => {
+    if (updateCurrentTemplate(updated)) {
+      view().setPracticeReference(updated.id, updated.referencePitches ?? []);
+    }
+    await refreshListAfterSave(updated);
+  };
+
+  /**
    * Saves the key or the tempo chosen for the current song (redesign §5-5 R1-3 키·속도 저장); the session already
    * plays it from the next pass. A warm-up or no open template saves nothing.
    */
@@ -621,6 +658,25 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       }
       temporary = segment ? { templateId, segment } : null;
       session.updateSegment(segment ?? restore);
+    },
+    onSaveTakeGuide: async (templateId, section, guide, confirmed) => {
+      const saves = savesOf(await songOfGuide(templateId));
+      return queueReferenceWrite(saves, async () => {
+        if (!confirmed) {
+          const stored = await store.getTemplate(templateId);
+          if (stored && hasReferenceNoteInSection(stored.referencePitches ?? [], section)) {
+            return 'needs-confirm';
+          }
+        }
+        await useSavedReference(await store.replaceTemplateReferenceInSection(templateId, section, guide, Date.now()));
+        return 'saved';
+      });
+    },
+    onReleaseTakeGuide: async (templateId, section) => {
+      const saves = savesOf(await songOfGuide(templateId));
+      await queueReferenceWrite(saves, async () => {
+        await useSavedReference(await store.removeTemplateReferenceOrigin(templateId, section, 'take', Date.now()));
+      });
     },
     onPracticeSectionsChange: (templateId, sections: SavedSection[]) => {
       const saves = templateSaves.get(templateId);

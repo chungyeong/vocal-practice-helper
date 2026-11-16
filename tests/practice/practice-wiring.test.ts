@@ -7,7 +7,7 @@ import { createPracticeWiring, type PracticeWiringDependencies } from '../../src
 import { BUILTIN_WARMUP_ID } from '../../src/practice/warmup-template';
 import { builtinWarmupName, newSongName, type AppLocale } from '../../src/i18n/catalog';
 import { isYouTubeTemplate, LocalPracticeStore, type PracticeTemplate } from '../../src/storage/local-store';
-import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
+import { guideEventsOf, referenceEventsForSection, type ReferencePitchEvent } from '../../src/practice/reference-pitch';
 import type { ReferenceAnalysisOptions } from '../../src/audio/reference-analysis';
 import type { PracticeVisitFailure } from '../../src/ui/app';
 import { noteToMidi } from '../../src/ui/pitch-chart';
@@ -142,6 +142,12 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
       setLastPracticeTemplateId: async () => undefined,
       updateTemplateLastPracticedAt: async (templateId, at) => ({ ...requireListed(byId, templateId), lastPracticedAt: at }),
       updateTemplateReferencePitches: async (templateId, referencePitches, updatedAt) => ({ ...requireListed(byId, templateId), referencePitches, updatedAt }),
+      replaceTemplateReferenceInSection: async (): Promise<never> => {
+        throw new Error('This test writes no guide reference');
+      },
+      removeTemplateReferenceOrigin: async (): Promise<never> => {
+        throw new Error('This test writes no guide reference');
+      },
       ensureTemplate: async (template) => byId.get(template.id) ?? template,
       ensureYouTubeTemplate: noYouTubeSong,
       updateYouTubeSource: noYouTubeSong
@@ -638,6 +644,12 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
         setLastPracticeTemplateId: async () => undefined,
         updateTemplateLastPracticedAt: async () => template,
         updateTemplateReferencePitches: async () => template,
+        replaceTemplateReferenceInSection: async (): Promise<never> => {
+          throw new Error('This test writes no guide reference');
+        },
+        removeTemplateReferenceOrigin: async (): Promise<never> => {
+          throw new Error('This test writes no guide reference');
+        },
         ensureTemplate: async () => template,
         ensureYouTubeTemplate: noYouTubeSong,
         updateYouTubeSource: noYouTubeSong
@@ -1547,6 +1559,12 @@ describe('saved sections, key and tempo saves and the last practice song (redesi
       }),
       updateTemplateLastPracticedAt: async (templateId, at) => update(templateId, { lastPracticedAt: at }),
       updateTemplateReferencePitches: async (templateId, referencePitches, updatedAt) => update(templateId, { referencePitches, updatedAt }),
+      replaceTemplateReferenceInSection: async (): Promise<never> => {
+        throw new Error('This test writes no guide reference');
+      },
+      removeTemplateReferenceOrigin: async (): Promise<never> => {
+        throw new Error('This test writes no guide reference');
+      },
       ensureTemplate: async (template) => records.get(template.id) ?? template,
       ensureYouTubeTemplate: noYouTubeSong,
       updateYouTubeSource: noYouTubeSong
@@ -2081,7 +2099,13 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       updateTemplatePlayback: async (templateId, playback, updatedAt) => update(templateId, { ...playback, updatedAt }),
       setLastPracticeTemplateId: async () => undefined,
       updateTemplateLastPracticedAt: (templateId, at) => write('last-practiced', templateId, at, { lastPracticedAt: at }),
-      updateTemplateReferencePitches: (templateId, referencePitches, updatedAt) => write('reference', templateId, referencePitches, { referencePitches, updatedAt })
+      updateTemplateReferencePitches: (templateId, referencePitches, updatedAt) => write('reference', templateId, referencePitches, { referencePitches, updatedAt }),
+      replaceTemplateReferenceInSection: async (): Promise<never> => {
+        throw new Error('This test writes no guide reference');
+      },
+      removeTemplateReferenceOrigin: async (): Promise<never> => {
+        throw new Error('This test writes no guide reference');
+      }
     };
     const audio = {
       ...base.audio,
@@ -2832,7 +2856,8 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
       runtimeLocale: { current: () => options.locale ?? 'en' },
       fetchYouTubeTitle,
       view: () => view,
-      progress: () => ({ beginSongRun: vi.fn(), endSongRun: vi.fn(), handleWarmupEvent: vi.fn() })
+      progress: () => ({ beginSongRun: vi.fn(), endSongRun: vi.fn(), handleWarmupEvent: vi.fn() }),
+      activeSemitoneShift: () => 0
     });
     // What the app does with an opened song: Practice shows it and its visit starts.
     const visit = (song: PracticeTemplate) => {
@@ -2858,6 +2883,148 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
     };
     return { store, view, audio, session, fetchYouTubeTitle, wiring, handlers: wiring.handlers, add, open, stored };
   }
+
+  // Redesign 2026-11 §6 R3-5: a take becomes the reference of a section of a YouTube song, through the song's saves.
+  describe('a take as the guide reference of a section (R3-5)', () => {
+    const SECTION = { startSec: 10, endSec: 20 };
+    const OTHER_SECTION = { startSec: 30, endSec: 40 };
+    const GUIDE = guideEventsOf([{ startSec: 11, endSec: 13, midi: 60 }, { startSec: 14, endSec: 16, midi: 62 }], SECTION);
+    const OTHER_GUIDE = guideEventsOf([{ startSec: 32, endSec: 35, midi: 65 }], OTHER_SECTION);
+    const timesOf = (events: readonly ReferencePitchEvent[] | undefined) => (events ?? []).map((event) => [event.timeSec, event.midi]);
+
+    async function openedSong(extra: ReferencePitchEvent[] = []) {
+      const harness = await createYouTubeHarness();
+      const added = await harness.add(VIDEO);
+      await harness.store.saveTemplate({ ...added, referencePitches: extra, source: { ...added.source, durationSec: 200 } });
+      const song = await harness.open(added.id);
+      return { harness, song };
+    }
+
+    it('saves the guide into the stored song, shows it in the lane, judges and copies it, and keeps the events outside', async () => {
+      const outside: ReferencePitchEvent = { timeSec: 5, midi: 70, origin: 'manual' };
+      const { harness, song } = await openedSong([outside]);
+
+      await expect(harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, false)).resolves.toBe('saved');
+
+      const stored = (await harness.stored(song.id)).referencePitches;
+      expect(timesOf(stored)).toEqual([[5, 70], [10, null], [11, 60], [13, null], [14, 62], [16, null], [20, null]]);
+      expect(harness.view.setPracticeReference).toHaveBeenLastCalledWith(song.id, stored);
+      expect(harness.wiring.currentTemplate()?.referencePitches).toEqual(stored);
+      expect(harness.wiring.frameTarget(12)).toEqual({ midi: 60, kind: 'manual' });
+      expect(harness.wiring.frameTarget(13.5)).toBeNull();
+      expect(harness.wiring.frameTarget(15)).toEqual({ midi: 62, kind: 'manual' });
+      expect(harness.wiring.frameTarget(25)).toBeNull();
+      expect(timesOf(referenceEventsForSection(harness.wiring.currentTemplate()?.referencePitches ?? [], SECTION))).toEqual([[10, null], [11, 60], [13, null], [14, 62], [16, null]]);
+      expect(harness.view.showPracticeVisitFailure).not.toHaveBeenCalled();
+    });
+
+    it('asks first when a note is in the section, writes nothing until it is confirmed, and then replaces every origin there', async () => {
+      const { harness, song } = await openedSong([{ timeSec: 12, midi: 55, origin: 'manual' }, { timeSec: 18, midi: 57, origin: 'analysis' }, { timeSec: 20, midi: 59, origin: 'manual' }]);
+      const writes = vi.spyOn(harness.store, 'replaceTemplateReferenceInSection');
+
+      await expect(harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, false)).resolves.toBe('needs-confirm');
+      expect(writes).not.toHaveBeenCalled();
+      expect(harness.view.setPracticeReference).not.toHaveBeenCalled();
+      expect(timesOf((await harness.stored(song.id)).referencePitches)).toEqual([[12, 55], [18, 57], [20, 59]]);
+
+      await expect(harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, true)).resolves.toBe('saved');
+      expect(timesOf((await harness.stored(song.id)).referencePitches)).toEqual([[10, null], [11, 60], [13, null], [14, 62], [16, null], [20, 59]]);
+    });
+
+    it('does not ask when the section holds only rests, and saves over them', async () => {
+      const { harness, song } = await openedSong([{ timeSec: 12, midi: null, origin: 'analysis' }]);
+
+      await expect(harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, false)).resolves.toBe('saved');
+      expect((await harness.stored(song.id)).referencePitches?.some((event) => event.timeSec === 12)).toBe(false);
+    });
+
+    it('changes nothing and rejects when the write fails, and the next save still works', async () => {
+      const { harness, song } = await openedSong([{ timeSec: 5, midi: 70, origin: 'manual' }]);
+      const before = (await harness.stored(song.id)).referencePitches;
+      vi.spyOn(harness.store, 'replaceTemplateReferenceInSection').mockRejectedValueOnce(new Error('quota exceeded'));
+
+      await expect(harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, true)).rejects.toThrow('quota exceeded');
+
+      expect((await harness.stored(song.id)).referencePitches).toEqual(before);
+      expect(harness.wiring.currentTemplate()?.referencePitches).toEqual(before);
+      expect(harness.view.setPracticeReference).not.toHaveBeenCalled();
+      expect(harness.wiring.frameTarget(12)).toEqual({ midi: 70, kind: 'manual' });
+      await expect(harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, true)).resolves.toBe('saved');
+      expect(harness.wiring.frameTarget(12)).toEqual({ midi: 60, kind: 'manual' });
+    });
+
+    it('keeps both guides when two sections are saved one right after the other, and in the order they were asked', async () => {
+      const { harness, song } = await openedSong();
+
+      const first = harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, true);
+      const second = harness.handlers.onSaveTakeGuide(song.id, OTHER_SECTION, OTHER_GUIDE, true);
+      await expect(Promise.all([first, second])).resolves.toEqual(['saved', 'saved']);
+
+      expect(timesOf((await harness.stored(song.id)).referencePitches)).toEqual([[10, null], [11, 60], [13, null], [14, 62], [16, null], [20, null], [30, null], [32, 65], [35, null], [40, null]]);
+      expect(harness.wiring.frameTarget(33)).toEqual({ midi: 65, kind: 'manual' });
+      expect(harness.wiring.frameTarget(12)).toEqual({ midi: 60, kind: 'manual' });
+    });
+
+    it('waits for a pending section list save and keeps both', async () => {
+      const { harness, song } = await openedSong();
+      const sections = harness.handlers.onPracticeSectionsChange(song.id, [{ id: 's1', name: 'A', startSec: 10, endSec: 20, memo: '' }]);
+
+      const guide = harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, true);
+
+      await expect(Promise.all([sections, guide])).resolves.toBeDefined();
+      const stored = await harness.stored(song.id);
+      expect(stored.sections).toHaveLength(1);
+      expect(stored.referencePitches).toHaveLength(6);
+      expect(harness.wiring.frameTarget(12)).toEqual({ midi: 60, kind: 'manual' });
+    });
+
+    it('saves for a song that is not in Practice without touching the current song, and Practice reads it when the song is opened', async () => {
+      const { harness, song } = await openedSong();
+      const other = await harness.add(OTHER_VIDEO);
+      await harness.store.saveTemplate({ ...other, source: { ...other.source, durationSec: 200 } });
+
+      await expect(harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, true)).resolves.toBe('saved');
+
+      expect(harness.wiring.currentTemplate()?.id).toBe(other.id);
+      expect(harness.view.setPracticeReference).not.toHaveBeenCalled();
+      expect(harness.wiring.frameTarget(12)).toBeNull();
+      await harness.open(song.id);
+      expect(harness.wiring.frameTarget(12)).toEqual({ midi: 60, kind: 'manual' });
+    });
+
+    it('rejects a song that is gone and creates nothing', async () => {
+      const harness = await createYouTubeHarness();
+
+      await expect(harness.handlers.onSaveTakeGuide('missing', SECTION, GUIDE, true)).rejects.toThrow(/missing/);
+      await expect(harness.handlers.onReleaseTakeGuide('missing', SECTION)).rejects.toThrow(/missing/);
+      expect(await harness.store.getTemplate('missing')).toBeNull();
+    });
+
+    it('releases only the take events inside the section, keeping manual and analysis ones there and every event outside', async () => {
+      const { harness, song } = await openedSong([{ timeSec: 8, midi: 50, origin: 'take' }, { timeSec: 12, midi: 55, origin: 'manual' }]);
+      await harness.handlers.onSaveTakeGuide(song.id, { startSec: 14, endSec: 20 }, [{ timeSec: 14, midi: 62, origin: 'take' }, { timeSec: 16, midi: null, origin: 'take' }], true);
+
+      await harness.handlers.onReleaseTakeGuide(song.id, SECTION);
+
+      const stored = (await harness.stored(song.id)).referencePitches;
+      expect(timesOf(stored)).toEqual([[8, 50], [12, 55], [20, null]]);
+      expect(harness.wiring.currentTemplate()?.referencePitches).toEqual(stored);
+      expect(harness.view.setPracticeReference).toHaveBeenLastCalledWith(song.id, stored);
+      expect(harness.wiring.frameTarget(15)).toEqual({ midi: 55, kind: 'manual' });
+    });
+
+    it('rejects a failed release and changes nothing', async () => {
+      const { harness, song } = await openedSong();
+      await harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, true);
+      const before = (await harness.stored(song.id)).referencePitches;
+      vi.spyOn(harness.store, 'removeTemplateReferenceOrigin').mockRejectedValueOnce(new Error('disk full'));
+
+      await expect(harness.handlers.onReleaseTakeGuide(song.id, SECTION)).rejects.toThrow('disk full');
+
+      expect((await harness.stored(song.id)).referencePitches).toEqual(before);
+      expect(harness.wiring.frameTarget(12)).toEqual({ midi: 60, kind: 'manual' });
+    });
+  });
 
   it('adds the song of a video named "YouTube video" in the language, without a file, and opens the stored one again', async () => {
     const harness = await createYouTubeHarness({ locale: 'ja' });
