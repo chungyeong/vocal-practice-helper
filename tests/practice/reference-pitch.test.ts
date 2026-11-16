@@ -931,6 +931,34 @@ describe('replacing and releasing with the rounding of stored times and the stat
     expect(heldMidi(result, 25.5)).toBeNull();
   });
 
+  it('reads what was held before B like the player does: of two events on one millisecond the later one in the list', () => {
+    const stored: ReferencePitchEvent[] = [{ timeSec: 5, midi: null, origin: 'manual' }, { timeSec: 5, midi: 70, origin: 'manual' }];
+    const section = { startSec: 10, endSec: 20 };
+
+    const result = replaceReferenceInSection(stored, section, guideEventsOf([{ startSec: 11, endSec: 13, midi: 60 }], section));
+
+    expect(heldMidi(result, 20.5)).toBe(70);
+  });
+
+  it('adds no event at B when one already sits there, even one that is not on a whole millisecond', () => {
+    const atB: ReferencePitchEvent = { timeSec: 20.0004, midi: 64, origin: 'manual' };
+    const section = { startSec: 10, endSec: 20 };
+
+    const result = replaceReferenceInSection([{ timeSec: 5, midi: 70, origin: 'manual' }, atB], section, guideEventsOf([{ startSec: 11, endSec: 13, midi: 60 }], section));
+
+    expect(result.filter((event) => Math.round(event.timeSec) === 20)).toEqual([atB]);
+  });
+
+  it('puts no rest at A for what the release leaves alone: a note of another origin, a rest, or an event already at A', () => {
+    const section = { startSec: 10, endSec: 20 };
+    const atA = (events: ReferencePitchEvent[]) => removeOriginInSection(events, section, 'take').filter((event) => event.timeSec === 10);
+
+    expect(atA([{ timeSec: 5, midi: 70, origin: 'manual' }, { timeSec: 12, midi: 62, origin: 'take' }])).toEqual([]);
+    expect(atA([{ timeSec: 5, midi: 60, origin: 'take' }, { timeSec: 7, midi: null, origin: 'take' }, { timeSec: 12, midi: 62, origin: 'take' }])).toEqual([]);
+    const manualAtA: ReferencePitchEvent = { timeSec: 10, midi: 55, origin: 'manual' };
+    expect(atA([{ timeSec: 8, midi: 50, origin: 'take' }, manualAtA, { timeSec: 12, midi: 62, origin: 'take' }])).toEqual([manualAtA]);
+  });
+
   it('keeps an event whose time is not a finite number untouched, after the ordered events, in a save and in a release', () => {
     const broken: ReferencePitchEvent = { timeSec: Number.NaN, midi: 61, origin: 'manual' };
     const section = { startSec: 10, endSec: 20 };

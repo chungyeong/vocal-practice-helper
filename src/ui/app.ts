@@ -1696,7 +1696,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     takeReview.stop();
     if (view === 'practice') {
       openSheet = null;
-      guideRelease = 'idle';
       takeReview.close();
       root.querySelector('[data-sheet-layer="take-review"]')?.remove();
       if (playbackState === 'playing') {
@@ -1956,7 +1955,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     openSheet = sheet;
-    guideRelease = 'idle';
     reportOverlayState();
     refreshKeyChip();
     applySheetState();
@@ -2655,7 +2653,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (takeGuide.closeDialog()) {
       return true;
     }
-    if (view === 'practice' && openSheet === 'practice-settings' && guideRelease === 'confirm') {
+    if (view === 'practice' && guideRelease === 'confirm') {
       setGuideRelease('idle');
       return true;
     }
@@ -3670,6 +3668,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
   };
 
+  /** Whether S4a of the song is still open, the only place the release question and its failure line live. */
+  const releaseSheetShows = (templateId: string): boolean => view === 'practice' && openSheet === 'practice-settings' && practiceTemplate.id === templateId;
+
   /** Removes the notes made from a take from the current range once the student agreed; a failure keeps the row and says so. */
   const confirmGuideRelease = () => {
     const templateId = practiceTemplate.id;
@@ -3685,12 +3686,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       resolve(options.onReleaseTakeGuide(templateId, section));
     }).then(
       () => {
-        if (view === 'practice' && practiceTemplate.id === templateId) {
+        if (releaseSheetShows(templateId)) {
           setGuideRelease('idle');
         }
       },
       () => {
-        if (view === 'practice' && practiceTemplate.id === templateId) {
+        if (releaseSheetShows(templateId)) {
           setGuideRelease('failed');
         }
       }

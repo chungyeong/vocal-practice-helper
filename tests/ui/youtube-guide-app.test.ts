@@ -327,6 +327,24 @@ describe('a YouTube song in Practice with a reference made from a take (redesign
       return app;
     }
 
+    it('does not show a failure that came after the sheet was closed when it is opened again', async () => {
+      let fail: (error: Error) => void = () => undefined;
+      const onReleaseTakeGuide = vi.fn(() => new Promise<void>((_resolve, reject) => {
+        fail = reject;
+      }));
+      await openSheetWith({ onReleaseTakeGuide });
+      control('[data-action="release-guide"]').click();
+      control('[data-action="confirm-guide-release"]').click();
+      control('[data-action="close-sheet"]').click();
+      fail(new Error('disk full'));
+      await settle();
+      control('[data-action="open-practice-settings"]').click();
+
+      expect(root.querySelector('[data-guide-release-message]')?.textContent ?? '').toBe('');
+      expect(dialog()).toBeNull();
+      expect(row()).not.toBeNull();
+    });
+
     it('does not swallow the first back on the page that follows', async () => {
       const app = await leaveThroughTheChip();
 
