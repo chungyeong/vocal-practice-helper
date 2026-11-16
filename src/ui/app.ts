@@ -1690,10 +1690,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (!takeCompare.open({ recording: reviewed.recording, songTakes: reviewed.songTakes, songName, sections: reviewed.sections })) {
       return;
     }
+    // A question over the result is closed, not answered, by the comparison that opens over it (redesign §6 R3-5).
+    takeGuide.cancel('review');
     takeGuide.begin('compare', songThereForCompare ? reviewed.input : null, reviewed.review);
     takeReview.stop();
     if (view === 'practice') {
       openSheet = null;
+      guideRelease = 'idle';
       takeReview.close();
       root.querySelector('[data-sheet-layer="take-review"]')?.remove();
       if (playbackState === 'playing') {
@@ -1953,6 +1956,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     openSheet = sheet;
+    guideRelease = 'idle';
     reportOverlayState();
     refreshKeyChip();
     applySheetState();
@@ -2167,6 +2171,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       commitSectionDrafts();
     }
     openSheet = null;
+    // The question before a release belongs to the sheet it was asked in (redesign §6 R3-5).
+    guideRelease = 'idle';
     // A result sheet and the result waiting behind a sheet belong to the Practice page they came to; its audio stops.
     // The full screen result of a past take opens its take before it is shown.
     takeCompare.close();
@@ -2649,7 +2655,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (takeGuide.closeDialog()) {
       return true;
     }
-    if (view === 'practice' && guideRelease === 'confirm') {
+    if (view === 'practice' && openSheet === 'practice-settings' && guideRelease === 'confirm') {
       setGuideRelease('idle');
       return true;
     }

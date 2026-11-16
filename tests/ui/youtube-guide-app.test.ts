@@ -146,12 +146,26 @@ describe('a YouTube song in Practice with a reference made from a take (redesign
       await vi.waitFor(() => expect(view()).toBe('range-test'));
     });
 
+    // The notes outside the range are 80, far above the measured range (55..67): were they counted, the song would
+    // recommend a key and a chip would show. They are not the reference of this range.
+    const OUTSIDE_ONLY = [{ timeSec: 0, midi: null, origin: 'take' as const }, { timeSec: 50, midi: 80, origin: 'take' as const }, { timeSec: 55, midi: null, origin: 'take' as const }];
     it.each([
       ['no reference', youtubeSong({ referencePitches: [] })],
       ['a reference of rests only', youtubeSong({ referencePitches: [{ timeSec: 10, midi: null, origin: 'take' }] })],
-      ['a reference whose notes are all outside the range', youtubeSong({ referencePitches: [{ timeSec: 0, midi: null, origin: 'take' }, { timeSec: 50, midi: 60, origin: 'take' }, { timeSec: 55, midi: null, origin: 'take' }] })]
-    ])('keeps only the sentence for %s, with or without a measured range', async (_name, song) => {
+      ['a reference whose notes are all outside the range', youtubeSong({ referencePitches: OUTSIDE_ONLY })]
+    ])('keeps only the sentence for %s, with a measured range', async (_name, song) => {
       await openSheetWith({ rangeTests: [RANGE] }, song);
+
+      expect(chip()).toBeNull();
+      expect(text('[data-youtube-key-hint]')).toBe('키를 바꾸려면 내 파일로 연습하세요');
+    });
+
+    it.each([
+      ['no reference', youtubeSong({ referencePitches: [] })],
+      ['a reference of rests only', youtubeSong({ referencePitches: [{ timeSec: 10, midi: null, origin: 'take' }] })],
+      ['a reference whose notes are all outside the range', youtubeSong({ referencePitches: OUTSIDE_ONLY })]
+    ])('offers no range test either for %s, with no measured range', async (_name, song) => {
+      await openSheetWith({}, song);
 
       expect(chip()).toBeNull();
       expect(text('[data-youtube-key-hint]')).toBe('키를 바꾸려면 내 파일로 연습하세요');
@@ -274,6 +288,65 @@ describe('a YouTube song in Practice with a reference made from a take (redesign
 
       expect(root.querySelector('[data-guide-release-dialog]')).toBeNull();
       expect(row()).not.toBeNull();
+    });
+  });
+
+  describe('the release question closes when the student leaves', () => {
+    const row = () => root.querySelector<HTMLElement>('[data-guide-release-row]');
+    const dialog = () => root.querySelector('[data-guide-release-dialog]');
+    const FILE_SONG = {
+      id: 'file-1', name: 'File', type: 'song', source: { kind: 'file', name: 'a.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 1, decodeStatus: 'ready', blobKey: 'file-1:source' },
+      segment: null, semitoneShift: 0, loopCount: 3, restSeconds: 2, referencePitches: [], createdAt: 2, updatedAt: 2
+    } as unknown as PracticeTemplate;
+
+    /** Asks the release question, then leaves the sheet by the chip's file picker and lands on a file song in Practice. */
+    async function leaveThroughTheChip(): Promise<LocalPracticeApp> {
+      const app = await openSheetWith({ rangeTests: [RANGE], onReleaseTakeGuide: async () => undefined, onAddSongFile: async () => FILE_SONG });
+      control('[data-action="release-guide"]').click();
+      expect(dialog()).not.toBeNull();
+      const picker = control<HTMLInputElement>('input[data-song-file-input]');
+      picker.addEventListener('click', (event) => event.preventDefault());
+      chip()?.click();
+      Object.defineProperty(picker, 'files', { value: [new File(['audio'], 'a.mp3', { type: 'audio/mpeg' })], configurable: true });
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+      await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')?.textContent ?? '').toContain('File'));
+      await settle();
+      return app;
+    }
+
+    it('does not swallow the first back on the page that follows', async () => {
+      const app = await leaveThroughTheChip();
+
+      expect(app.handleBack()).toBe('handled');
+      await vi.waitFor(() => expect(view()).toBe('home'));
+    });
+
+    it('does not show the question when the song is opened again after leaving with it open', async () => {
+      const app = await leaveThroughTheChip();
+      control('[data-practice-screen] [data-action="open-library"]').click();
+      await vi.waitFor(() => expect(view()).not.toBe('practice'));
+      app.setTemplates([youtubeSong(), FILE_SONG]);
+      await settle();
+
+      control(`[data-action="open-template"][data-template-id="${SONG_ID}"]`).click();
+      await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
+      control('[data-action="open-practice-settings"]').click();
+
+      expect(dialog()).toBeNull();
+      expect(row()).not.toBeNull();
+    });
+
+    it('closes the question when the range test opens from the chip and does not bring it back on return', async () => {
+      const app = await openSheetWith({ onReleaseTakeGuide: async () => undefined });
+      control('[data-action="release-guide"]').click();
+
+      chip()?.click();
+      await vi.waitFor(() => expect(view()).toBe('range-test'));
+      app.handleBack();
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      control('[data-action="open-practice-settings"]').click();
+
+      expect(dialog()).toBeNull();
     });
   });
 

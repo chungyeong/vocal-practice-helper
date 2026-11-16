@@ -324,6 +324,43 @@ describe('the take as the guide reference of a YouTube section (redesign §6 R3-
     });
   });
 
+  describe('the question over the full screen when the comparison opens', () => {
+    const THEN = () => takeOf({ id: 'then', createdAt: 1_000 });
+    const NOW = () => takeOf({ id: 'now', createdAt: 2_000 });
+
+    it('is closed by the comparison, so the first back closes the comparison and the question is not asked again behind it', async () => {
+      const onSaveTakeGuide = vi.fn<NonNullable<RenderAppOptions['onSaveTakeGuide']>>(async () => 'needs-confirm');
+      const recordings = new Map([['then', recordingFor(THEN())], ['now', recordingFor(NOW())]]);
+      const app = renderApp({
+        onSaveTakeGuide,
+        onOpenTemplate: async () => youtubeSong(),
+        onListRecordings: async () => [summaryOf(recordingFor(NOW()))],
+        onOpenSavedRecording: async (id) => recordings.get(id) ?? null,
+        onReadSongTakes: async () => [THEN(), NOW()],
+        onReadTakeContext: async () => ({ name: 'Video', sections: [CHORUS], durationSec: 200 })
+      });
+      app.setTemplates([youtubeSong()]);
+      control('[data-action="open-my-songs"]').click();
+      control('[data-song-row="song-1"] [data-action="toggle-song-row"]').click();
+      await vi.waitFor(() => expect(root.querySelector('[data-action="open-take"]')).not.toBeNull());
+      control('[data-action="open-take"]').click();
+      await vi.waitFor(() => expect(view()).toBe('take-review'));
+      control('[data-action="review-use-as-guide"]').click();
+      await settle();
+      expect(root.querySelector('[data-guide-dialog]')).not.toBeNull();
+
+      control('[data-action="review-compare"]').click();
+      await vi.waitFor(() => expect(root.querySelector('[data-compare-layer]')).not.toBeNull());
+      app.handleBack();
+
+      expect(root.querySelector('[data-compare-layer]')).toBeNull();
+      expect(root.querySelector('[data-guide-dialog]')).toBeNull();
+      expect(view()).toBe('take-review');
+      expect(onSaveTakeGuide).toHaveBeenCalledTimes(1);
+      expect(root.querySelector('[data-action="review-use-as-guide"]')).not.toBeNull();
+    });
+  });
+
   describe('S6, the comparison', () => {
     const THEN = () => takeOf({ id: 'then', createdAt: 1_000 });
     const NOW = () => takeOf({ id: 'now', createdAt: 2_000 });
