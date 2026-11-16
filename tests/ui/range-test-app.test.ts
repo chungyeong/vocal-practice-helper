@@ -480,6 +480,24 @@ describe('the range test (redesign §6 R3-4)', () => {
       expect(onPracticeVisitEnded).toHaveBeenCalledTimes(1);
     });
 
+    it('does not open the test when the app went to another view while Practice was ending', async () => {
+      let release: (shouldNavigate: boolean) => void = () => undefined;
+      const onLeavePractice = vi.fn(() => new Promise<boolean>((resolve) => {
+        release = resolve;
+      }));
+      const app = await openSheetWith({ onLeavePractice });
+      chip()?.click();
+      await Promise.resolve();
+
+      app.navigate('home');
+      release(true);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(view()).toBe('home');
+      expect(starts).toHaveLength(0);
+    });
+
     it('does not open the test when the end of Practice shows a recording result instead, and the chip can be pressed again', async () => {
       const onLeavePractice = vi.fn(async () => false);
       await openSheetWith({ onLeavePractice });
