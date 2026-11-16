@@ -311,8 +311,9 @@ export function guideEventsOf(notes: readonly GuideNote[], section: SectionRange
 /**
  * The reference events with those from A up to (not including) B replaced by the guide events. Every other event is
  * kept untouched, whatever its origin or time. A and B are compared as the stored times are written (rounded to the
- * millisecond), so a guide event inside never lands on the millisecond of a kept one. What is heard from B on stays as it was: where the guide would change it, the event that was held
- * there before is put at B. The events are not validated here, so nothing after B is trimmed whatever the video length.
+ * millisecond), so a guide event inside never lands on the millisecond of a kept one. What is heard from B on stays as
+ * it was: where the guide would change it, the event that was held there before is put at B. The events are not
+ * validated here, so nothing after B is trimmed whatever the video length.
  */
 export function replaceReferenceInSection(
   events: readonly ReferencePitchEvent[],
