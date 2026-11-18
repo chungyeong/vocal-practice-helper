@@ -4591,7 +4591,7 @@ const youtubeMessages: Record<AppLocale, YouTubeCopy> = {
     addFailed: '無法新增歌曲。請再試一次。'
   },
   es: {
-    linkTile: 'Enlace de YouTube',
+    linkTile: 'YouTube',
     linkLabel: 'Enlace de YouTube',
     linkPlaceholder: 'Pega un enlace',
     openLink: 'Abrir',
