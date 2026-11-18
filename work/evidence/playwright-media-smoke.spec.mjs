@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { entrancesEnded } from './entrances.mjs';
 import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
@@ -653,6 +654,8 @@ test('switches and persists every supported interface locale without changing lo
 // the layout only after the pointer has left the range controls and their transitions have finished.
 async function settlePracticeRangeControls(page) {
   await page.mouse.move(0, 0);
+  // Redesign §9-10: the range sheet rises in; its controls are measured where they settle, not at a fractional offset.
+  await entrancesEnded(page);
   await page.waitForFunction(() => document.querySelector('[data-practice-range]').getAnimations({ subtree: true }).length === 0);
 }
 

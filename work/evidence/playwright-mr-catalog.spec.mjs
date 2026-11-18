@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { entrancesEnded } from './entrances.mjs';
 import { readFileSync } from 'node:fs';
 import { catalogSearchUrl } from '../../src/catalog/mr-catalog.ts';
 import { mrCatalogCopy } from '../../src/i18n/catalog.ts';
@@ -135,6 +136,7 @@ for (const width of [320, 360]) {
     await page.setViewportSize({ width, height: 640 });
     await serveCatalog(page, longCatalog());
     await openList(page);
+    await entrancesEnded(page); // redesign §9-10: rows are measured where the rising sheet settles
 
     const measured = await page.evaluate(() => {
       const body = document.querySelector('[data-sheet="add-song"] .sheet-body');
