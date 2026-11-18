@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { entrancesEnded } from './entrances.mjs';
 import { Buffer } from 'node:buffer';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -208,6 +209,9 @@ test.describe('over the full screen result of a past take (seeded takes)', () =>
     await page.locator('[data-action="review-compare"]').click();
 
     await expect(layer(page)).toBeVisible();
+    // Redesign §9-10: the comparison comes in (its rise stays named on it after it ended), then is measured settled.
+    expect(await layer(page).evaluate((element) => ({ entering: element.classList.contains('is-entering'), animation: getComputedStyle(element).animationName }))).toEqual({ entering: true, animation: 'enter-rise' });
+    await entrancesEnded(page);
     const box = await layer(page).boundingBox();
     const viewport = page.viewportSize();
     expect(box.y).toBe(0);
@@ -481,6 +485,20 @@ test.describe('the layer above a YouTube player', () => {
     await page.goto('/');
     await page.locator('[data-action="open-template"][data-template-id="yt-1"]').click();
     await expect(page.locator('[data-youtube-player-host] iframe')).toHaveCount(1);
+    // Redesign §9-10: a page with the player does not fade in (a fading page would put this layer under the player).
+    // Looked up and read in one go: Practice redraws while the video loads, so a handle taken earlier can be detached.
+    expect(await page.evaluate(() => {
+      const shell = document.querySelector('.app-shell');
+      const had = shell.classList.contains('view-entering');
+      shell.classList.add('view-entering');
+      const content = shell.firstElementChild;
+      const withPlayer = getComputedStyle(content).animationName;
+      shell.removeAttribute('data-youtube-player');
+      const withoutPlayer = getComputedStyle(content).animationName;
+      shell.setAttribute('data-youtube-player', '');
+      shell.classList.toggle('view-entering', had);
+      return { withPlayer, withoutPlayer };
+    })).toEqual({ withPlayer: 'none', withoutPlayer: 'enter-fade' });
     const host = page.locator('[data-youtube-player-host]');
     const box = await host.boundingBox();
     const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };

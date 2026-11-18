@@ -47,6 +47,7 @@ import {
 } from './pitch-chart';
 import { formatNoteName, isNoteNotation, type NoteNotation } from './note-notation';
 import { sheetFocusables, trapSheetFocus } from './bottom-sheet';
+import { applyViewEntrance, carryEntrances, nextViewEntrance, watchOverlayEntrances, type ViewEntrance } from './entrance-motion';
 import {
   DEFAULT_LANE_SIZE,
   escapeAttribute,
@@ -1181,16 +1182,26 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange, locale, noteNotation));
   };
 
+  /** The screen the page shows (none before the first render) and its running entrance (redesign §9-10). */
+  let shownView: View | undefined;
+  let viewEntrance: ViewEntrance | null = null;
+
   /**
    * Shows a rendered view. A redraw of My songs changes the page in place, so the open row and a name being typed keep
-   * their field, focus, caret and composition (redesign §4 R1-4); any other render replaces the page.
+   * their field, focus, caret and composition (redesign §4 R1-4); any other render replaces the page. A new screen comes
+   * in, and a redraw while it comes in goes on with its entrance (redesign §9-10).
    */
   const showView = (next: HTMLElement) => {
     const current = root.firstElementChild;
+    const now = performance.now();
+    viewEntrance = nextViewEntrance(viewEntrance, shownView, view, isTabView, now);
+    shownView = view;
     if (view === 'my-songs' && root.childElementCount === 1 && current instanceof HTMLElement && current.dataset.view === 'my-songs') {
+      carryEntrances(current, next);
       patchNode(current, next);
       return;
     }
+    applyViewEntrance(next, viewEntrance, now);
     const host = youtubeHost?.element;
     if (!host) {
       root.replaceChildren(next);
@@ -5643,6 +5654,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   root.addEventListener('click', onClick);
+  const overlayEntrances = watchOverlayEntrances(root);
   root.addEventListener('toggle', onDetailsToggle, true);
   root.addEventListener('change', onChange);
   root.addEventListener('input', onInput);
@@ -5971,6 +5983,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       processPendingShare();
     },
     destroy: () => {
+      overlayEntrances.disconnect();
       pendingShare = null;
       stopClipboardFocusCheck?.();
       root.removeEventListener('click', onClick);

@@ -77,6 +77,10 @@
   --leading-body: 1.6;
   --duration-fast: 150ms;
   --easing-standard: ease-out;
+  /* Redesign 2026-11 §9-10: entrances; src/ui/entrance-motion.ts keeps the same two lengths. */
+  --duration-enter-view: 220ms;
+  --duration-enter-overlay: 260ms;
+  --easing-enter: cubic-bezier(0.2, 0, 0, 1);
 }
 
 * { box-sizing: border-box; }
@@ -1012,3 +1016,33 @@ button.compare-card { cursor: pointer; }
 .key-chip-slot:empty { display: none; }
 .key-chip { justify-self: start; min-block-size: var(--control-height); font-size: var(--text-sm); }
 .key-chip-pressed { border: 0.125rem solid var(--color-primary); }
+
+/* Redesign 2026-11 §9-10: Korean breaks lines only between words (a word longer than the line still breaks, by the
+   overflow-wrap of h1, h2 and p) and is set a little tighter; titles are tightened less than the Latin display setting,
+   and the small labels spaced out for Latin capitals are not spaced out. Buttons and fields follow the body text. */
+body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
+:lang(ko) :is(button, input, select, textarea) { letter-spacing: inherit; }
+:lang(ko) h1, :lang(ko) .my-songs-screen .tab-title { letter-spacing: -0.025em; }
+:lang(ko) :is(.kicker, .frame-label, .detail-group h3) { letter-spacing: 0; }
+
+/* Redesign 2026-11 §9-10: entrances, only for a device that has not asked to reduce motion (a later reduce-motion
+   override would not hold: the build merges equal media blocks into the first one, above these rules). The JS marks
+   what comes in and how far into its entrance a redraw already is (--entrance-delay, zero or negative). The content of a
+   page fades by its opacity alone, since a transform would carry its fixed sheets and bars along; the page itself keeps
+   its colour (a fading dark page would show the light document behind it), and a page with a YouTube player does not
+   fade, since the player lies above the page and fading content would go under it; a sheet, the comparison or a dialog
+   drawn with the page comes in by its own entrance; a tab's content, a sheet, the
+   comparison and a dialog also rise. Closing is instant. No fill: the delay is never positive, and an ended entrance
+   leaves nothing behind (an opacity or transform kept by a fill would keep a stacking context or a containing block). */
+@keyframes enter-fade { from { opacity: 0; } }
+@keyframes enter-rise { from { opacity: 0; transform: translateY(0.5rem); } }
+@keyframes enter-sheet { from { transform: translateY(100%); } }
+@keyframes enter-dialog { from { opacity: 0; translate: 0 0.75rem; } }
+@media (prefers-reduced-motion: no-preference) {
+  .app-shell.view-entering:not([data-youtube-player]) > :not(.sheet-layer, .compare-layer, .confirm-dialog, .dialog-backdrop) { animation: enter-fade var(--duration-enter-view) var(--easing-enter) var(--entrance-delay, 0ms); }
+  .app-shell.tab-entering [data-tab-screen] { animation: enter-rise var(--duration-enter-view) var(--easing-enter) var(--entrance-delay, 0ms); }
+  .sheet-layer.is-entering .bottom-sheet { animation: enter-sheet var(--duration-enter-overlay) var(--easing-enter) var(--entrance-delay, 0ms); }
+  .sheet-layer.is-entering .sheet-backdrop, .dialog-backdrop.is-entering { animation: enter-fade var(--duration-enter-overlay) var(--easing-enter) var(--entrance-delay, 0ms); }
+  .compare-layer.is-entering { animation: enter-rise var(--duration-enter-overlay) var(--easing-enter) var(--entrance-delay, 0ms); }
+  .confirm-dialog.is-entering { animation: enter-dialog var(--duration-enter-overlay) var(--easing-enter) var(--entrance-delay, 0ms); }
+}

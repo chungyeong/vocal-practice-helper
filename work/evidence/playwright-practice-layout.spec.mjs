@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { entrancesEnded } from './entrances.mjs';
 import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 import { Buffer } from 'node:buffer';
 import { practicePassLabel, practiceRestLabel, practiceRuntimeMessage, uiFeedbackMessage } from '../../src/i18n/catalog.ts';
@@ -130,6 +131,7 @@ async function waitForMicrophone(page) {
 async function openSheet(page, action, sheet) {
   await page.locator(`[data-action="${action}"]`).click();
   await expect(page.locator(`[data-sheet-layer="${sheet}"]`)).toBeVisible();
+  await entrancesEnded(page);
 }
 
 async function closeSheet(page) {

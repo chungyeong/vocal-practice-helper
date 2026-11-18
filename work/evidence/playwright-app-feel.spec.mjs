@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { entrancesEnded } from './entrances.mjs';
 import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 
 // Redesign 2026-11 §9.3 and §10 R0 "버튼 텍스트 선택 불가": at the 360×800 target size every visible control
@@ -146,6 +147,7 @@ test('the Android ad choice sheet', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('[data-sheet-layer="ad-choice"]')).toBeVisible();
   await expect(page.locator('[data-sheet="ad-choice"] [data-privacy-policy]')).toBeVisible();
+  await entrancesEnded(page);
 
   expect(await appFeelProblems(page)).toEqual([]);
 });
@@ -217,6 +219,7 @@ test('Settings, and its delete-all-data confirmation', async ({ page }) => {
 
   await page.locator('[data-action="request-delete-all-data"]').click();
   await expect(page.locator('[data-action="confirm-delete-all-data"]')).toBeVisible();
+  await entrancesEnded(page);
 
   expect(await appFeelProblems(page)).toEqual([]);
 });
@@ -228,6 +231,7 @@ test('the delete confirmation for a saved song in My songs', async ({ page }) =>
   await page.locator('[data-action="toggle-song-row"]').click();
   await page.locator('[data-action="request-delete-template"]').click();
   await expect(page.locator('[data-action="confirm-delete-template"]')).toBeVisible();
+  await entrancesEnded(page);
 
   expect(await appFeelProblems(page)).toEqual([]);
 });
@@ -248,6 +252,7 @@ test('the result screen of a recorded take, and its delete confirmation', async 
 
   await page.locator('.result-actions [data-action="request-delete-recording"]').click();
   await expect(page.locator('[data-action="confirm-delete-recording"]')).toBeVisible();
+  await entrancesEnded(page);
 
   expect(await appFeelProblems(page)).toEqual([]);
 });
@@ -257,6 +262,7 @@ test('the add-song sheet in My songs', async ({ page }) => {
   await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
   await page.locator('[data-action="open-add-song-sheet"]').click();
   await expect(page.locator('[data-sheet-layer="add-song"]')).toBeVisible();
+  await entrancesEnded(page);
 
   expect(await appFeelProblems(page)).toEqual([]);
 });
@@ -268,6 +274,7 @@ test('free sing, with its settings sheet open', async ({ page }) => {
   expect.soft(await appFeelProblems(page)).toEqual([]);
   await page.locator('[data-action="open-practice-settings"]').click();
   await expect(page.locator('[data-sheet-layer="practice-settings"]')).toBeVisible();
+  await entrancesEnded(page);
 
   expect(await appFeelProblems(page)).toEqual([]);
 });
