@@ -102,7 +102,7 @@ export interface WarmupProgramControllerDeps {
 export interface WarmupProgramController {
   readonly isOpen: boolean;
   state(): WarmupProgramViewState;
-  /** The program is making sound or listening: the screen stays on, and the background pauses it. */
+  /** The program is making sound, listening or loading the next key: the screen stays on, and the background pauses it. */
   isRunning(): boolean;
   open(options: { tests: readonly RangeTest[]; stored: WarmupProgramState }): void;
   start(): void;
@@ -125,6 +125,8 @@ const INHALE_SEC = 4;
 const EXHALE_SEC = 8;
 const CYCLE_SEC = INHALE_SEC + EXHALE_SEC;
 const TICK_MS = 250;
+/** How long after a response ended a frame stamped inside it is still counted (the pipeline of the microphone lags the clock). */
+const LATE_FRAME_MS = 300;
 
 interface ResponseWindow {
   startMs: number;
@@ -161,6 +163,9 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
   let responseWindow: ResponseWindow | null = null;
   let restStartMs = 0;
   let monitorOn = false;
+  let micStart: Promise<boolean> | null = null;
+  let lateOpen = false;
+  let passedSkipped = new Set<number>();
   let monitorToken = 0;
   let sounds: Promise<void> = Promise.resolve();
   let soundsFailed = false;
@@ -272,13 +277,15 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
     clearTimers();
     deps.stopNotes();
     stopMic();
+    closeKey();
     setPhase(deps.isPermissionError(error) ? 'mic-denied' : 'mic-failed');
     changed();
   };
 
   const ensureMic = async (token: number): Promise<boolean> => {
     if (monitorOn) {
-      return true;
+      // The start of an earlier key may still be pending: this key waits for it, so a denial still shows the gate.
+      return micStart === null ? true : (await micStart) && token === run && isOpen;
     }
     monitorToken += 1;
     const mine = monitorToken;
@@ -293,15 +300,23 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
         failMic(error);
       }
     };
-    try {
-      await deps.startMonitor(onPitch, onFailure);
-    } catch (error) {
-      if (mine === monitorToken && token === run && isOpen) {
-        failMic(error);
+    const starting = (async (): Promise<boolean> => {
+      try {
+        await deps.startMonitor(onPitch, onFailure);
+        return mine === monitorToken;
+      } catch (error) {
+        if (mine === monitorToken && isOpen) {
+          failMic(error);
+        }
+        return false;
       }
-      return false;
+    })();
+    micStart = starting;
+    const started = await starting;
+    if (micStart === starting) {
+      micStart = null;
     }
-    return mine === monitorToken && token === run && isOpen;
+    return started && token === run && isOpen;
   };
 
   const windowFrame = (frame: DetectedPitch): ProgramFrame | null => {
@@ -313,9 +328,15 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
     return { ...frame, target: { midi: window.notes[index], kind: 'warmup' } };
   };
 
+  /** A frame stamped inside the response that reached the controller just after the response ended still counts. */
+  const lateFrame = (frame: DetectedPitch): boolean => {
+    const window = responseWindow;
+    return lateOpen && window !== null && frame.timestampMs >= window.startMs && frame.timestampMs < window.endMs;
+  };
+
   function onFrame(frame: DetectedPitch): void {
     const judged = windowFrame(frame);
-    if (judged !== null) {
+    if (judged !== null || lateFrame(frame)) {
       tracker.push(frameOfPitch(frame));
     }
     deps.onFrame?.(judged);
@@ -326,7 +347,7 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
     clearTimers();
     deps.stopNotes();
     stopMic();
-    fold();
+    closeKey();
     const to = working.cap;
     const capChange = capAtOpen !== null && to !== null && capAtOpen.midi !== to.midi ? { from: capAtOpen.midi, to: to.midi } : null;
     finished = { highestMidi: highest, capChange };
@@ -340,13 +361,14 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
     run += 1;
     clearTimers();
     deps.stopNotes();
-    fold();
+    closeKey();
     message = 'none';
     replan();
     let next = stepIndex + 1;
     let skippedAny = false;
     while (plan.steps[next]?.skipped) {
       skippedAny = true;
+      passedSkipped.add(next);
       next += 1;
     }
     if (next >= plan.steps.length) {
@@ -370,20 +392,35 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
     }
   };
 
-  const endResponse = () => {
+  /** The cap goes up when the key at the cap was sung through; decided when the key ends and saved at once. */
+  const raiseAtCap = () => {
     const key = currentKey();
-    const sungAny = summarizeStage(tracker.best()).sung.length > 0;
-    fold();
     const cap = working.cap;
-    if (key && cap !== null && key.top === cap.midi && sungAny) {
+    if (key && cap !== null && key.top === cap.midi && summarizeStage(tracker.best()).sung.length > 0) {
       const raised = raiseCap(cap, comfort.high, deps.today(), true);
       if (raised !== null) {
         working = { ...working, cap: raised };
         persist(working);
       }
     }
+  };
+
+  /** Ends what was heard of the key: a response that ended a moment ago is settled, then its notes are kept. */
+  const closeKey = () => {
+    if (lateOpen) {
+      lateOpen = false;
+      raiseAtCap();
+    }
+    fold();
+  };
+
+  const endResponse = () => {
+    const key = currentKey();
+    raiseAtCap();
+    lateOpen = true;
     restStartMs = deps.now();
     setPhase('rest');
+    later(closeKey, LATE_FRAME_MS);
     later(nextKey, (key?.restSec ?? 0) * 1_000);
     changed();
   };
@@ -475,7 +512,7 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
     if (phase === 'breathing') {
       breathBaseSec = Math.floor(breathingElapsedSec() / CYCLE_SEC) * CYCLE_SEC;
     }
-    fold();
+    closeKey();
     run += 1;
     clearTimers();
     deps.stopNotes();
@@ -532,6 +569,8 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
     keyIndex = 0;
     highest = null;
     responseStarted = false;
+    lateOpen = false;
+    passedSkipped = new Set<number>();
     finished = null;
     breathBaseSec = 0;
     callStartsAtMs = null;
@@ -555,7 +594,7 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
     get isOpen() {
       return isOpen;
     },
-    isRunning: () => isOpen && running(),
+    isRunning: () => isOpen && (running() || phase === 'loading'),
     state() {
       const key = phase === 'start' || phase === 'finished' ? undefined : currentKey();
       const remaining = phase === 'start' ? plan.totalSec : phase === 'finished' ? 0 : remainingSec(plan, position());
@@ -567,7 +606,7 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
         open: isOpen,
         phase,
         epoch,
-        planSteps: plan.steps.map((step) => ({ id: step.id, skipped: step.skipped })),
+        planSteps: plan.steps.map((step, index) => ({ id: step.id, skipped: index < stepIndex ? passedSkipped.has(index) : step.skipped })),
         comfort,
         measured,
         stepIndex,
@@ -625,6 +664,7 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
       if (!isOpen || !key || key.direction !== 'up' || !(phase === 'call' || phase === 'response' || phase === 'rest')) {
         return;
       }
+      closeKey();
       const cap = capAfterStopHere(working.cap, key.top, deps.today());
       if (cap !== working.cap) {
         working = { ...working, cap };

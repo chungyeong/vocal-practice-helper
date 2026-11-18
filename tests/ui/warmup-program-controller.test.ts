@@ -26,7 +26,7 @@ interface Rig {
   stopMonitor: ReturnType<typeof vi.fn<() => void>>;
   preload: ReturnType<typeof vi.fn<(midis: number[]) => Promise<void>>>;
   save: ReturnType<typeof vi.fn<(state: WarmupProgramState) => Promise<boolean>>>;
-  changes: { count: number };
+  changes: { count: number; running: boolean[] };
   sink(): (p: DetectedPitch) => void;
   failMonitor(error: unknown): void;
   /** Moves the clock, running the timers that fall due, and lets the promises settle. */
@@ -53,7 +53,7 @@ function rig(options: { tests?: RangeTest[]; stored?: WarmupProgramState; today?
   const stopMonitor = vi.fn<() => void>();
   const preload = vi.fn<(midis: number[]) => Promise<void>>(async () => undefined);
   const save = vi.fn<(state: WarmupProgramState) => Promise<boolean>>(async () => true);
-  const changes = { count: 0 };
+  const changes = { count: 0, running: [] as boolean[] };
   const controller = createWarmupProgramController({
     now: () => clock.at,
     setTimer: (fn, ms) => {
@@ -74,6 +74,7 @@ function rig(options: { tests?: RangeTest[]; stored?: WarmupProgramState; today?
     today: () => options.today ?? '2026-11-19',
     onChange: () => {
       changes.count += 1;
+      changes.running.push(controller.isRunning());
     }
   });
   controller.open({ tests: options.tests ?? [WIDE], stored: options.stored ?? EMPTY_WARMUP_PROGRAM_STATE });
@@ -718,5 +719,295 @@ describe('saving and closing', () => {
     await r.advance(0);
     expect(r.controller.state().stepIndex).toBe(4);
     expect(r.controller.state().message).toBe('skipped-step');
+  });
+});
+
+describe('review 1: the microphone that is still starting, a failure in a response, the steps passed, the screen kept on, late frames', () => {
+  it('shows the gate when the first microphone start is still pending, the key was skipped meanwhile, and it is then denied', async () => {
+    const r = rig();
+    let rejectFirst: (error: unknown) => void = () => undefined;
+    r.start.mockImplementationOnce(() => new Promise<void>((_, reject) => {
+      rejectFirst = reject;
+    }));
+    await intoFirstKey(r);
+    expect(r.controller.state().phase).toBe('loading');
+    r.controller.skip();
+    await r.advance(0);
+    expect(r.controller.state().stepIndex).toBe(2);
+    expect(r.play).not.toHaveBeenCalled();
+    rejectFirst(PERMISSION);
+    await r.advance(30_000);
+    expect(r.controller.state().phase).toBe('mic-denied');
+    expect(r.play).not.toHaveBeenCalled();
+    r.controller.retry();
+    await r.advance(0);
+    expect(r.start).toHaveBeenCalledTimes(2);
+    expect(r.controller.state().phase).toBe('call');
+  });
+
+  it('keeps the note held before a microphone failure through the retry, in the end screen and in the record', async () => {
+    const r = rig();
+    await intoFirstKey(r);
+    await r.advance(3_800);
+    r.sing(70, r.clock.at, r.clock.at + 700);
+    await r.advance(800);
+    r.failMonitor(new Error('Microphone track ended.'));
+    await r.settle();
+    expect(r.controller.state().phase).toBe('mic-failed');
+    r.controller.retry();
+    await r.advance(0);
+    for (let step = 0; step < 5; step += 1) {
+      r.controller.skip();
+      await r.advance(0);
+    }
+    expect(r.controller.state().finished?.highestMidi).toBe(70);
+    expect(r.save.mock.calls.at(-1)?.[0].history[0].highestMidi).toBe(70);
+  });
+
+  it('stays paused when "no" answers a question that was asked while paused', async () => {
+    const r = rig();
+    await intoFirstKey(r);
+    r.controller.pause();
+    r.controller.requestQuit();
+    r.controller.cancelQuit();
+    await r.advance(0);
+    expect(r.controller.state().phase).toBe('paused');
+    expect(r.play).toHaveBeenCalledTimes(1);
+    r.controller.resume();
+    await r.advance(0);
+    expect(r.controller.state().phase).toBe('call');
+    expect(r.play).toHaveBeenCalledTimes(2);
+  });
+
+  it('stays paused when "no" answers a question that was asked while paused in the breathing', async () => {
+    const r = rig();
+    r.controller.start();
+    await r.settle();
+    r.controller.pause();
+    r.controller.requestQuit();
+    r.controller.cancelQuit();
+    expect(r.controller.state().phase).toBe('paused');
+  });
+
+  it('keeps a step that was sung shown as done, not as left out, after stop here lowered the cap past it', async () => {
+    const r = rig();
+    await intoFirstKey(r);
+    r.controller.skip();
+    await r.advance(0);
+    r.controller.skip();
+    await r.advance(0);
+    expect(r.controller.state().stepIndex).toBe(3);
+    await r.advance(3_800 + 3_750 + 750 + 10);
+    expect(r.controller.state().keyIndex).toBe(1);
+    r.controller.skip();
+    await r.advance(0);
+    expect(r.controller.state().stepIndex).toBe(4);
+    r.controller.stopHere();
+    await r.advance(0);
+    const steps = r.controller.state().planSteps;
+    expect(steps[3]).toEqual({ id: 'siren', skipped: false });
+    expect(steps.map((step) => step.skipped)).toEqual([false, false, false, false, false, false]);
+  });
+
+  it('still shows a step that the cap leaves out as left out once it was passed', async () => {
+    const r = rig({ tests: [], stored: { cap: { midi: 58, changedOn: '2026-11-01' }, history: [] } });
+    r.controller.start();
+    await r.settle();
+    for (let step = 0; step < 3; step += 1) {
+      r.controller.skip();
+      await r.advance(0);
+    }
+    expect(r.controller.state().stepIndex).toBe(4);
+    const skipped = r.controller.state().planSteps.map((step) => step.skipped);
+    expect(skipped[3]).toBe(true);
+    expect(skipped[2]).toBe(false);
+  });
+
+  it('counts as running, for the screen that is kept on, between one key and the next', async () => {
+    const r = rig();
+    await intoFirstKey(r);
+    const from = r.changes.running.length;
+    await r.advance(3_800 + 3_750 + 750 + 100);
+    expect(r.controller.state().keyIndex).toBe(1);
+    expect(r.changes.running.length).toBeGreaterThan(from + 3);
+    expect(r.changes.running.slice(from).every(Boolean)).toBe(true);
+  });
+
+  it('counts a loading call as running and a paused or gated program as not', async () => {
+    let release: () => void = () => undefined;
+    const r = rig();
+    r.preload.mockImplementation(() => new Promise<void>((resolve) => {
+      release = resolve;
+    }));
+    await intoFirstKey(r);
+    expect(r.controller.state().phase).toBe('loading');
+    expect(r.controller.isRunning()).toBe(true);
+    r.controller.pause();
+    expect(r.controller.isRunning()).toBe(false);
+    release();
+  });
+
+  it('counts a frame stamped inside the response that reached the controller after the response ended', async () => {
+    const r = rig({ stored: { cap: { midi: 57, changedOn: '2026-11-18' }, history: [] } });
+    await intoFirstKey(r);
+    await r.advance(3_800);
+    const from = r.clock.at;
+    await r.advance(3_750);
+    expect(r.controller.state().phase).toBe('rest');
+    expect(r.save).not.toHaveBeenCalled();
+    r.sing(55, from + 3_000, from + 3_700);
+    await r.advance(100);
+    await r.advance(300);
+    expect(r.save).toHaveBeenCalledTimes(1);
+    expect(r.save.mock.calls[0][0].cap).toEqual({ midi: 58, changedOn: '2026-11-19' });
+    await r.advance(3_000);
+    expect(r.controller.state().stepIndex).toBe(2);
+  });
+
+  it('leaves out a frame that is stamped after the response, and one that arrives after the late allowance', async () => {
+    const r = rig({ stored: { cap: { midi: 57, changedOn: '2026-11-18' }, history: [] } });
+    await intoFirstKey(r);
+    await r.advance(3_800);
+    const from = r.clock.at;
+    await r.advance(3_750);
+    r.sing(55, from + 3_750, from + 4_400);
+    await r.advance(400);
+    r.sing(55, from + 3_000, from + 3_700);
+    await r.advance(3_000);
+    expect(r.save).not.toHaveBeenCalled();
+  });
+
+  it('keeps no verdict for a late frame: the response is over', async () => {
+    const r = rig();
+    await intoFirstKey(r);
+    await r.advance(3_800);
+    const from = r.clock.at;
+    await r.advance(3_750);
+    expect(r.controller.pitch(frame(from + 3_700, 55))).toBeNull();
+  });
+});
+
+describe('review 1: what a skip, a stop and a second visit must not do or carry', () => {
+  it('does not raise the cap when the key at the cap was sung but skipped or stopped before its response ended', async () => {
+    for (const leave of ['skip', 'stopHere'] as const) {
+      const r = rig({ stored: { cap: { midi: 57, changedOn: '2026-11-18' }, history: [] } });
+      await intoFirstKey(r);
+      await r.advance(3_800);
+      r.sing(57, r.clock.at, r.clock.at + 700);
+      await r.advance(800);
+      expect(r.controller.state().phase).toBe('response');
+      r.controller[leave]();
+      await r.advance(0);
+      expect(r.save, leave).not.toHaveBeenCalled();
+      expect(r.controller.state().cap, leave).toEqual({ midi: 57, changedOn: '2026-11-18' });
+    }
+  });
+
+  it('has no stop here in the cooldown, and pressing it there does nothing', async () => {
+    const r = rig();
+    r.controller.start();
+    await r.settle();
+    for (let step = 0; step < 5; step += 1) {
+      r.controller.skip();
+      await r.advance(0);
+    }
+    expect(r.controller.state()).toMatchObject({ stepIndex: 5, phase: 'call', canStopHere: false });
+    r.controller.stopHere();
+    await r.advance(0);
+    expect(r.controller.state().stepIndex).toBe(5);
+    expect(r.save).not.toHaveBeenCalled();
+  });
+
+  it('pauses on the background while the call still loads, and plays nothing when the sounds arrive later', async () => {
+    let release: () => void = () => undefined;
+    const r = rig();
+    r.preload.mockImplementation(() => new Promise<void>((resolve) => {
+      release = resolve;
+    }));
+    await intoFirstKey(r);
+    expect(r.controller.state().phase).toBe('loading');
+    r.controller.backgrounded();
+    expect(r.controller.state().phase).toBe('paused');
+    release();
+    await r.advance(0);
+    expect(r.play).not.toHaveBeenCalled();
+    expect(r.controller.state().phase).toBe('paused');
+  });
+
+  it('saves no record for a second visit that was left during its first call, after a first visit that had a response', async () => {
+    const r = rig();
+    await intoFirstKey(r);
+    await r.advance(3_800 + 500);
+    r.controller.requestQuit();
+    r.controller.confirmQuit();
+    await r.advance(0);
+    expect(r.save).toHaveBeenCalledTimes(1);
+    r.controller.open({ tests: [WIDE], stored: r.save.mock.calls[0][0] });
+    await intoFirstKey(r);
+    expect(r.controller.state().phase).toBe('call');
+    r.controller.requestQuit();
+    r.controller.confirmQuit();
+    await r.advance(0);
+    expect(r.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not carry the highest note of a first visit into the second', async () => {
+    const r = rig();
+    await intoFirstKey(r);
+    await r.advance(3_800);
+    r.sing(62, r.clock.at, r.clock.at + 700);
+    await r.advance(800);
+    r.controller.requestQuit();
+    r.controller.confirmQuit();
+    await r.advance(0);
+    r.controller.open({ tests: [WIDE], stored: r.save.mock.calls[0][0] });
+    r.controller.start();
+    await r.settle();
+    for (let step = 0; step < 6; step += 1) {
+      r.controller.skip();
+      await r.advance(0);
+    }
+    expect(r.controller.state().phase).toBe('finished');
+    expect(r.controller.state().finished?.highestMidi).toBeNull();
+  });
+
+  it('raises the cap once a day even when two keys at the cap are sung through in one visit', async () => {
+    const r = rig({ stored: { cap: { midi: 57, changedOn: '2026-11-18' }, history: [] } });
+    await intoFirstKey(r);
+    await r.advance(3_800);
+    r.sing(57, r.clock.at, r.clock.at + 700);
+    await r.advance(3_750);
+    expect(r.controller.state().cap?.midi).toBe(58);
+    await r.advance(800);
+    expect(r.controller.state().stepIndex).toBe(2);
+    await r.advance(8_250);
+    expect(r.controller.state().keyIndex).toBe(1);
+    expect(r.controller.state().keyNotes).toContain(58);
+    await r.advance(3_800);
+    r.sing(58, r.clock.at, r.clock.at + 700);
+    await r.advance(3_750);
+    expect(r.controller.state().cap).toEqual({ midi: 58, changedOn: '2026-11-19' });
+  });
+
+  it('shows on the end screen a cap that stop here lowered', async () => {
+    const r = rig({ stored: { cap: { midi: 70, changedOn: '2026-11-01' }, history: [] } });
+    await intoFirstKey(r);
+    r.controller.stopHere();
+    await r.advance(0);
+    for (let step = 0; step < 6 && r.controller.state().phase !== 'finished'; step += 1) {
+      r.controller.skip();
+      await r.advance(0);
+    }
+    expect(r.controller.state().finished?.capChange).toEqual({ from: 70, to: 57 });
+  });
+
+  it('names the first key of the next step at the last key of a step, from the last key of a step with several keys', async () => {
+    const r = rig();
+    await intoFirstKey(r);
+    for (let key = 0; key < 10; key += 1) {
+      await r.advance(8_250 + 100);
+    }
+    expect(r.controller.state()).toMatchObject({ stepIndex: 1, keyIndex: 10, keyNext: 'step-end' });
+    expect(r.controller.state().nextTonic).toBe(50);
   });
 });

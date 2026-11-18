@@ -3471,6 +3471,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   // ---- The range test S10 and the recommended key (redesign §6 R3-4) ----
 
+  /** A new range makes the cap of the program, set in the earlier range, void (redesign §6 R4, detail decision 3). */
+  const clearWarmupCap = async (): Promise<void> => {
+    if (warmupProgramState.cap === null) {
+      return;
+    }
+    const cleared: WarmupProgramState = { cap: null, history: warmupProgramState.history };
+    if (options.onWarmupProgramSave ? await options.onWarmupProgramSave(cleared) : true) {
+      warmupProgramState = cleared;
+    }
+  };
+
   const rangeTest = createRangeTestController({
     now: () => Date.now(),
     startMonitor: (onPitch, onFailure) => {
@@ -3486,6 +3497,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       const stored = options.onRangeTestsSave ? await options.onRangeTestsSave(next) : true;
       if (stored) {
         rangeTests = next;
+        await clearWarmupCap();
       }
       return stored;
     },

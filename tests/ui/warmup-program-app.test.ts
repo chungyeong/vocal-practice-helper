@@ -427,5 +427,144 @@ describe('the warm-up program S9 in the app (redesign §6 R4)', () => {
 
       expect(text('[data-warmup-message]')).toBe(uiFeedbackMessage('ko', 'settings-save-failed'));
     });
+
+    it('does not keep in memory a cap whose save failed: the next visit plans without it', async () => {
+      await intoFirstKey({ onWarmupProgramSave: async () => false });
+      press('warmup-stop-here');
+      await advance(0);
+      press('close-warmup-program');
+      press('warmup-quit-yes');
+      expect(view()).toBe('home');
+
+      press('open-warmup-program');
+
+      const siren = [...root.querySelectorAll('.warmup-plan-step')][3];
+      expect(siren?.getAttribute('data-skipped')).toBe('false');
+    });
+
+    it('stores the calendar date of the device time zone, not the UTC date', async () => {
+      const original = process.env.TZ;
+      process.env.TZ = 'Asia/Seoul';
+      try {
+        vi.setSystemTime(Date.UTC(2026, 10, 18, 16, 30));
+        const saved: WarmupProgramState[] = [];
+        await intoFirstKey({ onWarmupProgramSave: async (state) => {
+          saved.push(state);
+          return true;
+        } });
+        press('warmup-stop-here');
+        await advance(0);
+        expect(saved[0]?.cap?.changedOn).toBe('2026-11-19');
+      } finally {
+        if (original === undefined) {
+          delete process.env.TZ;
+        } else {
+          process.env.TZ = original;
+        }
+      }
+    });
+  });
+
+  describe('a new range clears the cap (세부 결정 3)', () => {
+    const records = [{ date: '2026-11-01', highestMidi: 60, finished: true }];
+    let rangeSink: ((frame: DetectedPitch) => void) | null = null;
+    const rangesSaved: number[] = [];
+
+    beforeEach(() => {
+      rangesSaved.length = 0;
+    });
+
+    const rangeOptions = (saves: WarmupProgramState[]): RenderAppOptions => ({
+      warmupProgram: { cap: { midi: 57, changedOn: '2026-11-01' }, history: records },
+      onWarmupProgramSave: async (state) => {
+        saves.push(state);
+        return true;
+      },
+      onRangeTestsSave: async (tests) => {
+        rangesSaved.push(tests.length);
+        return true;
+      },
+      onStartRangeMonitor: (onPitch) => {
+        rangeSink = onPitch;
+      },
+      onStopRangeMonitor: () => undefined
+    });
+
+    const singRange = async () => {
+      await advance(0);
+      for (let at = 0; at <= 1_100; at += 10) {
+        rangeSink?.(frame(at, 55));
+      }
+      press('range-done');
+      for (let at = 5_000; at <= 6_100; at += 10) {
+        rangeSink?.(frame(at, 72));
+      }
+      press('range-done');
+      await advance(0);
+    };
+
+    it('clears the cap and its date, keeps the records, when the range is found from the start screen', async () => {
+      const saves: WarmupProgramState[] = [];
+      mount(rangeOptions(saves));
+      press('open-warmup-program');
+      expect([...root.querySelectorAll('.warmup-plan-step')][3]?.getAttribute('data-skipped')).toBe('true');
+      press('warmup-find-range');
+      await singRange();
+
+      expect(rangesSaved).toEqual([2]);
+      expect(saves).toEqual([{ cap: null, history: records }]);
+      press('close-range-test');
+      expect(view()).toBe('warmup-program');
+      expect([...root.querySelectorAll('.warmup-plan-step')][3]?.getAttribute('data-skipped')).toBe('false');
+    });
+
+    it('clears it when the range is found from Settings too', async () => {
+      const saves: WarmupProgramState[] = [];
+      mount(rangeOptions(saves));
+      press('open-settings');
+      press('open-range-test');
+      await singRange();
+
+      expect(rangesSaved).toEqual([2]);
+      expect(saves).toEqual([{ cap: null, history: records }]);
+    });
+
+    it('writes nothing about the program when there was no cap', async () => {
+      const saves: WarmupProgramState[] = [];
+      mount({ ...rangeOptions(saves), warmupProgram: { cap: null, history: records } });
+      press('open-settings');
+      press('open-range-test');
+      await singRange();
+
+      expect(rangesSaved).toEqual([2]);
+      expect(saves).toEqual([]);
+    });
+  });
+
+  describe('the screen kept on and a share that arrives', () => {
+    it('stays on from one key to the next: no release between the keys', async () => {
+      const onPracticeActivityChange = vi.fn();
+      await intoFirstKey({ onPracticeActivityChange });
+      expect(phase()).toBe('call');
+      const before = onPracticeActivityChange.mock.calls.length;
+
+      await advance(3_850);
+      await advance(3_850);
+      await advance(850);
+
+      expect(plays).toHaveLength(2);
+      const between = onPracticeActivityChange.mock.calls.slice(before).map((call) => call[0]);
+      expect(between).not.toContain(false);
+    });
+
+    it('makes a share that arrives while the program is up wait', async () => {
+      const app = await intoFirstKey();
+
+      app.receiveSharedText('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+      await advance(0);
+
+      expect(view()).toBe('warmup-program');
+      expect(phase()).toBe('call');
+    });
   });
 });
