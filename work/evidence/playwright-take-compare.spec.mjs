@@ -252,7 +252,7 @@ test.describe('over the full screen result of a past take (seeded takes)', () =>
     await page.locator('[data-action="review-compare"]').click();
     const thenLine = () => page.locator('[data-compare-card="then"] [data-compare-card-line]').textContent();
     const before = await thenLine();
-    expect(before).toContain('2번째');
+    expect(before).toContain('#2');
 
     await page.locator('[data-action="compare-pick-then"]').click();
     await expect(page.locator('[data-compare-picker]')).toBeVisible();
@@ -264,7 +264,7 @@ test.describe('over the full screen result of a past take (seeded takes)', () =>
     await page.locator('[data-action="compare-pick-then"]').click();
     await page.locator('[data-action="compare-choose"][data-take-id="oldest"]').click();
     await expect(page.locator('[data-compare-picker]')).toHaveCount(0);
-    await expect(page.locator('[data-compare-card="then"] [data-compare-card-line]')).toContainText('1번째');
+    await expect(page.locator('[data-compare-card="then"] [data-compare-card-line]')).toContainText('#1');
     expect(await thenLine()).not.toBe(before);
     const oldestLines = changeLines(library.reviewTakes.now, library.reviewTakes.oldest).map((line) => line.kind);
     await expect(page.locator('[data-compare-change]')).toHaveCount(oldestLines.length);
