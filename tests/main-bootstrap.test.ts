@@ -4,7 +4,7 @@ import { Blob as NodeBlob } from 'node:buffer';
 import { GOOGLE_TEST_IDS } from '../src/ads/admob-ids';
 import type { NativeAds, NativeAdsDeps } from '../src/ads/native-ads';
 import { decimatePitchSamples, type DetectedPitch } from '../src/audio/pitch';
-import { mrCatalogCopy, playbackFailureMessage, practiceRuntimeMessage, recordingRecoveryMessage, uiFeedbackMessage } from '../src/i18n/catalog';
+import { mrCatalogCopy, playbackFailureMessage, practiceRuntimeMessage, recordingRecoveryMessage, uiFeedbackMessage, youtubeVideoName } from '../src/i18n/catalog';
 import type { ActiveLocalRecording, StartRecordingOptions } from '../src/media/recording';
 import { isYouTubeTemplate, type AppSettings, type LocalPracticeStore, type LocalRecording, type PracticeTemplate } from '../src/storage/local-store';
 import type { YouTubeApiWindow, YTPlayerOptions } from '../src/youtube/player';
@@ -5539,5 +5539,21 @@ describe('main.ts: the warm-up program (Redesign 2026-11 §6 R4)', () => {
     await vi.waitFor(() => expect(monitor.starts).toBeGreaterThan(startsBefore));
     monitor.onPitch?.({ timestampMs: 1_000, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
     expect(root.querySelector('[data-live-note]')?.textContent).toBe('A4');
+  });
+});
+
+describe('main.ts: one runtime locale for the settings and the practice wiring', () => {
+  it('names a video added after Settings picked another language in that language', async () => {
+    const root = await boot();
+    await chooseLanguage(root, 'es');
+    const add = harness.appOptions?.onAddYouTubeSong;
+    if (!add) {
+      throw new Error('main.ts rendered the app without the add-a-video handler');
+    }
+
+    const added = await add('dQw4w9WgXcQ');
+
+    expect(added && 'name' in added ? added.name : null).toBe(youtubeVideoName('es'));
+    expect(youtubeVideoName('es')).not.toBe(youtubeVideoName('en'));
   });
 });
