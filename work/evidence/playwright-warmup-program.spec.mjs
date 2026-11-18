@@ -510,7 +510,7 @@ test.describe('six languages at 320 px', () => {
             if (lines > limit || nodes.length === 0) {
               continue;
             }
-            const spare = wide ? (limit === 1 ? 30 : Math.round(element.clientWidth * 0.6)) : 12;
+            const spare = wide ? (limit === 1 ? 30 : Math.round(element.clientWidth * 0.6)) : (limit === 1 ? 25 : 12);
             const wasTooWide = pageTooWide();
             const spacer = document.createElement('span');
             spacer.style.cssText = `display: inline-block; inline-size: ${spare}px; block-size: 1px; margin: 0; padding: 0;`;

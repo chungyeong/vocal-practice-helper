@@ -128,7 +128,8 @@ function gateBody(state: WarmupProgramScreenState, copy: WarmupProgramCopy): str
     return `<div class="warmup-gate" role="alert"><h2>${escapeHtml(copy.audioFailed)}</h2><button class="button button-primary" type="button" data-action="warmup-retry">${escapeHtml(copy.audioRetry)}</button></div>`;
   }
   const gate = microphoneGateCopy(state.locale, phase === 'mic-denied' ? 'denied' : 'failed');
-  return `<div class="warmup-gate" data-warmup-gate role="alert"><p class="kicker">${escapeHtml(gate.kicker)}</p><h2>${escapeHtml(gate.title)}</h2><p>${escapeHtml(gate.description)}</p>`
+  const line = phase === 'mic-denied' ? copy.micDeniedLine : copy.micFailedLine;
+  return `<div class="warmup-gate" data-warmup-gate role="alert"><p class="kicker">${escapeHtml(gate.kicker)}</p><h2>${escapeHtml(gate.title)}</h2><p>${escapeHtml(line)}</p>`
     + `<button class="button button-primary" type="button" data-action="warmup-retry">${escapeHtml(gate.retry)}</button></div>`;
 }
 

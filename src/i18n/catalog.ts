@@ -1332,6 +1332,9 @@ export interface WarmupProgramCopy {
   pausedLine: string;
   skippedStep: string;
   earphones: string;
+  /** The line under the title of the microphone gate of the program (its own, shorter than the shared gate copy). */
+  micDeniedLine: string;
+  micFailedLine: string;
   rangeLine(range: string): string;
   rangeNone: string;
   findRange: string;
@@ -1382,6 +1385,8 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     pausedLine: '멈췄어요. 이어서 하면 이 키를 처음부터 들려 드려요.',
     skippedStep: '이 단계는 지금 음역에 맞지 않아 건너뛰었어요',
     earphones: '이어폰을 끼면 반주가 마이크로 새지 않아 음정이 더 정확해요.',
+    micDeniedLine: '마이크를 허용해 주세요.',
+    micFailedLine: '마이크 연결을 확인하고 다시 시도하세요.',
     rangeLine: (range) => `내 음역 ${range}`,
     rangeNone: '음역을 찾으면 내 목소리에 맞춰 드려요',
     findRange: '음역 찾기',
@@ -1410,7 +1415,7 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
       'lip-trill': { name: 'Trill', title: 'Lip trill, coming down', hint: 'Buzz your lips on sol-fa-mi-re-do. Keep it quiet.' },
       'humming': { name: 'Hum', title: 'Humming', hint: 'Mouth closed, on “mm”.' },
       'siren': { name: 'Siren', title: 'Siren', hint: 'Slide up and back down on “oo”.' },
-      'five-tone': { name: '5-note', title: 'Five notes', hint: 'On “ah”, one clear note at a time.' },
+      'five-tone': { name: 'Five', title: 'Five notes', hint: 'On “ah”, one clear note at a time.' },
       'cooldown': { name: 'Finish', title: 'Cool-down', hint: 'Come down gently to finish.' }
     },
     breathIn: 'Breathe in',
@@ -1430,6 +1435,8 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     pausedLine: 'Paused. Resuming plays this key again from the start.',
     skippedStep: 'This step does not fit your range now, so it was skipped.',
     earphones: 'Earphones keep the piano out of the microphone.',
+    micDeniedLine: 'Allow microphone access.',
+    micFailedLine: 'Check the microphone and try again.',
     rangeLine: (range) => `Your range ${range}`,
     rangeNone: 'Find your range and the program fits your voice.',
     findRange: 'Find my range',
@@ -1468,7 +1475,7 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     responseLabel: '続けて歌う',
     restLabel: '休む',
     targetLabel: '目標',
-    keyLine: (index, total, next) => `${index} / ${total}番目のキー · ${next === 'up' ? '次は半音上がります' : next === 'down' ? '次は半音下がります' : 'この段階の最後です'}`,
+    keyLine: (index, total, next) => `${index} / ${total}キー目 · ${next === 'up' ? '次は半音上' : next === 'down' ? '次は半音下' : '最後のキー'}`,
     nextLine: (note) => `次: ${note}`,
     stopHint: 'つらいときは「ここで止める」で、その音が上限に。',
     skip: 'スキップ',
@@ -1477,7 +1484,9 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     resume: '続ける',
     pausedLine: '止めました。続けるとこのキーの最初から聞かせます。',
     skippedStep: 'この段階は今の音域に合わないため飛ばしました',
-    earphones: 'イヤホンを使うとピアノがマイクに入らず、音程が正確です。',
+    earphones: 'イヤホンならピアノがマイクに入りません。',
+    micDeniedLine: 'マイクを許可してください。',
+    micFailedLine: 'マイクの接続を確認してください。',
     rangeLine: (range) => `私の音域 ${range}`,
     rangeNone: '音域を測ると声に合わせます',
     findRange: '音域を測る',
@@ -1526,6 +1535,8 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     pausedLine: '已暂停。继续会从这个调的开头重听。',
     skippedStep: '这一步不适合你现在的音域，已跳过',
     earphones: '戴耳机可避免伴奏漏进麦克风，音准更准确。',
+    micDeniedLine: '请允许使用麦克风。',
+    micFailedLine: '请检查麦克风连接后重试。',
     rangeLine: (range) => `我的音域 ${range}`,
     rangeNone: '测出音域后会按你的声音调整',
     findRange: '测音域',
@@ -1574,6 +1585,8 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     pausedLine: '已暫停。繼續會從這個調的開頭重聽。',
     skippedStep: '這一步不適合你現在的音域，已跳過',
     earphones: '戴耳機可避免伴奏漏進麥克風，音準更準確。',
+    micDeniedLine: '請允許使用麥克風。',
+    micFailedLine: '請檢查麥克風連接後重試。',
     rangeLine: (range) => `我的音域 ${range}`,
     rangeNone: '測出音域後會依你的聲音調整',
     findRange: '測音域',
@@ -1595,7 +1608,7 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     ladderLabel: '音型'
   },
   es: {
-    title: 'Calentamiento · Aficionado 8 min',
+    title: 'Calentamiento · Hobby 8 min',
     remaining: (time) => `Quedan ${time}`,
     steps: {
       'breathing': { name: 'Respiro', title: 'Respiración', hint: 'Inspira 4 s y espira 8 s con una “sss” larga' },
@@ -1622,6 +1635,8 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     pausedLine: 'En pausa. Al seguir, repite este tono desde el inicio.',
     skippedStep: 'Este paso no encaja en tu rango ahora y se omitió.',
     earphones: 'Con auriculares el piano no entra en el micrófono.',
+    micDeniedLine: 'Permite el micrófono.',
+    micFailedLine: 'Revisa el micrófono y reinténtalo.',
     rangeLine: (range) => `Tu rango ${range}`,
     rangeNone: 'Busca tu rango y el programa se ajusta a tu voz.',
     findRange: 'Buscar mi rango',
