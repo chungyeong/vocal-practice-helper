@@ -60,8 +60,8 @@ export interface WarmupProgramViewState {
   nextTonic: number | null;
   /** The notes of the key now: the call is these, the response is these again. */
   keyNotes: readonly number[];
-  /** The index of the note of the response being sung now, or null outside the response. */
-  responseNoteIndex: number | null;
+  /** The note of the pattern that is heard (call) or to be sung (response) now, and how far the pattern is; null otherwise. */
+  noteClock: { index: number; progress: number } | null;
   remainingSec: number;
   breathing: { cycle: number; cycles: number; inhale: boolean } | null;
   judging: boolean;
@@ -507,6 +507,21 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
     return { step: stepIndex, key: keyIndex, phase: 'call', elapsedSec };
   };
 
+  const noteClock = (): { index: number; progress: number } | null => {
+    const key = currentKey();
+    const startMs = phase === 'response' ? responseWindow?.startMs : phase === 'call' ? callStartsAtMs : null;
+    if (!key || startMs === null || startMs === undefined) {
+      return null;
+    }
+    const noteMs = noteSecOf(HOBBY_8) * 1_000;
+    const elapsed = deps.now() - startMs;
+    if (elapsed < 0) {
+      return null;
+    }
+    const lengthMs = key.notes.length * noteMs;
+    return { index: Math.min(key.notes.length - 1, Math.floor(elapsed / noteMs)), progress: Math.min(1, elapsed / lengthMs) };
+  };
+
   const reset = () => {
     run += 1;
     clearTimers();
@@ -549,7 +564,6 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
       const cycles = HOBBY_8.breathingSec / CYCLE_SEC;
       const offset = phase === 'breathing' ? breathingElapsedSec() : breathBaseSec;
       const direction = key?.direction ?? null;
-      const window = responseWindow;
       return {
         open: isOpen,
         phase,
@@ -564,9 +578,7 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
         keyNext: key?.next ?? null,
         nextTonic: key ? nextTonicOf(plan, stepIndex, keyIndex) : null,
         keyNotes: key?.notes ?? [],
-        responseNoteIndex: phase === 'response' && window !== null
-          ? Math.min(window.notes.length - 1, Math.max(0, Math.floor((deps.now() - window.startMs) / window.noteMs)))
-          : null,
+        noteClock: noteClock(),
         remainingSec: remaining,
         breathing: inBreathing
           ? { cycle: Math.min(cycles, Math.floor(offset / CYCLE_SEC) + 1), cycles, inhale: offset % CYCLE_SEC < INHALE_SEC }

@@ -282,6 +282,21 @@ describe('a key: the call, the response by the real end of the call, the rest', 
     expect(r.controller.state().stepIndex).toBe(2);
   });
 
+  it('tells which note of the pattern is heard and then sung, and how far along it is', async () => {
+    const r = rig();
+    await intoFirstKey(r);
+    expect(r.controller.state().noteClock).toBeNull();
+    await r.advance(50);
+    expect(r.controller.state().noteClock).toEqual({ index: 0, progress: 0 });
+    await r.advance(1_500);
+    expect(r.controller.state().noteClock).toEqual({ index: 2, progress: 0.4 });
+    await r.advance(2_250);
+    expect(r.controller.state().phase).toBe('response');
+    expect(r.controller.state().noteClock).toEqual({ index: 0, progress: 0 });
+    await r.advance(3_750);
+    expect(r.controller.state().noteClock).toBeNull();
+  });
+
   it('shows the way of the next key and its tonic, and at a step end the first key of the next step', async () => {
     const r = rig();
     await intoFirstKey(r);
