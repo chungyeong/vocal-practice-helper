@@ -149,6 +149,10 @@ describe('the comparison and history copy', () => {
     expect(en.spotStill('0:14', 'G4', 'other', 'high')).toBe('0:14 G4 — was still another note');
     expect(en.longNotes(1, 2)).toBe('Steady long notes 1 → 2');
     expect(en.cardLine('Nov 8', 3)).toBe('Nov 8 · take 3');
+    expect(takeCompareCopy('ja').cardLine('12/28', 12)).toBe('12/28·12回');
+    expect(takeCompareCopy('zh-CN').cardLine('12/28', 12)).toBe('12/28·12次');
+    expect(takeCompareCopy('zh-TW').cardLine('12/28', 12)).toBe('12/28·12次');
+    expect(takeCompareCopy('zh-TW').choiceLine('11/5', 1, 'x')).toBe('11/5·1次 · x');
     const es = takeCompareCopy('es');
     expect(es.spotFixed('0:07', 'E4', 'semitone', 'low')).toBe('0:07 E4 — lo que estuvo muy bajo ya está afinado');
     expect(es.spotStill('0:14', 'G4', 'semitone', 'high')).toBe('0:14 G4 — seguía muy alto');

@@ -51,7 +51,7 @@ const LOCALES = [['ko', ['ko-KR']], ['en', ['en-US']], ['ja', ['ja-JP']], ['zh-C
  * The saved song and three takes of one 5 s section: the oldest took the tempo of the song and no spot to speak of; the
  * earlier one missed a spot at 0:00 and one at 0:02; the later one sang the first right and still misses the second.
  */
-function seededLibrary() {
+function seededLibrary({ nowAt = Date.now(), olderTakes = 0 } = {}) {
   const section = { id: 's-1', name: 'Chorus', startSec: A, endSec: A + 5, memo: '' };
   const reference = [{ timeSec: A, midi: 60 }, { timeSec: A + 2.5, midi: 64 }];
   const make = (id, createdAt, { passStartAudioMs, first, second }) => {
@@ -64,8 +64,9 @@ function seededLibrary() {
     return { id, templateId: 'song-1', createdAt, durationMs: 6_000, take: take.take, pitchSamples: take.pitchSamples };
   };
   const reviewTakes = {};
-  const nowAt = Date.now();
+  const filler = Array.from({ length: olderTakes }, (_, index) => make(`filler-${index}`, nowAt - (20 + index) * 24 * 3_600_000, { passStartAudioMs: 500, first: -90, second: 0 }));
   const recordings = [
+    ...filler,
     make('oldest', nowAt - 10 * 24 * 3_600_000, { passStartAudioMs: 500, first: -90, second: 0 }),
     make('then', nowAt - 3 * 24 * 3_600_000, { passStartAudioMs: 400, first: -90, second: 100 }),
     make('now', nowAt - 60_000, { passStartAudioMs: 250, first: 0, second: 100 })
@@ -338,6 +339,31 @@ test.describe('over the full screen result of a past take (seeded takes)', () =>
     await openFullScreenFromMySongs(page, 'oldest');
     await expect(page.locator('[data-action="review-compare"]')).toHaveCount(0);
   });
+
+  // The widest realistic card line: the widest date (12月28日) and a two-digit ordinal, independent of the day the suite runs.
+  for (const [locale, languages] of LOCALES.filter(([name]) => ['ja', 'zh-CN', 'zh-TW'].includes(name))) {
+    test(`keeps 30 px spare on the card line of the widest date and a two-digit ordinal at 320 px in ${locale}`, async ({ page }) => {
+      await page.addInitScript((value) => {
+        Object.defineProperty(navigator, 'languages', { configurable: true, get: () => value });
+      }, languages);
+      await seedStore(page, seededLibrary({ nowAt: new Date(2026, 11, 28, 12).getTime(), olderTakes: 9 }));
+      await page.setViewportSize({ width: 320, height: 700 });
+      await openFullScreenFromMySongs(page, 'now');
+      await page.locator('[data-action="review-compare"]').click();
+      await expect(layer(page)).toBeVisible();
+
+      const lines = await page.evaluate(() => Array.from(document.querySelectorAll('.compare-card-line')).map((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return { text: element.textContent.trim(), spare: element.clientWidth - range.getBoundingClientRect().width };
+      }));
+      expect(lines[0].text).toMatch(/28/);
+      expect(lines[0].text).toMatch(/12/);
+      for (const line of lines) {
+        expect(line.spare, `${line.text} (spare ${line.spare})`).toBeGreaterThanOrEqual(30);
+      }
+    });
+  }
 
   for (const [locale, languages] of LOCALES) {
     test(`keeps every line of the comparison on one line at 320 px in ${locale}`, async ({ page }) => {
