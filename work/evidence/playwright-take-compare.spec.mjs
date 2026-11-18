@@ -486,7 +486,9 @@ test.describe('the layer above a YouTube player', () => {
     await page.locator('[data-action="open-template"][data-template-id="yt-1"]').click();
     await expect(page.locator('[data-youtube-player-host] iframe')).toHaveCount(1);
     // Redesign §9-10: a page with the player does not fade in (a fading page would put this layer under the player).
-    expect(await page.locator('.app-shell').evaluate((shell) => {
+    // Looked up and read in one go: Practice redraws while the video loads, so a handle taken earlier can be detached.
+    expect(await page.evaluate(() => {
+      const shell = document.querySelector('.app-shell');
       const had = shell.classList.contains('view-entering');
       shell.classList.add('view-entering');
       const content = shell.firstElementChild;
