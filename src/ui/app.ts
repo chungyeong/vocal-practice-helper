@@ -16,6 +16,7 @@ import {
 } from '../domain/sections';
 import { MAX_SONG_NAME_LENGTH } from '../domain/library';
 import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
+import type { WarmupProgramState } from '../practice/warmup-program';
 import type { SettingsField } from '../settings/settings-persistence';
 import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isYouTubeTemplate, takeOf, type AdConsent, type HistoryRecord, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
 import type { DetectedPitch, PitchTarget } from '../audio/pitch';
@@ -253,6 +254,7 @@ const SETTINGS_SAVE_FAILURE_KEYS: Record<SettingsField, UiFeedbackMessageKey> = 
   showReference: 'settings-reference-display-save-failed',
   wholeSongRecording: 'settings-whole-song-recording-save-failed',
   rangeTests: 'settings-save-failed',
+  warmupProgram: 'settings-save-failed',
   onboardingCompleted: 'settings-save-failed',
   practiceVisited: 'settings-save-failed'
 };
@@ -460,6 +462,8 @@ export interface RenderAppOptions {
   rangeTests?: readonly RangeTest[];
   /** Saves the list of range tests; resolves whether it was stored (a failed save is reverted and not rejected). */
   onRangeTestsSave?: (tests: readonly RangeTest[]) => Promise<boolean>;
+  /** The stored safety cap and records of the warm-up program (redesign §6 R4). */
+  warmupProgram?: WarmupProgramState;
   /** Starts the microphone for the range test; every live pitch frame goes to `onPitch` (redesign §6 R3-4). */
   onStartRangeMonitor?: (onPitch: (pitch: DetectedPitch) => void, onFailure: (error: unknown) => void) => Promise<void> | void;
   /** Stops that microphone; it reports a failure of its own and does not reject. */

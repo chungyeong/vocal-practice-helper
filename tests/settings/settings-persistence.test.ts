@@ -25,7 +25,7 @@ function createDeferred<T>(): Deferred<T> {
 
 const STORED: AppSettings = {
   id: 'app-settings', theme: 'light', language: 'en', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-  onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false, rangeTests: []
+  onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
 };
 
 function createHarness() {
@@ -231,5 +231,29 @@ describe('settings persistence (Failure visibility 2)', () => {
     expect(reverted).toHaveLength(1);
     expect(reverted[0]?.[0]).toBe('rangeTests');
     expect(reverted[0]?.[1]).toMatchObject({ rangeTests: [first], theme: 'dark' });
+  });
+
+  // Redesign 2026-11 §6 R4: the cap and the records are one field, so they are written, kept and reverted together.
+  it('saves the warm-up cap and records in one write, keeps them through a later save and reverts only them when their save fails', async () => {
+    const { persistence, saves, reverted, failures } = createHarness();
+    const first = { cap: { midi: 58, changedOn: '2026-11-18' }, history: [{ date: '2026-11-18', highestMidi: 60, finished: true }] };
+    const second = { cap: { midi: 59, changedOn: '2026-11-19' }, history: [{ date: '2026-11-19', highestMidi: 61, finished: false }, ...first.history] };
+
+    const saved = persistence.change('warmupProgram', first);
+    saves[0]?.result.resolve();
+    await expect(saved).resolves.toBe(true);
+    expect(saves[0]?.payload).toEqual({ ...STORED, warmupProgram: first });
+
+    const theme = persistence.change('theme', 'dark');
+    saves[1]?.result.resolve();
+    await theme;
+    expect(saves[1]?.payload).toEqual({ ...STORED, warmupProgram: first, theme: 'dark' });
+
+    const failed = persistence.change('warmupProgram', second);
+    saves[2]?.result.reject(new Error('disk full'));
+    await expect(failed).resolves.toBe(false);
+    expect(failures).toEqual(['warmupProgram']);
+    expect(reverted[0]?.[0]).toBe('warmupProgram');
+    expect(reverted[0]?.[1]).toMatchObject({ warmupProgram: first, theme: 'dark' });
   });
 });

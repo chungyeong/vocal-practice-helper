@@ -943,6 +943,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     showReference: appSettings.showReference,
     wholeSongRecording: appSettings.wholeSongRecording,
     rangeTests: appSettings.rangeTests,
+    warmupProgram: appSettings.warmupProgram,
     pitchShiftEnabled: pitchShiftCapability.enabled,
     pitchShiftReason: pitchShiftCapability.reason,
     lastPracticeTemplateId,
