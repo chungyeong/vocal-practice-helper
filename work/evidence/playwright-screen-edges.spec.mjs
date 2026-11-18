@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { entrancesEnded } from './entrances.mjs';
 import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 import { Buffer } from 'node:buffer';
 
@@ -124,6 +125,7 @@ test('keeps Home, My songs with an open song, the add-song sheet and Settings in
   problems.push(...(await edgeProblems(page)).map((problem) => `my songs: ${problem}`));
   await page.locator('[data-action="open-add-song-sheet"]').click();
   await expect(page.locator('[data-sheet-layer="add-song"]')).toBeVisible();
+  await entrancesEnded(page);
   problems.push(...(await edgeProblems(page)).map((problem) => `add-song sheet: ${problem}`));
   await page.locator('[data-sheet-layer="add-song"] .sheet-close').click();
 

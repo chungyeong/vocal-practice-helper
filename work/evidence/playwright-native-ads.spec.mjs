@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { entrancesEnded } from './entrances.mjs';
 
 // Native app ads (Android, Google AdMob) 1, 5 and 10 in the production build: the web build never
 // fetches the AdMob plugin chunk, and the Android path (a bridge reporting `android`) fetches it only
@@ -178,6 +179,7 @@ test('keeps the ad choice sheet inside the safe area', async ({ page }) => {
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: INSETS });
   await page.goto('/');
   await expect(adChoiceSheet(page)).toBeVisible();
+  await entrancesEnded(page);
 
   const problems = await page.evaluate((insets) => {
     const found = [];
