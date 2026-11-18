@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 
@@ -8,18 +9,20 @@ import { readFileSync } from 'node:fs';
  * record put in the same upgrade, before the app opens it; a later load finds the store and changes nothing. A test
  * may add settings to its beforeEach's: both scripts run before the upgrade does.
  */
-function seedSettings(page, settings = {}) {
-  return page.addInitScript((extra) => {
+function seedSettings(page, settings = {}, templates = []) {
+  return page.addInitScript(([extra, extraTemplates]) => {
     // A browser back past the app lands on about:blank, which has no store.
     if (location.protocol === 'about:') {
       return;
     }
     if (window.__seededSettings) {
       Object.assign(window.__seededSettings, extra);
+      window.__seededTemplates.push(...extraTemplates);
       return;
     }
     const record = { id: 'app-settings', onboardingCompleted: true, ...extra };
     window.__seededSettings = record;
+    window.__seededTemplates = [...extraTemplates];
     const request = indexedDB.open('vocal-practice-helper', 3);
     request.addEventListener('upgradeneeded', () => {
       const database = request.result;
@@ -29,13 +32,17 @@ function seedSettings(page, settings = {}) {
       request.transaction.objectStore('recordings').createIndex('byTemplateId', 'templateId');
       database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
       request.transaction.objectStore('appSettings').put(record);
+      for (const template of window.__seededTemplates) {
+        request.transaction.objectStore('templates').put(template);
+      }
     });
     request.addEventListener('success', () => request.result.close());
-  }, settings);
+  }, [settings, templates]);
 }
 
 test.beforeEach(async ({ page }) => {
-  await seedSettings(page);
+  // Every test may open the saved warm-up; no test here lists the warm-ups of My songs.
+  await seedSettings(page, {}, [SAVED_WARMUP]);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['ko-KR'] });
   });
@@ -87,15 +94,15 @@ function createToneWav(durationSec = 1, frequencyHz = 220) {
   return wav;
 }
 
-// Redesign §4 R1-4: a song is added from the Home file tile and opens in Practice at once; the built-in warm-up
-// opens from its tile.
+// Redesign §4 R1-4: a song is added from the Home file tile and opens in Practice at once; a saved warm-up (the
+// built-in kind an earlier version made) opens from its row in My songs.
 async function addSong(page, source) {
   await page.locator('[data-song-file-input]').setInputFiles(source);
   await expect(page.locator('[data-practice-screen]')).toBeVisible();
 }
 
-async function startBuiltinWarmup(page) {
-  await page.locator('[data-action="start-builtin-warmup"]').click();
+async function openSavedWarmupPractice(page) {
+  await openSavedWarmup(page);
   await expect(page.locator('[data-practice-screen]')).toBeVisible();
 }
 
@@ -146,7 +153,7 @@ test('shows the microphone gate in the lane with play and record disabled until 
     });
   });
   await page.goto('/');
-  await startBuiltinWarmup(page);
+  await openSavedWarmupPractice(page);
 
   await expect(page.locator('[data-practice-lane] [data-microphone-gate]')).toBeVisible();
   await expect(page.locator('[data-practice-transport]')).toBeVisible();
@@ -187,7 +194,7 @@ async function useA3Microphone(page) {
 }
 
 async function startWarmupPractice(page) {
-  await startBuiltinWarmup(page);
+  await openSavedWarmupPractice(page);
 }
 
 /** Practice follows the A3 tone through the pipeline the page marks as running, after one microphone request. */
@@ -300,7 +307,7 @@ test('reloads and starts the default worklet pitch pipeline with worker assets o
 
 test('uses the selected Korean high note as the exact practice chart top', async ({ page }) => {
   await page.goto('/');
-  await startBuiltinWarmup(page);
+  await openSavedWarmupPractice(page);
 
   await openPracticeSettings(page);
   const highest = page.locator('select[name="pitch-viewport-highest"]');
@@ -314,7 +321,7 @@ test('uses the selected Korean high note as the exact practice chart top', async
   await expect(page.locator('[data-pitch-octave-label="E5"]')).toHaveCount(0);
 });
 
-// The built-in warm-up (redesign §4 R1-4): three passes of C3–C4 up and down at 80 BPM with a 2 s rest.
+// A saved warm-up of the earlier built-in kind (redesign §4 R1-4): three passes of C3–C4 up and down at 80 BPM with a 2 s rest.
 test('advances an English three-pass warm-up header only at the next first-note clock boundary', async ({ page }) => {
   await page.clock.install();
   await page.goto('/');
@@ -322,7 +329,7 @@ test('advances an English three-pass warm-up header only at the next first-note 
   await page.locator('[data-action="open-settings"]').click();
   await page.locator('[data-language-option="en"]').click();
   await page.locator('[data-action="open-library"]').click();
-  await startBuiltinWarmup(page);
+  await openSavedWarmupPractice(page);
 
   await expect(page.locator('.practice-stage')).toHaveText('Rep 1/3');
   await page.locator('[data-action="toggle-playback"]').click();
@@ -376,10 +383,10 @@ test('keeps a song run at its repeat total through a mid-run repeat change and a
   await expect(stage).toHaveText('1/3회');
 });
 
-test('keeps the repeats of the built-in warm-up and offers no repeat change in its practice', async ({ page }) => {
+test('keeps the repeats of a saved warm-up and offers no repeat change in its practice', async ({ page }) => {
   await page.goto('/');
-  await startBuiltinWarmup(page);
-  await expect(page.locator('[data-practice-title]')).toHaveText('기본 목 풀기');
+  await openSavedWarmupPractice(page);
+  await expect(page.locator('[data-practice-title]')).toHaveText(SAVED_WARMUP.name);
 
   await expect(page.locator('.practice-stage')).toHaveText('1/3회');
   await openPracticeSettings(page);
@@ -387,7 +394,7 @@ test('keeps the repeats of the built-in warm-up and offers no repeat change in i
   await closeSheet(page);
 
   await page.getByRole('button', { name: '연습 끝내기' }).click();
-  await startBuiltinWarmup(page);
+  await openSavedWarmupPractice(page);
   await expect(page.locator('.practice-stage')).toHaveText('1/3회');
 
   await page.getByRole('button', { name: '기준음 재생' }).click();
@@ -403,7 +410,7 @@ test('records a generated warm-up with fake microphone and camera devices', asyn
   await context.grantPermissions(['microphone', 'camera'], { origin });
   await page.goto('/');
 
-  await startBuiltinWarmup(page);
+  await openSavedWarmupPractice(page);
   await expect(page.locator('[data-reference-curve]')).toHaveCount(0);
   await page.getByRole('button', { name: '기준음 재생' }).click();
   await expect(page.locator('[data-target-note]')).toHaveText('1옥 도 · C3');
@@ -435,7 +442,8 @@ test('records a generated warm-up with fake microphone and camera devices', asyn
 
   // The saved recording opens again from Settings into a playable result (truthfulness 6). The result goes back to
   // the tab Practice was opened from (redesign §4 R1-4).
-  await page.locator('.notebook-header').getByRole('button', { name: '홈', exact: true }).click();
+  await page.locator('.notebook-header').getByRole('button', { name: '내 곡', exact: true }).click();
+  await page.locator('[data-tab-bar] [data-action="open-home"]').click();
   await page.setViewportSize({ width: 320, height: 720 });
   await page.locator('[data-action="open-settings"]').click();
   const savedRow = page.locator('[data-saved-recordings] [data-saved-recording-id]');
@@ -820,7 +828,7 @@ test('pauses a playing song when the page is hidden and keeps it paused when it 
 
 test('stops a playing warm-up when the page is hidden and plays no further target notes when it is visible again', async ({ page }) => {
   await page.goto('/');
-  await startBuiltinWarmup(page);
+  await openSavedWarmupPractice(page);
   const transport = page.locator('[data-action="toggle-playback"]');
   const targetNote = page.locator('[data-target-note]');
   await expect(targetNote).toHaveText('대기');
@@ -1019,7 +1027,7 @@ test('fits the practice lane heading above the chart from 320 px to desktop in a
     await expect(page.locator('html')).toHaveAttribute('lang', locale);
     await page.locator('[data-action="open-library"]').click();
     problems.push(...(await oneLinePillProblems()).map((problem) => `${locale} home: ${problem}`));
-    await startBuiltinWarmup(page);
+    await openSavedWarmupPractice(page);
     await expect(page.locator('[data-microphone-gate] .status-pill')).toBeVisible();
     problems.push(...(await oneLinePillProblems()).map((problem) => `${locale} microphone gate: ${problem}`));
     await page.waitForFunction(() => typeof window.__completeMicrophoneRequest === 'function');

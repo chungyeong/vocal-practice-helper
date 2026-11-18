@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 
 // Redesign 2026-11 §9.3 and §10 R0 "버튼 텍스트 선택 불가": at the 360×800 target size every visible control
 // is a touch target of at least 44×44 px, its text cannot be selected, a tap paints no highlight, and the
@@ -16,18 +17,20 @@ const BUNDLED_AUDIO = 'public/audio/piano/kawai-c4.mp3';
  * record put in the same upgrade, before the app opens it; a later load finds the store and changes nothing. A test
  * may add settings to its beforeEach's: both scripts run before the upgrade does.
  */
-function seedSettings(page, settings = {}) {
-  return page.addInitScript((extra) => {
+function seedSettings(page, settings = {}, templates = []) {
+  return page.addInitScript(([extra, extraTemplates]) => {
     // A browser back past the app lands on about:blank, which has no store.
     if (location.protocol === 'about:') {
       return;
     }
     if (window.__seededSettings) {
       Object.assign(window.__seededSettings, extra);
+      window.__seededTemplates.push(...extraTemplates);
       return;
     }
     const record = { id: 'app-settings', onboardingCompleted: true, ...extra };
     window.__seededSettings = record;
+    window.__seededTemplates = [...extraTemplates];
     const request = indexedDB.open('vocal-practice-helper', 3);
     request.addEventListener('upgradeneeded', () => {
       const database = request.result;
@@ -37,9 +40,12 @@ function seedSettings(page, settings = {}) {
       request.transaction.objectStore('recordings').createIndex('byTemplateId', 'templateId');
       database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
       request.transaction.objectStore('appSettings').put(record);
+      for (const template of window.__seededTemplates) {
+        request.transaction.objectStore('templates').put(template);
+      }
     });
     request.addEventListener('success', () => request.result.close());
-  }, settings);
+  }, [settings, templates]);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -126,8 +132,8 @@ async function openSongPractice(page) {
   await expect(page.locator('[data-action="toggle-playback"]')).toBeVisible();
 }
 
-async function startBuiltinWarmup(page) {
-  await page.locator('[data-action="start-builtin-warmup"]').click();
+async function openSavedWarmupPractice(page) {
+  await openSavedWarmup(page);
   await expect(page.locator('[data-view="practice"]')).toBeVisible();
 }
 
@@ -144,19 +150,23 @@ test('the Android ad choice sheet', async ({ page }) => {
   expect(await appFeelProblems(page)).toEqual([]);
 });
 
-test('Home and My songs, empty and with a saved song and the built-in warm-up', async ({ page }) => {
+test('Home and My songs, empty and with a saved song and a saved warm-up', async ({ page }) => {
+  await seedSettings(page, {}, [SAVED_WARMUP]);
   await page.goto('/');
   await expect(page.locator('[data-view="home"]')).toBeVisible();
   expect.soft(await appFeelProblems(page)).toEqual([]);
   await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
-  await expect(page.locator('[data-my-songs-empty]')).toBeVisible();
+  await expect(page.locator('[data-warmup-row]')).toBeVisible();
   expect.soft(await appFeelProblems(page)).toEqual([]);
 
+  await page.locator('[data-tab-bar] [data-action="open-home"]').click();
   await openSongPractice(page);
   await page.locator('[data-action="open-library"]').click();
-  await startBuiltinWarmup(page);
+  await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
+  await openSavedWarmupPractice(page);
   await expect(page.locator('[data-action="toggle-playback"]')).toBeVisible();
   await page.locator('[data-action="open-library"]').click();
+  await page.locator('[data-tab-bar] [data-action="open-home"]').click();
   await expect(page.locator('[data-view="home"]')).toBeVisible();
   await expect(page.locator('[data-resume-card]')).toBeVisible();
   await expect(page.locator('[data-recent-song]')).toHaveCount(1);
@@ -171,8 +181,9 @@ test('Home and My songs, empty and with a saved song and the built-in warm-up', 
 
 // An interrupted take: recording runs long enough to store its first 1 s chunk, then the page reloads mid-take.
 test('Home with an interrupted recording to recover', async ({ page }) => {
+  await seedSettings(page, {}, [SAVED_WARMUP]);
   await page.goto('/');
-  await startBuiltinWarmup(page);
+  await openSavedWarmupPractice(page);
   await page.locator('[data-action="toggle-recording"]').click();
   await page.locator('[data-action="confirm-start-recording"]').click();
   await expect(page.locator('[data-action="confirm-start-recording"]')).toHaveCount(0);
@@ -223,8 +234,9 @@ test('the delete confirmation for a saved song in My songs', async ({ page }) =>
 
 // A short take in scale practice, saved by its stop control, opens the result screen.
 test('the result screen of a recorded take, and its delete confirmation', async ({ page }) => {
+  await seedSettings(page, {}, [SAVED_WARMUP]);
   await page.goto('/');
-  await startBuiltinWarmup(page);
+  await openSavedWarmupPractice(page);
   await page.locator('[data-action="toggle-recording"]').click();
   await page.locator('[data-action="confirm-start-recording"]').click();
   await expect(page.locator('[data-action="confirm-start-recording"]')).toHaveCount(0);
@@ -272,6 +284,7 @@ async function closePracticeSheet(page) {
 }
 
 test('Practice for a song and for a scale, with their sheets open', async ({ page }) => {
+  await seedSettings(page, {}, [SAVED_WARMUP]);
   await openSongPractice(page);
   expect.soft(await appFeelProblems(page)).toEqual([]);
   await openPracticeSheet(page, 'open-practice-settings', 'practice-settings');
@@ -283,7 +296,7 @@ test('Practice for a song and for a scale, with their sheets open', async ({ pag
   await closePracticeSheet(page);
 
   await page.locator('[data-action="open-library"]').click();
-  await startBuiltinWarmup(page);
+  await openSavedWarmupPractice(page);
   await expect(page.locator('[data-action="toggle-playback"]')).toBeVisible();
   expect.soft(await appFeelProblems(page)).toEqual([]);
   await openPracticeSheet(page, 'open-practice-settings', 'practice-settings');

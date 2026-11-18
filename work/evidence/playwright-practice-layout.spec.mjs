@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 import { Buffer } from 'node:buffer';
 import { practicePassLabel, practiceRestLabel, practiceRuntimeMessage, uiFeedbackMessage } from '../../src/i18n/catalog.ts';
 
@@ -17,18 +18,20 @@ const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'];
  * record put in the same upgrade, before the app opens it; a later load finds the store and changes nothing. A test
  * may add settings to its beforeEach's: both scripts run before the upgrade does.
  */
-function seedSettings(page, settings = {}) {
-  return page.addInitScript((extra) => {
+function seedSettings(page, settings = {}, templates = []) {
+  return page.addInitScript(([extra, extraTemplates]) => {
     // A browser back past the app lands on about:blank, which has no store.
     if (location.protocol === 'about:') {
       return;
     }
     if (window.__seededSettings) {
       Object.assign(window.__seededSettings, extra);
+      window.__seededTemplates.push(...extraTemplates);
       return;
     }
     const record = { id: 'app-settings', onboardingCompleted: true, ...extra };
     window.__seededSettings = record;
+    window.__seededTemplates = [...extraTemplates];
     const request = indexedDB.open('vocal-practice-helper', 3);
     request.addEventListener('upgradeneeded', () => {
       const database = request.result;
@@ -38,9 +41,12 @@ function seedSettings(page, settings = {}) {
       request.transaction.objectStore('recordings').createIndex('byTemplateId', 'templateId');
       database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
       request.transaction.objectStore('appSettings').put(record);
+      for (const template of window.__seededTemplates) {
+        request.transaction.objectStore('templates').put(template);
+      }
     });
     request.addEventListener('success', () => request.result.close());
-  }, settings);
+  }, [settings, templates]);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -110,8 +116,9 @@ async function createSongPractice(page, { source = MELODY, analysed = false } = 
 }
 
 async function createWarmupPractice(page) {
+  await seedSettings(page, {}, [SAVED_WARMUP]);
   await page.goto('/');
-  await page.locator('[data-action="start-builtin-warmup"]').click();
+  await openSavedWarmup(page);
   await expect(page.locator('[data-practice-screen]')).toBeVisible();
 }
 
@@ -488,11 +495,12 @@ test('fits the microphone gate in the lane in every viewport', async ({ page }) 
 
 test('fits a warm-up, its rest between passes and its S4a in every viewport', async ({ page }) => {
   test.setTimeout(90_000);
+  await seedSettings(page, {}, [SAVED_WARMUP]);
   await page.clock.install();
   await page.goto('/');
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
-  // The built-in warm-up: three passes with a 2 s rest (redesign §4 R1-4).
-  await page.locator('[data-action="start-builtin-warmup"]').click();
+  // The saved warm-up: three passes with a 2 s rest (redesign §4 R1-4).
+  await openSavedWarmup(page);
   await waitForMicrophone(page);
   await expect(page.locator('[data-action="open-range-sheet"]')).toHaveCount(0);
   const problems = await problemsAtEveryViewport(page, 'warm-up');
@@ -1490,13 +1498,14 @@ for (const [name, colorScheme, themeOption, colours] of [
     test.setTimeout(60_000);
     await page.emulateMedia({ colorScheme });
     await useTargetFollowingMicrophone(page);
+    await seedSettings(page, {}, [SAVED_WARMUP]);
     await page.goto('/');
     if (themeOption) {
       await page.locator('[data-action="open-settings"]').click();
       await page.locator(`[data-theme-option="${themeOption}"]`).click();
       await page.locator('[data-action="open-library"]').click();
     }
-    await page.locator('[data-action="start-builtin-warmup"]').click();
+    await openSavedWarmup(page);
     await waitForMicrophone(page);
 
     expect(await curveStyleWhenDrawn(page, '[data-live-curve] path[data-curve-class="untargeted"]')).toMatchObject({ colour: colours.untargeted, width: '4px' });
@@ -1528,8 +1537,9 @@ for (const [name, colorScheme, themeOption, colours] of [
 test('draws a lone live frame as a dot in the colour of its class', async ({ page }) => {
   test.setTimeout(90_000);
   await useTargetFollowingMicrophone(page);
+  await seedSettings(page, {}, [SAVED_WARMUP]);
   await page.goto('/');
-  await page.locator('[data-action="start-builtin-warmup"]').click();
+  await openSavedWarmup(page);
   await waitForMicrophone(page);
   await page.evaluate(() => {
     window.__dotFills = {};

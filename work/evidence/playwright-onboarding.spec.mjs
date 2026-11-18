@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 // Redesign 2026-11 §4 "R1-5 구현 기준" (온보딩 S1) in the production build, each test on a fresh profile: onboarding
 // opens on the first launch with three steps, the step marker n/3 and a skip; ② asks for the microphone once and
-// closes what it got; ③ starts a song from a file, the built-in warm-up, free sing or Home. Once finished or skipped
+// closes what it got; ③ starts a song from a file, the warm-up program, free sing or Home. Once finished or skipped
 // it does not open again. It has no tab bar and no banner, keeps no browser history entry, and its titles stay on
 // one line at 320 px in every locale.
 
@@ -199,7 +199,7 @@ test('opens onboarding again on a launch before it was finished', async ({ page 
   await expect(onboardingStep(page, 1)).toBeVisible();
 });
 
-test('goes on without the microphone on Later and starts the built-in warm-up from step 3', async ({ page }) => {
+test('goes on without the microphone on Later and opens the warm-up program from step 3', async ({ page }) => {
   await useLanguage(page, 'en-US');
   await instrumentMicrophone(page);
   await page.goto('/');
@@ -209,9 +209,11 @@ test('goes on without the microphone on Later and starts the built-in warm-up fr
 
   await expect(onboardingStep(page, 3)).toBeVisible();
   expect((await microphone(page)).requests).toBe(0);
-  await page.locator('[data-action="start-builtin-warmup"]').click();
-  await expect(page.locator('[data-view="practice"]')).toBeVisible();
+  await page.locator('[data-action="open-warmup-program"]').click();
+  await expect(page.locator('[data-view="warmup-program"]')).toBeVisible();
   await expect.poll(() => storedOnboardingCompleted(page)).toBe(true);
+  // The program asks for the microphone only when a pattern step starts, not on its start screen.
+  expect((await microphone(page)).requests).toBe(0);
 });
 
 test('says on step 3 that a refused microphone can be allowed in Practice, then starts free sing', async ({ page }) => {
