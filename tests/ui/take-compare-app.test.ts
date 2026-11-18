@@ -442,14 +442,14 @@ describe('the comparison of two takes (redesign §6 R3-3, S6)', () => {
       const app = await openPractice({ onOpenSavedRecording: async (id) => byId.get(id) ?? null });
       showNow(app, [oldest, THEN(), NOW()]);
       control('[data-action="review-compare"]').click();
-      expect(text('[data-compare-card="then"] [data-compare-card-line]')).toContain('2번째');
+      expect(text('[data-compare-card="then"] [data-compare-card-line]')).toContain('#2');
 
       control('[data-action="compare-pick-then"]').click();
       expect(Array.from(root.querySelectorAll('[data-action="compare-choose"]')).map((row) => row.getAttribute('data-take-id'))).toEqual(['then', 'oldest']);
       control('[data-action="compare-choose"][data-take-id="oldest"]').click();
 
       expect(root.querySelector('[data-compare-picker]')).toBeNull();
-      expect(text('[data-compare-card="then"] [data-compare-card-line]')).toContain('1번째');
+      expect(text('[data-compare-card="then"] [data-compare-card-line]')).toContain('#1');
       expect(text('[data-compare-card="then"] [data-compare-card-spots]')).toBe('벗어난 곳 3곳');
       control('[data-action="compare-listen"][data-listen="then"]').click();
       control('[data-action="compare-toggle-play"]').click();
