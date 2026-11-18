@@ -247,16 +247,18 @@ describe('opening and starting templates keeps only the latest one (Playback lif
     expect(root.querySelector('.home-message')?.textContent ?? '').toBe('');
   });
 
-  it('does not navigate to Practice when a superseded built-in warm-up start resolves null', async () => {
-    const onStartBuiltinWarmup = vi.fn(async () => null);
-    renderApp(root, { onStartBuiltinWarmup });
+  it('does not navigate to Practice when a superseded warm-up open resolves null', async () => {
+    const onOpenTemplate = vi.fn(async () => null);
+    const app = renderApp(root, { onOpenTemplate });
+    app.setTemplates([createTemplate({ id: 'warmup-1', type: 'warmup', name: 'Scale' })]);
 
-    root.querySelector<HTMLButtonElement>('[data-action="start-builtin-warmup"]')?.click();
-    await vi.waitFor(() => expect(onStartBuiltinWarmup).toHaveBeenCalledOnce());
+    root.querySelector<HTMLButtonElement>('[data-action="open-my-songs"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-warmup-row="warmup-1"] [data-action="open-template"]')?.click();
+    await vi.waitFor(() => expect(onOpenTemplate).toHaveBeenCalledOnce());
     await settle();
 
     expect(root.querySelector('.practice-page')).toBeNull();
-    expect(root.querySelector('.home-message')?.textContent ?? '').toBe('');
+    expect(root.querySelector('.my-songs-message')?.textContent ?? '').toBe('');
   });
 
   it('stays on My songs without an error when opening a song at a section resolves superseded', async () => {

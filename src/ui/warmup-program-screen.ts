@@ -65,7 +65,7 @@ function startBody(state: WarmupProgramScreenState, copy: WarmupProgramCopy): st
   return `<h2 class="warmup-section-title">${escapeHtml(copy.stepsHeading)}</h2><ol class="warmup-plan">${items.join('')}</ol>`
     + `<div class="warmup-range-row"><p class="warmup-range" data-warmup-range>${escapeHtml(range)}</p>`
     + `<button class="button button-secondary warmup-range-button" type="button" data-action="warmup-find-range">${escapeHtml(copy.findRange)}</button></div>`
-    + `<p class="warmup-earphones">${escapeHtml(copy.earphones)}</p>`;
+    + `<p class="warmup-earphones">${escapeHtml(copy.earphones)}</p>${messageLine(state, copy)}`;
 }
 
 function breathingBody(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {

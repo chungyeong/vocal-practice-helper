@@ -97,7 +97,6 @@ export type UiFeedbackMessageKey =
   | 'song-rename-failed'
   | 'song-rename-list-stale'
   | 'range-open-save-failed'
-  | 'warmup-open-failed'
   | 'song-preparing';
 
 export interface UiFeedbackMessageParameters {
@@ -3006,7 +3005,6 @@ export function uiFeedbackMessage(
       'song-rename-failed': '이름을 바꾸지 못했어요',
       'song-rename-list-stale': '이름을 바꿨지만 목록을 새로 고치지 못했어요',
       'range-open-save-failed': '구간을 저장하지 못해 열지 않았어요',
-      'warmup-open-failed': '목 풀기를 열지 못했어요',
       'song-preparing': '곡 준비 중…'
     },
     en: {
@@ -3068,7 +3066,6 @@ export function uiFeedbackMessage(
       'song-rename-failed': 'Could not rename the song',
       'song-rename-list-stale': 'The song was renamed, but the list could not be refreshed',
       'range-open-save-failed': 'Could not save the section, so the song did not open',
-      'warmup-open-failed': 'Could not open the warm-up',
       'song-preparing': 'Preparing the song…'
     },
     ja: {
@@ -3130,7 +3127,6 @@ export function uiFeedbackMessage(
       'song-rename-failed': '名前を変更できませんでした',
       'song-rename-list-stale': '名前を変更しましたが、一覧を更新できませんでした',
       'range-open-save-failed': '区間を保存できなかったため、開きませんでした',
-      'warmup-open-failed': 'ウォームアップを開けませんでした',
       'song-preparing': '曲を準備中…'
     },
     'zh-CN': {
@@ -3192,7 +3188,6 @@ export function uiFeedbackMessage(
       'song-rename-failed': '无法重命名歌曲',
       'song-rename-list-stale': '已重命名，但无法刷新列表',
       'range-open-save-failed': '无法保存片段，因此未打开',
-      'warmup-open-failed': '无法打开热身',
       'song-preparing': '正在准备歌曲…'
     },
     'zh-TW': {
@@ -3254,7 +3249,6 @@ export function uiFeedbackMessage(
       'song-rename-failed': '無法重新命名歌曲',
       'song-rename-list-stale': '已重新命名，但無法重新整理清單',
       'range-open-save-failed': '無法儲存片段，因此未開啟',
-      'warmup-open-failed': '無法開啟暖身',
       'song-preparing': '正在準備歌曲…'
     },
     es: {
@@ -3316,7 +3310,6 @@ export function uiFeedbackMessage(
       'song-rename-failed': 'No se pudo cambiar el nombre',
       'song-rename-list-stale': 'Se cambió el nombre, pero no se pudo actualizar la lista',
       'range-open-save-failed': 'No se pudo guardar el tramo, así que no se abrió',
-      'warmup-open-failed': 'No se pudo abrir el calentamiento',
       'song-preparing': 'Preparando la canción…'
     }
   };

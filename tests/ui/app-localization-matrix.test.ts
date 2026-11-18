@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { renderApp as renderProductionApp } from '../../src/ui/app';
-import { libraryCopy, settingsDataCopy, type AppLocale } from '../../src/i18n/catalog';
+import { libraryCopy, settingsDataCopy, warmupProgramCopy, type AppLocale } from '../../src/i18n/catalog';
 import type { LocalRecording, PracticeTemplate, RecordingSummary } from '../../src/storage/local-store';
 
 const KOREAN_PATTERN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
@@ -236,19 +236,19 @@ describe('non-Korean locale coverage for the tabs, dialogs, result, and recovery
     expectNoKoreanInterface(root);
   });
 
-  // Redesign 2026-11 §4 R1-4: free sing and the built-in warm-up opened from Home.
-  it.each(NON_KOREAN_LOCALES)('localizes free sing and the built-in warm-up for %s', async (locale) => {
+  // Redesign 2026-11 §4 R1-4 and §6 R4: free sing and the warm-up program opened from Home.
+  it.each(NON_KOREAN_LOCALES)('localizes free sing and the warm-up program for %s', (locale) => {
     const copy = libraryCopy(locale);
-    const app = renderApp(root, { locale, languagePreference: locale, onStartBuiltinWarmup: async () => ({ ...userWarmup(), id: 'builtin-warmup', name: '' }) });
+    const app = renderApp(root, { locale, languagePreference: locale });
     root.querySelector<HTMLButtonElement>('[data-action="start-free-sing"]')?.click();
     expect(root.querySelector('[data-practice-title]')?.textContent).toBe(copy.freeSingTitle);
     root.querySelector<HTMLButtonElement>('[data-action="open-practice-settings"]')?.click();
     expectNoKoreanInterface(root);
 
     app.navigate('home');
-    root.querySelector<HTMLButtonElement>('[data-action="start-builtin-warmup"]')?.click();
-    await vi.waitFor(() => expect(root.querySelector('[data-practice-kind="warmup"]')).not.toBeNull());
-    expect(root.querySelector('[data-practice-title]')?.textContent).not.toBe('');
+    root.querySelector<HTMLButtonElement>('[data-action="open-warmup-program"]')?.click();
+    expect(root.querySelector('[data-warmup-program]')).not.toBeNull();
+    expect(root.querySelector('.warmup-title')?.textContent).toBe(warmupProgramCopy(locale).title);
     expectNoKoreanInterface(root);
   });
 

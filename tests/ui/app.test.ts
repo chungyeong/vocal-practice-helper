@@ -85,7 +85,7 @@ describe('local practice app views', () => {
     renderApp(root);
 
     expect(root.querySelector('.piano-motif')).toBeNull();
-    expect(root.querySelector<HTMLButtonElement>('[data-action="start-builtin-warmup"]')?.textContent).toBe(libraryCopy('ko').warmupTile);
+    expect(root.querySelector<HTMLButtonElement>('[data-action="open-warmup-program"]')?.textContent).toBe(libraryCopy('ko').warmupTile);
   });
 
   it('uses the selected theme across the notebook shell and persists a new choice through its callback', () => {
@@ -233,8 +233,10 @@ describe('local practice app views', () => {
   });
 
   it('shows a generated warm-up target note and target lane without claiming a song melody', async () => {
-    const app = renderApp(root, { onStartBuiltinWarmup: async () => createTemplate({ type: 'warmup', name: '메이저 스케일' }) });
-    root.querySelector<HTMLButtonElement>('[data-action="start-builtin-warmup"]')?.click();
+    const warmup = createTemplate({ type: 'warmup', name: '메이저 스케일' });
+    const app = renderApp(root, { onOpenTemplate: async () => warmup });
+    app.setTemplates([warmup]);
+    openWarmupFromMySongs(root, warmup.id);
     await vi.waitFor(() => expect(root.textContent).toContain('메이저 스케일'));
     const setWarmupTargetNote = (app as unknown as { setWarmupTargetNote?: (note: string | null) => void }).setWarmupTargetNote;
 

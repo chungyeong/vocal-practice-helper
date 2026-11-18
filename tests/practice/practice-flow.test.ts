@@ -156,8 +156,8 @@ interface PracticeFlowOptions {
   /** App callbacks main.ts provides outside the practice wiring (recovery, deletion, template edits). */
   appOptions?: Pick<RenderAppOptions, 'onDeleteTemplate' | 'onRecoverRecording' | 'onDeleteRecording' | 'onRenameTemplate'>;
   listTemplates?: () => Promise<PracticeTemplate[]>;
-  /** Stores the built-in warm-up; a test holds it to keep a warm-up start pending. */
-  ensureTemplate?: (template: PracticeTemplate) => Promise<PracticeTemplate>;
+  /** Reads a stored template; a test holds the read of a warm-up to keep its open pending. Undefined reads as stored. */
+  getTemplate?: (templateId: string) => Promise<PracticeTemplate | null> | undefined;
   /** Stops the microphone; End practice waits for it. */
   stopPitchMonitor?: () => Promise<void>;
 }
@@ -181,7 +181,7 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
     return template;
   };
   const store = {
-    getTemplate: async (templateId: string) => byId.get(templateId) ?? null,
+    getTemplate: async (templateId: string) => (await options.getTemplate?.(templateId)) ?? byId.get(templateId) ?? null,
     getSourceBlob: async (templateId: string) => (
       byId.has(templateId) && !missingSources.has(templateId) ? new Blob([templateId], { type: 'audio/mpeg' }) : null
     ),
@@ -206,7 +206,7 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
     removeTemplateReferenceOrigin: async (): Promise<never> => {
       throw new Error('This test writes no guide reference');
     },
-    ensureTemplate: options.ensureTemplate ?? (async (template: PracticeTemplate): Promise<PracticeTemplate> => byId.get(template.id) ?? template),
+    ensureTemplate: async (template: PracticeTemplate): Promise<PracticeTemplate> => byId.get(template.id) ?? template,
     ensureYouTubeTemplate: noYouTubeSong,
     updateYouTubeSource: noYouTubeSong
   };
@@ -840,20 +840,20 @@ describe('only the latest view intent of the student changes the view (Playback 
     expect(flow.audibleSources()).toHaveLength(1);
   });
 
-  it.each(STALE_ORDERS)('opens Practice A, not the warm-up, when a built-in warm-up start finishes %s, after the student went to My songs and back and opened A', async (order) => {
-    const stored = createDeferred<PracticeTemplate>();
-    const flow = createPracticeFlow([songTemplate('a')], { ensureTemplate: () => stored.promise });
-    clickAction(flow.root, 'start-builtin-warmup');
-    await settle();
-    expect(currentView(flow.root)).toBe('home');
-
+  it.each(STALE_ORDERS)('opens Practice A, not the warm-up, when a warm-up open finishes %s, after the student went Home and opened A', async (order) => {
+    const stored = createDeferred<PracticeTemplate | null>();
+    const flow = createPracticeFlow([songTemplate('a'), warmupTemplate('w')], { getTemplate: (templateId) => (templateId === 'w' ? stored.promise : undefined) });
     clickAction(flow.root, 'open-my-songs');
+    flow.root.querySelector<HTMLButtonElement>('[data-warmup-row="w"] [data-action="open-template"]')?.click();
+    await settle();
+    expect(currentView(flow.root)).toBe('my-songs');
+
     clickAction(flow.root, 'open-home');
     await settle();
     clickTemplateAction(flow.root, 'open-template', 'a');
     await settle();
 
-    await finishStaleActionAndOpenA(flow, () => stored.resolve({ ...warmupTemplate('builtin-warmup'), id: 'builtin-warmup' }), order);
+    await finishStaleActionAndOpenA(flow, () => stored.resolve(warmupTemplate('w')), order);
   });
 
   it('stays Home with the earlier open of A superseded when the clicked recovery finds no recording', async () => {
@@ -989,19 +989,20 @@ describe('every view change supersedes pending work begun before it (Playback li
     expect(flow.startPitchMonitor).not.toHaveBeenCalled();
   });
 
-  it('stays on My songs when a built-in warm-up start finishes after the student went there', async () => {
-    const stored = createDeferred<PracticeTemplate>();
-    const flow = createPracticeFlow([songTemplate('a')], { ensureTemplate: () => stored.promise });
-    clickAction(flow.root, 'start-builtin-warmup');
-    await settle();
+  it('stays Home when a warm-up open finishes after the student went there', async () => {
+    const stored = createDeferred<PracticeTemplate | null>();
+    const flow = createPracticeFlow([songTemplate('a'), warmupTemplate('w')], { getTemplate: (templateId) => (templateId === 'w' ? stored.promise : undefined) });
     clickAction(flow.root, 'open-my-songs');
+    flow.root.querySelector<HTMLButtonElement>('[data-warmup-row="w"] [data-action="open-template"]')?.click();
     await settle();
-    expect(currentView(flow.root)).toBe('my-songs');
+    clickAction(flow.root, 'open-home');
+    await settle();
+    expect(currentView(flow.root)).toBe('home');
 
-    stored.resolve({ ...warmupTemplate('builtin-warmup'), id: 'builtin-warmup' });
+    stored.resolve(warmupTemplate('w'));
     await settle(10);
 
-    expect(currentView(flow.root)).toBe('my-songs');
+    expect(currentView(flow.root)).toBe('home');
     expect(viewMessage(flow.root)).toBe('');
     expect(flow.practice.currentTemplate()).toBeNull();
     expect(flow.startPitchMonitor).not.toHaveBeenCalled();

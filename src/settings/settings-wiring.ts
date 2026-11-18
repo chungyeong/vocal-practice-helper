@@ -5,7 +5,7 @@ import { createSettingsPersistence, type SettingsField, type SettingsPersistence
 
 export type SettingsWiringView = Pick<
   LocalPracticeApp,
-  'setTheme' | 'setLanguagePreference' | 'setAdConsent' | 'setCalibrationCents' | 'setNoteNotation' | 'setShowReference' | 'setWholeSongRecording' | 'setRangeTests' | 'showSettingsSaveFailure'
+  'setTheme' | 'setLanguagePreference' | 'setAdConsent' | 'setCalibrationCents' | 'setNoteNotation' | 'setShowReference' | 'setWholeSongRecording' | 'setRangeTests' | 'setWarmupProgram' | 'showSettingsSaveFailure'
 >;
 
 export interface SettingsWiringDependencies {
@@ -32,6 +32,7 @@ export type SettingsWiringHandlers = Required<Pick<
   | 'onShowReferenceChange'
   | 'onWholeSongRecordingChange'
   | 'onRangeTestsSave'
+  | 'onWarmupProgramSave'
   | 'onOnboardingCompleted'
   | 'onPracticeVisited'
 >>;
@@ -84,6 +85,9 @@ export function createSettingsWiring(dependencies: SettingsWiringDependencies): 
         case 'rangeTests':
           view().setRangeTests(stored.rangeTests);
           return;
+        case 'warmupProgram':
+          view().setWarmupProgram(stored.warmupProgram);
+          return;
         // This launch already went past onboarding and Practice was left: there is nothing to take back.
         case 'onboardingCompleted':
         case 'practiceVisited':
@@ -123,6 +127,8 @@ export function createSettingsWiring(dependencies: SettingsWiringDependencies): 
       onWholeSongRecordingChange: (on) => save('wholeSongRecording', on),
       // The range test shows its own failure line, so it needs to know whether the list was stored (redesign §6 R3-4).
       onRangeTestsSave: (tests) => persistence.change('rangeTests', tests),
+      // The warm-up program shows its own failure line for the cap and the records (redesign §6 R4).
+      onWarmupProgramSave: (state) => persistence.change('warmupProgram', state),
       onOnboardingCompleted: () => save('onboardingCompleted', true),
       onPracticeVisited: () => save('practiceVisited', true)
     }

@@ -28,16 +28,6 @@ function createSong(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate
   };
 }
 
-function createBuiltinWarmup(): PracticeTemplate {
-  return createSong({
-    id: 'builtin-warmup',
-    name: 'stored name',
-    type: 'warmup',
-    source: { name: 'app-generated-reference', mimeType: 'application/x-vocal-warmup', durationSec: 30, sizeBytes: 0, decodeStatus: 'ready', blobKey: null },
-    warmup: { kind: 'scale', root: 'C3', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up-down', bpm: 80, passes: 3 }
-  });
-}
-
 interface Deferred<T> {
   promise: Promise<T>;
   resolve(value: T): void;
@@ -191,7 +181,7 @@ describe('onboarding (redesign §4 R1-5 S1)', () => {
       click('[data-action="onboarding-later"]');
       expect(element('h1').textContent).toBe(copy.startTitle);
       expect(element('[data-action="pick-song-file"]').textContent).toBe(library.fileTile);
-      expect(element('[data-action="start-builtin-warmup"]').textContent).toBe(library.warmupTile);
+      expect(element('[data-action="open-warmup-program"]').textContent).toBe(library.warmupTile);
       expect(element('[data-action="start-free-sing"]').textContent).toBe(library.freeSingTile);
       expect(element('[data-action="onboarding-home"]').textContent).toBe(copy.homeOption);
       expect(element('[data-onboarding-earphone]').textContent).toBe(copy.earphoneGuide);
@@ -265,50 +255,27 @@ describe('onboarding (redesign §4 R1-5 S1)', () => {
       expect(view()).toBe('home');
     });
 
-    it('opens the built-in warm-up from step 3 once it is ready and saves the flag then', async () => {
+    // Redesign 2026-11 §6 R4: the warm-up of step 3 opens the program S9 at once.
+    it('opens the warm-up program from step 3 at once and saves the flag then', () => {
       const onOnboardingCompleted = vi.fn();
-      const warmup = createDeferred<PracticeTemplate | null>();
-      const onStartBuiltinWarmup = vi.fn(() => warmup.promise);
-      mount({ onOnboardingCompleted, onStartBuiltinWarmup });
+      mount({ onOnboardingCompleted });
       toStep3();
 
-      click('[data-action="start-builtin-warmup"]');
-      expect(view()).toBe('onboarding');
-      expect(onOnboardingCompleted).not.toHaveBeenCalled();
+      click('[data-action="open-warmup-program"]');
 
-      warmup.resolve(createBuiltinWarmup());
-      await settle();
-
-      expect(view()).toBe('practice');
-      expect(root.querySelector('[data-practice-kind="warmup"]')).not.toBeNull();
+      expect(view()).toBe('warmup-program');
+      expect(root.querySelector('[data-warmup-program]')).not.toBeNull();
       expect(onOnboardingCompleted).toHaveBeenCalledOnce();
     });
 
-    it('stays on step 3 with the reason when the warm-up cannot be opened, and saves nothing', async () => {
-      const onOnboardingCompleted = vi.fn();
-      mount({ onOnboardingCompleted, onStartBuiltinWarmup: async () => { throw new Error('IndexedDB internal detail'); } });
+    it('does not open the program from step 3 when the student skipped', () => {
+      mount();
       toStep3();
-
-      click('[data-action="start-builtin-warmup"]');
-      await settle();
-
-      expect(view()).toBe('onboarding');
-      expect(step()).toBe('3');
-      expect(onboardingMessage()).toBe(uiFeedbackMessage('en', 'warmup-open-failed'));
-      expect(onOnboardingCompleted).not.toHaveBeenCalled();
-    });
-
-    it('does not open a warm-up still loading once the student skipped', async () => {
-      const warmup = createDeferred<PracticeTemplate | null>();
-      mount({ onStartBuiltinWarmup: () => warmup.promise });
-      toStep3();
-      click('[data-action="start-builtin-warmup"]');
 
       click('[data-action="onboarding-skip"]');
-      warmup.resolve(createBuiltinWarmup());
-      await settle();
 
       expect(view()).toBe('home');
+      expect(root.querySelector('[data-warmup-program]')).toBeNull();
     });
   });
 
@@ -345,7 +312,7 @@ describe('onboarding (redesign §4 R1-5 S1)', () => {
       expect(buttons.length).toBeGreaterThan(4);
       expect(buttons.every((button) => button.disabled)).toBe(true);
       // The buttons are disabled; a press dispatched to them still reaches the app, which takes none while busy.
-      for (const action of ['onboarding-skip', 'start-free-sing', 'onboarding-home', 'start-builtin-warmup']) {
+      for (const action of ['onboarding-skip', 'start-free-sing', 'onboarding-home', 'open-warmup-program']) {
         element(`[data-action="${action}"]`).dispatchEvent(new MouseEvent('click', { bubbles: true }));
       }
       back();
@@ -562,20 +529,17 @@ describe('onboarding (redesign §4 R1-5 S1)', () => {
       expect(root.querySelector('.home-message')?.textContent).toBe(uiFeedbackMessage('en', 'settings-save-failed'));
     });
 
-    // The save is reported where the student is once the warm-up opened, so a save that fails at once is not lost
+    // The save is reported where the student is once the program opened, so a save that fails at once is not lost
     // with the onboarding step it would otherwise be said on.
-    it('says so on the Practice failure line when the warm-up opened and the save failed at once', async () => {
-      mount({
-        onStartBuiltinWarmup: async () => createBuiltinWarmup(),
-        onOnboardingCompleted: () => { throw new Error('IndexedDB internal detail'); }
-      });
+    it('says so on the program\'s line when the program opened and the save failed at once', async () => {
+      mount({ onOnboardingCompleted: () => { throw new Error('IndexedDB internal detail'); } });
       toStep3();
 
-      click('[data-action="start-builtin-warmup"]');
+      click('[data-action="open-warmup-program"]');
       await settle();
 
-      expect(view()).toBe('practice');
-      expect(root.querySelector('.practice-failure[data-practice-failure]')?.textContent).toBe(uiFeedbackMessage('en', 'settings-save-failed'));
+      expect(view()).toBe('warmup-program');
+      expect(root.querySelector('[data-warmup-message]')?.textContent).toBe(uiFeedbackMessage('en', 'settings-save-failed'));
     });
 
     it('says so on the Practice failure line when Practice opened', async () => {

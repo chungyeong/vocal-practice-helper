@@ -152,11 +152,6 @@ const HOME_FAILURES: readonly HomeFailure[] = [
     click(mounted.root, '[data-action="open-template"][data-template-id="a"]');
     return mounted;
   }],
-  ['starting the built-in warm-up', 'warmup-open-failed', (locale) => {
-    const mounted = mount(locale, { onStartBuiltinWarmup: () => Promise.reject(new Error(INTERNAL_ERROR_TEXT)) });
-    click(mounted.root, '[data-action="start-builtin-warmup"]');
-    return mounted;
-  }],
   ['adding a song from a file', 'source-open-failed', (locale) => {
     const mounted = mount(locale, { onAddSongFile: () => Promise.reject(new Error(INTERNAL_ERROR_TEXT)) });
     pickSongFile(mounted.root);
@@ -598,21 +593,10 @@ describe('deleting a recording the store no longer holds from its result page (F
   });
 });
 
-describe('a failed warm-up or song start shows its own catalog copy (Failure visibility 1)', () => {
+describe('a failed song start shows its own catalog copy (Failure visibility 1)', () => {
   const COPY = {
-    'warmup-open-failed': { ko: '목 풀기를 열지 못했어요', en: 'Could not open the warm-up' },
     'source-open-failed': { ko: '원곡 파일을 이 기기에서 열 수 없습니다.', en: 'This device could not open the source audio file.' }
   } as const;
-
-  it.each(['ko', 'en'] as const)('shows the %s warm-up copy on Home when the built-in warm-up does not open', async (locale) => {
-    const { root } = mount(locale, { onStartBuiltinWarmup: () => Promise.reject(new Error(INTERNAL_ERROR_TEXT)) });
-    click(root, '[data-action="start-builtin-warmup"]');
-    await settle();
-
-    expect(currentView(root)).toBe('home');
-    expect(homeMessage(root)).toBe(COPY['warmup-open-failed'][locale]);
-    expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
-  });
 
   it.each(['ko', 'en'] as const)('shows the %s song-file copy on Home when a song file picked there is not added', async (locale) => {
     const { root } = mount(locale, { onAddSongFile: () => Promise.reject(new Error(INTERNAL_ERROR_TEXT)) });

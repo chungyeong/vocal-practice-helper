@@ -4,8 +4,7 @@ import { createWarmupSchedule, WarmupAudioEngine } from '../../src/audio/warmup-
 import { handlePracticeRuntimeFailure } from '../../src/practice/lifecycle';
 import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import { createPracticeWiring, type PracticeWiringDependencies } from '../../src/practice/practice-wiring';
-import { BUILTIN_WARMUP_ID } from '../../src/practice/warmup-template';
-import { builtinWarmupName, newSongName, type AppLocale } from '../../src/i18n/catalog';
+import { newSongName, type AppLocale } from '../../src/i18n/catalog';
 import { isYouTubeTemplate, LocalPracticeStore, type PracticeTemplate } from '../../src/storage/local-store';
 import { guideEventsOf, referenceEventsForSection, removeOriginInSection, replaceReferenceInSection, type ReferencePitchEvent } from '../../src/practice/reference-pitch';
 import type { ReferenceAnalysisOptions } from '../../src/audio/reference-analysis';
@@ -2400,54 +2399,6 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
     });
   });
 
-  describe('the built-in warm-up (g)', () => {
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
-    async function createRealStoreWiring() {
-      const store = await LocalPracticeStore.open(`practice-wiring-builtin-${crypto.randomUUID()}`);
-      const base = createWiringHarness([]);
-      const wiring = createPracticeWiring({
-        store,
-        audio: base.audio,
-        session: base.session,
-        warmup: base.warmup,
-        pitchMonitor: base.pitchMonitor,
-        startPractice: base.startPractice,
-        stopRecordingIfActive: async () => false,
-        runtimeLocale: { current: () => 'ja' },
-        fetchYouTubeTitle: async () => null,
-        view: () => base.view,
-        progress: () => base.progress
-      });
-      return { store, wiring, handlers: wiring.handlers, view: base.view };
-    }
-
-    it('creates one built-in warm-up for two quick starts and opens the later one', async () => {
-      const { store, handlers, wiring } = await createRealStoreWiring();
-
-      const [first, second] = await Promise.all([handlers.onStartBuiltinWarmup(), handlers.onStartBuiltinWarmup()]);
-
-      expect(first).toBeNull();
-      expect(second).toMatchObject({ id: BUILTIN_WARMUP_ID, type: 'warmup', name: builtinWarmupName('ja') });
-      expect((await store.listTemplates()).filter((template) => template.id === BUILTIN_WARMUP_ID)).toHaveLength(1);
-      expect(wiring.currentTemplate()).toMatchObject({ id: BUILTIN_WARMUP_ID });
-    });
-
-    it('opens the stored built-in warm-up again without overwriting its recent practice time', async () => {
-      const { store, handlers } = await createRealStoreWiring();
-      await handlers.onStartBuiltinWarmup();
-      vi.spyOn(Date, 'now').mockReturnValue(4_242);
-      handlers.onPracticeTemplateOpened(BUILTIN_WARMUP_ID);
-      await vi.waitFor(async () => expect((await store.getTemplate(BUILTIN_WARMUP_ID))?.lastPracticedAt).toBe(4_242));
-      vi.mocked(Date.now).mockReturnValue(9_000);
-
-      await expect(handlers.onStartBuiltinWarmup()).resolves.toMatchObject({ id: BUILTIN_WARMUP_ID, lastPracticedAt: 4_242 });
-      expect((await store.listTemplates()).filter((template) => template.id === BUILTIN_WARMUP_ID)).toHaveLength(1);
-    });
-  });
-
   describe('the recent practice time (h, m)', () => {
     afterEach(() => {
       vi.restoreAllMocks();
@@ -2759,7 +2710,6 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       ['leaving Practice (끝내기, back, a recording\'s result)', (harness: R14Harness): void => harness.handlers.onPracticeVisitEnded()],
       ['opening another template', (harness: R14Harness): void => void harness.handlers.onOpenTemplate('b')],
       ['opening another song with a range', (harness: R14Harness): void => void harness.handlers.onOpenTemplateWithRange('b', null)],
-      ['starting the built-in warm-up', (harness: R14Harness): void => void harness.handlers.onStartBuiltinWarmup()],
       ['starting free sing', (harness: R14Harness): void => harness.handlers.onStartFreeSing()],
       ['adding a song', (harness: R14Harness): void => void harness.handlers.onAddSongFile(audioFile('other.mp3'))]
     ] as const)('aborts it and saves nothing on %s', async (_name, leave) => {

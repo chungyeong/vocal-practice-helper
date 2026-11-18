@@ -1,9 +1,8 @@
 import type { PracticeStartInput } from '../app-runtime';
 import type { LocalAudioEngine } from '../audio/engine';
 import type { PitchShiftCapability } from '../audio/pitch-shift';
-import { builtinWarmupName, CatalogCopyError, uiFeedbackMessage, type AppLocale } from '../i18n/catalog';
+import { CatalogCopyError, uiFeedbackMessage, type AppLocale } from '../i18n/catalog';
 import { isYouTubeTemplate, type PracticeTemplate } from '../storage/local-store';
-import { BUILTIN_WARMUP_ID, builtinWarmupTemplate } from './warmup-template';
 
 export interface TemplateLoaderDependencies {
   store: {
@@ -22,7 +21,7 @@ export interface TemplateLoaderDependencies {
   activateWarmup(template: PracticeTemplate): void;
   /** Makes a YouTube song current (redesign §7 R2-1): it has no file to decode and no key to preflight. */
   activateYouTubeSong(template: PracticeTemplate): void;
-  /** The current interface locale; a warm-up started without a name and a new built-in warm-up get their name in it. */
+  /** The current interface locale; a failure message is worded in it. */
   locale(): AppLocale;
 }
 
@@ -45,11 +44,6 @@ export interface TemplateLoader {
    * video is stored; a stored one is opened as stored.
    */
   addYouTubeSong(template: PracticeTemplate): Promise<PracticeTemplate | null>;
-  /**
-   * Opens the built-in warm-up (redesign §4 R1-4 목 풀기 시작), creating it under its fixed id the first time;
-   * a stored one is opened as stored.
-   */
-  startBuiltinWarmup(options?: TemplateLoadOptions): Promise<PracticeTemplate | null>;
   /**
    * Supersedes the pending operation without starting a new one, when the
    * student begins another view change. With a template id (the template is
@@ -154,20 +148,6 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
         return null;
       }
       activateYouTubeSong(template);
-      return template;
-    }),
-    startBuiltinWarmup: (options) => runLatest(BUILTIN_WARMUP_ID, async (isCurrent) => {
-      if (options?.awaitBefore) {
-        await options.awaitBefore;
-        if (!isCurrent()) {
-          return null;
-        }
-      }
-      const template = await dependencies.store.ensureTemplate(builtinWarmupTemplate(Date.now(), builtinWarmupName(dependencies.locale())));
-      if (!isCurrent()) {
-        return null;
-      }
-      activateWarmup(template);
       return template;
     }),
     cancelPending: (templateId) => {

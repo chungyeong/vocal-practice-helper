@@ -67,18 +67,5 @@ export function createWarmupTemplate(
   };
 }
 
-/** The id of the one warm-up the app ships with (redesign §4 R1-4 목 풀기 시작). */
+/** The id of the built-in warm-up older versions made: it stays stored but is not listed (redesign §6 R4). */
 export const BUILTIN_WARMUP_ID = 'builtin-warmup';
-
-/**
- * The built-in warm-up: the scale the removed warm-up editor started from (C3–C4 by 2nds, up and
- * down, 80 BPM, 3 passes, 2 s rest) under the fixed id, named as given.
- */
-export function builtinWarmupTemplate(now: number, name: string): PracticeTemplate {
-  const template = createWarmupTemplate(
-    { kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up-down', bpm: 80, passes: 3, restSeconds: 2 },
-    // The locale only composes a generated name, which the given name replaces.
-    { locale: 'en', createId: () => BUILTIN_WARMUP_ID, now: () => now }
-  );
-  return { ...template, name };
-}

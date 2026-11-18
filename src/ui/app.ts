@@ -16,7 +16,7 @@ import {
 } from '../domain/sections';
 import { MAX_SONG_NAME_LENGTH } from '../domain/library';
 import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
-import type { WarmupProgramState } from '../practice/warmup-program';
+import { EMPTY_WARMUP_PROGRAM_STATE, localDateKey, type WarmupProgramState } from '../practice/warmup-program';
 import type { SettingsField } from '../settings/settings-persistence';
 import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isYouTubeTemplate, takeOf, type AdConsent, type HistoryRecord, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
 import type { DetectedPitch, PitchTarget } from '../audio/pitch';
@@ -95,7 +95,7 @@ import {
   type PracticeSheet,
   type SectionPanelState
 } from './practice-screen';
-import { adChoiceSheetMarkup, homeScreenMarkup, homeShowsYouTubeTitle, tabBarMarkup, type TabView } from './home-screen';
+import { adChoiceSheetMarkup, homeScreenMarkup, homeShowsYouTubeTitle, resumeSongOf, tabBarMarkup, type TabView } from './home-screen';
 import { earphoneSheetMarkup, onboardingScreenMarkup, type OnboardingMicrophone, type OnboardingScreenState, type OnboardingStep } from './onboarding-screen';
 import { createWebBackHistory } from './web-back-history';
 import { createTakeReviewController, type ReviewAudio } from './take-review-controller';
@@ -107,6 +107,8 @@ import { createTakeCompareController } from './take-compare-controller';
 import { createTakeGuideController, type GuideSurface } from './take-guide-controller';
 import { createRangeTestController } from './range-test-controller';
 import { rangeTestMarkup, updateRangeTestLive, type RangeTestScreenState } from './range-test-screen';
+import { createWarmupProgramController, type ProgramFrame } from './warmup-program-controller';
+import { updateWarmupProgramLive, warmupProgramMarkup, type WarmupProgramScreenState } from './warmup-program-screen';
 import { addSongSheetMarkup, copiedLinkButtonMarkup, mrCatalogBodyMarkup, mySongsScreenMarkup, type CatalogSheetState, type CopiedLink, type SongTakes } from './my-songs-screen';
 import { mrSearchUrl, parseYouTubeLink } from '../youtube/link';
 import type { MrCatalog, MrCatalogItem } from '../catalog/mr-catalog';
@@ -143,7 +145,7 @@ import {
   type LanguagePreference
 } from '../i18n/catalog';
 
-type View = 'launch' | 'onboarding' | 'home' | 'my-songs' | 'history' | 'practice' | 'result-audio' | 'result-video' | 'take-review' | 'settings' | 'range-test';
+type View = 'launch' | 'onboarding' | 'home' | 'my-songs' | 'history' | 'practice' | 'result-audio' | 'result-video' | 'take-review' | 'settings' | 'range-test' | 'warmup-program';
 export type AppViewName = View;
 /** 'android' is the Capacitor Android app, which shows Google AdMob ads (Native app ads); every other build is 'web'. */
 export type AppPlatform = 'web' | 'android';
@@ -187,6 +189,7 @@ interface RangeTestSong {
 type RangeTestOrigin =
   | { kind: 'settings' }
   | { kind: 'history' }
+  | { kind: 'warmup' }
   | { kind: 'practice'; templateId: string; song: RangeTestSong | null };
 // The check of a result's local Blob with its media element (truthfulness 3).
 type ResultMediaState = 'verifying' | 'playable' | 'error';
@@ -243,7 +246,8 @@ const STATUS_LINE_SELECTORS: Partial<Record<View, string>> = {
   'result-audio': '[data-result-message]',
   'result-video': '[data-result-message]',
   'take-review': '[data-result-message]',
-  settings: '.settings-message'
+  settings: '.settings-message',
+  'warmup-program': '[data-warmup-message]'
 };
 const SETTINGS_SAVE_FAILURE_KEYS: Record<SettingsField, UiFeedbackMessageKey> = {
   theme: 'settings-theme-save-failed',
@@ -315,6 +319,8 @@ export interface LocalPracticeApp {
   setWholeSongRecording(on: boolean): void;
   /** The stored range tests when a save was reverted (redesign §6 R3-4). */
   setRangeTests(tests: readonly RangeTest[]): void;
+  /** The stored cap and records of the warm-up program when a save was reverted (redesign §6 R4). */
+  setWarmupProgram(state: WarmupProgramState): void;
   /** Says a settings change was not saved, on the status line of the current view. */
   showSettingsSaveFailure(field: SettingsField): void;
   /** Whether Settings offers Google's ad privacy options form (Android only, Native app ads 5). */
@@ -464,6 +470,24 @@ export interface RenderAppOptions {
   onRangeTestsSave?: (tests: readonly RangeTest[]) => Promise<boolean>;
   /** The stored safety cap and records of the warm-up program (redesign §6 R4). */
   warmupProgram?: WarmupProgramState;
+  /** Saves the cap and the records; resolves whether they were stored (a failed save is reverted and not rejected). */
+  onWarmupProgramSave?: (state: WarmupProgramState) => Promise<boolean>;
+  /** Starts the microphone for the warm-up program; every live pitch frame goes to `onPitch`. */
+  onStartProgramMonitor?: (onPitch: (pitch: DetectedPitch) => void, onFailure: (error: unknown) => void) => Promise<void> | void;
+  /** Stops that microphone; it reports a failure of its own and does not reject. */
+  onStopProgramMonitor?: () => Promise<void> | void;
+  /** Loads the piano sounds of the program's notes ahead; rejects when they cannot be loaded. */
+  onPreloadProgramNotes?: (midis: number[]) => Promise<void>;
+  /**
+   * Plays the call of a key. Answers when its first note is heard and its last note ends (`performance.now()` ms), or
+   * null when it was stopped first; `onInterrupted` reports that the sound stopped by itself.
+   */
+  onPlayProgramNotes?: (
+    notes: Array<{ midi: number; startSec: number; durationSec: number }>,
+    onInterrupted: () => void
+  ) => Promise<{ startsAtMs: number; endsAtMs: number } | null>;
+  /** Stops the call at once. */
+  onStopProgramNotes?: () => void;
   /** Starts the microphone for the range test; every live pitch frame goes to `onPitch` (redesign §6 R3-4). */
   onStartRangeMonitor?: (onPitch: (pitch: DetectedPitch) => void, onFailure: (error: unknown) => void) => Promise<void> | void;
   /** Stops that microphone; it reports a failure of its own and does not reject. */
@@ -556,8 +580,6 @@ export interface RenderAppOptions {
   onRenameTemplate?: (templateId: string, name: string) => Promise<PracticeTemplate | SavedWithStaleList>;
   /** Practice without a song or reference (redesign §4 R1-4, free sing); no template is current any more. */
   onStartFreeSing?: () => void;
-  /** Opens the built-in warm-up, creating it once (redesign §4 R1-4, the built-in warm-up); null means superseded. */
-  onStartBuiltinWarmup?: () => Promise<PracticeTemplate | null>;
   /**
    * Saves a range (null: the whole song) as the song's current range and then opens the song (redesign §4 R1-4, My songs);
    * a rejection means the range was not saved and nothing opened, null that a newer open superseded it.
@@ -714,6 +736,8 @@ interface PracticeDisplayState {
   takeCompare: string;
   /** The range test S10 (redesign §6 R3-4); empty in any other view. */
   rangeTest: string;
+  /** The warm-up program S9 (redesign §6 R4); empty in any other view. */
+  warmupProgram: string;
   /** The chip next to the key in S4a (redesign §6 R3-4). */
   keyChip: KeyChipState;
   /** The key row of a YouTube song in S4a, and the row that releases the take its reference is made from (redesign §6 R3-5). */
@@ -757,6 +781,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let wholeSongRecording = options.wholeSongRecording ?? false;
   let rangeTests: readonly RangeTest[] = options.rangeTests ?? [];
   let rangeOrigin: RangeTestOrigin = { kind: 'settings' };
+  // The stored cap and records of the warm-up program, and what the screen last showed of its verdict (redesign §6 R4).
+  let warmupProgramState: WarmupProgramState = options.warmupProgram ?? EMPTY_WARMUP_PROGRAM_STATE;
+  let programEpoch = -1;
+  let programPillShown = false;
   let pitchShiftEnabled = options.pitchShiftEnabled ?? true;
   let pitchShiftReason = options.pitchShiftReason ?? null;
   let practiceTemplate: PracticeViewTemplate = {
@@ -982,6 +1010,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     || (view === 'practice' && (openSheet !== null || recordingPreflightVisible))
     || (isTabView(view) && addSongSheetOpen)
     || (view === 'my-songs' && pendingTemplateDeletion !== null)
+    || (view === 'warmup-program' && warmupProgram.state().phase === 'confirm-quit')
     || adChoiceShown()
     || (isResultView(view) && pendingRecordingDeletion !== null)
     || (view === 'settings' && (earphoneSheetOpen || pendingSavedRecordingDeletion !== null || allDataDeletionPending));
@@ -996,7 +1025,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       overlayOpenReported = open;
       options.onOverlayOpenChange?.(open);
     }
-    backHistory.sync(open || view === 'practice' || view === 'range-test');
+    backHistory.sync(open || view === 'practice' || view === 'range-test' || view === 'warmup-program');
     reportHomeYouTubeTitle();
   };
 
@@ -1011,7 +1040,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   // Reports song playback, a recording or a warm-up run starting while none ran, or the last of them stopping.
   const reportPracticeActivity = () => {
-    const active = playbackState === 'playing' || recordingActive || warmupRunActive;
+    const active = playbackState === 'playing' || recordingActive || warmupRunActive || warmupProgram.isRunning();
     if (active !== practiceActivityReported) {
       practiceActivityReported = active;
       options.onPracticeActivityChange?.(active);
@@ -1033,6 +1062,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     takeReviewScreen: takeReviewScreenNow(),
     takeCompare: takeCompareNow(),
     rangeTest: view === 'range-test' ? rangeTestMarkup(rangeScreenState()) : '',
+    warmupProgram: view === 'warmup-program' ? warmupProgramMarkup(warmupScreenState()) : '',
     keyChip: keyChipNow(),
     youtubeKeyChip: youtubeKeyChipNow(),
     guideRelease: guideReleaseNow(),
@@ -1145,7 +1175,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     applyCompareState();
     mountYouTubePlayer();
     updateLivePitchChart();
-    if (latestPitch) {
+    if (latestPitch && view !== 'warmup-program') {
       updateLivePitch(root, latestPitch, locale, { verdict: latestVerdict, octaveNotice: latestOctaveNotice }, noteNotation);
     }
     updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange, locale, noteNotation));
@@ -2181,6 +2211,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (nextView !== 'range-test') {
       rangeTest.close();
     }
+    // The program stops its sound and its microphone before any other view shows (redesign §6 R4).
+    if (nextView !== 'warmup-program') {
+      warmupProgram.close();
+    }
     if (nextView !== 'take-review') {
       takeReview.close();
     }
@@ -2661,6 +2695,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       setGuideRelease('idle');
       return true;
     }
+    // The question before the warm-up program is left: back closes it like "no" (redesign §6 R4).
+    if (view === 'warmup-program' && warmupProgram.state().phase === 'confirm-quit') {
+      warmupProgram.cancelQuit();
+      return true;
+    }
     // The comparison is the topmost layer: its "then" list closes first, then the comparison (redesign §6 R3-3).
     if (takeCompare.isOpen) {
       if (takeCompare.model(locale, noteNotation)?.picking) {
@@ -2943,28 +2982,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       render();
     }
     scheduleShareProcessing();
-  };
-
-  /** Opens the built-in warm-up, made once on its first start (redesign §4 R1-4, the built-in warm-up). */
-  const startBuiltinWarmup = () => {
-    clearViewMessage();
-    const isLatestIntent = beginTemplateLoadIntent();
-    trackViewOpening(isLatestIntent, new Promise<PracticeTemplate | null>((resolve) => {
-      if (!options.onStartBuiltinWarmup) {
-        throw new Error('No built-in warm-up.');
-      }
-      resolve(options.onStartBuiltinWarmup());
-    })
-      .then((template) => {
-        if (template && isLatestIntent()) {
-          openInPractice(template);
-        }
-      })
-      .catch((error: unknown) => {
-        if (isLatestIntent()) {
-          setMessage(messageFromError(error, uiFeedbackMessage(locale, 'warmup-open-failed'), locale));
-        }
-      }));
   };
 
   /**
@@ -3282,7 +3299,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
    * or the launch gate, the ad choice, a recording or its start and stop, a song being prepared, a result, End practice
    * tearing down, an open in flight, or the reload after all data was deleted.
    */
-  const shareWaits = () => view === 'launch' || view === 'onboarding' || view === 'range-test' || isResultView(view) || adChoiceShown()
+  const shareWaits = () => view === 'launch' || view === 'onboarding' || view === 'range-test' || view === 'warmup-program' || isResultView(view) || adChoiceShown()
     || recordingActive || recordingToggling || addingSong || practiceLeavePending || viewOpening?.() === true
     || pageReloading;
 
@@ -3476,6 +3493,173 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     onChange: () => applyRangeTest()
   });
 
+  // ---- The warm-up program S9 (redesign §6 R4) ----
+
+  const warmupProgram = createWarmupProgramController({
+    // The audio clock of the call and the frames of the microphone are in `performance.now()` milliseconds.
+    now: () => performance.now(),
+    setTimer: (callback, delayMs) => window.setTimeout(callback, delayMs),
+    clearTimer: (id) => window.clearTimeout(id),
+    preloadNotes: (midis) => (options.onPreloadProgramNotes ? options.onPreloadProgramNotes(midis) : Promise.reject(new Error('The program sounds cannot be loaded here.'))),
+    playNotes: (notes, onInterrupted) => (options.onPlayProgramNotes ? options.onPlayProgramNotes(notes, onInterrupted) : Promise.reject(new Error('The program sounds cannot be played here.'))),
+    stopNotes: () => options.onStopProgramNotes?.(),
+    startMonitor: (onPitch, onFailure) => {
+      if (!options.onStartProgramMonitor) {
+        return Promise.reject(new Error('The microphone cannot be started here.'));
+      }
+      return options.onStartProgramMonitor(onPitch, onFailure);
+    },
+    stopMonitor: () => options.onStopProgramMonitor?.(),
+    // The state is kept only once it was stored: a failed save leaves it as it was.
+    save: async (state) => {
+      const stored = options.onWarmupProgramSave ? await options.onWarmupProgramSave(state) : true;
+      if (stored) {
+        warmupProgramState = state;
+      }
+      return stored;
+    },
+    isPermissionError: isMicrophonePermissionError,
+    today: () => localDateKey(Date.now()),
+    onFrame: (frame) => showProgramFrame(frame),
+    onChange: () => applyWarmupProgram()
+  });
+
+  /** The last practice song, when Home's resume row would open it: the end screen's way back to it. */
+  const lastPracticeSong = () => (templatesListed ? resumeSongOf(templates, { lastPracticeTemplateId, lastPracticeReadFailed }) : null);
+
+  const warmupScreenState = (): WarmupProgramScreenState => ({ locale, notation: noteNotation, program: warmupProgram.state(), canPractice: lastPracticeSong() !== null });
+
+  /** A frame of the response is judged like a Practice frame; outside the response the note and the verdict are empty. */
+  const showProgramFrame = (frame: ProgramFrame | null) => {
+    if (view !== 'warmup-program') {
+      return;
+    }
+    if (frame === null) {
+      if (programPillShown) {
+        clearLivePitch();
+        programPillShown = false;
+        const note = root.querySelector<HTMLElement>('[data-live-note]');
+        const status = root.querySelector<HTMLElement>('[data-live-status]');
+        if (note) {
+          note.textContent = rangeTestCopy(locale).none;
+        }
+        if (status) {
+          status.textContent = '';
+        }
+      }
+      return;
+    }
+    const judgement = judgeLiveFrame(liveVerdicts, octaveNotices, frame, latestOctaveNotice);
+    latestOctaveNotice = judgement.octaveNotice;
+    latestVerdict = judgement.verdict;
+    programPillShown = true;
+    updateLivePitch(root, frame, locale, judgement, noteNotation);
+  };
+
+  /** Shows what the program changed: the live parts in place, or the screen again when its build changed. */
+  const applyWarmupProgram = () => {
+    reportPracticeActivity();
+    if (view !== 'warmup-program' || !warmupProgram.isOpen) {
+      return;
+    }
+    const state = warmupScreenState();
+    // A new phase starts without the verdict and the octave notice of the one before (redesign §6 R4, detail decision 2).
+    if (state.program.epoch !== programEpoch) {
+      programEpoch = state.program.epoch;
+      programPillShown = false;
+      clearLivePitch();
+    }
+    if (!updateWarmupProgramLive(root, state)) {
+      const focused = root.querySelector<HTMLElement>(':focus')?.dataset.action;
+      render();
+      if (focused) {
+        root.querySelector<HTMLElement>(`[data-action="${focused}"]`)?.focus();
+      }
+    }
+  };
+
+  const openWarmupProgram = () => {
+    const fromOnboarding = view === 'onboarding';
+    clearViewMessage();
+    beginViewIntent();
+    warmupProgram.open({ tests: rangeTests, stored: warmupProgramState });
+    programEpoch = -1;
+    navigate('warmup-program');
+    if (fromOnboarding) {
+      completeOnboarding();
+    }
+  };
+
+  /** Leaves the program for Home: its sound and microphone are already stopped. */
+  const leaveWarmupProgram = () => {
+    warmupProgram.close();
+    goToTab('home');
+  };
+
+  const requestWarmupProgramQuit = () => {
+    if (view === 'warmup-program' && warmupProgram.requestQuit() === 'leave') {
+      leaveWarmupProgram();
+    }
+  };
+
+  const warmupProgramAction = (action: string): boolean => {
+    switch (action) {
+      case 'open-warmup-program':
+        openWarmupProgram();
+        return true;
+      case 'close-warmup-program':
+        requestWarmupProgramQuit();
+        return true;
+      case 'warmup-start':
+        warmupProgram.start();
+        return true;
+      case 'warmup-skip':
+        warmupProgram.skip();
+        return true;
+      case 'warmup-pause':
+        warmupProgram.pause();
+        return true;
+      case 'warmup-resume':
+        warmupProgram.resume();
+        return true;
+      case 'warmup-stop-here':
+        warmupProgram.stopHere();
+        return true;
+      case 'warmup-retry':
+        warmupProgram.retry();
+        return true;
+      case 'warmup-quit-no':
+        warmupProgram.cancelQuit();
+        return true;
+      case 'warmup-quit-yes':
+        if (view === 'warmup-program') {
+          warmupProgram.confirmQuit();
+          leaveWarmupProgram();
+        }
+        return true;
+      case 'warmup-find-range':
+        if (view === 'warmup-program') {
+          openRangeTest('warmup');
+        }
+        return true;
+      case 'warmup-home':
+        if (view === 'warmup-program') {
+          leaveWarmupProgram();
+        }
+        return true;
+      case 'warmup-practice': {
+        const song = lastPracticeSong();
+        if (view === 'warmup-program' && song !== null) {
+          warmupProgram.close();
+          openTemplateInPractice(song.id);
+        }
+        return true;
+      }
+      default:
+        return false;
+    }
+  };
+
   /** A take waits or is recorded, whichever kind: the range test cannot be opened from Practice meanwhile. */
   const recordingInProgress = () => recordingState !== 'idle' || recordingActive || recordingBusy || recordingToggling;
 
@@ -3657,6 +3841,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       openSettings();
     } else if (origin.kind === 'history') {
       openLibrary('history');
+    } else if (origin.kind === 'warmup') {
+      openWarmupProgram();
     } else {
       openTemplateInPractice(origin.templateId, undefined, { semitoneShift, onFailure: () => openLibrary() });
     }
@@ -3793,6 +3979,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       case 'range-test':
         closeRangeTest();
         return 'handled';
+      case 'warmup-program':
+        requestWarmupProgramQuit();
+        return 'handled';
       case 'result-audio':
       case 'result-video':
       case 'take-review':
@@ -3871,9 +4060,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       case 'pick-song-file':
         // The system file picker opens at once from the tile or the sheet's file row; a picked file arrives as a change.
         root.querySelector<HTMLInputElement>('input[data-song-file-input]')?.click();
-        return true;
-      case 'start-builtin-warmup':
-        startBuiltinWarmup();
         return true;
       case 'start-free-sing':
         startFreeSing();
@@ -4036,6 +4222,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (rangeTestAction(action, target)) {
+      return;
+    }
+    if (warmupProgramAction(action)) {
       return;
     }
     if (takeReviewAction(action, target)) {
@@ -5460,6 +5649,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       takeReview.stop();
       takeCompare.stop();
       rangeTest.backgrounded();
+      warmupProgram.backgrounded();
     }
   };
   root.ownerDocument.addEventListener('visibilitychange', onVisibilityChange);
@@ -5651,6 +5841,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         render();
       }
     },
+    setWarmupProgram: (state) => {
+      warmupProgramState = state;
+    },
     showSettingsSaveFailure,
     handleBack,
     setAdPrivacyOptionsAvailable: (available) => {
@@ -5799,6 +5992,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       takeReview.close();
       takeCompare.close();
       rangeTest.close();
+      warmupProgram.close();
     }
   };
 }
@@ -5937,6 +6131,10 @@ function renderView(
 
   if (view === 'range-test') {
     container.innerHTML = practiceDisplay.rangeTest;
+  }
+
+  if (view === 'warmup-program') {
+    container.innerHTML = practiceDisplay.warmupProgram;
   }
 
   if (view === 'settings') {
