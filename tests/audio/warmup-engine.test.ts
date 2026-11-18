@@ -34,8 +34,8 @@ function createProgressHarness(options: Parameters<typeof createWarmupSchedule>[
   engine: WarmupAudioEngine;
   play: ProgressAwareWarmupPlay;
   setState(next: string): void;
-  /** The fake audio context, for its clock and latency. */
-  context: { currentTime: number; outputLatency?: number; baseLatency?: number };
+  /** The fake audio context, for its clock, latency and resume calls. */
+  context: { currentTime: number; outputLatency?: number; baseLatency?: number; resume: ReturnType<typeof vi.fn> };
   sources: ScheduledNode[];
   gains: ScheduledNode[];
   createBufferSource: ReturnType<typeof vi.fn>;
@@ -653,6 +653,20 @@ describe('notes played for the warm-up program', () => {
     await vi.advanceTimersByTimeAsync(10);
     harness.engine.stop();
     release();
+
+    await expect(playing).resolves.toBeNull();
+    expect(harness.createBufferSource).not.toHaveBeenCalled();
+    expect(harness.context.resume).not.toHaveBeenCalled();
+  });
+
+  it('answers null and schedules nothing when it is stopped while the audio context resumes', async () => {
+    const harness = createProgressHarness(twoPassWarmup);
+    const releaseResume = harness.deferNextResume();
+
+    const playing = (harness.engine as NotesEngine).playNotes(notes);
+    await vi.advanceTimersByTimeAsync(0);
+    harness.engine.stop();
+    releaseResume();
 
     await expect(playing).resolves.toBeNull();
     expect(harness.createBufferSource).not.toHaveBeenCalled();

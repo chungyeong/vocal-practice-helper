@@ -242,6 +242,10 @@ describe('the cap: stop here, the daily raise and the records', () => {
     expect(normalizeWarmupProgramState({ cap: { midi: 'x', changedOn: 5 }, history: 'no' })).toEqual({ cap: null, history: [] });
     const valid = { cap: { midi: 58, changedOn: '2026-11-18' }, history: [{ date: '2026-11-18', highestMidi: 60, finished: true }, { date: 'bad', highestMidi: 60, finished: true }, { date: '2026-11-17', highestMidi: null, finished: false }] };
     expect(normalizeWarmupProgramState(valid)).toEqual({ cap: valid.cap, history: [valid.history[0], valid.history[2]] });
+    // A date is YYYY-MM-DD: another text is no date, so the cap that carries it reads as none (a date compare would be wrong).
+    for (const changedOn of ['tomorrow', '2026-1-5', '20261118', '2026-11-18T09:00']) {
+      expect(normalizeWarmupProgramState({ cap: { midi: 58, changedOn }, history: [] }).cap, changedOn).toBeNull();
+    }
     const many = { cap: null, history: Array.from({ length: 40 }, (_, index) => ({ date: '2026-11-18', highestMidi: index, finished: true })) };
     expect(normalizeWarmupProgramState(many).history).toHaveLength(30);
   });

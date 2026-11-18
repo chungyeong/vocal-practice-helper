@@ -86,6 +86,14 @@ describe('a pattern step', () => {
     expect(root.querySelectorAll('.warmup-bar')).toHaveLength(9);
   });
 
+  it('marks the bar of the note being heard or sung, and only that one', () => {
+    const root = mount(screen({ phase: 'response', keyNotes: [50, 52, 54, 55, 57], noteClock: { index: 2, progress: 0.5 } }));
+    const current = [...root.querySelectorAll('.warmup-bar[data-current]')];
+    expect(current).toHaveLength(1);
+    expect(current[0].getAttribute('data-index')).toBe('2');
+    expect(current[0].getAttribute('data-col')).toBe('3');
+  });
+
   it('names what the program is doing: the call, the response, the rest', () => {
     const copy = warmupProgramCopy('ko');
     expect(mount(screen({ phase: 'call' })).querySelector('[data-warmup-phase-chip]')?.textContent).toBe(copy.callLabel);

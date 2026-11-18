@@ -392,7 +392,6 @@ export function createWarmupProgramController(deps: WarmupProgramControllerDeps)
     if (token !== run) {
       return;
     }
-    tracker.reset();
     responseStarted = true;
     responseWindow = { startMs: startsMs, endMs: startsMs + key.responseSec * 1_000, noteMs: noteSecOf(HOBBY_8) * 1_000, notes: key.notes };
     setPhase('response');

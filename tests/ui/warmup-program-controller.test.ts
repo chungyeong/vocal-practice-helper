@@ -454,6 +454,22 @@ describe('the highest note sung and the raise of the cap', () => {
     expect(r.save.mock.calls.at(-1)?.[0].history[0]).toMatchObject({ highestMidi: 62, finished: true });
   });
 
+  it('is the highest of the notes held in one response, not the first or the lowest', async () => {
+    const r = rig();
+    await intoFirstKey(r);
+    await r.advance(3_800);
+    const from = r.clock.at;
+    r.sing(55, from, from + 600);
+    r.sing(62, from + 800, from + 1_400);
+    r.sing(58, from + 1_600, from + 2_200);
+    await r.advance(3_750);
+    for (let step = 0; step < 5; step += 1) {
+      r.controller.skip();
+      await r.advance(0);
+    }
+    expect(r.controller.state().finished?.highestMidi).toBe(62);
+  });
+
   it('does not count a frame heard while the call plays or during the rest', async () => {
     const r = rig();
     await intoFirstKey(r);
@@ -497,6 +513,13 @@ describe('the highest note sung and the raise of the cap', () => {
     await intoFirstKey(short);
     await throughResponse(short, 55, 300);
     expect(short.save).not.toHaveBeenCalled();
+  });
+
+  it('does not raise a cap that the key sung did not reach', async () => {
+    const r = rig({ stored: { cap: { midi: 60, changedOn: '2026-11-18' }, history: [] } });
+    await intoFirstKey(r);
+    await throughResponse(r, 55, 700);
+    expect(r.save).not.toHaveBeenCalled();
   });
 
   it('does not raise it above the comfortable top minus a semitone', async () => {
@@ -559,7 +582,9 @@ describe('pause, the background and the quit question', () => {
     r.controller.resume();
     await r.settle();
     expect(r.controller.state().phase).toBe('breathing');
-    expect(r.controller.state().breathing?.cycle).toBe(3);
+    // 30 s in is 6 s into the third cycle (breathing out); after the pause it starts that cycle again (breathing in).
+    expect(r.controller.state().breathing).toEqual({ cycle: 3, cycles: 5, inhale: true });
+    expect(r.controller.state().remainingSec).toBeCloseTo(513.75 - 24, 1);
     expect(r.start).not.toHaveBeenCalled();
   });
 
