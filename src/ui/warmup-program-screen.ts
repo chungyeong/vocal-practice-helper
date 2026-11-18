@@ -1,0 +1,248 @@
+import { microphoneGateCopy, rangeTestCopy, warmupProgramCopy, type AppLocale, type WarmupProgramCopy } from '../i18n/catalog';
+import { formatRemaining } from '../practice/warmup-program';
+import { formatNoteName, type NoteNotation } from './note-notation';
+import { escapeAttribute, escapeHtml } from './practice-screen';
+import { noteParts } from './range-test-screen';
+import type { WarmupProgramViewState } from './warmup-program-controller';
+
+// redesign-2026-11.md §6 R4: the warm-up program S9 (full screen): the start screen, the step bar with the pattern
+// ladder, the breathing, the gates of the microphone and the sound, the end screen and the question before leaving.
+
+const CLOSE_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const PAUSE_ICON = '<svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+
+export interface WarmupProgramScreenState {
+  locale: AppLocale;
+  notation: NoteNotation;
+  program: WarmupProgramViewState;
+  /** The end screen offers the way back to the last practice song only when there is one. */
+  canPractice: boolean;
+}
+
+type StepState = 'done' | 'current' | 'todo' | 'skipped';
+
+const noteLabel = (midi: number, state: WarmupProgramScreenState): string => formatNoteName(midi, { locale: state.locale, notation: state.notation });
+
+function header(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  const remaining = state.program.phase === 'finished'
+    ? ''
+    : `<span class="warmup-remaining" data-warmup-remaining>${escapeHtml(copy.remaining(formatRemaining(state.program.remainingSec)))}</span>`;
+  return `<header class="warmup-header"><button class="warmup-close" type="button" data-action="close-warmup-program" aria-label="${escapeAttribute(copy.closeLabel)}">${CLOSE_ICON}</button>`
+    + `<h1 class="warmup-title" id="warmup-program-title">${escapeHtml(copy.title)}</h1>${remaining}</header>`;
+}
+
+function stepStates(program: WarmupProgramViewState): StepState[] {
+  return program.planSteps.map((step, index) => {
+    if (index === program.stepIndex) {
+      return 'current';
+    }
+    if (index < program.stepIndex) {
+      return step.skipped ? 'skipped' : 'done';
+    }
+    return step.skipped ? 'skipped' : 'todo';
+  });
+}
+
+function stepBar(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  const states = stepStates(state.program);
+  const items = state.program.planSteps.map((step, index) => {
+    const current = states[index] === 'current' ? ' aria-current="step"' : '';
+    return `<li class="warmup-step" data-state="${states[index]}"${current}><span class="warmup-step-bar" aria-hidden="true"></span><span class="warmup-step-name">${escapeHtml(copy.steps[step.id].name)}</span></li>`;
+  });
+  return `<ol class="warmup-steps" aria-label="${escapeAttribute(copy.stepsHeading)}">${items.join('')}</ol>`;
+}
+
+function startBody(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  const { program } = state;
+  const items = program.planSteps.map((step) => {
+    const skipped = step.skipped ? `<span class="warmup-plan-skipped">${escapeHtml(copy.skippedStep)}</span>` : '';
+    return `<li class="warmup-plan-step" data-skipped="${step.skipped}"><span class="warmup-plan-name">${escapeHtml(copy.steps[step.id].title)}</span>${skipped}</li>`;
+  });
+  const rangeCopy = rangeTestCopy(state.locale);
+  const range = program.measured
+    ? copy.rangeLine(rangeCopy.range(noteLabel(program.comfort.low, state), noteLabel(program.comfort.high, state)))
+    : copy.rangeNone;
+  return `<h2 class="warmup-section-title">${escapeHtml(copy.stepsHeading)}</h2><ol class="warmup-plan">${items.join('')}</ol>`
+    + `<div class="warmup-range-row"><p class="warmup-range" data-warmup-range>${escapeHtml(range)}</p>`
+    + `<button class="button button-secondary warmup-range-button" type="button" data-action="warmup-find-range">${escapeHtml(copy.findRange)}</button></div>`
+    + `<p class="warmup-earphones">${escapeHtml(copy.earphones)}</p>${messageLine(state, copy)}`;
+}
+
+function breathingBody(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  const breathing = state.program.breathing;
+  const word = breathing === null || breathing.inhale ? copy.breathIn : copy.breathOut;
+  const count = breathing === null ? '' : copy.breathCount(breathing.cycle, breathing.cycles);
+  return `<div class="warmup-breath" data-inhale="${breathing?.inhale ?? true}"><p class="warmup-breath-word" data-warmup-breath-word>${escapeHtml(word)}</p><p class="warmup-breath-count" data-warmup-breath-count>${escapeHtml(count)}</p></div>`;
+}
+
+/** The distinct notes of the pattern from the highest, and where each note of the pattern sits in them. */
+export function patternRows(notes: readonly number[]): Array<{ midi: number; columns: number[] }> {
+  const distinct = [...new Set(notes)].sort((a, b) => b - a);
+  return distinct.map((midi) => ({ midi, columns: notes.flatMap((note, index) => (note === midi ? [index + 1] : [])) }));
+}
+
+function ladderMarkup(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  const notes = state.program.keyNotes;
+  const current = state.program.noteClock?.index ?? null;
+  const rows = patternRows(notes).map((row) => {
+    const label = noteParts(row.midi, state.locale, state.notation).primary;
+    const bars = row.columns.map((column) => `<span class="warmup-bar" data-col="${column}" data-index="${column - 1}"${current === column - 1 ? ' data-current' : ''}></span>`).join('');
+    return `<div class="warmup-row"><span class="warmup-row-label">${escapeHtml(label)}</span><div class="warmup-track" data-cols="${notes.length}">${bars}</div></div>`;
+  });
+  return `<div class="warmup-ladder" data-warmup-ladder role="img" aria-label="${escapeAttribute(copy.ladderLabel)}">${rows.join('')}<span class="warmup-playhead" data-warmup-playhead aria-hidden="true"></span></div>`;
+}
+
+function phaseLabel(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  const { phase } = state.program;
+  return phase === 'call' ? copy.callLabel : phase === 'response' ? copy.responseLabel : phase === 'rest' ? copy.restLabel : '';
+}
+
+function targetParts(state: WarmupProgramScreenState): { primary: string; secondary: string } {
+  const notes = state.program.keyNotes;
+  const midi = notes[state.program.noteClock?.index ?? 0];
+  if (midi === undefined) {
+    return { primary: '', secondary: '' };
+  }
+  const parts = noteParts(midi, state.locale, state.notation);
+  return { primary: parts.primary, secondary: parts.secondary ?? '' };
+}
+
+function patternBody(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  const { program } = state;
+  const target = targetParts(state);
+  const rangeCopy = rangeTestCopy(state.locale);
+  const next = program.nextTonic === null ? '' : `<strong class="warmup-next" data-warmup-next>${escapeHtml(copy.nextLine(noteLabel(program.nextTonic, state)))}</strong>`;
+  const keyLine = program.keyNext === null ? '' : copy.keyLine(program.keyIndex + 1, program.keyCount, program.keyNext);
+  const stopHint = program.canStopHere ? `<p class="warmup-stop-hint">${escapeHtml(copy.stopHint)}</p>` : '';
+  return `<section class="warmup-card" data-warmup-card><div class="warmup-card-head"><div class="warmup-target"><p class="warmup-target-label">${escapeHtml(copy.targetLabel)}</p>`
+    + `<p class="warmup-target-note"><span data-warmup-target-note>${escapeHtml(target.primary)}</span> <small data-warmup-target-alt>${escapeHtml(target.secondary)}</small></p></div>`
+    + `<div class="warmup-card-status"><span class="warmup-phase-chip" data-warmup-phase-chip>${escapeHtml(phaseLabel(state, copy))}</span><span class="status-pill warmup-verdict" data-live-status></span></div></div>`
+    + `<p class="warmup-sung"><span class="warmup-sung-label">${escapeHtml(rangeCopy.nowLabel)}</span> <strong data-live-note>${escapeHtml(rangeCopy.none)}</strong></p>`
+    + `${ladderMarkup(state, copy)}</section>`
+    + `<div class="warmup-keyline"><span data-warmup-keyline>${escapeHtml(keyLine)}</span>${next}</div>${stopHint}`;
+}
+
+function gateBody(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  const { phase } = state.program;
+  if (phase === 'audio-failed') {
+    return `<div class="warmup-gate" role="alert"><h2>${escapeHtml(copy.audioFailed)}</h2><button class="button button-primary" type="button" data-action="warmup-retry">${escapeHtml(copy.audioRetry)}</button></div>`;
+  }
+  const gate = microphoneGateCopy(state.locale, phase === 'mic-denied' ? 'denied' : 'failed');
+  const line = phase === 'mic-denied' ? copy.micDeniedLine : copy.micFailedLine;
+  return `<div class="warmup-gate" data-warmup-gate role="alert"><p class="kicker">${escapeHtml(gate.kicker)}</p><h2>${escapeHtml(gate.title)}</h2><p>${escapeHtml(line)}</p>`
+    + `<button class="button button-primary" type="button" data-action="warmup-retry">${escapeHtml(gate.retry)}</button></div>`;
+}
+
+function messageLine(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  const { phase, message } = state.program;
+  const text = message === 'save-failed' ? copy.saveFailed
+    : phase === 'paused' ? copy.pausedLine
+    : phase === 'loading' ? copy.loading
+    : message === 'skipped-step' ? copy.skippedStep
+    : '';
+  return `<p class="warmup-message" data-warmup-message role="status">${escapeHtml(text)}</p>`;
+}
+
+function runningBody(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  const { phase, stepIndex } = state.program;
+  const step = state.program.planSteps[stepIndex];
+  const text = step === undefined ? null : copy.steps[step.id];
+  const heading = text === null ? '' : `<h2 class="warmup-step-title">${escapeHtml(text.title)}</h2><p class="warmup-step-hint">${escapeHtml(text.hint)}</p>`;
+  const gate = phase === 'mic-denied' || phase === 'mic-failed' || phase === 'audio-failed';
+  const body = gate ? gateBody(state, copy) : stepIndex === 0 ? breathingBody(state, copy) : patternBody(state, copy);
+  return `${stepBar(state, copy)}${heading}${body}${messageLine(state, copy)}`;
+}
+
+function finishedBody(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  const finished = state.program.finished;
+  const highest = finished?.highestMidi == null ? '' : `<p class="warmup-result" data-warmup-highest>${escapeHtml(copy.highestLine(noteLabel(finished.highestMidi, state)))}</p>`;
+  const change = finished?.capChange == null ? '' : `<p class="warmup-result" data-warmup-cap-change>${escapeHtml(copy.capChange(noteLabel(finished.capChange.from, state), noteLabel(finished.capChange.to, state)))}</p>`;
+  return `<h2 class="warmup-finished-title" data-warmup-finished>${escapeHtml(copy.finishedTitle)}</h2>${highest}${change}${messageLine(state, copy)}`;
+}
+
+function footer(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  const { phase, canStopHere } = state.program;
+  if (phase === 'start') {
+    return `<button class="button button-primary button-wide" type="button" data-action="warmup-start">${escapeHtml(copy.startButton)}</button>`;
+  }
+  if (phase === 'finished') {
+    const practice = state.canPractice ? `<button class="button button-primary button-wide" type="button" data-action="warmup-practice">${escapeHtml(copy.practiceButton)}</button>` : '';
+    return `${practice}<button class="button button-secondary button-wide" type="button" data-action="warmup-home">${escapeHtml(copy.homeButton)}</button>`;
+  }
+  if (phase === 'paused') {
+    return `<button class="button button-primary button-wide" type="button" data-action="warmup-resume">${escapeHtml(copy.resume)}</button>`;
+  }
+  if (phase === 'mic-denied' || phase === 'mic-failed' || phase === 'audio-failed') {
+    return `<button class="button button-secondary button-wide" type="button" data-action="warmup-skip">${escapeHtml(copy.skip)}</button>`;
+  }
+  const locked = phase === 'confirm-quit' ? ' disabled' : '';
+  const stop = canStopHere ? `<button class="button button-quiet warmup-stop" type="button" data-action="warmup-stop-here"${locked}>${escapeHtml(copy.stopHere)}</button>` : '<span></span>';
+  return `<div class="warmup-controls"><button class="button button-quiet warmup-skip" type="button" data-action="warmup-skip"${locked}>${escapeHtml(copy.skip)}</button>`
+    + `<button class="warmup-pause" type="button" data-action="warmup-pause" aria-label="${escapeAttribute(copy.pause)}"${locked}>${PAUSE_ICON}</button>${stop}</div>`;
+}
+
+function quitDialog(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  if (state.program.phase !== 'confirm-quit') {
+    return '';
+  }
+  return `<section class="confirm-dialog warmup-quit" role="alertdialog" aria-modal="true" aria-labelledby="warmup-quit-title" data-warmup-quit><h2 id="warmup-quit-title">${escapeHtml(copy.quitQuestion)}</h2>`
+    + `<div class="dialog-actions"><button class="button button-secondary" type="button" data-action="warmup-quit-no">${escapeHtml(copy.quitNo)}</button>`
+    + `<button class="button button-primary" type="button" data-action="warmup-quit-yes">${escapeHtml(copy.quitYes)}</button></div></section>`;
+}
+
+/**
+ * What decides how the screen is built; a frame that leaves it as it was only changes the live parts (the time left,
+ * the breathing, the note of the pattern), so a button is not replaced under a press.
+ */
+export function warmupProgramKey(state: WarmupProgramScreenState): string {
+  const { program } = state;
+  const finished = program.finished === null ? '' : `${program.finished.highestMidi}/${program.finished.capChange?.from}/${program.finished.capChange?.to}`;
+  return [
+    program.phase, program.stepIndex, program.keyIndex, program.keyNotes.join(','), program.keyNext, program.nextTonic, program.canStopHere, program.message,
+    program.measured, program.comfort.low, program.comfort.high, program.planSteps.map((step) => (step.skipped ? 1 : 0)).join(''), finished, state.canPractice, state.locale, state.notation
+  ].join('|');
+}
+
+/** The whole screen of S9: a page of its own with no tab bar and no banner. */
+export function warmupProgramMarkup(state: WarmupProgramScreenState): string {
+  const copy = warmupProgramCopy(state.locale);
+  const { phase } = state.program;
+  const body = phase === 'start' ? startBody(state, copy) : phase === 'finished' ? finishedBody(state, copy) : runningBody(state, copy);
+  return `<section class="warmup-program" data-warmup-program data-warmup-key="${escapeAttribute(warmupProgramKey(state))}" data-warmup-phase="${phase}" aria-labelledby="warmup-program-title">`
+    + `${header(state, copy)}<div class="warmup-body">${body}</div><div class="warmup-footer">${footer(state, copy)}</div>${quitDialog(state, copy)}</section>`;
+}
+
+function setText(element: Element | null, text: string): void {
+  if (element && element.textContent !== text) {
+    element.textContent = text;
+  }
+}
+
+/**
+ * Patches the live parts of the shown screen to the state. Returns false when the screen has to be built again (its
+ * key changed, or it is not there), and then changes nothing.
+ */
+export function updateWarmupProgramLive(root: ParentNode, state: WarmupProgramScreenState): boolean {
+  const section = root.querySelector<HTMLElement>('[data-warmup-program]');
+  if (!section || section.dataset.warmupKey !== warmupProgramKey(state)) {
+    return false;
+  }
+  const copy = warmupProgramCopy(state.locale);
+  const { program } = state;
+  setText(section.querySelector('[data-warmup-remaining]'), copy.remaining(formatRemaining(program.remainingSec)));
+  const breathing = program.breathing;
+  if (breathing !== null) {
+    setText(section.querySelector('[data-warmup-breath-word]'), breathing.inhale ? copy.breathIn : copy.breathOut);
+    setText(section.querySelector('[data-warmup-breath-count]'), copy.breathCount(breathing.cycle, breathing.cycles));
+    section.querySelector<HTMLElement>('.warmup-breath')?.setAttribute('data-inhale', String(breathing.inhale));
+  }
+  const target = targetParts(state);
+  setText(section.querySelector('[data-warmup-target-note]'), target.primary);
+  setText(section.querySelector('[data-warmup-target-alt]'), target.secondary);
+  const index = program.noteClock?.index ?? null;
+  section.querySelectorAll<HTMLElement>('.warmup-bar').forEach((bar) => {
+    bar.toggleAttribute('data-current', index !== null && Number(bar.dataset.index) === index);
+  });
+  section.querySelector<HTMLElement>('[data-warmup-playhead]')?.style.setProperty('--warmup-progress', String(program.noteClock?.progress ?? 0));
+  return true;
+}

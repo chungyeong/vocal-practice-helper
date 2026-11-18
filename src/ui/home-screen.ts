@@ -79,7 +79,7 @@ export function keyAndTempoSummary(template: PracticeTemplate, copy: LibraryCopy
 }
 
 /** The song of the resume card: the last practice song when it is listed, none when it could not be read. */
-function resumeSongOf(templates: readonly PracticeTemplate[], lastPractice: LastPracticeState): PracticeTemplate | null {
+export function resumeSongOf(templates: readonly PracticeTemplate[], lastPractice: LastPracticeState): PracticeTemplate | null {
   if (lastPractice.lastPracticeReadFailed) {
     return null;
   }
@@ -144,7 +144,7 @@ function newStartMarkup(copy: LibraryCopy, locale: AppLocale, addingSong: boolea
   return `<section class="new-start" data-new-start aria-labelledby="new-start-title"><h2 id="new-start-title" class="tab-section-title">${escapeHtml(copy.newStartTitle)}</h2><div class="start-tiles">`
     + tile('open-youtube-link-sheet', ICONS.youtube, youtubeCopy(locale).linkTile)
     + tile('pick-song-file', ICONS.file, copy.fileTile, addingSong)
-    + tile('start-builtin-warmup', ICONS.warmup, copy.warmupTile)
+    + tile('open-warmup-program', ICONS.warmup, copy.warmupTile)
     + tile('start-free-sing', ICONS.freeSing, copy.freeSingTile)
     + `</div>${songFileInputMarkup()}</section>`;
 }

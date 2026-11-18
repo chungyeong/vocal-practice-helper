@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 
 // Redesign 2026-11 §4 (Android back rules), §9.1 and §10 R0 "뒤로가기 규칙 e2e". The Android shell turns the
 // hardware back button into the window event 'vocaldrill:back'; these tests dispatch the same event, so they drive
@@ -11,18 +12,20 @@ import { test, expect } from '@playwright/test';
  * record put in the same upgrade, before the app opens it; a later load finds the store and changes nothing. A test
  * may add settings to its beforeEach's: both scripts run before the upgrade does.
  */
-function seedSettings(page, settings = {}) {
-  return page.addInitScript((extra) => {
+function seedSettings(page, settings = {}, templates = []) {
+  return page.addInitScript(([extra, extraTemplates]) => {
     // A browser back past the app lands on about:blank, which has no store.
     if (location.protocol === 'about:') {
       return;
     }
     if (window.__seededSettings) {
       Object.assign(window.__seededSettings, extra);
+      window.__seededTemplates.push(...extraTemplates);
       return;
     }
     const record = { id: 'app-settings', onboardingCompleted: true, ...extra };
     window.__seededSettings = record;
+    window.__seededTemplates = [...extraTemplates];
     const request = indexedDB.open('vocal-practice-helper', 3);
     request.addEventListener('upgradeneeded', () => {
       const database = request.result;
@@ -32,9 +35,12 @@ function seedSettings(page, settings = {}) {
       request.transaction.objectStore('recordings').createIndex('byTemplateId', 'templateId');
       database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
       request.transaction.objectStore('appSettings').put(record);
+      for (const template of window.__seededTemplates) {
+        request.transaction.objectStore('templates').put(template);
+      }
     });
     request.addEventListener('success', () => request.result.close());
-  }, settings);
+  }, [settings, templates]);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -62,7 +68,7 @@ function trackPageErrors(page) {
 const BUNDLED_AUDIO = 'public/audio/piano/kawai-c4.mp3';
 
 async function startWarmupPractice(page) {
-  await page.locator('[data-action="start-builtin-warmup"]').click();
+  await openSavedWarmup(page);
   await expect(currentView(page)).toHaveAttribute('data-view', 'practice');
   // Redesign §5-1 R1-1: the transport shows at once and its record button opens once the microphone is ready.
   await expect(page.locator('[data-action="toggle-recording"]')).toBeEnabled({ timeout: 15_000 });
@@ -190,6 +196,7 @@ test('goes back to My songs from a song opened there and from a take opened ther
 });
 
 test('closes the recording preflight, stays in Practice and starts no recording', async ({ page }) => {
+  await seedSettings(page, {}, [SAVED_WARMUP]);
   await page.goto('/');
   await startWarmupPractice(page);
   await page.locator('[data-action="toggle-recording"]').click();
@@ -206,6 +213,7 @@ test('closes the recording preflight, stays in Practice and starts no recording'
 // Redesign §4 and §5-1 R1-1: an open practice sheet takes the first back, Practice the second.
 test('closes an open practice sheet on the first back and leaves Practice on the second', async ({ page }) => {
   const errors = trackPageErrors(page);
+  await seedSettings(page, {}, [SAVED_WARMUP]);
   await page.goto('/');
   await startWarmupPractice(page);
   const opener = page.locator('[data-action="open-practice-settings"]');
@@ -220,13 +228,14 @@ test('closes an open practice sheet on the first back and leaves Practice on the
 
   await pressBack(page);
 
-  await expect(currentView(page)).toHaveAttribute('data-view', 'home');
+  await expect(currentView(page)).toHaveAttribute('data-view', 'my-songs');
   expect(errors).toEqual([]);
 });
 
 test('stops an active recording into its result, closes its deletion confirm, then goes Home', async ({ page, context }, testInfo) => {
   const errors = trackPageErrors(page);
   await grantMicrophone(context, testInfo);
+  await seedSettings(page, {}, [SAVED_WARMUP]);
   await page.goto('/');
   await startWarmupPractice(page);
   await page.locator('[data-action="toggle-recording"]').click();
@@ -247,12 +256,13 @@ test('stops an active recording into its result, closes its deletion confirm, th
   await expect(page.locator('audio[data-local-media]')).toBeAttached();
 
   await pressBack(page);
-  await expect(currentView(page)).toHaveAttribute('data-view', 'home');
+  await expect(currentView(page)).toHaveAttribute('data-view', 'my-songs');
   expect(errors).toEqual([]);
 });
 
 test('returns to Settings from a result opened from Settings', async ({ page, context }, testInfo) => {
   await grantMicrophone(context, testInfo);
+  await seedSettings(page, {}, [SAVED_WARMUP]);
   await page.goto('/');
   await startWarmupPractice(page);
   await page.locator('[data-action="toggle-recording"]').click();
@@ -262,7 +272,8 @@ test('returns to Settings from a result opened from Settings', async ({ page, co
   await page.locator('[data-action="toggle-recording"]').click();
   await expect(currentView(page)).toHaveAttribute('data-view', 'result-audio', { timeout: 10_000 });
   await pressBack(page);
-  await expect(currentView(page)).toHaveAttribute('data-view', 'home');
+  await expect(currentView(page)).toHaveAttribute('data-view', 'my-songs');
+  await tab(page, 'open-home').click();
   await page.locator('[data-action="open-settings"]').click();
   await page.locator('[data-action="open-saved-recording"]').click();
   await expect(currentView(page)).toHaveAttribute('data-view', 'result-audio', { timeout: 10_000 });
@@ -281,6 +292,7 @@ test.describe('the browser back of the web build', () => {
 
   test('closes a practice sheet, then leaves Practice, then leaves the page', async ({ page }) => {
     const errors = trackPageErrors(page);
+    await seedSettings(page, {}, [SAVED_WARMUP]);
     await page.goto('/');
     const historyLength = await page.evaluate(() => history.length);
     await startWarmupPractice(page);
@@ -296,7 +308,7 @@ test.describe('the browser back of the web build', () => {
 
     await page.goBack();
 
-    await expect(currentView(page)).toHaveAttribute('data-view', 'home');
+    await expect(currentView(page)).toHaveAttribute('data-view', 'my-songs');
     await expect.poll(() => historyState(page)).toBeNull();
     expect(await page.evaluate(() => history.length)).toBe(historyLength + 1);
 
@@ -323,6 +335,7 @@ test.describe('the browser back of the web build', () => {
 
   test('tidies the entry Practice left when the page is reloaded and when forward lands on it', async ({ page }) => {
     const errors = trackPageErrors(page);
+    await seedSettings(page, {}, [SAVED_WARMUP]);
     await page.goto('/');
     await startWarmupPractice(page);
     await expect.poll(() => historyState(page)).toEqual({ vocalDrill: 'guard' });
@@ -334,13 +347,13 @@ test.describe('the browser back of the web build', () => {
 
     await startWarmupPractice(page);
     await page.locator('[data-action="open-library"]').click();
-    await expect(currentView(page)).toHaveAttribute('data-view', 'home');
+    await expect(currentView(page)).toHaveAttribute('data-view', 'my-songs');
     await expect.poll(() => historyState(page)).toBeNull();
 
     await page.goForward();
 
     await expect.poll(() => historyState(page)).toBeNull();
-    await expect(currentView(page)).toHaveAttribute('data-view', 'home');
+    await expect(currentView(page)).toHaveAttribute('data-view', 'my-songs');
     await expect(page.locator('[data-sheet-layer]:not([hidden])')).toHaveCount(0);
     expect(errors).toEqual([]);
   });

@@ -19,15 +19,6 @@ const HOME_COPY: Record<Locale, { title: string; tabs: [string, string, string];
   es: { title: 'Práctica de hoy', tabs: ['Inicio', 'Canciones', 'Historial'], tiles: ['Mi archivo', 'Calentar', 'Canto libre'], empty: 'Añade una canción o canta sin más', recent: 'Recientes', seeAll: 'Ver todas', resume: 'Seguir cantando' }
 };
 
-const BUILTIN_NAMES: Record<Locale, string> = {
-  ko: '기본 목 풀기',
-  en: 'Basic warm-up',
-  ja: '基本のウォームアップ',
-  'zh-CN': '基础热身',
-  'zh-TW': '基礎暖身',
-  es: 'Calentamiento básico'
-};
-
 const FREE_SING_TITLES: Record<Locale, string> = {
   ko: '그냥 불러 보기',
   en: 'Just sing',
@@ -184,7 +175,7 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
 
       expect(element('#home-title').textContent).toBe(HOME_COPY[locale].title);
       expect(tabs().map((tab) => tab.textContent?.trim())).toEqual(HOME_COPY[locale].tabs);
-      expect(['pick-song-file', 'start-builtin-warmup', 'start-free-sing'].map((action) => element(`[data-new-start] [data-action="${action}"]`).textContent?.trim())).toEqual(HOME_COPY[locale].tiles);
+      expect(['pick-song-file', 'open-warmup-program', 'start-free-sing'].map((action) => element(`[data-new-start] [data-action="${action}"]`).textContent?.trim())).toEqual(HOME_COPY[locale].tiles);
       expect(element('[data-resume-empty]').textContent).toBe(HOME_COPY[locale].empty);
     });
   });
@@ -481,13 +472,12 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
         const onAddSongFile = vi.fn(() => pending.promise);
         const onOpenTemplate = vi.fn(async () => createTemplate());
         const onStartFreeSing = vi.fn();
-        const onStartBuiltinWarmup = vi.fn(async () => createWarmup());
         const onExitRequested = vi.fn();
-        const app = mount({ lastPracticeTemplateId: 'song-1', onAddSongFile, onOpenTemplate, onStartFreeSing, onStartBuiltinWarmup, onExitRequested, onListRecordings: async () => [], ...options });
+        const app = mount({ lastPracticeTemplateId: 'song-1', onAddSongFile, onOpenTemplate, onStartFreeSing, onExitRequested, onListRecordings: async () => [], ...options });
         app.setTemplates([createTemplate()]);
         pickFile(song);
         await vi.waitFor(() => expect(root.querySelector('[data-add-song-busy]')).not.toBeNull());
-        return { app, pending, onAddSongFile, onOpenTemplate, onStartFreeSing, onStartBuiltinWarmup, onExitRequested };
+        return { app, pending, onAddSongFile, onOpenTemplate, onStartFreeSing, onExitRequested };
       }
 
       it('shows that the song is being prepared', async () => {
@@ -498,13 +488,13 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
       });
 
       it('takes no tab, tile, recent row, resume or settings press, and no second file', async () => {
-        const { onAddSongFile, onOpenTemplate, onStartFreeSing, onStartBuiltinWarmup } = await startBusyAdd();
+        const { onAddSongFile, onOpenTemplate, onStartFreeSing } = await startBusyAdd();
         const pickerClick = vi.spyOn(HTMLInputElement.prototype, 'click');
 
         for (const selector of [
           '[data-action="open-my-songs"]',
           '[data-action="pick-song-file"]',
-          '[data-action="start-builtin-warmup"]',
+          '[data-action="open-warmup-program"]',
           '[data-action="start-free-sing"]',
           '[data-action="open-template"][data-template-id="song-1"]',
           '[data-action="resume-practice"]',
@@ -521,7 +511,6 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
         expect(onAddSongFile).toHaveBeenCalledTimes(1);
         expect(onOpenTemplate).not.toHaveBeenCalled();
         expect(onStartFreeSing).not.toHaveBeenCalled();
-        expect(onStartBuiltinWarmup).not.toHaveBeenCalled();
       });
 
       it('ignores back, and does not send the app to the background', async () => {
@@ -557,40 +546,26 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
     });
   });
 
-  describe('the built-in warm-up', () => {
-    it.each(LOCALES)('opens it from the tile under its %s name, not the stored one, and reports it opened', async (locale) => {
-      const onStartBuiltinWarmup = vi.fn(async () => createWarmup());
+  // Redesign 2026-11 §6 R4: the tile opens the warm-up program S9, not a Practice page.
+  describe('the warm-up program tile', () => {
+    it.each(LOCALES)('opens the program in %s without a template, a song or a Practice visit', (locale) => {
       const onPracticeTemplateOpened = vi.fn();
       const onPracticeSongOpened = vi.fn();
-      mount({ locale, languagePreference: locale, onStartBuiltinWarmup, onPracticeTemplateOpened, onPracticeSongOpened });
+      mount({ locale, languagePreference: locale, onPracticeTemplateOpened, onPracticeSongOpened });
 
-      click('[data-action="start-builtin-warmup"]');
+      click('[data-action="open-warmup-program"]');
 
-      await vi.waitFor(() => expect(view()).toBe('practice'));
-      expect(onStartBuiltinWarmup).toHaveBeenCalledTimes(1);
-      expect(element('[data-practice-title]').textContent).toBe(BUILTIN_NAMES[locale]);
-      expect(onPracticeTemplateOpened).toHaveBeenCalledWith('builtin-warmup');
+      expect(view()).toBe('warmup-program');
+      expect(root.querySelector('[data-warmup-program]')).not.toBeNull();
+      expect(root.querySelector('[data-practice-title]')).toBeNull();
+      expect(onPracticeTemplateOpened).not.toHaveBeenCalled();
       expect(onPracticeSongOpened).not.toHaveBeenCalled();
     });
 
-    it('says on Home when it cannot be opened', async () => {
-      mount({ onStartBuiltinWarmup: async () => {
-        throw new Error('store failed');
-      } });
+    it('no longer has the tile that made the built-in warm-up', () => {
+      mount();
 
-      click('[data-action="start-builtin-warmup"]');
-
-      await vi.waitFor(() => expect(homeMessage()).toBe('목 풀기를 열지 못했어요'));
-      expect(view()).toBe('home');
-    });
-
-    it('opens nothing when a newer open superseded it', async () => {
-      mount({ onStartBuiltinWarmup: async () => null });
-
-      click('[data-action="start-builtin-warmup"]');
-      await settle();
-
-      expect(view()).toBe('home');
+      expect(root.querySelector('[data-action="start-builtin-warmup"]')).toBeNull();
     });
   });
 
@@ -777,7 +752,7 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
       expect(Array.from(root.querySelectorAll<HTMLElement>('[data-new-start] .start-tile')).map((tile) => [tile.dataset.action, tile.textContent?.trim()])).toEqual([
         ['open-youtube-link-sheet', 'YouTube 링크'],
         ['pick-song-file', '내 파일'],
-        ['start-builtin-warmup', '목 풀기'],
+        ['open-warmup-program', '목 풀기'],
         ['start-free-sing', '그냥 불러 보기']
       ]);
       click('[data-action="open-youtube-link-sheet"]');

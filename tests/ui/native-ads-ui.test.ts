@@ -114,22 +114,28 @@ describe('the ad choice sheet after the first practice (S12)', () => {
     expect(onPracticeVisited).toHaveBeenCalledOnce();
   });
 
-  it('asks on the first Home after the built-in warm-up ended', async () => {
-    renderAndroid({ onStartBuiltinWarmup: async () => warmupTemplate() });
+  it('asks on the first Home after a warm-up ended', async () => {
+    const app = renderAndroid({ onOpenTemplate: async () => warmupTemplate() });
+    app.setTemplates([warmupTemplate()]);
 
-    click(root, '[data-action="start-builtin-warmup"]');
+    click(root, '[data-action="open-my-songs"]');
+    click(root, '[data-warmup-row="w1"] [data-action="open-template"]');
     await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
     expect(sheet()).toBeNull();
     click(root, '[data-action="open-library"]');
-    await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+    await vi.waitFor(() => expect(currentView(root)).toBe('my-songs'));
+    click(root, '[data-action="open-home"]');
 
+    expect(currentView(root)).toBe('home');
     expect(sheetShown()).toBe(true);
   });
 
   it('asks on the Home a result goes back to after a recording in Practice', async () => {
-    const app = renderAndroid({ onStartBuiltinWarmup: async () => warmupTemplate() });
+    const app = renderAndroid({ onOpenTemplate: async () => warmupTemplate() });
+    app.setTemplates([warmupTemplate()]);
     vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:take'), revokeObjectURL: vi.fn() });
-    click(root, '[data-action="start-builtin-warmup"]');
+    click(root, '[data-action="open-my-songs"]');
+    click(root, '[data-warmup-row="w1"] [data-action="open-template"]');
     await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
 
     app.showRecording({
@@ -139,6 +145,8 @@ describe('the ad choice sheet after the first practice (S12)', () => {
     expect(currentView(root)).toBe('result-audio');
     expect(sheet()).toBeNull();
     click(root, '[data-action="open-library"]');
+    expect(currentView(root)).toBe('my-songs');
+    click(root, '[data-action="open-home"]');
 
     expect(currentView(root)).toBe('home');
     expect(sheetShown()).toBe(true);

@@ -14,7 +14,7 @@ const IDS: AdIds = {
   bannerAdUnitId: 'ca-app-pub-1111111111111111/3333333333'
 };
 // Redesign 2026-11 §4 R1-4, R1-5, §8: only Home has the banner; My songs, Settings and onboarding have none.
-const NON_AD_VIEWS: AppViewName[] = ['launch', 'onboarding', 'my-songs', 'practice', 'result-audio', 'result-video', 'settings'];
+const NON_AD_VIEWS: AppViewName[] = ['launch', 'onboarding', 'my-songs', 'practice', 'result-audio', 'result-video', 'settings', 'range-test', 'warmup-program'];
 
 interface FakeConsentInfo {
   status: AdmobConsentStatus;

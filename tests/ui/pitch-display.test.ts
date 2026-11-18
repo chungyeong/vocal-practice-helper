@@ -241,10 +241,14 @@ describe('practice pitch display', () => {
     vi.unstubAllGlobals();
   });
 
-  // Home's warm-up tile opens the built-in warm-up (redesign §4 R1-4).
+  // A saved warm-up opens from the "목 풀기" group of My songs (redesign §6 R4).
   async function openWarmupPractice() {
-    const app = renderApp(root, { onStartBuiltinWarmup: async () => createTemplate({ type: 'warmup', name: 'Scale' }) });
-    click(root, '[data-action="start-builtin-warmup"]');
+    const warmup = createTemplate({ type: 'warmup', name: 'Scale' });
+    const app = renderApp(root, { onOpenTemplate: async () => warmup });
+    vi.stubGlobal('scrollTo', vi.fn());
+    app.setTemplates([warmup]);
+    click(root, '[data-action="open-my-songs"]');
+    click(root, `[data-warmup-row="${warmup.id}"] [data-action="open-template"]`);
     await vi.waitFor(() => expect(root.querySelector('[data-target-note]')).not.toBeNull());
     return app;
   }

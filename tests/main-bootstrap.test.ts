@@ -4,7 +4,7 @@ import { Blob as NodeBlob } from 'node:buffer';
 import { GOOGLE_TEST_IDS } from '../src/ads/admob-ids';
 import type { NativeAds, NativeAdsDeps } from '../src/ads/native-ads';
 import { decimatePitchSamples, type DetectedPitch } from '../src/audio/pitch';
-import { mrCatalogCopy, playbackFailureMessage, practiceRuntimeMessage, recordingRecoveryMessage, uiFeedbackMessage } from '../src/i18n/catalog';
+import { mrCatalogCopy, playbackFailureMessage, practiceRuntimeMessage, recordingRecoveryMessage, uiFeedbackMessage, youtubeVideoName } from '../src/i18n/catalog';
 import type { ActiveLocalRecording, StartRecordingOptions } from '../src/media/recording';
 import { isYouTubeTemplate, type AppSettings, type LocalPracticeStore, type LocalRecording, type PracticeTemplate } from '../src/storage/local-store';
 import type { YouTubeApiWindow, YTPlayerOptions } from '../src/youtube/player';
@@ -87,6 +87,11 @@ const harness = vi.hoisted(() => ({
   /** How often main.ts stopped the warm-up engine, and stopped it for the background. */
   warmupStops: 0,
   warmupBackgroundStops: 0,
+  /** The sounds the warm-up program asked the engine to load ahead, and every call of it played. */
+  programPreloads: [] as number[][],
+  programPlays: [] as Array<{ notes: Array<{ midi: number; startSec: number; durationSec: number }>; onProgress: (event: { type: string }) => void }>,
+  /** Every settings object main.ts saved. */
+  settingsSaves: [] as AppSettings[],
   /** While set, a background stop of the warm-up throws. */
   failWarmupBackgroundStop: false,
   /** How often main.ts stopped the song audio engine. */
@@ -266,6 +271,15 @@ vi.mock('../src/audio/warmup-engine', async (importOriginal) => ({
   WarmupAudioEngine: class {
     async play() {
       return undefined;
+    }
+    async preloadNotes(midis: number[]) {
+      harness.programPreloads.push(midis);
+    }
+    async playNotes(notes: Array<{ midi: number; startSec: number; durationSec: number }>, onProgress: (event: { type: string }) => void) {
+      harness.programPlays.push({ notes, onProgress });
+      const startsAtMs = performance.now() + 50;
+      const last = notes[notes.length - 1];
+      return { startsAtMs, endsAtMs: startsAtMs + (last.startSec + last.durationSec) * 1_000 };
     }
     stop() {
       harness.warmupStops += 1;
@@ -486,6 +500,7 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
             adsHarness.calls.push('database-deleted');
           },
           saveAppSettings: async (settings: AppSettings) => {
+            harness.settingsSaves.push(settings);
             if (harness.settingsSaveGate) {
               await harness.settingsSaveGate;
             }
@@ -555,7 +570,7 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
 function storedSettings(overrides: Partial<AppSettings> = {}): AppSettings {
   return {
     id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-    onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false, rangeTests: [], ...overrides
+    onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false, rangeTests: [], warmupProgram: { cap: null, history: [] }, ...overrides
   };
 }
 
@@ -788,6 +803,9 @@ beforeEach(() => {
   harness.segmentSaveGate = null;
   harness.warmupStops = 0;
   harness.warmupBackgroundStops = 0;
+  harness.programPreloads = [];
+  harness.programPlays = [];
+  harness.settingsSaves = [];
   harness.failWarmupBackgroundStop = false;
   harness.songStops = 0;
   harness.songPassEnds = [];
@@ -5419,5 +5437,123 @@ describe('main.ts: the range test (redesign §6 R3-4)', () => {
     expect(root.querySelector('[data-range-summary-text]')).toBeNull();
     harness.failSettingsSaves = false;
     expect((await harness.realStore?.getAppSettings())?.rangeTests).toEqual([]);
+  });
+});
+
+// redesign-2026-11.md §6 R4: the warm-up program through the wiring main.ts passes to the app: its call plays through
+// the warm-up engine, its microphone is the pitch monitor, and its cap and records are saved with the settings.
+describe('main.ts: the warm-up program (Redesign 2026-11 §6 R4)', () => {
+  async function intoFirstKey(root: HTMLElement): Promise<void> {
+    click(root, '[data-action="open-warmup-program"]');
+    click(root, '[data-action="warmup-start"]');
+    await vi.waitFor(() => expect(harness.programPreloads).toHaveLength(1));
+    click(root, '[data-action="warmup-skip"]');
+    await vi.waitFor(() => expect(harness.programPlays).toHaveLength(1));
+  }
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('loads the sounds at the start, keeps the microphone off in the breathing and plays the call through the warm-up engine once the pattern starts', async () => {
+    const root = await boot();
+    click(root, '[data-action="open-warmup-program"]');
+    click(root, '[data-action="warmup-start"]');
+    await vi.waitFor(() => expect(harness.programPreloads).toHaveLength(1));
+    expect(harness.programPreloads[0].length).toBeGreaterThan(10);
+    expect(harness.monitors.every((monitor) => monitor.starts === 0)).toBe(true);
+
+    click(root, '[data-action="warmup-skip"]');
+    await vi.waitFor(() => expect(harness.programPlays).toHaveLength(1));
+
+    expect(harness.monitors.filter((monitor) => monitor.starts > 0)).toHaveLength(1);
+    expect(harness.programPlays[0].notes.map((note) => note.startSec)).toEqual([0, 0.75, 1.5, 2.25, 3]);
+  });
+
+  it('pauses when the engine reports the background or a system interruption, and stops the microphone', async () => {
+    const root = await boot();
+    await intoFirstKey(root);
+    const monitor = harness.monitors.find((candidate) => candidate.starts > 0);
+
+    harness.programPlays[0].onProgress({ type: 'interrupted' });
+
+    expect(root.querySelector('[data-warmup-program]')?.getAttribute('data-warmup-phase')).toBe('paused');
+    expect(monitor?.stops).toBe(1);
+  });
+
+  it('stops the sound and the microphone when "yes" leaves the program', async () => {
+    const root = await boot();
+    await intoFirstKey(root);
+    const monitor = harness.monitors.find((candidate) => candidate.starts > 0);
+    const stopsBefore = harness.warmupStops;
+
+    click(root, '[data-action="close-warmup-program"]');
+    expect(monitor?.stops).toBe(1);
+    expect(harness.warmupStops).toBeGreaterThan(stopsBefore);
+    click(root, '[data-action="warmup-quit-yes"]');
+
+    await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+  });
+
+  it('saves the cap with the other settings when stop here is pressed', async () => {
+    const root = await boot();
+    await intoFirstKey(root);
+
+    click(root, '[data-action="warmup-stop-here"]');
+
+    await vi.waitFor(() => expect(harness.settingsSaves.some((saved) => saved.warmupProgram.cap !== null)).toBe(true));
+    const saved = harness.settingsSaves.find((candidate) => candidate.warmupProgram.cap !== null);
+    expect(saved?.warmupProgram.cap?.midi).toBe(57);
+    expect(saved?.language).toBe('en');
+  });
+
+  it('opens the program with the stored cap and says in the plan which step it leaves out', async () => {
+    harness.stored = storedSettings({ warmupProgram: { cap: { midi: 57, changedOn: '2026-11-01' }, history: [] }, rangeTests: [{ comfortLow: 48, comfortHigh: 72, strainHigh: null, measuredAt: 1 }] });
+    const root = await boot();
+
+    click(root, '[data-action="open-warmup-program"]');
+
+    expect([...root.querySelectorAll('.warmup-plan-step')].map((step) => step.getAttribute('data-skipped'))).toEqual(['false', 'false', 'false', 'true', 'false', 'false']);
+  });
+
+  it('hands the microphone to Practice when "연습하러 가기" opens the last song: its frames reach Practice', async () => {
+    harness.templates = [warmupTemplate(), songTemplate()];
+    harness.lastPractice = 's1';
+    const root = await boot();
+    await intoFirstKey(root);
+    const monitor = harness.monitors.find((candidate) => candidate.starts > 0);
+    if (!monitor) {
+      throw new Error('the program started no microphone');
+    }
+    for (let step = 0; step < 5; step += 1) {
+      click(root, '[data-action="warmup-skip"]');
+      await settle();
+    }
+    await vi.waitFor(() => expect(root.querySelector('[data-warmup-program]')?.getAttribute('data-warmup-phase')).toBe('finished'));
+    expect(monitor.stops).toBeGreaterThan(0);
+    const startsBefore = monitor.starts;
+
+    click(root, '[data-action="warmup-practice"]');
+
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
+    await vi.waitFor(() => expect(monitor.starts).toBeGreaterThan(startsBefore));
+    monitor.onPitch?.({ timestampMs: 1_000, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
+    expect(root.querySelector('[data-live-note]')?.textContent).toBe('A4');
+  });
+});
+
+describe('main.ts: one runtime locale for the settings and the practice wiring', () => {
+  it('names a video added after Settings picked another language in that language', async () => {
+    const root = await boot();
+    await chooseLanguage(root, 'es');
+    const add = harness.appOptions?.onAddYouTubeSong;
+    if (!add) {
+      throw new Error('main.ts rendered the app without the add-a-video handler');
+    }
+
+    const added = await add('dQw4w9WgXcQ');
+
+    expect(added && 'name' in added ? added.name : null).toBe(youtubeVideoName('es'));
+    expect(youtubeVideoName('es')).not.toBe(youtubeVideoName('en'));
   });
 });

@@ -1,4 +1,4 @@
-import { BUILTIN_WARMUP_ID, builtinWarmupTemplate, createWarmupTemplate } from '../../src/practice/warmup-template';
+import { BUILTIN_WARMUP_ID, createWarmupTemplate } from '../../src/practice/warmup-template';
 
 const KOREAN_PATTERN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 
@@ -118,31 +118,8 @@ describe('local warm-up template', () => {
     expect(template.source.durationSec).toBe(2 * 20 + 19);
   });
 
-  // Redesign 2026-11 §4 "R1-4 구현 기준" (목 풀기 시작): one built-in warm-up with a fixed id.
-  describe('built-in warm-up', () => {
-    it('is the C3–C4 up-and-down scale at 80 BPM, 3 passes and 2 s rest under the fixed id, created at the given time', () => {
-      const template = builtinWarmupTemplate(1_000, '기본 목 풀기');
-
-      expect(BUILTIN_WARMUP_ID).toBe('builtin-warmup');
-      expect(template).toEqual(createWarmupTemplate(
-        { kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up-down', bpm: 80, passes: 3, restSeconds: 2, name: '기본 목 풀기' },
-        { locale: 'ko', createId: () => 'builtin-warmup', now: () => 1_000 }
-      ));
-      expect(template).toMatchObject({
-        id: 'builtin-warmup',
-        name: '기본 목 풀기',
-        type: 'warmup',
-        loopCount: 3,
-        restSeconds: 2,
-        warmup: { kind: 'scale', startNote: 'C3', highestNote: 'C4', stepDegrees: 2, direction: 'up-down', bpm: 80, passes: 3 },
-        createdAt: 1_000,
-        updatedAt: 1_000
-      });
-    });
-
-    it('stores the name it is given in any locale', () => {
-      expect(builtinWarmupTemplate(5, 'Basic warm-up').name).toBe('Basic warm-up');
-      expect(builtinWarmupTemplate(5, 'Calentamiento básico')).toMatchObject({ id: 'builtin-warmup', createdAt: 5, updatedAt: 5 });
-    });
+  // Redesign 2026-11 §6 R4: the built-in warm-up is not made any more; the id of the ones made before stays known so they stay hidden.
+  it('keeps the fixed id of the built-in warm-ups older versions made', () => {
+    expect(BUILTIN_WARMUP_ID).toBe('builtin-warmup');
   });
 });

@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
+import { SAVED_WARMUP } from './saved-warmup.mjs';
 import { Buffer } from 'node:buffer';
 
 // Redesign 2026-11 §4 "R1-4 구현 기준" in the production build: the tabs, Home (S2), My songs (S7), the add-song
-// sheet (S3), free sing and the built-in warm-up. Headings, tabs and tiles stay on one line at 320 px in every
+// sheet (S3), free sing and the warm-up program. Headings, tabs and tiles stay on one line at 320 px in every
 // locale; the entries take the taps §10 allows; a song being added blocks every other press; the lists keep what
 // the student is doing when they redraw.
 
@@ -15,18 +16,20 @@ const BUNDLED_AUDIO = 'public/audio/piano/kawai-c4.mp3';
  * record put in the same upgrade, before the app opens it; a later load finds the store and changes nothing. A test
  * may add settings to its beforeEach's: both scripts run before the upgrade does.
  */
-function seedSettings(page, settings = {}) {
-  return page.addInitScript((extra) => {
+function seedSettings(page, settings = {}, templates = []) {
+  return page.addInitScript(([extra, extraTemplates]) => {
     // A browser back past the app lands on about:blank, which has no store.
     if (location.protocol === 'about:') {
       return;
     }
     if (window.__seededSettings) {
       Object.assign(window.__seededSettings, extra);
+      window.__seededTemplates.push(...extraTemplates);
       return;
     }
     const record = { id: 'app-settings', onboardingCompleted: true, ...extra };
     window.__seededSettings = record;
+    window.__seededTemplates = [...extraTemplates];
     const request = indexedDB.open('vocal-practice-helper', 3);
     request.addEventListener('upgradeneeded', () => {
       const database = request.result;
@@ -36,9 +39,12 @@ function seedSettings(page, settings = {}) {
       request.transaction.objectStore('recordings').createIndex('byTemplateId', 'templateId');
       database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
       request.transaction.objectStore('appSettings').put(record);
+      for (const template of window.__seededTemplates) {
+        request.transaction.objectStore('templates').put(template);
+      }
     });
     request.addEventListener('success', () => request.result.close());
-  }, settings);
+  }, [settings, templates]);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -461,7 +467,7 @@ test('takes no other press and no back while a song is prepared, then opens it',
   await page.locator('[data-song-file-input]').setInputFiles({ name: 'second.wav', mimeType: 'audio/wav', buffer: createMelodyWav([330], 2) });
   await expect(page.locator('[data-action="pick-song-file"]')).toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('.home-message')).toHaveText('곡 준비 중…');
-  for (const selector of ['[data-action="pick-song-file"]', '[data-action="start-builtin-warmup"]', '[data-action="start-free-sing"]', '[data-tab-bar] [data-action="open-my-songs"]', '[data-action="resume-practice"]', '[data-action="open-settings"]', '[data-recent-song] [data-action="open-template"]']) {
+  for (const selector of ['[data-action="pick-song-file"]', '[data-action="open-warmup-program"]', '[data-action="start-free-sing"]', '[data-tab-bar] [data-action="open-my-songs"]', '[data-action="resume-practice"]', '[data-action="open-settings"]', '[data-recent-song] [data-action="open-template"]']) {
     await expect(page.locator(selector).first(), selector).toBeDisabled();
   }
   await page.locator('[data-action="start-free-sing"]').click({ force: true });
@@ -618,12 +624,17 @@ test('keeps a section name being composed in the range sheet when the automatic 
   await expect(field).toHaveValue('구간후');
 });
 
-test('shows the built-in warm-up under its name in the language, outside the warm-ups of My songs and without a delete', async ({ page }) => {
+// Redesign 2026-11 §6 R4: the Home tile opens the warm-up program; the built-in warm-up of an earlier version stays stored
+// but out of the warm-ups of My songs, and nothing makes it again.
+test('opens the warm-up program from Home and keeps a built-in warm-up of an earlier version out of My songs', async ({ page }) => {
+  await seedSettings(page, {}, [{ ...SAVED_WARMUP, id: 'builtin-warmup', name: 'Basic warm-up' }]);
   await page.goto('/');
   await chooseLanguage(page, 'en');
-  await page.locator('[data-action="start-builtin-warmup"]').click();
-  await expect(page.locator('[data-practice-title]')).toHaveText('Basic warm-up');
-  await page.locator('[data-action="open-library"]').click();
+  await page.locator('[data-action="open-warmup-program"]').click();
+  await expect(page.locator('[data-view="warmup-program"]')).toBeVisible();
+  await expect(page.locator('.warmup-title')).toHaveText('Warm-up · Hobby 8 min');
+  await page.locator('[data-action="close-warmup-program"]').click();
+  await expect(page.locator('[data-view="home"]')).toBeVisible();
 
   await tab(page, 'open-my-songs').click();
 
@@ -631,15 +642,20 @@ test('shows the built-in warm-up under its name in the language, outside the war
   await expect(page.locator('[data-warmup-group]')).toHaveCount(0);
   await expect(page.locator('[data-template-id="builtin-warmup"]')).toHaveCount(0);
   await expect(page.locator('[data-view="my-songs"]')).not.toContainText('Basic warm-up');
-  await chooseLanguageFromMySongs(page, 'ja');
-  await page.locator('[data-action="start-builtin-warmup"]').click();
-  await expect(page.locator('[data-practice-title]')).toHaveText('基本のウォームアップ');
+  const stored = await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('vocal-practice-helper');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const all = request.result.transaction('templates', 'readonly').objectStore('templates').getAll();
+      all.onerror = () => reject(all.error);
+      all.onsuccess = () => {
+        request.result.close();
+        resolve(all.result.map((template) => template.id));
+      };
+    };
+  }));
+  expect(stored).toEqual(['builtin-warmup']);
 });
-
-async function chooseLanguageFromMySongs(page, locale) {
-  await tab(page, 'open-home').click();
-  await chooseLanguage(page, locale);
-}
 
 // Redesign §4 R1-4: a take of free sing is listed in Settings as free sing, a take whose song is gone as a deleted song.
 // A song's recordings are deleted with it now (redesign §6 R3-1), so the take of a deleted song is one that was saved

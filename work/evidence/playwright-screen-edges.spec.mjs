@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 import { Buffer } from 'node:buffer';
 
 // Redesign 2026-11 §5-1 R1-1 "화면 가장자리": the app draws under the system bars (viewport-fit=cover, Android 15+
@@ -13,18 +14,20 @@ const INSETS = { top: 48, bottom: 32, left: 28, right: 28 };
  * record put in the same upgrade, before the app opens it; a later load finds the store and changes nothing. A test
  * may add settings to its beforeEach's: both scripts run before the upgrade does.
  */
-function seedSettings(page, settings = {}) {
-  return page.addInitScript((extra) => {
+function seedSettings(page, settings = {}, templates = []) {
+  return page.addInitScript(([extra, extraTemplates]) => {
     // A browser back past the app lands on about:blank, which has no store.
     if (location.protocol === 'about:') {
       return;
     }
     if (window.__seededSettings) {
       Object.assign(window.__seededSettings, extra);
+      window.__seededTemplates.push(...extraTemplates);
       return;
     }
     const record = { id: 'app-settings', onboardingCompleted: true, ...extra };
     window.__seededSettings = record;
+    window.__seededTemplates = [...extraTemplates];
     const request = indexedDB.open('vocal-practice-helper', 3);
     request.addEventListener('upgradeneeded', () => {
       const database = request.result;
@@ -34,9 +37,12 @@ function seedSettings(page, settings = {}) {
       request.transaction.objectStore('recordings').createIndex('byTemplateId', 'templateId');
       database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
       request.transaction.objectStore('appSettings').put(record);
+      for (const template of window.__seededTemplates) {
+        request.transaction.objectStore('templates').put(template);
+      }
     });
     request.addEventListener('success', () => request.result.close());
-  }, settings);
+  }, [settings, templates]);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -129,12 +135,14 @@ test('keeps Home, My songs with an open song, the add-song sheet and Settings in
 });
 
 test('keeps the practice header and transport of a warm-up and of free sing inside the top and bottom safe areas', async ({ page }) => {
+  await seedSettings(page, {}, [SAVED_WARMUP]);
   await page.goto('/');
-  await page.locator('[data-action="start-builtin-warmup"]').click();
+  await openSavedWarmup(page);
   await expect(page.locator('[data-practice-screen]')).toBeVisible();
   const problems = (await edgeProblems(page, { sides: false })).map((problem) => `warm-up: ${problem}`);
 
   await page.locator('[data-action="open-library"]').first().click();
+  await page.locator('[data-tab-bar] [data-action="open-home"]').click();
   await page.locator('[data-action="start-free-sing"]').click();
   await expect(page.locator('[data-practice-kind="free"]')).toBeVisible();
   problems.push(...(await edgeProblems(page, { sides: false })).map((problem) => `free sing: ${problem}`));

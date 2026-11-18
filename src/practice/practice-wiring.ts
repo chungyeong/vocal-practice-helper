@@ -15,7 +15,6 @@ import { startReferenceAnalysis, withAnalysisEvents, type ReferenceAnalysisRun }
 import { dropShortReferenceExcursions, hasReferenceNoteInSection, type ReferencePitchEvent } from './reference-pitch';
 import { resolveFrameTarget } from './target-pitch';
 import { createTemplateLoader, type TemplateLoaderDependencies } from './template-loader';
-import { BUILTIN_WARMUP_ID } from './warmup-template';
 
 export type PracticeWiringView = Pick<
   LocalPracticeApp,
@@ -77,7 +76,6 @@ export type PracticeWiringHandlers = Required<Pick<
   | 'onAddSongFile'
   | 'onAddYouTubeSong'
   | 'onStartFreeSing'
-  | 'onStartBuiltinWarmup'
   | 'onOpenTemplateWithRange'
   | 'onRerunReferenceAnalysis'
   | 'onPracticeTemplateOpened'
@@ -736,10 +734,6 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       currentTemplate = null;
       judgedReferences = [];
       setWarmupTarget(null);
-    },
-    onStartBuiltinWarmup: () => {
-      endVisit();
-      return loader.startBuiltinWarmup(pendingSaves(BUILTIN_WARMUP_ID));
     },
     // A section or the whole song picked in 내 곡 is saved as the current range first; the open waits for it and for
     // the song's other pending saves, and a failed save opens nothing (redesign §4 R1-4 내 곡).

@@ -943,6 +943,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     showReference: appSettings.showReference,
     wholeSongRecording: appSettings.wholeSongRecording,
     rangeTests: appSettings.rangeTests,
+    warmupProgram: appSettings.warmupProgram,
     pitchShiftEnabled: pitchShiftCapability.enabled,
     pitchShiftReason: pitchShiftCapability.reason,
     lastPracticeTemplateId,
@@ -1023,6 +1024,17 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     // The range test (redesign §6 R3-4) reads the live pitch with a sink of its own and stops the microphone when it ends.
     onStartRangeMonitor: (onPitch, onFailure) => pitchMonitor.start(onPitch, onFailure),
     onStopRangeMonitor: () => pitchMonitor.stop().catch((error: unknown) => warnAppShellFailure('stopping the range test microphone', error)),
+    // The warm-up program (redesign §6 R4): its call plays through the warm-up engine, which answers when the audio
+    // really starts and ends, and its microphone has a sink of its own that stops when the program ends.
+    onStartProgramMonitor: (onPitch, onFailure) => pitchMonitor.start(onPitch, onFailure),
+    onStopProgramMonitor: () => pitchMonitor.stop().catch((error: unknown) => warnAppShellFailure('stopping the warm-up program microphone', error)),
+    onPreloadProgramNotes: (midis) => warmupAudio.preloadNotes(midis),
+    onPlayProgramNotes: (notes, onInterrupted) => warmupAudio.playNotes(notes, (event) => {
+      if (event.type === 'interrupted' || event.type === 'backgrounded') {
+        onInterrupted();
+      }
+    }),
+    onStopProgramNotes: () => warmupAudio.stop(),
     onStartPitchMonitor: (onFailure) => {
       return pitchMonitor.start(reportLivePitch, (error) => {
         const recordingToken = currentRecordingToken;

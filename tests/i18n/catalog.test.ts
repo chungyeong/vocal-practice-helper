@@ -1194,7 +1194,6 @@ describe('Home, My songs, add song and free sing copy (redesign §4 R1-4)', () =
     'song-rename-failed': '이름을 바꾸지 못했어요',
     'song-rename-list-stale': '이름을 바꿨지만 목록을 새로 고치지 못했어요',
     'range-open-save-failed': '구간을 저장하지 못해 열지 않았어요',
-    'warmup-open-failed': '목 풀기를 열지 못했어요',
     'song-preparing': '곡 준비 중…'
   };
 

@@ -67,7 +67,7 @@ function startStepMarkup(state: OnboardingScreenState, copy: OnboardingCopy, dis
     + option('onboarding-youtube-link', youtubeCopy(state.locale).linkTile, false, 'onboarding-youtube-note')
     + `<p class="onboarding-option-note" id="onboarding-youtube-note" data-onboarding-youtube-note>${escapeHtml(copy.youtubeOptionNote)}</p>`
     + option('pick-song-file', library.fileTile, state.busy)
-    + option('start-builtin-warmup', library.warmupTile)
+    + option('open-warmup-program', library.warmupTile)
     + option('start-free-sing', library.freeSingTile)
     + option('onboarding-home', copy.homeOption)
     + `</div>${songFileInputMarkup()}`

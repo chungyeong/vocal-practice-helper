@@ -9,6 +9,7 @@ import {
   type ReferencePitchEvent
 } from '../practice/reference-pitch';
 import { MAX_RANGE_TESTS, type RangeTest } from '../practice/range-test';
+import { normalizeWarmupProgramState, type WarmupProgramState } from '../practice/warmup-program';
 import type { ReviewTake } from '../practice/take-review';
 import { normalizeLanguagePreference, YOUTUBE_VIDEO_NAMES, type LanguagePreference } from '../i18n/catalog';
 import { youtubeSongName } from '../youtube/link';
@@ -49,6 +50,8 @@ export interface AppSettings {
   wholeSongRecording: boolean;
   /** The measured vocal ranges, newest first by measuredAt, at most 20 (redesign §6 R3-4); the first is the current one. */
   rangeTests: readonly RangeTest[];
+  /** The safety cap and the records of the warm-up program, in one field so a write keeps them together (redesign §6 R4). */
+  warmupProgram: WarmupProgramState;
 }
 
 function isMidiInteger(value: unknown): value is number {
@@ -729,7 +732,8 @@ export class LocalPracticeStore {
       onboardingCompleted: saved?.onboardingCompleted === true,
       practiceVisited: saved?.practiceVisited === true,
       wholeSongRecording: saved?.wholeSongRecording === true,
-      rangeTests: normalizeRangeTests(saved?.rangeTests)
+      rangeTests: normalizeRangeTests(saved?.rangeTests),
+      warmupProgram: normalizeWarmupProgramState(saved?.warmupProgram)
     };
   }
 

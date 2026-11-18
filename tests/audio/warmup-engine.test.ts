@@ -34,6 +34,8 @@ function createProgressHarness(options: Parameters<typeof createWarmupSchedule>[
   engine: WarmupAudioEngine;
   play: ProgressAwareWarmupPlay;
   setState(next: string): void;
+  /** The fake audio context, for its clock, latency and resume calls. */
+  context: { currentTime: number; outputLatency?: number; baseLatency?: number; resume: ReturnType<typeof vi.fn> };
   sources: ScheduledNode[];
   gains: ScheduledNode[];
   createBufferSource: ReturnType<typeof vi.fn>;
@@ -129,6 +131,7 @@ function createProgressHarness(options: Parameters<typeof createWarmupSchedule>[
     engine: engine as unknown as WarmupAudioEngine,
     play: engine.play.bind(engine),
     setState,
+    context,
     sources,
     gains,
     createBufferSource,
@@ -557,6 +560,179 @@ describe('warm-up stop in the background (Playback lifecycle 13)', () => {
 
     await expect(engine.play(twoPassWarmup, undefined, (event) => progress.push(event))).rejects.toThrow('audio unavailable');
     engine.stopForBackground();
+
+    expect(progress).toEqual([]);
+  });
+});
+
+// redesign-2026-11.md §6 R4 세부 결정 2: the call of the warm-up program reports when its audio really starts and ends
+// (the audio clock and the output latency), so the response is judged only after the last note was heard.
+describe('notes played for the warm-up program', () => {
+  const notes: Array<{ midi: number; startSec: number; durationSec: number }> = [
+    { midi: 50, startSec: 0, durationSec: 0.75 }, { midi: 54, startSec: 0.75, durationSec: 0.75 }, { midi: 57, startSec: 1.5, durationSec: 0.75 }
+  ];
+  type NotesEngine = WarmupAudioEngine & {
+    playNotes(notes: ReadonlyArray<{ midi: number; startSec: number; durationSec: number }>, onProgress?: (event: WarmupProgressEvent) => void): Promise<{ startsAtMs: number; endsAtMs: number } | null>;
+    preloadNotes(midis: readonly number[]): Promise<void>;
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal('window', globalThis);
+    vi.stubGlobal('document', { baseURI: 'http://localhost/' });
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('schedules every note on the audio clock after the lead and with the sample of its pitch', async () => {
+    const harness = createProgressHarness(twoPassWarmup);
+    harness.context.currentTime = 2;
+
+    await (harness.engine as NotesEngine).playNotes(notes);
+
+    const starts = harness.createBufferSource.mock.results.map((result) => ((result.value as { start: { mock: { calls: number[][] } } }).start.mock.calls[0] ?? [Number.NaN])[0]);
+    expect(starts.map((at) => Number(at.toFixed(6)))).toEqual([2.05, 2.8, 3.55]);
+  });
+
+  it('answers with the time the first note is heard and the time the last one ends, output latency included', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(1_000);
+    const harness = createProgressHarness(twoPassWarmup);
+    harness.context.currentTime = 2;
+    harness.context.outputLatency = 0.12;
+
+    const answer = await (harness.engine as NotesEngine).playNotes(notes);
+
+    expect(answer?.startsAtMs).toBeCloseTo(1_000 + 50 + 120, 6);
+    expect(answer?.endsAtMs).toBeCloseTo(1_000 + 50 + 120 + 2_250, 6);
+  });
+
+  it('falls back to the base latency, and to none', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    const harness = createProgressHarness(twoPassWarmup);
+    harness.context.baseLatency = 0.01;
+    expect((await (harness.engine as NotesEngine).playNotes(notes))?.startsAtMs).toBeCloseTo(60, 6);
+    harness.context.baseLatency = undefined;
+    expect((await (harness.engine as NotesEngine).playNotes(notes))?.startsAtMs).toBeCloseTo(50, 6);
+  });
+
+  it('answers after a slow load of the samples with the time that follows it, not the time it was asked', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+    const releases: Array<() => void> = [];
+    const release = () => releases.forEach((entry) => entry());
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => {
+      releases.push(() => resolve({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) } as unknown as Response));
+    })));
+    const harness = createProgressHarness(twoPassWarmup);
+    harness.forgetSamples();
+
+    const playing = (harness.engine as NotesEngine).playNotes(notes);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(harness.createBufferSource).not.toHaveBeenCalled();
+    now.mockReturnValue(3_500);
+    release();
+    const answer = await playing;
+
+    expect(answer?.startsAtMs).toBeCloseTo(3_500 + 50, 6);
+    expect(answer?.endsAtMs).toBeCloseTo(3_500 + 50 + 2_250, 6);
+  });
+
+  it('answers null and schedules nothing when it is stopped while the samples load', async () => {
+    const releases: Array<() => void> = [];
+    const release = () => releases.forEach((entry) => entry());
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => {
+      releases.push(() => resolve({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) } as unknown as Response));
+    })));
+    const harness = createProgressHarness(twoPassWarmup);
+    harness.forgetSamples();
+
+    const playing = (harness.engine as NotesEngine).playNotes(notes);
+    await vi.advanceTimersByTimeAsync(10);
+    harness.engine.stop();
+    release();
+
+    await expect(playing).resolves.toBeNull();
+    expect(harness.createBufferSource).not.toHaveBeenCalled();
+    expect(harness.context.resume).not.toHaveBeenCalled();
+  });
+
+  it('answers with the time after a slow resume of the audio context, not the time it was asked', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+    const harness = createProgressHarness(twoPassWarmup);
+    const releaseResume = harness.deferNextResume();
+
+    const playing = (harness.engine as NotesEngine).playNotes(notes);
+    await vi.advanceTimersByTimeAsync(0);
+    now.mockReturnValue(1_400);
+    releaseResume();
+    const answer = await playing;
+
+    expect(answer?.startsAtMs).toBeCloseTo(1_400 + 50, 6);
+    expect(answer?.endsAtMs).toBeCloseTo(1_400 + 50 + 2_250, 6);
+  });
+
+  it('answers null and schedules nothing when it is stopped while the audio context resumes', async () => {
+    const harness = createProgressHarness(twoPassWarmup);
+    const releaseResume = harness.deferNextResume();
+
+    const playing = (harness.engine as NotesEngine).playNotes(notes);
+    await vi.advanceTimersByTimeAsync(0);
+    harness.engine.stop();
+    releaseResume();
+
+    await expect(playing).resolves.toBeNull();
+    expect(harness.createBufferSource).not.toHaveBeenCalled();
+  });
+
+  it('stops its notes on stop and reports one background stop, and a later play of a scale stops these notes', async () => {
+    const progress: WarmupProgressEvent[] = [];
+    const harness = createProgressHarness(twoPassWarmup);
+    await (harness.engine as NotesEngine).playNotes(notes, (event) => progress.push(event));
+
+    harness.engine.stopForBackground();
+    harness.engine.stopForBackground();
+
+    expect(progress).toEqual([{ type: 'backgrounded' }]);
+    expect(harness.sources.every((node) => node.stopped)).toBe(true);
+
+    await (harness.engine as NotesEngine).playNotes(notes);
+    await harness.play(twoPassWarmup);
+    expect(harness.sources.slice(3, 6).every((node) => node.stopped)).toBe(true);
+  });
+
+  it('reports a system interruption of the audio context while its notes play', async () => {
+    const progress: WarmupProgressEvent[] = [];
+    const harness = createProgressHarness(twoPassWarmup);
+    await (harness.engine as NotesEngine).playNotes(notes, (event) => progress.push(event));
+
+    harness.setState('suspended');
+
+    expect(progress).toEqual([{ type: 'interrupted' }]);
+  });
+
+  it('loads the samples of the notes ahead of the first call, once', async () => {
+    const fetchMock = vi.fn(async (_url: unknown) => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }) as unknown as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    const harness = createProgressHarness(twoPassWarmup);
+    harness.forgetSamples();
+
+    await (harness.engine as NotesEngine).preloadNotes([50, 54, 57, 51]);
+    await (harness.engine as NotesEngine).preloadNotes([50, 54]);
+
+    expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([expect.stringContaining('kawai-c3.mp3'), expect.stringContaining('kawai-fs3.mp3')]);
+  });
+
+  it('rejects when a sample cannot be loaded, and leaves no active run for a later background stop', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false }) as unknown as Response));
+    const progress: WarmupProgressEvent[] = [];
+    const harness = createProgressHarness(twoPassWarmup);
+    harness.forgetSamples();
+
+    await expect((harness.engine as NotesEngine).playNotes(notes, (event) => progress.push(event))).rejects.toThrow();
+    harness.engine.stopForBackground();
 
     expect(progress).toEqual([]);
   });

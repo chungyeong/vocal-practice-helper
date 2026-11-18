@@ -438,27 +438,30 @@ describe('a later view change wins over an earlier save, recovery or practice st
     expect(exportRecording).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2' }));
   });
 
-  it('keeps Practice on warm-up W2 when the earlier warm-up start W1 finishes last', async () => {
-    const starts = createCallQueue<PracticeTemplate | null>();
-    const { root } = mount({ onStartBuiltinWarmup: starts.next });
-    clickAction(root, 'start-builtin-warmup');
-    clickAction(root, 'start-builtin-warmup');
-    starts.calls[1]?.resolve(warmupTemplate('w2'));
+  it('keeps Practice on warm-up W2 when the earlier warm-up open W1 finishes last', async () => {
+    const opens = createCallQueue<PracticeTemplate | null>();
+    const { root, app } = mount({ onOpenTemplate: opens.next });
+    app.setTemplates([warmupTemplate('w1'), warmupTemplate('w2')]);
+    clickAction(root, 'open-my-songs');
+    click(root, '[data-warmup-row="w1"] [data-action="open-template"]');
+    click(root, '[data-warmup-row="w2"] [data-action="open-template"]');
+    opens.calls[1]?.resolve(warmupTemplate('w2'));
     await settle();
     expect(practiceTitle(root)).toBe('Warm-up w2');
 
-    starts.calls[0]?.resolve(warmupTemplate('w1'));
+    opens.calls[0]?.resolve(warmupTemplate('w1'));
     await settle();
 
     expect(currentView(root)).toBe('practice');
     expect(practiceTitle(root)).toBe('Warm-up w2');
   });
 
-  it('shows no failure of a warm-up start on the Home the student went back to', async () => {
+  it('shows no failure of a warm-up open on the Home the student went back to', async () => {
     const start = createDeferred<PracticeTemplate | null>();
-    const { root } = mount({ onStartBuiltinWarmup: () => start.promise });
-    clickAction(root, 'start-builtin-warmup');
+    const { root, app } = mount({ onOpenTemplate: () => start.promise });
+    app.setTemplates([warmupTemplate('w1')]);
     clickAction(root, 'open-my-songs');
+    click(root, '[data-warmup-row="w1"] [data-action="open-template"]');
     clickAction(root, 'open-home');
 
     start.reject(new Error('the warm-up could not be saved'));
@@ -468,12 +471,15 @@ describe('a later view change wins over an earlier save, recovery or practice st
     expect(viewMessage(root)).toBe('');
   });
 
-  it('keeps a song add busy while it is pending when an earlier warm-up start settles', async () => {
+  it('keeps a song add busy while it is pending when an earlier warm-up open settles', async () => {
     const start = createDeferred<PracticeTemplate | null>();
     const add = createDeferred<PracticeTemplate | null>();
     const onAddSongFile = vi.fn(() => add.promise);
-    const { root } = mount({ onStartBuiltinWarmup: () => start.promise, onAddSongFile });
-    clickAction(root, 'start-builtin-warmup');
+    const { root, app } = mount({ onOpenTemplate: () => start.promise, onAddSongFile });
+    app.setTemplates([warmupTemplate('w1')]);
+    clickAction(root, 'open-my-songs');
+    click(root, '[data-warmup-row="w1"] [data-action="open-template"]');
+    clickAction(root, 'open-home');
     pickSongFile(root, 'y.mp3');
     const fileTile = () => root.querySelector<HTMLButtonElement>('[data-action="pick-song-file"]');
     expect(fileTile()?.disabled).toBe(true);

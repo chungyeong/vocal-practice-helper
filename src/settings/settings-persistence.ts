@@ -9,6 +9,7 @@ export type SettingsField =
   | 'showReference'
   | 'wholeSongRecording'
   | 'rangeTests'
+  | 'warmupProgram'
   | 'onboardingCompleted'
   | 'practiceVisited';
 

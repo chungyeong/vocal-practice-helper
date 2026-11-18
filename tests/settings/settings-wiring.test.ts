@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { uiFeedbackMessage, type AppLocale, type LanguagePreference } from '../../src/i18n/catalog';
+import { newSongName, uiFeedbackMessage, type AppLocale, type LanguagePreference } from '../../src/i18n/catalog';
 import { createRuntimeLocale } from '../../src/i18n/runtime-locale';
 import { createPracticeWiring } from '../../src/practice/practice-wiring';
 import { createSettingsWiring } from '../../src/settings/settings-wiring';
@@ -32,7 +32,7 @@ function createDeferred<T>(): Deferred<T> {
 const INTERNAL_ERROR_TEXT = 'IndexedDB internal detail';
 const STORED: AppSettings = {
   id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-  onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false, rangeTests: []
+  onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
 };
 
 function mountSettings(
@@ -288,11 +288,12 @@ describe('a settings change whose save fails is reverted and reported (Failure v
 });
 
 describe('one runtime locale shared by the settings and practice wiring', () => {
-  // main.ts hands the same runtime locale to both factories; a language the
-  // student picks in Settings reaches the copy the practice wiring composes.
+  // main.ts hands the same runtime locale to both factories; a language the student picks in Settings reaches the copy
+  // the practice wiring composes (the name of a song added without a usable file name).
   async function mountShared(stored: AppSettings = STORED) {
     const store = await LocalPracticeStore.open(`settings-wiring-${crypto.randomUUID()}`);
     const runtimeLocale = createRuntimeLocale(stored.language, []);
+    const names: string[] = [];
     let app: LocalPracticeApp | null = null;
     const view = () => {
       if (!app) {
@@ -310,7 +311,6 @@ describe('one runtime locale shared by the settings and practice wiring', () => 
     const practice = createPracticeWiring({
       store,
       fetchYouTubeTitle: async () => null,
-      // No analysis result: an opened song without a reference stays without one (redesign §4 R1-4).
       audio: { load: async () => 0, unload: () => undefined, preflightPitchShift: async () => ({ enabled: true, reason: null, standardPlaybackEnabled: true }), analyzeReferencePitches: async () => [] },
       session: {
         playbackState: 'idle',
@@ -326,8 +326,9 @@ describe('one runtime locale shared by the settings and practice wiring', () => 
       },
       warmup: { play: async () => undefined, stop: () => undefined, stopForBackground: () => undefined },
       pitchMonitor: { stop: async () => undefined },
-      startPractice: async () => {
-        throw new Error('this harness starts no song');
+      startPractice: async (input) => {
+        names.push(input.name ?? '');
+        throw new Error('this harness saves no song');
       },
       stopRecordingIfActive: async () => false,
       runtimeLocale,
@@ -345,25 +346,28 @@ describe('one runtime locale shared by the settings and practice wiring', () => 
       ...practice.handlers
     });
     click(root, '[data-action="open-settings"]');
-    return { root, practice };
+    return { root, practice, names };
   }
 
-  it('names a new built-in warm-up in the language picked in Settings', async () => {
-    const { root, practice } = await mountShared();
+  const unnamedFile = () => new File(['song'], '   .mp3', { type: 'audio/mpeg' });
+
+  it('names a song added without a usable file name in the language picked in Settings', async () => {
+    const { root, practice, names } = await mountShared();
     click(root, '[data-language-option="es"]');
     await settle();
 
-    const started = await practice.handlers.onStartBuiltinWarmup();
+    await practice.handlers.onAddSongFile(unnamedFile()).catch(() => undefined);
 
-    expect(started?.name).toBe('Calentamiento básico');
+    expect(names).toEqual([newSongName('es')]);
+    expect(newSongName('es')).not.toBe(newSongName('en'));
   });
 
-  it('names a new built-in warm-up in the stored language before any change', async () => {
-    const { practice } = await mountShared({ ...STORED, language: 'ja' });
+  it('names it in the stored language before any change', async () => {
+    const { practice, names } = await mountShared({ ...STORED, language: 'ja' });
 
-    const started = await practice.handlers.onStartBuiltinWarmup();
+    await practice.handlers.onAddSongFile(unnamedFile()).catch(() => undefined);
 
-    expect(started?.name).toBe('基本のウォームアップ');
+    expect(names).toEqual([newSongName('ja')]);
   });
 });
 
@@ -433,7 +437,7 @@ describe('the ad choice sheet hands the ads only a saved choice', () => {
     const consents: AdConsent[] = [];
     const view = {
       setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
-      setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), showSettingsSaveFailure: vi.fn()
+      setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), setWarmupProgram: vi.fn(), showSettingsSaveFailure: vi.fn()
     };
     const settings = createSettingsWiring({
       store,
@@ -505,7 +509,7 @@ describe('the onboarding and practice visit settings', () => {
     };
     const view = {
       setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
-      setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), showSettingsSaveFailure: vi.fn()
+      setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), setWarmupProgram: vi.fn(), showSettingsSaveFailure: vi.fn()
     };
     const settings = createSettingsWiring({
       store,
@@ -618,6 +622,7 @@ describe('the note notation and reference display settings', () => {
       setShowReference: vi.fn(),
       setWholeSongRecording: vi.fn(),
       setRangeTests: vi.fn(),
+      setWarmupProgram: vi.fn(),
       showSettingsSaveFailure: vi.fn()
     };
     const settings = createSettingsWiring({
@@ -649,7 +654,7 @@ describe('the note notation and reference display settings', () => {
       const saves: Array<Deferred<void>> = [];
       const view = {
         setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
-        setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), showSettingsSaveFailure: vi.fn()
+        setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), setWarmupProgram: vi.fn(), showSettingsSaveFailure: vi.fn()
       };
       const payloads: AppSettings[] = [];
       const settings = createSettingsWiring({
@@ -703,7 +708,7 @@ describe('the note notation and reference display settings', () => {
       const saves: Array<Deferred<void>> = [];
       const view = {
         setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
-        setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), showSettingsSaveFailure: vi.fn()
+        setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), setWarmupProgram: vi.fn(), showSettingsSaveFailure: vi.fn()
       };
       const payloads: AppSettings[] = [];
       const settings = createSettingsWiring({
@@ -744,6 +749,57 @@ describe('the note notation and reference display settings', () => {
       expect(view.setRangeTests).toHaveBeenCalledExactlyOnceWith([]);
       expect(view.showSettingsSaveFailure).toHaveBeenCalledExactlyOnceWith('rangeTests');
       expect(view.setNoteNotation).not.toHaveBeenCalled();
+    });
+  });
+  // Redesign 2026-11 §6 R4: the cap and the records of the warm-up program are saved with the other settings.
+  describe('the warm-up program', () => {
+    const next = { cap: { midi: 57, changedOn: '2026-11-19' }, history: [{ date: '2026-11-19', highestMidi: 60, finished: true }] };
+
+    function mountProgram() {
+      const saves: Array<Deferred<void>> = [];
+      const view = {
+        setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
+        setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), setWarmupProgram: vi.fn(), showSettingsSaveFailure: vi.fn()
+      };
+      const payloads: AppSettings[] = [];
+      const settings = createSettingsWiring({
+        store: {
+          saveAppSettings: vi.fn((payload: AppSettings) => {
+            payloads.push({ ...payload });
+            const result = createDeferred<void>();
+            saves.push(result);
+            return result.promise;
+          })
+        },
+        stored: { ...STORED },
+        view: () => view,
+        runtimeLocale: { update: vi.fn() },
+        pitchMonitor: { setTuningOffsetCents: vi.fn() }
+      });
+      return { settings, view, saves, payloads };
+    }
+
+    it('saves the state and says it was stored', async () => {
+      const { settings, view, saves, payloads } = mountProgram();
+
+      const saving = settings.handlers.onWarmupProgramSave(next);
+      saves[0]?.resolve();
+
+      await expect(saving).resolves.toBe(true);
+      expect(payloads).toEqual([{ ...STORED, warmupProgram: next }]);
+      expect(view.setWarmupProgram).not.toHaveBeenCalled();
+    });
+
+    it('says it was not stored, puts the stored state back and reports the failure when the save fails', async () => {
+      const { settings, view, saves } = mountProgram();
+
+      const saving = settings.handlers.onWarmupProgramSave(next);
+      saves[0]?.reject(new Error(INTERNAL_ERROR_TEXT));
+
+      await expect(saving).resolves.toBe(false);
+      expect(view.setWarmupProgram).toHaveBeenCalledExactlyOnceWith(STORED.warmupProgram);
+      expect(view.showSettingsSaveFailure).toHaveBeenCalledExactlyOnceWith('warmupProgram');
+      expect(view.setRangeTests).not.toHaveBeenCalled();
     });
   });
 });

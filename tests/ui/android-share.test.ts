@@ -770,10 +770,12 @@ describe('Android share and clipboard (redesign §7 R2-2)', () => {
       expect(onLeavePractice).toHaveBeenCalledTimes(5);
     });
 
-    it('waits while the built-in warm-up opens, and opens the sheet once it could not', async () => {
+    it('waits while a warm-up opens from its row in My songs, and opens the sheet once it could not', async () => {
       const open = createDeferred<PracticeTemplate | null>();
-      const app = mount({ onStartBuiltinWarmup: () => open.promise });
-      click('[data-action="start-builtin-warmup"]');
+      const app = mount({ onOpenTemplate: () => open.promise });
+      app.setTemplates([createTemplate({ id: 'warmup-1', type: 'warmup', name: 'Scale' })]);
+      click('[data-action="open-my-songs"]');
+      click('[data-warmup-row="warmup-1"] [data-action="open-template"]');
 
       app.receiveSharedText(LINK);
       await settle();

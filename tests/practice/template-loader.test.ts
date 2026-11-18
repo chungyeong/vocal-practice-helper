@@ -2,8 +2,7 @@ import { createTemplateLoader, type TemplateLoaderDependencies } from '../../src
 import type { PitchShiftCapability } from '../../src/audio/pitch-shift';
 import type { PracticeStartInput } from '../../src/app-runtime';
 import { isYouTubeTemplate, type PracticeTemplate } from '../../src/storage/local-store';
-import { builtinWarmupName, CatalogCopyError } from '../../src/i18n/catalog';
-import { BUILTIN_WARMUP_ID } from '../../src/practice/warmup-template';
+import { CatalogCopyError } from '../../src/i18n/catalog';
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -215,20 +214,6 @@ describe('template loader identity (Playback lifecycle 11)', () => {
     expect(harness.dependencies.activateSong).toHaveBeenCalledOnce();
     expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }), ENABLED);
   });
-
-  it('drops a pending open when the built-in warm-up starts', async () => {
-    const harness = createLoaderHarness();
-
-    const openA = harness.loader.openTemplate('a');
-    const warmup = await harness.loader.startBuiltinWarmup();
-    harness.loadDeferred('a').resolve(120);
-
-    expect(warmup).toMatchObject({ type: 'warmup', id: BUILTIN_WARMUP_ID });
-    expect(harness.dependencies.store.ensureTemplate).toHaveBeenCalledWith(expect.objectContaining({ id: BUILTIN_WARMUP_ID }));
-    expect(harness.dependencies.activateWarmup).toHaveBeenCalledWith(warmup);
-    await expect(openA).resolves.toBeNull();
-    expect(harness.dependencies.activateSong).not.toHaveBeenCalled();
-  });
 });
 
 async function loadedSourceTexts(harness: ReturnType<typeof createLoaderHarness>): Promise<string[]> {
@@ -301,7 +286,7 @@ describe('template opens in the loader generation (Playback lifecycle 11)', () =
 
     await expect(harness.loader.openTemplate('w')).resolves.toMatchObject({ id: 'w' });
     expect(harness.dependencies.audio.unload).toHaveBeenCalledOnce();
-    await harness.loader.startBuiltinWarmup();
+    await harness.loader.openTemplate('w');
     expect(harness.dependencies.audio.unload).toHaveBeenCalledTimes(2);
   });
 });
@@ -390,14 +375,14 @@ describe('an open or edit that waits for pending saves first (Practice range fin
     expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }), ENABLED);
   });
 
-  it('drops a waiting open when the built-in warm-up starts or the student leaves the list meanwhile', async () => {
+  it('drops a waiting open when a warm-up opens or the student leaves the list meanwhile', async () => {
     for (const supersede of ['warm-up', 'cancel'] as const) {
       const harness = createLoaderHarness();
       const saves = createDeferred<void>();
 
       const openA = harness.loader.openTemplate('a', { awaitBefore: saves.promise });
       if (supersede === 'warm-up') {
-        await harness.loader.startBuiltinWarmup();
+        await harness.loader.openTemplate('w');
       } else {
         harness.loader.cancelPending();
       }
@@ -434,53 +419,5 @@ describe('an open whose awaited work fails (redesign §4 R1-4 내 곡 구간 열
     saved.reject(new Error('range not saved'));
 
     await expect(openA).resolves.toBeNull();
-  });
-});
-
-describe('the built-in warm-up start (redesign §4 R1-4 목 풀기 시작)', () => {
-  it('creates the built-in warm-up under its fixed id with the localized name and opens it as a warm-up', async () => {
-    const harness = createLoaderHarness();
-
-    const started = await harness.loader.startBuiltinWarmup();
-
-    expect(started).toMatchObject({ id: BUILTIN_WARMUP_ID, type: 'warmup', name: builtinWarmupName('en') });
-    expect(harness.dependencies.store.ensureTemplate).toHaveBeenCalledWith(expect.objectContaining({ id: BUILTIN_WARMUP_ID, name: builtinWarmupName('en') }));
-    expect(harness.dependencies.audio.unload).toHaveBeenCalled();
-    expect(harness.dependencies.activateWarmup).toHaveBeenCalledWith(started);
-  });
-
-  it('opens the stored built-in warm-up as stored instead of the one it would create', async () => {
-    const harness = createLoaderHarness();
-    const stored: PracticeTemplate = { ...songTemplate(BUILTIN_WARMUP_ID), type: 'warmup', name: 'stored name', loopCount: 5, lastPracticedAt: 99 };
-    harness.templates.set(BUILTIN_WARMUP_ID, stored);
-
-    await expect(harness.loader.startBuiltinWarmup()).resolves.toBe(stored);
-    expect(harness.dependencies.activateWarmup).toHaveBeenCalledWith(stored);
-  });
-
-  it('waits for the awaited saves before it reads the built-in warm-up', async () => {
-    const harness = createLoaderHarness();
-    const saves = createDeferred<void>();
-
-    const started = harness.loader.startBuiltinWarmup({ awaitBefore: saves.promise });
-    await flush();
-    expect(harness.dependencies.store.ensureTemplate).not.toHaveBeenCalled();
-    saves.resolve(undefined);
-
-    await expect(started).resolves.toMatchObject({ id: BUILTIN_WARMUP_ID });
-  });
-
-  it('activates nothing when a newer open supersedes it', async () => {
-    const harness = createLoaderHarness();
-    const ensured = createDeferred<PracticeTemplate>();
-    vi.mocked(harness.dependencies.store.ensureTemplate).mockReturnValueOnce(ensured.promise);
-
-    const started = harness.loader.startBuiltinWarmup();
-    await flush();
-    harness.loader.cancelPending();
-    ensured.resolve({ ...songTemplate(BUILTIN_WARMUP_ID), type: 'warmup' });
-
-    await expect(started).resolves.toBeNull();
-    expect(harness.dependencies.activateWarmup).not.toHaveBeenCalled();
   });
 });
