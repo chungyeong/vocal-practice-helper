@@ -144,6 +144,65 @@ export class WarmupAudioEngine {
     this.startRun(context, schedule, generation, options, { onTargetNote, onProgress, onRest });
   }
 
+  /** Loads the samples the notes need, so a call of the warm-up program does not wait for them later. */
+  async preloadNotes(midis: readonly number[]): Promise<void> {
+    await this.loadSampleBuffers(this.getContext(), midis.map((midi) => this.scheduleNoteOf({ midi, startSec: 0, durationSec: 0 })));
+  }
+
+  /**
+   * Plays notes of the warm-up program (piano samples, `startSec` from the first note) and answers, once they are
+   * scheduled, when the first note is heard and when the last one ends in `performance.now()` milliseconds: the audio
+   * clock plus the output latency of the device. A load of samples that takes long moves both times. Answers null when
+   * it was stopped before it could schedule. A system interruption or the background is reported to `onProgress`.
+   */
+  async playNotes(
+    notes: readonly { midi: number; startSec: number; durationSec: number }[],
+    onProgress?: (event: WarmupProgressEvent) => void
+  ): Promise<{ startsAtMs: number; endsAtMs: number } | null> {
+    this.stop();
+    const generation = this.runGeneration;
+    const context = this.getContext();
+    const schedule = notes.map((note) => this.scheduleNoteOf(note));
+    this.activeRun = { generation, onProgress };
+    try {
+      await this.loadSampleBuffers(context, schedule);
+      if (generation !== this.runGeneration) {
+        return null;
+      }
+      await context.resume();
+    } catch (error: unknown) {
+      if (this.activeRun?.generation === generation) {
+        this.activeRun = null;
+      }
+      throw error;
+    }
+    if (generation !== this.runGeneration) {
+      return null;
+    }
+    const leadSec = 0.05;
+    const latencySec = context.outputLatency || context.baseLatency || 0;
+    const startsAtMs = performance.now() + (leadSec + latencySec) * 1_000;
+    const lengthSec = schedule.reduce((end, item) => Math.max(end, item.startSec + item.durationSec), 0);
+    for (const item of schedule) {
+      this.scheduleSampleNote(context, item, context.currentTime + leadSec + item.startSec);
+    }
+    this.progressTimers = [this.setRunTimer(generation, (leadSec + lengthSec) * 1_000, () => {
+      this.activeRun = null;
+    })];
+    return { startsAtMs, endsAtMs: startsAtMs + lengthSec * 1_000 };
+  }
+
+  private scheduleNoteOf(note: { midi: number; startSec: number; durationSec: number }): WarmupScheduleNote {
+    return {
+      pass: 1,
+      targetNote: '',
+      frequencyHz: 440 * 2 ** ((note.midi - 69) / 12),
+      startSec: note.startSec,
+      durationSec: note.durationSec,
+      sample: selectWarmupSample(note.midi)
+    };
+  }
+
   stop(): void {
     this.runGeneration += 1;
     this.activeRun = null;
