@@ -1308,6 +1308,347 @@ export function rangeTestCopy(locale: AppLocale): RangeTestCopy {
   return rangeTestMessages[locale];
 }
 
+/** The copy of the warm-up program S9 (redesign §6 R4). Step ids are those of the program. */
+export interface WarmupProgramCopy {
+  title: string;
+  /** "남은 시간 6:10"; `time` is already formatted. */
+  remaining(time: string): string;
+  /** `name` is the label in the progress bar, `title` the heading, `hint` the one-sentence instruction. */
+  steps: Record<'breathing' | 'lip-trill' | 'humming' | 'siren' | 'five-tone' | 'cooldown', { name: string; title: string; hint: string }>;
+  breathIn: string;
+  breathOut: string;
+  breathCount(cycle: number, cycles: number): string;
+  callLabel: string;
+  responseLabel: string;
+  restLabel: string;
+  targetLabel: string;
+  /** "3 / 6번째 키 · 끝나면 반음 올라가요"; `next` is where the next key goes, or the end of the step. */
+  keyLine(index: number, total: number, next: 'up' | 'down' | 'step-end'): string;
+  nextLine(note: string): string;
+  stopHint: string;
+  skip: string;
+  stopHere: string;
+  pause: string;
+  resume: string;
+  pausedLine: string;
+  skippedStep: string;
+  earphones: string;
+  rangeLine(range: string): string;
+  rangeNone: string;
+  findRange: string;
+  startButton: string;
+  stepsHeading: string;
+  loading: string;
+  audioFailed: string;
+  audioRetry: string;
+  quitQuestion: string;
+  quitYes: string;
+  quitNo: string;
+  finishedTitle: string;
+  highestLine(note: string): string;
+  capChange(from: string, to: string): string;
+  homeButton: string;
+  practiceButton: string;
+  saveFailed: string;
+  closeLabel: string;
+  ladderLabel: string;
+}
+
+const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
+  ko: {
+    title: '목 풀기 · 취미반 8분',
+    remaining: (time) => `남은 시간 ${time}`,
+    steps: {
+      'breathing': { name: '호흡', title: '호흡', hint: '4초 들이쉬고, 8초 ‘스—’ 하고 내쉬어요' },
+      'lip-trill': { name: '립트릴', title: '립트릴 내려오기', hint: '입술을 “부르르” 떨면서 솔-파-미-레-도. 소리는 작게.' },
+      'humming': { name: '허밍', title: '허밍', hint: '입을 다물고 “음—”으로.' },
+      'siren': { name: '사이렌', title: '사이렌', hint: '“우—”로 미끄러지듯 올라갔다 내려와요.' },
+      'five-tone': { name: '5음', title: '5음', hint: '“아”로 또박또박.' },
+      'cooldown': { name: '마무리', title: '마무리', hint: '편하게 내려오며 마무리해요.' }
+    },
+    breathIn: '들이쉬기',
+    breathOut: '내쉬기',
+    breathCount: (cycle, cycles) => `${cycle} / ${cycles}회`,
+    callLabel: '들려주는 중',
+    responseLabel: '따라 불러요',
+    restLabel: '잠깐 쉬어요',
+    targetLabel: '목표',
+    keyLine: (index, total, next) => `${index} / ${total}번째 키 · ${next === 'up' ? '끝나면 반음 올라가요' : next === 'down' ? '끝나면 반음 내려가요' : '이 단계의 마지막 키예요'}`,
+    nextLine: (note) => `다음: ${note}`,
+    stopHint: '힘들면 “여기서 멈추기” — 그 음을 내 상한으로 기억해요.',
+    skip: '건너뛰기',
+    stopHere: '여기서 멈추기',
+    pause: '일시정지',
+    resume: '이어서 하기',
+    pausedLine: '멈췄어요. 이어서 하면 이 키를 처음부터 들려 드려요.',
+    skippedStep: '이 단계는 지금 음역에 맞지 않아 건너뛰었어요',
+    earphones: '이어폰을 끼면 반주가 마이크로 새지 않아 음정이 더 정확해요.',
+    rangeLine: (range) => `내 음역 ${range}`,
+    rangeNone: '음역을 찾으면 내 목소리에 맞춰 드려요',
+    findRange: '음역 찾기',
+    startButton: '시작',
+    stepsHeading: '오늘의 순서',
+    loading: '준비하고 있어요',
+    audioFailed: '피아노 소리를 불러오지 못했어요',
+    audioRetry: '다시 시도',
+    quitQuestion: '목 풀기를 그만할까요?',
+    quitYes: '그만하기',
+    quitNo: '계속하기',
+    finishedTitle: '오늘 목 풀기를 마쳤어요',
+    highestLine: (note) => `가장 높이 부른 음 ${note}`,
+    capChange: (from, to) => `내 상한 ${from} → ${to}`,
+    homeButton: '홈으로',
+    practiceButton: '연습하러 가기',
+    saveFailed: '기록을 저장하지 못했어요',
+    closeLabel: '목 풀기 닫기',
+    ladderLabel: '패턴 사다리'
+  },
+  en: {
+    title: 'Warm-up · Hobby 8 min',
+    remaining: (time) => `${time} left`,
+    steps: {
+      'breathing': { name: 'Breath', title: 'Breathing', hint: 'Breathe in for 4 s, out for 8 s on a long “sss”' },
+      'lip-trill': { name: 'Lip trill', title: 'Lip trill, coming down', hint: 'Buzz your lips on sol-fa-mi-re-do. Keep it quiet.' },
+      'humming': { name: 'Hum', title: 'Humming', hint: 'Mouth closed, on “mm”.' },
+      'siren': { name: 'Siren', title: 'Siren', hint: 'Slide up and back down on “oo”.' },
+      'five-tone': { name: '5 notes', title: 'Five notes', hint: 'On “ah”, one clear note at a time.' },
+      'cooldown': { name: 'Cool-down', title: 'Cool-down', hint: 'Come down gently to finish.' }
+    },
+    breathIn: 'Breathe in',
+    breathOut: 'Breathe out',
+    breathCount: (cycle, cycles) => `${cycle} / ${cycles}`,
+    callLabel: 'Listen',
+    responseLabel: 'Sing along',
+    restLabel: 'Rest',
+    targetLabel: 'Target',
+    keyLine: (index, total, next) => `Key ${index} / ${total} · ${next === 'up' ? 'goes up a semitone next' : next === 'down' ? 'goes down a semitone next' : 'last key of this step'}`,
+    nextLine: (note) => `Next: ${note}`,
+    stopHint: 'If it is hard, press “Stop here” — that note is kept as your limit.',
+    skip: 'Skip',
+    stopHere: 'Stop here',
+    pause: 'Pause',
+    resume: 'Resume',
+    pausedLine: 'Paused. Resuming plays this key again from the start.',
+    skippedStep: 'This step does not fit your range now, so it was skipped.',
+    earphones: 'Earphones keep the piano out of the microphone.',
+    rangeLine: (range) => `Your range ${range}`,
+    rangeNone: 'Find your range and the program fits your voice.',
+    findRange: 'Find my range',
+    startButton: 'Start',
+    stepsHeading: 'Today’s steps',
+    loading: 'Getting ready…',
+    audioFailed: 'The piano sound could not be loaded.',
+    audioRetry: 'Try again',
+    quitQuestion: 'Stop the warm-up?',
+    quitYes: 'Stop',
+    quitNo: 'Keep going',
+    finishedTitle: 'Warm-up done for today',
+    highestLine: (note) => `Highest note you sang: ${note}`,
+    capChange: (from, to) => `Your limit ${from} → ${to}`,
+    homeButton: 'Home',
+    practiceButton: 'Go practise',
+    saveFailed: 'The record could not be saved.',
+    closeLabel: 'Close the warm-up',
+    ladderLabel: 'Pattern'
+  },
+  ja: {
+    title: 'ウォームアップ · 趣味クラス8分',
+    remaining: (time) => `残り ${time}`,
+    steps: {
+      'breathing': { name: '呼吸', title: '呼吸', hint: '4秒吸って、8秒「スー」と吐きます' },
+      'lip-trill': { name: 'リップ', title: 'リップトリル（下降）', hint: '唇を「ブルル」と震わせてソ-ファ-ミ-レ-ド。声は小さく。' },
+      'humming': { name: 'ハミング', title: 'ハミング', hint: '口を閉じて「んー」で。' },
+      'siren': { name: 'サイレン', title: 'サイレン', hint: '「うー」で滑らかに上がって下ります。' },
+      'five-tone': { name: '5音', title: '5音', hint: '「あ」ではっきりと。' },
+      'cooldown': { name: '仕上げ', title: '仕上げ', hint: '楽に下りながら終えます。' }
+    },
+    breathIn: '吸う',
+    breathOut: '吐く',
+    breathCount: (cycle, cycles) => `${cycle} / ${cycles}回`,
+    callLabel: '聞く',
+    responseLabel: '続けて歌う',
+    restLabel: '休む',
+    targetLabel: '目標',
+    keyLine: (index, total, next) => `${index} / ${total}番目のキー · ${next === 'up' ? '次は半音上がります' : next === 'down' ? '次は半音下がります' : 'この段階の最後です'}`,
+    nextLine: (note) => `次: ${note}`,
+    stopHint: 'つらいときは「ここで止める」。その音を上限として覚えます。',
+    skip: 'スキップ',
+    stopHere: 'ここで止める',
+    pause: '一時停止',
+    resume: '続ける',
+    pausedLine: '止めました。続けるとこのキーの最初から聞かせます。',
+    skippedStep: 'この段階は今の音域に合わないため飛ばしました',
+    earphones: 'イヤホンを使うとピアノがマイクに入らず、音程が正確です。',
+    rangeLine: (range) => `私の音域 ${range}`,
+    rangeNone: '音域を測ると声に合わせます',
+    findRange: '音域を測る',
+    startButton: '始める',
+    stepsHeading: '今日の順番',
+    loading: '準備しています',
+    audioFailed: 'ピアノの音を読み込めませんでした',
+    audioRetry: 'もう一度',
+    quitQuestion: 'ウォームアップをやめますか？',
+    quitYes: 'やめる',
+    quitNo: '続ける',
+    finishedTitle: '今日のウォームアップが終わりました',
+    highestLine: (note) => `一番高く歌った音 ${note}`,
+    capChange: (from, to) => `上限 ${from} → ${to}`,
+    homeButton: 'ホームへ',
+    practiceButton: '練習へ',
+    saveFailed: '記録を保存できませんでした',
+    closeLabel: 'ウォームアップを閉じる',
+    ladderLabel: 'パターン'
+  },
+  'zh-CN': {
+    title: '暖嗓 · 业余班 8 分钟',
+    remaining: (time) => `剩余 ${time}`,
+    steps: {
+      'breathing': { name: '呼吸', title: '呼吸', hint: '吸气 4 秒，呼气 8 秒并发“嘶——”' },
+      'lip-trill': { name: '唇颤', title: '唇颤音（下行）', hint: '双唇“嘟嘟”振动，唱 5-4-3-2-1。声音要小。' },
+      'humming': { name: '哼鸣', title: '哼鸣', hint: '闭上嘴，用“嗯—”唱。' },
+      'siren': { name: '警笛', title: '警笛音', hint: '用“呜—”滑上去再滑下来。' },
+      'five-tone': { name: '五音', title: '五音', hint: '用“啊”一个音一个音唱清楚。' },
+      'cooldown': { name: '收尾', title: '收尾', hint: '轻松地下行来收尾。' }
+    },
+    breathIn: '吸气',
+    breathOut: '呼气',
+    breathCount: (cycle, cycles) => `第 ${cycle} / ${cycles} 次`,
+    callLabel: '先听',
+    responseLabel: '跟着唱',
+    restLabel: '休息',
+    targetLabel: '目标',
+    keyLine: (index, total, next) => `第 ${index} / ${total} 个调 · ${next === 'up' ? '接下来升高半音' : next === 'down' ? '接下来降低半音' : '本步最后一个调'}`,
+    nextLine: (note) => `下一个：${note}`,
+    stopHint: '觉得吃力就按“就停在这里”，这个音会记为你的上限。',
+    skip: '跳过',
+    stopHere: '就停在这里',
+    pause: '暂停',
+    resume: '继续',
+    pausedLine: '已暂停。继续会从这个调的开头重听。',
+    skippedStep: '这一步不适合你现在的音域，已跳过',
+    earphones: '戴耳机可避免伴奏漏进麦克风，音准更准确。',
+    rangeLine: (range) => `我的音域 ${range}`,
+    rangeNone: '测出音域后会按你的声音调整',
+    findRange: '测音域',
+    startButton: '开始',
+    stepsHeading: '今天的步骤',
+    loading: '正在准备',
+    audioFailed: '无法加载钢琴音',
+    audioRetry: '重试',
+    quitQuestion: '要结束暖嗓吗？',
+    quitYes: '结束',
+    quitNo: '继续',
+    finishedTitle: '今天的暖嗓完成了',
+    highestLine: (note) => `唱到的最高音 ${note}`,
+    capChange: (from, to) => `我的上限 ${from} → ${to}`,
+    homeButton: '回首页',
+    practiceButton: '去练习',
+    saveFailed: '无法保存记录',
+    closeLabel: '关闭暖嗓',
+    ladderLabel: '音型'
+  },
+  'zh-TW': {
+    title: '暖嗓 · 興趣班 8 分鐘',
+    remaining: (time) => `剩餘 ${time}`,
+    steps: {
+      'breathing': { name: '呼吸', title: '呼吸', hint: '吸氣 4 秒，吐氣 8 秒並發出「嘶——」' },
+      'lip-trill': { name: '唇顫', title: '唇顫音（下行）', hint: '雙唇「嘟嘟」振動，唱 5-4-3-2-1。聲音要小。' },
+      'humming': { name: '哼鳴', title: '哼鳴', hint: '閉上嘴，用「嗯—」唱。' },
+      'siren': { name: '警笛', title: '警笛音', hint: '用「嗚—」滑上去再滑下來。' },
+      'five-tone': { name: '五音', title: '五音', hint: '用「啊」一個音一個音唱清楚。' },
+      'cooldown': { name: '收尾', title: '收尾', hint: '輕鬆地下行來收尾。' }
+    },
+    breathIn: '吸氣',
+    breathOut: '吐氣',
+    breathCount: (cycle, cycles) => `第 ${cycle} / ${cycles} 次`,
+    callLabel: '先聽',
+    responseLabel: '跟著唱',
+    restLabel: '休息',
+    targetLabel: '目標',
+    keyLine: (index, total, next) => `第 ${index} / ${total} 個調 · ${next === 'up' ? '接下來升高半音' : next === 'down' ? '接下來降低半音' : '本步最後一個調'}`,
+    nextLine: (note) => `下一個：${note}`,
+    stopHint: '覺得吃力就按「就停在這裡」，這個音會記為你的上限。',
+    skip: '跳過',
+    stopHere: '就停在這裡',
+    pause: '暫停',
+    resume: '繼續',
+    pausedLine: '已暫停。繼續會從這個調的開頭重聽。',
+    skippedStep: '這一步不適合你現在的音域，已跳過',
+    earphones: '戴耳機可避免伴奏漏進麥克風，音準更準確。',
+    rangeLine: (range) => `我的音域 ${range}`,
+    rangeNone: '測出音域後會依你的聲音調整',
+    findRange: '測音域',
+    startButton: '開始',
+    stepsHeading: '今天的步驟',
+    loading: '正在準備',
+    audioFailed: '無法載入鋼琴音',
+    audioRetry: '重試',
+    quitQuestion: '要結束暖嗓嗎？',
+    quitYes: '結束',
+    quitNo: '繼續',
+    finishedTitle: '今天的暖嗓完成了',
+    highestLine: (note) => `唱到的最高音 ${note}`,
+    capChange: (from, to) => `我的上限 ${from} → ${to}`,
+    homeButton: '回首頁',
+    practiceButton: '去練習',
+    saveFailed: '無法儲存紀錄',
+    closeLabel: '關閉暖嗓',
+    ladderLabel: '音型'
+  },
+  es: {
+    title: 'Calentamiento · Aficionado 8 min',
+    remaining: (time) => `Quedan ${time}`,
+    steps: {
+      'breathing': { name: 'Respirar', title: 'Respiración', hint: 'Inspira 4 s y espira 8 s con una “sss” larga' },
+      'lip-trill': { name: 'Trino', title: 'Trino de labios, bajando', hint: 'Vibra los labios en sol-fa-mi-re-do. Con voz suave.' },
+      'humming': { name: 'Tarareo', title: 'Tarareo', hint: 'Boca cerrada, con “mm”.' },
+      'siren': { name: 'Sirena', title: 'Sirena', hint: 'Desliza hacia arriba y abajo con “uu”.' },
+      'five-tone': { name: '5 notas', title: 'Cinco notas', hint: 'Con “ah”, una nota clara cada vez.' },
+      'cooldown': { name: 'Final', title: 'Final', hint: 'Baja con calma para terminar.' }
+    },
+    breathIn: 'Inspira',
+    breathOut: 'Espira',
+    breathCount: (cycle, cycles) => `${cycle} de ${cycles}`,
+    callLabel: 'Escucha',
+    responseLabel: 'Canta',
+    restLabel: 'Pausa',
+    targetLabel: 'Objetivo',
+    keyLine: (index, total, next) => `Tono ${index} / ${total} · ${next === 'up' ? 'luego sube un semitono' : next === 'down' ? 'luego baja un semitono' : 'último tono de este paso'}`,
+    nextLine: (note) => `Siguiente: ${note}`,
+    stopHint: 'Si cuesta, pulsa «Parar aquí»: esa nota queda como tu límite.',
+    skip: 'Saltar',
+    stopHere: 'Parar aquí',
+    pause: 'Pausa',
+    resume: 'Seguir',
+    pausedLine: 'En pausa. Al seguir, este tono suena otra vez desde el principio.',
+    skippedStep: 'Este paso no encaja en tu rango ahora y se omitió.',
+    earphones: 'Con auriculares el piano no entra en el micrófono.',
+    rangeLine: (range) => `Tu rango ${range}`,
+    rangeNone: 'Busca tu rango y el programa se ajusta a tu voz.',
+    findRange: 'Buscar mi rango',
+    startButton: 'Empezar',
+    stepsHeading: 'Pasos de hoy',
+    loading: 'Preparando…',
+    audioFailed: 'No se pudo cargar el sonido del piano.',
+    audioRetry: 'Reintentar',
+    quitQuestion: '¿Parar el calentamiento?',
+    quitYes: 'Parar',
+    quitNo: 'Seguir',
+    finishedTitle: 'Calentamiento de hoy completado',
+    highestLine: (note) => `Nota más alta cantada: ${note}`,
+    capChange: (from, to) => `Tu límite ${from} → ${to}`,
+    homeButton: 'Inicio',
+    practiceButton: 'A practicar',
+    saveFailed: 'No se pudo guardar el registro.',
+    closeLabel: 'Cerrar el calentamiento',
+    ladderLabel: 'Patrón'
+  }
+};
+
+export function warmupProgramCopy(locale: AppLocale): WarmupProgramCopy {
+  return warmupProgramMessages[locale];
+}
+
 /** The copy of a take used as the guide reference of a YouTube section (redesign §6 R3-5). */
 export interface GuideCopy {
   /** The button in the take result, and the line that replaces it when no note was held long enough. */
