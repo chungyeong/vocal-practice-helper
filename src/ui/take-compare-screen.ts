@@ -16,10 +16,13 @@ const RESTART_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="curr
 const REPEAT_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11V9a3 3 0 0 1 3-3h12"/><path d="m16 3 3 3-3 3"/><path d="M20 13v2a3 3 0 0 1-3 3H5"/><path d="m8 21-3-3 3-3"/></svg>';
 const BACK_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
 
-/** A date as the short month and the day, in the locale ("11월 8일", "Nov 8"); Japanese and Chinese are numeric ("11/8") so the card line keeps its room at 320 px. */
+/** A date as the short month and the day, in the locale ("Nov 8", "8 nov"); Korean, Japanese and Chinese are numeric ("11/8") so the card line keeps its room at 320 px. */
 export function shortDate(at: number, locale: AppLocale): string {
-  const numeric = locale === 'ja' || locale === 'zh-CN' || locale === 'zh-TW';
-  return new Intl.DateTimeFormat(locale, { month: numeric ? 'numeric' : 'short', day: 'numeric' }).format(new Date(at));
+  if (locale === 'en' || locale === 'es') {
+    return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(new Date(at));
+  }
+  const date = new Date(at);
+  return `${date.getMonth() + 1}/${date.getDate()}`;
 }
 
 /** The whole layer: the dialog over the screen below it. `failedText` is the text of a take that could not be played. */

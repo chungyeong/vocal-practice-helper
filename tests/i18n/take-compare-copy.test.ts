@@ -116,8 +116,8 @@ describe('the comparison and history copy', () => {
     expect(copy.subtitle('내 노래', '후렴', 0)).toBe('내 노래 — 후렴 · 원키');
     expect(copy.subtitle('내 노래', '후렴', 2)).toBe('내 노래 — 후렴 · +2키');
     expect([copy.now, copy.then]).toEqual(['이번', '그때']);
-    expect(copy.cardLine('11월 8일', 3)).toBe('11월 8일 · 3번째');
-    expect(copy.choiceLine('11월 5일', 1, '벗어난 곳 5곳')).toBe('11월 5일 · 1번째 · 벗어난 곳 5곳');
+    expect(copy.cardLine('11/8', 3)).toBe('11/8·#3');
+    expect(copy.choiceLine('11/5', 1, '벗어난 곳 5곳')).toBe('11/5·#1 · 벗어난 곳 5곳');
     expect([copy.listenNow, copy.listenThen, copy.listenAlternate]).toEqual(['이번 듣기', '그때 듣기', '번갈아']);
     expect(copy.spotFixed('0:07', '2옥 미', 'semitone', 'low')).toBe('0:07 2옥 미 — 반음쯤 낮았던 곳이 맞았어요');
     expect(copy.spotFixed('0:07', '2옥 미', 'other', 'high')).toBe('0:07 2옥 미 — 다른 음이었던 곳이 맞았어요');
@@ -148,7 +148,7 @@ describe('the comparison and history copy', () => {
     expect(en.spotStill('0:14', 'G4', 'semitone', 'low')).toBe('0:14 G4 — was still quite low');
     expect(en.spotStill('0:14', 'G4', 'other', 'high')).toBe('0:14 G4 — was still another note');
     expect(en.longNotes(1, 2)).toBe('Steady long notes 1 → 2');
-    expect(en.cardLine('Nov 8', 3)).toBe('Nov 8 · take 3');
+    expect(en.cardLine('Nov 8', 3)).toBe('Nov 8 · #3');
     expect(takeCompareCopy('ja').cardLine('12/28', 12)).toBe('12/28·12回');
     expect(takeCompareCopy('zh-CN').cardLine('12/28', 12)).toBe('12/28·12次');
     expect(takeCompareCopy('zh-TW').cardLine('12/28', 12)).toBe('12/28·12次');

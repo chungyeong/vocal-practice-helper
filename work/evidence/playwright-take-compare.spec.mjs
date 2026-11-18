@@ -340,9 +340,9 @@ test.describe('over the full screen result of a past take (seeded takes)', () =>
     await expect(page.locator('[data-action="review-compare"]')).toHaveCount(0);
   });
 
-  // The widest realistic card line: the widest date (12月28日) and a two-digit ordinal, independent of the day the suite runs.
-  for (const [locale, languages] of LOCALES.filter(([name]) => ['ja', 'zh-CN', 'zh-TW'].includes(name))) {
-    test(`keeps 30 px spare on the card line of the widest date and a two-digit ordinal at 320 px in ${locale}`, async ({ page }) => {
+  // The widest realistic card line: the widest date (12/28, Dec 28) and a two-digit ordinal, independent of the day the suite runs.
+  for (const [locale, languages] of LOCALES) {
+    test(`keeps spare (30 px, 12 px in en and es) on the card line of the widest date and a two-digit ordinal at 320 px in ${locale}`, async ({ page }) => {
       await page.addInitScript((value) => {
         Object.defineProperty(navigator, 'languages', { configurable: true, get: () => value });
       }, languages);
@@ -360,7 +360,7 @@ test.describe('over the full screen result of a past take (seeded takes)', () =>
       expect(lines[0].text).toMatch(/28/);
       expect(lines[0].text).toMatch(/12/);
       for (const line of lines) {
-        expect(line.spare, `${line.text} (spare ${line.spare})`).toBeGreaterThanOrEqual(30);
+        expect(line.spare, `${line.text} (spare ${line.spare})`).toBeGreaterThanOrEqual(['en', 'es'].includes(locale) ? 12 : 30);
       }
     });
   }

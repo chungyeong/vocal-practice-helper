@@ -102,22 +102,22 @@ describe('the cards and the picker rows', () => {
   it('gives each card its own date, number and spots, and "no reference" for a take without a reference', () => {
     const model = modelOf({ now, songTakes: [olderThen, noReferenceThen, now] });
     const root = render(model);
-    const date = (at: number) => new Intl.DateTimeFormat('ko', { month: 'short', day: 'numeric' }).format(new Date(at));
+    const date = (at: number) => `${new Date(at).getMonth() + 1}/${new Date(at).getDate()}`;
 
-    expect(text(root, '[data-compare-card="now"] [data-compare-card-line]')).toBe(`${date(now.createdAt)} · 3번째`);
+    expect(text(root, '[data-compare-card="now"] [data-compare-card-line]')).toBe(`${date(now.createdAt)}·#3`);
     expect(text(root, '[data-compare-card="now"] [data-compare-card-spots]')).toBe(historyCopy('ko').spots(1));
-    expect(text(root, '[data-compare-card="then"] [data-compare-card-line]')).toBe(`${date(noReferenceThen.createdAt)} · 2번째`);
+    expect(text(root, '[data-compare-card="then"] [data-compare-card-line]')).toBe(`${date(noReferenceThen.createdAt)}·#2`);
     expect(text(root, '[data-compare-card="then"] [data-compare-card-spots]')).toBe('기준선 없음');
   });
 
   it('writes the picker rows as date, number and spots (no reference for such a take) and marks the take that is chosen', () => {
     const model = modelOf({ now, songTakes: [olderThen, noReferenceThen, now] });
     const root = render({ ...model, picking: true });
-    const date = (at: number) => new Intl.DateTimeFormat('ko', { month: 'short', day: 'numeric' }).format(new Date(at));
+    const date = (at: number) => `${new Date(at).getMonth() + 1}/${new Date(at).getDate()}`;
 
     expect(Array.from(root.querySelectorAll('[data-action="compare-choose"]')).map((row) => [row.getAttribute('data-take-id'), row.textContent, row.getAttribute('aria-current')])).toEqual([
-      ['then', `${date(noReferenceThen.createdAt)} · 2번째 · 기준선 없음`, 'true'],
-      ['older', `${date(olderThen.createdAt)} · 1번째 · ${historyCopy('ko').spots(2)}`, 'false']
+      ['then', `${date(noReferenceThen.createdAt)}·#2 · 기준선 없음`, 'true'],
+      ['older', `${date(olderThen.createdAt)}·#1 · ${historyCopy('ko').spots(2)}`, 'false']
     ]);
   });
 });
