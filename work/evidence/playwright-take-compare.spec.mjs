@@ -299,9 +299,12 @@ test.describe('over the full screen result of a past take (seeded takes)', () =>
     await playButton.click();
     await expect(playButton).toHaveAttribute('data-playing', 'false');
 
-    // The earlier take (pass start 0.4 s) from the same song time.
+    // The earlier take (pass start 0.4 s) from the same song time. The position moved on while the first take played (by the
+    // time the test paused it), so the same place is tapped again to put it back before this take starts.
     await page.locator('[data-action="compare-listen"][data-listen="then"]').click();
     await expect(page.locator('[data-action="compare-listen"][data-listen="then"]')).toHaveAttribute('aria-checked', 'true');
+    await tapAt(0.41);
+    await expect(page.locator('[data-compare-position]')).toHaveText('위치 0:02');
     await playButton.click();
     await expect.poll(async () => (await starts()).length).toBe(2);
     expect((await starts())[1].at).toBeCloseTo(0.4 + 5 * 0.41, 1);
