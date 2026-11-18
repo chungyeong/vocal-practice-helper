@@ -6,7 +6,7 @@ import { renderApp as renderProductionApp, type LocalPracticeApp, type RenderApp
 
 // Redesign 2026-11 §4 "R1-5 구현 기준", 온보딩 (S1): shown once on the first launch (after the web launch gate), three
 // steps with a skip and n/3 on each; ② asks for the microphone only when the student allows it and closes it at once;
-// ③ starts with My file, the built-in warm-up, free sing or Home, and saves that onboarding was finished. The back
+// ③ starts with My file, the warm-up program, free sing or Home, and saves that onboarding was finished. The back
 // rules, the busy add-song state on ③ and the failure of the save.
 
 const LOCALES: readonly AppLocale[] = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'];

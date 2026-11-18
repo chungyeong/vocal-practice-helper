@@ -659,6 +659,21 @@ describe('notes played for the warm-up program', () => {
     expect(harness.context.resume).not.toHaveBeenCalled();
   });
 
+  it('answers with the time after a slow resume of the audio context, not the time it was asked', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+    const harness = createProgressHarness(twoPassWarmup);
+    const releaseResume = harness.deferNextResume();
+
+    const playing = (harness.engine as NotesEngine).playNotes(notes);
+    await vi.advanceTimersByTimeAsync(0);
+    now.mockReturnValue(1_400);
+    releaseResume();
+    const answer = await playing;
+
+    expect(answer?.startsAtMs).toBeCloseTo(1_400 + 50, 6);
+    expect(answer?.endsAtMs).toBeCloseTo(1_400 + 50 + 2_250, 6);
+  });
+
   it('answers null and schedules nothing when it is stopped while the audio context resumes', async () => {
     const harness = createProgressHarness(twoPassWarmup);
     const releaseResume = harness.deferNextResume();

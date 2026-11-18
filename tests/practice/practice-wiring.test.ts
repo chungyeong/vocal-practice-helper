@@ -2013,7 +2013,7 @@ describe('saved sections, key and tempo saves and the last practice song (redesi
   });
 });
 
-// Redesign 2026-11 §4 "R1-4 구현 기준": adding a song from a file, free sing, the built-in warm-up, the recent practice
+// Redesign 2026-11 §4 "R1-4 구현 기준": adding a song from a file, free sing, the recent practice
 // time, the automatic reference of an opened song and opening a song with a range from 내 곡. Deciding tests (a)-(o) of
 // the R1-4a plan are named in each title.
 describe('R1-4 wiring (redesign §4 R1-4)', () => {

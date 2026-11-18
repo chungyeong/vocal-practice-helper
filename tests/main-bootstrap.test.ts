@@ -5515,4 +5515,29 @@ describe('main.ts: the warm-up program (Redesign 2026-11 §6 R4)', () => {
 
     expect([...root.querySelectorAll('.warmup-plan-step')].map((step) => step.getAttribute('data-skipped'))).toEqual(['false', 'false', 'false', 'true', 'false', 'false']);
   });
+
+  it('hands the microphone to Practice when "연습하러 가기" opens the last song: its frames reach Practice', async () => {
+    harness.templates = [warmupTemplate(), songTemplate()];
+    harness.lastPractice = 's1';
+    const root = await boot();
+    await intoFirstKey(root);
+    const monitor = harness.monitors.find((candidate) => candidate.starts > 0);
+    if (!monitor) {
+      throw new Error('the program started no microphone');
+    }
+    for (let step = 0; step < 5; step += 1) {
+      click(root, '[data-action="warmup-skip"]');
+      await settle();
+    }
+    await vi.waitFor(() => expect(root.querySelector('[data-warmup-program]')?.getAttribute('data-warmup-phase')).toBe('finished'));
+    expect(monitor.stops).toBeGreaterThan(0);
+    const startsBefore = monitor.starts;
+
+    click(root, '[data-action="warmup-practice"]');
+
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
+    await vi.waitFor(() => expect(monitor.starts).toBeGreaterThan(startsBefore));
+    monitor.onPitch?.({ timestampMs: 1_000, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
+    expect(root.querySelector('[data-live-note]')?.textContent).toBe('A4');
+  });
 });

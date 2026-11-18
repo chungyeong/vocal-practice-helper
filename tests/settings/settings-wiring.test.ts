@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 
-import { uiFeedbackMessage, type AppLocale, type LanguagePreference } from '../../src/i18n/catalog';
+import { newSongName, uiFeedbackMessage, type AppLocale, type LanguagePreference } from '../../src/i18n/catalog';
+import { createRuntimeLocale } from '../../src/i18n/runtime-locale';
+import { createPracticeWiring } from '../../src/practice/practice-wiring';
 import { createSettingsWiring } from '../../src/settings/settings-wiring';
-import type { AdConsent, AppSettings } from '../../src/storage/local-store';
+import { LocalPracticeStore, type AdConsent, type AppSettings } from '../../src/storage/local-store';
 import { renderApp, type LocalPracticeApp } from '../../src/ui/app';
 
 // Failure visibility 2 through the wiring main.ts uses and the real app: a
@@ -282,6 +284,90 @@ describe('a settings change whose save fails is reverted and reported (Failure v
 
     expect(root.querySelector('[data-saved-recordings-empty]')).not.toBeNull();
     expect(settingsMessage(root)).toBe(uiFeedbackMessage('en', 'settings-theme-save-failed'));
+  });
+});
+
+describe('one runtime locale shared by the settings and practice wiring', () => {
+  // main.ts hands the same runtime locale to both factories; a language the student picks in Settings reaches the copy
+  // the practice wiring composes (the name of a song added without a usable file name).
+  async function mountShared(stored: AppSettings = STORED) {
+    const store = await LocalPracticeStore.open(`settings-wiring-${crypto.randomUUID()}`);
+    const runtimeLocale = createRuntimeLocale(stored.language, []);
+    const names: string[] = [];
+    let app: LocalPracticeApp | null = null;
+    const view = () => {
+      if (!app) {
+        throw new Error('the app is not rendered yet');
+      }
+      return app;
+    };
+    const settings = createSettingsWiring({
+      store: { saveAppSettings: async () => undefined },
+      stored,
+      view,
+      runtimeLocale,
+      pitchMonitor: { setTuningOffsetCents: () => undefined }
+    });
+    const practice = createPracticeWiring({
+      store,
+      fetchYouTubeTitle: async () => null,
+      audio: { load: async () => 0, unload: () => undefined, preflightPitchShift: async () => ({ enabled: true, reason: null, standardPlaybackEnabled: true }), analyzeReferencePitches: async () => [] },
+      session: {
+        playbackState: 'idle',
+        setTemplate: () => undefined,
+        start: async () => undefined,
+        pause: async () => undefined,
+        resume: async () => undefined,
+        pauseForBackground: async () => undefined,
+        stop: () => undefined,
+        changeSemitone: () => undefined,
+        changeTempo: () => undefined,
+        updateSegment: () => undefined
+      },
+      warmup: { play: async () => undefined, stop: () => undefined, stopForBackground: () => undefined },
+      pitchMonitor: { stop: async () => undefined },
+      startPractice: async (input) => {
+        names.push(input.name ?? '');
+        throw new Error('this harness saves no song');
+      },
+      stopRecordingIfActive: async () => false,
+      runtimeLocale,
+      view,
+      progress: () => ({ beginSongRun: () => undefined, endSongRun: () => undefined, handleWarmupEvent: () => undefined })
+    });
+    const root = document.createElement('div');
+    document.body.append(root);
+    app = renderApp(root, {
+      locale: 'en',
+      languagePreference: stored.language,
+      onStartPitchMonitor: () => undefined,
+      onListRecordings: () => [],
+      ...settings.handlers,
+      ...practice.handlers
+    });
+    click(root, '[data-action="open-settings"]');
+    return { root, practice, names };
+  }
+
+  const unnamedFile = () => new File(['song'], '   .mp3', { type: 'audio/mpeg' });
+
+  it('names a song added without a usable file name in the language picked in Settings', async () => {
+    const { root, practice, names } = await mountShared();
+    click(root, '[data-language-option="es"]');
+    await settle();
+
+    await practice.handlers.onAddSongFile(unnamedFile()).catch(() => undefined);
+
+    expect(names).toEqual([newSongName('es')]);
+    expect(newSongName('es')).not.toBe(newSongName('en'));
+  });
+
+  it('names it in the stored language before any change', async () => {
+    const { practice, names } = await mountShared({ ...STORED, language: 'ja' });
+
+    await practice.handlers.onAddSongFile(unnamedFile()).catch(() => undefined);
+
+    expect(names).toEqual([newSongName('ja')]);
   });
 });
 

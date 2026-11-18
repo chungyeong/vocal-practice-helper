@@ -251,7 +251,7 @@ test.describe('stop here, the cap and the raise', () => {
   });
 
   test('has no stop here in the breathing, and none on a key that comes down', async ({ page }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(150_000);
     await seedStore(page, { settings: { rangeTests: [WIDE_RANGE] } });
     await page.goto('/');
     await page.locator('[data-action="open-warmup-program"]').click();
@@ -262,12 +262,17 @@ test.describe('stop here, the cap and the raise', () => {
     await phase(page, 'call');
     await expect(page.locator('[data-action="warmup-stop-here"]')).toHaveCount(1);
     await expect(page.locator('[data-warmup-keyline]')).toHaveText('1 / 11번째 키 · 끝나면 반음 올라가요');
+
+    // The seventh key is the first one that comes down: it has no stop here.
+    await expect(page.locator('[data-warmup-keyline]')).toHaveText('7 / 11번째 키 · 끝나면 반음 내려가요', { timeout: 70_000 });
+    await expect(page.locator('[data-action="warmup-stop-here"]')).toHaveCount(0);
   });
 
   test('raises the cap by a semitone when the key at the cap was sung through on a later day, and keeps it the same day', async ({ page }) => {
     test.setTimeout(90_000);
     await seedStore(page, { settings: { rangeTests: [WIDE_RANGE], warmupProgram: { cap: { midi: 57, changedOn: localDate(-1) }, history: [] } } });
     await intoFirstKey(page);
+    await phase(page, 'response', 10_000);
     await page.evaluate((hz) => window.__tone(hz), A3);
 
     await phase(page, 'rest', 20_000);
@@ -282,10 +287,27 @@ test.describe('stop here, the cap and the raise', () => {
     expect(stored.history[0]).toMatchObject({ date: localDate(), finished: false });
   });
 
+  test('shows the raise on the end screen as the change of the limit', async ({ page }) => {
+    test.setTimeout(90_000);
+    await seedStore(page, { settings: { rangeTests: [WIDE_RANGE], warmupProgram: { cap: { midi: 57, changedOn: localDate(-1) }, history: [] } } });
+    await intoFirstKey(page);
+    await phase(page, 'response', 10_000);
+    await page.evaluate((hz) => window.__tone(hz), A3);
+    await phase(page, 'rest', 20_000);
+
+    while ((await page.locator('[data-warmup-finished]').count()) === 0) {
+      await page.locator('[data-action="warmup-skip"]').click();
+      await page.waitForTimeout(100);
+    }
+
+    await expect(page.locator('[data-warmup-cap-change]')).toHaveText(/^내 상한 .*A3.* → .*A♯3/);
+  });
+
   test('does not raise a cap that was changed today', async ({ page }) => {
     test.setTimeout(90_000);
     await seedStore(page, { settings: { rangeTests: [WIDE_RANGE], warmupProgram: { cap: { midi: 57, changedOn: localDate() }, history: [] } } });
     await intoFirstKey(page);
+    await phase(page, 'response', 10_000);
     await page.evaluate((hz) => window.__tone(hz), A3);
 
     await phase(page, 'rest', 20_000);

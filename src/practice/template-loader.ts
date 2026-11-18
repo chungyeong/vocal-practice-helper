@@ -60,7 +60,7 @@ export interface TemplateLoader {
  */
 export function createTemplateLoader(dependencies: TemplateLoaderDependencies): TemplateLoader {
   let generation = 0;
-  // The saved template the latest open or built-in warm-up start opens; null for a song start.
+  // The saved template the latest open opens; null for a song start.
   let generationTemplateId: string | null = null;
   const runLatest = async <T>(
     templateId: string | null,

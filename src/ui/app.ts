@@ -963,7 +963,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // completion navigates or reports a failure only while that intent is still
   // the latest, so an older action never overrides a newer one.
   let viewIntent = 0;
-  // The view intent of an open in flight (a song, the built-in warm-up, a saved or recovered recording, a delete-all and
+  // The view intent of an open in flight (a song, a saved warm-up, a saved or recovered recording, a delete-all and
   // its reload) while it is the latest: a share waits for it (redesign §7 R2-2).
   let viewOpening: (() => boolean) | null = null;
   // End practice was tapped and its teardown is still running: nothing on the
