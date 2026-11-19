@@ -1990,7 +1990,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingDeleteFailed: 'No se pudo eliminar la grabación. Inténtalo de nuevo.',
     deleteAllTitle: 'Borrar todos los datos',
     deleteAllDescription: 'Borra de este navegador todas las plantillas, archivos de origen, grabaciones y ajustes guardados.',
-    deleteAllAction: 'Eliminar todos los datos locales',
+    deleteAllAction: 'Eliminar todos los datos',
     deleteAllDialogTitle: '¿Eliminar todos los datos locales?',
     deleteAllDialogBody: 'Todas las plantillas, archivos de origen, grabaciones y ajustes guardados se eliminarán y no se podrán restaurar. Después, la app se reinicia en su estado inicial.',
     deleteAllFailed: 'No se pudieron eliminar los datos locales. Inténtalo de nuevo.',
