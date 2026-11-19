@@ -1357,3 +1357,12 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .onboarding-option-chevron { display: grid; color: var(--color-ink-muted); }
 .onboarding-earphone-card { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); color: var(--color-ink); }
 .onboarding-earphone-card svg { flex: none; color: var(--color-primary); }
+
+/* Redesign 2026-11 §4 S12 시안 (redesign-mockups/png/AdChoice.png): what the two choices mean sits in a quiet 12 px well;
+   the two choices are equal blue buttons side by side while their names fit (one per line otherwise); the privacy
+   policy link and the line under it are centred. */
+[data-sheet="ad-choice"] .ad-choice-explain { padding: var(--space-3) var(--space-4); border-radius: 0.75rem; background: var(--color-page); }
+.ad-choice-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ad-choice-actions > .button { flex: 1 1 0; inline-size: auto; min-inline-size: max-content; }
+[data-sheet="ad-choice"] p:has(> [data-privacy-policy]), [data-sheet="ad-choice"] .sheet-hint { text-align: center; }
+[data-sheet="ad-choice"] [data-privacy-policy] { color: var(--color-primary); font-weight: 750; text-decoration: none; }

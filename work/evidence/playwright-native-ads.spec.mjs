@@ -101,6 +101,35 @@ test('never fetches the AdMob plugin in the web build', async ({ page }) => {
   await expect(page.locator('[data-sheet="ad-choice"]')).toHaveCount(0);
 });
 
+// Redesign 2026-11 §4 S12 "시안 반영" (redesign-mockups/png/AdChoice.png), read from computed style and layout boxes at
+// 390×844 in the light theme: the two choices are equal buttons side by side, their meaning sits in a quiet well.
+test.describe('the ad choice look', () => {
+  test.use({ colorScheme: 'light' });
+
+  test('sets the two choices as equal blue buttons side by side, the meaning in a well and the privacy link centred', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    // In Korean, as the mockup: the two names fit side by side at 390 px.
+    await page.addInitScript(() => Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['ko-KR'] }));
+    await seedSettings(page);
+    await useAndroidBridge(page);
+    await page.goto('/');
+    await expect(page.locator('[data-view="home"]')).toBeVisible();
+    await visitPractice(page);
+    await expect(adChoiceSheet(page)).toBeVisible();
+    await page.mouse.move(1, 1);
+    const look = await page.evaluate(() => {
+      const choices = Array.from(document.querySelectorAll('[data-action="choose-ad-consent"]'), (button) => ({ top: Math.round(button.getBoundingClientRect().top), background: getComputedStyle(button).backgroundColor, color: getComputedStyle(button).color }));
+      const well = getComputedStyle(document.querySelector('[data-sheet="ad-choice"] .ad-choice-explain'));
+      return { choices, well: { background: well.backgroundColor, radius: well.borderTopLeftRadius }, privacy: getComputedStyle(document.querySelector('[data-sheet="ad-choice"] [data-privacy-policy]').parentElement).textAlign };
+    });
+    expect(look.choices).toHaveLength(2);
+    expect(look.choices[0]).toEqual(look.choices[1]);
+    expect(look.choices[0].background).toBe('rgb(45, 94, 198)');
+    expect(look.well).toEqual({ background: 'rgb(246, 245, 241)', radius: '12px' });
+    expect(look.privacy).toBe('center');
+  });
+});
+
 test('never asks for the ad choice in the web build, with the choice unknown and Practice left before', async ({ page }) => {
   await seedSettings(page, { adConsent: 'unknown', practiceVisited: true });
 
