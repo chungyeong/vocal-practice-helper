@@ -84,9 +84,10 @@ export function takeReviewBodyMarkup(model: TakeReviewModel): string {
 function headlineMarkup(model: TakeReviewModel): string {
   const copy = takeReviewCopy(model.locale);
   const { review, comparison } = model;
-  const headline = comparison ? copy.headlineCompared(comparison.previousSpotCount, review.spotCount) : copy.headline(review.spotCount);
-  const line = comparison ? `<p class="take-review-compare" data-review-compare>${escapeHtml(copy.compareLine(comparison.delta))}</p>` : '';
-  return `<h3 class="take-review-headline" data-review-headline>${escapeHtml(headline)}</h3>${line}`;
+  const [before, figure, after] = copy.headline(comparison ? comparison.previousSpotCount : null, review.spotCount);
+  const trend = comparison === null ? '' : comparison.delta < 0 ? 'fewer' : comparison.delta > 0 ? 'more' : 'same';
+  const line = comparison ? `<p class="take-review-compare" data-review-compare data-review-trend="${trend}">${escapeHtml(copy.compareLine(comparison.delta))}</p>` : '';
+  return `<h3 class="take-review-headline" data-review-headline>${escapeHtml(before)}<span class="take-review-figure" data-review-figure>${escapeHtml(figure)}</span>${escapeHtml(after)}</h3>${line}`;
 }
 
 export function graphFrame(locale: AppLocale, notation: NoteNotation): LaneFrame {
@@ -160,8 +161,11 @@ function longNotesMarkup(model: TakeReviewModel): string {
     return '';
   }
   const copy = takeReviewCopy(model.locale);
-  const droop = notes.firstDroop ? `<p data-review-droop>${escapeHtml(copy.droop(formatReviewTime(notes.firstDroop.offsetSec)))}</p>` : '';
-  return `<div class="take-review-long-notes"><p data-review-long-notes>${escapeHtml(copy.longNotes(notes.counted, notes.steady))}</p>${droop}</div>`;
+  // Rows in the columns of the spot rows: the mark sits under the spot symbols, a check only when every long note held.
+  const row = (mark: string, kind: string, text: string, attribute: string) => `<li class="take-review-note-row"><span class="spot-time"></span><span class="note-mark" data-note-mark="${kind}" aria-hidden="true">${mark}</span><p ${attribute}>${escapeHtml(text)}</p></li>`;
+  const steady = notes.steady === notes.counted ? row('✓', 'steady', copy.longNotes(notes.counted, notes.steady), 'data-review-long-notes') : row('•', 'mixed', copy.longNotes(notes.counted, notes.steady), 'data-review-long-notes');
+  const droop = notes.firstDroop ? row('▼', 'droop', copy.droop(formatReviewTime(notes.firstDroop.offsetSec)), 'data-review-droop') : '';
+  return `<ul class="take-review-long-notes">${steady}${droop}</ul>`;
 }
 
 function actionsMarkup(model: TakeReviewModel): string {
@@ -174,7 +178,8 @@ function actionsMarkup(model: TakeReviewModel): string {
     ? `<button class="button button-secondary" type="button" data-action="review-practice-spot">${escapeHtml(copy.practiceSpot(formatReviewTime(spot.offsetSec)))}</button>`
     : '';
   const compare = model.canCompare && !model.review.shortVoice ? compareButtonMarkup(model.locale) : '';
-  return `<div class="take-review-actions" data-review-actions><button class="button button-primary button-wide" type="button" data-action="review-sing-again">${escapeHtml(copy.singAgain)}</button>${practice}${compare}${guideMarkup(model.locale, model.guide ?? null, 'review')}</div>`;
+  const pair = practice || compare ? `<div class="take-review-pair">${practice}${compare}</div>` : '';
+  return `<div class="take-review-actions" data-review-actions><button class="button button-primary button-wide" type="button" data-action="review-sing-again">${escapeHtml(copy.singAgain)}</button>${pair}${guideMarkup(model.locale, model.guide ?? null, 'review')}</div>`;
 }
 
 function detailsMarkup(model: TakeReviewModel): string {

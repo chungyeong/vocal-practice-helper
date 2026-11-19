@@ -304,7 +304,7 @@ describe.each(APP_LOCALES)('the sheet in %s', (locale) => {
   it('is written in the language with every part present', () => {
     const copy = takeReviewCopy(locale);
     const root = render(modelOf(reviewOf(THREE), { locale, sectionName: null, comparison: { previousSpotCount: 5, delta: -2 } }));
-    expect(text(root, '[data-review-headline]')).toBe(copy.headlineCompared(5, 3));
+    expect(text(root, '[data-review-headline]')).toBe(copy.headline(5, 3).join(''));
     expect(text(root, '[data-review-compare]')).toBe(copy.compareLine(-2));
     expect(text(root, '[data-review-spot] [data-spot-word]')).toBe(copy.spotWord('semitone', 'low'));
     expect(text(root, '[data-action="review-sing-again"]')).toBe(copy.singAgain);

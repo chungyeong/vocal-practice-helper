@@ -394,6 +394,53 @@ test.describe('over the full screen result of a past take (seeded takes)', () =>
   }
 });
 
+// Redesign 2026-11 §6 S5 "시안 반영" (redesign-mockups/png/Result.png), read from computed style and layout boxes at
+// 390×844: the full screen result of a past take in the light theme, and the sheet over the dark Practice.
+const resultLook = (page) => page.evaluate(() => {
+  // The sheet names the take in its header, the full screen in [data-review-title]; a part the view has not is null.
+  const element = (selector) => document.querySelector(selector);
+  const style = (selector) => (element(selector) ? getComputedStyle(element(selector)) : null);
+  const box = (selector) => element(selector)?.getBoundingClientRect() ?? null;
+  const title = element('[data-review-title]');
+  return {
+    titleColor: style('[data-review-title]')?.color ?? null,
+    titleOneLine: title ? title.getBoundingClientRect().height < Number.parseFloat(getComputedStyle(title).lineHeight) * 1.5 : null,
+    headlineSize: style('[data-review-headline]')?.fontSize ?? null,
+    figureSize: style('[data-review-figure]')?.fontSize ?? null,
+    compare: element('[data-review-compare]') ? { color: style('[data-review-compare]').color, weight: style('[data-review-compare]').fontWeight, trend: element('[data-review-compare]').dataset.reviewTrend } : null,
+    graph: { background: style('[data-review-graph]')?.backgroundColor ?? null, border: style('[data-review-graph]')?.borderTopWidth ?? null },
+    noteRows: Array.from(document.querySelectorAll('.take-review-note-row'), (row) => Math.round(row.getBoundingClientRect().height)),
+    markLeft: box('.take-review-note-row .note-mark') ? Math.round(box('.take-review-note-row .note-mark').left) : null,
+    symbolLeft: box('[data-spot-symbol]') ? Math.round(box('[data-spot-symbol]').left) : null,
+    pair: Array.from(document.querySelectorAll('.take-review-pair > .button'), (button) => ({ top: Math.round(button.getBoundingClientRect().top), border: getComputedStyle(button).borderTopColor, background: getComputedStyle(button).backgroundColor }))
+  };
+});
+
+test.describe('the result look (seeded takes)', () => {
+  test.use({ colorScheme: 'light' });
+
+  test('sets the count large after its label, the fewer spots in green, the graph on a white card, the long notes as rows and the two actions side by side', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedStore(page, seededLibrary());
+    await openFullScreenFromMySongs(page, 'now');
+    await entrancesEnded(page);
+    const look = await resultLook(page);
+    expect({ titleColor: look.titleColor, titleOneLine: look.titleOneLine }).toEqual({ titleColor: 'rgb(91, 102, 118)', titleOneLine: true });
+    expect({ headlineSize: look.headlineSize, figureSize: look.figureSize }).toEqual({ headlineSize: '17px', figureSize: '40px' });
+    await expect(page.locator('[data-review-headline]')).toHaveText('벗어난 곳 2 → 1곳');
+    expect(look.compare).toEqual({ color: 'rgb(11, 122, 92)', weight: '700', trend: 'fewer' });
+    expect(look.graph).toEqual({ background: 'rgb(255, 255, 255)', border: '1px' });
+    expect(look.noteRows.length).toBeGreaterThan(0);
+    for (const height of look.noteRows) {
+      expect(height).toBeGreaterThanOrEqual(44);
+    }
+    expect(look.markLeft).not.toBeNull();
+    expect(look.markLeft).toBe(look.symbolLeft);
+    expect(look.pair).toHaveLength(2);
+    expect(look.pair[0].top).toBe(look.pair[1].top);
+  });
+});
+
 test.describe('over Practice (real recording)', () => {
   async function songWithTwoTakes(page) {
     await seedStore(page, {});
@@ -425,6 +472,23 @@ test.describe('over Practice (real recording)', () => {
       await expect(sheet(page)).toBeVisible({ timeout: 30_000 });
     }
   }
+
+  test('sets the result sheet over Practice dark: the count large, the graph on the page colour, the two actions outlined side by side', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await songWithTwoTakes(page);
+    await entrancesEnded(page);
+    const look = await resultLook(page);
+    expect(look.figureSize).toBe('40px');
+    const pageColour = await page.evaluate(() => getComputedStyle(document.querySelector('.app-shell')).backgroundColor);
+    expect(look.graph.background).toBe(pageColour);
+    expect(look.pair).toHaveLength(2);
+    expect(look.pair[0].top).toBe(look.pair[1].top);
+    for (const button of look.pair) {
+      expect(button.border).not.toBe('rgba(0, 0, 0, 0)');
+      expect(button.background).toBe(pageColour);
+    }
+  });
 
   test('opens from the sheet of the second take: the sheet closes, Practice stays paused under the layer, and closing returns to it', async ({ page }) => {
     test.setTimeout(120_000);
