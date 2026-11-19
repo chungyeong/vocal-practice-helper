@@ -1200,10 +1200,10 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
    name follows it; each group is a small muted title over one white card whose parts are divided by hairlines; the
    parts have no frames of their own, their titles are 15 px, and a choice of a few is one light strip with the chosen
    part white and outlined in blue. */
-.notebook-header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: var(--space-2); }
-.notebook-header > .button-quiet { justify-self: start; gap: var(--space-1); min-inline-size: var(--control-height); padding-inline: var(--space-1) var(--space-2); color: var(--color-ink-muted); font-weight: 600; }
-.notebook-header > .button-quiet::before { inline-size: 0.5rem; block-size: 0.5rem; margin-inline: 0.25rem 0.125rem; border-block-end: 0.125rem solid currentColor; border-inline-start: 0.125rem solid currentColor; content: ""; transform: rotate(45deg); }
-.notebook-header .page-label { grid-column: 2; overflow: hidden; color: var(--color-ink); font-size: 1.0625rem; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.notebook-header { justify-content: flex-start; gap: var(--space-1); }
+.notebook-header > .button-quiet { flex: 0 0 var(--control-height); min-inline-size: var(--control-height); margin-inline-start: calc(var(--space-2) * -1); padding: 0; color: var(--color-ink); }
+.notebook-header > .button-quiet::before { inline-size: 0.625rem; block-size: 0.625rem; margin-inline-start: 0.25rem; border-block-end: 0.125rem solid currentColor; border-inline-start: 0.125rem solid currentColor; content: ""; transform: rotate(45deg); }
+.notebook-header .page-label { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; color: var(--color-ink); font-size: 1.0625rem; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .settings-page { gap: var(--space-6); }
 .settings-group { gap: 0; }
 .settings-group-title { margin: 0 0 var(--space-2) var(--space-1); color: var(--color-ink-muted); font-size: 0.8125rem; font-weight: 700; }
@@ -1211,7 +1211,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .settings-group > .settings-group-title + * { border-block-start-width: var(--border-hairline); border-start-start-radius: var(--radius-lg); border-start-end-radius: var(--radius-lg); }
 .settings-group > :last-child { border-end-start-radius: var(--radius-lg); border-end-end-radius: var(--radius-lg); }
 .settings-group fieldset { min-inline-size: 0; }
-.settings-group fieldset legend { float: left; inline-size: 100%; margin-block-end: var(--space-3); padding: 0; color: var(--color-ink); font-size: 0.9375rem; font-weight: 700; }
+.settings-group fieldset legend { float: left; inline-size: 100%; margin: 0; padding: 0; color: var(--color-ink); font-size: 0.9375rem; font-weight: 700; }
 .settings-group fieldset legend + * { clear: both; }
 .settings-group :is(fieldset, .privacy-note) { display: grid; gap: var(--space-3); }
 .settings-group .privacy-note h3 { margin: 0; font-size: 0.9375rem; font-weight: 700; }
@@ -1222,7 +1222,8 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .settings-group .theme-option[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-surface-raised); color: var(--color-primary); }
 @media (hover: hover) { .settings-group .theme-option:not(:disabled):not([aria-pressed="true"]):hover { background: transparent; color: var(--color-ink); } }
 .settings-group fieldset > p { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
-.settings-group .theme-options:has(> [data-theme-option]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Three in one row while each has 4.75 rem; larger system text gives them fewer columns. */
+.settings-group .theme-options:has(> [data-theme-option]) { grid-template-columns: repeat(auto-fit, minmax(4.75rem, 1fr)); }
 .settings-group .theme-options > [data-theme-option] { grid-column: auto; }
 /* In the narrower card a saved recording keeps room for its name: its buttons go under it, to the end, once the name
    would have less than 9 rem beside them. */

@@ -53,12 +53,32 @@ test.beforeEach(async ({ page }) => {
   await entrancesEnded(page);
 });
 
-test('leads the back button with a chevron and centres the page name as a 17 px title', async ({ page }) => {
-  const chevron = await page.evaluate(() => getComputedStyle(document.querySelector('.notebook-header > .button-quiet'), '::before').content);
-  expect(chevron).toBe('""');
+test('goes back with a chevron named by where it goes, and sets the page name beside it as a 17 px title', async ({ page }) => {
+  const back = page.locator('.notebook-header > .button-quiet');
+  await expect(back).toHaveAccessibleName('홈');
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.notebook-header > .button-quiet'), '::before').content)).toBe('""');
   const title = await look(page, '.notebook-header .page-label');
   expect({ fontSize: title.fontSize, fontWeight: title.fontWeight, color: title.color }).toEqual({ fontSize: '17px', fontWeight: '800', color: 'rgb(23, 35, 52)' });
-  expect(Math.abs(title.left + title.width / 2 - 195)).toBeLessThanOrEqual(2);
+  const backBox = await back.boundingBox();
+  expect(title.left).toBeGreaterThanOrEqual(Math.round(backBox.x + backBox.width));
+});
+
+// The longest back and page names of a subpage are those of a saved take opened from Settings in es: back to
+// "Configuración", page "Resultado". The header carries them here so they meet the 320 px width.
+test('keeps the back button and the page name apart at 320 px with the longest names', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => {
+    const back = document.querySelector('.notebook-header > .button-quiet');
+    (back.querySelector('.visually-hidden') ?? back).textContent = 'Configuración';
+    document.querySelector('.notebook-header .page-label').textContent = 'Resultado';
+  });
+  const rects = await page.evaluate(() => {
+    const back = document.querySelector('.notebook-header > .button-quiet').getBoundingClientRect();
+    const title = document.querySelector('.notebook-header .page-label');
+    return { backRight: back.right, titleLeft: title.getBoundingClientRect().left, titleFits: title.scrollWidth <= title.clientWidth };
+  });
+  expect(rects.titleLeft).toBeGreaterThanOrEqual(rects.backRight);
+  expect(rects.titleFits).toBe(true);
 });
 
 test('sets each group as a small muted title over one white card whose parts have no frames of their own', async ({ page }) => {
