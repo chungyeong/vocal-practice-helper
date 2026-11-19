@@ -199,6 +199,65 @@ test('opens onboarding again on a launch before it was finished', async ({ page 
   await expect(onboardingStep(page, 1)).toBeVisible();
 });
 
+// Redesign 2026-11 §4 S1 "시안 반영" (redesign-mockups/png/Onboarding.png), step ③ read from computed style and
+// layout boxes at 390×844 in the light theme.
+test.describe('the look of step 3', () => {
+  test.use({ colorScheme: 'light' });
+
+  test('sets the ways to start as white 16 px cards with an icon well and a line, the YouTube card outlined, and free sing and Home as rows', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await useLanguage(page, 'ko-KR');
+    await instrumentMicrophone(page);
+    await page.goto('/');
+    await page.locator('[data-action="onboarding-next"]').click();
+    await page.locator('[data-action="onboarding-later"]').click();
+    await expect(onboardingStep(page, 3)).toBeVisible();
+    // The press on Later leaves the pointer over a card: it moves off, so no card reads in its hover colour.
+    await page.mouse.move(1, 1);
+    const look = await page.evaluate(() => Array.from(document.querySelectorAll('.onboarding-option'), (option) => {
+      const style = getComputedStyle(option);
+      const icon = option.querySelector('.onboarding-option-icon');
+      return {
+        option: option.dataset.option,
+        background: style.backgroundColor,
+        radius: style.borderTopLeftRadius,
+        border: `${style.borderTopWidth} ${style.borderTopColor}`,
+        height: Math.round(option.getBoundingClientRect().height),
+        icon: icon ? Math.round(icon.getBoundingClientRect().width) : null,
+        chevron: option.querySelector('.onboarding-option-chevron') !== null,
+        note: option.querySelector('.onboarding-option-note')?.textContent ?? null
+      };
+    }));
+    expect(look.map((option) => option.option)).toEqual(['youtube', 'file', 'warmup', 'free-sing', 'home']);
+    for (const card of look.slice(0, 3)) {
+      expect({ background: card.background, radius: card.radius, icon: card.icon, chevron: card.chevron }).toEqual({ background: 'rgb(255, 255, 255)', radius: '16px', icon: 48, chevron: false });
+      expect(card.height).toBeGreaterThanOrEqual(64);
+      expect(card.note).not.toBeNull();
+    }
+    expect(look[0].border).toBe('2px rgb(45, 94, 198)');
+    expect(look[1].border).toBe('1px rgb(227, 224, 216)');
+    for (const row of look.slice(3)) {
+      expect({ background: row.background, icon: row.icon, chevron: row.chevron }).toEqual({ background: 'rgba(0, 0, 0, 0)', icon: null, chevron: true });
+      expect(row.height).toBeGreaterThanOrEqual(44);
+    }
+    const earphone = await page.locator('[data-onboarding-earphone]').evaluate((element) => ({ background: getComputedStyle(element).backgroundColor, icon: element.querySelector('svg') !== null }));
+    expect(earphone).toEqual({ background: 'rgb(255, 255, 255)', icon: true });
+  });
+
+  test('takes a press anywhere on a card: the right end of the warm-up card opens the warm-up program', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await useLanguage(page, 'ko-KR');
+    await instrumentMicrophone(page);
+    await page.goto('/');
+    await page.locator('[data-action="onboarding-next"]').click();
+    await page.locator('[data-action="onboarding-later"]').click();
+    await expect(onboardingStep(page, 3)).toBeVisible();
+    const box = await page.locator('.onboarding-option[data-option="warmup"]').boundingBox();
+    await page.mouse.click(box.x + box.width - 12, box.y + box.height / 2);
+    await expect(page.locator('[data-view="warmup-program"]')).toBeVisible();
+  });
+});
+
 test('goes on without the microphone on Later and opens the warm-up program from step 3', async ({ page }) => {
   await useLanguage(page, 'en-US');
   await instrumentMicrophone(page);
@@ -405,11 +464,12 @@ function textFitProblems(page, { oneLine = [], wraps = [] }) {
   }, { oneLineSelectors: oneLine, wrapSelectors: wraps });
 }
 
-const ONBOARDING_ONE_LINE = ['#onboarding-title', '[data-onboarding-progress]', '[data-action="onboarding-skip"]', '[data-view="onboarding"] .button-wide'];
+// The buttons of ① and ② are wide buttons; the ways to start of ③ are the names on its cards and rows (S1 mockup).
+const ONBOARDING_ONE_LINE = ['#onboarding-title', '[data-onboarding-progress]', '[data-action="onboarding-skip"]', '[data-view="onboarding"] .button-wide, [data-view="onboarding"] .onboarding-option-button'];
 const ONBOARDING_WRAPS = {
   1: ['[data-view="onboarding"] .kicker', '[data-onboarding-line]'],
   2: ['.onboarding-reasons li', '.onboarding-earphone'],
-  3: ['[data-onboarding-microphone-denied]', '[data-onboarding-youtube-note]', '[data-onboarding-earphone]']
+  3: ['[data-onboarding-microphone-denied]', '[data-onboarding-youtube-note]', '.onboarding-option-note', '[data-onboarding-earphone]']
 };
 
 // Redesign §4 R1-6 6개 언어 문구 맞춤: every step's body and buttons at 320 and 360 px, with the refused-microphone line.

@@ -3885,6 +3885,10 @@ export interface OnboardingCopy {
   homeOption: string;
   /** The line under the YouTube item of ③ (redesign §7 R2-2), whose label is the Home tile's. */
   youtubeOptionNote: string;
+  /** The lines under the file, warm-up and free sing items of ③ (redesign §4 S1 mockup). */
+  fileOptionNote: string;
+  warmupOptionNote: string;
+  freeSingOptionNote: string;
 }
 
 const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
@@ -3902,7 +3906,10 @@ const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
     startTitle: '어떻게 시작할까요?',
     microphoneDenied: '연습 화면에서 다시 허용할 수 있어요',
     homeOption: '홈으로',
-    youtubeOptionNote: 'YouTube에서 복사한 링크로 연습해요'
+    youtubeOptionNote: 'YouTube에서 복사한 링크로 연습해요',
+    fileOptionNote: 'MP3·녹음 파일 — 키 바꾸기와 기준 음 보기',
+    warmupOptionNote: '립트릴·허밍·스케일을 따라 해요',
+    freeSingOptionNote: '반주 없이 내 음정만 봐요'
   },
   en: {
     progressLabel: (step, total) => `Step ${step} of ${total}`,
@@ -3918,7 +3925,10 @@ const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
     startTitle: 'Choose how to start',
     microphoneDenied: 'You can allow it again in Practice',
     homeOption: 'Go to Home',
-    youtubeOptionNote: 'Practise with a link copied from YouTube.'
+    youtubeOptionNote: 'Practise with a link copied from YouTube.',
+    fileOptionNote: 'An MP3 or a recording: change the key, see the reference.',
+    warmupOptionNote: 'Lip trills, humming and scales to follow.',
+    freeSingOptionNote: 'See your pitch with no backing track.'
   },
   ja: {
     progressLabel: (step, total) => `${total}ステップ中${step}`,
@@ -3934,7 +3944,10 @@ const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
     startTitle: 'はじめ方を選ぶ',
     microphoneDenied: '練習画面でもう一度許可できます',
     homeOption: 'ホームへ',
-    youtubeOptionNote: 'YouTubeでコピーしたリンクで練習します。'
+    youtubeOptionNote: 'YouTubeでコピーしたリンクで練習します。',
+    fileOptionNote: 'MP3・録音ファイル。キーを変えて基準の音も見られます。',
+    warmupOptionNote: 'リップロール・ハミング・スケールをまねします。',
+    freeSingOptionNote: '伴奏なしで自分の音程だけを見ます。'
   },
   'zh-CN': {
     progressLabel: (step, total) => `第 ${step} 步，共 ${total} 步`,
@@ -3950,7 +3963,10 @@ const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
     startTitle: '选择开始方式',
     microphoneDenied: '可以在练习界面重新允许',
     homeOption: '前往首页',
-    youtubeOptionNote: '用从 YouTube 复制的链接练习。'
+    youtubeOptionNote: '用从 YouTube 复制的链接练习。',
+    fileOptionNote: 'MP3 或录音文件，可变调并查看基准音。',
+    warmupOptionNote: '跟着做唇颤音、哼鸣和音阶。',
+    freeSingOptionNote: '不用伴奏，只看自己的音准。'
   },
   'zh-TW': {
     progressLabel: (step, total) => `第 ${step} 步，共 ${total} 步`,
@@ -3966,7 +3982,10 @@ const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
     startTitle: '選擇開始方式',
     microphoneDenied: '可以在練習畫面重新允許',
     homeOption: '前往首頁',
-    youtubeOptionNote: '用從 YouTube 複製的連結練習。'
+    youtubeOptionNote: '用從 YouTube 複製的連結練習。',
+    fileOptionNote: 'MP3 或錄音檔，可變調並查看基準音。',
+    warmupOptionNote: '跟著做唇顫音、哼鳴和音階。',
+    freeSingOptionNote: '不用伴奏，只看自己的音準。'
   },
   es: {
     progressLabel: (step, total) => `Paso ${step} de ${total}`,
@@ -3982,7 +4001,10 @@ const onboardingMessages: Record<AppLocale, OnboardingCopy> = {
     startTitle: '¿Cómo quieres empezar?',
     microphoneDenied: 'Puedes permitirlo de nuevo en la práctica',
     homeOption: 'Ir a Inicio',
-    youtubeOptionNote: 'Practica con un enlace copiado de YouTube.'
+    youtubeOptionNote: 'Practica con un enlace copiado de YouTube.',
+    fileOptionNote: 'Un MP3 o una grabación: cambia el tono y ve la referencia.',
+    warmupOptionNote: 'Vibración de labios, tarareo y escalas para seguir.',
+    freeSingOptionNote: 'Ve tu afinación sin acompañamiento.'
   }
 };
 

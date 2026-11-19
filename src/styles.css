@@ -1336,3 +1336,24 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .range-summary { gap: var(--space-2); padding: var(--space-4); border-radius: var(--radius-lg); }
 .range-safety { background: var(--color-caution-surface); }
 .range-safety svg { flex: none; color: var(--color-review-high); }
+
+/* Redesign 2026-11 §4 S1 시안 (redesign-mockups/png/Onboarding.png), step ③: the three ways to start as white 16 px
+   cards with an icon well and a line under the name, the YouTube link first and outlined in blue; free sing and Home as
+   rows with a chevron; the earphone line as a card with its icon. The whole card takes the press of its button. */
+.onboarding-option { position: relative; display: grid; grid-template-columns: 3rem minmax(0, 1fr); align-items: center; gap: var(--space-3); min-block-size: 4.75rem; padding: var(--space-3) var(--space-4); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
+.onboarding-option[data-option="youtube"] { border: 0.125rem solid var(--color-primary); }
+.onboarding-option-icon { display: grid; place-items: center; inline-size: 3rem; block-size: 3rem; border-radius: 0.75rem; background: var(--color-icon-well); color: var(--color-ink); }
+.onboarding-option[data-option="youtube"] .onboarding-option-icon { background: var(--color-status-bg); color: var(--color-primary); }
+.onboarding-option-text { display: grid; gap: 0.125rem; min-inline-size: 0; }
+.onboarding-option-button { padding: 0; border: 0; background: transparent; color: var(--color-ink); font: inherit; font-size: 1.0625rem; font-weight: 800; line-height: 1.3; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.onboarding-option-button::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.onboarding-option-button:focus-visible { outline: none; }
+.onboarding-option:has(.onboarding-option-button:focus-visible) { box-shadow: var(--shadow-focus); }
+.onboarding-option:has(.onboarding-option-button:disabled) { opacity: 0.6; }
+.onboarding-option-button:disabled { cursor: default; }
+@media (hover: hover) { .onboarding-option:has(.onboarding-option-button:not(:disabled)):hover { background: var(--color-page); } }
+.onboarding-options .onboarding-option-note { margin: 0; font-size: 0.8125rem; }
+.onboarding-option-row { grid-template-columns: minmax(0, 1fr) auto; min-block-size: 4rem; border-color: transparent; background: transparent; }
+.onboarding-option-chevron { display: grid; color: var(--color-ink-muted); }
+.onboarding-earphone-card { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); color: var(--color-ink); }
+.onboarding-earphone-card svg { flex: none; color: var(--color-primary); }

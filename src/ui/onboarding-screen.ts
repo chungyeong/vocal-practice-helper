@@ -10,6 +10,13 @@ import { escapeAttribute, escapeHtml } from './practice-screen';
  * without the request.
  */
 
+const STROKE = 'viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+const LINK_ICON = `<svg ${STROKE}><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>`;
+const NOTE_ICON = `<svg ${STROKE}><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>`;
+const WAVE_ICON = `<svg ${STROKE}><path d="M3 12c2-4 4-4 6 0s4 4 6 0 4-4 6 0"/></svg>`;
+const CHEVRON_ICON = `<svg ${STROKE}><path d="M9 6l6 6-6 6"/></svg>`;
+const HEADPHONES_ICON = `<svg ${STROKE}><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/></svg>`;
+
 export type OnboardingStep = 1 | 2 | 3;
 export const ONBOARDING_STEPS = 3;
 
@@ -56,22 +63,37 @@ function microphoneStepMarkup(copy: OnboardingCopy, state: OnboardingScreenState
     + `<button class="button button-quiet button-wide" type="button" data-action="onboarding-later"${disabled}>${escapeHtml(copy.later)}</button></div>`;
 }
 
+/**
+ * ③ as the S1 mockup sets it: the three ways to start as white cards with an icon and a line under the name (the
+ * YouTube link first and outlined), then free sing and Home as rows with a chevron. The button holds only the name, so
+ * it keeps the name the Home tile gives it; the line under it describes it, and the whole card takes the press.
+ */
 function startStepMarkup(state: OnboardingScreenState, copy: OnboardingCopy, disabled: string): string {
   const library = libraryCopy(state.locale);
-  const option = (action: string, label: string, busy = false, describedBy = '') => `<button class="button button-secondary button-wide" type="button" data-action="${action}"${busy ? ' aria-busy="true"' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''}${disabled}>${escapeHtml(label)}</button>`;
+  const button = (action: string, label: string, noteId: string | null, busy = false) => `<button class="onboarding-option-button" type="button" data-action="${action}"${busy ? ' aria-busy="true"' : ''}${noteId ? ` aria-describedby="${noteId}"` : ''}${disabled}>${escapeHtml(label)}</button>`;
+  const card = (key: string, icon: string, action: string, label: string, note: string, busy = false) => {
+    const noteId = `onboarding-${key}-note`;
+    const marker = key === 'youtube' ? ' data-onboarding-youtube-note' : '';
+    return `<div class="onboarding-option" data-option="${key}"><span class="onboarding-option-icon" aria-hidden="true">${icon}</span>`
+      + `<div class="onboarding-option-text">${button(action, label, noteId, busy)}<p class="onboarding-option-note" id="${noteId}"${marker}>${escapeHtml(note)}</p></div></div>`;
+  };
+  const row = (key: string, action: string, label: string, note: string | null) => {
+    const noteId = note === null ? null : `onboarding-${key}-note`;
+    const line = note === null ? '' : `<p class="onboarding-option-note" id="${noteId}">${escapeHtml(note)}</p>`;
+    return `<div class="onboarding-option onboarding-option-row" data-option="${key}"><div class="onboarding-option-text">${button(action, label, noteId)}${line}</div><span class="onboarding-option-chevron" aria-hidden="true">${CHEVRON_ICON}</span></div>`;
+  };
   const denied = state.microphone === 'denied'
     ? `<p class="onboarding-denied" data-onboarding-microphone-denied>${escapeHtml(copy.microphoneDenied)}</p>`
     : '';
   return `<h1 id="onboarding-title">${escapeHtml(copy.startTitle)}</h1>${denied}`
     + '<div class="onboarding-options">'
-    + option('onboarding-youtube-link', youtubeCopy(state.locale).linkTile, false, 'onboarding-youtube-note')
-    + `<p class="onboarding-option-note" id="onboarding-youtube-note" data-onboarding-youtube-note>${escapeHtml(copy.youtubeOptionNote)}</p>`
-    + option('pick-song-file', library.fileTile, state.busy)
-    + option('open-warmup-program', library.warmupTile)
-    + option('start-free-sing', library.freeSingTile)
-    + option('onboarding-home', copy.homeOption)
+    + card('youtube', LINK_ICON, 'onboarding-youtube-link', youtubeCopy(state.locale).linkTile, copy.youtubeOptionNote)
+    + card('file', NOTE_ICON, 'pick-song-file', library.fileTile, copy.fileOptionNote, state.busy)
+    + card('warmup', WAVE_ICON, 'open-warmup-program', library.warmupTile, copy.warmupOptionNote)
+    + row('free-sing', 'start-free-sing', library.freeSingTile, copy.freeSingOptionNote)
+    + row('home', 'onboarding-home', copy.homeOption, null)
     + `</div>${songFileInputMarkup()}`
-    + `<p class="onboarding-earphone" data-onboarding-earphone>${escapeHtml(copy.earphoneGuide)}</p>`;
+    + `<p class="onboarding-earphone onboarding-earphone-card" data-onboarding-earphone>${HEADPHONES_ICON}<span>${escapeHtml(copy.earphoneGuide)}</span></p>`;
 }
 
 /** The Settings sheet that shows the microphone and earphone guide of ② again, without a permission request. */
