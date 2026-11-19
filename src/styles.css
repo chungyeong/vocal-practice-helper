@@ -39,7 +39,12 @@
   --color-on-danger: #ffffff;
   --color-status-bg: #dce6f5;
   --color-status-text: #244f8d;
-  --color-focus-surface: #152235;
+  --color-focus-surface: #10161f;
+  /* Redesign 2026-11 §5 시안: the card of the lane, the sheets and the bottom bar of Practice, a step lighter than its page,
+     and the play button in the light blue of the Home resume button. */
+  --color-focus-card: #18202b;
+  --color-focus-bar: #151c26;
+  --color-focus-play: #5b84f0;
   --color-focus-text: #f7f8fa;
   --color-focus-muted: #bdc9d7;
   --color-focus-line: #5c7591;
@@ -189,7 +194,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   --color-on-danger: #251117;
   --color-status-bg: #273f5d;
   --color-status-text: #e1edff;
-  --color-focus-surface: #172231;
+  --color-focus-surface: #10161f;
   --color-focus-text: #f5f4f0;
   --color-focus-muted: #c3cddb;
   --color-focus-line: #5d748f;
@@ -236,7 +241,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
     --color-on-danger: #251117;
     --color-status-bg: #273f5d;
     --color-status-text: #e1edff;
-    --color-focus-surface: #172231;
+    --color-focus-surface: #10161f;
     --color-focus-text: #f5f4f0;
     --color-focus-muted: #c3cddb;
     --color-focus-line: #5d748f;
@@ -522,7 +527,7 @@ input, select {
   color-scheme: dark;
   --color-page: var(--color-focus-surface);
   --color-surface: var(--color-focus-status);
-  --color-surface-raised: var(--color-focus-surface);
+  --color-surface-raised: var(--color-focus-card);
   --color-ink: var(--color-focus-text);
   --color-ink-muted: var(--color-focus-muted);
   --color-line: var(--color-focus-line);
@@ -646,7 +651,7 @@ input, select {
 .lane-rest[hidden], .lane-rest-note[hidden] { display: none; }
 .lane-rest-note { font-size: clamp(1.75rem, 10vw, 3rem); font-weight: 800; letter-spacing: -0.04em; line-height: 1.1; white-space: nowrap; }
 .lane-rest p { margin: 0; font-size: var(--text-base); font-variant-numeric: tabular-nums; font-weight: 750; }
-.lane-gate { position: absolute; inset: 0; z-index: 1; display: grid; align-content: center; justify-items: center; gap: var(--space-3); padding: var(--space-5); border-radius: inherit; background: var(--color-focus-surface); text-align: center; }
+.lane-gate { position: absolute; inset: 0; z-index: 1; display: grid; align-content: center; justify-items: center; gap: var(--space-3); padding: var(--space-5); border-radius: inherit; background: var(--color-focus-card); text-align: center; }
 .lane-gate h2, .lane-gate p { margin: 0; }
 .lane-gate h2 { font-size: var(--text-xl); }
 .lane-gate > p:not(.kicker) { color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
@@ -1149,3 +1154,20 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .my-songs-screen .detail-empty { padding-inline: var(--space-2); }
 .warmup-group .warmup-row { padding: var(--space-1) var(--space-1) var(--space-1) 0.875rem; }
 .my-songs-screen .empty-state { margin-block-end: 0; padding: var(--space-6) var(--space-4); border-radius: var(--radius-lg); background: var(--color-icon-well); text-align: center; }
+
+/* Redesign 2026-11 §5 시안 (redesign-mockups/png/Main.png, PracticeFile.png): Practice is near-black with the lane on a
+   card a step lighter and no frame; the range bar is a thin line under the waveform with the A and B handles as small
+   white tags, and the A and B buttons are quiet times at its two ends; the bottom bar sits on its own ground with the
+   play button in light blue. */
+.practice-media-track { border: 0; border-radius: var(--radius-md); }
+.practice-range-handle::after { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; display: grid; place-items: center; inline-size: 1.25rem; block-size: 1.375rem; margin: -0.6875rem 0 0 -0.625rem; border-radius: 0.3125rem; background: var(--color-focus-text); color: var(--color-focus-surface); font-size: 0.75rem; font-weight: 800; line-height: 1; content: "A"; }
+.practice-range-handle[data-range-handle="end"]::after { content: "B"; }
+.practice-ab-row { display: flex; justify-content: space-between; }
+.practice-ab { min-inline-size: 6.5rem; padding-inline: 0; border: 0; background: transparent; color: var(--color-ink); font-size: 0.8125rem; font-weight: 600; }
+.practice-ab[data-action="tap-range-start"] { justify-content: flex-start; text-align: start; }
+.practice-ab[data-action="tap-range-end"] { justify-content: flex-end; text-align: end; }
+@media (hover: hover) { .practice-ab:not(:disabled):hover { background: transparent; color: var(--color-primary); } }
+.practice-screen > .practice-lane, .practice-lane-scroll > .practice-lane { border: 0; border-radius: 1.25rem; background: var(--color-focus-card); }
+.practice-transport { background: var(--color-focus-bar); }
+.transport-play { background: var(--color-focus-play); color: var(--color-focus-surface); }
+@media (hover: hover) { .transport-play:not(:disabled):hover { background: var(--color-focus-play); filter: brightness(1.08); } }
