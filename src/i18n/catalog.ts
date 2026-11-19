@@ -4661,7 +4661,7 @@ const mrCatalogMessages: Record<AppLocale, MrCatalogCopy> = {
     hintWeb: 'YouTube에서 영상 링크를 복사해 붙여넣으세요'
   },
   en: {
-    entry: 'Pick from popular MRs',
+    entry: 'Popular MRs',
     back: '← Add by link',
     searchLabel: 'Search title or artist',
     loading: 'Loading the list…',
@@ -4709,7 +4709,7 @@ const mrCatalogMessages: Record<AppLocale, MrCatalogCopy> = {
     hintWeb: '在 YouTube 複製影片連結後貼到這裡。'
   },
   es: {
-    entry: 'Elegir entre MR populares',
+    entry: 'MR populares',
     back: '← Añadir con enlace',
     searchLabel: 'Buscar título o artista',
     loading: 'Cargando la lista…',

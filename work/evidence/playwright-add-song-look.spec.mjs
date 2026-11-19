@@ -6,12 +6,12 @@ import { entrancesEnded } from './entrances.mjs';
 // and its Open button on one 52 px row, the karaoke hint as a callout with an icon, and the file row with an icon well
 // and a chevron.
 
-function seed(page) {
-  return page.addInitScript(() => {
+function seed(page, language) {
+  return page.addInitScript((language) => {
     if (location.protocol === 'about:') {
       return;
     }
-    Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['ko-KR'] });
+    Object.defineProperty(navigator, 'languages', { configurable: true, get: () => [language] });
     const request = indexedDB.open('vocal-practice-helper', 3);
     request.addEventListener('upgradeneeded', () => {
       const database = request.result;
@@ -23,14 +23,14 @@ function seed(page) {
       request.transaction.objectStore('appSettings').put({ id: 'app-settings', onboardingCompleted: true });
     });
     request.addEventListener('success', () => request.result.close());
-  });
+  }, language);
 }
 
 test.use({ colorScheme: 'light' });
 
-async function openSheet(page, width, height) {
+async function openSheet(page, width, height, language = 'ko-KR') {
   await page.setViewportSize({ width, height });
-  await seed(page);
+  await seed(page, language);
   await page.goto('/');
   await page.locator('[data-action="open-youtube-link-sheet"]').click();
   await expect(page.locator('[data-sheet="add-song"]')).toBeVisible();
@@ -93,3 +93,26 @@ test('shows the karaoke hint as a callout with an icon and the file as a row wit
   await expect(file.locator('.sheet-option-chevron')).toHaveCount(1);
   await expect(file).toHaveText('내 파일 고르기');
 });
+
+test.describe('dark theme', () => {
+  test.use({ colorScheme: 'dark' });
+
+  test('darkens the screen behind the sheet rather than lightening it', async ({ page }) => {
+    await openSheet(page, 390, 844);
+    const backdrop = await page.locator('[data-sheet-layer="add-song"] .sheet-backdrop').evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(backdrop).toBe('rgb(16, 22, 31)');
+  });
+});
+
+// Each option row shows its whole name at 320 px in every language, never cut (the one-line check is in
+// playwright-mr-catalog.spec.mjs for the entry).
+for (const language of ['ko-KR', 'en-US', 'ja-JP', 'zh-CN', 'zh-TW', 'es-ES']) {
+  test(`shows the whole name of each option row at 320 px in ${language}`, async ({ page }) => {
+    await openSheet(page, 320, 640, language);
+    await expect(page.locator('html')).toHaveAttribute('lang', language.startsWith('zh') ? language : language.slice(0, 2));
+    const labels = page.locator('[data-sheet="add-song"] .sheet-option-label');
+    await expect(labels).toHaveCount(2);
+    const cut = await labels.evaluateAll((all) => all.filter((label) => label.scrollWidth > label.clientWidth || label.scrollHeight > label.clientHeight || label.getBoundingClientRect().right > label.closest('.sheet-option').getBoundingClientRect().right).map((label) => `${label.textContent} ${label.scrollWidth}/${label.clientWidth}`));
+    expect(cut).toEqual([]);
+  });
+}
