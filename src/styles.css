@@ -1201,7 +1201,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
    parts have no frames of their own, their titles are 15 px, and a choice of a few is one light strip with the chosen
    part white and outlined in blue. */
 .notebook-header { justify-content: flex-start; gap: var(--space-1); }
-.notebook-header > .button-quiet { flex: 0 0 var(--control-height); min-inline-size: var(--control-height); margin-inline-start: calc(var(--space-2) * -1); padding: 0; color: var(--color-ink); }
+.notebook-header > .button-quiet { flex: 0 0 var(--control-height); min-inline-size: var(--control-height); padding: 0; color: var(--color-ink); }
 .notebook-header > .button-quiet::before { inline-size: 0.625rem; block-size: 0.625rem; margin-inline-start: 0.25rem; border-block-end: 0.125rem solid currentColor; border-inline-start: 0.125rem solid currentColor; content: ""; transform: rotate(45deg); }
 .notebook-header .page-label { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; color: var(--color-ink); font-size: 1.0625rem; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .settings-page { gap: var(--space-6); }
