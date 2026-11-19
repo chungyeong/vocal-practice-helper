@@ -441,6 +441,45 @@ test.describe('the result look (seeded takes)', () => {
   });
 });
 
+// Redesign 2026-11 §6 S6 "시안 반영" (redesign-mockups/png/Compare.png), read from computed style and layout boxes.
+const compareLook = (page) => page.evaluate(() => {
+  const element = (selector) => document.querySelector(selector);
+  const box = (selector) => element(selector).getBoundingClientRect();
+  const graph = getComputedStyle(element('[data-compare-graph]'));
+  const change = element('.compare-change-text');
+  const check = element('[data-change-mark="✓"] .compare-change-mark');
+  return {
+    graph: { height: Math.round(box('[data-compare-graph]').height), radius: graph.borderTopLeftRadius, background: graph.backgroundColor, border: graph.borderTopColor },
+    cardRadius: getComputedStyle(element('[data-compare-card="now"]')).borderTopLeftRadius,
+    change: change ? { size: getComputedStyle(change).fontSize, weight: getComputedStyle(change).fontWeight } : null,
+    check: check ? getComputedStyle(check).color : null,
+    transportAtFoot: Math.abs(box('.compare-transport').bottom - box('[data-compare-layer]').bottom) < 1,
+    changesAboveTransport: element('[data-compare-changes]') ? box('[data-compare-changes]').bottom <= box('.compare-transport').top : null,
+    chosen: getComputedStyle(element('.compare-listen-option[aria-checked="true"]')).backgroundColor
+  };
+});
+
+test.describe('the comparison look (seeded takes)', () => {
+  test.use({ colorScheme: 'light' });
+
+  test('sets the taller graph on a white card, the changes in bold over the transport at the foot, and the check in green', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedStore(page, seededLibrary());
+    await openFullScreenFromMySongs(page, 'now');
+    await page.locator('[data-action="review-compare"]').click();
+    await expect(layer(page)).toBeVisible();
+    await entrancesEnded(page);
+    const look = await compareLook(page);
+    expect(look.graph.height).toBeGreaterThanOrEqual(230);
+    expect({ radius: look.graph.radius, background: look.graph.background, border: look.graph.border }).toEqual({ radius: '16px', background: 'rgb(255, 255, 255)', border: 'rgb(227, 224, 216)' });
+    expect(look.cardRadius).toBe('16px');
+    expect(look.change).toEqual({ size: '15px', weight: '700' });
+    expect(look.check).toBe('rgb(11, 122, 92)');
+    expect(look.transportAtFoot).toBe(true);
+    expect(look.changesAboveTransport).toBe(true);
+  });
+});
+
 test.describe('over Practice (real recording)', () => {
   async function songWithTwoTakes(page) {
     await seedStore(page, {});
@@ -488,6 +527,21 @@ test.describe('over Practice (real recording)', () => {
       expect(button.border).not.toBe('rgba(0, 0, 0, 0)');
       expect(button.background).toBe(pageColour);
     }
+  });
+
+  test('sets the comparison over Practice dark: the graph unframed on its card, the chosen listening part lit, the transport at the foot', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await songWithTwoTakes(page);
+    await page.locator('[data-action="review-compare"]').click();
+    await expect(layer(page)).toBeVisible();
+    await entrancesEnded(page);
+    const look = await compareLook(page);
+    expect(look.graph.height).toBeGreaterThanOrEqual(230);
+    expect(look.graph.border).toBe('rgba(0, 0, 0, 0)');
+    expect(look.graph.background).toBe('rgb(24, 32, 43)');
+    expect(look.chosen).toBe('rgb(47, 58, 75)');
+    expect(look.transportAtFoot).toBe(true);
   });
 
   test('opens from the sheet of the second take: the sheet closes, Practice stays paused under the layer, and closing returns to it', async ({ page }) => {

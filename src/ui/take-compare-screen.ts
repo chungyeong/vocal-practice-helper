@@ -4,7 +4,7 @@ import type { ChangeLine, CompareCard } from '../practice/take-compare';
 import { formatNoteName } from './note-notation';
 import { projectCompareGraph } from './pitch-chart';
 import { escapeAttribute, escapeHtml } from './practice-screen';
-import { curveRunMarkup, graphFrame, GRAPH_HEIGHT, GRAPH_WIDTH } from './take-review-sheet';
+import { curveRunMarkup, graphFrame, GRAPH_WIDTH } from './take-review-sheet';
 import { guideMarkup } from './take-guide-markup';
 import type { TakeCompareModel } from './take-compare-controller';
 
@@ -32,8 +32,8 @@ export function takeCompareLayerMarkup(model: TakeCompareModel, failedText: stri
   return `<div class="compare-layer" data-compare-layer role="dialog" aria-modal="true" aria-labelledby="compare-title">`
     + `<header class="compare-header"><button class="compare-back" type="button" data-action="close-compare" aria-label="${escapeAttribute(copy.closeLabel)}">${BACK_ICON}</button>`
     + `<div class="compare-heading"><h1 id="compare-title" data-compare-title>${escapeHtml(copy.title)}</h1><p data-compare-subtitle>${escapeHtml(copy.subtitle(model.songName, section, model.semitones))}</p></div></header>`
-    + `<div class="compare-body">${cardsMarkup(model)}${model.picking ? pickerMarkup(model) : ''}${graphMarkup(model)}${listenMarkup(model)}${transportMarkup(model)}`
-    + `<p class="compare-message" data-compare-message role="status">${model.failed ? escapeHtml(failedText) : ''}</p>${changesMarkup(model)}</div></div>`;
+    + `<div class="compare-body">${cardsMarkup(model)}${model.picking ? pickerMarkup(model) : ''}${graphMarkup(model)}${listenMarkup(model)}`
+    + `<p class="compare-message" data-compare-message role="status">${model.failed ? escapeHtml(failedText) : ''}</p>${changesMarkup(model)}${transportMarkup(model)}</div></div>`;
 }
 
 function spotsText(locale: AppLocale, card: CompareCard): string {
@@ -58,10 +58,15 @@ function pickerMarkup(model: TakeCompareModel): string {
   return `<div class="compare-picker" data-compare-picker role="group" aria-label="${escapeAttribute(copy.pickerTitle)}"><h2 class="compare-picker-title">${escapeHtml(copy.pickerTitle)}</h2><ul class="compare-choices">${rows}</ul></div>`;
 }
 
+/** The comparison graph is taller than the result graph (S6 mockup): the two lines are what the screen is about. */
+const COMPARE_GRAPH_HEIGHT = 260;
+const COMPARE_AXIS_ROOM = 24;
+
 function graphMarkup(model: TakeCompareModel): string {
   const copy = takeCompareCopy(model.locale);
   const { section } = model;
-  const frame = graphFrame(model.locale, model.notation);
+  const base = graphFrame(model.locale, model.notation);
+  const frame = { ...base, height: COMPARE_GRAPH_HEIGHT - base.top - COMPARE_AXIS_ROOM };
   const graph = projectCompareGraph({ startSec: section.startSec, endSec: section.endSec, ...model.graph }, frame);
   const right = frame.left + frame.width;
   const ticks = graph.axis.map((tick) => {
@@ -74,9 +79,9 @@ function graphMarkup(model: TakeCompareModel): string {
   const thenRuns = graph.thenCurve.map((run) => curveRunMarkup(run.points)).join('');
   const playheadX = graph.xAt(model.playheadSec).toFixed(1);
   const playhead = `<line data-compare-playhead x1="${playheadX}" x2="${playheadX}" y1="${frame.top}" y2="${frame.top + frame.height}" stroke="currentColor" stroke-width="2"/>`;
-  const axisTimes = `<text x="${frame.left}" y="${GRAPH_HEIGHT - 4}" fill="currentColor">0:00</text><text x="${right.toFixed(1)}" y="${GRAPH_HEIGHT - 4}" text-anchor="end" fill="currentColor">${formatReviewTime(section.endSec - section.startSec)}</text>`;
+  const axisTimes = `<text x="${frame.left}" y="${COMPARE_GRAPH_HEIGHT - 4}" fill="currentColor">0:00</text><text x="${right.toFixed(1)}" y="${COMPARE_GRAPH_HEIGHT - 4}" text-anchor="end" fill="currentColor">${formatReviewTime(section.endSec - section.startSec)}</text>`;
   const position = copy.position(formatReviewTime(model.playheadSec - section.startSec));
-  return `<svg class="compare-graph" data-compare-graph viewBox="0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}" role="img" aria-label="${escapeAttribute(copy.graphLabel)}" data-graph-start-sec="${section.startSec}" data-graph-end-sec="${section.endSec}" data-graph-left="${frame.left}" data-graph-width="${frame.width}">`
+  return `<svg class="compare-graph" data-compare-graph viewBox="0 0 ${GRAPH_WIDTH} ${COMPARE_GRAPH_HEIGHT}" role="img" aria-label="${escapeAttribute(copy.graphLabel)}" data-graph-start-sec="${section.startSec}" data-graph-end-sec="${section.endSec}" data-graph-left="${frame.left}" data-graph-width="${frame.width}">`
     + `<g class="take-review-axis">${ticks}${axisTimes}</g><g class="take-review-reference">${bars}</g>`
     + `<g class="compare-curve compare-curve-then" data-compare-curve="then">${thenRuns}</g><g class="compare-curve compare-curve-now" data-compare-curve="now">${nowRuns}</g>${playhead}</svg>`
     + `<p class="compare-position" data-compare-position>${escapeHtml(position)}</p>`;
