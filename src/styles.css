@@ -1302,7 +1302,8 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
    step title is 22 px, the card of a key is an unframed 20 px card with the target set large, the rows of the pattern
    are faint lines with the bars on them, the play button and "stop here" take the colours of the mockup, and the
    footer is set off by a hairline. */
-.warmup-step-title, .warmup-section-title, .warmup-finished-title { font-size: 1.375rem; font-weight: 800; }
+/* Only the step title of a running step is the mockup's 22 px: the end title keeps its size for its room at 320 px. */
+.warmup-step-title { font-size: 1.375rem; font-weight: 800; }
 .warmup-card, .warmup-breath { border: 0; border-radius: 1.25rem; background: var(--color-surface-raised); }
 .warmup-target-note { font-size: 2.5rem; letter-spacing: -0.02em; }
 .warmup-track { border-block: 0; background: linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--color-surface) calc(50% - 0.5px), var(--color-surface) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
