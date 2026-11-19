@@ -144,3 +144,16 @@ test('puts the tab bar on white', async ({ page }) => {
   await expect(page.locator('[data-tab-bar]')).toBeVisible();
   expect((await look(page.locator('[data-tab-bar]'))).background).toBe('rgb(255, 255, 255)');
 });
+
+test('keeps the empty message line a rendered live region, and shows a message written into it', async ({ page }) => {
+  await seed(page);
+  await page.goto('/');
+  const message = page.locator('.home-message');
+  await expect(message).toHaveAttribute('role', 'status');
+  const empty = await message.evaluate((element) => ({ boxes: element.getClientRects().length, display: getComputedStyle(element).display, height: element.getBoundingClientRect().height }));
+  expect(empty).toEqual({ boxes: 1, display: 'block', height: 0 });
+
+  await message.evaluate((element) => { element.textContent = '곡을 저장하지 못했어요.'; });
+  await expect(message).toBeVisible();
+  expect((await look(message)).height).toBeGreaterThan(0);
+});

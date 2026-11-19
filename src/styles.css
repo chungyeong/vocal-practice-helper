@@ -20,7 +20,6 @@
   --color-primary: #2d5ec6;
   /* Redesign 2026-11 §4 시안: the dark resume card of Home and the icon wells of rows. */
   --color-hero: #10161f;
-  --color-hero-inset: #18202b;
   --color-hero-ink: #f3f1ec;
   --color-hero-muted: #9aa6b5;
   --color-hero-action: #5b84f0;
@@ -171,7 +170,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   --color-line-strong: #708195;
   --color-primary: #8db3ff;
   --color-hero: #273244;
-  --color-hero-inset: #1c2533;
   --color-hero-ink: #f5f4f0;
   --color-hero-muted: #bac3cf;
   --color-hero-action: #8db3ff;
@@ -219,7 +217,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
     --color-line-strong: #708195;
     --color-primary: #8db3ff;
     --color-hero: #273244;
-    --color-hero-inset: #1c2533;
     --color-hero-ink: #f5f4f0;
     --color-hero-muted: #bac3cf;
     --color-hero-action: #8db3ff;
@@ -464,8 +461,10 @@ h2 {
 .tab-button[aria-current="page"] { color: var(--color-primary); }
 .tab-button:disabled { cursor: not-allowed; opacity: 0.55; }
 
-/* An empty message line takes no row of Home's grid, so no gap opens under the title line. */
-.home-message:empty { display: contents; }
+/* An empty message line keeps its box (a live region that appears with its text may not be announced) but takes no
+   height, and the next row pulls the grid gap back, so no gap opens under the title line. */
+.home-message:empty { min-block-size: 0; margin: 0; }
+.home-message:empty + * { margin-block-start: calc(-1 * var(--space-5)); }
 .home-message, .my-songs-message, .practice-message { min-block-size: var(--space-6); margin: var(--space-3) 0 0; color: var(--color-danger); font-size: var(--text-sm); line-height: var(--leading-body); }
 
 .status-pill, .practice-stage { border-radius: var(--radius-round); font-size: var(--text-xs); font-weight: 750; white-space: nowrap; }
