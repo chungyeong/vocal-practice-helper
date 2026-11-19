@@ -1218,7 +1218,8 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .settings-group .privacy-note p { margin: 0; }
 .settings-group .settings-row .button-secondary, .settings-group [data-contact-link] { justify-self: start; }
 .settings-group .theme-options { gap: 0.25rem; padding: 0.25rem; border-radius: var(--radius-md); background: var(--color-icon-well); }
-.settings-group .theme-option { border: var(--border-hairline) solid transparent; border-radius: 0.5rem; background: transparent; color: var(--color-ink-muted); font-weight: 700; }
+/* The text is centred and kept 12 px clear of the edges by its width, so the option gives no width to inline padding. */
+.settings-group .theme-option { padding-inline: 0; border: var(--border-hairline) solid transparent; border-radius: 0.5rem; background: transparent; color: var(--color-ink-muted); font-weight: 700; }
 .settings-group .theme-option[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-surface-raised); color: var(--color-primary); }
 @media (hover: hover) { .settings-group .theme-option:not(:disabled):not([aria-pressed="true"]):hover { background: transparent; color: var(--color-ink); } }
 .settings-group fieldset > p { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
