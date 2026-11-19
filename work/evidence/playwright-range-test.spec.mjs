@@ -203,6 +203,63 @@ async function readStoredRanges(page) {
   }));
 }
 
+// A full screen opens from its top, and the page is the height of the screen: opened from the foot of a scrolled
+// Settings, the header with its X is in view.
+test('opens from the foot of a scrolled Settings with its header in view and no page scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedStore(page, { settings: {} });
+  await page.goto('/');
+  await page.locator('[data-action="open-settings"]').click();
+  await page.locator('[data-action="open-range-test"]').scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await page.locator('[data-action="open-range-test"]').click();
+  await listening(page);
+  const at = await page.evaluate(() => ({
+    scroll: scrollY,
+    overflow: document.scrollingElement.scrollHeight - innerHeight,
+    header: document.querySelector('.range-header').getBoundingClientRect().top
+  }));
+  expect(at.scroll).toBe(0);
+  expect(at.overflow).toBeLessThanOrEqual(0);
+  expect(at.header).toBeGreaterThanOrEqual(0);
+});
+
+// Redesign 2026-11 §4 S10 "시안 반영" (redesign-mockups/png/RangeTest.png), read from computed style in the light theme.
+test.describe('the range test look', () => {
+  test.use({ colorScheme: 'light' });
+
+  test('sets the 22 px instruction, the ladder as one rounded bar with the note heard now marked, the 16 px summary card and the warm safety note', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedStore(page, { settings: {} });
+    await page.goto('/');
+    await page.locator('[data-action="open-settings"]').click();
+    await page.locator('[data-action="open-range-test"]').click();
+    await listening(page);
+    await singComfortable(page, G3, 55);
+    const look = await page.evaluate(() => {
+      const style = (selector, pseudo) => getComputedStyle(document.querySelector(selector), pseudo);
+      return {
+        instruction: style('[data-range-instruction]').fontSize,
+        top: style('.range-cell:first-child .range-cell-bar').borderTopLeftRadius,
+        bottom: style('.range-cell:last-child .range-cell-bar').borderBottomLeftRadius,
+        dot: style('.range-cell[data-current] .range-cell-bar', '::after').borderTopLeftRadius,
+        line: style('.range-cell[data-current] .range-cell-bar', '::before').content,
+        summary: style('[data-range-summary]').borderTopLeftRadius,
+        safety: style('.range-safety').backgroundColor,
+        icon: style('.range-safety svg').color
+      };
+    });
+    expect(look.instruction).toBe('22px');
+    expect(Number.parseFloat(look.top)).toBeGreaterThan(100);
+    expect(Number.parseFloat(look.bottom)).toBeGreaterThan(100);
+    expect(look.dot).toBe('50%');
+    expect(look.line).toBe('""');
+    expect(look.summary).toBe('16px');
+    expect(look.safety).toBe('rgb(251, 238, 227)');
+    expect(look.icon).toBe('rgb(168, 106, 0)');
+  });
+});
+
 test.describe('from Settings', () => {
   test('measures a low and a high stage with the real pitch pipeline, saves the range, shows it in Settings after a reload and clears it with all data', async ({ page }) => {
     await seedStore(page, { settings: {} });

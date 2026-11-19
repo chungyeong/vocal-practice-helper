@@ -3608,6 +3608,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     warmupProgram.open({ tests: rangeTests, stored: warmupProgramState });
     programEpoch = -1;
     navigate('warmup-program');
+    // A full screen opens from its top: the scroll of the screen it was opened from would hide its header.
+    window.scrollTo(0, 0);
     if (fromOnboarding) {
       completeOnboarding();
     }
@@ -3806,6 +3808,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     // Opened while the app is in the background (Practice was still ending), the microphone waits for the return.
     rangeTest.open(currentRangeTest(rangeTests), root.ownerDocument.visibilityState === 'hidden');
     navigate('range-test');
+    // A full screen opens from its top: the scroll of the screen it was opened from would hide its header.
+    window.scrollTo(0, 0);
   };
 
   /**
