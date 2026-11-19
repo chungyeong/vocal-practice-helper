@@ -14,12 +14,12 @@ type Locale = (typeof LOCALES)[number];
 // The count phrases keep each language's singular and plural (redesign §4 R1-4 내 곡).
 // The title line of My songs for 0, 1 and 2 songs, and the section and take counts for 0, 1 and 2.
 const COUNTS: Record<Locale, { headings: [string, string, string]; sections: [string, string, string]; takes: [string, string, string] }> = {
-  ko: { headings: ['내 곡 · 0곡 · 최근 연습 순', '내 곡 · 1곡 · 최근 연습 순', '내 곡 · 2곡 · 최근 연습 순'], sections: ['구간 0개', '구간 1개', '구간 2개'], takes: ['테이크 0개', '테이크 1개', '테이크 2개'] },
-  en: { headings: ['My songs · 0 songs · recent', 'My songs · 1 song · recent', 'My songs · 2 songs · recent'], sections: ['0 sections', '1 section', '2 sections'], takes: ['0 takes', '1 take', '2 takes'] },
-  ja: { headings: ['自分の曲 · 0曲 · 最近順', '自分の曲 · 1曲 · 最近順', '自分の曲 · 2曲 · 最近順'], sections: ['区間0個', '区間1個', '区間2個'], takes: ['テイク0件', 'テイク1件', 'テイク2件'] },
-  'zh-CN': { headings: ['我的歌曲 · 0 首 · 最近练习', '我的歌曲 · 1 首 · 最近练习', '我的歌曲 · 2 首 · 最近练习'], sections: ['0 个片段', '1 个片段', '2 个片段'], takes: ['0 条录音', '1 条录音', '2 条录音'] },
-  'zh-TW': { headings: ['我的歌曲 · 0 首 · 最近練習', '我的歌曲 · 1 首 · 最近練習', '我的歌曲 · 2 首 · 最近練習'], sections: ['0 個片段', '1 個片段', '2 個片段'], takes: ['0 條錄音', '1 條錄音', '2 條錄音'] },
-  es: { headings: ['Mis canciones · 0 · recientes', 'Mis canciones · 1 · recientes', 'Mis canciones · 2 · recientes'], sections: ['0 tramos', '1 tramo', '2 tramos'], takes: ['0 tomas', '1 toma', '2 tomas'] }
+  ko: { headings: ['내 곡 0곡 · 최근 연습 순', '내 곡 1곡 · 최근 연습 순', '내 곡 2곡 · 최근 연습 순'], sections: ['구간 0개', '구간 1개', '구간 2개'], takes: ['테이크 0개', '테이크 1개', '테이크 2개'] },
+  en: { headings: ['My songs 0 · recent', 'My songs 1 · recent', 'My songs 2 · recent'], sections: ['0 sections', '1 section', '2 sections'], takes: ['0 takes', '1 take', '2 takes'] },
+  ja: { headings: ['自分の曲 0曲 · 最近順', '自分の曲 1曲 · 最近順', '自分の曲 2曲 · 最近順'], sections: ['区間0個', '区間1個', '区間2個'], takes: ['テイク0件', 'テイク1件', 'テイク2件'] },
+  'zh-CN': { headings: ['我的歌曲 0 首 · 最近练习', '我的歌曲 1 首 · 最近练习', '我的歌曲 2 首 · 最近练习'], sections: ['0 个片段', '1 个片段', '2 个片段'], takes: ['0 条录音', '1 条录音', '2 条录音'] },
+  'zh-TW': { headings: ['我的歌曲 0 首 · 最近練習', '我的歌曲 1 首 · 最近練習', '我的歌曲 2 首 · 最近練習'], sections: ['0 個片段', '1 個片段', '2 個片段'], takes: ['0 條錄音', '1 條錄音', '2 條錄音'] },
+  es: { headings: ['Canciones 0 · recientes', 'Canciones 1 · recientes', 'Canciones 2 · recientes'], sections: ['0 tramos', '1 tramo', '2 tramos'], takes: ['0 tomas', '1 toma', '2 tomas'] }
 };
 
 const DAY_LABELS: Record<Locale, { today: string; yesterday: string; days: string; never: string; unknownTakes: string }> = {
@@ -169,7 +169,8 @@ describe('My songs and the add-song sheet (redesign §4 R1-4, S7 and S3)', () =>
     it('writes the title line with the count and the order, and the add button', async () => {
       await openMySongs([createTemplate(), createTemplate({ id: 'song-2', name: 'Verse' }), createWarmup()]);
 
-      expect(element('#my-songs-title').textContent).toBe('내 곡 · 2곡 · 최근 연습 순');
+      expect(element('#my-songs-title').textContent).toBe('내 곡 2곡 · 최근 연습 순');
+      expect(element('#my-songs-title .tab-title-meta').textContent).toBe('2곡 · 최근 연습 순');
       expect(element('[data-action="open-add-song-sheet"]').getAttribute('aria-label')).toBe('곡 추가');
       expect(element('[data-action="open-add-song-sheet"]').closest('header')?.contains(element('#my-songs-title'))).toBe(true);
     });

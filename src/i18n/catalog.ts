@@ -3556,7 +3556,9 @@ export interface LibraryCopy {
   takeCount(count: number): string;
   /** The take count when the takes could not be read: never 0. */
   takeCountUnknown: string;
-  mySongsHeading(count: number): string;
+  /** The My songs title, and the line beside it with the song count and the order (redesign §4 S7). */
+  mySongsTitle: string;
+  mySongsMeta(count: number): string;
   addSong: string;
   pickFile: string;
   mySongsEmpty: string;
@@ -3607,7 +3609,8 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     sectionCount: (count) => `구간 ${count}개`,
     takeCount: (count) => `테이크 ${count}개`,
     takeCountUnknown: '테이크 —',
-    mySongsHeading: (count) => `내 곡 · ${count}곡 · 최근 연습 순`,
+    mySongsTitle: '내 곡',
+    mySongsMeta: (count) => `${count}곡 · 최근 연습 순`,
     addSong: '곡 추가',
     pickFile: '내 파일 고르기',
     mySongsEmpty: '아직 곡이 없어요. +를 눌러 곡을 추가하세요.',
@@ -3652,7 +3655,8 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     sectionCount: (count) => `${count} ${pluralOf('en', count) === 'one' ? 'section' : 'sections'}`,
     takeCount: (count) => `${count} ${pluralOf('en', count) === 'one' ? 'take' : 'takes'}`,
     takeCountUnknown: '— takes',
-    mySongsHeading: (count) => `My songs · ${count} ${pluralOf('en', count) === 'one' ? 'song' : 'songs'} · recent`,
+    mySongsTitle: 'My songs',
+    mySongsMeta: (count) => `${count} · recent`,
     addSong: 'Add song',
     pickFile: 'Choose my file',
     mySongsEmpty: 'No songs yet. Tap + to add one.',
@@ -3697,7 +3701,8 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     sectionCount: (count) => `区間${count}個`,
     takeCount: (count) => `テイク${count}件`,
     takeCountUnknown: 'テイク—件',
-    mySongsHeading: (count) => `自分の曲 · ${count}曲 · 最近順`,
+    mySongsTitle: '自分の曲',
+    mySongsMeta: (count) => `${count}曲 · 最近順`,
     addSong: '曲を追加',
     pickFile: '自分のファイルを選ぶ',
     mySongsEmpty: 'まだ曲がありません。＋を押して曲を追加しましょう。',
@@ -3742,7 +3747,8 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     sectionCount: (count) => `${count} 个片段`,
     takeCount: (count) => `${count} 条录音`,
     takeCountUnknown: '— 条录音',
-    mySongsHeading: (count) => `我的歌曲 · ${count} 首 · 最近练习`,
+    mySongsTitle: '我的歌曲',
+    mySongsMeta: (count) => `${count} 首 · 最近练习`,
     addSong: '添加歌曲',
     pickFile: '选择我的文件',
     mySongsEmpty: '还没有歌曲。点 + 添加歌曲。',
@@ -3787,7 +3793,8 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     sectionCount: (count) => `${count} 個片段`,
     takeCount: (count) => `${count} 條錄音`,
     takeCountUnknown: '— 條錄音',
-    mySongsHeading: (count) => `我的歌曲 · ${count} 首 · 最近練習`,
+    mySongsTitle: '我的歌曲',
+    mySongsMeta: (count) => `${count} 首 · 最近練習`,
     addSong: '新增歌曲',
     pickFile: '選擇我的檔案',
     mySongsEmpty: '還沒有歌曲。點 + 新增歌曲。',
@@ -3833,7 +3840,8 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     takeCount: (count) => `${count} ${pluralOf('es', count) === 'one' ? 'toma' : 'tomas'}`,
     takeCountUnknown: '— tomas',
     // The count alone: with its noun the line does not fit beside "+" at 320 px.
-    mySongsHeading: (count) => `Mis canciones · ${count} · recientes`,
+    mySongsTitle: 'Canciones',
+    mySongsMeta: (count) => `${count} · recientes`,
     addSong: 'Añadir canción',
     pickFile: 'Elegir mi archivo',
     mySongsEmpty: 'Aún no hay canciones. Toca + para añadir una.',

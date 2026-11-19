@@ -164,7 +164,7 @@ describe('non-Korean locale coverage for the tabs, dialogs, result, and recovery
     openSongRow(root, 'template-1');
     await vi.waitFor(() => expect(root.querySelector('[data-action="open-take"]')).not.toBeNull());
 
-    for (const text of [copy.mySongsHeading(1), copy.sectionsTitle, copy.wholeSongAction, copy.takesTitle, copy.takeVideo, copy.renameAction, copy.deleteAction, copy.warmupGroupTitle]) {
+    for (const text of [copy.mySongsTitle, copy.mySongsMeta(1), copy.sectionsTitle, copy.wholeSongAction, copy.takesTitle, copy.takeVideo, copy.renameAction, copy.deleteAction, copy.warmupGroupTitle]) {
       expect(root.textContent).toContain(text);
     }
     expectNoKoreanInterface(root);
