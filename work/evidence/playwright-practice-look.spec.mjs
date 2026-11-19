@@ -73,9 +73,31 @@ for (const colorScheme of ['light', 'dark']) {
         const style = getComputedStyle(handle, '::after');
         return { content: style.content, background: style.backgroundColor };
       }));
+      // A sits just before its edge and B just after its own, so they never cover each other on a short range.
+      const sides = await page.evaluate(() => Array.from(document.querySelectorAll('[data-range-handle]'), (handle) => {
+        const box = handle.getBoundingClientRect();
+        const centre = box.left + box.width / 2;
+        const tag = getComputedStyle(handle, '::after');
+        const left = box.left + box.width / 2 + Number.parseFloat(tag.marginLeft);
+        return { endsAtCentre: Math.abs(left + Number.parseFloat(tag.width) - centre) < 1, startsAtCentre: Math.abs(left - centre) < 1 };
+      }));
+      expect(sides).toEqual([{ endsAtCentre: true, startsAtCentre: false }, { endsAtCentre: false, startsAtCentre: true }]);
       // The tags take the light text colour of Practice.
       const text = (await look(page, '[data-practice-title]')).color;
       expect(tags).toEqual([{ content: '"A"', background: text }, { content: '"B"', background: text }]);
     });
   });
 }
+
+test('keeps the B button inside the screen at 320 px when the system text is large', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await seed(page, { templates: [YT], last: 'yt-1' });
+  await page.goto('/');
+  await page.locator('[data-action="resume-practice"]').click();
+  await expect(page.locator('[data-practice-screen]')).toBeVisible();
+  // Android WebView scales rem with the system text size; 150 % stands for a large one.
+  await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+  await entrancesEnded(page);
+  const right = await page.evaluate(() => document.querySelector('[data-action="tap-range-end"]').getBoundingClientRect().right);
+  expect(right).toBeLessThanOrEqual(320);
+});

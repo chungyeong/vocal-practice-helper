@@ -45,6 +45,9 @@
   --color-focus-card: #18202b;
   --color-focus-bar: #151c26;
   --color-focus-play: #5b84f0;
+  /* Wells, fields and secondary buttons of Practice, and a chosen part of a segmented strip. */
+  --color-focus-well: #222b38;
+  --color-focus-lit: #2f3a4b;
   --color-focus-text: #f7f8fa;
   --color-focus-muted: #bdc9d7;
   --color-focus-line: #5c7591;
@@ -526,7 +529,7 @@ input, select {
 .app-shell[data-view="practice"] {
   color-scheme: dark;
   --color-page: var(--color-focus-surface);
-  --color-surface: var(--color-focus-status);
+  --color-surface: var(--color-focus-well);
   --color-surface-raised: var(--color-focus-card);
   --color-ink: var(--color-focus-text);
   --color-ink-muted: var(--color-focus-muted);
@@ -535,8 +538,8 @@ input, select {
   --color-primary: var(--color-focus-graph);
   --color-primary-hover: var(--color-focus-text);
   --color-on-primary: var(--color-focus-surface);
-  --color-secondary: var(--color-focus-status);
-  --color-secondary-hover: var(--color-focus-line);
+  --color-secondary: var(--color-focus-well);
+  --color-secondary-hover: var(--color-focus-lit);
   --color-on-secondary: var(--color-focus-text);
   --color-record: var(--color-focus-record);
   --color-status-bg: var(--color-focus-status);
@@ -1160,10 +1163,11 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
    white tags, and the A and B buttons are quiet times at its two ends; the bottom bar sits on its own ground with the
    play button in light blue. */
 .practice-media-track { border: 0; border-radius: var(--radius-md); }
-.practice-range-handle::after { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; display: grid; place-items: center; inline-size: 1.25rem; block-size: 1.375rem; margin: -0.6875rem 0 0 -0.625rem; border-radius: 0.3125rem; background: var(--color-focus-text); color: var(--color-focus-surface); font-size: 0.75rem; font-weight: 800; line-height: 1; content: "A"; }
-.practice-range-handle[data-range-handle="end"]::after { content: "B"; }
+.practice-range-handle::after { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; display: grid; place-items: center; inline-size: 1.25rem; block-size: 1.375rem; margin: -0.6875rem 0 0 -1.25rem; border-radius: 0.3125rem; background: var(--color-focus-text); color: var(--color-focus-surface); font-size: 0.75rem; font-weight: 800; line-height: 1; content: "A"; }
+/* A sits just before its edge and B just after its own, so the two never cover each other on a short range. */
+.practice-range-handle[data-range-handle="end"]::after { margin-inline-start: 0; content: "B"; }
 .practice-ab-row { display: flex; justify-content: space-between; }
-.practice-ab { min-inline-size: 6.5rem; padding-inline: 0; border: 0; background: transparent; color: var(--color-ink); font-size: 0.8125rem; font-weight: 600; }
+.practice-ab { flex: 0 1 6.5rem; min-inline-size: var(--control-height); padding-inline: 0; border: 0; background: transparent; color: var(--color-ink); font-size: 0.8125rem; font-weight: 600; }
 .practice-ab[data-action="tap-range-start"] { justify-content: flex-start; text-align: start; }
 .practice-ab[data-action="tap-range-end"] { justify-content: flex-end; text-align: end; }
 @media (hover: hover) { .practice-ab:not(:disabled):hover { background: transparent; color: var(--color-primary); } }
@@ -1171,3 +1175,21 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .practice-transport { background: var(--color-focus-bar); }
 .transport-play { background: var(--color-focus-play); color: var(--color-focus-surface); }
 @media (hover: hover) { .transport-play:not(:disabled):hover { background: var(--color-focus-play); filter: brightness(1.08); } }
+
+/* Redesign 2026-11 §5-1 S4a 시안 (redesign-mockups/png/PracticeSettings.png): in the Practice sheets a choice of a few
+   is one segmented strip on the page ground with the chosen part lit, steppers and fields are dark wells without a
+   frame, and the switch is lit blue. */
+.app-shell[data-view="practice"] .theme-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(3.5rem, 1fr)); gap: 0.25rem; padding: 0.25rem; border-radius: var(--radius-md); background: var(--color-focus-surface); }
+.app-shell[data-view="practice"] .theme-option { border: 0; border-radius: 0.5rem; background: transparent; color: var(--color-ink-muted); font-weight: 700; }
+.app-shell[data-view="practice"] .theme-option[aria-pressed="true"] { background: var(--color-focus-lit); color: var(--color-ink); }
+@media (hover: hover) { .app-shell[data-view="practice"] .theme-option:not(:disabled):not([aria-pressed="true"]):hover { background: transparent; color: var(--color-ink); } }
+.app-shell[data-view="practice"] .key-stepper-button { border: 0; border-radius: var(--radius-md); background: var(--color-focus-well); color: var(--color-ink); }
+.app-shell[data-view="practice"] .sheet-row select { border: 0; border-radius: var(--radius-md); background: var(--color-focus-well); }
+.app-shell[data-view="practice"] .sheet-switch[aria-checked="true"]::before { background: var(--color-focus-play); }
+/* S4b 시안 (redesign-mockups/png/Sections.png): the chosen section chip is lit blue, the section card is a well without a
+   frame, and the secondary buttons of the Practice sheets have no frame either. */
+.app-shell[data-view="practice"] .section-chip { border-color: transparent; background: var(--color-focus-well); }
+.app-shell[data-view="practice"] .section-chip[aria-pressed="true"] { border-color: var(--color-primary); background: #22304a; box-shadow: none; }
+.app-shell[data-view="practice"] .section-card { border: 0; background: var(--color-focus-well); }
+.app-shell[data-view="practice"] .section-card input { border: 0; background: var(--color-focus-card); }
+.app-shell[data-view="practice"] .sheet-body .button-secondary { border-color: transparent; }
