@@ -30,6 +30,10 @@ export interface MySongsScreenState {
 }
 
 const ICONS = {
+  info: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>',
+  list: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>',
+  file: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+  forward: '<svg class="sheet-option-chevron" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
   add: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   chevron: '<svg class="song-row-chevron" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
 } as const;
@@ -100,9 +104,9 @@ export function addSongSheetMarkup(state: AddSongSheetState): string {
   const link = `<div class="youtube-link-row" data-youtube-link-row><label class="youtube-link-field"><span class="visually-hidden">${escapeHtml(youtube.linkLabel)}</span><input name="youtube-link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="${escapeAttribute(youtube.linkPlaceholder)}" value="${escapeAttribute(state.linkDraft)}" data-sheet-control="youtube-link"></label>`
     + `<button class="button button-secondary" type="button" data-action="open-youtube-link" data-sheet-control="open-youtube-link">${escapeHtml(youtube.openLink)}</button></div>`
     + `<p class="sheet-message" data-youtube-link-message role="alert">${escapeHtml(state.linkMessage)}</p>`
-    + `<p class="sheet-hint" data-karaoke-hint>${escapeHtml(youtube.karaokeHint)}</p>`;
+    + `<p class="sheet-hint sheet-callout" data-karaoke-hint>${ICONS.info}<span>${escapeHtml(youtube.karaokeHint)}</span></p>`;
   const entry = state.catalog
-    ? `<button class="button button-secondary button-wide" type="button" data-patch-key="mr-entry" data-action="open-mr-catalog" data-sheet-control="mr-entry">${escapeHtml(mrCatalogCopy(state.locale).entry)}</button>`
+    ? `<button class="sheet-option" type="button" data-patch-key="mr-entry" data-action="open-mr-catalog" data-sheet-control="mr-entry"><span class="song-icon">${ICONS.list}</span><span class="sheet-option-label">${escapeHtml(mrCatalogCopy(state.locale).entry)}</span>${ICONS.forward}</button>`
     : '';
   return bottomSheetMarkup({
     id: 'add-song',
@@ -110,7 +114,7 @@ export function addSongSheetMarkup(state: AddSongSheetState): string {
     closeLabel: escapeAttribute(practiceScreenCopy(state.locale).closeSheet),
     body: listScreen !== null
       ? listScreen
-      : `<p class="sheet-message" data-add-song-message role="status">${escapeHtml(state.message)}</p>${copied}${link}${entry}<button class="button button-secondary button-wide" type="button" data-action="pick-song-file" data-sheet-control="pick-song-file">${escapeHtml(copy.pickFile)}</button>${fileInput}`
+      : `<p class="sheet-message" data-add-song-message role="status">${escapeHtml(state.message)}</p>${copied}${link}<div class="sheet-options">${entry}<button class="sheet-option" type="button" data-action="pick-song-file" data-sheet-control="pick-song-file"><span class="song-icon">${ICONS.file}</span><span class="sheet-option-label">${escapeHtml(copy.pickFile)}</span>${ICONS.forward}</button></div>${fileInput}`
   });
 }
 
