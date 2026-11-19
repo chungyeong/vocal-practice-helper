@@ -59,6 +59,7 @@
   --color-focus-curve-off: #f0b13e;
   --color-focus-reference: #8f98a3;
   --color-review-high: #a86a00;
+  --color-review-better: #0b7a5c;
   --color-range-comfort: #0f8a6a;
   --color-range-strain: #b6e0d2;
   --shadow-focus: 0 0 0 0.125rem var(--color-surface-raised), 0 0 0 0.25rem var(--color-primary);
@@ -209,6 +210,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   --color-focus-curve-off: #f2b84b;
   --color-focus-reference: #9aa3ad;
   --color-review-high: #f0b13e;
+  --color-review-better: #5ccf8e;
   --color-range-comfort: #4cc38a;
   --color-range-strain: #2c5c4a;
   --shadow-focus: 0 0 0 0.125rem var(--color-surface-raised), 0 0 0 0.25rem var(--color-primary);
@@ -256,6 +258,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
     --color-focus-curve-off: #f2b84b;
     --color-focus-reference: #9aa3ad;
     --color-review-high: #f0b13e;
+    --color-review-better: #5ccf8e;
     --color-range-comfort: #4cc38a;
     --color-range-strain: #2c5c4a;
     --shadow-focus: 0 0 0 0.125rem var(--color-surface-raised), 0 0 0 0.25rem var(--color-primary);
@@ -544,6 +547,8 @@ input, select {
   --color-record: var(--color-focus-record);
   --color-status-bg: var(--color-focus-status);
   --color-status-text: var(--color-focus-status-text);
+  --color-review-high: var(--color-focus-curve-off);
+  --color-review-better: var(--color-focus-curve-on);
   display: flex;
   flex-direction: column;
   min-block-size: 100vh;
@@ -1252,3 +1257,24 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .history-first { grid-column: 1; grid-row: 1; }
 .history-time { grid-column: 2; grid-row: 1; }
 .history-second { grid-column: 1 / -1; grid-row: 2; }
+
+/* Redesign 2026-11 §6 S5 시안 (redesign-mockups/png/Result.png): the count of the headline set large after its small
+   label; a line that says fewer spots than last time in the colour of a change for the better; the graph on the page
+   colour of the sheet (a white card on the full screen); the long notes as rows under the spot symbols; the two
+   secondary actions side by side while their labels fit, outlined on the dark sheet. */
+/* The full screen names the take as the sheet does: a small muted line over the headline, not a capped 12ch title. */
+.take-review-page .take-review-title { max-inline-size: none; margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 650; line-height: var(--leading-body); }
+.take-review-headline { font-size: 1.0625rem; line-height: 1.1; }
+.take-review-figure { font-size: 2.5rem; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.take-review-compare[data-review-trend="fewer"] { color: var(--color-review-better); font-weight: 700; }
+[data-sheet="take-review"] .take-review-graph { background: var(--color-page); }
+.take-review-page .take-review-graph { border: var(--border-hairline) solid var(--color-line); background: var(--color-surface-raised); }
+.take-review-long-notes { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.take-review-note-row { display: grid; grid-template-columns: 2.25rem 1rem minmax(0, 1fr); align-items: center; gap: var(--space-2); min-block-size: var(--control-height); padding: var(--space-1) 0; border-block-start: var(--border-hairline) solid var(--color-line); }
+.take-review-note-row p { margin: 0; }
+.note-mark { color: var(--color-ink-muted); text-align: center; }
+.note-mark[data-note-mark="steady"] { color: var(--color-review-better); }
+.note-mark[data-note-mark="droop"] { color: var(--color-primary); }
+.take-review-pair { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.take-review-actions .take-review-pair > .button { flex: 1 1 0; inline-size: auto; min-inline-size: max-content; }
+.app-shell[data-view="practice"] [data-sheet="take-review"] .take-review-pair > .button-secondary { border-color: var(--color-line); background: var(--color-page); }

@@ -533,8 +533,11 @@ export interface TakeReviewCopy {
   sheetLabel: string;
   /** The section name (or its A–B times) and the take number; no number when the takes could not be read. */
   title(name: string, ordinal: number | null): string;
-  headline(spots: number): string;
-  headlineCompared(previous: number, current: number): string;
+  /**
+   * The headline in three parts read as one line, the middle part the count the result shows large (redesign §6 S5
+   * mockup); `previous` is the spot count of the last take of the same section and key, or null.
+   */
+  headline(previous: number | null, current: number): readonly [string, string, string];
   /** The change in spots since the last take: negative is fewer. */
   compareLine(delta: number): string;
   noSpots: string;
@@ -557,8 +560,7 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
   ko: {
     sheetLabel: '이번 테이크 결과',
     title: (name, ordinal) => (ordinal === null ? name : `${name} · ${ordinal}번째로 부른 것`),
-    headline: (spots) => `벗어난 곳 ${spots}곳`,
-    headlineCompared: (previous, current) => `벗어난 곳 ${previous} → ${current}곳`,
+    headline: (previous, current) => ['벗어난 곳 ', previous === null ? `${current}곳` : `${previous} → ${current}곳`, ''],
     compareLine: (delta) => (delta === 0 ? '지난번과 같아요' : `지난번보다 ${Math.abs(delta)}곳 ${delta < 0 ? '줄었어요' : '늘었어요'}`),
     noSpots: '반음 넘게 벗어난 곳은 없었어요',
     spotWord: (step, direction) => (step === 'other' ? '다른 음이었어요' : direction === 'low' ? '반음쯤 낮았어요' : '반음쯤 높았어요'),
@@ -578,8 +580,7 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
   en: {
     sheetLabel: 'Result of this take',
     title: (name, ordinal) => (ordinal === null ? name : `${name} · take ${ordinal}`),
-    headline: (spots) => `${spots} ${spots === 1 ? 'spot' : 'spots'} off pitch`,
-    headlineCompared: (previous, current) => `Off-pitch spots ${previous} → ${current}`,
+    headline: (previous, current) => (previous === null ? ['', `${current}`, ` ${current === 1 ? 'spot' : 'spots'} off pitch`] : ['Off-pitch spots ', `${previous} → ${current}`, '']),
     compareLine: (delta) => (delta === 0 ? 'Same as last time' : `${Math.abs(delta)} ${delta < 0 ? 'fewer' : 'more'} than last time`),
     noSpots: 'Nothing strayed by more than a semitone',
     spotWord: (step, direction) => (step === 'other' ? 'was another note' : direction === 'low' ? 'was quite low' : 'was quite high'),
@@ -599,8 +600,7 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
   ja: {
     sheetLabel: 'このテイクの結果',
     title: (name, ordinal) => (ordinal === null ? name : `${name} · ${ordinal}回目`),
-    headline: (spots) => `外れた箇所 ${spots}か所`,
-    headlineCompared: (previous, current) => `外れた箇所 ${previous} → ${current}か所`,
+    headline: (previous, current) => ['外れた箇所 ', previous === null ? `${current}か所` : `${previous} → ${current}か所`, ''],
     compareLine: (delta) => (delta === 0 ? '前回と同じです' : `前回より${Math.abs(delta)}か所${delta < 0 ? '減りました' : '増えました'}`),
     noSpots: '半音を超えて外れた箇所はありませんでした',
     spotWord: (step, direction) => (step === 'other' ? '違う音でした' : direction === 'low' ? '半音ほど低かったです' : '半音ほど高かったです'),
@@ -620,8 +620,7 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
   'zh-CN': {
     sheetLabel: '本次录音的结果',
     title: (name, ordinal) => (ordinal === null ? name : `${name} · 第 ${ordinal} 次`),
-    headline: (spots) => `偏离处 ${spots} 处`,
-    headlineCompared: (previous, current) => `偏离处 ${previous} → ${current} 处`,
+    headline: (previous, current) => ['偏离处 ', previous === null ? `${current} 处` : `${previous} → ${current} 处`, ''],
     compareLine: (delta) => (delta === 0 ? '与上次相同' : `比上次${delta < 0 ? '少' : '多'}了 ${Math.abs(delta)} 处`),
     noSpots: '没有偏离超过半音的地方',
     spotWord: (step, direction) => (step === 'other' ? '当时是另一个音' : direction === 'low' ? '当时低了约半音' : '当时高了约半音'),
@@ -641,8 +640,7 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
   'zh-TW': {
     sheetLabel: '本次錄音的結果',
     title: (name, ordinal) => (ordinal === null ? name : `${name} · 第 ${ordinal} 次`),
-    headline: (spots) => `偏離處 ${spots} 處`,
-    headlineCompared: (previous, current) => `偏離處 ${previous} → ${current} 處`,
+    headline: (previous, current) => ['偏離處 ', previous === null ? `${current} 處` : `${previous} → ${current} 處`, ''],
     compareLine: (delta) => (delta === 0 ? '與上次相同' : `比上次${delta < 0 ? '少' : '多'}了 ${Math.abs(delta)} 處`),
     noSpots: '沒有偏離超過半音的地方',
     spotWord: (step, direction) => (step === 'other' ? '當時是另一個音' : direction === 'low' ? '當時低了約半音' : '當時高了約半音'),
@@ -662,8 +660,7 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
   es: {
     sheetLabel: 'Resultado de esta toma',
     title: (name, ordinal) => (ordinal === null ? name : `${name} · toma ${ordinal}`),
-    headline: (spots) => `${spots} ${spots === 1 ? 'punto desviado' : 'puntos desviados'}`,
-    headlineCompared: (previous, current) => `Puntos desviados ${previous} → ${current}`,
+    headline: (previous, current) => (previous === null ? ['', `${current}`, ` ${current === 1 ? 'punto desviado' : 'puntos desviados'}`] : ['Puntos desviados ', `${previous} → ${current}`, '']),
     compareLine: (delta) => (delta === 0 ? 'Igual que la última vez' : `${Math.abs(delta)} ${delta < 0 ? 'menos' : 'más'} que la última vez`),
     noSpots: 'Nada se desvió más de un semitono',
     spotWord: (step, direction) => (step === 'other' ? 'fue otra nota' : direction === 'low' ? 'estuvo muy bajo' : 'estuvo muy alto'),

@@ -10,9 +10,9 @@ function lines(locale: AppLocale): Record<string, string> {
     sheetLabel: copy.sheetLabel,
     title: copy.title('Chorus', 3),
     titleWithoutNumber: copy.title('Chorus', null),
-    headline: copy.headline(2),
-    headlineOne: copy.headline(1),
-    headlineCompared: copy.headlineCompared(5, 2),
+    headline: copy.headline(null, 2).join(''),
+    headlineOne: copy.headline(null, 1).join(''),
+    headlineCompared: copy.headline(5, 2).join(''),
     fewer: copy.compareLine(-3),
     more: copy.compareLine(2),
     same: copy.compareLine(0),
@@ -84,8 +84,8 @@ describe('the take review copy', () => {
 
   it('words the Korean lines as the SDD gives them', () => {
     const copy = takeReviewCopy('ko');
-    expect(copy.headline(2)).toBe('벗어난 곳 2곳');
-    expect(copy.headlineCompared(5, 2)).toBe('벗어난 곳 5 → 2곳');
+    expect(copy.headline(null, 2).join('')).toBe('벗어난 곳 2곳');
+    expect(copy.headline(5, 2).join('')).toBe('벗어난 곳 5 → 2곳');
     expect(copy.compareLine(-3)).toBe('지난번보다 3곳 줄었어요');
     expect(copy.compareLine(3)).toBe('지난번보다 3곳 늘었어요');
     expect(copy.compareLine(0)).toBe('지난번과 같아요');
@@ -109,15 +109,23 @@ describe('the take review copy', () => {
     expect(text).not.toMatch(/%|점수|등급|잘했|훌륭|score|grade|great|good job|excellent|perfect|スコア|点|等級|评分|分数|成績|calificaci|puntuaci|¡bien|genial/i);
   });
 
+  it.each(APP_LOCALES)('sets the count, and only the count, in the middle part of the headline (%s)', (locale) => {
+    const copy = takeReviewCopy(locale);
+    const [, single] = copy.headline(null, 2);
+    const [, compared] = copy.headline(5, 2);
+    expect(single).toMatch(/^2\D*$/);
+    expect(compared).toMatch(/^5 → 2\D*$/);
+  });
+
   it.each(APP_LOCALES)('writes the one-spot headline in the singular where the language has one (%s)', (locale) => {
     const copy = takeReviewCopy(locale);
     if (locale === 'en') {
-      expect(copy.headline(1)).toBe('1 spot off pitch');
-      expect(copy.headline(2)).toBe('2 spots off pitch');
+      expect(copy.headline(null, 1).join('')).toBe('1 spot off pitch');
+      expect(copy.headline(null, 2).join('')).toBe('2 spots off pitch');
     }
     if (locale === 'es') {
-      expect(copy.headline(1)).toBe('1 punto desviado');
-      expect(copy.headline(3)).toBe('3 puntos desviados');
+      expect(copy.headline(null, 1).join('')).toBe('1 punto desviado');
+      expect(copy.headline(null, 3).join('')).toBe('3 puntos desviados');
     }
   });
 });
@@ -132,7 +140,7 @@ describe('the take review copy says which way and how much in every language', (
       fewer: copy.compareLine(-3),
       more: copy.compareLine(3),
       same: copy.compareLine(0),
-      compared: copy.headlineCompared(5, 2),
+      compared: copy.headline(5, 2).join(''),
       longNotes: copy.longNotes(3, 2)
     };
   };
