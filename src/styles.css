@@ -529,7 +529,9 @@ input, select {
    the media area, the lane, the status line and the transport stacked; the lane takes the height left down to
    200 px, below which the page scrolls. The page draws under the system bars, so the header and the transport
    keep their insets. */
-.app-shell[data-view="practice"] {
+/* Practice and the warm-up program (S9 mockup, redesign-mockups/png/Warmup.png) are dark in either theme. */
+.app-shell[data-view="practice"],
+.app-shell[data-view="warmup-program"] {
   color-scheme: dark;
   --color-page: var(--color-focus-surface);
   --color-surface: var(--color-focus-well);
@@ -549,6 +551,8 @@ input, select {
   --color-status-text: var(--color-focus-status-text);
   --color-review-high: var(--color-focus-curve-off);
   --color-review-better: var(--color-focus-curve-on);
+}
+.app-shell[data-view="practice"] {
   display: flex;
   flex-direction: column;
   min-block-size: 100vh;
@@ -1293,3 +1297,18 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .compare-changes li[data-change-mark="✓"] .compare-change-mark { color: var(--color-review-better); }
 .app-shell[data-view="practice"] .compare-listen-option { color: var(--color-ink-muted); }
 .app-shell[data-view="practice"] .compare-listen-option[aria-checked="true"] { background: var(--color-focus-lit); color: var(--color-ink); }
+
+/* Redesign 2026-11 §6 R4 S9 시안 (redesign-mockups/png/Warmup.png): the warm-up program is dark like Practice; its
+   step title is 22 px, the card of a key is an unframed 20 px card with the target set large, the rows of the pattern
+   are faint lines with the bars on them, the play button and "stop here" take the colours of the mockup, and the
+   footer is set off by a hairline. */
+/* Only the step title of a running step is the mockup's 22 px: the end title keeps its size for its room at 320 px. */
+.warmup-step-title { font-size: 1.375rem; font-weight: 800; }
+.warmup-card, .warmup-breath { border: 0; border-radius: 1.25rem; background: var(--color-surface-raised); }
+.warmup-target-note { font-size: 2.5rem; letter-spacing: -0.02em; }
+.warmup-track { border-block: 0; background: linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--color-surface) calc(50% - 0.5px), var(--color-surface) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
+.warmup-bar { border: var(--border-hairline) solid var(--color-line); background: var(--color-focus-lit); }
+.warmup-bar[data-current] { border-color: var(--color-primary); }
+.warmup-pause { background: var(--color-focus-play); color: var(--color-focus-surface); }
+.warmup-stop { color: var(--color-review-high); }
+.warmup-footer { border-block-start: var(--border-hairline) solid var(--color-surface); }

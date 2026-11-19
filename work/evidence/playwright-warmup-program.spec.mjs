@@ -153,6 +153,38 @@ test.beforeEach(async ({ page, context }, testInfo) => {
   await fakeMicrophone(page);
 });
 
+// Redesign 2026-11 §6 R4 S9 "시안 반영" (redesign-mockups/png/Warmup.png), read from computed style in the light
+// theme at 390×844: the warm-up is dark like Practice, with the mockup's card, play button and "stop here".
+test.describe('the warm-up look', () => {
+  test.use({ colorScheme: 'light' });
+
+  test('is dark in the light theme, with an unframed 20 px card, the 22 px step title, the blue play button and an orange "stop here"', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedStore(page, { settings: { rangeTests: [WIDE_RANGE] } });
+    await intoFirstKey(page);
+    await expect(page.locator('[data-action="warmup-stop-here"]')).toBeVisible();
+    const look = await page.evaluate(() => {
+      const style = (selector) => getComputedStyle(document.querySelector(selector));
+      return {
+        shell: style('.app-shell').backgroundColor,
+        card: { border: style('[data-warmup-card]').borderTopWidth, radius: style('[data-warmup-card]').borderTopLeftRadius, background: style('[data-warmup-card]').backgroundColor },
+        title: style('.warmup-step-title').fontSize,
+        target: style('.warmup-target-note').fontSize,
+        pause: style('[data-action="warmup-pause"]').backgroundColor,
+        stop: style('[data-action="warmup-stop-here"]').color
+      };
+    });
+    expect(look).toEqual({
+      shell: 'rgb(16, 22, 31)',
+      card: { border: '0px', radius: '20px', background: 'rgb(24, 32, 43)' },
+      title: '22px',
+      target: '40px',
+      pause: 'rgb(91, 132, 240)',
+      stop: 'rgb(240, 177, 62)'
+    });
+  });
+});
+
 test.describe('the entries and the start screen', () => {
   test('opens from the Home tile as a full screen with no tab bar, lists the steps and the whole length, and asks for no microphone', async ({ page }) => {
     await seedStore(page, { settings: { rangeTests: [WIDE_RANGE] } });
