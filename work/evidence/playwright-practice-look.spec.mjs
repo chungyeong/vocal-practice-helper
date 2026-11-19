@@ -69,7 +69,9 @@ for (const colorScheme of ['light', 'dark']) {
       for (const edge of ['start', 'end']) {
         expect(await look(page, `[data-action="tap-range-${edge}"]`)).toMatchObject({ background: 'rgba(0, 0, 0, 0)', borderWidth: '0px' });
       }
-      const tags = await page.locator('[data-range-handle]').evaluateAll((handles) => handles.map((handle) => {
+      // Read in one evaluate by selector: a handle the screen redraws between a locator's query and its read is detached
+      // there, and a detached element has no computed style.
+      const tags = await page.evaluate(() => Array.from(document.querySelectorAll('[data-range-handle]'), (handle) => {
         const style = getComputedStyle(handle, '::after');
         return { content: style.content, background: style.backgroundColor };
       }));
