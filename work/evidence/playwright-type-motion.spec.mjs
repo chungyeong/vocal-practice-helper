@@ -170,12 +170,38 @@ const contentEntrances = (locator) => locator.evaluate((element) => {
   return [...seen.values()];
 });
 
+/**
+ * Holds each entrance where it starts, so a slow machine (a loaded CI runner) cannot let a 220 ms entrance end before
+ * the test reads it; releaseEntrances lets the held ones and any later ones run to their end.
+ */
+const holdEntrances = (page) => page.addInitScript(() => {
+  document.addEventListener('animationstart', (event) => {
+    if (!event.animationName.startsWith('enter-') || globalThis.entrancesReleased) {
+      return;
+    }
+    for (const animation of event.target.getAnimations()) {
+      if (animation.animationName === event.animationName) {
+        animation.pause();
+      }
+    }
+  }, true);
+});
+const releaseEntrances = (page) => page.evaluate(() => {
+  globalThis.entrancesReleased = true;
+  for (const animation of document.getAnimations()) {
+    if (animation instanceof CSSAnimation && animation.animationName.startsWith('enter-') && animation.playState === 'paused') {
+      animation.play();
+    }
+  }
+});
+
 test.describe('motion', () => {
   test.use({ contextOptions: { reducedMotion: 'no-preference' } });
 
   test.beforeEach(async ({ page }) => {
     await deviceLanguage(page, 'ko-KR');
     await seedSettings(page, { onboardingCompleted: true });
+    await holdEntrances(page);
   });
 
   test('does not move the first screen, fades in the content of a screen that opens, by its opacity alone, and the one back returns to', async ({ page }) => {
@@ -197,6 +223,7 @@ test.describe('motion', () => {
     expect(await contentEntrances(shell)).toEqual([{ name: 'enter-fade', duration: 220, properties: ['opacity'] }]);
 
     // An ended entrance leaves nothing on the page: no animation kept filling an opacity (and a stacking context).
+    await releaseEntrances(page);
     await entrancesEnded(page);
     expect(await contentEntrances(shell)).toEqual([]);
   });
