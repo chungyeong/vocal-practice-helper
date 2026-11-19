@@ -39,6 +39,9 @@ const ICONS = {
   freeSing: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
   youtube: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg>',
   play: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
+  resume: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>',
+  fileSmall: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+  youtubeSmall: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg>',
   home: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>',
   history: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7.5V12l3 2"/></svg>',
   songs: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>'
@@ -124,7 +127,7 @@ function resumeCardMarkup(templates: readonly PracticeTemplate[], lastPractice: 
   const copy = libraryCopy(locale);
   const template = resumeSongOf(templates, lastPractice);
   if (!template) {
-    return `<p class="resume-card resume-card-empty" data-resume-empty>${escapeHtml(copy.resumeEmpty)}</p>`;
+    return `<p class="resume-card resume-card-empty" data-resume-empty>${ICONS.file}<span>${escapeHtml(copy.resumeEmpty)}</span></p>`;
   }
   const durationSec = template.source.durationSec;
   const section = findMatchingSection(template.sections ?? [], template.segment, durationSec);
@@ -132,7 +135,7 @@ function resumeCardMarkup(templates: readonly PracticeTemplate[], lastPractice: 
   return `<section class="resume-card" data-resume-card aria-labelledby="resume-title"><p class="kicker" id="resume-title">${escapeHtml(copy.resumeTitle)}</p>`
     + `<strong class="resume-name" data-resume-name data-user-copy>${escapeHtml(template.name)}</strong>`
     + `<p class="resume-meta"><span data-resume-range data-user-copy>${escapeHtml(range)}</span><span data-resume-summary>${escapeHtml(resumeSummary(template, copy))}</span></p>`
-    + `<button class="button button-primary button-wide" type="button" data-action="resume-practice" data-resume-template-id="${escapeAttribute(template.id)}">${escapeHtml(copy.resumeAction)}</button></section>`;
+    + `<button class="button button-primary button-wide" type="button" data-action="resume-practice" data-resume-template-id="${escapeAttribute(template.id)}">${ICONS.resume}${escapeHtml(copy.resumeAction)}</button></section>`;
 }
 
 /**
@@ -159,7 +162,8 @@ function recentSongsMarkup(templates: readonly PracticeTemplate[], locale: AppLo
     // A YouTube song has no key to sum up (redesign §7 R2-1, My songs and Home).
     const parts = [sourceBadgeText(song, locale), copy.sectionCount(song.sections?.length ?? 0)];
     const summary = (isYouTubeTemplate(song) ? parts : [...parts, copy.keySummary(song.semitoneShift)]).join(' · ');
-    return `<li class="recent-song" data-recent-song><span class="row-main"><strong data-recent-name data-user-copy>${escapeHtml(song.name)}</strong><small data-recent-summary>${escapeHtml(summary)}</small></span>`
+    const icon = isYouTubeTemplate(song) ? ICONS.youtubeSmall : ICONS.fileSmall;
+    return `<li class="recent-song" data-recent-song><span class="song-icon" aria-hidden="true">${icon}</span><span class="row-main"><strong data-recent-name data-user-copy>${escapeHtml(song.name)}</strong><small data-recent-summary>${escapeHtml(summary)}</small></span>`
       + `<button class="round-play" type="button" data-action="open-template" data-template-id="${escapeAttribute(song.id)}" aria-label="${escapeAttribute(copy.openSong(song.name))}">${ICONS.play}</button></li>`;
   }).join('');
   return `<section class="recent-songs" data-recent-songs aria-labelledby="recent-title"><div class="tab-section-heading"><h2 id="recent-title" class="tab-section-title">${escapeHtml(copy.recentTitle)}</h2><button class="button button-quiet" type="button" data-action="open-my-songs">${escapeHtml(copy.seeAll)}</button></div><ul class="song-list">${rows}</ul></section>`;
