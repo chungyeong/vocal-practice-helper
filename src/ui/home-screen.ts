@@ -193,8 +193,9 @@ export function adChoiceSheetMarkup(state: AdChoiceSheetState): string {
     title: escapeHtml(copy.sheetTitle),
     closeLabel: '',
     dismissible: false,
-    body: `<p class="sheet-copy">${escapeHtml(copy.sheetFreeBody)}</p><p class="sheet-copy">${escapeHtml(copy.sheetChoiceBody)}</p>`
-      + `<div class="ad-choice-actions" role="group" aria-label="${escapeAttribute(copy.choiceGroupLabel)}">${choice('accepted', copy.personalisedOption, 'button-primary')}${choice('declined', copy.nonPersonalisedOption, 'button-secondary')}</div>`
+    // Redesign §4 S12 mockup: what the two choices mean sits in a quiet well, and the two choices are equal buttons.
+    body: `<p class="sheet-copy">${escapeHtml(copy.sheetFreeBody)}</p><p class="sheet-copy ad-choice-explain">${escapeHtml(copy.sheetChoiceBody)}</p>`
+      + `<div class="ad-choice-actions" role="group" aria-label="${escapeAttribute(copy.choiceGroupLabel)}">${choice('accepted', copy.personalisedOption, 'button-primary')}${choice('declined', copy.nonPersonalisedOption, 'button-primary')}</div>`
       + `<p class="sheet-message" data-ad-choice-message role="alert">${escapeHtml(state.message)}</p>`
       + state.privacyLink
       + `<p class="sheet-hint">${escapeHtml(copy.sheetChangeLater)}</p>`
