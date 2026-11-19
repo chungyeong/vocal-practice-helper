@@ -4498,7 +4498,7 @@ const youtubeMessages: Record<AppLocale, YouTubeCopy> = {
     addFailed: 'The song could not be added. Try again.'
   },
   ja: {
-    linkTile: 'YouTubeリンク',
+    linkTile: 'YouTube',
     linkLabel: 'YouTubeリンク',
     linkPlaceholder: 'リンクを貼り付け',
     openLink: '開く',
