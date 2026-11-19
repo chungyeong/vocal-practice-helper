@@ -68,3 +68,33 @@ test('lights the chosen section chip in blue and draws the section card as a fra
   expect(await look(page, '.section-card')).toMatchObject({ background: 'rgb(34, 43, 56)', borderWidth: '0px' });
   expect((await look(page, '[data-sheet="range"] .sheet-body .button-secondary')).border).toBe('rgba(0, 0, 0, 0)');
 });
+
+test('keeps the focus ring on the chosen section chip', async ({ page }) => {
+  await page.locator('[data-action="open-range-sheet"]').click();
+  await expect(page.locator('[data-sheet="range"]')).toBeVisible();
+  await entrancesEnded(page);
+  await page.locator('.section-chip[aria-pressed="true"]').focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  const focused = await page.evaluate(() => {
+    const chip = document.querySelector('.section-chip[aria-pressed="true"]');
+    return { focused: chip.matches(':focus-visible'), shadow: getComputedStyle(chip).boxShadow };
+  });
+  expect(focused.focused).toBe(true);
+  expect(focused.shadow).not.toBe('none');
+});
+
+// A YouTube song shows no recommended key chip, so one is placed in the sheet as practice-screen.ts draws a pressed one.
+test('keeps the blue border of a pressed key chip among the frameless secondary buttons', async ({ page }) => {
+  await page.locator('[data-action="open-practice-settings"]').click();
+  await expect(page.locator('[data-sheet="practice-settings"]')).toBeVisible();
+  await entrancesEnded(page);
+  const borders = await page.evaluate(() => {
+    const body = document.querySelector('[data-sheet="practice-settings"] .sheet-body');
+    body.insertAdjacentHTML('beforeend', '<button class="button button-secondary key-chip key-chip-pressed" type="button" id="pressed-chip">−2</button><button class="button button-secondary key-chip" type="button" id="plain-chip">−2</button>');
+    const border = (id) => getComputedStyle(document.getElementById(id)).borderTopColor;
+    return { pressed: border('pressed-chip'), plain: border('plain-chip') };
+  });
+  expect(borders.plain).toBe('rgba(0, 0, 0, 0)');
+  expect(borders.pressed).toBe('rgb(144, 183, 255)');
+});

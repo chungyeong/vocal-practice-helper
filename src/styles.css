@@ -1192,4 +1192,6 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .app-shell[data-view="practice"] .section-chip[aria-pressed="true"] { border-color: var(--color-primary); background: #22304a; box-shadow: none; }
 .app-shell[data-view="practice"] .section-card { border: 0; background: var(--color-focus-well); }
 .app-shell[data-view="practice"] .section-card input { border: 0; background: var(--color-focus-card); }
-.app-shell[data-view="practice"] .sheet-body .button-secondary { border-color: transparent; }
+.app-shell[data-view="practice"] .sheet-body .button-secondary:not(.key-chip-pressed) { border-color: transparent; }
+/* The chosen section chip keeps the focus ring of every control. */
+.app-shell[data-view="practice"] .section-chip[aria-pressed="true"]:focus-visible { box-shadow: var(--shadow-focus); }
