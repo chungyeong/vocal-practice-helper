@@ -320,7 +320,7 @@ test('keeps the Home title, the tiles, the tabs and the My songs heading on one 
     problems.push(...(await oneLineProblems(page, ['#home-title', '.start-tile > span', '.tab-button > span', '#new-start-title', '#recent-title'])).map((problem) => `${locale} home: ${problem}`));
     await tab(page, 'open-my-songs').click();
     await expect(page.locator('[data-song-row]')).toHaveCount(2);
-    problems.push(...(await oneLineProblems(page, ['#my-songs-title', '.tab-button > span'])).map((problem) => `${locale} my songs: ${problem}`));
+    problems.push(...(await oneLineProblems(page, ['#my-songs-title > span', '.tab-button > span'])).map((problem) => `${locale} my songs: ${problem}`));
     await tab(page, 'open-history').click();
     await expect(page.locator('[data-history-screen]')).toBeVisible();
     problems.push(...(await oneLineProblems(page, ['#history-title', '.tab-button > span', '.history-ranges .tab-section-title', '.history-ranges .button', '.history-range-empty'])).map((problem) => `${locale} history: ${problem}`));

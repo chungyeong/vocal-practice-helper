@@ -2,7 +2,7 @@ import { catalogSearchUrl, filterMrCatalog, type MrCatalogItem } from '../catalo
 import { recentOrder, relativeDayLabel } from '../domain/library';
 import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
 import { libraryCopy, mrCatalogCopy, practiceScreenCopy, youtubeCopy, type AppLocale, type LibraryCopy } from '../i18n/catalog';
-import type { PracticeTemplate, RecordingSummary } from '../storage/local-store';
+import { isYouTubeTemplate, type PracticeTemplate, type RecordingSummary } from '../storage/local-store';
 import { bottomSheetMarkup } from './bottom-sheet';
 import { songFileInputMarkup, sourceBadgeText } from './home-screen';
 import { escapeAttribute, escapeHtml, rangeText } from './practice-screen';
@@ -30,6 +30,8 @@ export interface MySongsScreenState {
 }
 
 const ICONS = {
+  youtube: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg>',
+  play: '<svg class="detail-row-play" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
   info: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>',
   list: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>',
   file: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
@@ -41,7 +43,7 @@ const ICONS = {
 export function mySongsScreenMarkup(state: MySongsScreenState): string {
   const copy = libraryCopy(state.locale);
   const songs = recentOrder(state.templates.filter((template) => template.type === 'song'));
-  const header = `<header class="tab-header"><h1 id="my-songs-title" class="tab-title">${escapeHtml(copy.mySongsHeading(songs.length))}</h1><button class="button button-quiet icon-button" type="button" data-action="open-add-song-sheet" aria-haspopup="dialog" aria-label="${escapeAttribute(copy.addSong)}">${ICONS.add}</button></header>`;
+  const header = `<header class="tab-header"><h1 id="my-songs-title" class="tab-title"><span>${escapeHtml(copy.mySongsTitle)}</span> <span class="tab-title-meta">${escapeHtml(copy.mySongsMeta(songs.length))}</span></h1><button class="button button-quiet icon-button" type="button" data-action="open-add-song-sheet" aria-haspopup="dialog" aria-label="${escapeAttribute(copy.addSong)}">${ICONS.add}</button></header>`;
   const message = '<p class="my-songs-message" role="status"></p>';
   // Without songs only the empty hint shows where the songs are; warm-ups made earlier stay reachable below it.
   const songsPart = songs.length === 0
@@ -183,10 +185,12 @@ function songRowMarkup(song: PracticeTemplate, state: MySongsScreenState, copy: 
   const takes = Array.isArray(state.takes) ? state.takes.filter((take) => take.templateId === song.id) : null;
   const takeCount = takes ? copy.takeCount(takes.length) : copy.takeCountUnknown;
   const summary = `${copy.sectionCount(song.sections?.length ?? 0)} · ${takeCount} · ${dayLabel(song.lastPracticedAt, state.now, state.locale, copy)}`;
-  const meta = `<span class="song-row-meta"><span class="source-badge" data-source-badge>${escapeHtml(sourceBadgeText(song, state.locale))}</span><span data-song-summary>${escapeHtml(summary)}</span></span>`;
+  const badge = `<span class="source-badge${isYouTubeTemplate(song) ? ' source-badge-youtube' : ''}" data-source-badge>${escapeHtml(sourceBadgeText(song, state.locale))}</span>`;
+  const meta = `<span class="song-row-meta"><span data-song-summary>${escapeHtml(summary)}</span></span>`;
+  const icon = `<span class="song-icon" aria-hidden="true">${isYouTubeTemplate(song) ? ICONS.youtube : ICONS.file}</span>`;
   const head = state.renaming?.templateId === song.id
-    ? `<div class="song-row-head song-row-renaming"><label class="song-rename"><span class="visually-hidden">${escapeHtml(copy.renameLabel)}</span><input name="song-name" value="${escapeAttribute(state.renaming.draft)}" autocomplete="off" enterkeyhint="done"></label>${meta}</div>`
-    : `<button class="song-row-head song-row-toggle" type="button" data-action="toggle-song-row" aria-expanded="${expanded}"><span class="row-main"><strong data-song-name data-user-copy>${escapeHtml(song.name)}</strong>${meta}</span>${ICONS.chevron}</button>`;
+    ? `<div class="song-row-head song-row-renaming"><label class="song-rename"><span class="visually-hidden">${escapeHtml(copy.renameLabel)}</span><input name="song-name" value="${escapeAttribute(state.renaming.draft)}" autocomplete="off" enterkeyhint="done"></label><span class="song-row-meta">${badge}<span data-song-summary>${escapeHtml(summary)}</span></span></div>`
+    : `<button class="song-row-head song-row-toggle" type="button" data-action="toggle-song-row" aria-expanded="${expanded}">${icon}<span class="row-main"><span class="song-row-title"><strong data-song-name data-user-copy>${escapeHtml(song.name)}</strong>${badge}</span>${meta}</span>${ICONS.chevron}</button>`;
   return `<li class="song-row" data-song-row="${id}" data-patch-key="song-${id}">${head}${expanded ? songDetailMarkup(song, takes, state.locale, copy) : ''}</li>`;
 }
 
@@ -196,7 +200,7 @@ function songDetailMarkup(song: PracticeTemplate, takes: readonly RecordingSumma
   const sections = song.sections ?? [];
   const sectionRows = sections.length === 0
     ? `<p class="detail-empty" data-no-sections>${escapeHtml(copy.noSections)}</p>`
-    : `<ul class="detail-list">${sections.map((section) => `<li><button class="detail-row" type="button" data-action="open-section" data-template-id="${id}" data-section-id="${escapeAttribute(section.id)}"><span class="detail-row-line"><strong data-section-name data-user-copy>${escapeHtml(section.name)}</strong><span class="detail-time" data-section-times>${rangeText(section)}</span></span>${section.memo ? `<small data-section-memo data-user-copy>${escapeHtml(section.memo)}</small>` : ''}</button></li>`).join('')}</ul>`;
+    : `<ul class="detail-list">${sections.map((section) => `<li><button class="detail-row" type="button" data-action="open-section" data-template-id="${id}" data-section-id="${escapeAttribute(section.id)}"><span class="detail-row-bar" aria-hidden="true"></span><span class="detail-row-text"><span class="detail-row-line"><strong data-section-name data-user-copy>${escapeHtml(section.name)}</strong><span class="detail-time" data-section-times>${rangeText(section)}</span></span>${section.memo ? `<small data-section-memo data-user-copy>${escapeHtml(section.memo)}</small>` : ''}</span>${ICONS.play}</button></li>`).join('')}</ul>`;
   return `<div class="song-detail" data-song-detail>`
     + `<section class="detail-group"><h3>${escapeHtml(copy.sectionsTitle)}</h3>${sectionRows}<button class="button button-secondary button-wide" type="button" data-action="open-whole-song" data-template-id="${id}">${escapeHtml(copy.wholeSongAction)}</button></section>`
     + `<section class="detail-group"><h3>${escapeHtml(copy.takesTitle)}</h3>${takeRowsMarkup(takes, locale, copy)}</section>`
@@ -213,7 +217,7 @@ function takeRowsMarkup(takes: readonly RecordingSummary[] | null, locale: AppLo
     return `<p class="detail-empty" data-take-empty>${escapeHtml(copy.noTakes)}</p>`;
   }
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
-  const rows = [...takes].sort((left, right) => right.createdAt - left.createdAt).map((take) => `<li><button class="detail-row" type="button" data-action="open-take" data-recording-id="${escapeAttribute(take.id)}"><span class="detail-row-line"><span>${escapeHtml(date.format(new Date(take.createdAt)))}</span><span class="detail-time">${takeDuration(take.durationMs)} · ${escapeHtml(take.hasVideo ? copy.takeVideo : copy.takeAudio)}</span></span></button></li>`).join('');
+  const rows = [...takes].sort((left, right) => right.createdAt - left.createdAt).map((take) => `<li><button class="detail-row" type="button" data-action="open-take" data-recording-id="${escapeAttribute(take.id)}"><span class="detail-row-text"><span class="detail-row-line"><span>${escapeHtml(date.format(new Date(take.createdAt)))}</span><span class="detail-time">${takeDuration(take.durationMs)} · ${escapeHtml(take.hasVideo ? copy.takeVideo : copy.takeAudio)}</span></span></span>${ICONS.play}</button></li>`).join('');
   return `<ul class="detail-list">${rows}</ul>`;
 }
 
