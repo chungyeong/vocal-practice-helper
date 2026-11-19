@@ -1195,3 +1195,39 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .app-shell[data-view="practice"] .sheet-body .button-secondary:not(.key-chip-pressed) { border-color: transparent; }
 /* The chosen section chip keeps the focus ring of every control. */
 .app-shell[data-view="practice"] .section-chip[aria-pressed="true"]:focus-visible { box-shadow: var(--shadow-focus); }
+
+/* Redesign 2026-11 §4 S11 시안 (redesign-mockups/png/Settings.png): the back button leads with a chevron and the page
+   name follows it; each group is a small muted title over one white card whose parts are divided by hairlines; the
+   parts have no frames of their own, their titles are 15 px, and a choice of a few is one light strip with the chosen
+   part white and outlined in blue. */
+.notebook-header { justify-content: flex-start; gap: var(--space-1); }
+.notebook-header > .button-quiet { flex: 0 0 var(--control-height); min-inline-size: var(--control-height); padding: 0; color: var(--color-ink); }
+.notebook-header > .button-quiet::before { inline-size: 0.625rem; block-size: 0.625rem; margin-inline-start: 0.25rem; border-block-end: 0.125rem solid currentColor; border-inline-start: 0.125rem solid currentColor; content: ""; transform: rotate(45deg); }
+.notebook-header .page-label { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; color: var(--color-ink); font-size: 1.0625rem; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.settings-page { gap: var(--space-6); }
+.settings-group { gap: 0; }
+.settings-group-title { margin: 0 0 var(--space-2) var(--space-1); color: var(--color-ink-muted); font-size: 0.8125rem; font-weight: 700; }
+.settings-group > :not(.settings-group-title) { margin: 0; padding: var(--space-4) var(--space-3); border: var(--border-hairline) solid var(--color-line); border-block-start-width: 0; border-radius: 0; background: var(--color-surface-raised); }
+.settings-group > .settings-group-title + * { border-block-start-width: var(--border-hairline); border-start-start-radius: var(--radius-lg); border-start-end-radius: var(--radius-lg); }
+.settings-group > :last-child { border-end-start-radius: var(--radius-lg); border-end-end-radius: var(--radius-lg); }
+.settings-group fieldset { min-inline-size: 0; }
+.settings-group fieldset legend { float: left; inline-size: 100%; margin: 0; padding: 0; color: var(--color-ink); font-size: 0.9375rem; font-weight: 700; }
+.settings-group fieldset legend + * { clear: both; }
+.settings-group :is(fieldset, .privacy-note) { display: grid; gap: var(--space-3); }
+.settings-group .privacy-note h3 { margin: 0; font-size: 0.9375rem; font-weight: 700; }
+.settings-group .privacy-note p { margin: 0; }
+.settings-group .settings-row .button-secondary, .settings-group [data-contact-link] { justify-self: start; }
+.settings-group .theme-options { gap: 0.25rem; padding: 0.25rem; border-radius: var(--radius-md); background: var(--color-icon-well); }
+/* The text is centred and kept 12 px clear of the edges by its width, so the option gives no width to inline padding. */
+.settings-group .theme-option { padding-inline: 0; border: var(--border-hairline) solid transparent; border-radius: 0.5rem; background: transparent; color: var(--color-ink-muted); font-weight: 700; }
+.settings-group .theme-option[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-surface-raised); color: var(--color-primary); }
+@media (hover: hover) { .settings-group .theme-option:not(:disabled):not([aria-pressed="true"]):hover { background: transparent; color: var(--color-ink); } }
+.settings-group fieldset > p { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
+/* Three in one row while each has 4.75 rem; larger system text gives them fewer columns. */
+.settings-group .theme-options:has(> [data-theme-option]) { grid-template-columns: repeat(auto-fit, minmax(4.75rem, 1fr)); }
+.settings-group .theme-options > [data-theme-option] { grid-column: auto; }
+/* In the narrower card a saved recording keeps room for its name: its buttons go under it, to the end, once the name
+   would have less than 9 rem beside them. */
+.settings-group .recovery-row { flex-wrap: wrap; }
+.settings-group .recovery-row > .row-main { flex: 1 1 9rem; }
+.settings-group .recovery-row > div { margin-inline-start: auto; }

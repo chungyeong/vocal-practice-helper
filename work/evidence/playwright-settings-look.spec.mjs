@@ -1,0 +1,102 @@
+import { test, expect } from '@playwright/test';
+import { entrancesEnded } from './entrances.mjs';
+
+// Redesign 2026-11 §4 S11 "시안 반영" (redesign-mockups/png/Settings.png), read from computed style and layout boxes at
+// 390×844 in the light theme: the back button with a chevron and the page name as the title, each group a small muted
+// title over one white card, the parts without frames of their own, and a choice of a few as one light strip with the
+// chosen part white and outlined in blue (the theme's three in one row).
+
+function seed(page, { templates = [], last = null } = {}) {
+  return page.addInitScript(([templates, last]) => {
+    if (location.protocol === 'about:') {
+      return;
+    }
+    Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['ko-KR'] });
+    const request = indexedDB.open('vocal-practice-helper', 3);
+    request.addEventListener('upgradeneeded', () => {
+      const database = request.result;
+      for (const [name, keyPath] of [['templates', 'id'], ['blobs', 'key'], ['recordings', 'id'], ['activeRecordings', 'id'], ['appSettings', 'id']]) {
+        database.createObjectStore(name, { keyPath });
+      }
+      request.transaction.objectStore('recordings').createIndex('byTemplateId', 'templateId');
+      database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
+      request.transaction.objectStore('appSettings').put({ id: 'app-settings', onboardingCompleted: true });
+      if (last) {
+        request.transaction.objectStore('appSettings').put({ id: 'last-practice', templateId: last });
+      }
+      for (const template of templates) {
+        request.transaction.objectStore('templates').put(template);
+      }
+    });
+    request.addEventListener('success', () => request.result.close());
+  }, [templates, last]);
+}
+
+test.use({ colorScheme: 'light' });
+
+const look = (page, selector) => page.evaluate((selector) => {
+  const element = document.querySelector(selector);
+  const style = getComputedStyle(element);
+  const box = element.getBoundingClientRect();
+  return {
+    background: style.backgroundColor, color: style.color, border: style.borderTopColor, borderWidth: style.borderTopWidth, radius: style.borderTopLeftRadius,
+    fontSize: style.fontSize, fontWeight: style.fontWeight, top: Math.round(box.top), left: Math.round(box.left), width: Math.round(box.width)
+  };
+}, selector);
+
+test.beforeEach(async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seed(page);
+  await page.goto('/');
+  await page.locator('[data-action="open-settings"]').click();
+  await expect(page.locator('.settings-page')).toBeVisible();
+  await entrancesEnded(page);
+});
+
+test('goes back with a chevron named by where it goes, and sets the page name beside it as a 17 px title', async ({ page }) => {
+  const back = page.locator('.notebook-header > .button-quiet');
+  await expect(back).toHaveAccessibleName('홈');
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.notebook-header > .button-quiet'), '::before').content)).toBe('""');
+  const title = await look(page, '.notebook-header .page-label');
+  expect({ fontSize: title.fontSize, fontWeight: title.fontWeight, color: title.color }).toEqual({ fontSize: '17px', fontWeight: '800', color: 'rgb(23, 35, 52)' });
+  const backBox = await back.boundingBox();
+  expect(title.left).toBeGreaterThanOrEqual(Math.round(backBox.x + backBox.width));
+});
+
+// The longest back and page names of a subpage are those of a saved take opened from Settings in es: back to
+// "Configuración", page "Resultado". The header carries them here so they meet the 320 px width.
+test('keeps the back button and the page name apart at 320 px with the longest names', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => {
+    const back = document.querySelector('.notebook-header > .button-quiet');
+    (back.querySelector('.visually-hidden') ?? back).textContent = 'Configuración';
+    document.querySelector('.notebook-header .page-label').textContent = 'Resultado';
+  });
+  const rects = await page.evaluate(() => {
+    const back = document.querySelector('.notebook-header > .button-quiet').getBoundingClientRect();
+    const title = document.querySelector('.notebook-header .page-label');
+    return { backRight: back.right, titleLeft: title.getBoundingClientRect().left, titleFits: title.scrollWidth <= title.clientWidth };
+  });
+  expect(rects.titleLeft).toBeGreaterThanOrEqual(rects.backRight);
+  expect(rects.titleFits).toBe(true);
+});
+
+test('sets each group as a small muted title over one white card whose parts have no frames of their own', async ({ page }) => {
+  const title = await look(page, '#settings-group-general');
+  expect({ fontSize: title.fontSize, color: title.color }).toEqual({ fontSize: '13px', color: 'rgb(91, 102, 118)' });
+  const first = await look(page, '[data-settings-group="general"] > .language-settings');
+  expect({ background: first.background, radius: first.radius, borderWidth: first.borderWidth }).toEqual({ background: 'rgb(255, 255, 255)', radius: '16px', borderWidth: '1px' });
+  // The second part continues the card: no top border of its own and square corners; the hairline above it divides.
+  const second = await look(page, '[data-settings-group="general"] > .theme-settings');
+  expect({ background: second.background, radius: second.radius }).toEqual({ background: 'rgb(255, 255, 255)', radius: '0px' });
+  const legend = await look(page, '.language-settings legend');
+  expect({ fontSize: legend.fontSize, fontWeight: legend.fontWeight }).toEqual({ fontSize: '15px', fontWeight: '700' });
+});
+
+test('shows a choice of a few as one light strip with the chosen part white and outlined in blue, the three themes in one row', async ({ page }) => {
+  expect((await look(page, '.theme-settings .theme-options')).background).toBe('rgb(240, 238, 232)');
+  const chosen = await look(page, '.theme-settings [aria-pressed="true"]');
+  expect({ background: chosen.background, border: chosen.border, color: chosen.color }).toEqual({ background: 'rgb(255, 255, 255)', border: 'rgb(45, 94, 198)', color: 'rgb(45, 94, 198)' });
+  const tops = await page.evaluate(() => Array.from(document.querySelectorAll('.theme-settings [data-theme-option]'), (option) => Math.round(option.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
+});
