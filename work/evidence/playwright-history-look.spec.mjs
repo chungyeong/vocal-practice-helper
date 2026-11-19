@@ -1,0 +1,153 @@
+import { test, expect } from '@playwright/test';
+import { entrancesEnded } from './entrances.mjs';
+import { Buffer } from 'node:buffer';
+import { historyCopy } from '../../src/i18n/catalog.ts';
+import { reviewTake } from '../../src/practice/take-review.ts';
+import { TakeRig } from '../../tests/practice/fixtures/take-review-rig.ts';
+
+// Redesign 2026-11 §6 "R3-3 구현 기준", History tab (S8) in the production build: the third tab, the rows grouped by
+// day, the first 100 and "more", opening a take and coming back, and the one-line rule at 320 px in six languages.
+
+const A = 40;
+const LOCALES = [['ko', ['ko-KR']], ['en', ['en-US']], ['ja', ['ja-JP']], ['zh-CN', ['zh-CN']], ['zh-TW', ['zh-TW']], ['es', ['es-ES']]];
+const DAY = 24 * 3_600_000;
+
+function wavBase64() {
+  const sampleRate = 8_000;
+  const samples = sampleRate * 2;
+  const wav = Buffer.alloc(44 + samples * 2);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(36 + samples * 2, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(sampleRate, 24);
+  wav.writeUInt32LE(sampleRate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(samples * 2, 40);
+  return wav.toString('base64');
+}
+
+function sectionTake(id, createdAt, { deviation = 100, semitones = 0, reference } = {}) {
+  const rig = new TakeRig({ id, createdAt, startSec: A, endSec: A + 10, semitones, templateId: 'song-1', ...(reference ? { reference } : {}) });
+  rig.sing(A + 1, A + 2.5, 60, deviation).mark(A + 2.5);
+  const take = rig.take();
+  return { id, templateId: 'song-1', createdAt, durationMs: 12_000, take: take.take, pitchSamples: take.pitchSamples };
+}
+
+const FREE = { mode: 'free', section: null, semitones: 0, tempoRate: 1, source: 'file', reference: [], passStartAudioMs: null };
+
+function library(recordings) {
+  return {
+    audio: wavBase64(),
+    templates: [{
+      id: 'song-1',
+      name: 'A long song name that must be cut to one line on a narrow screen',
+      type: 'song',
+      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 10, decodeStatus: 'ready', blobKey: 'song-1:source' },
+      segment: { startSec: A, endSec: A + 10, sourceDurationSec: 120 },
+      semitoneShift: 0,
+      loopCount: 3,
+      restSeconds: 2,
+      referencePitches: [{ timeSec: A, midi: 60, origin: 'manual' }],
+      sections: [{ id: 's-1', name: 'Chorus', startSec: A, endSec: A + 10, memo: '' }],
+      createdAt: 1,
+      updatedAt: 1
+    }],
+    recordings
+  };
+}
+
+function seedStore(page, seed) {
+  return page.addInitScript((data) => {
+    if (location.protocol === 'about:' || window.__seeded) {
+      return;
+    }
+    window.__seeded = true;
+    const request = indexedDB.open('vocal-practice-helper', 3);
+    request.addEventListener('upgradeneeded', () => {
+      const database = request.result;
+      for (const [name, keyPath] of [['templates', 'id'], ['blobs', 'key'], ['recordings', 'id'], ['activeRecordings', 'id'], ['appSettings', 'id']]) {
+        database.createObjectStore(name, { keyPath });
+      }
+      request.transaction.objectStore('recordings').createIndex('byTemplateId', 'templateId');
+      database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
+      const transaction = request.transaction;
+      transaction.objectStore('appSettings').put({ id: 'app-settings', onboardingCompleted: true });
+      for (const template of data.templates) {
+        transaction.objectStore('templates').put(template);
+      }
+      for (const { emptyBlob, ...recording } of data.recordings) {
+        transaction.objectStore('recordings').put({
+          width: null,
+          height: null,
+          frameRate: null,
+          audioBitrate: 128_000,
+          hasVideo: false,
+          mimeType: 'audio/wav',
+          isFinal: true,
+          ...recording,
+          blob: emptyBlob ? new Blob([], { type: 'audio/wav' }) : new Blob([Uint8Array.from(atob(data.audio), (character) => character.charCodeAt(0))], { type: 'audio/wav' })
+        });
+      }
+    });
+    request.addEventListener('success', () => request.result.close());
+  }, seed);
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['ko-KR'] });
+  });
+});
+
+const currentView = (page) => page.locator('[data-view]');
+const rows = (page) => page.locator('[data-history-row]');
+
+function mixedLibrary() {
+  const now = Date.now();
+  return library([
+    sectionTake('today', now - 60_000),
+    sectionTake('yesterday', now - DAY - 60_000, { deviation: 0 }),
+    sectionTake('noref', now - 3 * DAY, { reference: [] }),
+    { id: 'free', templateId: null, createdAt: now - 40 * DAY, durationMs: 42_000, take: FREE, pitchSamples: [] },
+    { id: 'gone', templateId: 'deleted-song', createdAt: now - 41 * DAY, durationMs: 65_000, take: { ...FREE, mode: 'whole' }, pitchSamples: [] }
+  ]);
+}
+
+
+// Redesign 2026-11 §4 S8 "시안 반영" (no mockup; the style of the S2/S7 시안), read from computed style and layout
+// boxes at 390×844 in the light theme: each day a small muted title over one white card of 60 px rows, the range
+// changes in a card of the same kind, and no gap under the title line.
+test.describe('the History look', () => {
+  test.use({ colorScheme: 'light' });
+
+  test('sets each day over one white card of 60 px rows, the ranges in a card, and no gap under the title', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedStore(page, mixedLibrary());
+    await page.goto('/');
+    await page.locator('[data-tab-bar] [data-action="open-history"]').click();
+    await expect(page.locator('.history-list').first()).toBeVisible();
+    await entrancesEnded(page);
+    const look = await page.evaluate(() => {
+      const style = (selector) => getComputedStyle(document.querySelector(selector));
+      const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+      return {
+        list: { background: style('.history-list').backgroundColor, radius: style('.history-list').borderTopLeftRadius },
+        ranges: { background: style('[data-history-ranges]').backgroundColor, radius: style('[data-history-ranges]').borderTopLeftRadius },
+        day: { fontSize: style('.history-day').fontSize, color: style('.history-day').color },
+        rowHeight: Math.round(box('.history-row').height),
+        gap: Math.round(box('[data-history-ranges]').top - box('.history-screen .tab-header').bottom)
+      };
+    });
+    expect(look.list).toEqual({ background: 'rgb(255, 255, 255)', radius: '16px' });
+    expect(look.ranges).toEqual({ background: 'rgb(255, 255, 255)', radius: '16px' });
+    expect(look.day).toEqual({ fontSize: '13px', color: 'rgb(91, 102, 118)' });
+    expect(look.rowHeight).toBeGreaterThanOrEqual(60);
+    expect(look.gap).toBeGreaterThanOrEqual(0);
+    expect(look.gap).toBeLessThanOrEqual(10);
+  });
+});

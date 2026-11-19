@@ -1231,3 +1231,24 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .settings-group .recovery-row { flex-wrap: wrap; }
 .settings-group .recovery-row > .row-main { flex: 1 1 9rem; }
 .settings-group .recovery-row > div { margin-inline-start: auto; }
+
+/* Redesign 2026-11 §4 S8 (no mockup; the style of the S2/S7 시안): each day is a small muted title over one white card
+   of 60 px rows divided by hairlines; the range changes sit in a card of the same kind; an empty message line takes no
+   height. */
+.history-message:empty { min-block-size: 0; }
+.history-message:empty + * { margin-block-start: calc(-1 * var(--space-5)); }
+.history-group { gap: var(--space-1); }
+.history-day { margin-inline-start: var(--space-1); font-size: 0.8125rem; font-weight: 700; }
+.history-list { overflow: hidden; border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
+.history-list li + li .history-row { border-block-start: var(--border-hairline) solid var(--color-line); }
+.history-row { min-block-size: 3.75rem; padding: var(--space-2) var(--space-3) var(--space-2) 0.875rem; border-block-end: 0; }
+.history-row:focus-visible { box-shadow: inset 0 0 0 0.125rem var(--color-primary); }
+@media (hover: hover) { .history-row:hover { background: var(--color-page); } }
+.history-first { font-size: 0.9375rem; font-weight: 700; }
+.history-ranges { padding: var(--space-4) var(--space-3); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
+/* The time sits beside the song on the first line, so the second line takes the whole row width in the card. */
+.history-row { row-gap: 0.125rem; }
+.history-row-text { display: contents; }
+.history-first { grid-column: 1; grid-row: 1; }
+.history-time { grid-column: 2; grid-row: 1; }
+.history-second { grid-column: 1 / -1; grid-row: 2; }
