@@ -1278,3 +1278,18 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .take-review-pair { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .take-review-actions .take-review-pair > .button { flex: 1 1 0; inline-size: auto; min-inline-size: max-content; }
 .app-shell[data-view="practice"] [data-sheet="take-review"] .take-review-pair > .button-secondary { border-color: var(--color-line); background: var(--color-page); }
+
+/* Redesign 2026-11 §6 S6 시안 (redesign-mockups/png/Compare.png): the two take cards taller with a 16 px corner (the date line keeps its size for its spare at 320 px),
+   the taller graph on a card (no frame on the dark Practice), the changes in bold with a check in the colour of a
+   change for the better, the chosen listening part lit on the dark strip, and the transport at the foot of the layer. */
+.compare-body { display: flex; flex-direction: column; }
+.compare-body > * { flex: none; }
+.compare-transport { margin-block-start: auto; }
+.compare-card { gap: 0.25rem; padding-block: var(--space-3); border-radius: var(--radius-lg); }
+.compare-card-spots { font-size: 0.8125rem; }
+.compare-graph { border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
+.app-shell[data-view="practice"] .compare-graph { border-color: transparent; }
+.compare-change-text { font-size: 0.9375rem; font-weight: 700; }
+.compare-changes li[data-change-mark="✓"] .compare-change-mark { color: var(--color-review-better); }
+.app-shell[data-view="practice"] .compare-listen-option { color: var(--color-ink-muted); }
+.app-shell[data-view="practice"] .compare-listen-option[aria-checked="true"] { background: var(--color-focus-lit); color: var(--color-ink); }
