@@ -60,6 +60,7 @@
   --color-focus-reference: #8f98a3;
   --color-review-high: #a86a00;
   --color-review-better: #0b7a5c;
+  --color-caution-surface: #fbeee3;
   --color-range-comfort: #0f8a6a;
   --color-range-strain: #b6e0d2;
   --shadow-focus: 0 0 0 0.125rem var(--color-surface-raised), 0 0 0 0.25rem var(--color-primary);
@@ -211,6 +212,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   --color-focus-reference: #9aa3ad;
   --color-review-high: #f0b13e;
   --color-review-better: #5ccf8e;
+  --color-caution-surface: #3a2e22;
   --color-range-comfort: #4cc38a;
   --color-range-strain: #2c5c4a;
   --shadow-focus: 0 0 0 0.125rem var(--color-surface-raised), 0 0 0 0.25rem var(--color-primary);
@@ -259,6 +261,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
     --color-focus-reference: #9aa3ad;
     --color-review-high: #f0b13e;
     --color-review-better: #5ccf8e;
+    --color-caution-surface: #3a2e22;
     --color-range-comfort: #4cc38a;
     --color-range-strain: #2c5c4a;
     --shadow-focus: 0 0 0 0.125rem var(--color-surface-raised), 0 0 0 0.25rem var(--color-primary);
@@ -1312,3 +1315,24 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .warmup-pause { background: var(--color-focus-play); color: var(--color-focus-surface); }
 .warmup-stop { color: var(--color-review-high); }
 .warmup-footer { border-block-start: var(--border-hairline) solid var(--color-surface); }
+
+/* The warm-up program and the range test are full screens that keep the safe areas themselves, as Practice does: the
+   shell pads them as it pads Practice, so the page is the height of the screen and their header is at its top. */
+.app-shell[data-view="warmup-program"], .app-shell[data-view="range-test"] { padding: 0 0 var(--native-ad-reserved); }
+
+/* Redesign 2026-11 §4 S10 시안 (redesign-mockups/png/RangeTest.png): a 22 px instruction; the ladder as one rounded
+   bar, the comfortable notes deep green and the notes sung with effort light green in it, the note heard now marked by
+   a dot on a line across the bar; the note heard now set large; the summary a white 16 px card; the safety note on a
+   warm caution colour with its icon in the colour of "high". */
+.range-instruction { font-size: 1.375rem; font-weight: 800; }
+.range-ladder { grid-template-rows: repeat(7, 2.75rem); }
+.range-cell { grid-template-columns: minmax(0, 1fr) 2.5rem; column-gap: var(--space-3); }
+.range-cell-bar { position: relative; border-inline: 0; }
+.range-cell:first-child .range-cell-bar { border-start-start-radius: var(--radius-round); border-start-end-radius: var(--radius-round); }
+.range-cell:last-child .range-cell-bar { border-end-start-radius: var(--radius-round); border-end-end-radius: var(--radius-round); }
+.range-cell[data-current] .range-cell-bar::before { content: ""; position: absolute; inset-block-start: 50%; inset-inline: -0.75rem; block-size: 0.125rem; margin-block-start: -0.0625rem; background: var(--color-ink); }
+.range-cell[data-current] .range-cell-bar::after { content: ""; position: absolute; inset-block-start: 50%; inset-inline-start: 50%; inline-size: 1.125rem; block-size: 1.125rem; margin: -0.5625rem 0 0 -0.5625rem; border-radius: 50%; background: var(--color-ink); }
+.range-now-note { font-size: 3rem; letter-spacing: -0.02em; }
+.range-summary { gap: var(--space-2); padding: var(--space-4); border-radius: var(--radius-lg); }
+.range-safety { background: var(--color-caution-surface); }
+.range-safety svg { flex: none; color: var(--color-review-high); }

@@ -1,5 +1,8 @@
 import { readFile } from 'node:fs/promises';
 
+/** The views whose screen keeps the safe areas itself, so the app shell gives them no inset padding. */
+const FULL_SCREEN_VIEWS = ['practice', 'warmup-program', 'range-test'];
+
 describe('responsive style contract', () => {
   it('does not force the document body wider than a narrow mobile viewport', async () => {
     const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
@@ -245,7 +248,7 @@ describe('responsive style contract', () => {
     // rows and its sides inside the safe area.
     it('keeps every page padding rule of the app shell and the boot screen at least as large as each safe-area inset', async () => {
       const paddingRules = (await rules()).filter((rule) => (targets(rule, 'app-shell') || targets(rule, 'boot-screen'))
-        && !rule.selectors.some((selector) => selector.includes('[data-view="practice"]'))
+        && !rule.selectors.some((selector) => FULL_SCREEN_VIEWS.some((view) => selector.includes(`[data-view="${view}"]`)))
         && /(^|[;{\s])padding(-inline|-block)?\s*:/.test(rule.body));
       const sides = (rule: Rule) => {
         const inline = /(^|[;{\s])padding-inline\s*:/.test(rule.body) && !/(^|[;{\s])padding\s*:/.test(rule.body);
@@ -258,6 +261,18 @@ describe('responsive style contract', () => {
           expect(rule.body, `${rule.selectors.join(', ')} ${rule.media ?? ''} ${side}`).toMatch(new RegExp(`max\\([^;]*env\\(safe-area-inset-${side}, 0px\\)\\)`));
         }
         expect(rule.body).not.toMatch(/min\([^;]*safe-area-inset/);
+      }
+    });
+
+    it('pads the full screens the shell leaves to them by the top inset, and their footers by the bottom inset', async () => {
+      const all = await rules();
+      const body = (selector: string) => all.filter((rule) => rule.selectors.includes(selector)).map((rule) => rule.body).join(' ');
+
+      for (const selector of ['.warmup-program', '.range-test']) {
+        expect(body(selector), selector).toMatch(/padding-block-start:\s*env\(safe-area-inset-top, 0px\)/);
+      }
+      for (const selector of ['.warmup-footer', '.range-footer']) {
+        expect(body(selector), selector).toMatch(/max\([^;]*env\(safe-area-inset-bottom, 0px\)\)/);
       }
     });
 
