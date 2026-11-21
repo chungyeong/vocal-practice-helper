@@ -266,6 +266,25 @@ test('pauses and resumes the practice with the student\'s taps on the video, and
   await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
 });
 
+// Redesign §7 R2-1 (2026-11-21): the video's own play button before the practice runs starts it as the play button under
+// it does, from the start of the pass.
+test('starts the practice from the pass start with a tap on the video before any play', async ({ page }) => {
+  await routeYouTube(page, { config: { durationSec: 60 } });
+  await seedStore(page, { templates: [youtubeSong('yt-start-tap', { loopCount: 1, restSeconds: 0 }, { durationSec: 60 })] });
+  await page.goto('/');
+  await openFromHome(page, 'yt-start-tap');
+  await waitForMicrophone(page);
+  await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'idle');
+  await expect(page.locator('[data-action="toggle-playback"]')).toBeEnabled();
+
+  const box = await page.locator('[data-youtube-player-host] iframe').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+  await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
+  await expect.poll(() => page.evaluate(() => window.__fakeYouTubePlayers.at(-1).state)).toBe(1);
+  expect((await fakeLog(page)).some((entry) => entry.call === 'seekTo')).toBe(true);
+});
+
 test('leaves Practice while the video still loads, with nothing failed said and no page error', async ({ page }) => {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));

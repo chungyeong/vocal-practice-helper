@@ -293,6 +293,8 @@ interface Harness {
   durations: number[];
   studentPauses: number;
   studentPlays: number;
+  /** How many times the player told a student play made with no run going (a start, as the play button would). */
+  studentStarts: number;
   /** What the practice answers to a student play: whether it resumes with it (true unless a test sets it). */
   studentPlayResumes: boolean;
   /** The IFrame API script elements the player appended. */
@@ -307,7 +309,7 @@ function setup(options: { apiLoaded?: boolean } = {}): Harness {
   const win: YouTubeApiWindow = {};
   const host = document.createElement('div');
   document.body.append(host);
-  const counts = { pauses: 0, plays: 0, resumes: true };
+  const counts = { pauses: 0, plays: 0, starts: 0, resumes: true };
   const statuses: YouTubePlayerStatus[] = [];
   const durations: number[] = [];
   if (options.apiLoaded) {
@@ -325,6 +327,9 @@ function setup(options: { apiLoaded?: boolean } = {}): Harness {
     onStudentPlay: () => {
       counts.plays += 1;
       return counts.resumes;
+    },
+    onStudentStart: () => {
+      counts.starts += 1;
     }
   });
   const scripts = () => Array.from(document.head.querySelectorAll<HTMLScriptElement>(`script[src="${IFRAME_API_URL}"]`));
@@ -340,6 +345,9 @@ function setup(options: { apiLoaded?: boolean } = {}): Harness {
     },
     get studentPlays() {
       return counts.plays;
+    },
+    get studentStarts() {
+      return counts.starts;
     },
     get studentPlayResumes() {
       return counts.resumes;
@@ -1043,6 +1051,58 @@ describe('what the app did and what the student did', () => {
     expect(harness.fake.last.state).toBe(YT_STATE.PAUSED);
     expect(harness.studentPlays).toBe(0);
     expect(harness.studentPauses).toBe(0);
+    expect(harness.studentStarts).toBe(0);
+  });
+
+  // Redesign §7 R2-1 (2026-11-21): the video's own play button, pressed with no run going, starts the practice as the
+  // play button under it would: the player pauses the student's play at once and tells a start; the app's start then
+  // plays the pass from A.
+  it('tells a student play with no run going as a start once, and pauses the video at once for the app\'s start', async () => {
+    const harness = await readyPlayer();
+    harness.fake.bufferingMs = 200;
+    const calls = harness.fake.last.calls.length;
+
+    harness.fake.last.emit(YT_STATE.BUFFERING);
+    harness.fake.last.emit(YT_STATE.PLAYING);
+    await advance(100);
+
+    expect(harness.studentStarts).toBe(1);
+    expect(harness.studentPlays).toBe(0);
+    expect(harness.fake.last.calls.slice(calls)[0]).toBe('pause');
+    expect(harness.fake.last.state).toBe(YT_STATE.PAUSED);
+  });
+
+  it('tells a second tap after the first settled as another start, and a play after a stopped run too', async () => {
+    const harness = await readyPlayer();
+    harness.fake.last.emit(YT_STATE.PLAYING);
+    await advance(100);
+    expect(harness.studentStarts).toBe(1);
+
+    harness.fake.last.emit(YT_STATE.PLAYING);
+    await advance(100);
+    expect(harness.studentStarts).toBe(2);
+
+    void harness.player.play({ segment: range(10, 20), tempoRate: 1, onEnded: vi.fn() });
+    await advance(1_000);
+    harness.player.stop();
+    await advance(100);
+    harness.fake.last.emit(YT_STATE.PLAYING);
+    await advance(100);
+    expect(harness.studentStarts).toBe(3);
+    expect(harness.fake.last.state).toBe(YT_STATE.PAUSED);
+  });
+
+  it('plays the pass from A when the app starts right after a student tap told the start', async () => {
+    const harness = await readyPlayer();
+    harness.fake.last.emit(YT_STATE.PLAYING);
+    const started = harness.player.play({ segment: range(10, 20), tempoRate: 1, onEnded: vi.fn() });
+    await advance(1_000);
+
+    await expect(started).resolves.toBe('started');
+    expect(harness.studentStarts).toBe(1);
+    expect(harness.fake.last.calls).toContainEqual(['seek', 10]);
+    expect(harness.fake.last.state).toBe(YT_STATE.PLAYING);
+    expect(harness.player.playbackPositionSec).not.toBeNull();
   });
 
   it('goes back to the song video when another one plays, pausing the pass', async () => {

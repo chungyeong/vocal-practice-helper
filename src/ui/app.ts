@@ -266,6 +266,11 @@ const SETTINGS_SAVE_FAILURE_KEYS: Record<SettingsField, UiFeedbackMessageKey> = 
 
 export interface LocalPracticeApp {
   navigate(view: Exclude<View, 'launch' | 'onboarding' | 'settings'>): void;
+  /**
+   * Presses the practice's play button as the student would (redesign §7 R2-1: the video's own play button with no
+   * run going): nothing happens where that press would do nothing (no such button, disabled, or a sheet over it).
+   */
+  pressPlayButton(): void;
   setPlaybackState(state: PlaybackState): void;
   setPracticePass(pass: number, totalPasses?: number): void;
   setPlaybackFailure(reason: PlaybackFailureReason): void;
@@ -5691,6 +5696,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     navigate: (nextView) => {
       beginViewIntent();
       navigate(nextView);
+    },
+    // The button's own click, so every rule of a press on it applies (a disabled button takes none).
+    pressPlayButton: () => {
+      root.querySelector<HTMLButtonElement>('[data-practice-screen] [data-action="toggle-playback"]')?.click();
     },
     setLivePitch: (pitch) => {
       const timestampedPitch: TimestampedLivePitchView = { ...pitch, timestampMs: pitch.timestampMs ?? performance.now() };
