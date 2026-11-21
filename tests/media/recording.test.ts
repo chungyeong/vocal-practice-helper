@@ -386,7 +386,7 @@ describe('local recording adapters', () => {
       allowed: true, availableBytes: 201 * 1024 * 1024, reason: null
     });
     await expect(assessRecordingStorage({ estimate: async () => ({ quota: 500 * 1024 * 1024, usage: 301 * 1024 * 1024 }) })).resolves.toEqual({
-      allowed: false, availableBytes: 199 * 1024 * 1024, reason: '녹음을 시작하려면 이 브라우저에 200MB 이상의 여유 공간이 필요합니다.'
+      allowed: false, availableBytes: 199 * 1024 * 1024, reason: '녹음을 시작하려면 이 기기에 200MB 이상의 여유 공간이 필요합니다.'
     });
     await expect(assessRecordingStorage()).resolves.toEqual({ allowed: true, availableBytes: null, reason: null });
   });

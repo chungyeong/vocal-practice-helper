@@ -101,7 +101,7 @@ export async function assessRecordingStorage(storage?: StorageEstimatePort | nul
       return {
         allowed: false,
         availableBytes,
-        reason: '녹음을 시작하려면 이 브라우저에 200MB 이상의 여유 공간이 필요합니다.'
+        reason: '녹음을 시작하려면 이 기기에 200MB 이상의 여유 공간이 필요합니다.'
       };
     }
     return { allowed: true, availableBytes, reason: null };
