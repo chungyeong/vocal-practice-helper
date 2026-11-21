@@ -3546,6 +3546,46 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     expect(root.querySelector('[data-youtube-repaste-hint]')).not.toBeNull();
   });
 
+  // Redesign §7 R2-1 (2026-11-21): the video's own play button, pressed before the practice runs, starts it as the play
+  // button under it does: the transport shows playing and the pass plays from its start.
+  it('starts the practice from the start of the pass when the student plays the video itself before any play', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+    const root = await boot();
+    await addFromLink(root);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    const transport = () => root.querySelector<HTMLElement>('[data-action="toggle-playback"]')?.dataset.playbackState;
+    expect(transport()).toBe('idle');
+    const callsBeforeTap = player().calls.length;
+
+    player().tap(3);
+    player().tap(1);
+
+    await vi.waitFor(() => expect(transport()).toBe('playing'));
+    await vi.waitFor(() => expect(player().state).toBe(1));
+    const calls = player().calls.slice(callsBeforeTap);
+    // The student's play is paused at once; then the app's start seeks to the pass start and plays.
+    expect(calls[0]).toBe('pause');
+    const seek = calls.indexOf('seek:0');
+    expect(seek).toBeGreaterThan(0);
+    expect(calls.indexOf('play', seek)).toBeGreaterThan(seek);
+  });
+
+  it('starts nothing for a play on the video itself while the app is in the background, and pauses the video', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+    const root = await boot();
+    await addFromLink(root);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    const transport = () => root.querySelector<HTMLElement>('[data-action="toggle-playback"]')?.dataset.playbackState;
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    const callsBeforeTap = player().calls.length;
+
+    player().tap(1);
+    await settle();
+
+    expect(transport()).toBe('idle');
+    expect(player().calls.slice(callsBeforeTap)).toEqual(['pause']);
+  });
+
   it('leaves Practice while the video still loads: the page changes, the microphone closes, and no failure is said', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
     FakeMainPlayer.becomesReady = false;

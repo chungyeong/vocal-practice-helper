@@ -484,6 +484,13 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       void session.resume().catch(() => app.setPlaybackFailure('unknown'));
       app.setPlaybackState(session.playbackState);
       return true;
+    },
+    // The video's own play button with no run going starts the practice as the play button under it does; in the
+    // background nothing starts (the player has already paused the video).
+    onStudentStart: () => {
+      if (session.playbackState === 'idle' && document.visibilityState !== 'hidden') {
+        app.pressPlayButton();
+      }
     }
   });
   const session = new LocalPracticeSession(

@@ -59,6 +59,12 @@ export interface YouTubePlayerDependencies {
    * with it; when it does not (the app is in the background), the video is paused again.
    */
   onStudentPlay(): boolean;
+  /**
+   * The student played the video by tapping it with no run going (the video's own play button before the first play,
+   * or after a run stopped): the video is paused at once, and the app starts the practice as its play button would.
+   * Told once per tap.
+   */
+  onStudentStart(): void;
 }
 
 export interface YouTubePlayRequest {
@@ -155,6 +161,8 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
   let readyTimer: ReturnType<typeof setTimeout> | null = null;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let mode: Mode = 'idle';
+  // A student play with no run going was told as a start; the same tap's later states tell it no more.
+  let studentStartTold = false;
   let pass: Pass | null = null;
   let pendingStart: ((result: YouTubeStartResult) => void) | null = null;
 
@@ -214,6 +222,7 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
     stopPolling();
     finishStart('cancelled');
     mode = 'idle';
+    studentStartTold = false;
     pass = null;
     player?.destroy();
     player = null;
@@ -394,6 +403,7 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
     const fromApp = tellsApp(state);
     if (isSettled(state) && !isPlayingState(state)) {
       cancelledLoad = false;
+      studentStartTold = false;
     }
     if (isPlayingState(state)) {
       if (state === YT_STATE.PLAYING) {
@@ -420,9 +430,16 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
         if (!dependencies.onStudentPlay()) {
           pauseVideo();
         }
-      } else if (mode === 'resting' || mode === 'idle') {
-        // A tap on the video during a rest, or with no run, does not play it: the rest goes on.
+      } else if (mode === 'resting') {
+        // A tap on the video during a rest does not play it: the rest goes on.
         pauseVideo();
+      } else if (mode === 'idle') {
+        // A tap with no run going starts the practice as the play button would: the app's start plays the pass from A.
+        pauseVideo();
+        if (!studentStartTold) {
+          studentStartTold = true;
+          dependencies.onStudentStart();
+        }
       }
       return;
     }
@@ -540,6 +557,7 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
     },
     play: (request) => {
       finishStart('cancelled');
+      studentStartTold = false;
       if (status !== 'loading' && status !== 'ready') {
         return Promise.reject(new Error('The YouTube video cannot be played'));
       }
