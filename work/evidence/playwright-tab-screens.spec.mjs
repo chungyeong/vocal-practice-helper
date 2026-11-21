@@ -329,8 +329,9 @@ test('keeps the Home title, the tiles, the tabs and the My songs heading on one 
   expect(problems).toEqual([]);
 });
 
-// Redesign §4 R1-5 (S11): the Settings group titles and the earphone guide sheet title stay on one line at 320 px.
-test('keeps the Settings group titles and the earphone sheet title on one line at 320 px in every locale', async ({ page }) => {
+// Redesign §4 R1-5 (S11): the Settings group titles and the earphone guide and notices sheet titles stay on one line
+// at 320 px.
+test('keeps the Settings group titles and the earphone and notices sheet titles on one line at 320 px in every locale', async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/');
@@ -348,10 +349,47 @@ test('keeps the Settings group titles and the earphone sheet title on one line a
     problems.push(...(await oneLineProblems(page, ['[data-sheet="earphone"] .sheet-header h2'])).map((problem) => `${locale} earphone sheet: ${problem}`));
     await page.locator('[data-sheet="earphone"] [data-action="close-sheet"]').click();
     await expect(page.locator('[data-sheet-layer="earphone"]')).toBeHidden();
+    await page.locator('[data-third-party-notices]').click();
+    await expect(page.locator('[data-sheet-layer="notices"]')).toBeVisible();
+    problems.push(...(await oneLineProblems(page, ['[data-sheet="notices"] .sheet-header h2'])).map((problem) => `${locale} notices sheet: ${problem}`));
+    await page.locator('[data-sheet="notices"] [data-action="close-sheet"]').click();
+    await expect(page.locator('[data-sheet-layer="notices"]')).toBeHidden();
     await page.locator('[data-action="open-library"]').click();
     await expect(page.locator('[data-view="home"]')).toBeVisible();
   }
   expect(problems).toEqual([]);
+});
+
+// Redesign §4 S11 정보 (2026-11-22): the open-source notices open in a sheet over Settings with the file the app
+// carries; the page does not leave (in the Android app a page that left lost the back button), the text scrolls in
+// the sheet, and back closes the sheet only.
+test('shows the open-source notices in a sheet over Settings without leaving the page, and back closes only the sheet', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.locator('[data-view="home"]')).toBeVisible();
+  await page.locator('[data-action="open-settings"]').click();
+  await expect(page.locator('[data-view="settings"]')).toBeVisible();
+  const url = page.url();
+  const pages = page.context().pages().length;
+
+  await page.locator('[data-third-party-notices]').click();
+
+  const text = page.locator('[data-sheet="notices"] [data-notices-text]');
+  await expect(text).toContainText('Vocal Drill third-party software notices');
+  expect(page.url()).toBe(url);
+  expect(page.context().pages()).toHaveLength(pages);
+  // The long file scrolls inside the sheet, which stays within the screen once it has risen into place.
+  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+  const sheet = await page.locator('[data-sheet="notices"]').evaluate((element) => {
+    const body = element.querySelector('.sheet-body');
+    return { scrollsInside: body.scrollHeight > body.clientHeight, fits: element.getBoundingClientRect().bottom <= window.innerHeight + 1 };
+  });
+  expect(sheet).toEqual({ scrollsInside: true, fits: true });
+
+  await page.goBack();
+  await expect(page.locator('[data-sheet-layer="notices"]')).toBeHidden();
+  await expect(page.locator('[data-view="settings"]')).toBeVisible();
+  expect(page.url()).toBe(url);
 });
 
 // Redesign §4 R1-4 and §10: free sing shows the live note one app tap after Home, the lane takes every height left
