@@ -161,12 +161,6 @@ export function filterMrCatalog(items: readonly MrCatalogItem[], query: string):
   return items.filter((item) => searchForm(item.title).includes(wanted) || searchForm(item.artist).includes(wanted));
 }
 
-/** The YouTube search for the MR of a song without a video, opened outside the app (redesign §7 목록 화면). */
-export function catalogSearchUrl(item: MrCatalogItem): string {
-  const words = [item.title, item.artist, 'MR'].filter((word) => word !== '').join(' ');
-  return `https://www.youtube.com/results?search_query=${encodeURIComponent(words)}`;
-}
-
 /** The key two entries of the same song share: the title and the artist in the NFC form, trimmed, letter case ignored. */
 export function songKey(item: { readonly title: string; readonly artist: string }): string {
   return `${searchForm(item.title.trim())}\u0000${searchForm(item.artist.trim())}`;

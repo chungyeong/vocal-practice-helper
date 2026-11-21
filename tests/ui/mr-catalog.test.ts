@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { catalogSearchUrl, type MrCatalog, type MrCatalogItem } from '../../src/catalog/mr-catalog';
+import { type MrCatalog, type MrCatalogItem } from '../../src/catalog/mr-catalog';
 import { mrCatalogCopy, youtubeCopy } from '../../src/i18n/catalog';
 import type { PracticeTemplate } from '../../src/storage/local-store';
 import { renderApp as renderProductionApp, type LocalPracticeApp, type NativeClipboard, type RenderAppOptions } from '../../src/ui/app';
@@ -13,12 +13,13 @@ import { renderApp as renderProductionApp, type LocalPracticeApp, type NativeCli
 const VIDEO = 'dQw4w9WgXcQ';
 const OTHER_VIDEO = 'abcDEF_-123';
 const COPY = mrCatalogCopy('ko');
+// The list shows only songs with a video (owner feedback 2026-11-22), so every song of the list fixture has one.
 const ITEMS: MrCatalogItem[] = [
   { title: '가을 아침', artist: '아이유', videoId: VIDEO },
-  { title: 'Love wins all', artist: 'IU' },
+  { title: 'Love wins all', artist: 'IU', videoId: 'LoveWinsAll' },
   { title: '밤편지', artist: '아이유', videoId: OTHER_VIDEO },
-  { title: 'Dynamite', artist: 'BTS' },
-  { title: 'Spring Day', artist: '' }
+  { title: 'Dynamite', artist: 'BTS', videoId: 'Dynamite_01' },
+  { title: 'Spring Day', artist: '', videoId: 'SpringDay_1' }
 ];
 const CATALOG: MrCatalog = { version: 1, updated: '2026-11-14', items: ITEMS };
 
@@ -220,7 +221,7 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       expect(status()).toBeNull();
       expect(rowTitles()).toEqual(ITEMS.map((item) => item.title));
       expect(rows().map((row) => row.querySelector('[data-mr-catalog-artist]')?.textContent)).toEqual(['아이유', 'IU', '아이유', 'BTS', '']);
-      expect(rows().map((row) => row.querySelector('[data-mr-catalog-badge]')?.textContent ?? null)).toEqual([COPY.badge, null, COPY.badge, null, null]);
+      expect(rows().map((row) => row.querySelector('[data-mr-catalog-badge]')?.textContent ?? null)).toEqual(ITEMS.map(() => COPY.badge));
     });
 
     it('opens a song with a video as S3\'s Open does, once, and takes no second press while it is prepared', async () => {
@@ -278,28 +279,40 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       expect(message()?.textContent).toBe('');
     });
 
-    it('opens a song without a video as the YouTube search outside the app, adding nothing', async () => {
-      const onAddYouTubeSong = vi.fn(async () => youtubeSong());
-      await openList(host, { onAddYouTubeSong });
+    // Owner feedback 2026-11-22 (redesign §7 R2-3 목록 화면): a song without a video is not in the list at all, also not
+    // when the words typed match only it; the songs keep their place in the list file.
+    it('shows only the songs that have a video, and finds none when the words match only songs without one', async () => {
+      const mixed: MrCatalog = { ...CATALOG, items: [
+        { title: '가을 아침', artist: '아이유', videoId: VIDEO },
+        { title: 'Love wins all', artist: 'IU' },
+        { title: '밤편지', artist: '아이유', videoId: OTHER_VIDEO },
+        { title: 'Dynamite', artist: 'BTS' }
+      ] };
+      const onAddYouTubeSong = vi.fn(async (videoId: string) => youtubeSong('yt-new', videoId));
+      await openList(host, { loadMrCatalog: async () => mixed, onAddYouTubeSong });
 
-      const row = element<HTMLAnchorElement>('[data-mr-catalog-row="1"]');
+      expect(rowTitles()).toEqual(['가을 아침', '밤편지']);
+      expect(find('[data-mr-catalog-row="1"]')).toBeNull();
+      expect(find('[data-mr-catalog-row="3"]')).toBeNull();
+      expect(find('[data-mr-catalog-list] a')).toBeNull();
 
-      expect(row.tagName).toBe('A');
-      expect(row.getAttribute('href')).toBe(catalogSearchUrl(ITEMS[1] as MrCatalogItem));
-      expect(row.getAttribute('target')).toBe('_blank');
-      expect(row.getAttribute('rel')).toBe('noopener noreferrer');
-      expect(find('[data-mr-catalog-row="0"]')?.tagName).toBe('BUTTON');
-      row.addEventListener('click', (event) => event.preventDefault());
-      row.click();
-      await settle();
-      expect(onAddYouTubeSong).not.toHaveBeenCalled();
-      expect(sheetOpen()).toBe(true);
+      type(searchInput(), 'Dynamite');
+      expect(rows()).toHaveLength(0);
+      expect(find('[data-mr-catalog-empty]')?.textContent).toBe(COPY.noMatch);
+
+      type(searchInput(), '아이유');
+      expect(rowTitles()).toEqual(['가을 아침', '밤편지']);
+      click('[data-mr-catalog-row="2"]');
+      await vi.waitFor(() => expect(onAddYouTubeSong).toHaveBeenCalledWith(OTHER_VIDEO));
     });
 
-    it('searches for the title alone and MR when the song has no artist', async () => {
-      await openList(host);
+    it('finds no song when no song of the list has a video', async () => {
+      const unlinked: MrCatalog = { ...CATALOG, items: [{ title: 'Love wins all', artist: 'IU' }, { title: 'Dynamite', artist: 'BTS' }] };
+      await openSheetOn(host, { loadMrCatalog: async () => unlinked });
+      click('[data-action="open-mr-catalog"]');
 
-      expect(element('[data-mr-catalog-row="4"]').getAttribute('href')).toBe(`https://www.youtube.com/results?search_query=${encodeURIComponent('Spring Day MR')}`);
+      await vi.waitFor(() => expect(find('[data-mr-catalog-empty]')?.textContent).toBe(COPY.noMatch));
+      expect(rows()).toHaveLength(0);
     });
 
     it('goes back one step at a time: the in-sheet button, Android back and the sheet\'s close each leave one level', async () => {
@@ -783,7 +796,7 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
 
     it('marks the title and the artist as the song\'s own words, which a language change leaves alone', async () => {
       // Two Korean words the app's own copy translates ("Settings", "Warm up"): a song titled so keeps its words.
-      const ownWords: MrCatalog = { ...CATALOG, items: [{ title: '설정', artist: '목 풀기' }] };
+      const ownWords: MrCatalog = { ...CATALOG, items: [{ title: '설정', artist: '목 풀기', videoId: VIDEO }] };
       const app = await openList('home', { loadMrCatalog: async () => ownWords });
 
       app.setLanguagePreference('en');
@@ -791,13 +804,6 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
 
       expect(rowTitles()).toEqual(['설정']);
       expect(element('[data-mr-catalog-artist]').textContent).toBe('목 풀기');
-    });
-
-    it('names the search in a row without a video for a screen reader, with the words the MR link of a blocked video uses', async () => {
-      await openList('home');
-
-      expect(element('[data-mr-catalog-row="1"]').textContent).toContain(youtubeCopy('ko').searchMr);
-      expect(element('[data-mr-catalog-row="0"]').textContent).not.toContain(youtubeCopy('ko').searchMr);
     });
   });
 

@@ -4088,7 +4088,8 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
     updated: '2026-11-14',
     items: [{ title: 'Song A', artist: 'Artist A', videoId: VIDEO }, { title: 'Song B', artist: 'Artist B' }, { title: 'Song C', artist: '' }]
   });
-  const FIXTURE_SONGS = 3;
+  // Only the song with a video is listed (owner feedback 2026-11-22); the two without stay in the file.
+  const FIXTURE_LISTED = 1;
 
   /** A fetch that serves the list at its address and refuses anything else, as the YouTube title read is refused. */
   function serveCatalog(respond: () => Response | Promise<Response> = () => new Response(FIXTURE_TEXT, { status: 200 })) {
@@ -4132,12 +4133,12 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
     expect(harness.appOptions?.mrCatalogAvailable).toBe(true);
     expect(catalogFetches(fetchSpy)).toEqual([]);
     click(root, '[data-action="open-mr-catalog"]');
-    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_SONGS), COLD_BOOT_WAIT);
+    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_LISTED), COLD_BOOT_WAIT);
     click(root, '[data-action="close-mr-catalog"]');
     click(root, '[data-action="open-mr-catalog"]');
     await settle();
 
-    expect(rows(root)).toHaveLength(FIXTURE_SONGS);
+    expect(rows(root)).toHaveLength(FIXTURE_LISTED);
     expect(catalogFetches(fetchSpy)).toEqual([[CATALOG_URL, { credentials: 'omit' }]]);
   });
 
@@ -4204,7 +4205,7 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
     const root = await boot();
     click(root, '[data-action="open-youtube-link-sheet"]');
     click(root, '[data-action="open-mr-catalog"]');
-    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_SONGS), COLD_BOOT_WAIT);
+    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_LISTED), COLD_BOOT_WAIT);
 
     click(root, '[data-mr-catalog-row="0"]');
     await vi.waitFor(() => expect(currentView(root)).toBe('practice'), COLD_BOOT_WAIT);
@@ -4215,7 +4216,7 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
     await vi.waitFor(() => expect(currentView(root)).toBe('home'), COLD_BOOT_WAIT);
     click(root, '[data-action="open-youtube-link-sheet"]');
     click(root, '[data-action="open-mr-catalog"]');
-    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_SONGS), COLD_BOOT_WAIT);
+    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_LISTED), COLD_BOOT_WAIT);
     click(root, '[data-mr-catalog-row="0"]');
     await vi.waitFor(() => expect(currentView(root)).toBe('practice'), COLD_BOOT_WAIT);
 
