@@ -378,7 +378,10 @@ h2 {
 .my-songs-screen .tab-title > .tab-title-meta { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-title-meta { color: var(--color-ink-muted); font-size: 0.8125rem; font-weight: 500; letter-spacing: 0; }
 .my-songs-screen .tab-header .icon-button { color: var(--color-primary); }
-.tab-section-title { margin: 0; font-size: 0.9375rem; font-weight: 700; white-space: nowrap; }
+/* Redesign §4 "같은 역할 컴포넌트": a title over a group of cards or rows has one size, weight and colour on every tab
+   screen and in Settings; a context may change only its place. */
+.tab-section-title, .settings-group-title { margin: 0; color: var(--color-ink); font-size: 0.9375rem; font-weight: 700; }
+.tab-section-title { white-space: nowrap; }
 .tab-section-heading .button-quiet { min-inline-size: var(--control-height); padding-inline: var(--space-2); color: var(--color-primary); }
 .tab-section-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 /* Redesign §4 "같은 역할 컴포넌트": every icon-only button is a 44 px circle with its icon 24 px in the middle; a context
@@ -388,7 +391,7 @@ h2 {
 
 /* The resume card is the dark card of the 시안: muted kicker and meta, a 20 px name, a 52 px light-blue resume button. */
 .resume-card { display: grid; gap: 0.125rem; margin: 0; padding: 1.125rem 1.125rem 1rem; border: 0; border-radius: 1.25rem; background: var(--color-hero); color: var(--color-hero-ink); }
-.resume-card .kicker { color: var(--color-hero-muted); font-size: 0.8125rem; font-weight: 600; letter-spacing: 0; }
+.resume-card .kicker { color: var(--color-hero-muted); letter-spacing: 0; }
 .resume-name { margin-block-start: var(--space-1); overflow: hidden; font-size: var(--text-xl); font-weight: 800; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 .resume-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; color: var(--color-hero-muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 .resume-meta span:empty { display: none; }
@@ -822,7 +825,7 @@ input, select {
 .notation-options { grid-template-columns: minmax(0, 1fr); }
 /* Redesign 2026-11 §4 R1-5: the five Settings groups (S11), each a one-line title and its rows. */
 .settings-group { display: grid; gap: var(--space-4); }
-.settings-group-title { margin: 0; overflow: hidden; font-size: var(--text-lg); text-overflow: ellipsis; white-space: nowrap; }
+.settings-group-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-group .calibration-settings, .settings-group .ad-consent-settings { margin: 0; }
 .settings-count { color: var(--color-ink); font-weight: 750; }
 .privacy-note { padding-block-start: var(--space-6); border-block-start: var(--border-hairline) solid var(--color-line); }
@@ -912,7 +915,6 @@ input, select {
    ellipsizes in its own line so the second line and the time stay on one line each at 320 px. */
 .tab-button span { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history-group { display: grid; gap: var(--space-2); }
-.history-day { color: var(--color-ink-muted); font-size: var(--text-sm); }
 .history-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .history-list li { min-inline-size: 0; }
 .history-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); inline-size: 100%; min-block-size: var(--control-height); padding: var(--space-2) 0; border: 0; border-block-end: var(--border-hairline) solid var(--color-line); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
@@ -1227,7 +1229,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .notebook-header .page-label { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; color: var(--color-ink); font-size: 1.0625rem; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .settings-page { gap: var(--space-6); }
 .settings-group { gap: 0; }
-.settings-group-title { margin: 0 0 var(--space-2) var(--space-1); color: var(--color-ink-muted); font-size: 0.8125rem; font-weight: 700; }
+.settings-group-title { margin: 0 0 var(--space-2) var(--space-1); }
 .settings-group > :not(.settings-group-title) { margin: 0; padding: var(--space-4) var(--space-3); border: var(--border-hairline) solid var(--color-line); border-block-start-width: 0; border-radius: 0; background: var(--color-surface-raised); }
 .settings-group > .settings-group-title + * { border-block-start-width: var(--border-hairline); border-start-start-radius: var(--radius-lg); border-start-end-radius: var(--radius-lg); }
 .settings-group > :last-child { border-end-start-radius: var(--radius-lg); border-end-end-radius: var(--radius-lg); }
@@ -1259,7 +1261,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .history-message:empty { min-block-size: 0; }
 .history-message:empty + * { margin-block-start: calc(-1 * var(--space-5)); }
 .history-group { gap: var(--space-1); }
-.history-day { margin-inline-start: var(--space-1); font-size: 0.8125rem; font-weight: 700; }
+.history-day { margin-inline-start: var(--space-1); }
 .history-list { overflow: hidden; border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
 .history-list li + li .history-row { border-block-start: var(--border-hairline) solid var(--color-line); }
 .history-row { min-block-size: 3.75rem; padding: var(--space-2) var(--space-3) var(--space-2) 0.875rem; border-block-end: 0; }
