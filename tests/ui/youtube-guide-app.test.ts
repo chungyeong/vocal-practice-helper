@@ -462,7 +462,7 @@ describe('a YouTube song in Practice with a reference made from a take (redesign
 
       expect(text('[data-range-recommend]')).toBe('이 구간은 −5키가 편해요');
       expect(root.querySelector('[data-action="range-apply-key"]')).toBeNull();
-      expect(text('[data-action="close-range-test"].button')).toBe('닫기');
+      expect(text('[data-action="close-range-test"].button-wide')).toBe('닫기');
     });
 
     it('does nothing when the missing button is pressed anyway, and the key stays', async () => {

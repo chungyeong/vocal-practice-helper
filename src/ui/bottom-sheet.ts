@@ -24,7 +24,7 @@ export function bottomSheetMarkup(sheet: BottomSheetContent): string {
   const titleId = `sheet-title-${sheet.id}`;
   const dismissible = sheet.dismissible ?? true;
   const close = dismissible
-    ? `<button class="button button-quiet sheet-close" type="button" data-action="close-sheet" data-sheet-control="close" aria-label="${sheet.closeLabel}">${CLOSE_ICON}</button>`
+    ? `<button class="button button-quiet icon-button sheet-close" type="button" data-action="close-sheet" data-sheet-control="close" aria-label="${sheet.closeLabel}">${CLOSE_ICON}</button>`
     : '';
   return `<div class="sheet-layer" data-sheet-layer="${sheet.id}" hidden>`
     + `<div class="sheet-backdrop"${dismissible ? ' data-action="close-sheet"' : ''} aria-hidden="true"></div>`

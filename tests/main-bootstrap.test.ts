@@ -5436,7 +5436,7 @@ describe('main.ts: the range test (redesign §6 R3-4)', () => {
     await vi.waitFor(() => expect(root.querySelector('[data-range-test]')?.getAttribute('data-range-phase')).toBe('result'));
     expect(monitor.stops).toBeGreaterThan(0);
 
-    click(root, '[data-action="close-range-test"].button');
+    click(root, '[data-action="close-range-test"].button-wide');
     await vi.waitFor(() => expect(currentView(root)).toBe('settings'));
     expect(root.querySelector('[data-range-summary-text]')?.textContent).toBe('Comfortable range G3 ~ G4');
 

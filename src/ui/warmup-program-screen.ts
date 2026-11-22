@@ -27,7 +27,7 @@ function header(state: WarmupProgramScreenState, copy: WarmupProgramCopy): strin
   const remaining = state.program.phase === 'finished'
     ? ''
     : `<span class="warmup-remaining" data-warmup-remaining>${escapeHtml(copy.remaining(formatRemaining(state.program.remainingSec)))}</span>`;
-  return `<header class="warmup-header"><button class="warmup-close" type="button" data-action="close-warmup-program" aria-label="${escapeAttribute(copy.closeLabel)}">${CLOSE_ICON}</button>`
+  return `<header class="warmup-header"><button class="button button-quiet icon-button warmup-close" type="button" data-action="close-warmup-program" aria-label="${escapeAttribute(copy.closeLabel)}">${CLOSE_ICON}</button>`
     + `<h1 class="warmup-title" id="warmup-program-title">${escapeHtml(copy.title)}</h1>${remaining}</header>`;
 }
 

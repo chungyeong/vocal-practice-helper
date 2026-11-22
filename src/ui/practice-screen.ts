@@ -62,8 +62,11 @@ export function escapeAttribute(value: string): string {
   return escapeHtml(value).replaceAll('"', '&quot;');
 }
 
+/** The back arrow of an icon button that leaves a screen (redesign §4, same-role components). */
+export const BACK_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+
 const ICONS = {
-  back: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
+  back: BACK_ICON,
   play: '<path d="M8 5.5v13l10.5-6.5z"/>',
   pause: '<rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/>',
   settings: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>'
@@ -71,7 +74,7 @@ const ICONS = {
 
 /** The top line: the end-practice back button and the song name on one line (redesign §5-1 R1-1). */
 export function practiceHeaderMarkup(name: string): string {
-  return `<header class="practice-header"><button class="button button-quiet practice-back" type="button" data-action="open-library" aria-label="${S.endPracticeAction}">${ICONS.back}</button><h1 class="practice-title" data-practice-title data-user-copy>${escapeHtml(name)}</h1></header>`;
+  return `<header class="practice-header"><button class="button button-quiet icon-button practice-back" type="button" data-action="open-library" aria-label="${S.endPracticeAction}">${ICONS.back}</button><h1 class="practice-title" data-practice-title data-user-copy>${escapeHtml(name)}</h1></header>`;
 }
 
 /**

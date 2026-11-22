@@ -56,7 +56,9 @@ test.beforeEach(async ({ page }) => {
 test('goes back with a chevron named by where it goes, and sets the page name beside it as a 17 px title', async ({ page }) => {
   const back = page.locator('.notebook-header > .button-quiet');
   await expect(back).toHaveAccessibleName('홈');
-  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.notebook-header > .button-quiet'), '::before').content)).toBe('""');
+  // Redesign §4 "같은 역할 컴포넌트 — 아이콘 버튼" (2026-11-22): the same back arrow as Practice's, not a drawn chevron.
+  await expect(back.locator('svg path')).toHaveAttribute('d', 'M15 18l-6-6 6-6');
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.notebook-header > .button-quiet'), '::before').content)).toBe('none');
   const title = await look(page, '.notebook-header .page-label');
   expect({ fontSize: title.fontSize, fontWeight: title.fontWeight, color: title.color }).toEqual({ fontSize: '17px', fontWeight: '800', color: 'rgb(23, 35, 52)' });
   const backBox = await back.boundingBox();
