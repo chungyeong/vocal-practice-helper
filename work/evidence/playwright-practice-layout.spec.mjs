@@ -83,6 +83,8 @@ function createMelodyWav(frequenciesHz, secondsPerNote = 1.5) {
 }
 
 const MELODY = { name: 'melody.wav', mimeType: 'audio/wav', buffer: createMelodyWav([220, 247, 262, 294]) };
+// A 60 s melody: one pass of it outlasts the layout checks of a recording take, so the take still records after them.
+const LONG_MELODY = { name: 'long-melody.wav', mimeType: 'audio/wav', buffer: createMelodyWav([220, 247, 262, 294], 15) };
 
 /** A mono float WAV of silence: the automatic analysis finds no note in it, so the song stays without a reference. */
 const SILENCE = { name: 'silence.wav', mimeType: 'audio/wav', buffer: createMelodyWav([0], 6) };
@@ -568,10 +570,13 @@ test('fits free sing without a media area, with its S4a open and closed again, i
 });
 
 /** Starts a take in Practice and waits until it records. */
+/** Turns the record mode on and plays, so the pass records as a take (redesign §6 "R3-1 개정: 녹음 모드"). */
 async function startTake(page) {
   const record = page.locator('[data-action="toggle-recording"]');
   await record.click();
   await page.locator('[data-action="confirm-start-recording"]').click();
+  await expect(record).toHaveAttribute('data-recording-state', 'on', { timeout: 10_000 });
+  await page.locator('[data-action="toggle-playback"]').click();
   await expect(record).toHaveAttribute('data-recording-active', 'true', { timeout: 10_000 });
 }
 
@@ -586,9 +591,7 @@ async function grantMicrophone(context, testInfo) {
 test('fits a song while it records, with its S4a open and closed again, in every viewport', async ({ page, context }, testInfo) => {
   test.setTimeout(90_000);
   await grantMicrophone(context, testInfo);
-  // The whole-song switch is on: the recording starts at once and runs until it is stopped.
-  await seedSettings(page, { wholeSongRecording: true });
-  await createSongPractice(page);
+  await createSongPractice(page, { source: LONG_MELODY });
   await waitForMicrophone(page);
   await startTake(page);
   const problems = await problemsAtEveryViewport(page, 'song recording');
@@ -601,9 +604,9 @@ test('fits a song while it records, with its S4a open and closed again, in every
   expect(problems).toEqual([]);
 });
 
-// Redesign §6 R3-1: the record button of a song waits for the next repeat; the wait is no recording, the S4a locks the
-// recording mode and the whole-song switch, and nothing leaves the screen.
-test('fits a song while its record button waits for the next repeat, with its S4a open and closed again, in every viewport', async ({ page, context }, testInfo) => {
+// Redesign §6 "R3-1 개정: 녹음 모드": the record mode on with no take is no recording, the S4a locks the recording mode and
+// has no whole-song switch, and nothing leaves the screen.
+test('fits a song while its record mode is on with no take, with its S4a open and closed again, in every viewport', async ({ page, context }, testInfo) => {
   test.setTimeout(90_000);
   await grantMicrophone(context, testInfo);
   await createSongPractice(page);
@@ -611,16 +614,17 @@ test('fits a song while its record button waits for the next repeat, with its S4
   const record = page.locator('[data-action="toggle-recording"]');
   await record.click();
   await page.locator('[data-action="confirm-start-recording"]').click();
-  await expect(record).toHaveAttribute('data-recording-state', 'armed');
+  await expect(record).toHaveAttribute('data-recording-state', 'on');
   await expect(record).toHaveAttribute('data-recording-active', 'false');
-  const problems = await problemsAtEveryViewport(page, 'song waiting for a take');
+  const problems = await problemsAtEveryViewport(page, 'song with the record mode on');
 
   await openSheet(page, 'open-practice-settings', 'practice-settings');
-  await expect(page.locator('[data-action="toggle-whole-song-recording"]')).toBeDisabled();
-  problems.push(...(await problemsAtEveryViewport(page, 'song waiting for a take S4a open')));
+  await expect(page.locator('[data-action="toggle-whole-song-recording"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="set-recording-mode"]').first()).toBeDisabled();
+  problems.push(...(await problemsAtEveryViewport(page, 'song with the record mode on, S4a open')));
   await closeSheet(page);
-  problems.push(...(await problemsAtEveryViewport(page, 'song waiting for a take S4a closed')));
-  await expect(record).toHaveAttribute('data-recording-state', 'armed');
+  problems.push(...(await problemsAtEveryViewport(page, 'song with the record mode on, S4a closed')));
+  await expect(record).toHaveAttribute('data-recording-state', 'on');
   expect(problems).toEqual([]);
 });
 
@@ -950,11 +954,10 @@ const LONG_NAME_80 = Array.from(LONG_NAME.trim()).slice(0, 80).join('');
 test('fits an 80-character song name with emoji and combining marks, also while a Spanish Practice records, in every viewport', async ({ page, context }, testInfo) => {
   test.setTimeout(120_000);
   await grantMicrophone(context, testInfo);
-  await seedSettings(page, { wholeSongRecording: true });
   expect(Array.from(LONG_NAME.trim()).length).toBeGreaterThan(80);
   expect(Array.from(LONG_NAME_80).at(-1)).toBe('\u{1F3A4}');
   expect(LONG_NAME.trim().slice(0, 80).isWellFormed()).toBe(false);
-  await createSongPractice(page, { source: { ...MELODY, name: `${LONG_NAME}.wav` } });
+  await createSongPractice(page, { source: { ...LONG_MELODY, name: `${LONG_NAME}.wav` } });
   const title = page.locator('[data-practice-title]');
   await expect(title).toHaveText(LONG_NAME_80.trim());
   expect(await title.evaluate((element) => element.textContent.isWellFormed())).toBe(true);
@@ -1100,6 +1103,8 @@ function longestPracticeCopy(locale) {
     restLabel: practiceRestLabel(locale, 20, 20, 10),
     repeatListStale: uiFeedbackMessage(locale, 'repeat-settings-list-stale'),
     takeArmed: practiceRuntimeMessage(locale, 'take-armed'),
+    takeRecording: practiceRuntimeMessage(locale, 'take-recording'),
+    recordOnIdle: practiceRuntimeMessage(locale, 'record-on-idle'),
     takeNotSaved: practiceRuntimeMessage(locale, 'take-not-saved'),
     takeStartTooSlow: practiceRuntimeMessage(locale, 'take-start-too-slow'),
     takeWriteFailed: practiceRuntimeMessage(locale, 'take-write-failed')
@@ -1132,6 +1137,8 @@ test('keeps the longest status line, repeat count and rest copy of every locale 
       ['.practice-screen > .practice-message', copy.playing],
       ['.practice-screen > .practice-message', copy.progress],
       ['.practice-screen > .practice-message', copy.takeArmed],
+      ['.practice-screen > .practice-message', copy.takeRecording],
+      ['.practice-screen > .practice-message', copy.recordOnIdle],
       ['.practice-screen > .practice-message', copy.takeNotSaved],
       ['.practice-screen > .practice-message', copy.takeStartTooSlow],
       ['.practice-screen > .practice-message', copy.takeWriteFailed],
@@ -1215,11 +1222,11 @@ test('fits the longest copy of every locale in the transport and S4a at 320 px, 
     await page.setViewportSize({ width: 320, height: 568 });
     await settle(page);
     problems.push(...(await copyFitProblems(page)).map((problem) => `${locale} transport: ${problem}`));
-    // The record button that waits for the next repeat shows its own label (redesign §6 R3-1).
+    // The record button with the mode on shows its own label (redesign §6 "R3-1 개정: 녹음 모드").
     await page.locator('[data-action="toggle-recording"]').click();
     await page.locator('[data-action="confirm-start-recording"]').click();
-    await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('data-recording-state', 'armed');
-    problems.push(...(await copyFitProblems(page)).map((problem) => `${locale} armed transport: ${problem}`));
+    await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('data-recording-state', 'on');
+    problems.push(...(await copyFitProblems(page)).map((problem) => `${locale} record-on transport: ${problem}`));
     // Korean screens name notes "2옥 미 · E4" (the default), every other locale "E4" only (redesign §5-2).
     const axis = await page.locator('[data-pitch-axis] [data-pitch-octave-label]').allTextContents();
     const pattern = locale === 'ko' ? /^−?\d+옥 [도레미파솔라시]♯? · [A-G]♯?-?\d$/ : /^[A-G]♯?-?\d$/;
@@ -1247,9 +1254,8 @@ test('fits the longest copy of every locale in the transport and S4a at 320 px, 
     }
     await openSheet(page, 'open-practice-settings', 'practice-settings');
     problems.push(...(await copyFitProblems(page)).map((problem) => `${locale} S4a: ${problem}`));
-    // The 고급 row of a song, with its switch locked while the button waits, fits the sheet (redesign §6 R3-1).
-    await expect(page.locator('[data-sheet-row="advanced"]')).toBeVisible();
-    await expect(page.locator('[data-action="toggle-whole-song-recording"]')).toBeDisabled();
+    // The S4a of a song has no 고급 row any more (redesign §6 "R3-1 개정: 녹음 모드").
+    await expect(page.locator('[data-sheet-row="advanced"]')).toHaveCount(0);
     const options = await page.locator('select[name="pitch-viewport-highest"] option:not([value=""])').allTextContents();
     for (const name of options) {
       if (!pattern.test(name)) {

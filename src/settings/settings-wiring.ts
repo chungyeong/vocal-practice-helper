@@ -5,7 +5,7 @@ import { createSettingsPersistence, type SettingsField, type SettingsPersistence
 
 export type SettingsWiringView = Pick<
   LocalPracticeApp,
-  'setTheme' | 'setLanguagePreference' | 'setAdConsent' | 'setCalibrationCents' | 'setNoteNotation' | 'setShowReference' | 'setWholeSongRecording' | 'setRangeTests' | 'setWarmupProgram' | 'showSettingsSaveFailure'
+  'setTheme' | 'setLanguagePreference' | 'setAdConsent' | 'setCalibrationCents' | 'setNoteNotation' | 'setShowReference' | 'setRangeTests' | 'setWarmupProgram' | 'showSettingsSaveFailure'
 >;
 
 export interface SettingsWiringDependencies {
@@ -30,7 +30,6 @@ export type SettingsWiringHandlers = Required<Pick<
   | 'onAdChoice'
   | 'onNoteNotationChange'
   | 'onShowReferenceChange'
-  | 'onWholeSongRecordingChange'
   | 'onRangeTestsSave'
   | 'onWarmupProgramSave'
   | 'onOnboardingCompleted'
@@ -79,9 +78,6 @@ export function createSettingsWiring(dependencies: SettingsWiringDependencies): 
         case 'showReference':
           view().setShowReference(stored.showReference);
           return;
-        case 'wholeSongRecording':
-          view().setWholeSongRecording(stored.wholeSongRecording);
-          return;
         case 'rangeTests':
           view().setRangeTests(stored.rangeTests);
           return;
@@ -124,7 +120,6 @@ export function createSettingsWiring(dependencies: SettingsWiringDependencies): 
       },
       onNoteNotationChange: (notation) => save('noteNotation', notation),
       onShowReferenceChange: (show) => save('showReference', show),
-      onWholeSongRecordingChange: (on) => save('wholeSongRecording', on),
       // The range test shows its own failure line, so it needs to know whether the list was stored (redesign §6 R3-4).
       onRangeTestsSave: (tests) => persistence.change('rangeTests', tests),
       // The warm-up program shows its own failure line for the cap and the records (redesign §6 R4).

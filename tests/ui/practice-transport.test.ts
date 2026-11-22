@@ -279,9 +279,9 @@ describe('opening and starting templates keeps only the latest one (Playback lif
   });
 });
 
-// Redesign 2026-11 §6 "R3-1 구현 기준": the record button of a song take waits for the next repeat ("녹음 대기"), shows the
-// take recording, and is not a recording until the take really records.
-describe('the record button of a take (R3-1)', () => {
+// Redesign 2026-11 §6 "R3-1 개정: 녹음 모드" (owner feedback 14 and 13): a song's record button is the switch of the
+// record mode ("녹음 켬"), shows the take that records ("녹음 중"), and the mode is not a recording until a take records.
+describe('the record button of a song (R3-1 record mode)', () => {
   let root: HTMLDivElement;
   let apps: Array<ReturnType<typeof renderApp>> = [];
 
@@ -313,127 +313,209 @@ describe('the record button of a take (R3-1)', () => {
   };
   const view = () => root.querySelector<HTMLElement>('[data-view]')?.dataset.view;
   const preflight = () => root.querySelector('[data-action="confirm-start-recording"]');
+  const recordingLine = () => root.querySelector('.practice-message')?.hasAttribute('data-recording-line');
   const copyEn = practiceScreenCopy('en');
-  const takeArmedEn = practiceRuntimeMessage('en', 'take-armed');
+  const line = (key: 'take-recording' | 'record-on-idle' | 'take-armed', locale: 'en' | 'ja' = 'en') => practiceRuntimeMessage(locale, key);
 
-  async function openPractice(options: Parameters<typeof renderProductionApp>[1] = {}) {
+  /** Opens a song's Practice: its record button is the switch of the record mode. */
+  async function openSong(options: Parameters<typeof renderProductionApp>[1] = {}) {
     const app = mount(options);
     app.navigate('practice');
     await settle();
     return app;
   }
 
+  /** Opens free singing from Home: its record button starts and saves a recording. */
+  async function openFreeSing(options: Parameters<typeof renderProductionApp>[1] = {}) {
+    const app = mount(options);
+    root.querySelector<HTMLButtonElement>('[data-action="start-free-sing"]')?.click();
+    await vi.waitFor(() => expect(view()).toBe('practice'));
+    await settle();
+    return app;
+  }
+
   describe('the states', () => {
-    it('shows waiting on the button and the next-repeat line on the status line, and is not recording', async () => {
-      const app = await openPractice();
+    it('is an unpressed switch named "turn recording on" while the mode is off', async () => {
+      await openSong();
 
-      app.setRecordingState('armed');
-
-      expect(record().dataset.recordingState).toBe('armed');
-      expect(record().dataset.recordingActive).toBe('false');
-      expect(record().textContent).toBe(copyEn.recordArmedLabel);
-      expect(record().getAttribute('aria-label')).toBe(localizeAppCopy('en', appSourceCopy.cancelTakeArmAction));
-      expect(record().disabled).toBe(false);
-      expect(message(root)).toBe(takeArmedEn);
+      expect(record().dataset.recordingState).toBe('idle');
+      expect(record().getAttribute('aria-pressed')).toBe('false');
+      expect(record().getAttribute('aria-label')).toBe(localizeAppCopy('en', appSourceCopy.turnRecordingOnAction));
+      expect(record().textContent).toBe(copyEn.recordLabel);
     });
 
-    it('shows the take recording as a recording the student can cancel', async () => {
-      const app = await openPractice();
-      app.setRecordingState('armed');
+    it('shows the mode on as a pressed switch that is not recording, with "play records from A" while stopped', async () => {
+      const app = await openSong();
+
+      app.setRecordingState('on');
+
+      expect(record().dataset.recordingState).toBe('on');
+      expect(record().dataset.recordingActive).toBe('false');
+      expect(record().getAttribute('aria-pressed')).toBe('true');
+      expect(record().textContent).toBe(copyEn.recordOnLabel);
+      expect(record().getAttribute('aria-label')).toBe(localizeAppCopy('en', appSourceCopy.turnRecordingOffAction));
+      expect(record().disabled).toBe(false);
+      expect(message(root)).toBe(line('record-on-idle'));
+      expect(recordingLine()).toBe(false);
+    });
+
+    it('says the next repeat is recorded while the practice plays without a take, and play-from-A again once it stops', async () => {
+      const app = await openSong();
+      app.setRecordingState('on');
+
+      app.setPlaybackState('playing');
+      expect(message(root)).toBe(line('take-armed'));
+      app.setPlaybackState('paused');
+      expect(message(root)).toBe(line('record-on-idle'));
+    });
+
+    it('shows a take that records as "recording" on the button and on the status line, with the record dot', async () => {
+      const app = await openSong();
+      app.setPlaybackState('playing');
+      app.setRecordingState('on');
 
       app.setRecordingState('take-recording');
 
       expect(record().dataset.recordingState).toBe('take-recording');
       expect(record().dataset.recordingActive).toBe('true');
+      expect(record().getAttribute('aria-pressed')).toBe('true');
       expect(record().textContent).toBe(copyEn.recordingLabel);
-      expect(record().getAttribute('aria-label')).toBe(localizeAppCopy('en', appSourceCopy.discardTakeAction));
-      expect(message(root)).not.toBe(takeArmedEn);
+      expect(record().getAttribute('aria-label')).toBe(localizeAppCopy('en', appSourceCopy.turnRecordingOffAction));
+      expect(message(root)).toBe(line('take-recording'));
+      expect(recordingLine()).toBe(true);
     });
 
-    it('keeps the old recording state: a whole-song or free recording is saved by the button', async () => {
-      const app = await openPractice();
+    it('takes the record dot off when another message replaces the recording line', async () => {
+      const app = await openSong();
+      app.setRecordingState('take-recording');
 
+      app.setPracticeMessage('Playback failed.');
+
+      expect(message(root)).toBe('Playback failed.');
+      expect(recordingLine()).toBe(false);
+    });
+
+    it('keeps free singing a start and save button, which is no switch', async () => {
+      const app = await openFreeSing();
+
+      expect(record().hasAttribute('aria-pressed')).toBe(false);
+      expect(record().getAttribute('aria-label')).toBe('Start recording');
       app.setRecordingActive(true);
-
       expect(record().dataset.recordingState).toBe('recording');
-      expect(record().dataset.recordingActive).toBe('true');
       expect(record().getAttribute('aria-label')).toBe('Save recording');
+      expect(record().hasAttribute('aria-pressed')).toBe(false);
       app.setRecordingActive(false);
       expect(record().dataset.recordingState).toBe('idle');
-      expect(record().getAttribute('aria-label')).toBe('Start recording');
       expect(record().textContent).toBe(copyEn.recordLabel);
     });
 
-    it('leaves a waiting take waiting when the end of a recording is reported, and ends a running one', async () => {
-      const app = await openPractice();
-      app.setRecordingState('armed');
+    // Every end of a take goes through the take recorder, which tells the state that follows it itself.
+    it('leaves the mode and a take as they are when the end of a recording is reported', async () => {
+      const app = await openSong();
+      app.setRecordingState('on');
 
       app.setRecordingActive(false);
-      expect(record().dataset.recordingState).toBe('armed');
-      expect(message(root)).toBe(takeArmedEn);
+      expect(record().dataset.recordingState).toBe('on');
+      expect(message(root)).toBe(line('record-on-idle'));
 
       app.setRecordingState('take-recording');
       app.setRecordingActive(false);
-      expect(record().dataset.recordingState).toBe('idle');
+      expect(record().dataset.recordingState).toBe('take-recording');
+      app.setRecordingState('on');
+      expect(record().dataset.recordingState).toBe('on');
     });
 
-    it('takes the waiting line off when the arming ends, and leaves other messages alone', async () => {
-      const app = await openPractice();
-      app.setRecordingState('armed');
+    it('takes the record line off when the mode ends, and leaves other messages alone', async () => {
+      const app = await openSong();
+      app.setRecordingState('on');
 
       app.setRecordingState('idle');
       expect(message(root)).toBe('');
 
-      app.setRecordingState('armed');
+      app.setRecordingState('on');
       app.setPracticeMessage('Saved nothing.');
       app.setRecordingState('idle');
       expect(message(root)).toBe('Saved nothing.');
     });
 
-    it('keeps the waiting button and line through a redraw, and says them in the language that is set', async () => {
-      const app = await openPractice();
-      app.setRecordingState('armed');
-
-      app.setPlaybackState('playing');
-      expect(record().dataset.recordingState).toBe('armed');
-      expect(message(root)).toBe(takeArmedEn);
+    it('keeps the switch and its line through a redraw, in the language that is set', async () => {
+      const app = await openSong();
+      app.setRecordingState('on');
 
       app.setLanguagePreference('ja');
-      expect(record().dataset.recordingState).toBe('armed');
-      expect(record().textContent).toBe(practiceScreenCopy('ja').recordArmedLabel);
-      expect(message(root)).toBe(practiceRuntimeMessage('ja', 'take-armed'));
+
+      expect(record().dataset.recordingState).toBe('on');
+      expect(record().getAttribute('aria-pressed')).toBe('true');
+      expect(record().textContent).toBe(practiceScreenCopy('ja').recordOnLabel);
+      expect(message(root)).toBe(line('record-on-idle', 'ja'));
     });
   });
 
-  describe('the status line while waiting', () => {
-    it('is not replaced by a progress notice, and a failure does replace it', async () => {
-      const app = await openPractice();
-      app.setRecordingState('armed');
+  describe('the status line while the mode is on', () => {
+    it('is not replaced by a progress notice, and a failure does replace it until the record state changes', async () => {
+      const app = await openSong();
+      app.setPlaybackState('playing');
+      app.setRecordingState('on');
 
       app.setPracticeMessage(practiceRuntimeMessage('en', 'playing', { pass: 2 }), true);
       app.setPracticeMessage(practiceRuntimeMessage('en', 'rest', { nextPass: 3 }), true);
-      expect(message(root)).toBe(takeArmedEn);
+      expect(message(root)).toBe(line('take-armed'));
 
       app.setPracticeMessage('Playback failed.');
       expect(message(root)).toBe('Playback failed.');
-      expect(record().dataset.recordingState).toBe('armed');
-    });
-
-    it('shows the pass that is playing once the take starts recording, after the notice was held back', async () => {
-      const app = await openPractice();
-      app.setPlaybackState('playing');
-      app.setRecordingState('armed');
-      app.setPracticeMessage(practiceRuntimeMessage('en', 'playing', { pass: 2 }), true);
-      expect(message(root)).toBe(takeArmedEn);
+      app.setPlaybackState('paused');
+      expect(message(root)).toBe('Playback failed.');
 
       app.setRecordingState('take-recording');
+      expect(message(root)).toBe(line('take-recording'));
+    });
+
+    // "R3-1 개정: 녹음 모드": another message comes before the record line, also when a saved take turns the line back.
+    it('keeps the end of the repeats on the line when the last take is saved, and a new take replaces it', async () => {
+      const app = await openSong();
+      const ended = practiceRuntimeMessage('en', 'complete');
+      app.setPlaybackState('playing');
+      app.setRecordingState('take-recording');
+
+      app.setPlaybackState('idle');
+      app.setPracticeMessage(ended);
+      // As main.ts does: the saved recording reports its end before the take recorder reports the mode.
+      app.setRecordingActive(false);
+      expect(record().dataset.recordingState).toBe('take-recording');
+      app.setRecordingState('on');
+
+      expect(message(root)).toBe(ended);
+      app.setPlaybackState('playing');
+      app.setRecordingState('take-recording');
+      expect(message(root)).toBe(line('take-recording'));
+    });
+
+    it('keeps a failure on the line when the take ends in a rest, with the mode still on', async () => {
+      const app = await openSong();
+      app.setPlaybackState('playing');
+      app.setRecordingState('take-recording');
+      app.setPracticeMessage('Playback failed.');
+
+      app.setRecordingState('on');
+
+      expect(message(root)).toBe('Playback failed.');
+      expect(recordingLine()).toBe(false);
+    });
+
+    it('brings back the notice held back while the mode was on when it is turned off during playback', async () => {
+      const app = await openSong();
+      app.setPlaybackState('playing');
+      app.setRecordingState('on');
+      app.setPracticeMessage(practiceRuntimeMessage('en', 'playing', { pass: 2 }), true);
+
+      app.setRecordingState('idle');
 
       expect(message(root)).toBe(practiceRuntimeMessage('en', 'playing', { pass: 2 }));
     });
 
-    it('does not bring back a notice held while playback stopped when the arming is cancelled', async () => {
-      const app = await openPractice();
-      app.setRecordingState('armed');
+    it('does not bring back a notice held while playback stood still when the mode is turned off', async () => {
+      const app = await openSong();
+      app.setRecordingState('on');
       app.setPracticeMessage(practiceRuntimeMessage('en', 'playing', { pass: 2 }), true);
 
       app.setRecordingState('idle');
@@ -443,19 +525,19 @@ describe('the record button of a take (R3-1)', () => {
   });
 
   describe('pressing the button', () => {
-    it('asks first from idle and only then arms, and a press while waiting cancels with no question', async () => {
+    it('asks first from off and only then turns on, and a press while on turns it off with no question', async () => {
       const onToggleRecording = vi.fn<NonNullable<RenderAppOptions['onToggleRecording']>>()
-        .mockResolvedValueOnce('armed')
+        .mockResolvedValueOnce('on')
         .mockResolvedValueOnce('idle');
-      await openPractice({ onToggleRecording });
+      await openSong({ onToggleRecording });
 
       record().click();
       expect(preflight()).not.toBeNull();
       expect(onToggleRecording).not.toHaveBeenCalled();
       (preflight() as HTMLElement).click();
       await settle();
-      expect(onToggleRecording).toHaveBeenCalledExactlyOnceWith('audio', { wholeSong: false });
-      expect(record().dataset.recordingState).toBe('armed');
+      expect(onToggleRecording).toHaveBeenCalledExactlyOnceWith('audio');
+      expect(record().dataset.recordingState).toBe('on');
 
       record().click();
       expect(preflight()).toBeNull();
@@ -464,9 +546,9 @@ describe('the record button of a take (R3-1)', () => {
       expect(record().dataset.recordingState).toBe('idle');
     });
 
-    it('cancels a take being recorded without a question', async () => {
+    it('turns the mode off while a take records without a question', async () => {
       const onToggleRecording = vi.fn(async () => 'idle' as const);
-      const app = await openPractice({ onToggleRecording });
+      const app = await openSong({ onToggleRecording });
       app.setRecordingState('take-recording');
 
       record().click();
@@ -477,16 +559,34 @@ describe('the record button of a take (R3-1)', () => {
       expect(record().dataset.recordingState).toBe('idle');
     });
 
-    it('tells the handler the whole-song switch as it is, and takes true as a recording and false as idle', async () => {
+    it('does not let the late answer of a press undo a state the recorder told meanwhile', async () => {
+      let answer: (state: 'on') => void = () => undefined;
+      const onToggleRecording = vi.fn(() => new Promise<'on'>((resolve) => {
+        answer = resolve;
+      }));
+      const app = await openSong({ onToggleRecording });
+      record().click();
+      (preflight() as HTMLElement).click();
+      await settle();
+
+      app.setRecordingState('on');
+      app.setRecordingState('take-recording');
+      answer('on');
+      await settle();
+
+      expect(record().dataset.recordingState).toBe('take-recording');
+    });
+
+    it('takes true as a recording and false as idle from free singing', async () => {
       const onToggleRecording = vi.fn<NonNullable<RenderAppOptions['onToggleRecording']>>()
         .mockResolvedValueOnce(true)
         .mockResolvedValueOnce(false);
-      await openPractice({ onToggleRecording, wholeSongRecording: true });
+      await openFreeSing({ onToggleRecording });
 
       record().click();
       (preflight() as HTMLElement).click();
       await settle();
-      expect(onToggleRecording).toHaveBeenLastCalledWith('audio', { wholeSong: true });
+      expect(onToggleRecording).toHaveBeenLastCalledWith('audio');
       expect(record().dataset.recordingState).toBe('recording');
 
       record().click();
@@ -496,7 +596,7 @@ describe('the record button of a take (R3-1)', () => {
 
     it('refuses a press while the recording starts or ends, and takes presses again afterwards', async () => {
       const onToggleRecording = vi.fn(async () => 'idle' as const);
-      const app = await openPractice({ onToggleRecording });
+      const app = await openSong({ onToggleRecording });
       app.setRecordingState('take-recording');
       app.setRecordingBusy(true);
 
@@ -515,7 +615,7 @@ describe('the record button of a take (R3-1)', () => {
 
     it('keeps the button refused while the recording starts or ends when the screen is drawn again', async () => {
       const onToggleRecording = vi.fn(async () => 'idle' as const);
-      const app = await openPractice({ onToggleRecording });
+      const app = await openSong({ onToggleRecording });
       app.setRecordingState('take-recording');
       app.setRecordingBusy(true);
 
@@ -527,13 +627,11 @@ describe('the record button of a take (R3-1)', () => {
       expect(onToggleRecording).not.toHaveBeenCalled();
     });
 
-    it('stays pressable while waiting even when the microphone is not ready, so the wait can be cancelled', async () => {
-      const app = mount({ onStartPitchMonitor: () => new Promise<void>(() => undefined) });
-      app.navigate('practice');
-      await settle();
+    it('stays pressable while the mode is on even when the microphone is not ready, so it can be turned off', async () => {
+      const app = await openSong({ onStartPitchMonitor: () => new Promise<void>(() => undefined) });
       expect(record().disabled).toBe(true);
 
-      app.setRecordingState('armed');
+      app.setRecordingState('on');
 
       expect(record().disabled).toBe(false);
       app.setRecordingState('idle');
@@ -541,24 +639,24 @@ describe('the record button of a take (R3-1)', () => {
     });
   });
 
-  // §6 R3-1 세부 규칙: waiting is not recording, so the rules of a recording apply only while it really records.
-  describe('waiting is not recording', () => {
-    it('keeps the screen on only while the take records', async () => {
+  // The record mode is not a recording, so the rules of a recording apply only while a take really records.
+  describe('the mode on is not recording', () => {
+    it('keeps the screen on only while a take records', async () => {
       const onPracticeActivityChange = vi.fn();
-      const app = await openPractice({ onPracticeActivityChange });
+      const app = await openSong({ onPracticeActivityChange });
       onPracticeActivityChange.mockClear();
 
-      app.setRecordingState('armed');
+      app.setRecordingState('on');
       expect(onPracticeActivityChange).not.toHaveBeenCalled();
       app.setRecordingState('take-recording');
       expect(onPracticeActivityChange).toHaveBeenLastCalledWith(true);
-      app.setRecordingState('idle');
+      app.setRecordingState('on');
       expect(onPracticeActivityChange).toHaveBeenLastCalledWith(false);
     });
 
-    it('handles a waiting share at once and holds it back while a take records', async () => {
+    it('holds a waiting share back while a take records and handles it once only the mode is on', async () => {
       const onLeavePractice = vi.fn(async () => true);
-      const app = await openPractice({ platform: 'android', adConsent: 'accepted', practiceVisited: true, onLeavePractice });
+      const app = await openSong({ platform: 'android', adConsent: 'accepted', practiceVisited: true, onLeavePractice });
       app.setRecordingState('take-recording');
 
       app.receiveSharedText('https://youtu.be/dQw4w9WgXcQ');
@@ -566,7 +664,7 @@ describe('the record button of a take (R3-1)', () => {
       expect(onLeavePractice).not.toHaveBeenCalled();
       expect(view()).toBe('practice');
 
-      app.setRecordingState('armed');
+      app.setRecordingState('on');
       await settle();
       expect(onLeavePractice).toHaveBeenCalledOnce();
     });

@@ -260,7 +260,6 @@ const SETTINGS_SAVE_FAILURE_KEYS: Record<SettingsField, UiFeedbackMessageKey> = 
   microphoneCalibrationCents: 'settings-calibration-save-failed',
   noteNotation: 'settings-notation-save-failed',
   showReference: 'settings-reference-display-save-failed',
-  wholeSongRecording: 'settings-whole-song-recording-save-failed',
   rangeTests: 'settings-save-failed',
   warmupProgram: 'settings-save-failed',
   onboardingCompleted: 'settings-save-failed',
@@ -295,9 +294,9 @@ export interface LocalPracticeApp {
   setPitchShiftCapability(capability: PitchShiftCapability): void;
   setRecordingActive(isActive: boolean): void;
   /**
-   * What the record button shows (redesign §6 R3-1): 'armed' waits for the next repeat and is not recording, and the
-   * recording mode and the whole-song switch are locked unless it is 'idle'. setRecordingActive(true) is 'recording'
-   * and (false) ends a running recording, leaving a wait alone.
+   * What the record button shows (redesign §6 R3-1 record mode amendment): 'on' is a song's record mode, which records each
+   * pass and is not itself a recording, and the recording mode is locked unless it is 'idle'. setRecordingActive(true)
+   * is 'recording' and (false) ends a running recording, leaving the record mode alone.
    */
   setRecordingState(state: RecordingButtonState): void;
   /** The recording is starting or ending, so the record button takes no press. */
@@ -325,7 +324,6 @@ export interface LocalPracticeApp {
   setCalibrationCents(cents: number): void;
   setNoteNotation(notation: NoteNotation): void;
   setShowReference(show: boolean): void;
-  setWholeSongRecording(on: boolean): void;
   /** The stored range tests when a save was reverted (redesign §6 R3-4). */
   setRangeTests(tests: readonly RangeTest[]): void;
   /** The stored cap and records of the warm-up program when a save was reverted (redesign §6 R4). */
@@ -470,9 +468,6 @@ export interface RenderAppOptions {
   /** Default true. Whether Practice shows the reference notes (redesign §5-1 S4a). */
   showReference?: boolean;
   onShowReferenceChange?: (show: boolean) => Promise<void> | void;
-  /** Default false. Whether the record button of a song records the whole song instead of the next repeat (redesign §6 R3-1). */
-  wholeSongRecording?: boolean;
-  onWholeSongRecordingChange?: (on: boolean) => Promise<void> | void;
   /** The measured vocal ranges, newest first (redesign §6 R3-4). */
   rangeTests?: readonly RangeTest[];
   /** Saves the list of range tests; resolves whether it was stored (a failed save is reverted and not rejected). */
@@ -617,7 +612,7 @@ export interface RenderAppOptions {
    * The record button was pressed (after the question when none was running). It answers what the button shows now; a
    * boolean is the old answer: true is a running recording, false none.
    */
-  onToggleRecording?: (mode: RecordingMode, options: { wholeSong: boolean }) => Promise<RecordingButtonState | boolean> | RecordingButtonState | boolean;
+  onToggleRecording?: (mode: RecordingMode) => Promise<RecordingButtonState | boolean> | RecordingButtonState | boolean;
   onExportRecording?: (recording: LocalRecording) => Promise<'shared' | 'downloaded'> | 'shared' | 'downloaded';
   onDeleteRecording?: (recordingId: string) => Promise<void> | void;
   onOpenTemplate?: (templateId: string) => Promise<PracticeTemplate | null> | PracticeTemplate | null;
@@ -745,7 +740,6 @@ interface PracticeDisplayState {
   youtubeRates: readonly number[];
   recordingState: RecordingButtonState;
   recordingBusy: boolean;
-  wholeSongRecording: boolean;
   /** The S5 sheet of the take just saved (redesign §6 R3-2); empty when none is open. */
   takeReviewSheet: string;
   /** A temporary range hangs: its label and the button that ends it show (redesign §6 R3-2). */
@@ -798,7 +792,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let adConsent: AdConsent = options.adConsent ?? 'unknown';
   let noteNotation: NoteNotation = options.noteNotation ?? 'both';
   let showReference = options.showReference ?? true;
-  let wholeSongRecording = options.wholeSongRecording ?? false;
   let rangeTests: readonly RangeTest[] = options.rangeTests ?? [];
   let rangeOrigin: RangeTestOrigin = { kind: 'settings' };
   // The stored cap and records of the warm-up program, and what the screen last showed of its verdict (redesign §6 R4).
@@ -935,12 +928,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let resultOrigin: ResultOrigin = 'tab';
   // The saved recording being read for its result view, owned by the open's view intent.
   let savedRecordingOpening: { recordingId: string; isLatest: () => boolean } | null = null;
-  // What the record button shows. A waiting take ('armed') is not a recording: recordingActive is true only while one runs.
+  // What the record button shows. The record mode ('on') is not a recording: recordingActive is true only while one runs.
   let recordingState: RecordingButtonState = 'idle';
+  // Counts the record states the recorder reported; a toggle's answer older than one of them is not shown.
+  let recordingStateEvents = 0;
   let recordingActive = false;
   // The take recorder is starting or ending its recording: the record button takes no press.
   let recordingBusy = false;
-  // The latest progress notice kept off the status line while a take waits; it shows when the wait ends and playback goes on.
+  // The latest progress notice kept off the status line while the record mode is on; it shows when the mode ends and playback goes on.
   let heldProgressNotice: string | null = null;
   // A recording start or stop is being handled; recordingActive tells only once it settled.
   let recordingToggling = false;
@@ -1082,7 +1077,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     youtubeRates: youtubePlaybackRates,
     recordingState,
     recordingBusy,
-    wholeSongRecording,
     takeReviewSheet: takeReviewSheetNow(),
     temporaryRange,
     takeReviewScreen: takeReviewScreenNow(),
@@ -1171,9 +1165,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     localizeRenderedCopy(root, locale);
     if (statusMessage?.view === view) {
       writeStatusLine(root, view, statusMessage.text);
-    } else if (view === 'practice' && recordingState === 'armed') {
-      writeStatusLine(root, view, takeArmedLine());
+    } else if (view === 'practice' && recordModeOn()) {
+      writeStatusLine(root, view, recordModeLine());
     }
+    markRecordingLine();
     if (isTabView(view)) {
       applyTabScreenState(focusedSheetControl, focusedSelection);
     }
@@ -1403,8 +1398,32 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     });
   };
 
-  /** The status line text while a take waits for the next repeat, or '' when none waits (redesign §6 R3-1). */
-  const takeArmedLine = (): string => (recordingState === 'armed' ? practiceRuntimeMessage(locale, 'take-armed') : '');
+  /** Whether a song's record mode is on (redesign §6 R3-1 record mode amendment). */
+  const recordModeOn = () => recordingState === 'on' || recordingState === 'take-recording';
+  /**
+   * The status line of the record mode, or '' while it is off (redesign §6 R3-1 record mode amendment): "recording" while a
+   * take records, "the next repeat is recorded" while the practice plays without one, and "play records from A" while
+   * it stands still.
+   */
+  const recordModeLine = (): string => {
+    if (recordingState === 'take-recording') {
+      return practiceRuntimeMessage(locale, 'take-recording');
+    }
+    if (recordingState !== 'on') {
+      return '';
+    }
+    return practiceRuntimeMessage(locale, playbackState === 'playing' ? 'take-armed' : 'record-on-idle');
+  };
+  /** The "recording" line wears the blinking record dot; any other text on the practice status line does not. */
+  const markRecordingLine = () => {
+    const line = root.querySelector<HTMLElement>(STATUS_LINE_SELECTORS.practice ?? '');
+    if (!line) {
+      return;
+    }
+    const recordingLine = view === 'practice' && statusMessage === null && recordingState === 'take-recording'
+      && line.textContent === recordModeLine();
+    line.toggleAttribute('data-recording-line', recordingLine);
+  };
   /** The status line text of the running reference analysis, or '' when none runs (redesign §4 R1-4). */
   const referenceProgressText = (): string => {
     if (referenceAnalysisPercent === null) {
@@ -1419,17 +1438,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if ((views && !views.includes(view)) || !STATUS_LINE_SELECTORS[view]) {
       return;
     }
-    // A practice line left without a message says a take waits for the next repeat, or shows the progress of a running
-    // reference analysis. The waiting line is kept out of statusMessage: it ends with the wait, in the language shown.
-    const armedLine = message === '' && view === 'practice' ? takeArmedLine() : '';
-    const text = message || armedLine || (view === 'practice' ? referenceProgressText() : '');
-    statusMessage = text && armedLine === '' ? { view, text, recoveryListStale } : null;
+    // A practice line left without a message says what the record mode does, or shows the progress of a running
+    // reference analysis. The record line is kept out of statusMessage: it follows the mode, in the language shown.
+    const recordLine = message === '' && view === 'practice' ? recordModeLine() : '';
+    const text = message || recordLine || (view === 'practice' ? referenceProgressText() : '');
+    statusMessage = text && recordLine === '' ? { view, text, recoveryListStale } : null;
     writeStatusLine(root, view, text);
+    markRecordingLine();
   };
   // Home, My songs and onboarding ③, where a song is added and the warm-up started (redesign §4 R1-4, R1-5).
   const setMessage = (message: string) => showViewMessage(['home', 'my-songs', 'history', 'onboarding'], message);
   const setPracticeMessage = (message: string, notice = false) => {
-    if (notice && message && recordingState === 'armed') {
+    if (notice && message && recordModeOn()) {
       heldProgressNotice = message;
       return;
     }
@@ -1889,7 +1909,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // The past take shown full screen: the song it was sung on, when that song is still there, for the buttons that open it.
   let reviewScreen: { songSec: number | null; actions: boolean; songName: string } | null = null;
   // Sing again from the full screen: the first-recording question comes once the song's Practice has its microphone,
-  // and after it is answered the take is armed and the pass played (redesign §6 R3-2).
+  // and after it is answered the record mode is turned on and the practice played (redesign §6 R3-1 record mode amendment).
   let singAgainStage: 'waiting-for-microphone' | 'asked' | null = null;
 
   /** What the result shows now, with the state of its guide button (redesign §6 R3-5). */
@@ -2145,6 +2165,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     updatePracticeKeyPending();
     refreshAbButtons();
     reportPracticeActivity();
+    // The record line says what a press of play does now; a message on the line stays until it is replaced.
+    if (view === 'practice' && recordModeOn() && statusMessage === null) {
+      showViewMessage(['practice'], '');
+    }
   };
 
 
@@ -2531,20 +2555,29 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   /**
-   * Shows what the record button is now. A waiting take takes the status line and keeps the progress notices off it
-   * until the wait ends; a take that runs brings back the pass that plays.
+   * Shows what the record button is now. While a song's record mode is on its line takes the status line and keeps the
+   * progress notices off it (redesign §6 R3-1 record mode amendment); a new record line replaces what the line said, and
+   * the mode's end brings back the pass that plays.
    */
   const applyRecordingState = (next: RecordingButtonState) => {
-    const previous = recordingState;
+    const previousLine = recordModeLine();
     recordingState = next;
     recordingActive = isRecordingRunning(next);
     updateRecordingControls(root, next, locale);
     refreshRecordButton();
-    if (next === 'armed' && previous !== 'armed') {
-      heldProgressNotice = null;
-      clearViewMessage();
+    const line = recordModeLine();
+    if (line !== '' && line !== previousLine) {
+      if (previousLine === '') {
+        heldProgressNotice = null;
+      }
+      // Turning the mode on and a take that starts recording write their line over what was there; any other change
+      // keeps another message before the line (redesign §6 R3-1 record mode amendment, its display rule).
+      const otherMessage = statusMessage?.view === 'practice';
+      if (previousLine === '' || next === 'take-recording' || !otherMessage) {
+        clearViewMessage();
+      }
     }
-    if (previous === 'armed' && next !== 'armed') {
+    if (previousLine !== '' && line === '') {
       const held = heldProgressNotice;
       heldProgressNotice = null;
       const shown = statusMessage?.view === 'practice' ? statusMessage.text : '';
@@ -2560,7 +2593,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   /**
    * The buttons of the take result sheet (redesign §6 R3-2): a spot row selects the spot and plays the take from it or
-   * stops, and sing again closes the sheet, waits for the take to be armed and then plays.
+   * stops, and sing again closes the sheet, turns the record mode on and then plays (redesign §6 R3-1 record mode amendment).
    */
   const takeReviewAction = (action: string | undefined, target: HTMLElement): boolean => {
     if (action === 'review-spot') {
@@ -2601,8 +2634,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'review-sing-again') {
       closePracticeSheet();
-      if (practiceMicrophoneState === 'ready' && recordingState === 'idle' && !recordingBusy) {
-        runRecordingToggle(playUnlessPlaying, false);
+      if (recordModeOn()) {
+        playUnlessPlaying();
+      } else if (practiceMicrophoneState === 'ready' && recordingState === 'idle' && !recordingBusy) {
+        runRecordingToggle(playUnlessPlaying);
       }
       return true;
     }
@@ -2644,7 +2679,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   /**
    * Sing again plays only a practice that is not playing: a practice that already plays (a press of play while the
-   * sheet was being made) only gets the take armed and the next pass is the take (redesign §6 R3-2, detail decision 3).
+   * sheet was being made) only gets the record mode, which plays the pass again from A (redesign §6 R3-1 record mode amendment).
    */
   const playUnlessPlaying = () => {
     if (playbackState !== 'playing') {
@@ -2652,20 +2687,24 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
   };
 
-  /** `wholeSong` is the switch of the settings; sing again passes false because it always arms a section take. */
-  const runRecordingToggle = (onArmed?: () => void, wholeSong = wholeSongRecording) => {
+  /** `onTurnedOn` runs once the press turned a song's record mode on (sing again plays then). */
+  const runRecordingToggle = (onTurnedOn?: () => void) => {
     const button = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
     if (button) {
       button.disabled = true;
     }
     recordingToggling = true;
     refreshKeyChip();
-    void Promise.resolve(options.onToggleRecording?.(recordingMode, { wholeSong }))
+    const eventsAtPress = recordingStateEvents;
+    void Promise.resolve(options.onToggleRecording?.(recordingMode))
       .then((result) => {
-        applyRecordingState(result === true ? 'recording' : result === false || result === undefined ? 'idle' : result);
-        // The waiting take is ready: only now may the pass it is to record start (redesign §6 R3-2, sing again).
-        if (result === 'armed') {
-          onArmed?.();
+        // The recorder tells its states as they come; its answer to the press is shown only when it told none since.
+        if (recordingStateEvents === eventsAtPress) {
+          applyRecordingState(result === true ? 'recording' : result === false || result === undefined ? 'idle' : result);
+        }
+        // The record mode is ready: only now may sing again play (redesign §6 R3-1 record mode amendment).
+        if (result === 'on' || result === 'take-recording') {
+          onTurnedOn?.();
         }
       })
       .catch((error: unknown) => {
@@ -4774,7 +4813,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       render();
       if (practiceMicrophoneState === 'ready') {
         if (singsAgain) {
-          runRecordingToggle(playUnlessPlaying, false);
+          runRecordingToggle(playUnlessPlaying);
         } else {
           runRecordingToggle();
         }
@@ -4790,23 +4829,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       if (recordingBusy) {
         return;
       }
-      // The question of a new recording comes only from idle; a press while waiting or recording is the cancel or the save.
+      // The question of a new recording comes only from idle; a press while the record mode is on turns it off, and a
+      // press while a free recording runs saves it.
       if (recordingState === 'idle') {
         recordingPreflightVisible = true;
         render();
         return;
       }
       runRecordingToggle();
-      return;
-    }
-    if (action === 'toggle-whole-song-recording') {
-      if (recordingState !== 'idle') {
-        return;
-      }
-      wholeSongRecording = !wholeSongRecording;
-      const selected = wholeSongRecording;
-      persistSetting('wholeSongRecording', () => options.onWholeSongRecordingChange?.(selected));
-      render();
       return;
     }
     if (action === 'set-recording-mode' && recordingState === 'idle') {
@@ -5929,12 +5959,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         render();
       }
     },
-    setWholeSongRecording: (on) => {
-      wholeSongRecording = on;
-      if (view === 'practice') {
-        render();
-      }
-    },
     setRangeTests: (tests) => {
       rangeTests = tests;
       if (view === 'settings' || view === 'history' || view === 'practice') {
@@ -6031,12 +6055,19 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       openTakeReviewSheet(input);
     },
     setRecordingActive: (isActive) => {
-      // The end of a recording leaves a wait for the next repeat as it is: that is no recording that ended.
+      // The end of a recording leaves the record mode as it is: that is no recording that ended. The take recorder
+      // tells what follows the end of its take itself, so a saved take does not pass through "off" on the line.
+      if (!isActive && recordingState === 'take-recording') {
+        return;
+      }
       if (isActive || recordingActive) {
         applyRecordingState(isActive ? 'recording' : 'idle');
       }
     },
-    setRecordingState: (state) => applyRecordingState(state),
+    setRecordingState: (state) => {
+      recordingStateEvents += 1;
+      applyRecordingState(state);
+    },
     setRecordingBusy: (busy) => {
       recordingBusy = busy;
       refreshRecordButton();
@@ -6417,7 +6448,6 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
     recordingMode: options.recordingMode,
     recordingActive: options.recordingActive,
     recordingLocked: display.recordingState !== 'idle',
-    wholeSongRecording: display.wholeSongRecording,
     referenceProgress: display.referenceProgress,
     // A YouTube song is never analysed, so there is no reference to make again (redesign §7 R2-1, reference).
     referenceRerun: !youtube

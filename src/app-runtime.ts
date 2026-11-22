@@ -182,6 +182,9 @@ export class LocalPracticeSession {
   private pauseCause: 'student' | 'interruption' | 'background' = 'student';
   // The range the pass playing now was sent with; a range moved in the middle of the pass waits for the next one.
   private passSegment: Segment | null = null;
+  // Identity of the pass sent to the player; a pass played again replaces it, and the replaced one's reports are ignored.
+  private passId = 0;
+  private resumeRestartsPass: () => boolean = () => false;
 
   constructor(
     private readonly audio: PlaybackPort | LocalAudioEngine,
@@ -284,6 +287,9 @@ export class LocalPracticeSession {
   }
 
   private playPass(run: number, scheduler: PracticeScheduler, pass: number): void {
+    this.passId += 1;
+    const passId = this.passId;
+    const current = () => run === this.runId && passId === this.passId;
     void this.audio
       .play({
         segment: this.passSegment,
@@ -292,14 +298,22 @@ export class LocalPracticeSession {
         // The audio engine names the same pre-render rate playbackRate.
         playbackRate: this.currentTempo,
         onEnded: () => {
-          if (run === this.runId) {
+          if (current()) {
             scheduler.completePass();
           }
         }
       })
       .then(
-        (result) => this.reportStarted(run, pass, result),
-        (error: unknown) => this.reportFailure(run, error)
+        (result) => {
+          if (current()) {
+            this.reportStarted(run, pass, result);
+          }
+        },
+        (error: unknown) => {
+          if (current()) {
+            this.reportFailure(run, error);
+          }
+        }
       );
   }
 
@@ -377,16 +391,26 @@ export class LocalPracticeSession {
   }
 
   /**
-   * Pauses the run at the rest after the pass that ends now (redesign §6 R3-2), asked while the pass's end is being
-   * reported: the next pass and the whole rest are kept, and a resume continues them. Nothing happens when no run is
-   * going, it is paused already, or the pass is the last (the run ends as it does without it). Returns whether it holds.
+   * With the record mode on, a resume plays a pass paused in its middle again from A (redesign §6 "R3-1 개정: 녹음
+   * 모드"); the predicate says whether the mode is on now. A rest that was paused goes on either way.
    */
-  holdAtRest(): boolean {
-    if (!this.playing || !this.scheduler?.holdAtNextRest()) {
+  setResumeRestartsPass(predicate: () => boolean): void {
+    this.resumeRestartsPass = predicate;
+  }
+
+  /**
+   * Plays the pass that plays, or is paused in its middle, again from the start of its range with the same number
+   * (redesign §6 "R3-1 개정: 녹음 모드"): the pass is stopped, and a key or tempo that waited for the next pass is
+   * played. The end and the start report of the pass it replaced are ignored. Nothing happens during a rest or without
+   * a run. Returns whether it played the pass again.
+   */
+  restartPass(): boolean {
+    if (!this.playing || !this.scheduler || this.scheduler.isResting) {
       return false;
     }
-    this.paused = true;
-    return true;
+    this.audio.stop();
+    this.paused = false;
+    return this.scheduler.restartPass();
   }
 
   async pause(): Promise<void> {
@@ -440,6 +464,10 @@ export class LocalPracticeSession {
     }
     const run = this.runId;
     const resting = this.scheduler?.isResting ?? false;
+    if (!resting && this.resumeRestartsPass()) {
+      this.restartPass();
+      return;
+    }
     this.paused = false;
     if (resting) {
       if (this.restNextPass !== null) {

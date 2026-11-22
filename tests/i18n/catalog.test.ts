@@ -1311,19 +1311,22 @@ describe('popular-song MR list copy (redesign §7 R2-3)', () => {
   });
 });
 
-// Redesign 2026-11 §6 "R3-1 구현 기준": the take's status lines, its record button label, the S4a "고급" row and the
-// two labels of a take button, in six languages, each short enough for one line at 320 px (checked by the layout e2e).
-describe('the take copy (R3-1)', () => {
+// Redesign 2026-11 §6 "R3-1 개정: 녹음 모드": the record mode's status lines, the take lines, the switch's label and its
+// two button names, in six languages, each short enough for one line at 320 px (checked by the layout e2e).
+describe('the record mode copy (R3-1 amendment)', () => {
   const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const satisfies readonly AppLocale[];
   const NON_KOREAN = ['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
   const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+  const LINES = ['take-recording', 'record-on-idle', 'take-armed', 'take-not-saved', 'take-start-too-slow', 'take-write-failed'] as const;
 
-  it('words the take status lines as the SDD says in Korean and in every other language without Korean left in', () => {
+  it('words the status lines as the SDD says in Korean and in every other language without Korean left in', () => {
+    expect(practiceRuntimeMessage('ko', 'take-recording')).toBe('녹음 중');
+    expect(practiceRuntimeMessage('ko', 'record-on-idle')).toBe('재생하면 A부터 녹음해요');
     expect(practiceRuntimeMessage('ko', 'take-armed')).toBe('다음 반복을 녹음해요');
     expect(practiceRuntimeMessage('ko', 'take-not-saved')).toBe('끝까지 부르지 않아 저장하지 않았어요');
     expect(practiceRuntimeMessage('ko', 'take-start-too-slow')).toBe('녹음을 시작하지 못해 저장하지 않았어요');
     expect(practiceRuntimeMessage('ko', 'take-write-failed')).toBe('녹음을 저장하지 못했어요');
-    for (const key of ['take-armed', 'take-not-saved', 'take-start-too-slow', 'take-write-failed'] as const) {
+    for (const key of LINES) {
       const english = practiceRuntimeMessage('en', key);
       for (const locale of NON_KOREAN) {
         const message = practiceRuntimeMessage(locale, key);
@@ -1335,38 +1338,33 @@ describe('the take copy (R3-1)', () => {
       }
     }
     for (const locale of LOCALES) {
-      const lines = (['take-armed', 'take-not-saved', 'take-start-too-slow', 'take-write-failed', 'recording-limit'] as const).map((key) => practiceRuntimeMessage(locale, key));
+      const lines = [...LINES, 'recording-limit' as const].map((key) => practiceRuntimeMessage(locale, key));
       expect(new Set(lines).size, locale).toBe(lines.length);
-      expect(practiceRuntimeMessage(locale, 'take-armed'), locale).not.toBe(practiceRuntimeMessage(locale, 'take-not-saved'));
-      expect(practiceRuntimeMessage(locale, 'take-not-saved'), locale).not.toBe(practiceRuntimeMessage(locale, 'recording-limit'));
     }
   });
 
-  it('labels the armed record button, the advanced row and the whole-song switch in every locale', () => {
-    expect(practiceScreenCopy('ko')).toMatchObject({ recordArmedLabel: '녹음 대기', advancedLegend: '고급', wholeSongRecordingLegend: '곡 전체 녹음' });
-    for (const field of ['recordArmedLabel', 'advancedLegend', 'wholeSongRecordingLegend'] as const) {
-      const english = practiceScreenCopy('en')[field];
-      expect(english, field).not.toMatch(KOREAN);
-      for (const locale of NON_KOREAN) {
-        const value = practiceScreenCopy(locale)[field];
-        expect(value.trim(), `${locale} ${field}`).not.toBe('');
-        expect(value, `${locale} ${field}`).not.toMatch(KOREAN);
-        if (locale !== 'en') {
-          expect(value, `${locale} ${field}`).not.toBe(english);
-        }
+  it('labels the switched-on record button apart from its other labels in every locale', () => {
+    expect(practiceScreenCopy('ko').recordOnLabel).toBe('녹음 켬');
+    const english = practiceScreenCopy('en').recordOnLabel;
+    expect(english).not.toMatch(KOREAN);
+    for (const locale of NON_KOREAN) {
+      const value = practiceScreenCopy(locale).recordOnLabel;
+      expect(value.trim(), locale).not.toBe('');
+      expect(value, locale).not.toMatch(KOREAN);
+      if (locale !== 'en') {
+        expect(value, locale).not.toBe(english);
       }
     }
     for (const locale of LOCALES) {
-      expect(practiceScreenCopy(locale).recordArmedLabel, locale).not.toBe(practiceScreenCopy(locale).recordLabel);
-      expect(practiceScreenCopy(locale).recordArmedLabel, locale).not.toBe(practiceScreenCopy(locale).recordingLabel);
+      expect(practiceScreenCopy(locale).recordOnLabel, locale).not.toBe(practiceScreenCopy(locale).recordLabel);
+      expect(practiceScreenCopy(locale).recordOnLabel, locale).not.toBe(practiceScreenCopy(locale).recordingLabel);
     }
   });
 
-  it.each(['cancelTakeArmAction', 'discardTakeAction'] as const)('translates the %s button name in every non-Korean locale without pasting English', (key) => {
+  it.each(['turnRecordingOnAction', 'turnRecordingOffAction'] as const)('translates the %s button name in every non-Korean locale without pasting English', (key) => {
     const source = appSourceCopy[key];
-    expect(source).toMatch(KOREAN);
-    expect(appSourceCopy.cancelTakeArmAction).toBe('녹음 대기 취소');
-    expect(appSourceCopy.discardTakeAction).toBe('녹음 취소');
+    expect(appSourceCopy.turnRecordingOnAction).toBe('녹음 켜기');
+    expect(appSourceCopy.turnRecordingOffAction).toBe('녹음 끄기');
     const english = localizeAppCopy('en', source);
     expect(english).not.toMatch(KOREAN);
     for (const locale of ['ja', 'zh-CN', 'zh-TW', 'es'] as const) {
@@ -1376,24 +1374,17 @@ describe('the take copy (R3-1)', () => {
     }
   });
 
-  it('names the cancel of a wait and the discard of a recording differently in every locale', () => {
+  it('names turning the mode on, turning it off and starting a free recording differently in every locale', () => {
     for (const locale of LOCALES) {
-      expect(localizeAppCopy(locale, appSourceCopy.cancelTakeArmAction), locale).not.toBe(localizeAppCopy(locale, appSourceCopy.discardTakeAction));
+      const names = [appSourceCopy.turnRecordingOnAction, appSourceCopy.turnRecordingOffAction, appSourceCopy.startRecordingAction].map((name) => localizeAppCopy(locale, name));
+      expect(new Set(names).size, locale).toBe(3);
     }
   });
 
-  it('words the failed whole-song switch save apart from the other settings failures in every locale', () => {
-    const key = 'settings-whole-song-recording-save-failed';
-    const feedback = uiFeedbackMessage as (locale: AppLocale, key: string) => string;
-    expect(feedback('ko', key)).toMatch(KOREAN);
-    const others = new Set(LOCALES.map((locale) => feedback(locale, 'settings-reference-display-save-failed')));
-    for (const locale of LOCALES) {
-      expect(feedback(locale, key).trim(), locale).not.toBe('');
-      expect(others.has(feedback(locale, key)), locale).toBe(false);
-      if (locale !== 'ko') {
-        expect(feedback(locale, key), locale).not.toMatch(KOREAN);
-      }
-    }
-    expect(feedback('en', key)).not.toBe(feedback('ja', key));
+  it('has no copy left for the whole-song switch, which is gone', () => {
+    const copy = practiceScreenCopy('ko') as unknown as Record<string, unknown>;
+    expect(copy.advancedLegend).toBeUndefined();
+    expect(copy.wholeSongRecordingLegend).toBeUndefined();
+    expect(Object.keys(appSourceCopy)).not.toContain('cancelTakeArmAction');
   });
 });

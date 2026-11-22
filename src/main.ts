@@ -81,8 +81,6 @@ interface ActiveTake {
   passStartAudioMs: number | null;
   /** The key and tempo of the pass that was heard (the YouTube rate the player applied), once it started. */
   played: PlayedPass | null;
-  /** A whole-song recording that was started while the song stood still takes the key and tempo of its first pass. */
-  awaitingFirstPass: boolean;
   /** The id of the recording's draft, once its options were made. */
   recordingId: string | null;
 }
@@ -145,12 +143,9 @@ function sectionTakeReader(start: TakeStart, passSegment: Segment | null, report
   };
 }
 
-/** The take of a recording that is not one repeat: the whole song, or a recording without a song. */
-function plainTakeInfo(start: TakeStart | null): TakeInfo {
-  if (!start) {
-    return { ...FREE_TAKE, reference: [] };
-  }
-  return { mode: 'whole', section: null, semitones: start.semitones, tempoRate: start.tempoRate, source: start.source, reference: [], passStartAudioMs: null };
+/** The take of a recording that is not one repeat: free singing and the warm-ups (redesign §6 R3-1). */
+function plainTakeInfo(): TakeInfo {
+  return { ...FREE_TAKE, reference: [] };
 }
 
 function disposeNativeAds(): Promise<void> {
@@ -446,20 +441,18 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   nativeAds = ads;
   let progressPresenter: PracticeProgressPresenter;
   let takeRecorder: TakeRecorder<RecordingMode>;
-  // The practice's progress goes to the Practice view and to the take that waits for or records a repeat (redesign §6 R3-1).
+  // The practice's progress goes to the Practice view and to the record mode, which records each repeat (redesign §6
+  // "R3-1 개정: 녹음 모드").
   const onSessionEvent = (event: PracticeProgressEvent) => {
     progressPresenter.handleSessionEvent(event);
-    if (event.type === 'playback-started' && activeTake?.awaitingFirstPass) {
-      activeTake.played = playedPass();
-      activeTake.awaitingFirstPass = false;
-    }
     takeRecorder.handleSessionEvent(event).catch(() => {
       // A take that could not be saved or deleted was reported by stopActiveRecording, with the recovery guidance.
     });
   };
   // The length the YouTube player told for the video on show; 0 until it does (a take of a video of unknown length).
   let latestYoutubeDurationSec = 0;
-  // While the recorder of a take starts, the pass it records is held back (redesign §6 R3-1).
+  // While the take of a pass waits for the take before to be saved and for its recorder, the pass is held back
+  // (redesign §6 "R3-1 개정: 녹음 모드").
   let playbackHold: Promise<void> | null = null;
   // The YouTube song in Practice plays in its player; its position is the song's position (redesign §7 R2-1).
   const youtubeSongCurrent = () => {
@@ -542,13 +535,16 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     pitchMonitor,
     startPractice: createStartPracticeHandler({ store, audio }),
     stopRecordingIfActive: async () => {
-      // Leaving the screen ends a take that waits or records without saving it; the student leaves (redesign §6 R3-1).
+      // Leaving the screen turns the record mode off and ends a take that records without saving it, and no result opens
+      // over the screen left (redesign §6 "R3-1 개정: 녹음 모드").
+      unshownTake = null;
       if (takeRecorder.state !== 'idle') {
         try {
           await takeRecorder.abort('left');
         } catch {
           // A take that could not be deleted was reported by stopActiveRecording; the student still leaves.
         }
+        unshownTake = null;
         return false;
       }
       if (!currentRecordingToken) {
@@ -570,7 +566,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   let recordingPitchSamples: DetectedPitch[] = [];
   const stopPractice = practice.stopPractice;
   // A saved recording ends the practice before its result opens; a discarded one leaves the practice as it is. A section
-  // take leaves the practice paused under its result sheet (redesign §6 R3-2): the recorder held it when the save began.
+  // take leaves the practice going: its result opens when the student stops (redesign §6 "R3-1 개정: 녹음 모드").
   const recordingCoordinator = createRecordingOperationCoordinator<ActiveLocalRecording, LocalRecording | null>(
     (recording, intent) => {
       if (intent !== 'save') {
@@ -624,16 +620,23 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     await recovery.refresh();
     return true;
   };
-  // A section take opens as the result sheet over Practice, with the takes of its song for the number and the comparison
-  // (null when they cannot be read, and the sheet opens without them); any other recording opens the result page.
-  const showSavedRecording = async (finished: LocalRecording): Promise<void> => {
-    if (takeOf(finished).mode !== 'section' || finished.templateId === null) {
-      app.showRecording(finished);
+  // The last take of the record mode saved since a result last opened: it opens when the student stops or the repeats end.
+  let unshownTake: LocalRecording | null = null;
+  // A take of the record mode waits for its result to open until the student stops (redesign §6 "R3-1 개정: 녹음
+  // 모드"); a free singing or warm-up recording opens the result page at once.
+  const showSavedRecording = (finished: LocalRecording, recordModeTake: boolean): void => {
+    if (recordModeTake) {
+      unshownTake = finished;
       return;
     }
+    app.showRecording(finished);
+  };
+  // A section take opens as the result sheet over Practice, with the takes of its song for the number and the comparison
+  // (null when they cannot be read, and the sheet opens without them).
+  const showTakeResult = async (finished: LocalRecording, templateId: string): Promise<void> => {
     let songTakes: ReviewTake[] | null = null;
     try {
-      songTakes = await store.listSectionTakes(finished.templateId);
+      songTakes = await store.listSectionTakes(templateId);
     } catch {
       // The sheet opens without the number and the comparison; the take itself is saved.
     }
@@ -644,6 +647,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     if (cached) {
       return cached;
     }
+    // A recording the record mode ends is one of its takes; a free singing or warm-up one ends with the mode off.
+    const recordModeTake = takeRecorder.state !== 'idle';
     const stopping = recordingCoordinator.stop(token, intent);
     if (!stopping) {
       return Promise.resolve();
@@ -652,7 +657,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     const stopPromise = stopping
       .then((finished) => {
         if (finished !== null && currentRecordingToken === token && !fatalRecordingTokens.has(token)) {
-          return showSavedRecording(finished);
+          return showSavedRecording(finished, recordModeTake);
         }
         return undefined;
       })
@@ -708,7 +713,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     if (info.mode === 'section') {
       return { ...info, ...take.played, passStartAudioMs: take.passStartAudioMs };
     }
-    return info.mode === 'whole' && take.played ? { ...info, ...take.played } : info;
+    return info;
   };
   // The recording of a take ends at the limit without being saved, any other recording is saved as it is (redesign §6 R3-1).
   const endRecordingAtLimit = (token: RecordingOperationToken) => {
@@ -782,14 +787,14 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     const timerId = window.setTimeout(() => endRecordingAtLimit(token), MAX_RECORDING_DURATION_MS);
     recordingLimitTimer = { token, timerId };
   };
-  // Starts the recording of the whole song or of a recording without a song; it ends with stopActiveRecording.
-  const startPlainRecording = async (mode: RecordingMode, templateId: string | null, readTake: () => TakeInfo, awaitingFirstPass: boolean): Promise<boolean> => {
+  // Starts the recording of free singing or a warm-up; it ends with stopActiveRecording.
+  const startPlainRecording = async (mode: RecordingMode, templateId: string | null, readTake: () => TakeInfo): Promise<boolean> => {
     const token = recordingCoordinator.begin();
     if (!token) {
       return false;
     }
     currentRecordingToken = token;
-    const take: ActiveTake = { token, readInfo: readTake, recording: null, passStartedAt: null, passStartAudioMs: null, played: null, awaitingFirstPass, recordingId: null };
+    const take: ActiveTake = { token, readInfo: readTake, recording: null, passStartedAt: null, passStartAudioMs: null, played: null, recordingId: null };
     activeTake = take;
     try {
       await assertStorageForRecording();
@@ -834,7 +839,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       throw new Error('A take needs a song and no other recording in progress.');
     }
     currentRecordingToken = token;
-    const take: ActiveTake = { token, readInfo: null, recording: null, passStartedAt: null, passStartAudioMs: null, played: null, awaitingFirstPass: false, recordingId: null };
+    const take: ActiveTake = { token, readInfo: null, recording: null, passStartedAt: null, passStartAudioMs: null, played: null, recordingId: null };
     activeTake = take;
     try {
       await assertStorageForRecording();
@@ -889,10 +894,6 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     }
     preparedTake = null;
     const { token, prepared, take } = pending;
-    let release: () => void = () => undefined;
-    playbackHold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
     try {
       take.readInfo = sectionTakeReader(takeStart(template), session.activePassSegment, () => latestYoutubeDurationSec);
       recordingPitchSamples = [];
@@ -923,23 +924,52 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         activeTake = null;
       }
       throw error;
-    } finally {
-      playbackHold = null;
-      release();
     }
+  };
+  // The pass being decided waits until the returned function lets it go (redesign §6 "R3-1 개정: 녹음 모드").
+  const holdPass = (): (() => void) => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    playbackHold = hold;
+    return () => {
+      if (playbackHold === hold) {
+        playbackHold = null;
+      }
+      release();
+    };
   };
   takeRecorder = createTakeRecorder<RecordingMode>({
     prepare: prepareTake,
     release: releasePreparedTake,
+    holdPass,
     begin: beginTake,
     end: (intent) => (currentRecordingToken ? stopActiveRecording(currentRecordingToken, intent) : Promise.resolve()),
     passStarted: markTakePassStart,
-    // A saved take pauses the practice at the rest after its pass (redesign §6 R3-2); the transport shows it paused
-    // and the rest that was counting down is gone from the lane.
-    holdPractice: () => {
-      if (session.holdAtRest()) {
-        app.setPlaybackState('paused');
-        app.setRestCountdown(null);
+    // The mode turned on in the middle of a pass plays that pass again from A, so its take is whole (redesign §6
+    // "R3-1 개정: 녹음 모드"); the transport shows it playing.
+    restartPassIfPlaying: () => {
+      if (session.playbackState === 'playing' && session.restartPass()) {
+        app.setPlaybackState(session.playbackState);
+      }
+    },
+    showResult: () => {
+      // A Play that came while the take of the stop was still being deleted or saved has started the practice again:
+      // the result waits for the next stop (redesign §6 "R3-1 개정: 녹음 모드", the result sheet).
+      if (session.playbackState === 'playing') {
+        return;
+      }
+      const finished = unshownTake;
+      unshownTake = null;
+      if (!finished) {
+        return;
+      }
+      // A take of a section opens as the sheet over Practice; a take whose section was never known opens the result page.
+      if (takeOf(finished).mode === 'section' && finished.templateId !== null) {
+        void showTakeResult(finished, finished.templateId);
+      } else {
+        app.showRecording(finished);
       }
     },
     notSavedMessage: (reason) => practiceRuntimeMessage(
@@ -953,6 +983,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       showRecordingStartFailure: (error) => app.showRecordingStartFailure(error)
     }
   });
+  // With the record mode on, a pass paused in its middle is played again from A (redesign §6 "R3-1 개정: 녹음 모드").
+  session.setResumeRestartsPass(() => takeRecorder.isOn);
   const appOptions: RenderAppOptions = {
     theme: launchState.theme,
     locale: initialLocale,
@@ -961,7 +993,6 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     adConsent: appSettings.adConsent,
     noteNotation: appSettings.noteNotation,
     showReference: appSettings.showReference,
-    wholeSongRecording: appSettings.wholeSongRecording,
     rangeTests: appSettings.rangeTests,
     warmupProgram: appSettings.warmupProgram,
     pitchShiftEnabled: pitchShiftCapability.enabled,
@@ -1072,7 +1103,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         });
       });
     },
-    onToggleRecording: async (mode, { wholeSong }) => {
+    onToggleRecording: async (mode) => {
       if (takeRecorder.state !== 'idle') {
         return takeRecorder.press(mode);
       }
@@ -1080,16 +1111,13 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         await stopActiveRecording(currentRecordingToken);
         return false;
       }
-      // A song's repeat is a take of its own unless the whole-song switch is on (redesign §6 R3-1); free sing and the
+      // A song's record button turns the record mode on (redesign §6 "R3-1 개정: 녹음 모드"); free sing and the
       // warm-ups record at once, and free sing has no current template (redesign §4 R1-4, free sing).
       const template = practice.currentTemplate();
-      if (template?.type === 'song' && !wholeSong) {
+      if (template?.type === 'song') {
         return takeRecorder.press(mode);
       }
-      const info = plainTakeInfo(template?.type === 'song' ? takeStart(template) : null);
-      // A recording of the whole song that starts while the song stands still takes the key and tempo of its first pass.
-      const awaitingFirstPass = template?.type === 'song' && session.playbackState !== 'playing';
-      return startPlainRecording(mode, template?.id ?? null, () => info, awaitingFirstPass);
+      return startPlainRecording(mode, template?.id ?? null, plainTakeInfo);
     },
     onExportRecording: (recording) => exportLocalRecording(recording, exportPort),
     onDeleteRecording: (recordingId) => store.deleteRecording(recordingId),

@@ -818,18 +818,22 @@ test('fits every Settings row title and button, and the result screen of a saved
 test('keeps the saved recording of a song named without spaces inside Settings at 320, 360 and 412 px in every locale', async ({ page, context }, testInfo) => {
   test.setTimeout(120_000);
   await context.grantPermissions(['microphone'], { origin: new URL(testInfo.project.use.baseURL).origin });
-  // The whole-song switch is on: the recording of the song starts at once (redesign §6 R3-1).
-  await seedSettings(page, { wholeSongRecording: true });
   await page.goto('/');
   await addSong(page, { ...MELODY, name: 'vocal_practice_track_final_v2.wav' });
+  // The record mode records the pass that plays as a take of the song (redesign §6 "R3-1 개정: 녹음 모드"); the pause
+  // after its pass shows its sheet, which the first back closes.
   const record = page.locator('[data-action="toggle-recording"]');
   await expect(record).toBeEnabled({ timeout: 15_000 });
   await record.click();
   await page.locator('[data-action="confirm-start-recording"]').click();
-  await expect(record).toHaveAttribute('data-recording-active', 'true', { timeout: 10_000 });
-  await page.waitForTimeout(600);
-  await record.click();
-  await expect(page.locator('[data-view="result-audio"]')).toBeVisible({ timeout: 10_000 });
+  await expect(record).toHaveAttribute('data-recording-state', 'on', { timeout: 10_000 });
+  await page.locator('[data-action="toggle-playback"]').click();
+  await expect(record).toHaveAttribute('data-recording-state', 'take-recording', { timeout: 10_000 });
+  await expect(record).toHaveAttribute('data-recording-state', 'on', { timeout: 30_000 });
+  await page.locator('[data-action="toggle-playback"]').click();
+  await expect(page.locator('[data-sheet-layer="take-review"]:not([hidden])')).toBeVisible({ timeout: 10_000 });
+  await pressBack(page);
+  await expect(page.locator('[data-sheet-layer="take-review"]')).toHaveCount(0);
   await pressBack(page);
   await expect(page.locator('[data-view="home"]')).toBeVisible();
   const problems = [];

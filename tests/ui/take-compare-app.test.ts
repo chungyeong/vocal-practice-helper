@@ -263,9 +263,9 @@ describe('the comparison of two takes (redesign §6 R3-3, S6)', () => {
       expect(view()).toBe('practice');
     });
 
-    it('pauses Practice as the pause button does when it plays, and leaves a take armed', async () => {
+    it('pauses Practice as the pause button does when it plays, and leaves the record mode on', async () => {
       const onTogglePlayback = vi.fn(async () => 'idle' as const);
-      const onToggleRecording = vi.fn(async () => 'armed' as const);
+      const onToggleRecording = vi.fn(async () => 'on' as const);
       const app = await openPractice({ onTogglePlayback, onToggleRecording });
       app.setPlaybackState('playing');
       showNow(app);
@@ -526,7 +526,7 @@ describe('the comparison of two takes (redesign §6 R3-3, S6)', () => {
     });
 
     it('keeps the saved range of Practice and a ready microphone through open and close, so the next take starts at once', async () => {
-      const onToggleRecording = vi.fn(async () => 'armed' as const);
+      const onToggleRecording = vi.fn(async () => 'on' as const);
       const app = await openPractice({ onToggleRecording });
       await vi.waitFor(() => expect(control('[data-action="toggle-recording"]').disabled).toBe(false));
       const range = () => [text('[data-action="tap-range-start"]'), text('[data-action="tap-range-end"]')];

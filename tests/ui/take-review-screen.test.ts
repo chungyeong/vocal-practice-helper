@@ -299,12 +299,12 @@ describe('the result of a past section take, full screen (redesign §6 R3-2)', (
   });
 
   describe('sing again and practising a spot from the screen', () => {
-    it('opens the song, hangs the section of the take as a temporary range when it differs, asks the first-recording question and then arms and plays', async () => {
+    it('opens the song, hangs the section of the take as a temporary range when it differs, asks the first-recording question and then turns the record mode on and plays', async () => {
       const events: string[] = [];
       const onTemporaryRangeChange = vi.fn();
       const onToggleRecording = vi.fn(async () => {
         events.push('record');
-        return 'armed' as const;
+        return 'on' as const;
       });
       const onTogglePlayback = vi.fn(async () => {
         events.push('play');
@@ -325,16 +325,16 @@ describe('the result of a past section take, full screen (redesign §6 R3-2)', (
       expect(root.querySelector('[data-practice-temporary]')?.hasAttribute('hidden')).toBe(false);
     });
 
-    it('arms a section take from the first-recording question whatever the whole-song switch says', async () => {
-      const onToggleRecording = vi.fn(async () => 'armed' as const);
-      await openTake(takeOf(), { onToggleRecording, onTogglePlayback: async () => 'playing' as const, wholeSongRecording: true });
+    it('turns the record mode on from the first-recording question with the recording mode only', async () => {
+      const onToggleRecording = vi.fn(async () => 'on' as const);
+      await openTake(takeOf(), { onToggleRecording, onTogglePlayback: async () => 'playing' as const });
 
       control('[data-action="review-sing-again"]').click();
       await vi.waitFor(() => expect(root.querySelector('[data-action="confirm-start-recording"]')).not.toBeNull());
       control('[data-action="confirm-start-recording"]').click();
 
       await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledOnce());
-      expect(onToggleRecording).toHaveBeenCalledWith(expect.anything(), { wholeSong: false });
+      expect(onToggleRecording).toHaveBeenCalledWith('audio');
     });
 
     it('hangs nothing when the section of the take is the current range of the song within 0.05 s', async () => {
@@ -361,7 +361,7 @@ describe('the result of a past section take, full screen (redesign §6 R3-2)', (
     });
 
     it('keeps the key and the tempo the song has now, and leaves the question unanswered when it is cancelled', async () => {
-      const onToggleRecording = vi.fn(async () => 'armed' as const);
+      const onToggleRecording = vi.fn(async () => 'on' as const);
       const onTogglePlayback = vi.fn(async () => 'playing' as const);
       const onSemitoneChange = vi.fn();
       const onTempoRateChange = vi.fn();
@@ -379,7 +379,7 @@ describe('the result of a past section take, full screen (redesign §6 R3-2)', (
     });
 
     it('asks no question when the microphone cannot be used', async () => {
-      const onToggleRecording = vi.fn(async () => 'armed' as const);
+      const onToggleRecording = vi.fn(async () => 'on' as const);
       await openTake(takeOf(), { onToggleRecording, onStartPitchMonitor: () => Promise.reject(new Error('failed')) });
 
       control('[data-action="review-sing-again"]').click();
@@ -390,8 +390,8 @@ describe('the result of a past section take, full screen (redesign §6 R3-2)', (
       expect(onToggleRecording).not.toHaveBeenCalled();
     });
 
-    it('does not arm the first-recording answer of a later recording after a microphone that failed', async () => {
-      const onToggleRecording = vi.fn(async () => 'armed' as const);
+    it('does not play on the first-recording answer of a later recording after a microphone that failed', async () => {
+      const onToggleRecording = vi.fn(async () => 'on' as const);
       const onTogglePlayback = vi.fn(async () => 'playing' as const);
       let attempts = 0;
       await openTake(takeOf(), {
@@ -415,7 +415,7 @@ describe('the result of a past section take, full screen (redesign §6 R3-2)', (
 
     it('opens the song with the chosen spot as the temporary range, and asks nothing', async () => {
       const onTemporaryRangeChange = vi.fn();
-      const onToggleRecording = vi.fn(async () => 'armed' as const);
+      const onToggleRecording = vi.fn(async () => 'on' as const);
       await openTake(takeOf(), { onTemporaryRangeChange, onToggleRecording });
       control('[data-review-spot][data-spot-index="1"]').click();
 

@@ -7,8 +7,8 @@ import { takeReviewCopy } from '../../src/i18n/catalog.ts';
 import { reviewTake } from '../../src/practice/take-review.ts';
 import { reviewAudioStartSec } from '../../src/practice/take-review-playback.ts';
 
-// Redesign 2026-11 §6 "R3-2 구현 기준" in the production build with the fake microphone: the S5 sheet rises over a
-// paused Practice when a section take is saved, plays the take from a spot, sings again, practises a spot as a
+// Redesign 2026-11 §6 "R3-2 구현 기준" in the production build with the fake microphone: the S5 sheet rises over
+// Practice when the student pauses after a saved section take ("R3-1 개정: 녹음 모드"), plays the take from a spot, sings again, practises a spot as a
 // temporary range that is never stored, and the same result opens full screen from My songs and from Settings.
 
 const COPY = takeReviewCopy('ko');
@@ -174,13 +174,34 @@ async function setRest(page, seconds) {
   await expect(page.locator('[data-sheet-layer]:not([hidden])')).toHaveCount(0);
 }
 
-/** Records one take of the song in Practice: arms the button, plays, and waits for the sheet of its result. */
+/** Waits until the app has stored the given number of takes. */
+async function takesStored(page, count) {
+  await expect.poll(async () => (await stored(page)).recordings.length, { timeout: 30_000 }).toBe(count);
+}
+
+/**
+ * The sheet waits for the student to stop (redesign §6 "R3-1 개정: 녹음 모드"): once the given number of takes is
+ * stored, pauses and waits for the sheet of the last one.
+ */
+async function pauseForSheet(page, count) {
+  await takesStored(page, count);
+  // After the last repeat the practice has ended and the sheet rises by itself.
+  if ((await playButton(page).getAttribute('data-playback-state')) !== 'idle') {
+    await playButton(page).click();
+  }
+  await expect(sheet(page)).toBeVisible({ timeout: 10_000 });
+}
+
+/** Records one more take of the song in Practice: turns the record mode on if it is off, plays, and pauses for its sheet. */
 async function recordTake(page) {
-  await pressRecord(page);
-  await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'armed');
+  if ((await recordButton(page).getAttribute('data-recording-state')) === 'idle') {
+    await pressRecord(page);
+    await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'on');
+  }
+  const before = (await stored(page)).recordings.length;
   await playButton(page).click();
   await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'take-recording', { timeout: 10_000 });
-  await expect(sheet(page)).toBeVisible({ timeout: 20_000 });
+  await pauseForSheet(page, before + 1);
 }
 
 async function songWithTake(page, { restSeconds = 2, seconds = 3 } = {}) {
@@ -195,16 +216,26 @@ async function songWithTake(page, { restSeconds = 2, seconds = 3 } = {}) {
 
 test.describe('the sheet of a saved take', () => {
   for (const restSeconds of [2, 0]) {
-    test(`rises over a paused Practice with a rest of ${restSeconds} s, starts no next pass, and one Play after closing it starts the next pass`, async ({ page }) => {
+    test(`rises when the student pauses after a saved take with a rest of ${restSeconds} s, not at the save, and Play after closing it records again`, async ({ page }) => {
       test.setTimeout(90_000);
-      await songWithTake(page, { restSeconds });
+      await page.goto('/');
+      await addSong(page, tone(3));
+      await waitForReference(page);
+      if (restSeconds !== 2) {
+        await setRest(page, restSeconds);
+      }
+      await pressRecord(page);
+      await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'on');
+      await playButton(page).click();
+      await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'take-recording', { timeout: 10_000 });
 
+      await takesStored(page, 1);
+      await expect(sheet(page)).toHaveCount(0);
+      await expect(playButton(page)).toHaveAttribute('data-playback-state', 'playing');
+      await playButton(page).click();
+      await expect(sheet(page)).toBeVisible({ timeout: 10_000 });
       await expect(currentView(page)).toHaveAttribute('data-view', 'practice');
       await expect(playButton(page)).toHaveAttribute('data-playback-state', 'paused');
-      await expect(page.locator('[data-rest-countdown]')).toBeHidden();
-      await page.waitForTimeout(3_000);
-      await expect(playButton(page)).toHaveAttribute('data-playback-state', 'paused');
-      await expect(sheet(page)).toBeVisible();
       expect((await stored(page)).recordings).toHaveLength(1);
       await expect(page.locator('[data-sheet-layer="take-review"] [data-action="export-recording"]')).toHaveCount(0);
 
@@ -213,7 +244,8 @@ test.describe('the sheet of a saved take', () => {
       await expect(playButton(page)).toHaveAttribute('data-playback-state', 'paused');
       await playButton(page).click();
       await expect(playButton(page)).toHaveAttribute('data-playback-state', 'playing');
-      await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'idle');
+      await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'take-recording', { timeout: 10_000 });
+      await expect(page.locator('.practice-stage')).toContainText('2/3');
     });
   }
 
@@ -226,7 +258,7 @@ test.describe('the sheet of a saved take', () => {
     await page.locator('[data-action="review-sing-again"]').click();
     await expect(sheet(page)).toHaveCount(0);
     await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'take-recording', { timeout: 10_000 });
-    await expect(sheet(page)).toBeVisible({ timeout: 20_000 });
+    await pauseForSheet(page, 2);
 
     await expect(page.locator('[data-sheet="take-review"] .sheet-title, [data-sheet="take-review"] h2')).toContainText('2번째');
     expect((await stored(page)).recordings).toHaveLength(2);
@@ -280,7 +312,7 @@ test.describe('the comparison with the take before', () => {
 
     await page.locator('[data-action="review-sing-again"]').click();
     await expect(sheet(page)).toHaveCount(0);
-    await expect(sheet(page)).toBeVisible({ timeout: 30_000 });
+    await pauseForSheet(page, 2);
     await expect(page.locator('[data-review-headline]')).toContainText('→');
     await expect(page.locator('[data-review-compare]')).toBeVisible();
 
@@ -450,7 +482,7 @@ test.describe('a past take, full screen', () => {
     test.setTimeout(120_000);
     await songWithTake(page);
     await page.locator('[data-action="review-sing-again"]').click();
-    await expect(sheet(page)).toBeVisible({ timeout: 20_000 });
+    await pauseForSheet(page, 2);
     await page.locator('[data-sheet="take-review"] .sheet-close').click();
     await page.locator('[data-action="open-range-sheet"]').click();
     await page.locator('[name="section-new-name"]').fill('여기');
@@ -474,14 +506,12 @@ test.describe('a past take, full screen', () => {
     expect(titles.sort()).toEqual(['여기 · 1번째로 부른 것', '여기 · 2번째로 부른 것']);
   });
 
-  test('keeps the result page for a whole-song recording and says why it cannot be summarised', async ({ page }) => {
+  test('keeps the result page for a free sing recording and says why it cannot be summarised', async ({ page }) => {
     test.setTimeout(90_000);
     await page.goto('/');
-    await addSong(page, tone(8));
-    await page.locator('[data-action="open-practice-settings"]').click();
-    await page.locator('[data-action="toggle-whole-song-recording"]').click();
-    await expect(page.locator('[data-action="toggle-whole-song-recording"]')).toHaveAttribute('aria-checked', 'true');
-    await page.locator('[data-sheet-layer]:not([hidden]) .sheet-close').click();
+    await page.locator('[data-action="start-free-sing"]').click();
+    await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
+    await expect(recordButton(page)).toBeEnabled();
     await pressRecord(page);
     await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'recording');
     await page.waitForTimeout(1_200);

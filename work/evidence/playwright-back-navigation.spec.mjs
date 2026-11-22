@@ -163,10 +163,15 @@ test('goes back to My songs from a song opened there and from a take opened ther
   await grantMicrophone(context, testInfo);
   await page.goto('/');
   await addSongPractice(page);
-  // Redesign §6 R3-1: on a song the record button waits for the next repeat, which is saved as a take when its pass ends.
-  await page.locator('[data-action="toggle-recording"]').click();
+  // Redesign §6 "R3-1 개정: 녹음 모드": on a song the record button turns the record mode on; the pass that plays is
+  // saved as a take when it ends, and the student's pause after it shows its result.
+  const record = page.locator('[data-action="toggle-recording"]');
+  await record.click();
   await page.locator('[data-action="confirm-start-recording"]').click();
-  await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('data-recording-state', 'armed');
+  await expect(record).toHaveAttribute('data-recording-state', 'on');
+  await page.locator('[data-action="toggle-playback"]').click();
+  await expect(record).toHaveAttribute('data-recording-state', 'take-recording', { timeout: 10_000 });
+  await expect(record).toHaveAttribute('data-recording-state', 'on', { timeout: 30_000 });
   await page.locator('[data-action="toggle-playback"]').click();
   // Redesign §6 R3-2: the saved take's result rises as a sheet over Practice, which the first back closes.
   await expect(page.locator('[data-sheet-layer="take-review"]:not([hidden])')).toBeVisible({ timeout: 30_000 });

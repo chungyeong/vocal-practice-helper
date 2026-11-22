@@ -399,15 +399,16 @@ describe('the take result sheet over Practice (redesign §6 R3-2)', () => {
   describe('the buttons of the sheet', () => {
     const readyMicrophone = (): Promise<void> => vi.waitFor(() => expect(control('[data-action="toggle-recording"]').disabled).toBe(false));
 
-    it('sing again closes the sheet, arms a take without the first-recording question and starts the pass only once it is armed', async () => {
+    // Redesign 2026-11 §6 "R3-1 개정: 녹음 모드": sing again turns the record mode on (if it is off) and plays.
+    it('sing again closes the sheet, turns the record mode on without the first-recording question and plays only once it is on', async () => {
       const events: string[] = [];
-      let arm: (state: 'armed') => void = () => undefined;
-      const armed = new Promise<'armed'>((resolve) => {
-        arm = resolve;
+      let turnOn: (state: 'on') => void = () => undefined;
+      const turnedOn = new Promise<'on'>((resolve) => {
+        turnOn = resolve;
       });
       const onToggleRecording = vi.fn(() => {
         events.push('record');
-        return armed;
+        return turnedOn;
       });
       const onTogglePlayback = vi.fn(async () => {
         events.push('play');
@@ -421,27 +422,15 @@ describe('the take result sheet over Practice (redesign §6 R3-2)', () => {
 
       expect(layer()).toBeNull();
       expect(root.querySelector('[data-action="confirm-start-recording"]')).toBeNull();
-      expect(onToggleRecording).toHaveBeenCalledOnce();
+      expect(onToggleRecording).toHaveBeenCalledExactlyOnceWith('audio');
       expect(onTogglePlayback).not.toHaveBeenCalled();
-      arm('armed');
+      turnOn('on');
       await vi.waitFor(() => expect(onTogglePlayback).toHaveBeenCalledOnce());
       expect(events).toEqual(['record', 'play']);
     });
 
-    it('arms a section take whatever the whole-song switch says', async () => {
-      const onToggleRecording = vi.fn(async () => 'armed' as const);
-      const app = await openPractice({ onToggleRecording, onTogglePlayback: async () => 'playing' as const, wholeSongRecording: true });
-      await readyMicrophone();
-      showTake(app);
-
-      control('[data-action="review-sing-again"]').click();
-
-      await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledOnce());
-      expect(onToggleRecording).toHaveBeenCalledWith(expect.anything(), { wholeSong: false });
-    });
-
-    it('only arms the take when the practice is already playing, and does not press play (a press would pause it)', async () => {
-      const onToggleRecording = vi.fn(async () => 'armed' as const);
+    it('only turns the mode on when the practice is already playing, and does not press play (a press would pause it)', async () => {
+      const onToggleRecording = vi.fn(async () => 'on' as const);
       const onTogglePlayback = vi.fn(async () => 'paused' as const);
       const app = await openPractice({ onToggleRecording, onTogglePlayback });
       await readyMicrophone();
@@ -455,22 +444,8 @@ describe('the take result sheet over Practice (redesign §6 R3-2)', () => {
       expect(onTogglePlayback).not.toHaveBeenCalled();
     });
 
-    it('arms a section take from the first-recording question of sing again whatever the whole-song switch says', async () => {
-      const onToggleRecording = vi.fn(async () => 'armed' as const);
-      const onTogglePlayback = vi.fn(async () => 'playing' as const);
-      const app = await openPractice({ onToggleRecording, onTogglePlayback, wholeSongRecording: true });
-      await readyMicrophone();
-      showTake(app);
-      app.setPlaybackState('playing');
-
-      control('[data-action="review-sing-again"]').click();
-
-      await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledWith(expect.anything(), { wholeSong: false }));
-      expect(onTogglePlayback).not.toHaveBeenCalled();
-    });
-
-    it('does not start the pass when the take could not be armed', async () => {
-      const onToggleRecording = vi.fn(async () => false);
+    it('does not play when the mode could not be turned on', async () => {
+      const onToggleRecording = vi.fn(async () => 'idle' as const);
       const onTogglePlayback = vi.fn(async () => 'playing' as const);
       const app = await openPractice({ onToggleRecording, onTogglePlayback });
       await readyMicrophone();
@@ -484,7 +459,7 @@ describe('the take result sheet over Practice (redesign §6 R3-2)', () => {
     });
 
     it('only closes the sheet while the microphone is not ready', async () => {
-      const onToggleRecording = vi.fn(async () => 'armed' as const);
+      const onToggleRecording = vi.fn(async () => 'on' as const);
       const onTogglePlayback = vi.fn(async () => 'playing' as const);
       const app = await openPractice({ onToggleRecording, onTogglePlayback, onStartPitchMonitor: () => new Promise<void>(() => undefined) });
       showTake(app);
@@ -497,12 +472,27 @@ describe('the take result sheet over Practice (redesign §6 R3-2)', () => {
       expect(onTogglePlayback).not.toHaveBeenCalled();
     });
 
-    it('only closes the sheet while another take is waiting or being recorded', async () => {
-      const onToggleRecording = vi.fn(async () => 'armed' as const);
+    it('only plays while the mode is on already: the record button is not pressed again (that would turn it off)', async () => {
+      const onToggleRecording = vi.fn(async () => 'idle' as const);
       const onTogglePlayback = vi.fn(async () => 'playing' as const);
       const app = await openPractice({ onToggleRecording, onTogglePlayback });
       await readyMicrophone();
-      app.setRecordingState('armed');
+      app.setRecordingState('on');
+      showTake(app);
+
+      control('[data-action="review-sing-again"]').click();
+
+      expect(layer()).toBeNull();
+      await vi.waitFor(() => expect(onTogglePlayback).toHaveBeenCalledOnce());
+      expect(onToggleRecording).not.toHaveBeenCalled();
+    });
+
+    it('only closes the sheet while a free recording runs or the recorder is busy', async () => {
+      const onToggleRecording = vi.fn(async () => 'on' as const);
+      const onTogglePlayback = vi.fn(async () => 'playing' as const);
+      const app = await openPractice({ onToggleRecording, onTogglePlayback });
+      await readyMicrophone();
+      app.setRecordingBusy(true);
       showTake(app);
 
       control('[data-action="review-sing-again"]').click();

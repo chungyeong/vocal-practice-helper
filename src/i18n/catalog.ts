@@ -7,7 +7,7 @@ export const APP_LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
 
 export type AppLocale = (typeof APP_LOCALES)[number];
 export type LanguagePreference = 'system' | AppLocale;
-export type PracticeRuntimeMessageKey = 'playing' | 'preparing-shift' | 'rest' | 'paused' | 'interrupted' | 'backgrounded' | 'complete' | 'recording-limit' | 'take-armed' | 'take-not-saved' | 'take-start-too-slow' | 'take-write-failed';
+export type PracticeRuntimeMessageKey = 'playing' | 'preparing-shift' | 'rest' | 'paused' | 'interrupted' | 'backgrounded' | 'complete' | 'recording-limit' | 'take-armed' | 'take-recording' | 'record-on-idle' | 'take-not-saved' | 'take-start-too-slow' | 'take-write-failed';
 
 export interface PracticeRuntimeMessageParameters {
   pass?: number;
@@ -68,7 +68,6 @@ export type UiFeedbackMessageKey =
   | 'settings-calibration-save-failed'
   | 'settings-notation-save-failed'
   | 'settings-reference-display-save-failed'
-  | 'settings-whole-song-recording-save-failed'
   | 'settings-save-failed'
   | 'recording-storage-low'
   | 'template-source-missing'
@@ -2669,7 +2668,7 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
   en: {
     '일시정지': 'Pause', '이어 재생': 'Resume', '재생': 'Play', '감지 전': 'No pitch', '입력 대기': 'Listening', '음높이 분석 중': 'Analysing',
     '거의 맞음': 'Nearly in tune', '조금 높음': 'Slightly sharp', '조금 낮음': 'Slightly flat', '대기': 'Waiting',
-    '녹음 대기 취소': 'Cancel waiting to record', '녹음 취소': 'Cancel recording',
+    '녹음 켜기': 'Turn recording on', '녹음 끄기': 'Turn recording off',
     '녹음 저장': 'Save recording', '녹음 시작': 'Start recording', '키': 'Key', '원키': 'Original key', '반음': 'semitones', '휴식': 'rest',
     '이 기기에서 재생할 수 있는 결과입니다.': 'This result can be played on this device.',
     '공유 시트를 열었습니다.': 'Opened the share sheet.',
@@ -2680,7 +2679,7 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
   ja: {
     '일시정지': '一時停止', '이어 재생': '再開', '재생': '再生', '감지 전': '未検出', '입력 대기': '入力待ち', '음높이 분석 중': 'ピッチを分析中',
     '거의 맞음': 'ほぼ合っています', '조금 높음': '少し高め', '조금 낮음': '少し低め', '대기': '待機中',
-    '녹음 대기 취소': '録音待機をやめる', '녹음 취소': '録音をやめる',
+    '녹음 켜기': '録音をオンにする', '녹음 끄기': '録音をオフにする',
     '녹음 저장': '録音を保存', '녹음 시작': '録音開始', '키': 'キー', '원키': '原キー', '반음': '半音', '휴식': '休憩',
     '이 기기에서 재생할 수 있는 결과입니다.': 'このデバイスで再生できる結果です。',
     '공유 시트를 열었습니다.': '共有シートを開きました。', '파일 다운로드를 시작했습니다.': 'ファイルのダウンロードを開始しました。',
@@ -2690,7 +2689,7 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
   'zh-CN': {
     '일시정지': '暂停', '이어 재생': '继续播放', '재생': '播放', '감지 전': '尚未检测', '입력 대기': '等待输入', '음높이 분석 중': '正在分析音高',
     '거의 맞음': '音准接近', '조금 높음': '稍高', '조금 낮음': '稍低', '대기': '等待',
-    '녹음 대기 취소': '取消录音等待', '녹음 취소': '取消录音',
+    '녹음 켜기': '开启录音', '녹음 끄기': '关闭录音',
     '녹음 저장': '保存录音', '녹음 시작': '开始录音', '키': '调', '원키': '原调', '반음': '半音', '휴식': '休息',
     '이 기기에서 재생할 수 있는 결과입니다.': '此结果可在本设备上播放。',
     '공유 시트를 열었습니다.': '已打开共享面板。', '파일 다운로드를 시작했습니다.': '已开始下载文件。',
@@ -2700,7 +2699,7 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
   'zh-TW': {
     '일시정지': '暫停', '이어 재생': '繼續播放', '재생': '播放', '감지 전': '尚未偵測', '입력 대기': '等待輸入', '음높이 분석 중': '正在分析音高',
     '거의 맞음': '音準接近', '조금 높음': '稍高', '조금 낮음': '稍低', '대기': '等待',
-    '녹음 대기 취소': '取消錄音等待', '녹음 취소': '取消錄音',
+    '녹음 켜기': '開啟錄音', '녹음 끄기': '關閉錄音',
     '녹음 저장': '儲存錄音', '녹음 시작': '開始錄音', '키': '調', '원키': '原調', '반음': '半音', '휴식': '休息',
     '이 기기에서 재생할 수 있는 결과입니다.': '此結果可在本裝置上播放。',
     '공유 시트를 열었습니다.': '已開啟分享面板。', '파일 다운로드를 시작했습니다.': '已開始下載檔案。',
@@ -2710,7 +2709,7 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
   es: {
     '일시정지': 'Pausar', '이어 재생': 'Reanudar', '재생': 'Reproducir', '감지 전': 'Sin tono', '입력 대기': 'Esperando', '음높이 분석 중': 'Analizando',
     '거의 맞음': 'Casi afinado', '조금 높음': 'Un poco alto', '조금 낮음': 'Un poco bajo', '대기': 'En espera',
-    '녹음 대기 취소': 'Cancelar la espera de grabación', '녹음 취소': 'Cancelar grabación',
+    '녹음 켜기': 'Activar la grabación', '녹음 끄기': 'Desactivar la grabación',
     '녹음 저장': 'Guardar grabación', '녹음 시작': 'Iniciar grabación', '키': 'Tono', '원키': 'Tono original', '반음': 'semitonos', '휴식': 'descanso',
     '이 기기에서 재생할 수 있는 결과입니다.': 'Este resultado se puede reproducir en este dispositivo.',
     '공유 시트를 열었습니다.': 'Se abrió la hoja para compartir.', '파일 다운로드를 시작했습니다.': 'Se inició la descarga del archivo.',
@@ -2847,6 +2846,8 @@ export function practiceRuntimeMessage(
       complete: '설정한 반복 연습이 끝났습니다.',
       'recording-limit': '최대 10분에 도달해 녹음을 저장합니다.',
       'take-armed': '다음 반복을 녹음해요',
+      'take-recording': '녹음 중',
+      'record-on-idle': '재생하면 A부터 녹음해요',
       'take-not-saved': '끝까지 부르지 않아 저장하지 않았어요',
       'take-start-too-slow': '녹음을 시작하지 못해 저장하지 않았어요',
       'take-write-failed': '녹음을 저장하지 못했어요'
@@ -2861,6 +2862,8 @@ export function practiceRuntimeMessage(
       complete: 'The scheduled practice repeats are complete.',
       'recording-limit': 'The 10-minute limit was reached. Saving the recording.',
       'take-armed': 'Recording the next repeat',
+      'take-recording': 'Recording',
+      'record-on-idle': 'Press play to record from A',
       'take-not-saved': 'Not saved: not sung to the end',
       'take-start-too-slow': 'Not saved: the recording did not start',
       'take-write-failed': 'Not saved: could not store the take'
@@ -2875,6 +2878,8 @@ export function practiceRuntimeMessage(
       complete: '設定した反復練習が終了しました。',
       'recording-limit': '10分の上限に達したため、録音を保存します。',
       'take-armed': '次の反復を録音します',
+      'take-recording': '録音中',
+      'record-on-idle': '再生するとAから録音します',
       'take-not-saved': '最後まで歌わず、保存しませんでした',
       'take-start-too-slow': '録音が始まらず、保存しませんでした',
       'take-write-failed': '録音を保存できませんでした'
@@ -2889,6 +2894,8 @@ export function practiceRuntimeMessage(
       complete: '设定的重复练习已完成。',
       'recording-limit': '已达到 10 分钟上限，正在保存录音。',
       'take-armed': '将录制下一次重复',
+      'take-recording': '正在录音',
+      'record-on-idle': '播放后从A开始录音',
       'take-not-saved': '没有唱到最后，所以没有保存',
       'take-start-too-slow': '录音没有开始，所以没有保存',
       'take-write-failed': '保存失败，这次录音没有保存'
@@ -2903,6 +2910,8 @@ export function practiceRuntimeMessage(
       complete: '設定的重複練習已完成。',
       'recording-limit': '已達 10 分鐘上限，正在儲存錄音。',
       'take-armed': '將錄製下一次重複',
+      'take-recording': '正在錄音',
+      'record-on-idle': '播放後從A開始錄音',
       'take-not-saved': '沒有唱到最後，所以沒有儲存',
       'take-start-too-slow': '錄音沒有開始，所以沒有儲存',
       'take-write-failed': '儲存失敗，這次錄音沒有儲存'
@@ -2917,6 +2926,8 @@ export function practiceRuntimeMessage(
       complete: 'Las repeticiones programadas terminaron.',
       'recording-limit': 'Se alcanzó el límite de 10 minutos. Guardando la grabación.',
       'take-armed': 'Se grabará la próxima repetición',
+      'take-recording': 'Grabando',
+      'record-on-idle': 'Reproduce para grabar desde A',
       'take-not-saved': 'No guardado: no llegaste al final',
       'take-start-too-slow': 'No guardado: la grabación no empezó',
       'take-write-failed': 'No guardado: no se pudo guardar'
@@ -3014,7 +3025,6 @@ export function uiFeedbackMessage(
       'settings-calibration-save-failed': '마이크 보정을 저장하지 못해 이전 값으로 되돌렸습니다. 다시 시도하세요.',
       'settings-notation-save-failed': '음 표기를 저장하지 못해 이전 값으로 되돌렸습니다. 다시 시도하세요.',
       'settings-reference-display-save-failed': '기준 음 표시를 저장하지 못해 이전 값으로 되돌렸습니다. 다시 시도하세요.',
-      'settings-whole-song-recording-save-failed': '곡 전체 녹음 설정을 저장하지 못해 이전 값으로 되돌렸습니다. 다시 시도하세요.',
       'settings-save-failed': '설정을 저장하지 못했어요',
       'recording-storage-low': '녹음을 시작하려면 이 기기에 200MB 이상의 여유 공간이 필요합니다.',
       'template-source-missing': '저장된 원곡 파일을 찾을 수 없습니다. 새 파일로 템플릿을 다시 만드세요.',
@@ -3075,7 +3085,6 @@ export function uiFeedbackMessage(
       'settings-calibration-save-failed': 'The microphone calibration was not saved and was set back. Try again.',
       'settings-notation-save-failed': 'The note notation was not saved and was set back. Try again.',
       'settings-reference-display-save-failed': 'The reference note display was not saved and was set back. Try again.',
-      'settings-whole-song-recording-save-failed': 'The whole-song recording option was not saved and was set back. Try again.',
       'settings-save-failed': 'Your settings were not saved',
       'recording-storage-low': 'Recording needs at least 200 MB of free space on this device.',
       'template-source-missing': 'The saved song file could not be found. Create the template again with a new file.',
@@ -3136,7 +3145,6 @@ export function uiFeedbackMessage(
       'settings-calibration-save-failed': 'マイク補正を保存できなかったため、元の値に戻しました。もう一度お試しください。',
       'settings-notation-save-failed': '音名の表記を保存できなかったため、元の値に戻しました。もう一度お試しください。',
       'settings-reference-display-save-failed': '基準音の表示を保存できなかったため、元の値に戻しました。もう一度お試しください。',
-      'settings-whole-song-recording-save-failed': '曲全体の録音設定を保存できなかったため、元の値に戻しました。もう一度お試しください。',
       'settings-save-failed': '設定を保存できませんでした',
       'recording-storage-low': '録音を開始するには、このデバイスに200MB以上の空き容量が必要です。',
       'template-source-missing': '保存された原曲ファイルが見つかりません。新しいファイルでテンプレートを作り直してください。',
@@ -3197,7 +3205,6 @@ export function uiFeedbackMessage(
       'settings-calibration-save-failed': '无法保存麦克风校准，已恢复为之前的值。请重试。',
       'settings-notation-save-failed': '无法保存音名记法，已恢复为之前的值。请重试。',
       'settings-reference-display-save-failed': '无法保存参考音显示设置，已恢复为之前的值。请重试。',
-      'settings-whole-song-recording-save-failed': '无法保存整首歌录音设置，已恢复为之前的值。请重试。',
       'settings-save-failed': '无法保存设置',
       'recording-storage-low': '开始录音需要此设备至少有 200MB 可用空间。',
       'template-source-missing': '找不到已保存的原曲文件。请使用新文件重新创建模板。',
@@ -3258,7 +3265,6 @@ export function uiFeedbackMessage(
       'settings-calibration-save-failed': '無法儲存麥克風校正，已恢復為先前的值。請再試一次。',
       'settings-notation-save-failed': '無法儲存音名記法，已恢復為先前的值。請再試一次。',
       'settings-reference-display-save-failed': '無法儲存參考音顯示設定，已恢復為先前的值。請再試一次。',
-      'settings-whole-song-recording-save-failed': '無法儲存整首歌錄音設定，已恢復為先前的值。請再試一次。',
       'settings-save-failed': '無法儲存設定',
       'recording-storage-low': '開始錄音需要此裝置至少有 200MB 可用空間。',
       'template-source-missing': '找不到已儲存的原曲檔案。請使用新檔案重新建立範本。',
@@ -3319,7 +3325,6 @@ export function uiFeedbackMessage(
       'settings-calibration-save-failed': 'No se guardó la calibración del micrófono y se restableció el valor anterior. Inténtalo de nuevo.',
       'settings-notation-save-failed': 'No se guardó la notación de las notas y se restableció el valor anterior. Inténtalo de nuevo.',
       'settings-reference-display-save-failed': 'No se guardó la visualización de la referencia y se restableció el valor anterior. Inténtalo de nuevo.',
-      'settings-whole-song-recording-save-failed': 'No se guardó la opción de grabar la canción entera y se restableció el valor anterior. Inténtalo de nuevo.',
       'settings-save-failed': 'No se guardó la configuración',
       'recording-storage-low': 'Para grabar, este dispositivo necesita al menos 200 MB de espacio libre.',
       'template-source-missing': 'No se encontró el archivo de origen guardado. Vuelve a crear la plantilla con un archivo nuevo.',
@@ -3417,8 +3422,8 @@ export const appSourceCopy = {
   cameraModeHint: '카메라 영상과 목소리, 피치 오버레이를 함께 저장합니다.',
   saveRecordingAction: '녹음 저장',
   startRecordingAction: '녹음 시작',
-  cancelTakeArmAction: '녹음 대기 취소',
-  discardTakeAction: '녹음 취소',
+  turnRecordingOnAction: '녹음 켜기',
+  turnRecordingOffAction: '녹음 끄기',
   repeatSettingsLegend: '반복 설정',
   repeatSettingsHint: '재생 중 변경한 설정은 현재 구간을 끝까지 재생한 뒤, 다음 반복부터 적용됩니다.',
   restLabel: '휴식',
@@ -4159,7 +4164,7 @@ export interface PracticeScreenCopy {
   recordLabel: string;
   recordingLabel: string;
   /** The record button while it waits for the next repeat (redesign §6 R3-1). */
-  recordArmedLabel: string;
+  recordOnLabel: string;
   settingsLabel: string;
   settingsSheetTitle: string;
   rangeSheetTitle: string;
@@ -4175,8 +4180,6 @@ export interface PracticeScreenCopy {
   laneAria: string;
   mediaAria: string;
   /** The S4a row of rarely needed options (redesign §6 R3-1 곡 전체 녹음). */
-  advancedLegend: string;
-  wholeSongRecordingLegend: string;
 }
 
 const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
@@ -4185,7 +4188,7 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
     sectionLabel: '구간',
     recordLabel: '녹음',
     recordingLabel: '녹음 중',
-    recordArmedLabel: '녹음 대기',
+    recordOnLabel: '녹음 켬',
     settingsLabel: '설정',
     settingsSheetTitle: '연습 설정',
     rangeSheetTitle: '구간',
@@ -4199,16 +4202,14 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
     estimateBadge: '추정 기준',
     warmupTargetLabel: '지금 목표음',
     laneAria: '피치 레인: 지나온 내 목소리와 다가올 기준 음',
-    mediaAria: '구간과 재생 위치',
-    advancedLegend: '고급',
-    wholeSongRecordingLegend: '곡 전체 녹음'
+    mediaAria: '구간과 재생 위치'
   },
   en: {
     transportLabel: 'Practice controls',
     sectionLabel: 'Section',
     recordLabel: 'Record',
     recordingLabel: 'Recording',
-    recordArmedLabel: 'Waiting',
+    recordOnLabel: 'Rec on',
     settingsLabel: 'Settings',
     settingsSheetTitle: 'Practice settings',
     rangeSheetTitle: 'Section',
@@ -4222,16 +4223,14 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
     estimateBadge: 'Estimated reference',
     warmupTargetLabel: 'Target now',
     laneAria: 'Pitch lane: your voice so far and the coming reference notes',
-    mediaAria: 'Section and playback position',
-    advancedLegend: 'Advanced',
-    wholeSongRecordingLegend: 'Record the whole song'
+    mediaAria: 'Section and playback position'
   },
   ja: {
     transportLabel: '練習の操作',
     sectionLabel: '区間',
     recordLabel: '録音',
     recordingLabel: '録音中',
-    recordArmedLabel: '録音待機',
+    recordOnLabel: '録音オン',
     settingsLabel: '設定',
     settingsSheetTitle: '練習の設定',
     rangeSheetTitle: '区間',
@@ -4245,16 +4244,14 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
     estimateBadge: '推定基準',
     warmupTargetLabel: '今の目標音',
     laneAria: 'ピッチレーン: これまでの声とこれからの基準音',
-    mediaAria: '区間と再生位置',
-    advancedLegend: '詳細設定',
-    wholeSongRecordingLegend: '曲全体を録音'
+    mediaAria: '区間と再生位置'
   },
   'zh-CN': {
     transportLabel: '练习控制',
     sectionLabel: '片段',
     recordLabel: '录音',
     recordingLabel: '录音中',
-    recordArmedLabel: '待录音',
+    recordOnLabel: '录音已开',
     settingsLabel: '设置',
     settingsSheetTitle: '练习设置',
     rangeSheetTitle: '片段',
@@ -4268,16 +4265,14 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
     estimateBadge: '估计参考',
     warmupTargetLabel: '当前目标音',
     laneAria: '音高轨道：你唱过的音高和接下来的参考音',
-    mediaAria: '片段和播放位置',
-    advancedLegend: '高级',
-    wholeSongRecordingLegend: '录制整首歌'
+    mediaAria: '片段和播放位置'
   },
   'zh-TW': {
     transportLabel: '練習控制',
     sectionLabel: '片段',
     recordLabel: '錄音',
     recordingLabel: '錄音中',
-    recordArmedLabel: '待錄音',
+    recordOnLabel: '錄音已開',
     settingsLabel: '設定',
     settingsSheetTitle: '練習設定',
     rangeSheetTitle: '片段',
@@ -4291,16 +4286,15 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
     estimateBadge: '估計參考',
     warmupTargetLabel: '目前目標音',
     laneAria: '音高軌道：你唱過的音高和接下來的參考音',
-    mediaAria: '片段和播放位置',
-    advancedLegend: '進階',
-    wholeSongRecordingLegend: '錄製整首歌'
+    mediaAria: '片段和播放位置'
   },
   es: {
     transportLabel: 'Controles de práctica',
     sectionLabel: 'Tramo',
     recordLabel: 'Grabar',
     recordingLabel: 'Grabando',
-    recordArmedLabel: 'Espera',
+    // "Grab. activa" does not fit the transport button at 320 px; the record button gives the context.
+    recordOnLabel: 'Activada',
     settingsLabel: 'Ajustes',
     settingsSheetTitle: 'Ajustes de práctica',
     rangeSheetTitle: 'Tramo',
@@ -4314,9 +4308,7 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
     estimateBadge: 'Referencia estimada',
     warmupTargetLabel: 'Nota objetivo',
     laneAria: 'Carril de tono: tu voz hasta ahora y las próximas notas de referencia',
-    mediaAria: 'Tramo y posición de reproducción',
-    advancedLegend: 'Avanzado',
-    wholeSongRecordingLegend: 'Grabar la canción entera'
+    mediaAria: 'Tramo y posición de reproducción'
   }
 };
 

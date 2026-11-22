@@ -528,10 +528,10 @@ describe('the range test (redesign §6 R3-4)', () => {
     });
 
     it.each([
-      ['a take that waits', (app: LocalPracticeApp) => app.setRecordingState('armed')],
+      ['the record mode on', (app: LocalPracticeApp) => app.setRecordingState('on')],
       ['a section take that records', (app: LocalPracticeApp) => app.setRecordingState('take-recording')],
       ['a recording that runs', (app: LocalPracticeApp) => app.setRecordingState('recording')],
-      ['a whole-song or free recording', (app: LocalPracticeApp) => app.setRecordingActive(true)]
+      ['a free recording', (app: LocalPracticeApp) => app.setRecordingActive(true)]
     ])('cannot be opened while %s, also with the button forced on, and can be after it ends', async (_name, begin) => {
       const onLeavePractice = vi.fn(async () => true);
       const app = await openSheetWith({ onLeavePractice });
