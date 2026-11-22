@@ -52,39 +52,41 @@ const iconButton = (page, selector) => page.locator(selector).evaluate((element)
 
 const CIRCLE = { width: 44, height: 44, circle: true, icon: { width: 24, height: 24, centredX: true, centredY: true }, text: true };
 
-async function read(page, name, selector, found) {
+/**
+ * Reads the button until it is a circle as the rule says, and fails if it never is. Practice may draw its page again
+ * while it settles, which leaves a button without a box for a moment, so one read is not enough.
+ */
+async function expectCircle(page, name, selector, found) {
   await expect(page.locator(selector)).toBeVisible();
   await entrancesEnded(page);
-  found[name] = await iconButton(page, selector);
+  await expect.poll(() => iconButton(page, selector), { message: name }).toEqual(CIRCLE);
+  found.push(name);
 }
 
 test('draws every icon-only button as a 44 px circle with a 24 px icon in the middle', async ({ page }) => {
-  const found = {};
+  const found = [];
   await page.goto('/');
-  await read(page, 'Home settings', '[data-action="open-settings"]', found);
+  await expectCircle(page, 'Home settings', '[data-action="open-settings"]', found);
   await page.locator('[data-action="open-youtube-link-sheet"]').click();
-  await read(page, 'sheet close', '[data-sheet="add-song"] [data-action="close-sheet"]', found);
+  await expectCircle(page, 'sheet close', '[data-sheet="add-song"] [data-action="close-sheet"]', found);
   await page.reload();
   await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
-  await read(page, 'My songs add', '[data-my-songs-screen] .tab-header .icon-button', found);
+  await expectCircle(page, 'My songs add', '[data-my-songs-screen] .tab-header .icon-button', found);
   await page.locator('[data-tab-bar] [data-action="open-home"]').click();
   await page.locator('[data-action="open-settings"]').click();
-  await read(page, 'Settings back', '.notebook-header > button', found);
+  await expectCircle(page, 'Settings back', '.notebook-header > button', found);
   await page.locator('[data-action="open-range-test"]').click();
-  await read(page, 'range test close', '[data-action="close-range-test"]', found);
+  await expectCircle(page, 'range test close', '[data-action="close-range-test"]', found);
   await page.locator('[data-action="close-range-test"]').click();
   await page.reload();
   await page.locator('[data-action="open-warmup-program"]').click();
-  await read(page, 'warm-up close', '[data-action="close-warmup-program"]', found);
+  await expectCircle(page, 'warm-up close', '[data-action="close-warmup-program"]', found);
   await page.locator('[data-action="close-warmup-program"]').click();
   await page.reload();
   await page.locator('[data-action="resume-practice"]').click();
-  await read(page, 'Practice back', '.practice-header [data-action="open-library"]', found);
+  await expectCircle(page, 'Practice back', '.practice-header [data-action="open-library"]', found);
   await page.locator('[data-action="open-practice-settings"]').click();
-  await read(page, 'Practice sheet close', '[data-sheet="practice-settings"] [data-action="close-sheet"]', found);
+  await expectCircle(page, 'Practice sheet close', '[data-sheet="practice-settings"] [data-action="close-sheet"]', found);
 
-  expect(Object.keys(found)).toHaveLength(8);
-  for (const [name, look] of Object.entries(found)) {
-    expect(look, name).toEqual(CIRCLE);
-  }
+  expect(found).toHaveLength(8);
 });
