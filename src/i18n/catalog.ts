@@ -4692,8 +4692,6 @@ export interface MrCatalogCopy {
   loadFailed: string;
   retry: string;
   noMatch: string;
-  /** Marks a song that opens straight into practice. */
-  badge: string;
   /** Under the list on Android: a song without a video is found on YouTube and shared back. */
   hintAndroid: string;
   /** Under the list on the web and iOS: the link of the video found is copied and pasted. */
@@ -4709,7 +4707,6 @@ const mrCatalogMessages: Record<AppLocale, MrCatalogCopy> = {
     loadFailed: '목록을 불러오지 못했어요',
     retry: '다시 시도',
     noMatch: '찾는 곡이 없어요',
-    badge: '바로 연습',
     hintAndroid: 'YouTube에서 고른 영상을 공유 → Vocal Drill로 보내면 바로 열려요',
     hintWeb: 'YouTube에서 영상 링크를 복사해 붙여넣으세요'
   },
@@ -4721,7 +4718,6 @@ const mrCatalogMessages: Record<AppLocale, MrCatalogCopy> = {
     loadFailed: 'The list could not be loaded',
     retry: 'Try again',
     noMatch: 'No songs found',
-    badge: 'Practice now',
     hintAndroid: 'Share the video you pick on YouTube to Vocal Drill and it opens right away.',
     hintWeb: 'Copy the video link on YouTube and paste it here.'
   },
@@ -4733,7 +4729,6 @@ const mrCatalogMessages: Record<AppLocale, MrCatalogCopy> = {
     loadFailed: '一覧を読み込めませんでした',
     retry: '再試行',
     noMatch: '該当する曲がありません',
-    badge: 'すぐ練習',
     hintAndroid: 'YouTubeで選んだ動画をVocal Drillに共有すると、すぐに開けます。',
     hintWeb: 'YouTubeで動画のリンクをコピーして貼り付けてください。'
   },
@@ -4745,7 +4740,6 @@ const mrCatalogMessages: Record<AppLocale, MrCatalogCopy> = {
     loadFailed: '无法加载列表',
     retry: '重试',
     noMatch: '没有找到歌曲',
-    badge: '立即练习',
     hintAndroid: '在 YouTube 选好视频后分享到 Vocal Drill，即可直接打开。',
     hintWeb: '在 YouTube 复制视频链接后粘贴到这里。'
   },
@@ -4757,7 +4751,6 @@ const mrCatalogMessages: Record<AppLocale, MrCatalogCopy> = {
     loadFailed: '無法載入清單',
     retry: '重試',
     noMatch: '找不到歌曲',
-    badge: '立即練習',
     hintAndroid: '在 YouTube 選好影片後分享到 Vocal Drill，即可直接開啟。',
     hintWeb: '在 YouTube 複製影片連結後貼到這裡。'
   },
@@ -4769,7 +4762,6 @@ const mrCatalogMessages: Record<AppLocale, MrCatalogCopy> = {
     loadFailed: 'No se pudo cargar la lista',
     retry: 'Reintentar',
     noMatch: 'No se encontró ninguna canción',
-    badge: 'Practicar ya',
     hintAndroid: 'Comparte con Vocal Drill el vídeo que elijas en YouTube y se abre al instante.',
     hintWeb: 'Copia el enlace del vídeo en YouTube y pégalo aquí.'
   }

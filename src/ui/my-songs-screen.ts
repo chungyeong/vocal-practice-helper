@@ -154,14 +154,13 @@ export function mrCatalogBodyMarkup(locale: AppLocale, catalog: CatalogSheetStat
   if (found.size === 0) {
     return `<p class="detail-empty" data-mr-catalog-empty>${escapeHtml(copy.noMatch)}</p>`;
   }
-  const rows = catalog.items.flatMap((item, index) => (found.has(item) ? [mrCatalogRowMarkup(locale, item, index, catalog.busy)] : []));
+  const rows = catalog.items.flatMap((item, index) => (found.has(item) ? [mrCatalogRowMarkup(item, index, catalog.busy)] : []));
   return `<ul class="mr-catalog-list" data-mr-catalog-list>${rows.join('')}</ul>`;
 }
 
-function mrCatalogRowMarkup(locale: AppLocale, item: MrCatalogItem, index: number, busy: boolean): string {
+function mrCatalogRowMarkup(item: MrCatalogItem, index: number, busy: boolean): string {
   const text = `<span class="row-main"><strong class="mr-catalog-title" data-mr-catalog-title data-user-copy>${escapeHtml(item.title)}</strong><small class="mr-catalog-artist" data-mr-catalog-artist data-user-copy>${escapeHtml(item.artist)}</small></span>`;
-  const badge = `<span class="source-badge" data-mr-catalog-badge>${escapeHtml(mrCatalogCopy(locale).badge)}</span>`;
-  return `<li data-patch-key="mr-row-${index}"><button class="mr-catalog-row" type="button" data-action="open-mr-song" data-mr-catalog-row="${index}" data-sheet-control="mr-row-${index}"${busy ? ' aria-disabled="true"' : ''}>${text}${badge}</button></li>`;
+  return `<li data-patch-key="mr-row-${index}"><button class="mr-catalog-row" type="button" data-action="open-mr-song" data-mr-catalog-row="${index}" data-sheet-control="mr-row-${index}"${busy ? ' aria-disabled="true"' : ''}>${text}</button></li>`;
 }
 
 /**
