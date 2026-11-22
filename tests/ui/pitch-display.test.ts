@@ -360,10 +360,13 @@ describe('practice pitch display', () => {
   });
 
   describe('re-rendering while the microphone reports pitch', () => {
+    // Redesign §5-3 "큰 현재 음 붙잡기": the big note changes only after a note lasts 0.25 s, so G4 is held to 450 ms
+    // to be the shown note.
     function feedVoicedFrames(app: ReturnType<typeof renderApp>): void {
       app.setLivePitch(voiced(0, 'E4', { sourceTimeSec: 0, cents: 20 }));
       app.setLivePitch(voiced(100, 'F4', { sourceTimeSec: 0.1, cents: 20 }));
       app.setLivePitch(voiced(200, 'G4', { sourceTimeSec: 0.25, cents: 20 }));
+      app.setLivePitch(voiced(450, 'G4', { sourceTimeSec: 0.5, cents: 20 }));
     }
 
     it('keeps the latest note, status, curve and reference line when recording starts', async () => {
@@ -434,7 +437,8 @@ describe('practice pitch display', () => {
     it('restores an unvoiced latest status instead of a voiced one or the empty default', async () => {
       const app = await openReferencePractice();
       feedVoicedFrames(app);
-      app.setLivePitch(unvoiced(300, { sourceTimeSec: 0.3, inputLevel: 0.2 }));
+      // 0.5 s after the last voiced frame, so the held note lets go (§5-3 "큰 현재 음 붙잡기").
+      app.setLivePitch(unvoiced(950, { sourceTimeSec: 0.95, inputLevel: 0.2 }));
       const before = snapshot(root);
       expect(before.note).toBe('감지 전');
       expect(before.status).toBe('음높이 분석 중');
@@ -451,6 +455,19 @@ describe('practice pitch display', () => {
       click(root, '[data-action="set-recording-mode"][data-recording-mode="camera"]');
 
       expect(snapshot(root)).toMatchObject({ note: '감지 전', status: '입력 대기', curve: '', low: '—', high: '—' });
+    });
+
+    it('writes the held note and status again on a redraw during a short unvoiced gap', async () => {
+      const app = await openReferencePractice();
+      feedVoicedFrames(app);
+      app.setLivePitch(unvoiced(600, { sourceTimeSec: 0.6, inputLevel: 0.2 }));
+      const before = snapshot(root);
+      expect(before.note).toBe('2옥 솔 · G4');
+      expect(before.status).toBe('');
+
+      click(root, '[data-action="set-recording-mode"][data-recording-mode="camera"]');
+
+      expect(snapshot(root)).toEqual(before);
     });
 
     it('clears to the empty state on a second practice run until the next detected frame', async () => {
@@ -589,6 +606,47 @@ describe('practice pitch display', () => {
       expect(root.querySelector('[data-live-status]')).not.toBeNull();
     });
 
+    // Redesign §5-3 "큰 현재 음 붙잡기" (owner feedback 18): the big note does not follow every frame.
+    function note(): string | null | undefined {
+      return root.querySelector('[data-live-note]')?.textContent;
+    }
+
+    it('keeps one big note while the voice wavers between two notes every frame', () => {
+      const app = practice();
+      const shown = new Set<string | null | undefined>();
+      for (let index = 0; index < 30; index += 1) {
+        app.setLivePitch(voiced(index * 20, index % 2 === 0 ? 'A4' : 'B4', { target: A4_WARMUP }));
+        shown.add(note());
+      }
+
+      expect([...shown]).toEqual(['2옥 라 · A4']);
+    });
+
+    it('changes the big note once another note has lasted 0.25 s, not before', () => {
+      const app = practice();
+      app.setLivePitch(voiced(0, 'A4'));
+      hold(app, 10, 210, 'B4', 0);
+      expect(note()).toBe('2옥 라 · A4');
+      app.setLivePitch(voiced(259.99, 'B4'));
+      expect(note()).toBe('2옥 라 · A4');
+      app.setLivePitch(voiced(260, 'B4'));
+
+      expect(note()).toBe('2옥 시 · B4');
+    });
+
+    it('keeps the note and the pill through an unvoiced gap under 0.5 s, then shows none and the input state', () => {
+      const app = practice();
+      hold(app, 0, 300, 'A4', 0, A4_WARMUP);
+      expect([note(), status()]).toEqual(['2옥 라 · A4', '목표 2옥 라 · A4 · 맞아요']);
+
+      app.setLivePitch(unvoiced(500, { target: A4_WARMUP }));
+      app.setLivePitch(unvoiced(799.99, { target: A4_WARMUP }));
+      expect([note(), status()]).toEqual(['2옥 라 · A4', '목표 2옥 라 · A4 · 맞아요']);
+      app.setLivePitch(unvoiced(800, { target: A4_WARMUP }));
+
+      expect([note(), status()]).toEqual(['감지 전', '입력 대기']);
+    });
+
     it('keeps the waiting and analysing statuses for an unvoiced frame with or without a target', () => {
       const app = practice();
 
@@ -605,10 +663,12 @@ describe('practice pitch display', () => {
       hold(app, 0, 300, 'A4', 0, A4_WARMUP);
       expect(status()).toBe('목표 2옥 라 · A4 · 맞아요');
 
+      // A gap under 0.5 s keeps the pill as the last voiced frame left it (§5-3 "큰 현재 음 붙잡기")...
       app.setLivePitch(unvoiced(350, { target: A4_WARMUP }));
-      expect(status()).toBe('입력 대기');
+      expect(status()).toBe('목표 2옥 라 · A4 · 맞아요');
       hold(app, 400, 400, 'A4', 0, A4_WARMUP);
 
+      // ...but the verdict was cleared at it, so the next voiced frame names the target alone.
       expect(status()).toBe('목표 2옥 라 · A4');
     });
 
