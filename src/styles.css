@@ -381,7 +381,10 @@ h2 {
 .tab-section-title { margin: 0; font-size: 0.9375rem; font-weight: 700; white-space: nowrap; }
 .tab-section-heading .button-quiet { min-inline-size: var(--control-height); padding-inline: var(--space-2); color: var(--color-primary); }
 .tab-section-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.icon-button { flex: 0 0 var(--control-height); inline-size: var(--control-height); min-inline-size: var(--control-height); padding: 0; border-radius: var(--radius-round); }
+/* Redesign §4 "같은 역할 컴포넌트": every icon-only button is a 44 px circle with its icon 24 px in the middle; a context
+   may change only its colour and place. */
+.icon-button { flex: 0 0 var(--control-height); inline-size: var(--control-height); block-size: var(--control-height); min-inline-size: var(--control-height); padding: 0; border-radius: var(--radius-round); }
+.icon-button > svg { flex: none; inline-size: 1.5rem; block-size: 1.5rem; }
 
 /* The resume card is the dark card of the 시안: muted kicker and meta, a 20 px name, a 52 px light-blue resume button. */
 .resume-card { display: grid; gap: 0.125rem; margin: 0; padding: 1.125rem 1.125rem 1rem; border: 0; border-radius: 1.25rem; background: var(--color-hero); color: var(--color-hero-ink); }
@@ -574,7 +577,7 @@ input, select {
 .practice-screen { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-2); min-block-size: 0; padding-inline: var(--space-4); }
 .practice-screen > * { flex: 0 0 auto; }
 .practice-header { justify-content: flex-start; gap: var(--space-2); padding-block-start: max(var(--space-2), env(safe-area-inset-top, 0px)); }
-.practice-back { flex: 0 0 var(--control-height); min-inline-size: var(--control-height); margin-inline-start: calc(var(--space-2) * -1); padding: 0; }
+.practice-back { margin-inline-start: calc(var(--space-2) * -1); }
 .practice-title { flex: 1 1 auto; min-inline-size: 0; max-inline-size: none; margin: 0; overflow: hidden; font-family: var(--font-sans); font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.02em; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 .practice-stage { padding: var(--space-1) var(--space-3); background: var(--color-secondary); color: var(--color-ink-muted); font-variant-numeric: tabular-nums; }
 
@@ -713,7 +716,6 @@ input, select {
 .bottom-sheet::before { content: ""; flex: 0 0 auto; inline-size: 2.5rem; block-size: 0.25rem; margin: var(--space-2) auto 0; border-radius: 0.125rem; background: var(--color-line-strong); opacity: 0.5; }
 .sheet-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) max(var(--space-3), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-5), env(safe-area-inset-left, 0px)); }
 .sheet-header h2 { margin: 0; font-size: var(--text-xl); font-weight: 800; }
-.sheet-close { flex: 0 0 var(--control-height); min-inline-size: var(--control-height); padding: 0; }
 .sheet-body { display: grid; gap: var(--space-4); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2) max(var(--space-5), env(safe-area-inset-right, 0px)) var(--space-6) max(var(--space-5), env(safe-area-inset-left, 0px)); }
 .sheet-row { display: grid; gap: var(--space-2); min-inline-size: 0; padding-block-start: var(--space-4); border-block-start: var(--border-hairline) solid var(--color-line); }
 .sheet-row:first-child { padding-block-start: 0; border-block-start: 0; }
@@ -924,7 +926,7 @@ input, select {
    a YouTube player (z-index 1) and below nothing else of the page. */
 .compare-layer { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; inline-size: min(100%, var(--page-width)); margin-inline: auto; padding-block-start: env(safe-area-inset-top, 0px); background: var(--color-page); color: var(--color-ink); }
 .compare-header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-2), env(safe-area-inset-left, 0px)); }
-.compare-back { display: grid; place-items: center; flex: none; inline-size: var(--control-height); block-size: var(--control-height); border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+.compare-back { color: inherit; }
 .compare-heading { min-inline-size: 0; }
 .compare-heading h1 { margin: 0; overflow: hidden; font-size: var(--text-lg); line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 .compare-heading p { margin: 0; overflow: hidden; color: var(--color-ink-muted); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
@@ -969,7 +971,7 @@ button.compare-card { cursor: pointer; }
 /* Range test S10 (redesign §6 R3-4): a full screen of its own, no tab bar, no banner. */
 .range-test { display: flex; flex-direction: column; min-block-size: 100dvh; inline-size: min(100%, var(--page-width)); margin-inline: auto; padding-block-start: env(safe-area-inset-top, 0px); color: var(--color-ink); }
 .range-header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-2), env(safe-area-inset-left, 0px)); }
-.range-close { display: grid; place-items: center; flex: none; inline-size: var(--control-height); block-size: var(--control-height); border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+.range-close { color: inherit; }
 .range-title { flex: 1; min-inline-size: 0; overflow: hidden; font-size: var(--text-lg); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .range-stage { flex: none; color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 800; white-space: nowrap; }
 .range-body { display: grid; flex: 1; align-content: start; gap: var(--space-3); padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-3) max(var(--space-4), env(safe-area-inset-left, 0px)); }
@@ -1012,7 +1014,7 @@ button.compare-card { cursor: pointer; }
 /* Warm-up program S9 (redesign §6 R4): a full screen of its own, no tab bar, no banner. */
 .warmup-program { display: flex; flex-direction: column; min-block-size: 100dvh; inline-size: min(100%, var(--page-width)); margin-inline: auto; padding-block-start: env(safe-area-inset-top, 0px); color: var(--color-ink); }
 .warmup-header { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "close title" ". remaining"; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-2), env(safe-area-inset-left, 0px)); }
-.warmup-close { grid-area: close; display: grid; place-items: center; flex: none; inline-size: var(--control-height); block-size: var(--control-height); border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+.warmup-close { grid-area: close; color: inherit; }
 .warmup-title { grid-area: title; min-inline-size: 0; margin: 0; font-size: var(--text-lg); font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
 .warmup-remaining { grid-area: remaining; justify-self: end; color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 800; white-space: nowrap; }
 .warmup-body { display: grid; flex: 1; align-content: start; gap: var(--space-3); padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-3) max(var(--space-4), env(safe-area-inset-left, 0px)); }
@@ -1221,8 +1223,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
    parts have no frames of their own, their titles are 15 px, and a choice of a few is one light strip with the chosen
    part white and outlined in blue. */
 .notebook-header { justify-content: flex-start; gap: var(--space-1); }
-.notebook-header > .button-quiet { flex: 0 0 var(--control-height); min-inline-size: var(--control-height); padding: 0; color: var(--color-ink); }
-.notebook-header > .button-quiet::before { inline-size: 0.625rem; block-size: 0.625rem; margin-inline-start: 0.25rem; border-block-end: 0.125rem solid currentColor; border-inline-start: 0.125rem solid currentColor; content: ""; transform: rotate(45deg); }
+.notebook-header > .icon-button { color: var(--color-ink); }
 .notebook-header .page-label { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; color: var(--color-ink); font-size: 1.0625rem; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .settings-page { gap: var(--space-6); }
 .settings-group { gap: 0; }

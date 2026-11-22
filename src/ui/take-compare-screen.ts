@@ -30,7 +30,7 @@ export function takeCompareLayerMarkup(model: TakeCompareModel, failedText: stri
   const copy = takeCompareCopy(model.locale);
   const section = model.sectionName ?? `${formatReviewTime(model.section.startSec)}–${formatReviewTime(model.section.endSec)}`;
   return `<div class="compare-layer" data-compare-layer role="dialog" aria-modal="true" aria-labelledby="compare-title">`
-    + `<header class="compare-header"><button class="compare-back" type="button" data-action="close-compare" aria-label="${escapeAttribute(copy.closeLabel)}">${BACK_ICON}</button>`
+    + `<header class="compare-header"><button class="button button-quiet icon-button compare-back" type="button" data-action="close-compare" aria-label="${escapeAttribute(copy.closeLabel)}">${BACK_ICON}</button>`
     + `<div class="compare-heading"><h1 id="compare-title" data-compare-title>${escapeHtml(copy.title)}</h1><p data-compare-subtitle>${escapeHtml(copy.subtitle(model.songName, section, model.semitones))}</p></div></header>`
     + `<div class="compare-body">${cardsMarkup(model)}${model.picking ? pickerMarkup(model) : ''}${graphMarkup(model)}${listenMarkup(model)}`
     + `<p class="compare-message" data-compare-message role="status">${model.failed ? escapeHtml(failedText) : ''}</p>${changesMarkup(model)}${transportMarkup(model)}</div></div>`;

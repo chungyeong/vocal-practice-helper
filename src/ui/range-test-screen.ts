@@ -182,7 +182,7 @@ export function rangeTestMarkup(state: RangeTestScreenState): string {
   const footer = result?.footer ?? (gate ? '' : measuringFooter(state));
   const stage = result === null ? `<span class="range-stage" data-range-stage>${escapeHtml(copy.stage(state.test.stage))}</span>` : '';
   return `<section class="range-test" data-range-test data-range-key="${escapeAttribute(rangeTestKey(state))}" data-range-phase="${phase}" aria-labelledby="range-test-title">`
-    + `<header class="range-header"><button class="range-close" type="button" data-action="close-range-test" aria-label="${escapeAttribute(copy.closeLabel)}">${CLOSE_ICON}</button><span class="range-title" id="range-test-title">${escapeHtml(copy.title)}</span>${stage}</header>`
+    + `<header class="range-header"><button class="button button-quiet icon-button range-close" type="button" data-action="close-range-test" aria-label="${escapeAttribute(copy.closeLabel)}">${CLOSE_ICON}</button><span class="range-title" id="range-test-title">${escapeHtml(copy.title)}</span>${stage}</header>`
     + `<div class="range-body">${body}</div><div class="range-footer">${footer}</div></section>`;
 }
 

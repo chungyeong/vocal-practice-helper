@@ -94,7 +94,8 @@ import {
   type PracticeKind,
   type PracticeMicrophoneState,
   type PracticeSheet,
-  type SectionPanelState
+  type SectionPanelState,
+  BACK_ICON
 } from './practice-screen';
 import { adChoiceSheetMarkup, homeScreenMarkup, homeShowsYouTubeTitle, resumeSongOf, tabBarMarkup, type TabView } from './home-screen';
 import { earphoneSheetMarkup, onboardingScreenMarkup, type OnboardingMicrophone, type OnboardingScreenState, type OnboardingStep } from './onboarding-screen';
@@ -6453,7 +6454,7 @@ function noteNotationSettings(notation: NoteNotation, locale: AppLocale): string
 
 function subpageHeader(label: string, backAction = 'open-library', backLabel: string = S.practiceNotes): string {
   // Redesign 2026-11 §4 S11 mockup: a chevron goes back and the page name follows it; where it goes back to is the button's name.
-  return `<header class="notebook-header"><button class="button button-quiet" type="button" data-action="${backAction}"><span class="visually-hidden">${backLabel}</span></button><span class="page-label">${label}</span></header>`;
+  return `<header class="notebook-header"><button class="button button-quiet icon-button" type="button" data-action="${backAction}"><span class="visually-hidden">${backLabel}</span>${BACK_ICON}</button><span class="page-label">${label}</span></header>`;
 }
 
 /** The Settings row of the measured range (redesign §6 R3-4): its summary, two lines at most, and the button that measures. */

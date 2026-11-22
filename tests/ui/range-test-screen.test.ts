@@ -224,7 +224,7 @@ describe('the result', () => {
     expect(text(root, '[data-range-instruction]')).toBe('편한 음역을 저장했어요');
     expect(text(root, '[data-range-comfort]')).toBe('편한 음역 1옥 솔 · G3 ~ 2옥 솔 · G4');
     expect(text(root, '[data-range-strain]')).toBe('힘주면 나는 음 ~ 2옥 라 · A4');
-    expect(text(root, '[data-action="close-range-test"].button')).toBe('닫기');
+    expect(text(root, '[data-action="close-range-test"].button-wide')).toBe('닫기');
     expect(root.querySelector('[data-range-stage]')).toBeNull();
     expect(root.querySelector('[data-action="range-apply-key"], [data-range-recommend]')).toBeNull();
   });
@@ -242,14 +242,14 @@ describe('the result', () => {
     const root = mount(screen({ phase: 'result', saved }, { recommendation: { semitones, canApply: true } }));
     expect(text(root, '[data-range-recommend]')).toBe(line);
     expect(text(root, '[data-action="range-apply-key"]')).toBe(button);
-    expect(root.querySelector('[data-action="close-range-test"].button')).not.toBeNull();
+    expect(root.querySelector('[data-action="close-range-test"].button-wide')).not.toBeNull();
   });
 
   it('says the key without the button when the key buttons are locked', () => {
     const root = mount(screen({ phase: 'result', saved }, { recommendation: { semitones: -2, canApply: false } }));
     expect(text(root, '[data-range-recommend]')).toBe('이 구간은 −2키가 편해요');
     expect(root.querySelector('[data-action="range-apply-key"]')).toBeNull();
-    expect(root.querySelector('[data-action="close-range-test"].button')).not.toBeNull();
+    expect(root.querySelector('[data-action="close-range-test"].button-wide')).not.toBeNull();
   });
 });
 

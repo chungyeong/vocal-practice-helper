@@ -242,7 +242,7 @@ describe('the range test (redesign §6 R3-4)', () => {
       expect(root.querySelector('[data-range-recommend], [data-action="range-apply-key"]')).toBeNull();
       expect(log).toEqual(['start', 'stop']);
 
-      control('[data-action="close-range-test"].button').click();
+      control('[data-action="close-range-test"].button-wide').click();
       expect(view()).toBe('settings');
       expect(text('[data-range-summary-text]')).toBe('편한 음역 1옥 솔 · G3 ~ 2옥 솔 · G4');
       expect(text('[data-range-settings] [data-action="open-range-test"]')).toBe('다시 찾기');
@@ -685,7 +685,7 @@ describe('the range test (redesign §6 R3-4)', () => {
       chip()?.click();
       await vi.waitFor(() => expect(view()).toBe('range-test'));
       await measure();
-      control('[data-action="close-range-test"].button').click();
+      control('[data-action="close-range-test"].button-wide').click();
       await vi.waitFor(() => expect(view()).toBe('practice'));
       expect(onSemitoneSet).not.toHaveBeenCalled();
     });
@@ -1065,7 +1065,7 @@ describe('the range test (redesign §6 R3-4)', () => {
       expect(saved[0].measuredAt).toBeGreaterThanOrEqual(NOW);
       expect(saved[0].measuredAt).toBeLessThan(NOW + 5_000);
       expect(saved[1]).toEqual(earlier);
-      control('[data-action="close-range-test"].button').click();
+      control('[data-action="close-range-test"].button-wide').click();
       expect(text('[data-range-summary-text]')).toBe('편한 음역 1옥 솔 · G3 ~ 2옥 솔 · G4');
     });
 

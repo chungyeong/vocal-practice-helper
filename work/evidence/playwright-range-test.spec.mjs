@@ -282,7 +282,7 @@ test.describe('from Settings', () => {
     await expect(page.locator('[data-range-comfort]')).toHaveText('편한 음역 1옥 솔 · G3 ~ 2옥 솔 · G4');
     await expect(page.locator('[data-range-strain]')).toContainText('2옥 라');
     expect(await readStoredRanges(page)).toMatchObject([{ comfortLow: 55, comfortHigh: 67, strainHigh: 69 }]);
-    await page.locator('[data-action="close-range-test"].button').click();
+    await page.locator('[data-action="close-range-test"].button-wide').click();
     await expect(view(page)).toHaveAttribute('data-view', 'settings');
     await expect(page.locator('[data-range-summary-text]')).toHaveText('편한 음역 1옥 솔 · G3 ~ 2옥 솔 · G4');
 
@@ -460,7 +460,7 @@ test.describe('from Practice', () => {
     await page.locator('[data-key-chip="find"]').click();
     await measure(page);
 
-    await page.locator('[data-action="close-range-test"].button').click();
+    await page.locator('[data-action="close-range-test"].button-wide').click();
 
     await expect(view(page)).toHaveAttribute('data-view', 'practice');
     await page.locator('[data-action="open-practice-settings"]').click();
@@ -518,7 +518,7 @@ test.describe('from History', () => {
 
     await page.locator('[data-history-ranges] [data-action="open-range-test"]').click();
     await measure(page);
-    await page.locator('[data-action="close-range-test"].button').click();
+    await page.locator('[data-action="close-range-test"].button-wide').click();
 
     await expect(view(page)).toHaveAttribute('data-view', 'history');
     await expect(page.locator('[data-history-range]')).toHaveCount(1);
