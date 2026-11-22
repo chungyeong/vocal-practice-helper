@@ -7,7 +7,6 @@ export type SettingsField =
   | 'microphoneCalibrationCents'
   | 'noteNotation'
   | 'showReference'
-  | 'wholeSongRecording'
   | 'rangeTests'
   | 'warmupProgram'
   | 'onboardingCompleted'

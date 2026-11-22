@@ -46,8 +46,6 @@ export interface AppSettings {
   onboardingCompleted: boolean;
   /** The student has left Practice once: the Android ad choice sheet (S12) asks on the next Home (redesign §4 R1-5). */
   practiceVisited: boolean;
-  /** Record the whole song as one take instead of the next repeat (redesign §6 R3-1 곡 전체 녹음); off by default. */
-  wholeSongRecording: boolean;
   /** The measured vocal ranges, newest first by measuredAt, at most 20 (redesign §6 R3-4); the first is the current one. */
   rangeTests: readonly RangeTest[];
   /** The safety cap and the records of the warm-up program, in one field so a write keeps them together (redesign §6 R4). */
@@ -731,7 +729,6 @@ export class LocalPracticeStore {
       showReference: typeof saved?.showReference === 'boolean' ? saved.showReference : true,
       onboardingCompleted: saved?.onboardingCompleted === true,
       practiceVisited: saved?.practiceVisited === true,
-      wholeSongRecording: saved?.wholeSongRecording === true,
       rangeTests: normalizeRangeTests(saved?.rangeTests),
       warmupProgram: normalizeWarmupProgramState(saved?.warmupProgram)
     };

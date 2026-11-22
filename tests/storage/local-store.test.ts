@@ -250,7 +250,7 @@ describe('LocalPracticeStore', () => {
   });
 
   it('persists the local theme, language, and advertising-consent settings without a network request', async () => {
-    const settings: AppSettings = { id: 'app-settings', theme: 'dark', language: 'zh-TW', adConsent: 'accepted', microphoneCalibrationCents: 12, noteNotation: 'korean', showReference: false, onboardingCompleted: true, practiceVisited: true, wholeSongRecording: true, rangeTests: [{ comfortLow: 55, comfortHigh: 67, strainHigh: 69, measuredAt: 9 }], warmupProgram: { cap: { midi: 58, changedOn: '2026-11-18' }, history: [{ date: '2026-11-18', highestMidi: 60, finished: true }] } };
+    const settings: AppSettings = { id: 'app-settings', theme: 'dark', language: 'zh-TW', adConsent: 'accepted', microphoneCalibrationCents: 12, noteNotation: 'korean', showReference: false, onboardingCompleted: true, practiceVisited: true, rangeTests: [{ comfortLow: 55, comfortHigh: 67, strainHigh: 69, measuredAt: 9 }], warmupProgram: { cap: { midi: 58, changedOn: '2026-11-18' }, history: [{ date: '2026-11-18', highestMidi: 60, finished: true }] } };
 
     await store.saveAppSettings(settings);
 
@@ -260,7 +260,7 @@ describe('LocalPracticeStore', () => {
   it('defaults language, microphone calibration, note notation, the reference display, onboarding and the practice visit for existing local settings', async () => {
     await expect(store.getAppSettings()).resolves.toEqual({
       id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-      onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
+      onboardingCompleted: false, practiceVisited: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
     });
   });
 
@@ -311,10 +311,10 @@ describe('LocalPracticeStore', () => {
 
   it('keeps a finished onboarding and a visited Practice apart', async () => {
     const base = { id: 'app-settings', theme: 'system', language: 'ko', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true } as const;
-    await store.saveAppSettings({ ...base, onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false, rangeTests: [], warmupProgram: { cap: null, history: [] } });
+    await store.saveAppSettings({ ...base, onboardingCompleted: true, practiceVisited: false, rangeTests: [], warmupProgram: { cap: null, history: [] } });
     await expect(store.getAppSettings()).resolves.toMatchObject({ onboardingCompleted: true, practiceVisited: false });
 
-    await store.saveAppSettings({ ...base, onboardingCompleted: false, practiceVisited: true, wholeSongRecording: false, rangeTests: [], warmupProgram: { cap: null, history: [] } });
+    await store.saveAppSettings({ ...base, onboardingCompleted: false, practiceVisited: true, rangeTests: [], warmupProgram: { cap: null, history: [] } });
     await expect(store.getAppSettings()).resolves.toMatchObject({ onboardingCompleted: false, practiceVisited: true });
   });
 
@@ -333,7 +333,7 @@ describe('LocalPracticeStore', () => {
     for (const noteNotation of ['both', 'korean', 'scientific'] as const) {
       await store.saveAppSettings({
         id: 'app-settings', theme: 'system', language: 'ko', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation, showReference: false,
-        onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
+        onboardingCompleted: true, practiceVisited: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
       });
 
       await expect(store.getAppSettings()).resolves.toMatchObject({ noteNotation, showReference: false });
@@ -1065,7 +1065,7 @@ describe('LocalPracticeStore', () => {
   describe('last practice', () => {
     const defaultSettings: AppSettings = {
       id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-      onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
+      onboardingCompleted: false, practiceVisited: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
     };
 
     it('reads no last practice song before one is stored', async () => {
@@ -2026,40 +2026,21 @@ describe('LocalPracticeStore', () => {
       });
     });
 
-    describe('whole-song recording setting', () => {
-      const baseSettings: AppSettings = {
-        id: 'app-settings',
-        theme: 'system',
-        language: 'system',
-        adConsent: 'unknown',
-        microphoneCalibrationCents: 0,
-        noteNotation: 'both',
-        showReference: true,
-        onboardingCompleted: false,
-        practiceVisited: false,
-        wholeSongRecording: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
-      };
+    // Redesign 2026-11 §6 "R3-1 개정: 녹음 모드": the whole-song switch is gone; a value stored by an earlier version is not read.
+    it('does not read the whole-song recording switch an earlier version stored', async () => {
+      await rawPut(databaseName, 'appSettings', { id: 'app-settings', theme: 'dark', wholeSongRecording: true });
 
-      it('is off by default and for settings stored before it', async () => {
-        await expect(store.getAppSettings()).resolves.toMatchObject({ wholeSongRecording: false });
-        await rawPut(databaseName, 'appSettings', { id: 'app-settings', theme: 'dark' });
-        await expect(store.getAppSettings()).resolves.toMatchObject({ theme: 'dark', wholeSongRecording: false });
-      });
+      const settings = await store.getAppSettings();
 
-      it('keeps the saved value and reads a stored value that is not true as off', async () => {
-        await store.saveAppSettings({ ...baseSettings, wholeSongRecording: true });
-        await expect(store.getAppSettings()).resolves.toMatchObject({ wholeSongRecording: true });
-
-        await rawPut(databaseName, 'appSettings', { ...baseSettings, wholeSongRecording: 'yes' });
-        await expect(store.getAppSettings()).resolves.toMatchObject({ wholeSongRecording: false });
-      });
+      expect(settings.theme).toBe('dark');
+      expect(Object.keys(settings)).not.toContain('wholeSongRecording');
     });
 
     describe('range tests setting (R3-4)', () => {
       const test = (measuredAt: number, extra: Record<string, unknown> = {}) => ({ comfortLow: 50, comfortHigh: 62, strainHigh: null, measuredAt, ...extra });
       const baseSettings: AppSettings = {
         id: 'app-settings', theme: 'system', language: 'system', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both',
-        showReference: true, onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
+        showReference: true, onboardingCompleted: false, practiceVisited: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
       };
 
       it('is empty for settings stored before it, or stored as something that is not a list', async () => {

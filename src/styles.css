@@ -718,7 +718,15 @@ input, select {
 .record-indicator { inline-size: 0.875rem; block-size: 0.875rem; margin: 0.3125rem; border-radius: var(--radius-round); background: var(--color-focus-record); }
 .transport-record[data-recording-active="true"] { color: var(--color-focus-record); }
 .transport-record[data-recording-active="true"] .record-indicator { border-radius: 0.1875rem; }
-.transport-record[data-recording-state="armed"] .record-indicator { box-sizing: border-box; border: 0.125rem solid var(--color-focus-record); background: transparent; }
+/* Redesign 2026-11 §6 "R3-1 개정: 녹음 모드": a song's record button is a switch; while the mode is on its label wears
+   the record colour, and the dot blinks while a take records. */
+.transport-record[aria-pressed="true"] { color: var(--color-focus-record); }
+/* The "recording" status line wears the same blinking dot before its words. */
+.practice-message[data-recording-line]::before { content: ""; display: inline-block; inline-size: 0.5rem; block-size: 0.5rem; margin-inline-end: 0.375rem; border-radius: var(--radius-round); background: var(--color-focus-record); vertical-align: 0.0625rem; }
+@keyframes record-blink { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: no-preference) {
+  .transport-record[data-recording-state="take-recording"] .record-indicator, .practice-message[data-recording-line]::before { animation: record-blink 1.2s steps(2, jump-none) infinite; }
+}
 
 /* Bottom sheets: the screen stays visible behind a dimmed backdrop; the sheet scrolls inside itself and keeps its
    rows inside the side insets (redesign §5-1 R1-1, §4 R1-4). */

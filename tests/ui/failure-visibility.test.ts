@@ -692,22 +692,3 @@ describe('a saved recording that cannot be opened is reported on Settings (Failu
     expect(homeMessage(root)).toBe('');
   });
 });
-
-describe('a whole-song recording switch that was not saved (R3-1)', () => {
-  it('says so on the status line of Practice, and the switch goes back when the app reverts it', async () => {
-    const onWholeSongRecordingChange = vi.fn().mockRejectedValue(new Error(INTERNAL_ERROR_TEXT));
-    const { root, app } = mount('en', { onWholeSongRecordingChange, onOpenTemplate: async () => songTemplate('a') });
-    app.setTemplates([songTemplate('a')]);
-    click(root, '[data-action="open-template"][data-template-id="a"]');
-    await settle();
-    click(root, '[data-action="open-practice-settings"]');
-
-    click(root, '[data-action="toggle-whole-song-recording"]');
-    await settle();
-
-    expect(root.querySelector('.practice-message')?.textContent).toBe(uiFeedbackMessage('en', 'settings-whole-song-recording-save-failed'));
-    expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
-    app.setWholeSongRecording(false);
-    expect(root.querySelector('[data-action="toggle-whole-song-recording"]')?.getAttribute('aria-checked')).toBe('false');
-  });
-});

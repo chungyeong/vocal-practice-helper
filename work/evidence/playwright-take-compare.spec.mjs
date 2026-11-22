@@ -499,15 +499,20 @@ test.describe('over Practice (real recording)', () => {
         };
       };
     })), { timeout: 20_000 }).toBe(true);
+    // Redesign §6 "R3-1 개정: 녹음 모드": each pass played with the mode on is a take, saved when the pass ends; the
+    // student's pause after it shows its sheet.
     for (let take = 0; take < 2; take += 1) {
       if (take === 0) {
         await recordButton(page).click();
         await page.locator('[data-action="confirm-start-recording"]').click();
-        await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'armed');
+        await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'on');
         await playButton(page).click();
       } else {
         await page.locator('[data-action="review-sing-again"]').click();
       }
+      await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'take-recording', { timeout: 15_000 });
+      await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'on', { timeout: 30_000 });
+      await playButton(page).click();
       await expect(sheet(page)).toBeVisible({ timeout: 30_000 });
     }
   }

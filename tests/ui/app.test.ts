@@ -521,7 +521,7 @@ describe('local practice app views', () => {
     const startRecording = root.querySelector('[data-action="toggle-recording"]')?.getAttribute('aria-label') ?? '';
     expect(endPractice).toBe('End practice');
     expect(transport).toBe('Practice controls');
-    expect(startRecording).toBe('Start recording');
+    expect(startRecording).toBe('Turn recording on');
     expect(root.querySelector('[data-action="start-pitch-monitor"]')).toBeNull();
     expect(root.querySelector('[data-practice-screen]')?.textContent).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
   });
@@ -995,7 +995,7 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-action="toggle-recording"]')?.getAttribute('aria-label')).toBe('Save recording');
     expect(root.querySelector('[data-action="toggle-recording"]')?.textContent).toBe('Recording');
     app.setRecordingActive(false);
-    expect(root.querySelector('[data-action="toggle-recording"]')?.getAttribute('aria-label')).toBe('Start recording');
+    expect(root.querySelector('[data-action="toggle-recording"]')?.getAttribute('aria-label')).toBe('Turn recording on');
     expect(root.querySelector('[data-action="toggle-recording"]')?.textContent).toBe('Record');
   });
 
@@ -1496,7 +1496,7 @@ describe('local practice app views', () => {
     expect(root.querySelector('.confirm-dialog[role="dialog"]')?.textContent).toContain('이어폰');
     root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
 
-    await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledWith('audio', { wholeSong: false }));
+    await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledWith('audio'));
   });
 
   it('localizes the English recording preflight notice, privacy copy, and actions', () => {
@@ -1526,7 +1526,7 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.click();
     root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
 
-    await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledWith('camera', { wholeSong: false }));
+    await vi.waitFor(() => expect(onToggleRecording).toHaveBeenCalledWith('camera'));
   });
 
   it('keeps a recording finalization recovery message instead of replacing it with a generic permission error', async () => {

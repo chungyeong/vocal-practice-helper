@@ -25,7 +25,7 @@ function createDeferred<T>(): Deferred<T> {
 
 const STORED: AppSettings = {
   id: 'app-settings', theme: 'light', language: 'en', adConsent: 'unknown', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-  onboardingCompleted: false, practiceVisited: false, wholeSongRecording: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
+  onboardingCompleted: false, practiceVisited: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
 };
 
 function createHarness() {
@@ -182,30 +182,6 @@ describe('settings persistence (Failure visibility 2)', () => {
       { ...STORED, onboardingCompleted: true, practiceVisited: true }
     ]);
     expect(stored()).toEqual({ ...STORED, onboardingCompleted: true, practiceVisited: true });
-  });
-
-  // Redesign 2026-11 §6 R3-1 곡 전체 녹음: the switch is an app setting like the others.
-  it('saves the whole-song recording switch with the other stored settings and reverts only it when its save fails', async () => {
-    const { persistence, saves, reverted, failures } = createHarness();
-
-    const turnedOn = persistence.change('wholeSongRecording', true);
-    saves[0]?.result.resolve();
-    await expect(turnedOn).resolves.toBe(true);
-    expect(saves[0]?.payload).toEqual({ ...STORED, wholeSongRecording: true });
-
-    const theme = persistence.change('theme', 'dark');
-    saves[1]?.result.resolve();
-    await theme;
-    expect(saves[1]?.payload).toEqual({ ...STORED, wholeSongRecording: true, theme: 'dark' });
-
-    const turnedOff = persistence.change('wholeSongRecording', false);
-    saves[2]?.result.reject(new Error('disk full'));
-    await expect(turnedOff).resolves.toBe(false);
-
-    expect(failures).toEqual(['wholeSongRecording']);
-    expect(reverted).toHaveLength(1);
-    expect(reverted[0]?.[0]).toBe('wholeSongRecording');
-    expect(reverted[0]?.[1]).toMatchObject({ wholeSongRecording: true, theme: 'dark' });
   });
 
   // Redesign 2026-11 §6 R3-4: the measured ranges are one more field of the stored settings.

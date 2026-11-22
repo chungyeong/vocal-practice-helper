@@ -400,7 +400,8 @@ describe('the practice screen (redesign §5-1 R1-1)', () => {
       const record = () => root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
 
       expect(record()?.dataset.recordingActive).toBe('false');
-      expect(record()?.getAttribute('aria-label')).toBe('녹음 시작');
+      // A song's button turns the record mode on (redesign §6 "R3-1 개정: 녹음 모드").
+      expect(record()?.getAttribute('aria-label')).toBe('녹음 켜기');
       app.setRecordingActive(true);
       expect(record()?.dataset.recordingActive).toBe('true');
       expect(record()?.getAttribute('aria-label')).toBe('녹음 저장');

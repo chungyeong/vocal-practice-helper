@@ -428,31 +428,39 @@ export interface PracticeTransportOptions {
   songUnplayable?: boolean;
 }
 
-/** Whether the state is a recording that runs: a waiting take ('armed') is not one (redesign §6 R3-1 detail rules). */
+/** Whether the state is a recording that runs: the record mode ('on') is not one (redesign §6 R3-1 record mode amendment). */
 export function isRecordingRunning(state: RecordingButtonState): boolean {
   return state === 'recording' || state === 'take-recording';
 }
 
 /**
  * Whether the record button takes no press: while the recording starts or ends, and, from idle, until the microphone
- * is ready. A waiting or running one can always be cancelled or saved.
+ * is ready. The record mode can always be turned off, and a running recording saved.
  */
 export function recordButtonDisabled(state: RecordingButtonState, busy: boolean, microphone: PracticeMicrophoneState): boolean {
   return busy || (state === 'idle' && microphone !== 'ready');
 }
 
-/** The spoken name (Korean source copy) and the label of the record button for a state. */
-function recordButtonCopy(state: RecordingButtonState, copy: ReturnType<typeof practiceScreenCopy>): { action: string; label: string } {
+/**
+ * The spoken name (Korean source copy) and the label of the record button for a state. A song's button is the switch
+ * of the record mode (redesign §6 R3-1 record mode amendment); free singing and the warm-ups start and save a recording.
+ */
+function recordButtonCopy(state: RecordingButtonState, copy: ReturnType<typeof practiceScreenCopy>, modeSwitch: boolean): { action: string; label: string } {
   switch (state) {
-    case 'armed':
-      return { action: S.cancelTakeArmAction, label: copy.recordArmedLabel };
+    case 'on':
+      return { action: S.turnRecordingOffAction, label: copy.recordOnLabel };
     case 'take-recording':
-      return { action: S.discardTakeAction, label: copy.recordingLabel };
+      return { action: S.turnRecordingOffAction, label: copy.recordingLabel };
     case 'recording':
       return { action: S.saveRecordingAction, label: copy.recordingLabel };
     case 'idle':
-      return { action: S.startRecordingAction, label: copy.recordLabel };
+      return { action: modeSwitch ? S.turnRecordingOnAction : S.startRecordingAction, label: copy.recordLabel };
   }
+}
+
+/** Whether the record mode is on: the switch of a song's record button is pressed then. */
+function recordModePressed(state: RecordingButtonState): boolean {
+  return state === 'on' || state === 'take-recording';
 }
 
 /**
@@ -467,13 +475,15 @@ export function practiceTransportMarkup(options: PracticeTransportOptions): stri
   const playWait = options.songUnplayable ? ' disabled' : microphoneWait;
   const recordingState = options.recordingState ?? (options.recordingActive ? 'recording' : 'idle');
   const recordWait = recordButtonDisabled(recordingState, options.recordingBusy ?? false, options.microphone) ? ' disabled' : '';
-  const recordCopy = recordButtonCopy(recordingState, copy);
+  const modeSwitch = options.kind === 'song';
+  const recordCopy = recordButtonCopy(recordingState, copy, modeSwitch);
+  const pressed = modeSwitch ? ` aria-pressed="${recordModePressed(recordingState)}"` : '';
   const section = options.kind === 'song'
     ? `<button class="transport-button transport-section" type="button" data-action="open-range-sheet" aria-haspopup="dialog"${options.range ? '' : ' disabled'}><span class="visually-hidden">${escapeHtml(copy.sectionLabel)}</span><span class="transport-range" data-transport-range>${options.range ? rangeText(options.range) : ''}</span><span class="practice-stage"></span></button>`
     : '<span class="transport-spacer" aria-hidden="true"></span>';
   const songState = options.kind === 'song' ? ` data-playback-state="${options.playbackState}"` : '';
   const play = `<button class="transport-play" type="button" data-action="toggle-playback"${songState}${playWait}><svg class="transport-icon" data-transport-icon viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">${options.kind === 'song' && options.playbackState === 'playing' ? ICONS.pause : ICONS.play}</svg><span class="visually-hidden" data-transport-label>${playbackLabel(options.kind, options.playbackState)}</span></button>`;
-  const record = `<button class="transport-button transport-record" type="button" data-action="toggle-recording" data-recording-active="${isRecordingRunning(recordingState)}" data-recording-state="${recordingState}" aria-label="${recordCopy.action}"${recordWait}><span class="record-indicator" aria-hidden="true"></span><span class="transport-label" aria-hidden="true">${escapeHtml(recordCopy.label)}</span></button>`;
+  const record = `<button class="transport-button transport-record" type="button" data-action="toggle-recording" data-recording-active="${isRecordingRunning(recordingState)}" data-recording-state="${recordingState}" aria-label="${recordCopy.action}"${pressed}${recordWait}><span class="record-indicator" aria-hidden="true"></span><span class="transport-label" aria-hidden="true">${escapeHtml(recordCopy.label)}</span></button>`;
   const settings = `<button class="transport-button" type="button" data-action="open-practice-settings" aria-haspopup="dialog">${ICONS.settings}<span class="transport-label">${escapeHtml(copy.settingsLabel)}</span></button>`;
   if (options.kind === 'free') {
     return `<nav class="practice-transport practice-transport-free" data-practice-transport aria-label="${escapeAttribute(copy.transportLabel)}">${record}${settings}</nav>`;
@@ -515,16 +525,21 @@ export function updateTransportPlayback(root: HTMLElement, state: PlaybackState,
 }
 
 /**
- * Shows the record button's state (a boolean is the old active or idle) and locks the recording mode and the
- * whole-song switch in S4a unless the recorder is idle. A control that held focus hands it to the sheet's close button.
+ * Shows the record button's state (a boolean is the old active or idle) and locks the recording mode in S4a unless the
+ * recorder is idle. A control that held focus hands it to the sheet's close button.
  */
 export function updateRecordingControls(root: HTMLElement, state: RecordingButtonState | boolean, locale: AppLocale): void {
   const buttonState: RecordingButtonState = typeof state === 'boolean' ? (state ? 'recording' : 'idle') : state;
   const button = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
   if (button) {
-    const copy = recordButtonCopy(buttonState, practiceScreenCopy(locale));
+    // Only a song's button has the switch's pressed state (redesign §6 R3-1 record mode amendment).
+    const modeSwitch = button.hasAttribute('aria-pressed');
+    const copy = recordButtonCopy(buttonState, practiceScreenCopy(locale), modeSwitch);
     button.dataset.recordingActive = String(isRecordingRunning(buttonState));
     button.dataset.recordingState = buttonState;
+    if (modeSwitch) {
+      button.setAttribute('aria-pressed', String(recordModePressed(buttonState)));
+    }
     button.setAttribute('aria-label', localizeAppCopy(locale, copy.action));
     const label = button.querySelector('.transport-label');
     if (label) {
@@ -532,7 +547,7 @@ export function updateRecordingControls(root: HTMLElement, state: RecordingButto
     }
   }
   const locked = buttonState !== 'idle';
-  for (const control of root.querySelectorAll<HTMLButtonElement>('[data-action="set-recording-mode"], [data-action="toggle-whole-song-recording"]')) {
+  for (const control of root.querySelectorAll<HTMLButtonElement>('[data-action="set-recording-mode"]')) {
     const hadFocus = control === root.ownerDocument.activeElement;
     control.disabled = locked;
     if (hadFocus && locked) {
@@ -550,10 +565,8 @@ export interface PracticeSettingsSheetOptions {
   graphRange: string;
   recordingMode: 'audio' | 'camera';
   recordingActive: boolean;
-  /** Whether the recording mode and the whole-song switch are locked (the recorder is not idle); without it, a running recording locks them. */
+  /** Whether the recording mode is locked (the recorder is not idle); without it, a running recording locks it. */
   recordingLocked?: boolean;
-  /** The whole-song recording switch of the song's advanced row (redesign §6 R3-1). */
-  wholeSongRecording?: boolean;
   /** The progress text of the song's running reference analysis, or null when none runs. */
   referenceProgress: string | null;
   /** Default true: a song has the row that makes its reference again; a YouTube song has none. */
@@ -574,18 +587,12 @@ export function practiceSettingsSheetMarkup(options: PracticeSettingsSheetOption
   const modeButton = (mode: 'audio' | 'camera', label: string) => `<button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="${mode}" data-sheet-control="recording-mode-${mode}" aria-pressed="${options.recordingMode === mode}"${locked}>${label}</button>`;
   const recording = `<div class="sheet-row" data-sheet-row="recording-mode"><span class="sheet-row-title">${S.recordingModeLegend}</span><div class="theme-options" role="group" aria-label="${S.recordingModeLegend}">${modeButton('audio', S.voicePlusPitchOption)}${modeButton('camera', S.includeCameraOption)}</div><p class="sheet-hint">${options.recordingMode === 'audio' ? S.audioModeHint : S.cameraModeHint}</p></div>`;
   const rerun = options.kind === 'song' && options.referenceRerun !== false ? referenceRerunRowMarkup(options.locale, options.referenceProgress) : '';
-  const advanced = options.kind === 'song' ? advancedRowMarkup(copy, options.wholeSongRecording ?? false, locked) : '';
   return bottomSheetMarkup({
     id: 'practice-settings',
     title: escapeHtml(copy.settingsSheetTitle),
     closeLabel: escapeAttribute(copy.closeSheet),
-    body: `${practiceFailureLineMarkup('sheet')}${options.kind === 'song' ? options.songRows : ''}${reference}${rerun}${graph}${recording}${advanced}`
+    body: `${practiceFailureLineMarkup('sheet')}${options.kind === 'song' ? options.songRows : ''}${reference}${rerun}${graph}${recording}`
   });
-}
-
-/** The S4a "Advanced" row of a song: the switch that records the whole song as one take instead of the next repeat (redesign §6 R3-1). */
-function advancedRowMarkup(copy: ReturnType<typeof practiceScreenCopy>, wholeSongRecording: boolean, locked: string): string {
-  return `<div class="sheet-row" data-sheet-row="advanced"><span class="sheet-row-title">${escapeHtml(copy.advancedLegend)}</span><div class="sheet-switch-row"><span id="whole-song-recording-title">${escapeHtml(copy.wholeSongRecordingLegend)}</span><button class="sheet-switch" type="button" role="switch" aria-checked="${wholeSongRecording}" aria-labelledby="whole-song-recording-title" data-action="toggle-whole-song-recording" data-sheet-control="whole-song-recording"${locked}><span class="sheet-switch-thumb" aria-hidden="true"></span></button></div></div>`;
 }
 
 /** The S4a row that makes the song's reference again; while an analysis runs it is off and shows the progress. */

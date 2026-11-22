@@ -20,7 +20,6 @@ export class PracticeScheduler {
   private restRemainingMs: number | null = null;
   private restTotalMs: number | null = null;
   private nextPass: number | null = null;
-  private holdAtRest = false;
 
   constructor(
     private settings: SchedulerSettings,
@@ -46,14 +45,17 @@ export class PracticeScheduler {
   }
 
   /**
-   * Pauses the practice at the rest that follows the pass that is playing, with the next pass and the whole rest kept,
-   * so a resume continues as if the rest had just begun (redesign §6 R3-2). Asked while the pass ends, from the
-   * 'rest' event, it holds that rest. Returns whether it holds: nothing runs, it is paused already, or the pass is the
-   * last and no rest follows.
+   * Plays the pass that plays, or is paused in its middle, again (redesign §6 "R3-1 개정: 녹음 모드"): its play event
+   * comes again with the same number, and the run goes on from it. Nothing happens during a rest or without a run.
+   * Returns whether it played the pass again.
    */
-  holdAtNextRest(): boolean {
-    this.holdAtRest = this.running && !this.paused && this.currentPass < this.settings.loopCount;
-    return this.holdAtRest;
+  restartPass(): boolean {
+    if (!this.running || this.nextPass !== null) {
+      return false;
+    }
+    this.paused = false;
+    this.onEvent({ type: 'play', pass: this.currentPass });
+    return true;
   }
 
   completePass(): void {
@@ -73,13 +75,6 @@ export class PracticeScheduler {
     this.nextPass = nextPass;
     this.restRemainingMs = durationMs;
     this.restTotalMs = durationMs;
-
-    if (this.holdAtRest) {
-      this.holdAtRest = false;
-      this.paused = true;
-      this.onEvent({ type: 'paused' });
-      return;
-    }
 
     if (durationMs === 0) {
       this.advanceRest();
@@ -120,7 +115,6 @@ export class PracticeScheduler {
   stop(): void {
     this.running = false;
     this.paused = false;
-    this.holdAtRest = false;
     this.clearRestTimers();
     this.restDeadlineMs = null;
     this.restRemainingMs = null;

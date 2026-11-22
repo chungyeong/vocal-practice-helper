@@ -32,7 +32,7 @@ function createDeferred<T>(): Deferred<T> {
 const INTERNAL_ERROR_TEXT = 'IndexedDB internal detail';
 const STORED: AppSettings = {
   id: 'app-settings', theme: 'light', language: 'en', adConsent: 'declined', microphoneCalibrationCents: 0, noteNotation: 'both', showReference: true,
-  onboardingCompleted: true, practiceVisited: false, wholeSongRecording: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
+  onboardingCompleted: true, practiceVisited: false, rangeTests: [], warmupProgram: { cap: null, history: [] }
 };
 
 function mountSettings(
@@ -437,7 +437,7 @@ describe('the ad choice sheet hands the ads only a saved choice', () => {
     const consents: AdConsent[] = [];
     const view = {
       setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
-      setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), setWarmupProgram: vi.fn(), showSettingsSaveFailure: vi.fn()
+      setNoteNotation: vi.fn(), setShowReference: vi.fn(), setRangeTests: vi.fn(), setWarmupProgram: vi.fn(), showSettingsSaveFailure: vi.fn()
     };
     const settings = createSettingsWiring({
       store,
@@ -509,7 +509,7 @@ describe('the onboarding and practice visit settings', () => {
     };
     const view = {
       setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
-      setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), setWarmupProgram: vi.fn(), showSettingsSaveFailure: vi.fn()
+      setNoteNotation: vi.fn(), setShowReference: vi.fn(), setRangeTests: vi.fn(), setWarmupProgram: vi.fn(), showSettingsSaveFailure: vi.fn()
     };
     const settings = createSettingsWiring({
       store,
@@ -620,7 +620,6 @@ describe('the note notation and reference display settings', () => {
       setCalibrationCents: vi.fn(),
       setNoteNotation: vi.fn(),
       setShowReference: vi.fn(),
-      setWholeSongRecording: vi.fn(),
       setRangeTests: vi.fn(),
       setWarmupProgram: vi.fn(),
       showSettingsSaveFailure: vi.fn()
@@ -648,57 +647,6 @@ describe('the note notation and reference display settings', () => {
     expect(view.setNoteNotation).not.toHaveBeenCalled();
   });
 
-  // Redesign 2026-11 §6 R3-1 곡 전체 녹음: an app setting, applied at once and taken back with a notice when it is not saved.
-  describe('the whole-song recording switch', () => {
-    function mountWholeSong(overrides: Partial<AppSettings> = {}) {
-      const saves: Array<Deferred<void>> = [];
-      const view = {
-        setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
-        setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), setWarmupProgram: vi.fn(), showSettingsSaveFailure: vi.fn()
-      };
-      const payloads: AppSettings[] = [];
-      const settings = createSettingsWiring({
-        store: {
-          saveAppSettings: vi.fn((payload: AppSettings) => {
-            payloads.push({ ...payload });
-            const result = createDeferred<void>();
-            saves.push(result);
-            return result.promise;
-          })
-        },
-        stored: { ...STORED, ...overrides },
-        view: () => view,
-        runtimeLocale: { update: vi.fn() },
-        pitchMonitor: { setTuningOffsetCents: vi.fn() }
-      });
-      return { settings, view, saves, payloads };
-    }
-
-    it('saves the choice and leaves the screen as the student set it', async () => {
-      const { settings, view, saves, payloads } = mountWholeSong();
-
-      const saving = settings.handlers.onWholeSongRecordingChange(true);
-      saves[0]?.resolve();
-      await saving;
-
-      expect(payloads).toEqual([{ ...STORED, wholeSongRecording: true }]);
-      expect(view.setWholeSongRecording).not.toHaveBeenCalled();
-      expect(view.showSettingsSaveFailure).not.toHaveBeenCalled();
-    });
-
-    it('puts the switch back to the stored value and reports the failure when the save fails', async () => {
-      const { settings, view, saves } = mountWholeSong({ wholeSongRecording: true });
-
-      const saving = settings.handlers.onWholeSongRecordingChange(false);
-      saves[0]?.reject(new Error(INTERNAL_ERROR_TEXT));
-      await saving;
-
-      expect(view.setWholeSongRecording).toHaveBeenCalledExactlyOnceWith(true);
-      expect(view.showSettingsSaveFailure).toHaveBeenCalledExactlyOnceWith('wholeSongRecording');
-      expect(view.setShowReference).not.toHaveBeenCalled();
-      expect(view.setNoteNotation).not.toHaveBeenCalled();
-    });
-  });
 
   // Redesign 2026-11 §6 R3-4: the list of range tests is saved with the other settings, and the app needs to know the result.
   describe('the range tests', () => {
@@ -708,7 +656,7 @@ describe('the note notation and reference display settings', () => {
       const saves: Array<Deferred<void>> = [];
       const view = {
         setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
-        setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), setWarmupProgram: vi.fn(), showSettingsSaveFailure: vi.fn()
+        setNoteNotation: vi.fn(), setShowReference: vi.fn(), setRangeTests: vi.fn(), setWarmupProgram: vi.fn(), showSettingsSaveFailure: vi.fn()
       };
       const payloads: AppSettings[] = [];
       const settings = createSettingsWiring({
@@ -759,7 +707,7 @@ describe('the note notation and reference display settings', () => {
       const saves: Array<Deferred<void>> = [];
       const view = {
         setTheme: vi.fn(), setLanguagePreference: vi.fn(), setAdConsent: vi.fn(), setCalibrationCents: vi.fn(),
-        setNoteNotation: vi.fn(), setShowReference: vi.fn(), setWholeSongRecording: vi.fn(), setRangeTests: vi.fn(), setWarmupProgram: vi.fn(), showSettingsSaveFailure: vi.fn()
+        setNoteNotation: vi.fn(), setShowReference: vi.fn(), setRangeTests: vi.fn(), setWarmupProgram: vi.fn(), showSettingsSaveFailure: vi.fn()
       };
       const payloads: AppSettings[] = [];
       const settings = createSettingsWiring({
