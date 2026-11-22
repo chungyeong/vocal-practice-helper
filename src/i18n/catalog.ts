@@ -2877,7 +2877,7 @@ export function practiceRuntimeMessage(
       'take-armed': '次の反復を録音します',
       'take-not-saved': '最後まで歌わず、保存しませんでした',
       'take-start-too-slow': '録音が始まらず、保存しませんでした',
-      'take-write-failed': '保存に失敗し、このテイクは保存しませんでした'
+      'take-write-failed': '録音を保存できませんでした'
     },
     'zh-CN': {
       playing: `正在播放第 ${pass} 次。`,
