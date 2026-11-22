@@ -333,8 +333,8 @@ describe('settings saved recordings and local data controls', () => {
 
     const notices = root.querySelector<HTMLAnchorElement>('[data-third-party-notices]');
     expect(notices?.getAttribute('href')).toBe('/THIRD_PARTY_NOTICES.txt');
-    expect(notices?.getAttribute('target')).toBe('_blank');
-    expect(notices?.getAttribute('rel')).toContain('noopener');
+    // The notices open in a sheet in the app (redesign §4 S11 정보, 2026-11-22): no new window or tab.
+    expect(notices?.hasAttribute('target')).toBe(false);
     expect(notices?.textContent).toBe('오픈소스 라이선스 고지');
 
     const contact = root.querySelector<HTMLAnchorElement>('[data-contact-link]');
@@ -831,6 +831,118 @@ describe('the Settings groups (S11)', () => {
       const app = renderApp(root);
       openSettings(root);
       root.querySelector<HTMLButtonElement>('[data-action="open-earphone-guide"]')?.click();
+      root.querySelector<HTMLButtonElement>('[data-theme-option="dark"]')?.click();
+      expect(root.querySelector('[data-theme-option="dark"]')?.getAttribute('aria-pressed')).toBe('false');
+
+      app.navigate('home');
+      openSettings(root);
+
+      expect(layer()?.hidden).toBe(true);
+    });
+  });
+
+  // Redesign §4 S11 정보 (2026-11-22): the open-source notices open in a sheet over Settings instead of leaving the
+  // page, so the Android back button comes back to Settings.
+  describe('the open-source notices sheet', () => {
+    const layer = () => root.querySelector<HTMLElement>('[data-sheet-layer="notices"]');
+    const link = () => root.querySelector<HTMLAnchorElement>('[data-third-party-notices]');
+    /** Taps the notices link as a user would and returns whether the page was kept from following it. */
+    const tapLink = (): boolean => {
+      const tap = new MouseEvent('click', { bubbles: true, cancelable: true });
+      link()?.dispatchEvent(tap);
+      return tap.defaultPrevented;
+    };
+
+    it.each(LOCALES)('shows the notices file in a sheet without leaving the page in %s', async (locale) => {
+      let finish: (text: string) => void = () => undefined;
+      const loadThirdPartyNotices = vi.fn(() => new Promise<string | null>((resolve) => { finish = resolve; }));
+      renderApp(root, { locale, languagePreference: locale, loadThirdPartyNotices });
+      openSettings(root);
+      expect(layer()?.hidden).toBe(true);
+
+      expect(tapLink()).toBe(true);
+
+      const copy = settingsDataCopy(locale);
+      expect(layer()?.hidden).toBe(false);
+      expect(layer()?.querySelector('h2')?.textContent).toBe(copy.noticesSheetTitle);
+      expect(layer()?.querySelector('[data-notices-status]')?.textContent).toBe(copy.noticesLoading);
+      finish('Vocal Drill third-party notices\n\nMIT License');
+      await vi.waitFor(() => expect(layer()?.querySelector('[data-notices-text]')?.textContent)
+        .toBe('Vocal Drill third-party notices\n\nMIT License'));
+      expect(layer()?.querySelector('[data-notices-status]')).toBeNull();
+      expect(loadThirdPartyNotices).toHaveBeenCalledTimes(1);
+      expect(root.querySelector<HTMLElement>('[data-view]')?.dataset.view).toBe('settings');
+    });
+
+    it('shows the file as text, never as markup', async () => {
+      renderApp(root, { loadThirdPartyNotices: async () => '<b data-injected>bold</b> & <script>x</script>' });
+      openSettings(root);
+      tapLink();
+
+      await vi.waitFor(() => expect(layer()?.querySelector('[data-notices-text]')?.textContent)
+        .toBe('<b data-injected>bold</b> & <script>x</script>'));
+      expect(layer()?.querySelector('[data-injected]')).toBeNull();
+      expect(layer()?.querySelector('script')).toBeNull();
+    });
+
+    it('closes by its close button, an outside tap and back, staying in Settings, which is inert while it is open', async () => {
+      const app = renderApp(root, { loadThirdPartyNotices: async () => 'notices' });
+      openSettings(root);
+
+      tapLink();
+      expect(root.querySelector('.settings-page')?.hasAttribute('inert')).toBe(true);
+      expect(layer()?.contains(document.activeElement)).toBe(true);
+      layer()?.querySelector<HTMLElement>('[data-sheet="notices"] [data-action="close-sheet"]')?.click();
+      expect(layer()?.hidden).toBe(true);
+      expect(root.querySelector('.settings-page')?.hasAttribute('inert')).toBe(false);
+      expect(document.activeElement).toBe(link());
+
+      tapLink();
+      layer()?.querySelector<HTMLElement>('.sheet-backdrop')?.click();
+      expect(layer()?.hidden).toBe(true);
+
+      tapLink();
+      expect(app.handleBack()).toBe('handled');
+      expect(layer()?.hidden).toBe(true);
+      expect(root.querySelector<HTMLElement>('[data-view]')?.dataset.view).toBe('settings');
+      // With nothing open, back leaves Settings as before.
+      expect(app.handleBack()).toBe('handled');
+      expect(root.querySelector<HTMLElement>('[data-view]')?.dataset.view).not.toBe('settings');
+    });
+
+    it('says why when the file cannot be read and reads it again on retry, then keeps it for the run', async () => {
+      const loadThirdPartyNotices = vi.fn<() => Promise<string | null>>()
+        .mockResolvedValueOnce(null)
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce('notices text');
+      renderApp(root, { locale: 'en', languagePreference: 'en', loadThirdPartyNotices });
+      openSettings(root);
+      const copy = settingsDataCopy('en');
+      const retry = () => layer()?.querySelector<HTMLButtonElement>('[data-action="retry-third-party-notices"]');
+
+      tapLink();
+      await vi.waitFor(() => expect(layer()?.querySelector('[data-notices-status]')?.textContent).toBe(copy.noticesLoadFailed));
+      expect(retry()?.textContent).toBe(copy.noticesRetryAction);
+      expect(layer()?.querySelector('[data-notices-text]')).toBeNull();
+
+      retry()?.click();
+      await vi.waitFor(() => expect(loadThirdPartyNotices).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(retry()).not.toBeNull());
+
+      retry()?.click();
+      await vi.waitFor(() => expect(layer()?.querySelector('[data-notices-text]')?.textContent).toBe('notices text'));
+      expect(retry()).toBeNull();
+
+      layer()?.querySelector<HTMLElement>('[data-action="close-sheet"]')?.click();
+      tapLink();
+      expect(layer()?.querySelector('[data-notices-text]')?.textContent).toBe('notices text');
+      expect(loadThirdPartyNotices).toHaveBeenCalledTimes(3);
+    });
+
+    it('is closed when Settings opens again, and Settings takes no press behind it', () => {
+      const app = renderApp(root, { loadThirdPartyNotices: async () => 'notices' });
+      openSettings(root);
+      tapLink();
       root.querySelector<HTMLButtonElement>('[data-theme-option="dark"]')?.click();
       expect(root.querySelector('[data-theme-option="dark"]')?.getAttribute('aria-pressed')).toBe('false');
 

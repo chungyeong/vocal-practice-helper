@@ -46,7 +46,7 @@ import {
   type PitchViewport
 } from './pitch-chart';
 import { formatNoteName, isNoteNotation, type NoteNotation } from './note-notation';
-import { sheetFocusables, trapSheetFocus } from './bottom-sheet';
+import { bottomSheetMarkup, sheetFocusables, trapSheetFocus } from './bottom-sheet';
 import { applyViewEntrance, carryEntrances, nextViewEntrance, watchOverlayEntrances, type ViewEntrance } from './entrance-motion';
 import {
   DEFAULT_LANE_SIZE,
@@ -574,6 +574,11 @@ export interface RenderAppOptions {
    * null means it could not be read or did not pass the check.
    */
   loadMrCatalog?: () => Promise<MrCatalog | null>;
+  /**
+   * Reads the open-source notices file the app carries (redesign §4 S11 about group), once in a run of the app and again after a
+   * failure; null means it could not be read.
+   */
+  loadThirdPartyNotices?: () => Promise<string | null>;
   /** Shows the video of the YouTube song in Practice in the host, which the app keeps across renders (redesign §7 R2-1). */
   onYouTubePlayerMount?: (host: HTMLElement, videoId: string, frameTitle: string) => void;
   /** The YouTube song left Practice: its player goes. */
@@ -664,9 +669,15 @@ interface NativeAdsViewState {
 }
 
 /** What Settings renders beyond the settings renderView already takes (redesign §4 R1-5 S11). */
+/** The sheets Settings opens over itself (redesign §4 R1-5 S11): the earphone guide and the open-source notices. */
+const SETTINGS_SHEETS = ['earphone', 'notices'] as const;
+type SettingsSheet = typeof SETTINGS_SHEETS[number];
+
 interface SettingsViewState {
   rangeTests: readonly RangeTest[];
-  earphoneSheetOpen: boolean;
+  settingsSheet: SettingsSheet | null;
+  /** The open-source notices: the text once read, and whether a read runs or failed. */
+  notices: { text: string | null; reading: 'loading' | 'failed' | null };
   /** The saved recordings could not be listed: their count is not shown as 0. */
   savedRecordingsFailed: boolean;
 }
@@ -993,8 +1004,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let adChoiceSaving = false;
   // The failure the sheet says: its choice or the practice visit was not saved (redesign §4 R1-5, R1-6).
   let adChoiceFailure: UiFeedbackMessageKey | null = null;
-  // Settings (S11): the earphone guide sheet, and whether the saved recordings could not be listed.
-  let earphoneSheetOpen = false;
+  // Settings (S11): the open sheet (the earphone guide or the open-source notices), and whether the saved recordings
+  // could not be listed.
+  let settingsSheet: SettingsSheet | null = null;
+  // The open-source notices (redesign §4 S11 about group): the text once read, kept for the run, and whether a read runs or failed.
+  let noticesText: string | null = null;
+  let noticesReading: 'loading' | 'failed' | null = null;
   let savedRecordingsFailed = false;
   // The web build's browser history entry (redesign §4 R1-5); the native apps leave the history alone.
   const backHistory = createWebBackHistory({ win: window, enabled: options.webBackHistory ?? false, onBack: () => onBackEvent() });
@@ -1019,7 +1034,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     || (view === 'warmup-program' && warmupProgram.state().phase === 'confirm-quit')
     || adChoiceShown()
     || (isResultView(view) && pendingRecordingDeletion !== null)
-    || (view === 'settings' && (earphoneSheetOpen || pendingSavedRecordingDeletion !== null || allDataDeletionPending));
+    || (view === 'settings' && (settingsSheet !== null || pendingSavedRecordingDeletion !== null || allDataDeletionPending));
 
   /**
    * Reports a sheet or dialog opening or the last one closing, before the page shows the change, and keeps the web
@@ -1146,7 +1161,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       step: onboardingStep,
       microphone: onboardingMicrophone,
       busy: addingSong
-    }, { earphoneSheetOpen, savedRecordingsFailed, rangeTests }));
+    }, { settingsSheet, notices: { text: noticesText, reading: noticesReading }, savedRecordingsFailed, rangeTests }));
     replacingPage = false;
     localizeRenderedCopy(root, locale);
     if (statusMessage?.view === view) {
@@ -1334,30 +1349,53 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
   };
 
-  /** The earphone guide sheet shows over an inert Settings (redesign §4 R1-5 S11). */
+  /** The earphone guide and the notices sheets show over an inert Settings (redesign §4 R1-5 S11). */
   const applySettingsSheetState = () => {
-    const layer = root.querySelector<HTMLElement>('[data-sheet-layer="earphone"]');
-    if (layer) {
-      layer.hidden = !earphoneSheetOpen;
+    for (const sheet of SETTINGS_SHEETS) {
+      const layer = root.querySelector<HTMLElement>(`[data-sheet-layer="${sheet}"]`);
+      if (layer) {
+        layer.hidden = settingsSheet !== sheet;
+      }
     }
     for (const behind of root.querySelectorAll('.notebook-header, .settings-page')) {
-      behind.toggleAttribute('inert', earphoneSheetOpen);
+      behind.toggleAttribute('inert', settingsSheet !== null);
     }
   };
 
-  const openEarphoneSheet = () => {
-    earphoneSheetOpen = true;
+  const openSettingsSheet = (sheet: SettingsSheet) => {
+    settingsSheet = sheet;
     render();
-    const sheet = root.querySelector<HTMLElement>('[data-sheet="earphone"]');
-    if (sheet) {
-      sheetFocusables(sheet)[0]?.focus();
+    const opened = root.querySelector<HTMLElement>(`[data-sheet="${sheet}"]`);
+    if (opened) {
+      sheetFocusables(opened)[0]?.focus();
     }
   };
 
-  const closeEarphoneSheet = () => {
-    earphoneSheetOpen = false;
+  /** Closes the open Settings sheet and gives focus back to the control that opened it. */
+  const closeSettingsSheet = () => {
+    const closed = settingsSheet;
+    settingsSheet = null;
     render();
-    root.querySelector<HTMLElement>('[data-action="open-earphone-guide"]')?.focus();
+    root.querySelector<HTMLElement>(closed === 'notices' ? '[data-third-party-notices]' : '[data-action="open-earphone-guide"]')?.focus();
+  };
+
+  /** Reads the notices file unless it was read in this run or a read runs; the sheet shows each step. */
+  const readThirdPartyNotices = () => {
+    if (noticesText !== null || noticesReading === 'loading') {
+      return;
+    }
+    noticesReading = 'loading';
+    const read = options.loadThirdPartyNotices ? options.loadThirdPartyNotices() : Promise.resolve(null);
+    void read.catch((error: unknown) => {
+      console.warn('Vocal Drill: the open-source notices could not be read', error);
+      return null;
+    }).then((text) => {
+      noticesText = text;
+      noticesReading = text === null ? 'failed' : null;
+      if (view === 'settings') {
+        render();
+      }
+    });
   };
 
   /** The status line text while a take waits for the next repeat, or '' when none waits (redesign §6 R3-1). */
@@ -2249,8 +2287,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     copiedTextReading = false;
     catalogScreen = 'link';
     catalogQuery = '';
-    // The earphone guide sheet belongs to the Settings page it was opened on.
-    earphoneSheetOpen = false;
+    // The earphone guide and the notices sheets belong to the Settings page they were opened on.
+    settingsSheet = null;
     const leftRename = view === 'my-songs' && nextView !== 'my-songs' ? renaming : null;
     renaming = null;
     practiceLeavePending = false;
@@ -2749,8 +2787,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       cancelRecordingDeletion();
       return true;
     }
-    if (view === 'settings' && earphoneSheetOpen) {
-      closeEarphoneSheet();
+    if (view === 'settings' && settingsSheet !== null) {
+      closeSettingsSheet();
       return true;
     }
     if (view === 'settings' && allDataDeletionPending) {
@@ -4234,12 +4272,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (addingSong && (isTabView(view) || view === 'onboarding' || view === 'practice')) {
       return;
     }
-    // Only the ad choice sheet takes a press while it asks, and only the earphone sheet while it is open, also where
-    // the browser has no inert support.
+    // Only the ad choice sheet takes a press while it asks, and only an open Settings sheet while it is open, also
+    // where the browser has no inert support.
     if (adChoiceShown() && !target.closest('[data-sheet="ad-choice"]')) {
       return;
     }
-    if (view === 'settings' && earphoneSheetOpen && !target.closest('[data-sheet-layer="earphone"]')) {
+    if (view === 'settings' && settingsSheet !== null && !target.closest(`[data-sheet-layer="${settingsSheet}"]`)) {
       return;
     }
     if (view === 'onboarding' && onboardingAction(action)) {
@@ -4285,14 +4323,26 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         return;
       }
       if (view === 'settings') {
-        closeEarphoneSheet();
+        closeSettingsSheet();
         return;
       }
       closePracticeSheet();
       return;
     }
     if (action === 'open-earphone-guide') {
-      openEarphoneSheet();
+      openSettingsSheet('earphone');
+      return;
+    }
+    if (action === 'open-third-party-notices') {
+      // The link names the file; the app shows it in a sheet and never leaves the page (redesign §4 S11 about group).
+      event.preventDefault();
+      readThirdPartyNotices();
+      openSettingsSheet('notices');
+      return;
+    }
+    if (action === 'retry-third-party-notices') {
+      readThirdPartyNotices();
+      render();
       return;
     }
     if (action === 'rerun-reference-analysis') {
@@ -5578,7 +5628,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const openedSheet = openSheet
       ?? (isTabView(view) && addSongSheetOpen ? 'add-song' : null)
       ?? (adChoiceShown() ? 'ad-choice' : null)
-      ?? (view === 'settings' && earphoneSheetOpen ? 'earphone' : null);
+      ?? (view === 'settings' ? settingsSheet : null);
     const sheet = takeCompare.isOpen
       ? root.querySelector<HTMLElement>('[data-compare-layer]')
       : openedSheet ? root.querySelector<HTMLElement>(`[data-sheet="${openedSheet}"]`) : null;
@@ -6178,7 +6228,7 @@ function renderView(
   if (view === 'settings') {
     container.innerHTML = `
       ${subpageHeader(S.settings, 'open-library', tabLabel)}
-      <section class="settings-page" aria-labelledby="settings-title"><h1 class="visually-hidden" id="settings-title">${S.settings}</h1>${settingsGroupsMarkup({ locale, theme, languagePreference, calibrationCents, adConsent, nativeAds, notation: practiceDisplay.notation, savedRecordings, savedRecordingControls, savedRecordingsFailed: settingsView.savedRecordingsFailed, rangeTests: settingsView.rangeTests })}<p class="settings-message" role="status"></p></section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale), locale) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}${earphoneSheetMarkup(locale)}
+      <section class="settings-page" aria-labelledby="settings-title"><h1 class="visually-hidden" id="settings-title">${S.settings}</h1>${settingsGroupsMarkup({ locale, theme, languagePreference, calibrationCents, adConsent, nativeAds, notation: practiceDisplay.notation, savedRecordings, savedRecordingControls, savedRecordingsFailed: settingsView.savedRecordingsFailed, rangeTests: settingsView.rangeTests })}<p class="settings-message" role="status"></p></section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale), locale) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}${earphoneSheetMarkup(locale)}${noticesSheetMarkup(locale, settingsView.notices)}
     `;
   }
 
@@ -6222,6 +6272,29 @@ interface SettingsGroupsState {
 }
 
 /**
+ * The open-source notices sheet over Settings (redesign §4 S11 about group): the notices file as plain text, scrolling inside the
+ * sheet; while it is read a loading line, and when it could not be read the reason and a retry.
+ */
+function noticesSheetMarkup(locale: AppLocale, notices: SettingsViewState['notices']): string {
+  const copy = settingsDataCopy(locale);
+  let body: string;
+  if (notices.text !== null) {
+    body = `<pre class="notices-text" data-notices-text tabindex="0">${escapeHtml(notices.text)}</pre>`;
+  } else if (notices.reading === 'failed') {
+    body = `<p class="sheet-hint" data-notices-status role="status">${escapeHtml(copy.noticesLoadFailed)}</p>`
+      + `<button class="button button-secondary" type="button" data-action="retry-third-party-notices">${escapeHtml(copy.noticesRetryAction)}</button>`;
+  } else {
+    body = `<p class="sheet-hint" data-notices-status role="status">${escapeHtml(copy.noticesLoading)}</p>`;
+  }
+  return bottomSheetMarkup({
+    id: 'notices',
+    title: escapeHtml(copy.noticesSheetTitle),
+    closeLabel: escapeAttribute(practiceScreenCopy(locale).closeSheet),
+    body
+  });
+}
+
+/**
  * The five Settings groups from the top (redesign §4 R1-5 S11): general, audio, ads and privacy, data, about. The
  * settings that were there keep their controls and saving; only their place changed.
  */
@@ -6235,7 +6308,7 @@ function settingsGroupsMarkup(state: SettingsGroupsState): string {
   const calibration = `<fieldset class="calibration-settings"><legend>${S.microphoneCalibrationLegend}</legend><p>${S.microphoneCalibrationHint}</p><label>${S.calibrationValueLabel} <output data-calibration-value>${formatCalibration(state.calibrationCents)}</output><input name="microphone-calibration" type="range" min="-100" max="100" step="1" value="${state.calibrationCents}" aria-label="${S.microphoneCalibrationAria}"></label></fieldset>`;
   const earphone = `<div class="settings-row"><button class="button button-secondary" type="button" data-action="open-earphone-guide">${escapeHtml(copy.earphoneGuideAction)}</button></div>`;
   const privacy = `${adConsentSettings(state.adConsent, state.nativeAds, locale)}<section class="privacy-note" aria-labelledby="privacy-title"><h3 id="privacy-title">${S.localProcessingTitle}</h3><p>${S.localProcessingHint}</p>${privacyPolicyLink(data)}</section>`;
-  const about = `<section class="privacy-note" data-about-links><p><a data-third-party-notices href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener noreferrer">${data.noticesLinkLabel}</a></p></section>`
+  const about = `<section class="privacy-note" data-about-links><p><a data-third-party-notices data-action="open-third-party-notices" href="/THIRD_PARTY_NOTICES.txt">${data.noticesLinkLabel}</a></p></section>`
     + `<section class="privacy-note" data-contact-section aria-labelledby="contact-title"><h3 id="contact-title">${data.contactTitle}</h3><p>${data.contactDescription}</p><a class="button button-secondary" data-contact-link href="${CONTACT_MAILTO_HREF}">${data.contactAction}</a></section>`;
   return group('general', copy.general, `${language}${theme}${noteNotationSettings(state.notation, locale)}`)
     + group('audio', copy.audio, `${calibration}${rangeSettingsRow(state)}${earphone}`)

@@ -826,6 +826,8 @@ input, select {
 .sheet-header h2 { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-copy { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 .sheet-body > p:has(> [data-privacy-policy]) { margin: 0; font-size: var(--text-sm); }
+/* Redesign §4 S11 정보: the open-source notices as the file's own text, wrapping long lines inside the sheet. */
+.notices-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink-muted); font-family: ui-monospace, monospace; font-size: var(--text-xs); line-height: var(--leading-body); }
 
 /* Redesign 2026-11 §6 R3-2: the take result (S5), in a sheet over Practice and as the full screen of a past take. */
 .take-review { display: grid; gap: var(--space-3); min-inline-size: 0; }

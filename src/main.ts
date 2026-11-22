@@ -253,6 +253,19 @@ async function loadMrCatalog(): Promise<MrCatalog | null> {
   }
 }
 
+const THIRD_PARTY_NOTICES_URL = '/THIRD_PARTY_NOTICES.txt';
+
+/** The open-source notices the app carries (redesign §4 S11 정보): null when they could not be read. */
+async function loadThirdPartyNotices(): Promise<string | null> {
+  try {
+    const response = await fetch(THIRD_PARTY_NOTICES_URL, { credentials: 'omit' });
+    return response.ok ? await response.text() : null;
+  } catch (error) {
+    console.warn('Vocal Drill: the open-source notices could not be read', error);
+    return null;
+  }
+}
+
 /**
  * The clipboard text, only where the browser already lets the page read it without asking (redesign §7 R2-1 진입):
  * a permission that is not granted, or a browser without the query or the clipboard, reads nothing.
@@ -960,6 +973,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     ...(platform === 'android' ? { nativeClipboard: appShellClipboard() } : { onReadClipboardText: readGrantedClipboardText }),
     mrCatalogAvailable: __MR_CATALOG_AVAILABLE__,
     loadMrCatalog,
+    loadThirdPartyNotices,
     onYouTubePlayerMount: (host, videoId, frameTitle) => {
       latestYoutubeDurationSec = 0;
       return youtube.mount(host, videoId, frameTitle);
