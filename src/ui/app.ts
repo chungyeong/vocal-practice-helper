@@ -115,6 +115,7 @@ import { mrSearchUrl, parseYouTubeLink } from '../youtube/link';
 import type { MrCatalog, MrCatalogItem } from '../catalog/mr-catalog';
 import type { YouTubePlayerStatus } from '../youtube/player';
 import { formatPracticeTime } from './time';
+import { emptyStateMarkup } from './empty-state';
 import {
   appSourceCopy,
   builtinWarmupName,
@@ -6530,7 +6531,7 @@ function settingsDataSections(state: Pick<SettingsGroupsState, 'locale' | 'saved
   const count = state.savedRecordingsFailed ? groups.recordingCountUnknown : groups.recordingCount(recordings.length);
   const rows = recordings.length > 0
     ? recordings.map((recording) => savedRecordingRow(recording, copy, locale, state.savedRecordingControls)).join('')
-    : `<p class="empty-state" data-saved-recordings-empty>${copy.recordingsEmpty}</p>`;
+    : emptyStateMarkup('data-saved-recordings-empty', 'music', [copy.recordingsEmpty]);
   return `<section class="privacy-note" data-saved-recordings aria-labelledby="saved-recordings-title"><h3 id="saved-recordings-title">${copy.recordingsTitle}</h3><p class="settings-count" data-saved-recordings-count>${escapeHtml(count)}</p><p>${copy.recordingsDescription}</p>${rows}</section>`
     + `<section class="privacy-note" data-local-data-controls aria-labelledby="local-data-title"><h3 id="local-data-title">${copy.deleteAllTitle}</h3><p>${copy.deleteAllDescription}</p><button class="button button-danger" type="button" data-action="request-delete-all-data">${copy.deleteAllAction}</button></section>`;
 }

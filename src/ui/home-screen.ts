@@ -4,6 +4,7 @@ import { practiceRange } from '../domain/models';
 import { libraryCopy, nativeAdCopy, sectionCopy, uiFeedbackMessage, youtubeCopy, type AppLocale, type LibraryCopy } from '../i18n/catalog';
 import { isYouTubeTemplate, type PracticeTemplate } from '../storage/local-store';
 import { bottomSheetMarkup } from './bottom-sheet';
+import { emptyStateMarkup } from './empty-state';
 import { escapeAttribute, escapeHtml, rangeText } from './practice-screen';
 
 /**
@@ -127,7 +128,7 @@ function resumeCardMarkup(templates: readonly PracticeTemplate[], lastPractice: 
   const copy = libraryCopy(locale);
   const template = resumeSongOf(templates, lastPractice);
   if (!template) {
-    return `<p class="resume-card resume-card-empty" data-resume-empty>${ICONS.file}<span>${escapeHtml(copy.resumeEmpty)}</span></p>`;
+    return emptyStateMarkup('data-resume-empty', 'music', [copy.resumeEmpty]);
   }
   const durationSec = template.source.durationSec;
   const section = findMatchingSection(template.sections ?? [], template.segment, durationSec);
