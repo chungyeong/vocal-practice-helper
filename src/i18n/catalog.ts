@@ -2849,7 +2849,7 @@ export function practiceRuntimeMessage(
       'take-armed': '다음 반복을 녹음해요',
       'take-not-saved': '끝까지 부르지 않아 저장하지 않았어요',
       'take-start-too-slow': '녹음을 시작하지 못해 저장하지 않았어요',
-      'take-write-failed': '녹음을 저장하지 못해 이 테이크는 저장하지 않았어요'
+      'take-write-failed': '녹음을 저장하지 못했어요'
     },
     en: {
       playing: `Playing pass ${pass}.`,
@@ -2863,7 +2863,7 @@ export function practiceRuntimeMessage(
       'take-armed': 'Recording the next repeat',
       'take-not-saved': 'Not saved: not sung to the end',
       'take-start-too-slow': 'Not saved: the recording did not start',
-      'take-write-failed': 'Not saved: the recording could not be saved'
+      'take-write-failed': 'Not saved: could not store the take'
     },
     ja: {
       playing: `${pass}回目を再生中です。`,
@@ -3305,7 +3305,7 @@ export function uiFeedbackMessage(
       'recording-discard-failed': 'No se pudo eliminar la grabación interrumpida.',
       'playback-start-failed': 'No se pudo iniciar la reproducción.',
       'leave-recording-failed': 'No se pudo guardar la grabación local activa. Inténtalo de nuevo.',
-      'queued-key': `Preparando tono ${shift} · desde la siguiente repetición`,
+      'queued-key': `Preparando tono ${shift} · próxima repetición`,
       'queued-tempo': `La velocidad de ${tempo} se aplicará en la siguiente repetición.`,
       'queued-range': 'El tramo cambiado se aplicará desde la siguiente repetición.',
       'practice-range-save-failed': 'No se pudo guardar el tramo de práctica, así que volvió al tramo anterior. Inténtalo de nuevo.',

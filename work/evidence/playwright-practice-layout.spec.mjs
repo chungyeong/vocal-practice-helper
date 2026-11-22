@@ -1359,7 +1359,7 @@ test('says on one status line that a key changed during a pass is prepared for t
     ja: 'キー−1を準備中 · 次の反復から適用',
     'zh-CN': '正在准备 −1 调 · 下一次重复起应用',
     'zh-TW': '正在準備 −1 調 · 下一次重複起套用',
-    es: 'Preparando tono −1 · desde la siguiente repetición'
+    es: 'Preparando tono −1 · próxima repetición'
   };
   const problems = [];
   for (const locale of LOCALES) {

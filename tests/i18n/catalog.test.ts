@@ -174,7 +174,7 @@ describe('local interface translations', () => {
     ['ja', 'キー−2を準備中 · 次の反復から適用'],
     ['zh-CN', '正在准备 −2 调 · 下一次重复起应用'],
     ['zh-TW', '正在準備 −2 調 · 下一次重複起套用'],
-    ['es', 'Preparando tono −2 · desde la siguiente repetición']
+    ['es', 'Preparando tono −2 · próxima repetición']
   ])('says in %s that a queued key is being prepared and applies from the next repeat', (locale, message) => {
     expect(uiFeedbackMessage(locale, 'queued-key', { semitoneShift: -2 })).toBe(message);
   });
@@ -1322,7 +1322,7 @@ describe('the take copy (R3-1)', () => {
     expect(practiceRuntimeMessage('ko', 'take-armed')).toBe('다음 반복을 녹음해요');
     expect(practiceRuntimeMessage('ko', 'take-not-saved')).toBe('끝까지 부르지 않아 저장하지 않았어요');
     expect(practiceRuntimeMessage('ko', 'take-start-too-slow')).toBe('녹음을 시작하지 못해 저장하지 않았어요');
-    expect(practiceRuntimeMessage('ko', 'take-write-failed')).toBe('녹음을 저장하지 못해 이 테이크는 저장하지 않았어요');
+    expect(practiceRuntimeMessage('ko', 'take-write-failed')).toBe('녹음을 저장하지 못했어요');
     for (const key of ['take-armed', 'take-not-saved', 'take-start-too-slow', 'take-write-failed'] as const) {
       const english = practiceRuntimeMessage('en', key);
       for (const locale of NON_KOREAN) {
