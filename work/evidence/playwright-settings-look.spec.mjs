@@ -83,9 +83,10 @@ test('keeps the back button and the page name apart at 320 px with the longest n
   expect(rects.titleFits).toBe(true);
 });
 
-test('sets each group as a small muted title over one white card whose parts have no frames of their own', async ({ page }) => {
+// Redesign §4 "같은 역할 컴포넌트 — 그룹 제목" (2026-11-22): a group title of Settings is a group title like Home's.
+test('sets each group as a 15 px bold title over one white card whose parts have no frames of their own', async ({ page }) => {
   const title = await look(page, '#settings-group-general');
-  expect({ fontSize: title.fontSize, color: title.color }).toEqual({ fontSize: '13px', color: 'rgb(91, 102, 118)' });
+  expect({ fontSize: title.fontSize, color: title.color }).toEqual({ fontSize: '15px', color: 'rgb(23, 35, 52)' });
   const first = await look(page, '[data-settings-group="general"] > .language-settings');
   expect({ background: first.background, radius: first.radius, borderWidth: first.borderWidth }).toEqual({ background: 'rgb(255, 255, 255)', radius: '16px', borderWidth: '1px' });
   // The second part continues the card: no top border of its own and square corners; the hairline above it divides.

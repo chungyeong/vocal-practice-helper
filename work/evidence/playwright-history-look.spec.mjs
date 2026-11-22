@@ -138,14 +138,15 @@ test.describe('the History look', () => {
       return {
         list: { background: style('.history-list').backgroundColor, radius: style('.history-list').borderTopLeftRadius },
         ranges: { background: style('[data-history-ranges]').backgroundColor, radius: style('[data-history-ranges]').borderTopLeftRadius },
-        day: { fontSize: style('.history-day').fontSize, color: style('.history-day').color },
+        day: { fontSize: style('.history-day').fontSize, fontWeight: style('.history-day').fontWeight, color: style('.history-day').color },
         rowHeight: Math.round(box('.history-row').height),
         gap: Math.round(box('[data-history-ranges]').top - box('.history-screen .tab-header').bottom)
       };
     });
     expect(look.list).toEqual({ background: 'rgb(255, 255, 255)', radius: '16px' });
     expect(look.ranges).toEqual({ background: 'rgb(255, 255, 255)', radius: '16px' });
-    expect(look.day).toEqual({ fontSize: '13px', color: 'rgb(91, 102, 118)' });
+    // Redesign §4 "같은 역할 컴포넌트 — 그룹 제목" (2026-11-22): a day title is a group title like Home's, 15 px bold ink.
+    expect(look.day).toEqual({ fontSize: '15px', fontWeight: '700', color: 'rgb(23, 35, 52)' });
     expect(look.rowHeight).toBeGreaterThanOrEqual(60);
     expect(look.gap).toBeGreaterThanOrEqual(0);
     expect(look.gap).toBeLessThanOrEqual(10);
