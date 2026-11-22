@@ -87,6 +87,7 @@
   --control-height-lg: 3.25rem;
   --page-width: 45rem;
   --text-xs: 0.75rem;
+  --text-hint: 0.8125rem;
   --text-sm: 0.875rem;
   --text-field: 0.9375rem;
   --text-base: 1rem;
@@ -452,7 +453,7 @@ h2 {
 .warmup-group { display: grid; gap: var(--space-2); margin-block-start: var(--space-4); }
 .warmup-row-open { flex: 1 1 auto; min-inline-size: 0; min-block-size: var(--control-height); padding: 0; border: 0; background: transparent; color: var(--color-ink); font: inherit; text-align: start; }
 .warmup-row-open strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sheet-message { margin: 0; color: var(--color-danger); font-size: var(--text-sm); line-height: var(--leading-body); }
+.sheet-message { margin: 0; color: var(--color-danger); line-height: var(--leading-body); }
 
 /* The popular-song MR list of the add-song sheet (redesign §7 R2-3): its parts are laid out as the sheet body's own, and only that body scrolls. */
 .mr-catalog { display: contents; }
@@ -491,7 +492,7 @@ h2 {
    height, and the next row pulls the grid gap back, so no gap opens under the title line. */
 .home-message:empty, .my-songs-message:empty { min-block-size: 0; margin: 0; }
 .home-message:empty + *, .my-songs-message:empty + * { margin-block-start: calc(-1 * var(--space-5)); }
-.home-message, .my-songs-message, .practice-message { min-block-size: var(--space-6); margin: var(--space-3) 0 0; color: var(--color-danger); font-size: var(--text-sm); line-height: var(--leading-body); }
+.home-message, .my-songs-message, .practice-message { min-block-size: var(--space-6); margin: var(--space-3) 0 0; color: var(--color-danger); line-height: var(--leading-body); }
 
 .status-pill, .practice-stage { border-radius: var(--radius-round); font-size: var(--text-xs); font-weight: 750; white-space: nowrap; }
 
@@ -505,6 +506,11 @@ h2 {
 .my-songs-screen .detail-row { min-block-size: 3.25rem; }
 .recent-song strong, .song-row-head strong, .warmup-row-open strong, .mr-catalog-row .mr-catalog-title, .history-row .history-first, .detail-row .detail-row-line > :first-child { font-size: 0.9375rem; font-weight: 700; }
 .recent-song small, .song-row-meta, .mr-catalog-row .mr-catalog-artist, .history-row :is(.history-second, .history-time), .detail-time { font-size: var(--text-xs); }
+/* Redesign §4 "같은 역할 컴포넌트 — 안내 문장과 메시지": a grey hint sentence is 13 px and an error or status message
+   14 px on every screen; a context sets only its colour, weight and place. tests/ui/notice-styles.test.ts keeps every
+   other rule from sizing them. */
+.sheet-hint, .sheet-callout, .youtube-panel-hint, .practice-media-hint, .take-guide-none, .range-hint, .range-record-note, .warmup-step-hint, .warmup-stop-hint, .warmup-earphones, .onboarding-earphone, .onboarding-option-note { font-size: var(--text-hint); }
+.home-message, .my-songs-message, .practice-message, .sheet-message, .sheet-pending, .youtube-panel-message, .take-guide-message, .take-guide-saved, .practice-range-message, .range-message, .warmup-message, .onboarding-message, .onboarding-denied, .result-message, .settings-message { font-size: var(--text-sm); }
 /* Redesign §4 "같은 역할 컴포넌트" (owner feedback 16): every empty state is this one card, a 24 px icon on the left and
    left-aligned text, at least two lines of text tall so a one-line and a two-line card are the same height. */
 .empty-state { display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; min-block-size: calc(2 * var(--text-sm) * var(--leading-body) + 2 * var(--space-4)); margin: 0; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--color-icon-well); color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); text-align: start; }
@@ -622,8 +628,8 @@ input, select {
 .youtube-slot { display: grid; inline-size: calc(100% + 2 * var(--space-4)); min-inline-size: 0; min-block-size: 12.5rem; margin-inline: calc(var(--space-4) * -1); aspect-ratio: 16 / 9; background: var(--color-focus-status); }
 .practice-media-youtube:not([data-youtube-status="loading"]):not([data-youtube-status="ready"]) .youtube-slot { aspect-ratio: auto; }
 .youtube-panel { display: grid; align-content: center; gap: var(--space-3); padding: var(--space-4); }
-.youtube-panel-message { margin: 0; color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; line-height: var(--leading-body); }
-.youtube-panel-hint, .practice-media-hint { margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); line-height: var(--leading-body); }
+.youtube-panel-message { margin: 0; color: var(--color-ink); font-weight: 750; line-height: var(--leading-body); }
+.youtube-panel-hint, .practice-media-hint { margin: 0; color: var(--color-ink-muted); line-height: var(--leading-body); }
 .youtube-panel-actions { display: grid; gap: var(--space-2); }
 .youtube-panel-actions .button { padding-block: var(--space-2); line-height: 1.3; }
 .youtube-player-host { position: fixed; z-index: 1; overflow: hidden; background: var(--color-focus-status); }
@@ -691,7 +697,7 @@ input, select {
 .lane-gate h2, .lane-gate p { margin: 0; }
 .lane-gate h2 { font-size: var(--text-xl); }
 .lane-gate > p:not(.kicker) { color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
-.practice-screen > .practice-message { min-block-size: 1.25rem; margin: 0; color: var(--color-focus-record); font-size: var(--text-xs); line-height: 1.6; }
+.practice-screen > .practice-message { min-block-size: calc(var(--text-sm) * 1.6); margin: 0; color: var(--color-focus-record); line-height: 1.6; }
 /* The save failures and the A/B notice (redesign §5-5 R1-3) have their own line, which takes no room while empty. */
 .practice-screen > .practice-failure { margin: 0; color: var(--color-focus-record); font-size: var(--text-xs); font-weight: 750; line-height: 1.6; }
 [data-failure-line][hidden] { display: none; }
@@ -733,7 +739,7 @@ input, select {
 .sheet-row label { display: grid; gap: var(--space-2); color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 750; }
 .sheet-row select, .sheet-title-input { border: var(--border-hairline) solid var(--color-line); background: var(--color-surface); }
 .sheet-row-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
-.sheet-hint, .sheet-pending { margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); line-height: var(--leading-body); }
+.sheet-hint, .sheet-pending { margin: 0; color: var(--color-ink-muted); line-height: var(--leading-body); }
 .sheet-pending { color: var(--color-focus-graph); }
 .sheet-pending[hidden] { display: none; }
 .sheet-row .theme-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -762,7 +768,7 @@ input, select {
 .practice-range-edge > span { grid-column: 1 / -1; color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 750; }
 .practice-range-edge output { color: var(--color-ink); font-size: var(--text-sm); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .practice-range-button { min-block-size: var(--control-height); min-inline-size: var(--control-height); padding-inline: var(--space-2); white-space: nowrap; }
-.practice-range-message { margin: 0; color: var(--color-focus-record); font-size: var(--text-xs); line-height: var(--leading-body); }
+.practice-range-message { margin: 0; color: var(--color-focus-record); line-height: var(--leading-body); }
 /* S4b (redesign §5-5 R1-3): the saved section chips wrap; the pressed one is the current range. */
 .section-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .section-chips[hidden], .section-save[hidden] { display: none; }
@@ -876,7 +882,7 @@ input, select {
 .take-review-actions { display: grid; gap: var(--space-2); }
 .take-review-actions .button { inline-size: 100%; min-inline-size: 0; }
 .take-guide { display: grid; gap: var(--space-2); }
-.take-guide-message, .take-guide-none, .take-guide-saved { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); text-align: center; }
+.take-guide-message, .take-guide-none, .take-guide-saved { margin: 0; color: var(--color-ink-muted); line-height: var(--leading-body); text-align: center; }
 .take-guide-message { color: var(--color-danger); }
 .take-guide-message:empty { display: none; }
 .take-review-actions .guide-dialog .button { inline-size: auto; }
@@ -896,12 +902,12 @@ input, select {
 .onboarding-body h1 { max-inline-size: none; margin: 0; overflow: hidden; font-size: clamp(1rem, 5.2vw, 2.25rem); letter-spacing: -0.02em; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 .onboarding-body .page-copy { margin: 0; }
 .onboarding-reasons { display: grid; gap: var(--space-2); margin: 0; padding-inline-start: var(--space-5); color: var(--color-ink); font-size: var(--text-base); line-height: var(--leading-body); }
-.onboarding-earphone, .onboarding-denied, .onboarding-option-note { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
+.onboarding-earphone, .onboarding-denied, .onboarding-option-note { margin: 0; color: var(--color-ink-muted); line-height: var(--leading-body); }
 .onboarding-denied { color: var(--color-ink); font-weight: 650; }
 .onboarding-actions, .onboarding-options { display: grid; gap: var(--space-3); margin-block-start: var(--space-2); }
 /* The line under the YouTube item belongs to it, so it sits closer to it than to the next item. */
 .onboarding-option-note { margin-block-start: calc(var(--space-2) - var(--space-3)); }
-.onboarding-message { min-block-size: var(--space-6); margin: 0; color: var(--color-danger); font-size: var(--text-sm); line-height: var(--leading-body); }
+.onboarding-message { min-block-size: var(--space-6); margin: 0; color: var(--color-danger); line-height: var(--leading-body); }
 .launch-ad-frame iframe { display: block; inline-size: 100%; block-size: 15rem; border: 0; background: var(--color-surface); }
 
 @media (min-width: 44rem) {
@@ -985,7 +991,7 @@ button.compare-card { cursor: pointer; }
 .range-body { display: grid; flex: 1; align-content: start; gap: var(--space-3); padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-3) max(var(--space-4), env(safe-area-inset-left, 0px)); }
 .range-body > * { min-inline-size: 0; margin: 0; }
 .range-instruction { font-size: var(--text-xl); line-height: 1.3; }
-.range-hint { color: var(--color-ink-muted); font-size: var(--text-sm); }
+.range-hint { color: var(--color-ink-muted); }
 .range-main { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: var(--space-4); align-items: stretch; }
 .range-ladder { display: grid; grid-template-rows: repeat(7, 2.5rem); }
 .range-cell { display: grid; grid-template-columns: minmax(0, 1fr) 1.75rem; align-items: center; gap: var(--space-2); }
@@ -1007,11 +1013,11 @@ button.compare-card { cursor: pointer; }
 .range-dot { flex: none; inline-size: 0.75rem; block-size: 0.75rem; border-radius: 0.2rem; }
 .range-dot-comfort { background: var(--color-range-comfort); }
 .range-dot-strain { background: var(--color-range-strain); }
-.range-record-note { color: var(--color-ink-muted); font-size: var(--text-sm); }
+.range-record-note { color: var(--color-ink-muted); }
 .range-recommend { font-size: var(--text-lg); font-weight: 800; }
 .range-footer { display: grid; gap: var(--space-2); padding: var(--space-2) max(var(--space-4), env(safe-area-inset-right, 0px)) max(var(--space-4), env(safe-area-inset-bottom, 0px)) max(var(--space-4), env(safe-area-inset-left, 0px)); }
 .range-footer > * { min-inline-size: 0; margin: 0; }
-.range-message { min-block-size: 1.4em; color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
+.range-message { min-block-size: 1.4em; color: var(--color-ink); font-weight: 750; }
 .range-safety { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-sm); }
 .range-safety svg { flex: none; }
 .range-gate { display: grid; gap: var(--space-2); }
@@ -1036,14 +1042,14 @@ button.compare-card { cursor: pointer; }
 .warmup-step-name { color: var(--color-ink-muted); font-size: 0.6875rem; text-align: center; overflow-wrap: anywhere; line-height: 1.2; }
 .warmup-step[data-state="current"] .warmup-step-name { color: var(--color-ink); font-weight: 800; }
 .warmup-step-title, .warmup-section-title, .warmup-finished-title { font-size: var(--text-xl); line-height: 1.3; }
-.warmup-step-hint { color: var(--color-ink-muted); font-size: var(--text-sm); }
+.warmup-step-hint { color: var(--color-ink-muted); }
 .warmup-plan { display: grid; gap: var(--space-1); margin: 0; padding-inline-start: var(--space-6); }
 .warmup-plan-step { display: grid; gap: 0; overflow-wrap: anywhere; }
 .warmup-plan-skipped { color: var(--color-ink-muted); font-size: var(--text-sm); }
 .warmup-range-row { display: grid; gap: var(--space-2); justify-items: start; }
 .warmup-range { color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; overflow-wrap: anywhere; }
 .warmup-range-button { min-block-size: var(--control-height); }
-.warmup-earphones, .warmup-stop-hint { color: var(--color-ink-muted); font-size: var(--text-sm); }
+.warmup-earphones, .warmup-stop-hint { color: var(--color-ink-muted); }
 .warmup-breath { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-8) var(--space-4); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface-raised); text-align: center; }
 .warmup-breath p { margin: 0; }
 .warmup-breath-word { font-size: 2rem; font-weight: 800; overflow-wrap: anywhere; }
@@ -1083,7 +1089,7 @@ button.compare-card { cursor: pointer; }
 .warmup-keyline { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); font-size: var(--text-sm); }
 .warmup-keyline > span { flex: 1 1 10rem; min-inline-size: 0; }
 .warmup-next { color: var(--color-primary); font-weight: 800; }
-.warmup-message { min-block-size: 1.4em; color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
+.warmup-message { min-block-size: 1.4em; color: var(--color-ink); font-weight: 750; }
 .warmup-result { font-size: var(--text-lg); font-weight: 800; overflow-wrap: anywhere; }
 .warmup-gate { display: grid; gap: var(--space-2); justify-items: start; }
 .warmup-gate > * { margin: 0; }
@@ -1151,7 +1157,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 [data-sheet="add-song"] .youtube-link-row .button { border: var(--border-hairline) solid var(--color-line); background: var(--color-surface-raised); color: var(--color-ink); }
 @media (hover: hover) { [data-sheet="add-song"] .youtube-link-row .button:not(:disabled):hover { border-color: var(--color-line-strong); background: var(--color-page); } }
 [data-sheet="add-song"] [data-action="open-copied-youtube-link"], [data-sheet="add-song"] [data-action="open-copied-text"] { min-block-size: 3.25rem; border-radius: 0.875rem; }
-.sheet-callout { display: flex; align-items: flex-start; gap: 0.625rem; padding: var(--space-3) 0.875rem; border-radius: 0.875rem; background: var(--color-page); font-size: 0.8125rem; }
+.sheet-callout { display: flex; align-items: flex-start; gap: 0.625rem; padding: var(--space-3) 0.875rem; border-radius: 0.875rem; background: var(--color-page); }
 .sheet-callout svg { flex: 0 0 auto; margin-block-start: 0.0625rem; color: var(--color-ink-muted); }
 .sheet-options { display: grid; border-block-start: var(--border-hairline) solid var(--color-line); }
 .sheet-option { display: flex; align-items: center; gap: 0.875rem; inline-size: 100%; min-inline-size: 0; min-block-size: 4rem; padding: var(--space-2) var(--space-1); border: 0; border-block-end: var(--border-hairline) solid var(--color-line); background: transparent; color: var(--color-ink); font: inherit; font-size: var(--text-base); font-weight: 700; text-align: start; }
@@ -1368,7 +1374,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .onboarding-option:has(.onboarding-option-button:disabled) { opacity: 0.6; }
 .onboarding-option-button:disabled { cursor: default; }
 @media (hover: hover) { .onboarding-option:has(.onboarding-option-button:not(:disabled)):hover { background: var(--color-page); } }
-.onboarding-options .onboarding-option-note { margin: 0; font-size: 0.8125rem; }
+.onboarding-options .onboarding-option-note { margin: 0; }
 .onboarding-option-row { grid-template-columns: minmax(0, 1fr) auto; min-block-size: 4rem; border-color: transparent; background: transparent; }
 .onboarding-option-chevron { display: grid; color: var(--color-ink-muted); }
 .onboarding-earphone-card { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); color: var(--color-ink); }
