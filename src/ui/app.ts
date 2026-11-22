@@ -23,6 +23,7 @@ import type { DetectedPitch, PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
 import { dropShortReferenceExcursions, hasReferenceNoteInSection, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 import { createLiveVerdictTracker, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
+import { LiveNoteHold } from '../practice/live-note-hold';
 import type { RecordingButtonState } from '../practice/take-recorder';
 import { appendRangeTest, currentRangeTest, recommendKey, referenceExtent, searchKeyOf, type RangeTest } from '../practice/range-test';
 import { formatReviewTime, sameSection, shownSeconds, type ReviewTake } from '../practice/take-review';
@@ -917,14 +918,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // A render replaces the page: a blur of a control it removes is no edit of the student.
   let replacingPage = false;
   const pitchHistory: LaneSample[] = [];
-  // The latest microphone frame, restored after a re-render of Practice.
-  let latestPitch: LivePitchView | null = null;
   // The octave notice of the latest frame (Target-note feedback 2), counted from the frames since the pitch display was cleared.
   const octaveNotices = createOctaveNoticeTracker();
   let latestOctaveNotice: OctaveNotice | null = null;
   // The held verdict of the latest frame (redesign §5-3 R1-2), judged from the frames since the pitch display was cleared.
   const liveVerdicts = createLiveVerdictTracker();
-  let latestVerdict: LiveVerdict | null = null;
+  // The big note and status line as a student reads them (redesign §5-3, the held big note): the held note, and the
+  // frame and judgement they were written from, so a redraw writes them again; the last voiced ones fill a short gap.
+  const liveNotes = new LiveNoteHold();
+  let liveDisplay: LiveDisplay | null = null;
+  let lastVoicedDisplay: Omit<LiveDisplay, 'note'> | null = null;
   let practicePitchRange: PracticePitchRange = { lowMidi: null, highMidi: null };
   let pitchViewport: PitchViewport = createPitchViewport();
   let fixedPitchHighestMidi: number | null = null;
@@ -1198,8 +1201,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     applyCompareState();
     mountYouTubePlayer();
     updateLivePitchChart();
-    if (latestPitch && view !== 'warmup-program') {
-      updateLivePitch(root, latestPitch, locale, { verdict: latestVerdict, octaveNotice: latestOctaveNotice }, noteNotation);
+    if (liveDisplay && view !== 'warmup-program') {
+      updateLivePitch(root, liveDisplay.pitch, locale, liveDisplay.judgement, noteNotation, liveDisplay.note);
     }
     updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange, locale, noteNotation));
   };
@@ -2096,11 +2099,22 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // the octave notice and the verdict restart whenever the pitch monitor starts again.
   const clearLivePitch = () => {
     pitchHistory.splice(0);
-    latestPitch = null;
     octaveNotices.reset();
     latestOctaveNotice = null;
     liveVerdicts.reset();
-    latestVerdict = null;
+    liveNotes.reset();
+    liveDisplay = null;
+    lastVoicedDisplay = null;
+  };
+
+  /** Writes a judged frame through the note hold: an unvoiced frame in a short gap shows the last voiced one. */
+  const showLiveFrame = (pitch: TimestampedLivePitchView, judgement: LiveDisplay['judgement']) => {
+    const held = liveNotes.observe(pitch.timestampMs, pitch.voiced ? pitch.note : null);
+    if (pitch.voiced) {
+      lastVoicedDisplay = { pitch, judgement };
+    }
+    liveDisplay = held.holding && lastVoicedDisplay ? { ...lastVoicedDisplay, note: held.note } : { pitch, judgement, note: held.note };
+    updateLivePitch(root, liveDisplay.pitch, locale, liveDisplay.judgement, noteNotation, liveDisplay.note);
   };
 
   const resetPracticePitchState = () => {
@@ -3619,9 +3633,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     const judgement = judgeLiveFrame(liveVerdicts, octaveNotices, frame, latestOctaveNotice);
     latestOctaveNotice = judgement.octaveNotice;
-    latestVerdict = judgement.verdict;
     programPillShown = true;
-    updateLivePitch(root, frame, locale, judgement, noteNotation);
+    showLiveFrame(frame, judgement);
   };
 
   /** Shows what the program changed: the live parts in place, or the screen again when its build changed. */
@@ -5756,8 +5769,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     setLivePitch: (pitch) => {
       const timestampedPitch: TimestampedLivePitchView = { ...pitch, timestampMs: pitch.timestampMs ?? performance.now() };
       const judgement = judgeLiveFrame(liveVerdicts, octaveNotices, timestampedPitch, latestOctaveNotice);
-      latestPitch = pitch;
-      latestVerdict = judgement.verdict;
       latestOctaveNotice = judgement.octaveNotice;
       pitchHistory.push({ ...timestampedPitch, curveClass: judgement.curveClass });
       practicePitchRange = extendPracticePitchRange(practicePitchRange, timestampedPitch);
@@ -5776,7 +5787,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         pitchViewport = advancePitchViewport(pitchViewport, pitchHistory);
         pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.practiceReferencePitches ?? [], activeReferenceSemitoneShift);
       }
-      updateLivePitch(root, pitch, locale, judgement, noteNotation);
+      showLiveFrame(timestampedPitch, judgement);
       updateLivePitchChart();
       updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange, locale, noteNotation));
     },
@@ -6714,6 +6725,14 @@ interface LiveJudgement {
   curveClass: LiveCurveClass;
 }
 
+/** What the big note and the status line were last written from: a frame, its judgement and the held note. */
+interface LiveDisplay {
+  pitch: LivePitchView;
+  judgement: Pick<LiveJudgement, 'verdict' | 'octaveNotice'>;
+  /** The held note (redesign §5-3, the held big note); null shows none. */
+  note: string | null;
+}
+
 /** The voiced frame's valid target when its sung note can be read; null otherwise. */
 function judgedTarget(pitch: LivePitchView): PitchTarget | null {
   return targetPitchStatus(pitch) !== null && pitch.target ? pitch.target : null;
@@ -6748,13 +6767,15 @@ function judgeLiveFrame(
 /**
  * Writes the note and the verdict pill (redesign §5-3 R1-2): the waiting or analysing state for an
  * unvoiced frame; with a target, the target and the held verdict or octave notice; without one, no status.
+ * The note is the held one (§5-3, the held big note), not the frame's own.
  */
 function updateLivePitch(
   root: HTMLElement,
   pitch: LivePitchView,
   locale: AppLocale,
   judgement: Pick<LiveJudgement, 'verdict' | 'octaveNotice'>,
-  notation: NoteNotation
+  notation: NoteNotation,
+  shownNote: string | null
 ): void {
   const note = root.querySelector<HTMLElement>('[data-live-note]');
   const status = root.querySelector<HTMLElement>('[data-live-status]');
@@ -6766,7 +6787,7 @@ function updateLivePitch(
     status.textContent = localizeAppCopy(locale, (pitch.inputLevel ?? 0) >= 0.01 ? S.analysingPitch : S.waitingForInput);
     return;
   }
-  note.textContent = noteLabelInNotation(pitch.note, locale, notation);
+  note.textContent = shownNote === null ? localizeAppCopy(locale, S.notDetected) : noteLabelInNotation(shownNote, locale, notation);
   const target = judgedTarget(pitch);
   status.textContent = target === null ? '' : practiceTargetStatus(locale, {
     targetName: formatNoteName(target.midi, { locale, notation }),
