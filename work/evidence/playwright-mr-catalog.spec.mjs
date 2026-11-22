@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { entrancesEnded } from './entrances.mjs';
 import { readFileSync } from 'node:fs';
-import { catalogSearchUrl } from '../../src/catalog/mr-catalog.ts';
 import { mrCatalogCopy } from '../../src/i18n/catalog.ts';
 
 // Redesign 2026-11 §7 "R2-3 구현 기준" in the production build with the test list of tests/fixtures/mr-catalog.json
@@ -13,6 +12,8 @@ import { mrCatalogCopy } from '../../src/i18n/catalog.ts';
 
 const FIXTURE_TEXT = readFileSync(new URL('../../tests/fixtures/mr-catalog.json', import.meta.url), 'utf8');
 const FIXTURE = JSON.parse(FIXTURE_TEXT);
+// The list shows only the songs with a video (owner feedback 2026-11-22); the fixture has one song without.
+const LINKED = FIXTURE.items.filter((item) => item.videoId !== undefined);
 const VIDEO = 'dQw4w9WgXcQ';
 const CATALOG_URL = '**/catalog/mr-catalog.json';
 const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'];
@@ -64,12 +65,12 @@ async function serveCatalog(page, body = FIXTURE_TEXT, status = 200) {
   return served;
 }
 
-/** A list of 500 songs: the first with a title and an artist too long for one line (and within the 80 characters the file allows), the next two with no artist. */
+/** A list of 500 songs with a video: the first with a title and an artist too long for one line (and within the 80 characters the file allows), the next two with no artist. */
 function longCatalog() {
-  const items = Array.from({ length: 500 }, (_, index) => ({ title: `Song number ${index + 1}`, artist: `Artist ${index + 1}`, ...(index % 2 === 0 ? { videoId: VIDEO } : {}) }));
+  const items = Array.from({ length: 500 }, (_, index) => ({ title: `Song number ${index + 1}`, artist: `Artist ${index + 1}`, videoId: VIDEO }));
   items[0] = { title: 'A title that is far too long to fit on one line of a narrow phone screen', artist: 'An artist whose name is also very long indeed, to be cut as well', videoId: VIDEO };
   items[1] = { title: 'A song with no artist', artist: '', videoId: VIDEO };
-  items[2] = { title: 'A song with no artist and no video', artist: '' };
+  items[2] = { title: 'Another song with no artist', artist: '', videoId: VIDEO };
   return JSON.stringify({ version: 1, updated: '2026-11-14', items });
 }
 
@@ -118,16 +119,16 @@ test('shows the entry under the link row and above the file row of the sheet ope
   }
 });
 
-test('reads the list on the first open only, shows its songs and the badge of the two songs with a video', async ({ page }) => {
+test('reads the list on the first open only, and shows its songs with a video, each with the badge', async ({ page }) => {
   const served = await serveCatalog(page);
   await openList(page);
 
-  await expect(rows(page)).toHaveCount(FIXTURE.items.length);
-  await expect(page.locator('[data-mr-catalog-badge]')).toHaveCount(2);
+  await expect(rows(page)).toHaveCount(LINKED.length);
+  await expect(page.locator('[data-mr-catalog-badge]')).toHaveCount(LINKED.length);
   await expect(page.locator('[data-mr-catalog-badge]').first()).toHaveText('바로 연습');
   await page.locator('[data-action="close-mr-catalog"]').click();
   await entry(page).click();
-  await expect(rows(page)).toHaveCount(FIXTURE.items.length);
+  await expect(rows(page)).toHaveCount(LINKED.length);
   expect(served.requests).toBe(1);
 });
 
@@ -210,23 +211,22 @@ test('says no song was found, and shows every song again once the field is empty
   await expect(page.locator('[data-mr-catalog-empty]')).toHaveText(mrCatalogCopy('ko').noMatch);
   await expect(rows(page)).toHaveCount(0);
   await searchField(page).fill('');
-  await expect(rows(page)).toHaveCount(FIXTURE.items.length);
+  await expect(rows(page)).toHaveCount(LINKED.length);
 });
 
-test('opens a song without a video as the YouTube search outside the app, and adds nothing', async ({ page }) => {
+// Owner feedback 2026-11-22 (redesign §7 R2-3 목록 화면): a song without a video is not in the list, also not when the
+// words typed match it.
+test('leaves a song without a video out of the list, also when the words typed match it', async ({ page }) => {
   await serveCatalog(page);
-  await page.context().route('https://www.youtube.com/results**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>results</title>' }));
   await openList(page);
-  const noVideo = FIXTURE.items[1];
+  const noVideo = FIXTURE.items.find((item) => item.videoId === undefined);
 
-  const [popup] = await Promise.all([page.waitForEvent('popup'), rows(page).nth(1).click()]);
-  await popup.waitForLoadState();
-
-  expect(popup.url()).toBe(catalogSearchUrl(noVideo));
-  await expect(page.locator('[data-view="home"]')).toBeVisible();
-  await expect(sheetLayer(page)).toBeVisible();
-  await expect(rows(page)).toHaveCount(FIXTURE.items.length);
-  await expect(page.locator('[data-mr-catalog-hint]')).toHaveText(mrCatalogCopy('ko').hintWeb);
+  await expect(rows(page)).toHaveCount(LINKED.length);
+  await expect(page.locator('[data-mr-catalog-title]', { hasText: noVideo.title })).toHaveCount(0);
+  await expect(page.locator('[data-sheet="add-song"] [data-mr-catalog-list] a')).toHaveCount(0);
+  await searchField(page).fill(noVideo.title);
+  await expect(page.locator('[data-mr-catalog-empty]')).toHaveText(mrCatalogCopy('ko').noMatch);
+  await expect(rows(page)).toHaveCount(0);
 });
 
 test('opens the practice of a song with a video from its row', async ({ page }) => {
@@ -267,7 +267,7 @@ test('says the list could not be loaded when the file is not a list, and reads a
   await serveCatalog(page);
   await page.locator('[data-action="retry-mr-catalog"]').click();
 
-  await expect(rows(page)).toHaveCount(FIXTURE.items.length);
+  await expect(rows(page)).toHaveCount(LINKED.length);
   expect(served.requests).toBe(1);
 });
 

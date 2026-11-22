@@ -1,4 +1,4 @@
-import { catalogSearchUrl, filterMrCatalog, type MrCatalogItem } from '../catalog/mr-catalog';
+import { filterMrCatalog, type MrCatalogItem } from '../catalog/mr-catalog';
 import { recentOrder, relativeDayLabel } from '../domain/library';
 import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
 import { libraryCopy, mrCatalogCopy, practiceScreenCopy, youtubeCopy, type AppLocale, type LibraryCopy } from '../i18n/catalog';
@@ -137,8 +137,9 @@ function mrCatalogScreenMarkup(locale: AppLocale, catalog: CatalogSheetState, me
 
 /**
  * What the list screen shows under its search field: the loading line, the failure line with its retry, the line for no
- * song found, or the songs whose title or artist hold the words typed. A song with a video is a button that opens it as
- * S3's Open does; one without is a link to its YouTube search, opened outside the app as the MR search of a blocked video is.
+ * song found, or the songs whose title or artist hold the words typed. Only songs with a video are listed (owner feedback
+ * 2026-11-22), each a button that opens it as S3's Open does; a song without one stays in the list file for the monthly
+ * refresh but is not shown. Each row keeps its place in the list file as its index.
  */
 export function mrCatalogBodyMarkup(locale: AppLocale, catalog: CatalogSheetState): string {
   const copy = mrCatalogCopy(locale);
@@ -149,7 +150,7 @@ export function mrCatalogBodyMarkup(locale: AppLocale, catalog: CatalogSheetStat
     return `<p class="sheet-message" data-mr-catalog-status role="alert">${escapeHtml(copy.loadFailed)}</p>`
       + `<button class="button button-secondary" type="button" data-action="retry-mr-catalog" data-sheet-control="mr-retry">${escapeHtml(copy.retry)}</button>`;
   }
-  const found = new Set(filterMrCatalog(catalog.items, catalog.query));
+  const found = new Set(filterMrCatalog(catalog.items.filter((item) => item.videoId !== undefined), catalog.query));
   if (found.size === 0) {
     return `<p class="detail-empty" data-mr-catalog-empty>${escapeHtml(copy.noMatch)}</p>`;
   }
@@ -159,11 +160,6 @@ export function mrCatalogBodyMarkup(locale: AppLocale, catalog: CatalogSheetStat
 
 function mrCatalogRowMarkup(locale: AppLocale, item: MrCatalogItem, index: number, busy: boolean): string {
   const text = `<span class="row-main"><strong class="mr-catalog-title" data-mr-catalog-title data-user-copy>${escapeHtml(item.title)}</strong><small class="mr-catalog-artist" data-mr-catalog-artist data-user-copy>${escapeHtml(item.artist)}</small></span>`;
-  if (item.videoId === undefined) {
-    // The search opens outside the app as the MR search of a blocked video does; Android hands it to the YouTube app.
-    const searchName = `<span class="visually-hidden">${escapeHtml(youtubeCopy(locale).searchMr)}</span>`;
-    return `<li data-patch-key="mr-row-${index}"><a class="mr-catalog-row" href="${escapeAttribute(catalogSearchUrl(item))}" target="_blank" rel="noopener noreferrer" data-mr-catalog-row="${index}" data-sheet-control="mr-row-${index}">${text}${searchName}</a></li>`;
-  }
   const badge = `<span class="source-badge" data-mr-catalog-badge>${escapeHtml(mrCatalogCopy(locale).badge)}</span>`;
   return `<li data-patch-key="mr-row-${index}"><button class="mr-catalog-row" type="button" data-action="open-mr-song" data-mr-catalog-row="${index}" data-sheet-control="mr-row-${index}"${busy ? ' aria-disabled="true"' : ''}>${text}${badge}</button></li>`;
 }

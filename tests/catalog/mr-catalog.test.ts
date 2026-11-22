@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { catalogSearchUrl, checkMrCatalogStrict, filterMrCatalog, parseChartText, parseMrCatalog, type MrCatalogItem } from '../../src/catalog/mr-catalog';
+import { checkMrCatalogStrict, filterMrCatalog, parseChartText, parseMrCatalog, type MrCatalogItem } from '../../src/catalog/mr-catalog';
 
 // Redesign 2026-11 §7 "R2-3 구현 기준" 목록 파일, 목록 화면 (찾기), 스크립트 (차트 파일): the whole-file check, the item
 // check that drops what is bad, the build's strict check, the filter, the search address and the chart text.
@@ -16,10 +16,10 @@ describe('parseMrCatalog: the whole file', () => {
 
     expect(parsed?.version).toBe(1);
     expect(parsed?.updated).toBe('2026-11-14');
-    expect(parsed?.items.map((item) => item.title)).toEqual(['가을 아침', 'Love wins all', '밤편지', 'Dynamite', expect.any(String), 'Spring Day']);
+    expect(parsed?.items.map((item) => item.title)).toEqual(['가을 아침', 'Love wins all', '밤편지', 'Dynamite', expect.any(String), 'Spring Day', '링크 없는 곡']);
     expect(parsed?.items[0]).toEqual({ title: '가을 아침', artist: '아이유', videoId: ID });
-    expect(parsed?.items[1]).toEqual({ title: 'Love wins all', artist: 'IU' });
-    expect(parsed?.items[1] && 'videoId' in parsed.items[1]).toBe(false);
+    expect(parsed?.items[6]).toEqual({ title: '링크 없는 곡', artist: '아이유' });
+    expect(parsed?.items[6] && 'videoId' in parsed.items[6]).toBe(false);
   });
 
   it.each([0, 2, '1', null, undefined])('refuses version %s', (version) => {
@@ -292,27 +292,6 @@ describe('filterMrCatalog', () => {
     filterMrCatalog(items, '아침');
 
     expect(items).toEqual(copy);
-  });
-});
-
-describe('catalogSearchUrl', () => {
-  const query = (item: MrCatalogItem) => new URL(catalogSearchUrl(item)).searchParams.get('search_query');
-
-  it('searches YouTube for the title, the artist and MR', () => {
-    expect(catalogSearchUrl({ title: '밤편지', artist: '아이유' })).toBe(`https://www.youtube.com/results?search_query=${encodeURIComponent('밤편지 아이유 MR')}`);
-  });
-
-  it('searches the title and MR, single-spaced, when the artist is empty', () => {
-    expect(query({ title: 'Spring Day', artist: '' })).toBe('Spring Day MR');
-    expect(catalogSearchUrl({ title: 'Spring Day', artist: '' })).not.toContain('%20%20');
-  });
-
-  it.each([['&'], ['#'], ['+'], ['?'], ['%'], ['=']])('keeps %s inside the search words', (mark) => {
-    const url = catalogSearchUrl({ title: `A${mark}B`, artist: `C${mark}D` });
-
-    expect(new URL(url).searchParams.get('search_query')).toBe(`A${mark}B C${mark}D MR`);
-    expect(new URL(url).hash).toBe('');
-    expect([...new URL(url).searchParams.keys()]).toEqual(['search_query']);
   });
 });
 
