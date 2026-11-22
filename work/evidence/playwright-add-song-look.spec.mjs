@@ -3,7 +3,7 @@ import { entrancesEnded } from './entrances.mjs';
 
 // Redesign 2026-11 §4 S3 "곡 추가 시트 시안 반영" (redesign-mockups/png/AddSong.png), read from computed style and layout
 // boxes at 390×844 and 320×640 in the light theme: the sheet's 24 px top corners, grab line and backdrop, the link field
-// and its Open button on one 52 px row, the karaoke hint as a callout with an icon, and the file row with an icon well
+// and its Open button on one 44 px row, the karaoke hint as a callout with an icon, and the file row with an icon well
 // and a chevron.
 
 function seed(page, language) {
@@ -63,16 +63,18 @@ test('draws the sheet with 24 px top corners, a grab line and a 48 % backdrop', 
 });
 
 for (const [width, height] of [[390, 844], [320, 640]]) {
-  test(`puts the link field and Open on one 52 px row at ${width} px`, async ({ page }) => {
+  // Redesign §4 "같은 역할 컴포넌트" (owner decision 2026-11-22): the row is 44 px like every field and secondary button, not
+  // the mockup's 52 px.
+  test(`puts the link field and Open on one 44 px row at ${width} px`, async ({ page }) => {
     await openSheet(page, width, height);
     const field = await box(page.locator('[data-sheet="add-song"] input[name="youtube-link"]'));
     const open = await box(page.locator('[data-sheet="add-song"] [data-action="open-youtube-link"]'));
-    expect(field.height).toBe(52);
-    expect(open.height).toBe(52);
+    expect(field.height).toBe(44);
+    expect(open.height).toBe(44);
     expect(open.top).toBe(field.top);
     expect(open.left).toBeGreaterThan(field.right);
     expect(field.right - field.left).toBeGreaterThan(150);
-    expect({ background: field.background, radius: field.radius }).toEqual({ background: 'rgb(246, 245, 241)', radius: '14px' });
+    expect({ background: field.background, radius: field.radius }).toEqual({ background: 'rgb(246, 245, 241)', radius: '12px' });
     expect({ background: open.background, borderWidth: open.borderWidth }).toEqual({ background: 'rgb(255, 255, 255)', borderWidth: '1px' });
   });
 }
