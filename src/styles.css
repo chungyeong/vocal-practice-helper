@@ -414,16 +414,15 @@ h2 {
 .recent-songs { display: grid; gap: var(--space-1); }
 /* Recent songs sit in one white card of 64 px rows, each with an icon well and a plain play triangle. */
 .recent-songs .song-list { border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
-.recent-songs .recent-song { min-block-size: 4rem; padding: 0 var(--space-2) 0 0.875rem; }
+.recent-songs .recent-song { padding: 0 var(--space-2) 0 0.875rem; }
 .song-icon { display: grid; flex: 0 0 2.5rem; place-items: center; inline-size: 2.5rem; block-size: 2.5rem; border-radius: 0.625rem; background: var(--color-icon-well); color: var(--color-ink-muted); }
 .recent-song .row-main { flex: 1 1 auto; }
-.recent-song strong { font-size: 0.9375rem; font-weight: 700; }
 .song-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .recent-song, .warmup-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-block-size: var(--control-height-lg); padding-block: var(--space-2); border-block-start: var(--border-hairline) solid var(--color-line); }
 .recent-song:first-child, .warmup-row:first-child { border-block-start: 0; }
 .recent-song .row-main { gap: 0.125rem; }
 .recent-song strong, .recent-song small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent-song small { color: var(--color-ink-muted); font-size: var(--text-xs); }
+.recent-song small { color: var(--color-ink-muted); }
 .recent-song .round-play { background: transparent; color: var(--color-primary); }
 @media (hover: hover) { .recent-song .round-play:not(:disabled):hover { background: var(--color-icon-well); } }
 .round-play { display: grid; flex: 0 0 var(--control-height); place-items: center; inline-size: var(--control-height); block-size: var(--control-height); padding: 0; border: 0; border-radius: var(--radius-round); background: var(--color-primary); color: var(--color-on-primary); }
@@ -433,8 +432,8 @@ h2 {
 .song-row:first-child { border-block-start: 0; }
 .song-row-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); inline-size: 100%; min-block-size: var(--control-height-lg); padding: var(--space-3) 0; border: 0; background: transparent; color: var(--color-ink); font: inherit; text-align: start; }
 .song-row-renaming { display: grid; justify-content: stretch; }
-.song-row-head strong { overflow: hidden; font-size: var(--text-base); text-overflow: ellipsis; white-space: nowrap; }
-.song-row-meta { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; color: var(--color-ink-muted); font-size: var(--text-xs); white-space: nowrap; }
+.song-row-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song-row-meta { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; color: var(--color-ink-muted); white-space: nowrap; }
 .song-row-meta > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .source-badge { flex: 0 0 auto; padding: 0.125rem var(--space-2); border-radius: var(--radius-round); background: var(--color-secondary); color: var(--color-on-secondary); font-weight: 750; }
 .song-row-chevron { flex: 0 0 auto; color: var(--color-ink-muted); transition: transform var(--duration-fast) var(--easing-standard); }
@@ -446,7 +445,7 @@ h2 {
 .detail-row { display: grid; gap: 0.125rem; inline-size: 100%; min-block-size: var(--control-height); padding: var(--space-2) var(--space-3); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font: inherit; font-size: var(--text-sm); text-align: start; }
 .detail-row-line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); min-inline-size: 0; }
 .detail-row-line > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.detail-time { flex: 0 0 auto; color: var(--color-ink-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.detail-time { flex: 0 0 auto; color: var(--color-ink-muted); font-variant-numeric: tabular-nums; }
 .detail-row small { overflow: hidden; color: var(--color-ink-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 .song-menu { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .song-menu .button { color: var(--color-ink-muted); }
@@ -460,7 +459,7 @@ h2 {
 .mr-catalog-back { justify-self: start; }
 .mr-catalog-body { display: grid; gap: var(--space-3); min-inline-size: 0; }
 .mr-catalog-list { display: grid; margin: 0; padding: 0; list-style: none; }
-.mr-catalog-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); inline-size: 100%; min-block-size: var(--control-height-lg); padding: var(--space-2) 0; border: 0; border-block-start: var(--border-hairline) solid var(--color-line); background: transparent; color: var(--color-ink); font: inherit; text-align: start; text-decoration: none; }
+.mr-catalog-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); inline-size: 100%; padding: var(--space-2) 0; border: 0; border-block-start: var(--border-hairline) solid var(--color-line); background: transparent; color: var(--color-ink); font: inherit; text-align: start; text-decoration: none; }
 .mr-catalog-list > li:first-child > .mr-catalog-row { border-block-start: 0; }
 .mr-catalog-row .row-main { flex: 1 1 auto; grid-template-columns: minmax(0, 1fr); gap: 0.125rem; }
 .mr-catalog-title, .mr-catalog-artist { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -499,6 +498,13 @@ h2 {
 .row-main { display: grid; gap: var(--space-2); min-inline-size: 0; }
 .row-main strong { font-size: var(--text-base); line-height: 1.35; overflow-wrap: anywhere; }
 .row-main small { color: var(--color-ink-muted); font-size: var(--text-xs); line-height: var(--leading-body); }
+/* Redesign §4 "같은 역할 컴포넌트 — 목록 줄": a row of a screen list is 64 px at least and a row inside the opened song's
+   card 52 px; every row title is 15 px bold and every second line or time 12 px. A context sets only its padding,
+   lines and colours. */
+.recent-songs .recent-song, .my-songs-screen .song-row-head, .warmup-group .warmup-row, .mr-catalog-row, .history-row { min-block-size: 4rem; }
+.my-songs-screen .detail-row { min-block-size: 3.25rem; }
+.recent-song strong, .song-row-head strong, .warmup-row-open strong, .mr-catalog-row .mr-catalog-title, .history-row .history-first, .detail-row .detail-row-line > :first-child { font-size: 0.9375rem; font-weight: 700; }
+.recent-song small, .song-row-meta, .mr-catalog-row .mr-catalog-artist, .history-row :is(.history-second, .history-time), .detail-time { font-size: var(--text-xs); }
 /* Redesign §4 "같은 역할 컴포넌트" (owner feedback 16): every empty state is this one card, a 24 px icon on the left and
    left-aligned text, at least two lines of text tall so a one-line and a two-line card are the same height. */
 .empty-state { display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; min-block-size: calc(2 * var(--text-sm) * var(--leading-body) + 2 * var(--space-4)); margin: 0; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--color-icon-well); color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); text-align: start; }
@@ -917,11 +923,11 @@ input, select {
 .history-group { display: grid; gap: var(--space-2); }
 .history-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .history-list li { min-inline-size: 0; }
-.history-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); inline-size: 100%; min-block-size: var(--control-height); padding: var(--space-2) 0; border: 0; border-block-end: var(--border-hairline) solid var(--color-line); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.history-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); inline-size: 100%; padding: var(--space-2) 0; border: 0; border-block-end: var(--border-hairline) solid var(--color-line); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .history-row-text { display: grid; gap: 0.125rem; min-inline-size: 0; }
-.history-first { overflow: hidden; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
-.history-second { overflow: hidden; color: var(--color-ink-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
-.history-time { color: var(--color-ink-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.history-first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-second { overflow: hidden; color: var(--color-ink-muted); text-overflow: ellipsis; white-space: nowrap; }
+.history-time { color: var(--color-ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .history-message { min-block-size: var(--space-6); margin: 0; color: var(--color-danger); font-size: var(--text-sm); line-height: var(--leading-body); }
 
 /* Redesign 2026-11 §6 R3-3: the comparison (S6) is a full-screen opaque layer over the screen it was opened on, above
@@ -1056,7 +1062,8 @@ button.compare-card { cursor: pointer; }
 .warmup-sung { margin: 0; }
 .warmup-sung strong { color: var(--color-ink); }
 .warmup-ladder { position: relative; display: grid; gap: var(--space-1); }
-.warmup-row { display: grid; grid-template-columns: 5rem minmax(0, 1fr); align-items: center; gap: var(--space-2); }
+/* The ladder's rows only: My songs lists warm-ups in rows of the same class name. */
+.warmup-ladder > .warmup-row { display: grid; grid-template-columns: 5rem minmax(0, 1fr); align-items: center; gap: var(--space-2); }
 .warmup-row-label { overflow: hidden; color: var(--color-ink-muted); font-size: var(--text-xs); text-align: end; text-overflow: ellipsis; white-space: nowrap; }
 .warmup-track { display: grid; align-items: center; block-size: 1.75rem; border-block: var(--border-hairline) solid var(--color-line); }
 .warmup-track[data-cols="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -1159,10 +1166,10 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
    source pill, and the summary; an open song shows its sections as rows with an accent bar and a play triangle on a
    quiet ground, its takes the same way, and its menu below them. Warm-ups sit in the same kind of card. */
 .my-songs-screen > .song-list, .warmup-group .song-list { border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); overflow: hidden; }
-.my-songs-screen .song-row-head { justify-content: flex-start; gap: var(--space-3); min-block-size: 4rem; padding: var(--space-2) var(--space-1) var(--space-2) 0.875rem; }
+.my-songs-screen .song-row-head { justify-content: flex-start; gap: var(--space-3); padding: var(--space-2) var(--space-1) var(--space-2) 0.875rem; }
 .my-songs-screen .song-row-head .row-main { flex: 1 1 auto; gap: 0.125rem; }
 .song-row-title { display: flex; align-items: center; gap: 0.375rem; min-inline-size: 0; }
-.my-songs-screen .song-row-head strong { min-inline-size: 0; font-size: 0.9375rem; font-weight: 700; }
+.my-songs-screen .song-row-head strong { min-inline-size: 0; }
 .my-songs-screen .song-row-chevron { inline-size: var(--control-height); }
 .my-songs-screen .source-badge { padding: 0.0625rem 0.4375rem; font-size: 0.6875rem; font-weight: 700; }
 .source-badge-youtube { background: var(--color-status-bg); color: var(--color-primary); }
@@ -1172,11 +1179,10 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .my-songs-screen .song-detail { gap: var(--space-3); padding: var(--space-2) var(--space-3) var(--space-3); border-block-start: var(--border-hairline) solid var(--color-line); background: var(--color-page); }
 .my-songs-screen .detail-group h3 { padding-inline: var(--space-2); }
 .my-songs-screen .detail-list { gap: 0; }
-.my-songs-screen .detail-row { display: flex; align-items: center; gap: 0.625rem; min-block-size: 3.25rem; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-md); background: transparent; }
+.my-songs-screen .detail-row { display: flex; align-items: center; gap: 0.625rem; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-md); background: transparent; }
 .detail-row-bar { flex: 0 0 0.1875rem; align-self: center; block-size: 1.75rem; border-radius: 0.125rem; background: var(--color-primary); }
 [data-action="open-take"] .detail-row-text { padding-inline-start: var(--space-1); }
 .detail-row-text { display: grid; flex: 1 1 auto; gap: 0.125rem; min-inline-size: 0; }
-.my-songs-screen .detail-row strong { font-size: 0.9375rem; font-weight: 700; }
 .detail-row-play { flex: 0 0 auto; inline-size: var(--control-height); color: var(--color-primary); }
 @media (hover: hover) { .my-songs-screen .detail-row:hover { background: var(--color-surface-raised); } }
 .my-songs-screen .song-detail > .detail-group > .button-wide { min-block-size: var(--control-height); border-color: var(--color-line); background: var(--color-surface-raised); color: var(--color-primary); }
@@ -1264,10 +1270,9 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .history-day { margin-inline-start: var(--space-1); }
 .history-list { overflow: hidden; border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
 .history-list li + li .history-row { border-block-start: var(--border-hairline) solid var(--color-line); }
-.history-row { min-block-size: 3.75rem; padding: var(--space-2) var(--space-3) var(--space-2) 0.875rem; border-block-end: 0; }
+.history-row { padding: var(--space-2) var(--space-3) var(--space-2) 0.875rem; border-block-end: 0; }
 .history-row:focus-visible { box-shadow: inset 0 0 0 0.125rem var(--color-primary); }
 @media (hover: hover) { .history-row:hover { background: var(--color-page); } }
-.history-first { font-size: 0.9375rem; font-weight: 700; }
 .history-ranges { padding: var(--space-4) var(--space-3); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
 /* The time sits beside the song on the first line, so the second line takes the whole row width in the card. */
 .history-row { row-gap: 0.125rem; }

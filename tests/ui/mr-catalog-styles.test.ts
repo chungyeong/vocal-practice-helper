@@ -32,9 +32,10 @@ describe('the declared helper (the checks below are not blind)', () => {
 });
 
 describe('the popular-song MR list styles', () => {
-  it('gives a row at least 44 px, which the large control height of 3.25rem keeps', () => {
-    expect(declared(css, '.mr-catalog-row', 'min-block-size')).toBe('var(--control-height-lg)');
-    expect(declared(css, ':root', '--control-height-lg')).toBe('3.25rem');
+  // Redesign §4 "같은 역할 컴포넌트 — 목록 줄" (2026-11-22): an MR row is a screen list row, 64 px at least.
+  it('gives a row at least 64 px, the height of every screen list row', () => {
+    expect(declared(css, '.mr-catalog-row', 'min-block-size')).toBe('4rem');
+    expect(declared(css, '.history-row', 'min-block-size')).toBe('4rem');
   });
 
   it('cuts the title to one line with an ellipsis, and the artist too', () => {
