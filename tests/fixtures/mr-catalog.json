@@ -3,10 +3,11 @@
   "updated": "2026-11-14",
   "items": [
     { "title": "가을 아침", "artist": "아이유", "videoId": "dQw4w9WgXcQ" },
-    { "title": "Love wins all", "artist": "IU" },
+    { "title": "Love wins all", "artist": "IU", "videoId": "LoveWinsAll" },
     { "title": "밤편지", "artist": "아이유", "videoId": "9bZkp7q19f0" },
-    { "title": "Dynamite", "artist": "BTS" },
-    { "title": "한 줄에 다 들어가지 않을 만큼 아주 길고 긴 노래 제목을 가진 인기곡 예시입니다", "artist": "이름이 아주 아주 아주 긴 가수 이름 테스트용 가수" },
-    { "title": "Spring Day", "artist": "" }
+    { "title": "Dynamite", "artist": "BTS", "videoId": "Dynamite_01" },
+    { "title": "한 줄에 다 들어가지 않을 만큼 아주 길고 긴 노래 제목을 가진 인기곡 예시입니다", "artist": "이름이 아주 아주 아주 긴 가수 이름 테스트용 가수", "videoId": "LongTitle01" },
+    { "title": "Spring Day", "artist": "", "videoId": "SpringDay_1" },
+    { "title": "링크 없는 곡", "artist": "아이유" }
   ]
 }

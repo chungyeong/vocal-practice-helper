@@ -1558,7 +1558,7 @@ describe('local practice app views', () => {
 
   it('uses typed English recording fallback instead of a Korean low-storage Error message', async () => {
     const onToggleRecording = vi.fn(async () => {
-      throw new Error('녹음을 시작하려면 이 브라우저에 200MB 이상의 여유 공간이 필요합니다.');
+      throw new Error('녹음을 시작하려면 이 기기에 200MB 이상의 여유 공간이 필요합니다.');
     });
     const app = renderApp(root, {
       locale: 'en',
@@ -1767,7 +1767,7 @@ describe('local practice app views', () => {
     root.querySelector<HTMLVideoElement>('[data-local-media]')?.dispatchEvent(new Event('error'));
 
     expect(root.querySelector<HTMLElement>('[data-result-state]')?.dataset.resultState).toBe('error');
-    expect(root.textContent).toContain('이 결과는 이 브라우저에서 미리 재생할 수 없습니다.');
+    expect(root.textContent).toContain('이 결과는 이 기기에서 미리 재생할 수 없습니다.');
     expect(root.querySelector<HTMLButtonElement>('[data-action="export-recording"]')).not.toBeNull();
   });
 

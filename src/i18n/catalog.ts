@@ -109,32 +109,32 @@ export interface UiFeedbackMessageParameters {
 const bootstrapFailureMessages: Record<AppLocale, { title: string; body: string; retry: string }> = {
   ko: {
     title: '저장 공간을 열지 못했습니다.',
-    body: '이 브라우저의 저장 공간을 허용한 뒤 다시 시도하세요. 기존 파일은 이 기기 밖으로 전송되지 않습니다.',
+    body: '저장 공간 사용이 허용되어 있고 여유 공간이 있는지 확인한 뒤 다시 시도하세요. 기존 파일은 이 기기 밖으로 전송되지 않습니다.',
     retry: '다시 시도'
   },
   en: {
     title: 'We could not open local storage.',
-    body: 'Allow this browser to use local storage, then try again. Your existing files are not sent off this device.',
+    body: 'Check that storage is allowed and there is free space, then try again. Your existing files are not sent off this device.',
     retry: 'Try again'
   },
   ja: {
     title: 'ローカルストレージを開けませんでした。',
-    body: 'このブラウザでローカルストレージを許可してから、もう一度お試しください。既存のファイルがこのデバイス外へ送信されることはありません。',
+    body: 'ストレージの使用が許可され、空き容量があることを確認してから、もう一度お試しください。既存のファイルがこのデバイス外へ送信されることはありません。',
     retry: '再試行'
   },
   'zh-CN': {
     title: '无法打开本地存储空间。',
-    body: '请允许此浏览器使用本地存储空间后重试。现有文件不会被发送到此设备之外。',
+    body: '请确认已允许使用存储空间且有可用空间后重试。现有文件不会被发送到此设备之外。',
     retry: '重试'
   },
   'zh-TW': {
     title: '無法開啟本機儲存空間。',
-    body: '請允許此瀏覽器使用本機儲存空間後再試一次。現有檔案不會傳送到這台裝置以外。',
+    body: '請確認已允許使用儲存空間且仍有可用空間後再試一次。現有檔案不會傳送到這台裝置以外。',
     retry: '再試一次'
   },
   es: {
     title: 'No se pudo abrir el almacenamiento local.',
-    body: 'Permite que este navegador use el almacenamiento local y vuelve a intentarlo. Tus archivos existentes no se envían fuera de este dispositivo.',
+    body: 'Comprueba que el almacenamiento esté permitido y que haya espacio libre, y vuelve a intentarlo. Tus archivos existentes no se envían fuera de este dispositivo.',
     retry: 'Intentar de nuevo'
   }
 };
@@ -309,37 +309,37 @@ const microphoneGateMessages: Record<AppLocale, Record<MicrophoneGateStatus, Mic
 
 const pitchShiftCapabilityMessages: Record<AppLocale, Record<PitchShiftFailureReason, string>> = {
   ko: {
-    'audio-worklet-unavailable': '이 브라우저는 템포 유지 키 조절을 지원하지 않습니다. 원키 재생은 가능합니다.',
+    'audio-worklet-unavailable': '이 기기는 템포 유지 키 조절을 지원하지 않습니다. 원키 재생은 가능합니다.',
     'insufficient-memory': '이 기기의 메모리에서는 안정적인 키 조절을 지원하지 않습니다. 원키 재생은 가능합니다.',
     'preflight-failed': '이 기기에서 키 조절 사전 검증을 완료하지 못했습니다. 원키 재생은 가능합니다.',
     'render-failed': '이 기기에서 안정적인 키 조절 음원을 준비하지 못했습니다. 원키 재생은 가능합니다.'
   },
   en: {
-    'audio-worklet-unavailable': 'This browser does not support tempo-preserving key changes. Original key playback remains available.',
+    'audio-worklet-unavailable': 'This device does not support tempo-preserving key changes. Original key playback remains available.',
     'insufficient-memory': 'This device does not have enough memory for stable key changes. Original key playback remains available.',
     'preflight-failed': 'This device could not complete the key-change preflight. Original key playback remains available.',
     'render-failed': 'This device could not prepare a stable key-shifted version. Original key playback remains available.'
   },
   ja: {
-    'audio-worklet-unavailable': 'このブラウザはテンポを保ったキー変更に対応していません。原キーでの再生は利用できます。',
+    'audio-worklet-unavailable': 'このデバイスはテンポを保ったキー変更に対応していません。原キーでの再生は利用できます。',
     'insufficient-memory': 'このデバイスのメモリでは安定したキー変更を利用できません。原キーでの再生は利用できます。',
     'preflight-failed': 'このデバイスでキー変更の事前確認を完了できませんでした。原キーでの再生は利用できます。',
     'render-failed': 'このデバイスで安定したキー変更音源を準備できませんでした。原キーでの再生は利用できます。'
   },
   'zh-CN': {
-    'audio-worklet-unavailable': '此浏览器不支持保持速度的移调。仍可按原调播放。',
+    'audio-worklet-unavailable': '此设备不支持保持速度的移调。仍可按原调播放。',
     'insufficient-memory': '此设备的内存不足以稳定移调。仍可按原调播放。',
     'preflight-failed': '此设备未能完成移调预检。仍可按原调播放。',
     'render-failed': '此设备未能准备稳定的移调音频。仍可按原调播放。'
   },
   'zh-TW': {
-    'audio-worklet-unavailable': '此瀏覽器不支援保持速度的移調。仍可按原調播放。',
+    'audio-worklet-unavailable': '此裝置不支援保持速度的移調。仍可按原調播放。',
     'insufficient-memory': '此裝置的記憶體不足以穩定移調。仍可按原調播放。',
     'preflight-failed': '此裝置未能完成移調預先檢查。仍可按原調播放。',
     'render-failed': '此裝置未能準備穩定的移調音訊。仍可按原調播放。'
   },
   es: {
-    'audio-worklet-unavailable': 'Este navegador no admite cambios de tono sin alterar el tempo. La reproducción en el tono original sigue disponible.',
+    'audio-worklet-unavailable': 'Este dispositivo no admite cambios de tono sin alterar el tempo. La reproducción en el tono original sigue disponible.',
     'insufficient-memory': 'Este dispositivo no tiene memoria suficiente para cambiar el tono de forma estable. La reproducción en el tono original sigue disponible.',
     'preflight-failed': 'Este dispositivo no pudo completar la comprobación del cambio de tono. La reproducción en el tono original sigue disponible.',
     'render-failed': 'Este dispositivo no pudo preparar una versión estable con el tono cambiado. La reproducción en el tono original sigue disponible.'
@@ -348,7 +348,7 @@ const pitchShiftCapabilityMessages: Record<AppLocale, Record<PitchShiftFailureRe
 
 const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, string>> = {
   ko: {
-    'audio-worklet-unavailable': '이 브라우저에서 키를 바꾼 원곡 재생을 시작할 수 없습니다.',
+    'audio-worklet-unavailable': '이 기기에서 키를 바꾼 원곡 재생을 시작할 수 없습니다.',
     'insufficient-memory': '이 기기의 메모리에서는 키를 바꾼 원곡 재생을 시작할 수 없습니다.',
     'preflight-failed': '키 조절 사전 검증에 실패해 원곡 재생을 시작할 수 없습니다.',
     'render-failed': '안정적인 키 조절 음원을 만들지 못해 원곡 재생을 시작할 수 없습니다.',
@@ -357,7 +357,7 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
     'unknown': '원곡 재생을 시작할 수 없습니다.'
   },
   en: {
-    'audio-worklet-unavailable': 'Could not start key-shifted playback in this browser.',
+    'audio-worklet-unavailable': 'Could not start key-shifted playback on this device.',
     'insufficient-memory': 'Could not start key-shifted playback with this device’s available memory.',
     'preflight-failed': 'Could not start playback because key-change preflight failed.',
     'render-failed': 'Could not start playback because a stable key-shifted version was unavailable.',
@@ -366,7 +366,7 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
     'unknown': 'Could not start source playback.'
   },
   ja: {
-    'audio-worklet-unavailable': 'このブラウザではキーを変更した原曲の再生を開始できません。',
+    'audio-worklet-unavailable': 'このデバイスではキーを変更した原曲の再生を開始できません。',
     'insufficient-memory': 'このデバイスのメモリではキーを変更した原曲の再生を開始できません。',
     'preflight-failed': 'キー変更の事前確認に失敗したため、原曲の再生を開始できません。',
     'render-failed': '安定したキー変更音源を準備できなかったため、原曲の再生を開始できません。',
@@ -375,7 +375,7 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
     'unknown': '原曲の再生を開始できません。'
   },
   'zh-CN': {
-    'audio-worklet-unavailable': '此浏览器无法开始播放移调后的原曲。',
+    'audio-worklet-unavailable': '此设备无法开始播放移调后的原曲。',
     'insufficient-memory': '此设备的可用内存不足，无法开始播放移调后的原曲。',
     'preflight-failed': '移调预检失败，无法开始播放原曲。',
     'render-failed': '无法准备稳定的移调音频，因此无法开始播放原曲。',
@@ -384,7 +384,7 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
     'unknown': '无法开始播放原曲。'
   },
   'zh-TW': {
-    'audio-worklet-unavailable': '此瀏覽器無法開始播放移調後的原曲。',
+    'audio-worklet-unavailable': '此裝置無法開始播放移調後的原曲。',
     'insufficient-memory': '此裝置的可用記憶體不足，無法開始播放移調後的原曲。',
     'preflight-failed': '移調預先檢查失敗，無法開始播放原曲。',
     'render-failed': '無法準備穩定的移調音訊，因此無法開始播放原曲。',
@@ -393,7 +393,7 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
     'unknown': '無法開始播放原曲。'
   },
   es: {
-    'audio-worklet-unavailable': 'No se pudo iniciar la reproducción con el tono cambiado en este navegador.',
+    'audio-worklet-unavailable': 'No se pudo iniciar la reproducción con el tono cambiado en este dispositivo.',
     'insufficient-memory': 'No se pudo iniciar la reproducción con el tono cambiado con la memoria disponible.',
     'preflight-failed': 'No se pudo iniciar la reproducción porque falló la comprobación del cambio de tono.',
     'render-failed': 'No se pudo iniciar la reproducción porque no había una versión estable con el tono cambiado.',
@@ -1829,7 +1829,7 @@ export interface SettingsDataCopy {
 const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
   ko: {
     recordingsTitle: '저장된 녹음',
-    recordingsDescription: '확정한 녹음은 이 브라우저에만 저장됩니다. 필요 없는 녹음은 여기에서 삭제하세요.',
+    recordingsDescription: '확정한 녹음은 이 기기에만 저장됩니다. 필요 없는 녹음은 여기에서 삭제하세요.',
     recordingsEmpty: '저장된 녹음이 없습니다.',
     recordingsLoadFailed: '저장된 녹음 목록을 불러오지 못했습니다.',
     recordingFreeSingName: '그냥 불러 보기',
@@ -1840,10 +1840,10 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingOpening: '여는 중…',
     recordingDeleteAction: '삭제',
     recordingDeleteDialogTitle: '이 녹음을 삭제할까요?',
-    recordingDeleteDialogBody: '이 녹음과 피치 기록은 이 브라우저에서 삭제되며 되돌릴 수 없습니다.',
+    recordingDeleteDialogBody: '이 녹음과 피치 기록은 이 기기에서 삭제되며 되돌릴 수 없습니다.',
     recordingDeleteFailed: '녹음을 삭제하지 못했습니다. 다시 시도하세요.',
     deleteAllTitle: '모든 로컬 데이터 삭제',
-    deleteAllDescription: '저장한 템플릿, 원곡 파일, 녹음, 설정을 이 브라우저에서 모두 지웁니다.',
+    deleteAllDescription: '저장한 템플릿, 원곡 파일, 녹음, 설정을 이 기기에서 모두 지웁니다.',
     deleteAllAction: '모든 로컬 데이터 삭제',
     deleteAllDialogTitle: '모든 로컬 데이터를 삭제할까요?',
     deleteAllDialogBody: '저장한 템플릿, 원곡 파일, 녹음, 설정이 모두 삭제되며 되돌릴 수 없습니다. 삭제 후 앱이 초기 상태로 다시 시작됩니다.',
@@ -1863,7 +1863,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
   },
   en: {
     recordingsTitle: 'Saved recordings',
-    recordingsDescription: 'Confirmed recordings are stored only in this browser. Delete the ones you no longer need here.',
+    recordingsDescription: 'Confirmed recordings are stored only on this device. Delete the ones you no longer need here.',
     recordingsEmpty: 'There are no saved recordings.',
     recordingsLoadFailed: 'Could not load the saved recording list.',
     recordingFreeSingName: 'Just sing',
@@ -1874,10 +1874,10 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingOpening: 'Opening…',
     recordingDeleteAction: 'Delete',
     recordingDeleteDialogTitle: 'Delete this recording?',
-    recordingDeleteDialogBody: 'This recording and its pitch history will be deleted from this browser and cannot be restored.',
+    recordingDeleteDialogBody: 'This recording and its pitch history will be deleted from this device and cannot be restored.',
     recordingDeleteFailed: 'Could not delete the recording. Try again.',
     deleteAllTitle: 'Delete all local data',
-    deleteAllDescription: 'Removes every saved template, source file, recording, and setting from this browser.',
+    deleteAllDescription: 'Removes every saved template, source file, recording, and setting from this device.',
     deleteAllAction: 'Delete all local data',
     deleteAllDialogTitle: 'Delete all local data?',
     deleteAllDialogBody: 'Every saved template, source file, recording, and setting will be deleted and cannot be restored. The app restarts in its initial state afterwards.',
@@ -1897,7 +1897,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
   },
   ja: {
     recordingsTitle: '保存した録音',
-    recordingsDescription: '確定した録音はこのブラウザにのみ保存されます。不要な録音はここで削除してください。',
+    recordingsDescription: '確定した録音はこのデバイスにのみ保存されます。不要な録音はここで削除してください。',
     recordingsEmpty: '保存した録音はありません。',
     recordingsLoadFailed: '保存した録音の一覧を読み込めませんでした。',
     recordingFreeSingName: '自由に歌う',
@@ -1908,10 +1908,10 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingOpening: '開いています…',
     recordingDeleteAction: '削除',
     recordingDeleteDialogTitle: 'この録音を削除しますか？',
-    recordingDeleteDialogBody: 'この録音とピッチ記録はこのブラウザから削除され、元に戻せません。',
+    recordingDeleteDialogBody: 'この録音とピッチ記録はこのデバイスから削除され、元に戻せません。',
     recordingDeleteFailed: '録音を削除できませんでした。もう一度お試しください。',
     deleteAllTitle: 'すべてのローカルデータを削除',
-    deleteAllDescription: '保存したテンプレート、原曲ファイル、録音、設定をこのブラウザからすべて消去します。',
+    deleteAllDescription: '保存したテンプレート、原曲ファイル、録音、設定をこのデバイスからすべて消去します。',
     deleteAllAction: 'すべてのローカルデータを削除',
     deleteAllDialogTitle: 'すべてのローカルデータを削除しますか？',
     deleteAllDialogBody: '保存したテンプレート、原曲ファイル、録音、設定がすべて削除され、元に戻せません。削除後、アプリは初期状態で再起動します。',
@@ -1931,7 +1931,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
   },
   'zh-CN': {
     recordingsTitle: '已保存的录音',
-    recordingsDescription: '确认保存的录音仅存储在此浏览器中。可以在这里删除不需要的录音。',
+    recordingsDescription: '确认保存的录音仅存储在此设备中。可以在这里删除不需要的录音。',
     recordingsEmpty: '没有已保存的录音。',
     recordingsLoadFailed: '无法加载已保存的录音列表。',
     recordingFreeSingName: '自由演唱',
@@ -1942,10 +1942,10 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingOpening: '正在打开…',
     recordingDeleteAction: '删除',
     recordingDeleteDialogTitle: '要删除此录音吗？',
-    recordingDeleteDialogBody: '此录音及其音高记录将从此浏览器中删除，且无法恢复。',
+    recordingDeleteDialogBody: '此录音及其音高记录将从此设备中删除，且无法恢复。',
     recordingDeleteFailed: '无法删除录音，请重试。',
     deleteAllTitle: '删除所有本地数据',
-    deleteAllDescription: '将从此浏览器中清除所有已保存的模板、原曲文件、录音和设置。',
+    deleteAllDescription: '将从此设备中清除所有已保存的模板、原曲文件、录音和设置。',
     deleteAllAction: '删除所有本地数据',
     deleteAllDialogTitle: '要删除所有本地数据吗？',
     deleteAllDialogBody: '所有已保存的模板、原曲文件、录音和设置都将被删除，且无法恢复。删除后应用将以初始状态重新启动。',
@@ -1965,7 +1965,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
   },
   'zh-TW': {
     recordingsTitle: '已儲存的錄音',
-    recordingsDescription: '確認儲存的錄音僅保存在此瀏覽器中。可以在這裡刪除不需要的錄音。',
+    recordingsDescription: '確認儲存的錄音僅保存在此裝置中。可以在這裡刪除不需要的錄音。',
     recordingsEmpty: '沒有已儲存的錄音。',
     recordingsLoadFailed: '無法載入已儲存的錄音清單。',
     recordingFreeSingName: '自由演唱',
@@ -1976,10 +1976,10 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingOpening: '正在開啟…',
     recordingDeleteAction: '刪除',
     recordingDeleteDialogTitle: '要刪除此錄音嗎？',
-    recordingDeleteDialogBody: '此錄音及其音高記錄將從此瀏覽器中刪除，且無法復原。',
+    recordingDeleteDialogBody: '此錄音及其音高記錄將從此裝置中刪除，且無法復原。',
     recordingDeleteFailed: '無法刪除錄音，請再試一次。',
     deleteAllTitle: '刪除所有本機資料',
-    deleteAllDescription: '將從此瀏覽器中清除所有已儲存的範本、原曲檔案、錄音與設定。',
+    deleteAllDescription: '將從此裝置中清除所有已儲存的範本、原曲檔案、錄音與設定。',
     deleteAllAction: '刪除所有本機資料',
     deleteAllDialogTitle: '要刪除所有本機資料嗎？',
     deleteAllDialogBody: '所有已儲存的範本、原曲檔案、錄音與設定都將被刪除，且無法復原。刪除後 App 將以初始狀態重新啟動。',
@@ -1999,7 +1999,7 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
   },
   es: {
     recordingsTitle: 'Grabaciones guardadas',
-    recordingsDescription: 'Las grabaciones confirmadas se guardan solo en este navegador. Elimina aquí las que ya no necesites.',
+    recordingsDescription: 'Las grabaciones confirmadas se guardan solo en este dispositivo. Elimina aquí las que ya no necesites.',
     recordingsEmpty: 'No hay grabaciones guardadas.',
     recordingsLoadFailed: 'No se pudo cargar la lista de grabaciones guardadas.',
     recordingFreeSingName: 'Canto libre',
@@ -2010,10 +2010,10 @@ const settingsDataMessages: Record<AppLocale, SettingsDataCopy> = {
     recordingOpening: 'Abriendo…',
     recordingDeleteAction: 'Eliminar',
     recordingDeleteDialogTitle: '¿Eliminar esta grabación?',
-    recordingDeleteDialogBody: 'Esta grabación y su historial de tono se eliminarán de este navegador y no se podrán restaurar.',
+    recordingDeleteDialogBody: 'Esta grabación y su historial de tono se eliminarán de este dispositivo y no se podrán restaurar.',
     recordingDeleteFailed: 'No se pudo eliminar la grabación. Inténtalo de nuevo.',
     deleteAllTitle: 'Borrar todos los datos',
-    deleteAllDescription: 'Borra de este navegador todas las plantillas, archivos de origen, grabaciones y ajustes guardados.',
+    deleteAllDescription: 'Borra de este dispositivo todas las plantillas, archivos de origen, grabaciones y ajustes guardados.',
     deleteAllAction: 'Eliminar todos los datos',
     deleteAllDialogTitle: '¿Eliminar todos los datos locales?',
     deleteAllDialogBody: 'Todas las plantillas, archivos de origen, grabaciones y ajustes guardados se eliminarán y no se podrán restaurar. Después, la app se reinicia en su estado inicial.',
@@ -2161,7 +2161,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '현재 키 조절': 'Current key controls',
     '키 한 반음 낮춤': 'Lower key by one semitone',
     '키 한 반음 높임': 'Raise key by one semitone',
-    '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': 'Pitch monitoring and recording are hidden because microphone access is unavailable. Allow access in your browser settings, then reload the page.',
     '로컬 녹음 안내': 'Local recording notice',
     '이어폰을 사용하고 있나요?': 'Are you using headphones?',
     '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': 'If source audio from your speakers enters the microphone, it may be mixed into the recording. Only your voice and the pitch display are saved; the source audio is not included.',
@@ -2184,7 +2183,7 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '기준음과 표시 음정이 다를 때만 조절하세요. 이 값은 내 피치 표시에만 적용됩니다.': 'Adjust only when the reference note and displayed pitch differ. This affects only your pitch display.',
     '보정값': 'Calibration',
     '허용해도 광고는 앱을 열 때 한 번만 표시되며, 연습 기능에는 영향을 주지 않습니다.': 'Even when allowed, the ad appears only once when the app opens and never interrupts practice.',
-    '업로드한 원곡, 녹음, 피치 기록은 이 브라우저의 저장 공간에만 남습니다.': 'Uploaded source audio, recordings, and pitch history stay only in this browser’s storage.',
+    '업로드한 원곡, 녹음, 피치 기록은 이 기기의 저장 공간에만 남습니다.': 'Uploaded source audio, recordings, and pitch history stay only in this device’s storage.',
     '반복 설정': 'Repeat settings',
     '반복': 'Repeat',
     '반복 전 휴식': 'Rest before repeat',
@@ -2218,10 +2217,10 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '삭제': 'Delete',
     '로컬 파일 삭제': 'Delete local file',
     '이 연습을 삭제할까요?': 'Delete this practice?',
-    '템플릿과 이 브라우저에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.': 'template and its source file stored in this browser will be deleted. Recordings of this song are deleted too.',
+    '템플릿과 이 기기에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.': 'template and its source file stored on this device will be deleted. Recordings of this song are deleted too.',
     '로컬 녹음 삭제': 'Delete local recording',
     '녹음 결과를 삭제할까요?': 'Delete this recording?',
-    '이 녹음과 피치 기록은 이 브라우저에서 삭제되며 되돌릴 수 없습니다.': 'This recording and its pitch history will be deleted from this browser and cannot be restored.',
+    '이 녹음과 피치 기록은 이 기기에서 삭제되며 되돌릴 수 없습니다.': 'This recording and its pitch history will be deleted from this device and cannot be restored.',
     '안전 복구': 'Safe recovery',
     '중단된 녹음': 'Interrupted recordings',
     '녹음이 정상 종료되지 않았습니다. 남아 있는 부분을 먼저 확인하거나 직접 삭제할 수 있습니다.': 'A recording did not finish normally. Review the remaining portion first or delete it yourself.',
@@ -2253,7 +2252,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '현재 키 조절': '現在のキー調整',
     '키 한 반음 낮춤': 'キーを1半音下げる',
     '키 한 반음 높임': 'キーを1半音上げる',
-    '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': 'マイクを利用できないため、ピッチ表示と録音を非表示にしています。ブラウザ設定でアクセスを許可してから、ページを再読み込みしてください。',
     '로컬 녹음 안내': 'ローカル録音の案内',
     '이어폰을 사용하고 있나요?': 'イヤホンを使用していますか？',
     '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': 'スピーカーから流れた原曲がマイクに入ると、録音に混ざることがあります。保存されるのは声とピッチ表示だけで、原曲は含まれません。',
@@ -2276,7 +2274,7 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '기준음과 표시 음정이 다를 때만 조절하세요. 이 값은 내 피치 표시에만 적용됩니다.': '基準音と表示音程が異なるときだけ調整してください。この値は自分のピッチ表示にのみ適用されます。',
     '보정값': '補正値',
     '허용해도 광고는 앱을 열 때 한 번만 표시되며, 연습 기능에는 영향을 주지 않습니다.': '許可しても広告はアプリを開くときに一度だけ表示され、練習機能には影響しません。',
-    '업로드한 원곡, 녹음, 피치 기록은 이 브라우저의 저장 공간에만 남습니다.': 'アップロードした原曲、録音、ピッチ記録はこのブラウザの保存領域にのみ残ります。',
+    '업로드한 원곡, 녹음, 피치 기록은 이 기기의 저장 공간에만 남습니다.': 'アップロードした原曲、録音、ピッチ記録はこのデバイスの保存領域にのみ残ります。',
     '반복 설정': '反復設定',
     '반복': '反復',
     '반복 전 휴식': '反復前の休憩',
@@ -2310,10 +2308,10 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '삭제': '削除',
     '로컬 파일 삭제': 'ローカルファイルの削除',
     '이 연습을 삭제할까요?': 'この練習を削除しますか？',
-    '템플릿과 이 브라우저에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.': 'のテンプレートと、このブラウザに保存された原曲ファイルが削除されます。この曲の録音も一緒に削除されます。',
+    '템플릿과 이 기기에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.': 'のテンプレートと、このデバイスに保存された原曲ファイルが削除されます。この曲の録音も一緒に削除されます。',
     '로컬 녹음 삭제': 'ローカル録音の削除',
     '녹음 결과를 삭제할까요?': '録音結果を削除しますか？',
-    '이 녹음과 피치 기록은 이 브라우저에서 삭제되며 되돌릴 수 없습니다.': 'この録音とピッチ記録はこのブラウザから削除され、元に戻せません。',
+    '이 녹음과 피치 기록은 이 기기에서 삭제되며 되돌릴 수 없습니다.': 'この録音とピッチ記録はこのデバイスから削除され、元に戻せません。',
     '안전 복구': '安全復元',
     '중단된 녹음': '中断された録音',
     '녹음이 정상 종료되지 않았습니다. 남아 있는 부분을 먼저 확인하거나 직접 삭제할 수 있습니다.': '録音が正常に終了しませんでした。残っている部分を先に確認するか、直接削除できます。',
@@ -2345,7 +2343,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '현재 키 조절': '当前移调控制',
     '키 한 반음 낮춤': '降低一个半音',
     '키 한 반음 높임': '升高一个半音',
-    '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': '麦克风不可用，因此已隐藏音高监测和录音。请在浏览器设置中允许访问，然后重新加载页面。',
     '로컬 녹음 안내': '本地录音提示',
     '이어폰을 사용하고 있나요?': '你正在使用耳机吗？',
     '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': '如果扬声器播放的原曲进入麦克风，声音可能会混入录音。只会保存你的声音和音高画面，不会包含原曲。',
@@ -2368,7 +2365,7 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '기준음과 표시 음정이 다를 때만 조절하세요. 이 값은 내 피치 표시에만 적용됩니다.': '仅当参考音与显示音高不一致时调整。此值仅应用于你的音高显示。',
     '보정값': '校准值',
     '허용해도 광고는 앱을 열 때 한 번만 표시되며, 연습 기능에는 영향을 주지 않습니다.': '即使允许，广告也只会在打开应用时显示一次，不会影响练习功能。',
-    '업로드한 원곡, 녹음, 피치 기록은 이 브라우저의 저장 공간에만 남습니다.': '上传的原曲、录音和音高记录仅保留在此浏览器的存储空间中。',
+    '업로드한 원곡, 녹음, 피치 기록은 이 기기의 저장 공간에만 남습니다.': '上传的原曲、录音和音高记录仅保留在此设备的存储空间中。',
     '반복 설정': '重复设置',
     '반복': '重复',
     '반복 전 휴식': '重复前休息',
@@ -2402,10 +2399,10 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '삭제': '删除',
     '로컬 파일 삭제': '删除本地文件',
     '이 연습을 삭제할까요?': '要删除此练习吗？',
-    '템플릿과 이 브라우저에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.': '模板及此浏览器中保存的原曲文件将被删除。这首歌的录音也会一并删除。',
+    '템플릿과 이 기기에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.': '模板及此设备中保存的原曲文件将被删除。这首歌的录音也会一并删除。',
     '로컬 녹음 삭제': '删除本地录音',
     '녹음 결과를 삭제할까요?': '要删除录音结果吗？',
-    '이 녹음과 피치 기록은 이 브라우저에서 삭제되며 되돌릴 수 없습니다.': '此录音及其音高记录将从此浏览器中删除，且无法恢复。',
+    '이 녹음과 피치 기록은 이 기기에서 삭제되며 되돌릴 수 없습니다.': '此录音及其音高记录将从此设备中删除，且无法恢复。',
     '안전 복구': '安全恢复',
     '중단된 녹음': '中断的录音',
     '녹음이 정상 종료되지 않았습니다. 남아 있는 부분을 먼저 확인하거나 직접 삭제할 수 있습니다.': '录音未正常结束。你可以先查看剩余部分，或直接删除。',
@@ -2437,7 +2434,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '현재 키 조절': '目前移調控制',
     '키 한 반음 낮춤': '降低一個半音',
     '키 한 반음 높임': '升高一個半音',
-    '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': '麥克風無法使用，因此已隱藏音高監測與錄音。請在瀏覽器設定中允許存取，然後重新載入頁面。',
     '로컬 녹음 안내': '本機錄音提示',
     '이어폰을 사용하고 있나요?': '你正在使用耳機嗎？',
     '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': '如果揚聲器播放的原曲進入麥克風，聲音可能會混入錄音。只會儲存你的聲音和音高畫面，不會包含原曲。',
@@ -2460,7 +2456,7 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '기준음과 표시 음정이 다를 때만 조절하세요. 이 값은 내 피치 표시에만 적용됩니다.': '僅在參考音與顯示音高不同時調整。此值只會套用到你的音高顯示。',
     '보정값': '校正值',
     '허용해도 광고는 앱을 열 때 한 번만 표시되며, 연습 기능에는 영향을 주지 않습니다.': '即使允許，廣告也只會在開啟 App 時顯示一次，不會影響練習功能。',
-    '업로드한 원곡, 녹음, 피치 기록은 이 브라우저의 저장 공간에만 남습니다.': '上傳的原曲、錄音與音高記錄僅保留在此瀏覽器的儲存空間中。',
+    '업로드한 원곡, 녹음, 피치 기록은 이 기기의 저장 공간에만 남습니다.': '上傳的原曲、錄音與音高記錄僅保留在此裝置的儲存空間中。',
     '반복 설정': '重複設定',
     '반복': '重複',
     '반복 전 휴식': '重複前休息',
@@ -2494,10 +2490,10 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '삭제': '刪除',
     '로컬 파일 삭제': '刪除本機檔案',
     '이 연습을 삭제할까요?': '要刪除此練習嗎？',
-    '템플릿과 이 브라우저에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.': '範本及此瀏覽器中儲存的原曲檔案將被刪除。這首歌的錄音也會一併刪除。',
+    '템플릿과 이 기기에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.': '範本及此裝置中儲存的原曲檔案將被刪除。這首歌的錄音也會一併刪除。',
     '로컬 녹음 삭제': '刪除本機錄音',
     '녹음 결과를 삭제할까요?': '要刪除錄音結果嗎？',
-    '이 녹음과 피치 기록은 이 브라우저에서 삭제되며 되돌릴 수 없습니다.': '此錄音及其音高記錄將從此瀏覽器中刪除，且無法復原。',
+    '이 녹음과 피치 기록은 이 기기에서 삭제되며 되돌릴 수 없습니다.': '此錄音及其音高記錄將從此裝置中刪除，且無法復原。',
     '안전 복구': '安全復原',
     '중단된 녹음': '中斷的錄音',
     '녹음이 정상 종료되지 않았습니다. 남아 있는 부분을 먼저 확인하거나 직접 삭제할 수 있습니다.': '錄音未正常結束。你可以先查看剩餘部分，或直接刪除。',
@@ -2529,7 +2525,6 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '현재 키 조절': 'Controles de tono actuales',
     '키 한 반음 낮춤': 'Bajar el tono un semitono',
     '키 한 반음 높임': 'Subir el tono un semitono',
-    '마이크 권한이 없어 피치 보기와 녹음은 숨겼습니다. 브라우저 설정에서 권한을 허용한 뒤 페이지를 다시 여세요.': 'El control de tono y la grabación están ocultos porque el micrófono no está disponible. Permite el acceso en la configuración del navegador y vuelve a cargar la página.',
     '로컬 녹음 안내': 'Aviso de grabación local',
     '이어폰을 사용하고 있나요?': '¿Estás usando auriculares?',
     '원곡 소리가 스피커에서 마이크로 들어가면 녹음에 섞일 수 있습니다. 녹음에는 내 목소리와 피치 화면만 저장되며, 원곡은 포함되지 않습니다.': 'Si el audio original de los altavoces entra en el micrófono, puede mezclarse con la grabación. Solo se guardan tu voz y la pantalla de tono; el audio original no se incluye.',
@@ -2552,7 +2547,7 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '기준음과 표시 음정이 다를 때만 조절하세요. 이 값은 내 피치 표시에만 적용됩니다.': 'Ajusta solo si la nota de referencia y el tono mostrado son distintos. Este valor solo afecta tu visualización de tono.',
     '보정값': 'Calibración',
     '허용해도 광고는 앱을 열 때 한 번만 표시되며, 연습 기능에는 영향을 주지 않습니다.': 'Aunque lo permitas, el anuncio aparece una sola vez al abrir la app y no interrumpe la práctica.',
-    '업로드한 원곡, 녹음, 피치 기록은 이 브라우저의 저장 공간에만 남습니다.': 'El audio de origen, las grabaciones y el historial de tono se conservan solo en el almacenamiento de este navegador.',
+    '업로드한 원곡, 녹음, 피치 기록은 이 기기의 저장 공간에만 남습니다.': 'El audio de origen, las grabaciones y el historial de tono se conservan solo en el almacenamiento de este dispositivo.',
     '반복 설정': 'Ajustes de repetición',
     '반복': 'Repeticiones',
     '반복 전 휴식': 'Descanso antes de repetir',
@@ -2586,10 +2581,10 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '삭제': 'Eliminar',
     '로컬 파일 삭제': 'Eliminar archivo local',
     '이 연습을 삭제할까요?': '¿Eliminar esta práctica?',
-    '템플릿과 이 브라우저에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.': 'y su archivo de canción guardados en este navegador se eliminarán. Las grabaciones de esta canción también se eliminan.',
+    '템플릿과 이 기기에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.': 'y su archivo de canción guardados en este dispositivo se eliminarán. Las grabaciones de esta canción también se eliminan.',
     '로컬 녹음 삭제': 'Eliminar grabación local',
     '녹음 결과를 삭제할까요?': '¿Eliminar el resultado de la grabación?',
-    '이 녹음과 피치 기록은 이 브라우저에서 삭제되며 되돌릴 수 없습니다.': 'Esta grabación y su historial de tono se eliminarán de este navegador y no se podrán restaurar.',
+    '이 녹음과 피치 기록은 이 기기에서 삭제되며 되돌릴 수 없습니다.': 'Esta grabación y su historial de tono se eliminarán de este dispositivo y no se podrán restaurar.',
     '안전 복구': 'Recuperación segura',
     '중단된 녹음': 'Grabaciones interrumpidas',
     '녹음이 정상 종료되지 않았습니다. 남아 있는 부분을 먼저 확인하거나 직접 삭제할 수 있습니다.': 'Una grabación no terminó correctamente. Puedes revisar primero la parte restante o eliminarla directamente.',
@@ -2679,8 +2674,8 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
     '이 기기에서 재생할 수 있는 결과입니다.': 'This result can be played on this device.',
     '공유 시트를 열었습니다.': 'Opened the share sheet.',
     '파일 다운로드를 시작했습니다.': 'Started the file download.',
-    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.': 'This device cannot export the result file. The recording remains in this browser.',
-    '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': 'This browser cannot preview the result. Try exporting it and keep the result instead of deleting it.'
+    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 기기에 그대로 남아 있습니다.': 'This device cannot export the result file. The recording remains on this device.',
+    '이 결과는 이 기기에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': 'This device cannot preview the result. Try exporting it and keep the result instead of deleting it.'
   },
   ja: {
     '일시정지': '一時停止', '이어 재생': '再開', '재생': '再生', '감지 전': '未検出', '입력 대기': '入力待ち', '음높이 분석 중': 'ピッチを分析中',
@@ -2689,8 +2684,8 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
     '녹음 저장': '録音を保存', '녹음 시작': '録音開始', '키': 'キー', '원키': '原キー', '반음': '半音', '휴식': '休憩',
     '이 기기에서 재생할 수 있는 결과입니다.': 'このデバイスで再生できる結果です。',
     '공유 시트를 열었습니다.': '共有シートを開きました。', '파일 다운로드를 시작했습니다.': 'ファイルのダウンロードを開始しました。',
-    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.': 'このデバイスでは結果ファイルを書き出せません。録音はこのブラウザに残ります。',
-    '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': 'このブラウザでは結果をプレビューできません。書き出しを試し、削除せず保管してください。'
+    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 기기에 그대로 남아 있습니다.': 'このデバイスでは結果ファイルを書き出せません。録音はこのデバイスに残ります。',
+    '이 결과는 이 기기에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': 'このデバイスでは結果をプレビューできません。書き出しを試し、削除せず保管してください。'
   },
   'zh-CN': {
     '일시정지': '暂停', '이어 재생': '继续播放', '재생': '播放', '감지 전': '尚未检测', '입력 대기': '等待输入', '음높이 분석 중': '正在分析音高',
@@ -2699,8 +2694,8 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
     '녹음 저장': '保存录音', '녹음 시작': '开始录音', '키': '调', '원키': '原调', '반음': '半音', '휴식': '休息',
     '이 기기에서 재생할 수 있는 결과입니다.': '此结果可在本设备上播放。',
     '공유 시트를 열었습니다.': '已打开共享面板。', '파일 다운로드를 시작했습니다.': '已开始下载文件。',
-    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.': '此设备无法导出结果文件，录音仍保留在此浏览器中。',
-    '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': '此浏览器无法预览该结果。请尝试导出文件并保留结果，不要删除。'
+    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 기기에 그대로 남아 있습니다.': '此设备无法导出结果文件，录音仍保留在此设备中。',
+    '이 결과는 이 기기에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': '此设备无法预览该结果。请尝试导出文件并保留结果，不要删除。'
   },
   'zh-TW': {
     '일시정지': '暫停', '이어 재생': '繼續播放', '재생': '播放', '감지 전': '尚未偵測', '입력 대기': '等待輸入', '음높이 분석 중': '正在分析音高',
@@ -2709,8 +2704,8 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
     '녹음 저장': '儲存錄音', '녹음 시작': '開始錄音', '키': '調', '원키': '原調', '반음': '半音', '휴식': '休息',
     '이 기기에서 재생할 수 있는 결과입니다.': '此結果可在本裝置上播放。',
     '공유 시트를 열었습니다.': '已開啟分享面板。', '파일 다운로드를 시작했습니다.': '已開始下載檔案。',
-    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.': '此裝置無法匯出結果檔案，錄音仍保留在此瀏覽器中。',
-    '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': '此瀏覽器無法預覽該結果。請嘗試匯出檔案並保留結果，不要刪除。'
+    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 기기에 그대로 남아 있습니다.': '此裝置無法匯出結果檔案，錄音仍保留在此裝置中。',
+    '이 결과는 이 기기에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': '此裝置無法預覽該結果。請嘗試匯出檔案並保留結果，不要刪除。'
   },
   es: {
     '일시정지': 'Pausar', '이어 재생': 'Reanudar', '재생': 'Reproducir', '감지 전': 'Sin tono', '입력 대기': 'Esperando', '음높이 분석 중': 'Analizando',
@@ -2719,8 +2714,8 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
     '녹음 저장': 'Guardar grabación', '녹음 시작': 'Iniciar grabación', '키': 'Tono', '원키': 'Tono original', '반음': 'semitonos', '휴식': 'descanso',
     '이 기기에서 재생할 수 있는 결과입니다.': 'Este resultado se puede reproducir en este dispositivo.',
     '공유 시트를 열었습니다.': 'Se abrió la hoja para compartir.', '파일 다운로드를 시작했습니다.': 'Se inició la descarga del archivo.',
-    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.': 'Este dispositivo no puede exportar el archivo de resultado. La grabación permanece en este navegador.',
-    '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': 'Este navegador no puede previsualizar el resultado. Intenta exportarlo y consérvalo sin eliminarlo.'
+    '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 기기에 그대로 남아 있습니다.': 'Este dispositivo no puede exportar el archivo de resultado. La grabación permanece en este dispositivo.',
+    '이 결과는 이 기기에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': 'Este dispositivo no puede previsualizar el resultado. Intenta exportarlo y consérvalo sin eliminarlo.'
   }
 };
 
@@ -3021,7 +3016,7 @@ export function uiFeedbackMessage(
       'settings-reference-display-save-failed': '기준 음 표시를 저장하지 못해 이전 값으로 되돌렸습니다. 다시 시도하세요.',
       'settings-whole-song-recording-save-failed': '곡 전체 녹음 설정을 저장하지 못해 이전 값으로 되돌렸습니다. 다시 시도하세요.',
       'settings-save-failed': '설정을 저장하지 못했어요',
-      'recording-storage-low': '녹음을 시작하려면 이 브라우저에 200MB 이상의 여유 공간이 필요합니다.',
+      'recording-storage-low': '녹음을 시작하려면 이 기기에 200MB 이상의 여유 공간이 필요합니다.',
       'template-source-missing': '저장된 원곡 파일을 찾을 수 없습니다. 새 파일로 템플릿을 다시 만드세요.',
       'recording-delete-missing': '삭제할 녹음을 찾을 수 없습니다. 녹음 목록을 다시 확인해 주세요.',
       'source-too-large': '원곡 파일은 50MB 이하만 사용할 수 있습니다.',
@@ -3029,7 +3024,7 @@ export function uiFeedbackMessage(
       'segment-times-required': '구간 시작과 끝 시간을 모두 입력하세요.',
       'segment-outside-source': '구간은 원곡 길이 안에서 선택해야 합니다.',
       'segment-too-short': '연습 구간은 0.5초 이상이어야 합니다.',
-      'recording-format-unsupported': '이 브라우저는 재생 가능한 오디오 전용 로컬 녹화를 지원하지 않습니다.',
+      'recording-format-unsupported': '이 기기는 재생 가능한 오디오 전용 로컬 녹음을 지원하지 않습니다.',
       'recording-open-missing': '이 녹음을 찾을 수 없습니다. 다른 탭에서 삭제되었을 수 있어 목록에서 뺐습니다.',
       'recording-open-unreadable': '이 녹음은 이 기기에서 재생할 수 없습니다. 목록에서 삭제할 수 있습니다.',
       'recording-open-failed': '녹음을 열지 못했습니다. 다시 시도하세요.',
@@ -3082,7 +3077,7 @@ export function uiFeedbackMessage(
       'settings-reference-display-save-failed': 'The reference note display was not saved and was set back. Try again.',
       'settings-whole-song-recording-save-failed': 'The whole-song recording option was not saved and was set back. Try again.',
       'settings-save-failed': 'Your settings were not saved',
-      'recording-storage-low': 'Recording needs at least 200 MB of free space in this browser.',
+      'recording-storage-low': 'Recording needs at least 200 MB of free space on this device.',
       'template-source-missing': 'The saved song file could not be found. Create the template again with a new file.',
       'recording-delete-missing': 'The recording to delete could not be found. Check the recording list again.',
       'source-too-large': 'Song files must be 50 MB or smaller.',
@@ -3090,7 +3085,7 @@ export function uiFeedbackMessage(
       'segment-times-required': 'Enter both the start and end time of the range.',
       'segment-outside-source': 'Choose a range within the length of the song.',
       'segment-too-short': 'The practice range must be at least 0.5 seconds long.',
-      'recording-format-unsupported': 'This browser cannot make a playable audio-only local recording.',
+      'recording-format-unsupported': 'This device cannot make a playable audio-only local recording.',
       'recording-open-missing': 'This recording could not be found. It may have been deleted in another tab, so it was removed from the list.',
       'recording-open-unreadable': 'This recording cannot be played on this device. You can delete it from the list.',
       'recording-open-failed': 'Could not open the recording. Try again.',
@@ -3143,7 +3138,7 @@ export function uiFeedbackMessage(
       'settings-reference-display-save-failed': '基準音の表示を保存できなかったため、元の値に戻しました。もう一度お試しください。',
       'settings-whole-song-recording-save-failed': '曲全体の録音設定を保存できなかったため、元の値に戻しました。もう一度お試しください。',
       'settings-save-failed': '設定を保存できませんでした',
-      'recording-storage-low': '録音を開始するには、このブラウザに200MB以上の空き容量が必要です。',
+      'recording-storage-low': '録音を開始するには、このデバイスに200MB以上の空き容量が必要です。',
       'template-source-missing': '保存された原曲ファイルが見つかりません。新しいファイルでテンプレートを作り直してください。',
       'recording-delete-missing': '削除する録音が見つかりません。録音一覧をもう一度確認してください。',
       'source-too-large': '原曲ファイルは50MB以下のものだけ使用できます。',
@@ -3151,7 +3146,7 @@ export function uiFeedbackMessage(
       'segment-times-required': '区間の開始時間と終了時間を両方入力してください。',
       'segment-outside-source': '区間は原曲の長さの範囲内で選んでください。',
       'segment-too-short': '練習区間は0.5秒以上にしてください。',
-      'recording-format-unsupported': 'このブラウザは再生可能な音声のみのローカル録音に対応していません。',
+      'recording-format-unsupported': 'このデバイスは再生可能な音声のみのローカル録音に対応していません。',
       'recording-open-missing': 'この録音が見つかりません。別のタブで削除された可能性があるため、一覧から外しました。',
       'recording-open-unreadable': 'この録音はこのデバイスでは再生できません。一覧から削除できます。',
       'recording-open-failed': '録音を開けませんでした。もう一度お試しください。',
@@ -3204,7 +3199,7 @@ export function uiFeedbackMessage(
       'settings-reference-display-save-failed': '无法保存参考音显示设置，已恢复为之前的值。请重试。',
       'settings-whole-song-recording-save-failed': '无法保存整首歌录音设置，已恢复为之前的值。请重试。',
       'settings-save-failed': '无法保存设置',
-      'recording-storage-low': '开始录音需要此浏览器至少有 200MB 可用空间。',
+      'recording-storage-low': '开始录音需要此设备至少有 200MB 可用空间。',
       'template-source-missing': '找不到已保存的原曲文件。请使用新文件重新创建模板。',
       'recording-delete-missing': '找不到要删除的录音。请再次检查录音列表。',
       'source-too-large': '原曲文件不能超过 50MB。',
@@ -3212,7 +3207,7 @@ export function uiFeedbackMessage(
       'segment-times-required': '请同时输入区间的开始时间和结束时间。',
       'segment-outside-source': '请在原曲长度范围内选择区间。',
       'segment-too-short': '练习区间至少需要 0.5 秒。',
-      'recording-format-unsupported': '此浏览器不支持可播放的纯音频本地录音。',
+      'recording-format-unsupported': '此设备不支持可播放的纯音频本地录音。',
       'recording-open-missing': '找不到此录音。它可能已在其他标签页中删除，因此已从列表中移除。',
       'recording-open-unreadable': '此录音无法在此设备上播放。你可以从列表中删除它。',
       'recording-open-failed': '无法打开录音。请重试。',
@@ -3265,7 +3260,7 @@ export function uiFeedbackMessage(
       'settings-reference-display-save-failed': '無法儲存參考音顯示設定，已恢復為先前的值。請再試一次。',
       'settings-whole-song-recording-save-failed': '無法儲存整首歌錄音設定，已恢復為先前的值。請再試一次。',
       'settings-save-failed': '無法儲存設定',
-      'recording-storage-low': '開始錄音需要此瀏覽器至少有 200MB 可用空間。',
+      'recording-storage-low': '開始錄音需要此裝置至少有 200MB 可用空間。',
       'template-source-missing': '找不到已儲存的原曲檔案。請使用新檔案重新建立範本。',
       'recording-delete-missing': '找不到要刪除的錄音。請再次檢查錄音清單。',
       'source-too-large': '原曲檔案不能超過 50MB。',
@@ -3273,7 +3268,7 @@ export function uiFeedbackMessage(
       'segment-times-required': '請同時輸入區間的開始時間與結束時間。',
       'segment-outside-source': '請在原曲長度範圍內選擇區間。',
       'segment-too-short': '練習區間至少需要 0.5 秒。',
-      'recording-format-unsupported': '此瀏覽器不支援可播放的純音訊本機錄音。',
+      'recording-format-unsupported': '此裝置不支援可播放的純音訊本機錄音。',
       'recording-open-missing': '找不到此錄音。它可能已在其他分頁中刪除，因此已從清單中移除。',
       'recording-open-unreadable': '此錄音無法在此裝置上播放。你可以從清單中刪除它。',
       'recording-open-failed': '無法開啟錄音。請再試一次。',
@@ -3326,7 +3321,7 @@ export function uiFeedbackMessage(
       'settings-reference-display-save-failed': 'No se guardó la visualización de la referencia y se restableció el valor anterior. Inténtalo de nuevo.',
       'settings-whole-song-recording-save-failed': 'No se guardó la opción de grabar la canción entera y se restableció el valor anterior. Inténtalo de nuevo.',
       'settings-save-failed': 'No se guardó la configuración',
-      'recording-storage-low': 'Para grabar, este navegador necesita al menos 200 MB de espacio libre.',
+      'recording-storage-low': 'Para grabar, este dispositivo necesita al menos 200 MB de espacio libre.',
       'template-source-missing': 'No se encontró el archivo de origen guardado. Vuelve a crear la plantilla con un archivo nuevo.',
       'recording-delete-missing': 'No se encontró la grabación que quieres eliminar. Vuelve a revisar la lista de grabaciones.',
       'source-too-large': 'El archivo de origen debe ocupar 50 MB o menos.',
@@ -3334,7 +3329,7 @@ export function uiFeedbackMessage(
       'segment-times-required': 'Introduce la hora de inicio y la de fin del tramo.',
       'segment-outside-source': 'Elige un tramo dentro de la duración de la canción.',
       'segment-too-short': 'El tramo de práctica debe durar al menos 0,5 segundos.',
-      'recording-format-unsupported': 'Este navegador no puede hacer una grabación local solo de audio que se pueda reproducir.',
+      'recording-format-unsupported': 'Este dispositivo no puede hacer una grabación local solo de audio que se pueda reproducir.',
       'recording-open-missing': 'No se encontró esta grabación. Es posible que se haya eliminado en otra pestaña, así que se quitó de la lista.',
       'recording-open-unreadable': 'Esta grabación no se puede reproducir en este dispositivo. Puedes eliminarla de la lista.',
       'recording-open-failed': 'No se pudo abrir la grabación. Inténtalo de nuevo.',
@@ -3447,16 +3442,16 @@ export const appSourceCopy = {
   recordedPitchAria: '녹음된 내 피치 변화',
   detectedRange: '감지 음역',
   resultPlayable: '이 기기에서 재생할 수 있는 결과입니다.',
-  resultPreviewUnavailable: '이 결과는 이 브라우저에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.',
-  exportUnavailable: '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 브라우저에 그대로 남아 있습니다.',
+  resultPreviewUnavailable: '이 결과는 이 기기에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.',
+  exportUnavailable: '이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음은 이 기기에 그대로 남아 있습니다.',
   exportShared: '공유 시트를 열었습니다.',
   exportDownloadStarted: '파일 다운로드를 시작했습니다.',
   deleteLocalFileKicker: '로컬 파일 삭제',
   deleteTemplateTitle: '이 연습을 삭제할까요?',
-  deleteTemplateBody: '템플릿과 이 브라우저에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.',
+  deleteTemplateBody: '템플릿과 이 기기에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.',
   deleteLocalRecordingKicker: '로컬 녹음 삭제',
   deleteRecordingTitle: '녹음 결과를 삭제할까요?',
-  deleteRecordingBody: '이 녹음과 피치 기록은 이 브라우저에서 삭제되며 되돌릴 수 없습니다.',
+  deleteRecordingBody: '이 녹음과 피치 기록은 이 기기에서 삭제되며 되돌릴 수 없습니다.',
   safeRecoveryKicker: '안전 복구',
   interruptedRecordings: '중단된 녹음',
   recoveryIntro: '녹음이 정상 종료되지 않았습니다. 남아 있는 부분을 먼저 확인하거나 직접 삭제할 수 있습니다.',
@@ -3480,7 +3475,7 @@ export const appSourceCopy = {
   allowOption: '허용',
   declineOption: '허용 안 함',
   localProcessingTitle: '로컬 처리',
-  localProcessingHint: '업로드한 원곡, 녹음, 피치 기록은 이 브라우저의 저장 공간에만 남습니다.',
+  localProcessingHint: '업로드한 원곡, 녹음, 피치 기록은 이 기기의 저장 공간에만 남습니다.',
   newSongPracticeName: '새 노래 연습',
 } as const;
 

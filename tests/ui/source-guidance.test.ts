@@ -105,8 +105,8 @@ describe('source guidance when a song file is picked', () => {
 
 describe('recording guidance when the browser has no playable audio-only format', () => {
   const UNSUPPORTED = {
-    ko: '이 브라우저는 재생 가능한 오디오 전용 로컬 녹화를 지원하지 않습니다.',
-    en: 'This browser cannot make a playable audio-only local recording.'
+    ko: '이 기기는 재생 가능한 오디오 전용 로컬 녹음을 지원하지 않습니다.',
+    en: 'This device cannot make a playable audio-only local recording.'
   } as const;
 
   it.each(LOCALES)('shows the %s guidance instead of the permission or storage copy', async (locale) => {

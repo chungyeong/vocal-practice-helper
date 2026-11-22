@@ -374,3 +374,102 @@ describe('frame order and reset', () => {
     expect(feed(tracker, 150, 350, 50, 0).at(-1)?.verdict).toEqual(ON);
   });
 });
+
+// Redesign 2026-11 §5-3 R1-2 "시간과 경계" (2026-11-22): Practice frames are stamped with performance.now(), a
+// fractional millisecond, so a whole-millisecond length between two frame times can come out a hair short or long.
+describe('frame times in fractional milliseconds', () => {
+  // performance.now() values seconds and a day after the page opened. At some of each spread a length of exactly 200,
+  // 250 or 500 ms between two of the frame times below is a hair short or long in floating point: every boundary
+  // here is hit by at least nine of them.
+  const BASES = [
+    ...Array.from({ length: 400 }, (_, index) => 1_000 + index * 0.123456789),
+    ...Array.from({ length: 400 }, (_, index) => 1_000 + index * 2.3456789),
+    ...Array.from({ length: 100 }, (_, index) => 86_400_000 + index * 0.37)
+  ];
+
+  interface TimedFrame {
+    offsetMs: number;
+    cents: number;
+  }
+
+  const run = (frames: readonly TimedFrame[], baseMs: number): LiveVerdictState[] => {
+    const tracker = createLiveVerdictTracker();
+    return frames.map(({ offsetMs, cents }) => tracker.push(voiced(baseMs + offsetMs, cents)));
+  };
+
+  /** The states of the frames from 0 ms, after checking that the frames from every fractional base give the same. */
+  const atEveryBase = (frames: readonly TimedFrame[]): LiveVerdictState[] => {
+    const fromZero = run(frames, 0);
+    for (const baseMs of BASES) {
+      expect(run(frames, baseMs), `frames from ${baseMs} ms`).toEqual(fromZero);
+    }
+    return fromZero;
+  };
+
+  const at = (offsetsMs: readonly number[], cents: number | readonly number[]): TimedFrame[] =>
+    offsetsMs.map((offsetMs, index) => ({ offsetMs, cents: typeof cents === 'number' ? cents : cents[index] }));
+
+  /** Frames every 10 ms from `fromMs` to `toMs`, both included. */
+  const every10 = (fromMs: number, toMs: number, cents: (index: number) => number): TimedFrame[] =>
+    Array.from({ length: (toMs - fromMs) / 10 + 1 }, (_, index) => ({ offsetMs: fromMs + index * 10, cents: cents(index) }));
+
+  it('gives the verdict of a stable segment of exactly 0.25 s', () => {
+    const states = atEveryBase(at([0, 100, 200, 250], 5));
+
+    expect(states.map((state) => state.verdict)).toEqual([null, null, null, ON]);
+  });
+
+  it('keeps the segment across a gap of exactly 250 ms', () => {
+    const states = atEveryBase(at([0, 250], 5));
+
+    expect(states.map((state) => state.verdict)).toEqual([null, ON]);
+  });
+
+  it('averages in a frame exactly 200 ms before', () => {
+    const states = atEveryBase(at([0, 200], [100, 0]));
+
+    expect(states.at(-1)?.smoothedCents).toBe(50);
+  });
+
+  it('takes a frame exactly 0.5 s before into the median of the candidate', () => {
+    // With the 0 ms frame the median at 500 ms is 12 cents (on pitch); without it 21 (a bit high), which would then
+    // have held 0.25 s at 750 ms.
+    const states = atEveryBase(at([0, 250, 500, 750], [0, 30, 12, 30]));
+
+    expect(states.map((state) => state.verdict)).toEqual([null, ON, ON, ON]);
+  });
+
+  it('changes to a different candidate held exactly 0.25 s', () => {
+    // The new segment starts at 510 ms and has its candidate from 760 ms.
+    const states = atEveryBase([...every10(0, 300, () => 0), ...every10(510, 1_010, () => 100)]);
+
+    expect(states.at(-2)?.verdict).toEqual(ON);
+    expect(states.at(-1)?.verdict).toEqual(SEMITONE_HIGH);
+  });
+
+  it('clears the verdict after exactly 0.25 s without a candidate', () => {
+    const unstable = every10(310, 560, (index) => (index % 2 === 0 ? 1_000 : -1_000));
+    const states = atEveryBase([...every10(0, 300, () => 0), ...unstable]);
+
+    expect(states.at(-2)?.verdict).toEqual(ON);
+    expect(states.at(-1)?.verdict).toBeNull();
+  });
+
+  it('gives no verdict for a stable segment 0.01 ms short of 0.25 s', () => {
+    const states = atEveryBase(at([0, 100, 200, 249.99], 5));
+
+    expect(states.at(-1)?.verdict).toBeNull();
+  });
+
+  it('breaks the segment after a gap 0.01 ms over 250 ms', () => {
+    const states = atEveryBase(at([0, 250.01], 5));
+
+    expect(states.map((state) => state.verdict)).toEqual([null, null]);
+  });
+
+  it('leaves out a frame 200.01 ms before', () => {
+    const states = atEveryBase(at([0, 200.01], [100, 0]));
+
+    expect(states.at(-1)?.smoothedCents).toBe(0);
+  });
+});

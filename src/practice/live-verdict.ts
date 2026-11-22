@@ -9,6 +9,9 @@ const MAX_FRAME_GAP_MS = 250;
 const ON_CENTS = 20;
 const SLIGHTLY_CENTS = 50;
 const SEMITONE_CENTS = 150;
+// Frame times are fractional performance.now() milliseconds: a length of exactly 200, 250 or 500 ms between two of
+// them can come out a hair short or long, so the time boundaries take a difference this small as the boundary.
+const TIME_TOLERANCE_MS = 1e-6;
 
 export type LiveVerdictStep = 'on' | 'slightly' | 'semitone' | 'other';
 
@@ -84,10 +87,10 @@ export function createLiveVerdictTracker(): LiveVerdictTracker {
         return { verdict: null, smoothedCents: null };
       }
       // A break is handled before the frame's own candidate (time and boundary rules).
-      if (gapMs > MAX_FRAME_GAP_MS || (segment !== null && segment.targetKey !== targetKey)) {
+      if (gapMs > MAX_FRAME_GAP_MS + TIME_TOLERANCE_MS || (segment !== null && segment.targetKey !== targetKey)) {
         clear();
       }
-      averaged = averaged.filter((entry) => entry.timeMs >= frame.timeMs - SMOOTHING_WINDOW_MS);
+      averaged = averaged.filter((entry) => frame.timeMs - entry.timeMs <= SMOOTHING_WINDOW_MS + TIME_TOLERANCE_MS);
       averaged.push({ timeMs: frame.timeMs, cents: deviationCents, targetKey });
       const smoothedCents = mean(averaged.filter((entry) => entry.targetKey === targetKey).map((entry) => entry.cents));
       segment = extendSegment(segment, targetKey, frame.timeMs, smoothedCents);
@@ -122,7 +125,7 @@ function showCandidate(display: VerdictDisplay, candidate: LiveVerdict | null, t
   if (candidate === null) {
     display.pending = null;
     display.noCandidateSinceMs ??= timeMs;
-    if (display.shown !== null && timeMs - display.noCandidateSinceMs >= NO_CANDIDATE_CLEAR_MS) {
+    if (display.shown !== null && timeMs - display.noCandidateSinceMs >= NO_CANDIDATE_CLEAR_MS - TIME_TOLERANCE_MS) {
       display.shown = null;
     }
     return;
@@ -136,7 +139,7 @@ function showCandidate(display: VerdictDisplay, candidate: LiveVerdict | null, t
   if (display.pending === null || !sameVerdict(candidate, display.pending.verdict)) {
     display.pending = { verdict: candidate, sinceMs: timeMs };
   }
-  if (timeMs - display.pending.sinceMs >= HOLD_MS) {
+  if (timeMs - display.pending.sinceMs >= HOLD_MS - TIME_TOLERANCE_MS) {
     display.shown = candidate;
     display.pending = null;
   }
@@ -149,7 +152,7 @@ function extendSegment(segment: StableSegment | null, targetKey: string, timeMs:
   }
   insertSorted(segment.sorted, smoothedCents);
   segment.recent.push({ timeMs, cents: smoothedCents });
-  while (segment.recent[0].timeMs < timeMs - CANDIDATE_WINDOW_MS) {
+  while (timeMs - segment.recent[0].timeMs > CANDIDATE_WINDOW_MS + TIME_TOLERANCE_MS) {
     segment.recent.shift();
   }
   return segment;
@@ -157,7 +160,7 @@ function extendSegment(segment: StableSegment | null, targetKey: string, timeMs:
 
 /** The verdict of the median of the segment's last 0.5 s once the segment has lasted 0.25 s; null before. */
 function candidateOf(segment: StableSegment, timeMs: number): LiveVerdict | null {
-  if (timeMs - segment.startMs < MIN_STABLE_MS) {
+  if (timeMs - segment.startMs < MIN_STABLE_MS - TIME_TOLERANCE_MS) {
     return null;
   }
   return verdictOf(median(segment.recent.map((entry) => entry.cents).sort((left, right) => left - right)));

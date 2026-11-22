@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const APP_SOURCE_PATH = fileURLToPath(new URL('../../src/ui/app.ts', import.meta.url));
@@ -28,5 +28,38 @@ describe('app view source localization contract', () => {
     expect(hangulPattern.test('저장된 템플릿을 찾을 수 없습니다.')).toBe(true);
     expect(hangulPattern.test('ㅏ')).toBe(true);
     expect(hangulPattern.test('Could not find the saved template.')).toBe(false);
+  });
+});
+
+// Redesign §9 3 (2026-11-22): the app's copy never says "browser" in any of the six languages, because the Android
+// app is not a browser; where data stays and what cannot run are said of "this device". Every string literal in
+// every source file is checked, so copy kept outside the catalog is covered too.
+describe('the app copy says "this device", never "browser"', () => {
+  const SOURCE_ROOT = fileURLToPath(new URL('../../src/', import.meta.url));
+  const BROWSER_WORDS = /브라우저|ブラウザ|浏览器|瀏覽器|navegador|browser/iu;
+  const STRING_LITERALS = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/gu;
+
+  /** The source without its comments: block comments, and line comments that do not follow a URL scheme's colon. */
+  const withoutComments = (source: string) => source
+    .replace(/\/\*[\s\S]*?\*\//gu, '')
+    .replace(/(^|[^:\\'"`])\/\/.*$/gmu, '$1');
+
+  const sourceFiles = (readdirSync(SOURCE_ROOT, { recursive: true, encoding: 'utf8' }) as string[])
+    .filter((file) => file.endsWith('.ts'));
+
+  it('finds the source files', () => {
+    expect(sourceFiles).toContain('i18n/catalog.ts');
+    expect(sourceFiles).toContain('media/recording.ts');
+  });
+
+  it.each(sourceFiles)('has no string in %s that says browser', (file) => {
+    const literals = withoutComments(readFileSync(`${SOURCE_ROOT}${file}`, 'utf8')).match(STRING_LITERALS) ?? [];
+    expect(literals.filter((literal) => BROWSER_WORDS.test(literal))).toEqual([]);
+  });
+
+  it('catches the word in each language and form it guards against', () => {
+    const sample = ["'이 브라우저에만'", "'このブラウザ'", "'此浏览器'", "'此瀏覽器'", "'este navegador'", "'This browser'", '`in this browser`', '"browser’s"'];
+    expect(sample.filter((literal) => BROWSER_WORDS.test(literal))).toEqual(sample);
+    expect(withoutComments("const a = 'https://x'; // browser\nconst b = 'this browser';").match(STRING_LITERALS)).toEqual(["'https://x'", "'this browser'"]);
   });
 });

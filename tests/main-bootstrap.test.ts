@@ -3328,6 +3328,8 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     static becomesReady = true;
     state = -1;
     timeSec = 0;
+    /** How often the app read the time since the last seek. */
+    timeReadsSinceSeek = 0;
     isReady = false;
     readonly calls: string[] = [];
 
@@ -3373,6 +3375,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
       this.api('seekTo');
       this.calls.push(`seek:${seconds}`);
       this.timeSec = seconds;
+      this.timeReadsSinceSeek = 0;
     }
 
     cueVideoById(): void {
@@ -3382,6 +3385,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
 
     getCurrentTime(): number {
       this.api('getCurrentTime');
+      this.timeReadsSinceSeek += 1;
       return this.timeSec;
     }
 
@@ -3439,6 +3443,21 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
       throw new Error(`expected one YouTube player, found ${FakeMainPlayer.created.length}`);
     }
     return created;
+  }
+
+  /**
+   * Waits for the app's first read of the video's time since the last seek (its 50 ms poll, src/youtube/player.ts).
+   * Only from then on does the app take the player's time as the position of the pass, and ENDED as its end: just
+   * after a seek the player may still tell the old position.
+   */
+  async function positionRead(target = player()): Promise<void> {
+    await vi.waitFor(() => expect(target.timeReadsSinceSeek).toBeGreaterThan(0));
+  }
+
+  /** The video plays to its end; a real video ends long after the app read its new time, so the fake waits for that read. */
+  async function videoEnds(target = player()): Promise<void> {
+    await positionRead(target);
+    target.tap(0);
   }
 
   function stubClipboard(permission: () => Promise<{ state: string }>, text = `https://youtu.be/${VIDEO}`) {
@@ -3514,6 +3533,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     // The length the player told after it played is saved, and the range bar follows the player's time.
     await vi.waitFor(async () => expect((await harness.realStore?.getTemplate(song.id))?.source.durationSec).toBe(200));
     await vi.waitFor(() => expect(root.querySelector('[data-practice-playhead]')).not.toBeNull());
+    await positionRead();
     player().timeSec = 50;
     startedMonitor().onPitch?.({ timestampMs: 9_000, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
     expect(root.querySelector<HTMLElement>('[data-practice-playhead]')?.style.left).toBe('25%');
@@ -3670,7 +3690,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     await vi.waitFor(() => expect(player().state).toBe(1));
     await vi.waitFor(() => expect(transport()).toBe('playing'));
     // The video's end ends the pass: the run goes on to its next pass.
-    player().tap(0);
+    await videoEnds();
     await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toMatch(/2\/3/), { timeout: 6_000 });
   });
 
@@ -3734,10 +3754,11 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
     it('saves the whole video at key 0 and the rate the player offers, with the time of the player on its samples', async () => {
       const root = await boot();
       await recordYouTubeTake(root, 0.75);
+      await positionRead();
       player().timeSec = 50;
       startedMonitor().onPitch?.({ timestampMs: 9_000, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
 
-      player().tap(0);
+      await videoEnds();
       await takeSheetShown(root, { timeout: 6_000 });
 
       const take = await savedTake();
@@ -3760,7 +3781,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
       player().timeSec = 50;
       startedMonitor().onPitch?.({ timestampMs: 9_000, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
 
-      player().tap(0);
+      await videoEnds();
       await takeSheetShown(root, { timeout: 6_000 });
 
       const take = await savedTake();
@@ -3781,7 +3802,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
       await vi.waitFor(() => expect(player().state).toBe(1));
       await settle();
 
-      player().tap(0);
+      await videoEnds();
       await takeSheetShown(root, { timeout: 6_000 });
 
       expect(player().calls).toContain('rate:1');
@@ -3801,7 +3822,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
       await vi.waitFor(() => expect(player().state).toBe(1));
       await settle();
 
-      player().tap(0);
+      await videoEnds();
       await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'), { timeout: 6_000 });
 
       expect((await savedTake()).take).toMatchObject({ mode: 'free', section: null, source: null, passStartAudioMs: null });
@@ -3827,7 +3848,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
       await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
       await vi.waitFor(() => expect(player().state).toBe(1));
       await settle();
-      player().tap(0);
+      await videoEnds();
       await takeSheetShown(root, { timeout: 6_000 });
 
       expect(player().calls).toContain('rate:0.75');
@@ -3877,7 +3898,7 @@ describe('main.ts: YouTube songs (redesign §7 R2-1)', () => {
       await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
       await vi.waitFor(() => expect(second.state).toBe(1));
       await settle();
-      second.tap(0);
+      await videoEnds(second);
       await vi.waitFor(() => expect(currentView(root)).toBe('result-audio'), { timeout: 6_000 });
 
       expect((await savedTake()).take).toMatchObject({ mode: 'free', section: null });
@@ -4088,7 +4109,8 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
     updated: '2026-11-14',
     items: [{ title: 'Song A', artist: 'Artist A', videoId: VIDEO }, { title: 'Song B', artist: 'Artist B' }, { title: 'Song C', artist: '' }]
   });
-  const FIXTURE_SONGS = 3;
+  // Only the song with a video is listed (owner feedback 2026-11-22); the two without stay in the file.
+  const FIXTURE_LISTED = 1;
 
   /** A fetch that serves the list at its address and refuses anything else, as the YouTube title read is refused. */
   function serveCatalog(respond: () => Response | Promise<Response> = () => new Response(FIXTURE_TEXT, { status: 200 })) {
@@ -4132,12 +4154,12 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
     expect(harness.appOptions?.mrCatalogAvailable).toBe(true);
     expect(catalogFetches(fetchSpy)).toEqual([]);
     click(root, '[data-action="open-mr-catalog"]');
-    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_SONGS), COLD_BOOT_WAIT);
+    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_LISTED), COLD_BOOT_WAIT);
     click(root, '[data-action="close-mr-catalog"]');
     click(root, '[data-action="open-mr-catalog"]');
     await settle();
 
-    expect(rows(root)).toHaveLength(FIXTURE_SONGS);
+    expect(rows(root)).toHaveLength(FIXTURE_LISTED);
     expect(catalogFetches(fetchSpy)).toEqual([[CATALOG_URL, { credentials: 'omit' }]]);
   });
 
@@ -4204,7 +4226,7 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
     const root = await boot();
     click(root, '[data-action="open-youtube-link-sheet"]');
     click(root, '[data-action="open-mr-catalog"]');
-    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_SONGS), COLD_BOOT_WAIT);
+    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_LISTED), COLD_BOOT_WAIT);
 
     click(root, '[data-mr-catalog-row="0"]');
     await vi.waitFor(() => expect(currentView(root)).toBe('practice'), COLD_BOOT_WAIT);
@@ -4215,7 +4237,7 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
     await vi.waitFor(() => expect(currentView(root)).toBe('home'), COLD_BOOT_WAIT);
     click(root, '[data-action="open-youtube-link-sheet"]');
     click(root, '[data-action="open-mr-catalog"]');
-    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_SONGS), COLD_BOOT_WAIT);
+    await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_LISTED), COLD_BOOT_WAIT);
     click(root, '[data-mr-catalog-row="0"]');
     await vi.waitFor(() => expect(currentView(root)).toBe('practice'), COLD_BOOT_WAIT);
 
