@@ -489,14 +489,14 @@ describe('local interface translations', () => {
     // The dialog renders `<name> ${body}`, so every translation must read as a
     // continuation of the template name rather than a standalone sentence.
     expect(localizeAppCopy('es', body)).toBe(
-      'y su archivo de canción guardados en este navegador se eliminarán. Las grabaciones de esta canción también se eliminan.'
+      'y su archivo de canción guardados en este dispositivo se eliminarán. Las grabaciones de esta canción también se eliminan.'
     );
     expect(localizeAppCopy('en', body)).toMatch(/^template and/);
   });
 
   // Redesign 2026-11 §6 R3-1 저장소: deleting a song deletes its recordings, and the confirmation says so in six languages.
   it('says in the template-deletion confirmation, in every locale, that the recordings of the song are deleted with it', () => {
-    expect(appSourceCopy.deleteTemplateBody).toBe('템플릿과 이 브라우저에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.');
+    expect(appSourceCopy.deleteTemplateBody).toBe('템플릿과 이 기기에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.');
     expect(appSourceCopy.deleteTemplateBody).not.toContain('녹음 결과는 삭제하지 않습니다');
     const english = localizeAppCopy('en', appSourceCopy.deleteTemplateBody);
     expect(english).toMatch(/recordings of this song are deleted too/i);
