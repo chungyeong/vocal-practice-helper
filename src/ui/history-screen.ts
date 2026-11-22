@@ -5,6 +5,7 @@ import type { RangeTest } from '../practice/range-test';
 import { dayLabel, takeDuration } from './my-songs-screen';
 import { formatNoteName, type NoteNotation } from './note-notation';
 import { escapeAttribute, escapeHtml } from './practice-screen';
+import { emptyStateMarkup } from './empty-state';
 import { rangeDateLabel } from './range-test-screen';
 
 // redesign-2026-11.md §6 R3-3 "기록 탭" (S8): every saved take, grouped by the day on the device's calendar.
@@ -93,7 +94,7 @@ function rangeGroupMarkup(state: HistoryScreenState): string {
     return `<li class="history-range-row" data-history-range>${escapeHtml(line)}</li>`;
   }).join('');
   const body = state.ranges.length === 0
-    ? `<p class="history-range-empty" data-history-range-empty>${escapeHtml(copy.historyEmpty)}</p>`
+    ? emptyStateMarkup('data-history-range-empty', 'history', [copy.historyEmpty])
     : `<ul class="history-range-list">${rows}</ul>`;
   const action = state.ranges.length === 0 ? copy.find : copy.again;
   return `<section class="history-ranges" data-history-ranges aria-labelledby="history-range-title"><h2 class="tab-section-title" id="history-range-title">${escapeHtml(copy.groupTitle)}</h2>${body}<button class="button button-secondary" type="button" data-action="open-range-test" data-range-origin="history">${escapeHtml(action)}</button></section>`;
@@ -118,7 +119,7 @@ export function historyScreenMarkup(state: HistoryScreenState): string {
   const message = '<p class="history-message" role="status"></p>';
   let body = '';
   if (ready && state.total === 0) {
-    body = `<div class="empty-state" data-history-empty><p>${escapeHtml(copy.empty)}</p><p class="empty-hint">${escapeHtml(copy.emptyHint)}</p></div>`;
+    body = emptyStateMarkup('data-history-empty', 'history', [copy.empty, copy.emptyHint]);
   } else if (ready) {
     const more = state.hasMore ? `<button class="button button-secondary button-wide" type="button" data-action="history-more">${escapeHtml(copy.more)}</button>` : '';
     body = `${groupsMarkup(state)}${more}`;

@@ -5,6 +5,7 @@ import { libraryCopy, mrCatalogCopy, practiceScreenCopy, youtubeCopy, type AppLo
 import { isYouTubeTemplate, type PracticeTemplate, type RecordingSummary } from '../storage/local-store';
 import { bottomSheetMarkup } from './bottom-sheet';
 import { songFileInputMarkup, sourceBadgeText } from './home-screen';
+import { emptyStateMarkup } from './empty-state';
 import { escapeAttribute, escapeHtml, rangeText } from './practice-screen';
 
 /**
@@ -47,7 +48,7 @@ export function mySongsScreenMarkup(state: MySongsScreenState): string {
   const message = '<p class="my-songs-message" role="status"></p>';
   // Without songs only the empty hint shows where the songs are; warm-ups made earlier stay reachable below it.
   const songsPart = songs.length === 0
-    ? `<p class="empty-state" data-my-songs-empty>${escapeHtml(copy.mySongsEmpty)}</p>`
+    ? emptyStateMarkup('data-my-songs-empty', 'music', [copy.mySongsEmpty])
     : `<ul class="song-list" data-song-list>${songs.map((song) => songRowMarkup(song, state, copy)).join('')}</ul>`;
   return `<div class="tab-screen my-songs-screen" data-tab-screen data-my-songs-screen>${header}${message}${songsPart}${warmupGroupMarkup(state.templates, copy)}</div>`;
 }
@@ -152,7 +153,7 @@ export function mrCatalogBodyMarkup(locale: AppLocale, catalog: CatalogSheetStat
   }
   const found = new Set(filterMrCatalog(catalog.items.filter((item) => item.videoId !== undefined), catalog.query));
   if (found.size === 0) {
-    return `<p class="detail-empty" data-mr-catalog-empty>${escapeHtml(copy.noMatch)}</p>`;
+    return emptyStateMarkup('data-mr-catalog-empty', 'music', [copy.noMatch]);
   }
   const rows = catalog.items.flatMap((item, index) => (found.has(item) ? [mrCatalogRowMarkup(item, index, catalog.busy)] : []));
   return `<ul class="mr-catalog-list" data-mr-catalog-list>${rows.join('')}</ul>`;
@@ -194,7 +195,7 @@ function songDetailMarkup(song: PracticeTemplate, takes: readonly RecordingSumma
   const id = escapeAttribute(song.id);
   const sections = song.sections ?? [];
   const sectionRows = sections.length === 0
-    ? `<p class="detail-empty" data-no-sections>${escapeHtml(copy.noSections)}</p>`
+    ? emptyStateMarkup('data-no-sections', 'music', [copy.noSections])
     : `<ul class="detail-list">${sections.map((section) => `<li><button class="detail-row" type="button" data-action="open-section" data-template-id="${id}" data-section-id="${escapeAttribute(section.id)}"><span class="detail-row-bar" aria-hidden="true"></span><span class="detail-row-text"><span class="detail-row-line"><strong data-section-name data-user-copy>${escapeHtml(section.name)}</strong><span class="detail-time" data-section-times>${rangeText(section)}</span></span>${section.memo ? `<small data-section-memo data-user-copy>${escapeHtml(section.memo)}</small>` : ''}</span>${ICONS.play}</button></li>`).join('')}</ul>`;
   return `<div class="song-detail" data-song-detail>`
     + `<section class="detail-group"><h3>${escapeHtml(copy.sectionsTitle)}</h3>${sectionRows}<button class="button button-secondary button-wide" type="button" data-action="open-whole-song" data-template-id="${id}">${escapeHtml(copy.wholeSongAction)}</button></section>`
@@ -209,7 +210,7 @@ function takeRowsMarkup(takes: readonly RecordingSummary[] | null, locale: AppLo
     return '';
   }
   if (takes.length === 0) {
-    return `<p class="detail-empty" data-take-empty>${escapeHtml(copy.noTakes)}</p>`;
+    return emptyStateMarkup('data-take-empty', 'music', [copy.noTakes]);
   }
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
   const rows = [...takes].sort((left, right) => right.createdAt - left.createdAt).map((take) => `<li><button class="detail-row" type="button" data-action="open-take" data-recording-id="${escapeAttribute(take.id)}"><span class="detail-row-text"><span class="detail-row-line"><span>${escapeHtml(date.format(new Date(take.createdAt)))}</span><span class="detail-time">${takeDuration(take.durationMs)} · ${escapeHtml(take.hasVideo ? copy.takeVideo : copy.takeAudio)}</span></span></span>${ICONS.play}</button></li>`).join('');

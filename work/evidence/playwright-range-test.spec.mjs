@@ -763,7 +763,7 @@ test.describe('six languages at 320 px', () => {
       await seedStore(page, { settings: { language: locale } });
       await page.goto('/');
       await page.locator('[data-tab-bar] [data-action="open-history"]').click();
-      expect(await fitProblems(page, { one: ['.history-ranges .tab-section-title', '.history-ranges .button', '.history-range-empty'] })).toEqual([]);
+      expect(await fitProblems(page, { one: ['.history-ranges .tab-section-title', '.history-ranges .button'], two: ['[data-history-range-empty] .empty-state-text'] })).toEqual([]);
       await page.locator('[data-tab-bar] [data-action="open-home"]').click();
       await page.locator('[data-action="open-settings"]').click();
       expect(await fitProblems(page, { one: ['.range-settings legend', '.range-settings .button'] })).toEqual([]);
