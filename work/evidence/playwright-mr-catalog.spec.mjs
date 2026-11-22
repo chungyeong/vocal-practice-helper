@@ -119,13 +119,13 @@ test('shows the entry under the link row and above the file row of the sheet ope
   }
 });
 
-test('reads the list on the first open only, and shows its songs with a video, each with the badge', async ({ page }) => {
+test('reads the list on the first open only, and shows its songs with a video, each with its title and artist only', async ({ page }) => {
   const served = await serveCatalog(page);
   await openList(page);
 
   await expect(rows(page)).toHaveCount(LINKED.length);
-  await expect(page.locator('[data-mr-catalog-badge]')).toHaveCount(LINKED.length);
-  await expect(page.locator('[data-mr-catalog-badge]').first()).toHaveText('바로 연습');
+  await expect(rows(page).first()).toHaveText(`${LINKED[0].title}${LINKED[0].artist}`);
+  await expect(rows(page).locator('.source-badge')).toHaveCount(0);
   await page.locator('[data-action="close-mr-catalog"]').click();
   await entry(page).click();
   await expect(rows(page)).toHaveCount(LINKED.length);
@@ -391,7 +391,7 @@ for (const locale of LOCALES) {
     await check('loading', { oneLine: ['[data-action="close-mr-catalog"]'], wraps: ['[data-mr-catalog-status]', '[data-mr-catalog-hint]'] });
     release();
     await expect(rows(page).first()).toBeVisible();
-    await check('list', { oneLine: ['[data-action="close-mr-catalog"]', '[data-mr-catalog-badge]'], wraps: ['[data-mr-catalog-hint]'] });
+    await check('list', { oneLine: ['[data-action="close-mr-catalog"]'], wraps: ['[data-mr-catalog-hint]'] });
     await searchField(page).fill('zzzz');
     await check('no song', { wraps: ['[data-mr-catalog-empty]', '[data-mr-catalog-hint]'] });
     expect(await searchField(page).evaluate((input) => input.getBoundingClientRect().width)).toBeGreaterThan(200);

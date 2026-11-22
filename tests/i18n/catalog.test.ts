@@ -1262,7 +1262,7 @@ describe('Android clipboard copy of the add-song sheet (redesign §7 R2-2)', () 
 describe('popular-song MR list copy (redesign §7 R2-3)', () => {
   const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
   const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
-  const FIELDS = ['entry', 'back', 'searchLabel', 'loading', 'loadFailed', 'retry', 'noMatch', 'badge', 'hintAndroid', 'hintWeb'] as const;
+  const FIELDS = ['entry', 'back', 'searchLabel', 'loading', 'loadFailed', 'retry', 'noMatch', 'hintAndroid', 'hintWeb'] as const;
 
   it('writes the Korean lines as the SDD does', () => {
     const copy = mrCatalogCopy('ko');
@@ -1273,7 +1273,6 @@ describe('popular-song MR list copy (redesign §7 R2-3)', () => {
     expect(copy.loadFailed).toBe('목록을 불러오지 못했어요');
     expect(copy.retry).toBe('다시 시도');
     expect(copy.noMatch).toBe('찾는 곡이 없어요');
-    expect(copy.badge).toBe('바로 연습');
     expect(copy.hintAndroid).toBe('YouTube에서 고른 영상을 공유 → Vocal Drill로 보내면 바로 열려요');
     expect(copy.hintWeb).toBe('YouTube에서 영상 링크를 복사해 붙여넣으세요');
   });

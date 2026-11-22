@@ -456,7 +456,6 @@ h2 {
 .mr-catalog-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); inline-size: 100%; min-block-size: var(--control-height-lg); padding: var(--space-2) 0; border: 0; border-block-start: var(--border-hairline) solid var(--color-line); background: transparent; color: var(--color-ink); font: inherit; text-align: start; text-decoration: none; }
 .mr-catalog-list > li:first-child > .mr-catalog-row { border-block-start: 0; }
 .mr-catalog-row .row-main { flex: 1 1 auto; grid-template-columns: minmax(0, 1fr); gap: 0.125rem; }
-.mr-catalog-row .source-badge { white-space: nowrap; }
 .mr-catalog-title, .mr-catalog-artist { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mr-catalog-artist:empty { display: none; }
 .mr-catalog-footer { position: sticky; inset-block-end: calc(-1 * var(--space-6)); display: grid; gap: var(--space-2); margin-block-end: calc(-1 * var(--space-6)); padding-block: var(--space-3) var(--space-6); border-block-start: var(--border-hairline) solid var(--color-line); background: var(--color-surface-raised); }

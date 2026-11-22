@@ -206,7 +206,7 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       expect(entry()).toBeNull();
     });
 
-    it('shows the loading line, then the songs with the video badge only on the songs that have one', async () => {
+    it('shows the loading line, then the songs, each with its title and artist only', async () => {
       const gate = createDeferred<MrCatalog | null>();
       await openSheetOn(host, { loadMrCatalog: () => gate.promise });
 
@@ -221,7 +221,9 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       expect(status()).toBeNull();
       expect(rowTitles()).toEqual(ITEMS.map((item) => item.title));
       expect(rows().map((row) => row.querySelector('[data-mr-catalog-artist]')?.textContent)).toEqual(['아이유', 'IU', '아이유', 'BTS', '']);
-      expect(rows().map((row) => row.querySelector('[data-mr-catalog-badge]')?.textContent ?? null)).toEqual(ITEMS.map(() => COPY.badge));
+      // Every row of the list opens straight into practice, so a row says only its song: no badge (2026-11-22).
+      expect(rows().map((row) => row.textContent)).toEqual(ITEMS.map((item) => `${item.title}${item.artist}`));
+      expect(rows().map((row) => row.querySelector('.source-badge'))).toEqual(ITEMS.map(() => null));
     });
 
     it('opens a song with a video as S3\'s Open does, once, and takes no second press while it is prepared', async () => {
