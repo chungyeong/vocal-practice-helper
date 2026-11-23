@@ -363,12 +363,41 @@ h2 {
 /* Redesign 2026-11 §4 R1-4: Home (S2) and My songs (S7) are tab screens. The tab bar is fixed right above the banner
    reserve and keeps the bottom inset itself while no banner holds it; the screen leaves room below its last row for
    the tab bar and the banner reserve. Headings, tabs and tiles stay on one line. */
+/* Redesign 2026-11 §4 screen height amendment (owner feedback 2, 1-a): a tab screen is exactly the height of the screen
+   and the page never scrolls. The title line stays at the top, the tab bar right above the banner reserve, and only the
+   content box between them scrolls; its last row keeps 24 px above the tab bar. */
 .app-shell[data-view="home"], .app-shell[data-view="my-songs"], .app-shell[data-view="history"] {
   --tab-bar-height: 3.75rem;
-  padding-block-end: calc(var(--space-6) + var(--tab-bar-height) + max(var(--native-ad-reserved), env(safe-area-inset-bottom, 0px)));
+  display: flex;
+  flex-direction: column;
+  block-size: 100vh;
+  block-size: 100dvh;
+  min-block-size: 0;
+  overflow: hidden;
+  /* The tab bar is its height plus its top hairline. */
+  padding-block-end: calc(var(--tab-bar-height) + var(--border-hairline) + max(var(--native-ad-reserved), env(safe-area-inset-bottom, 0px)));
 }
-/* One column no wider than the page: a long line ellipsizes in its row instead of widening the screen. */
-.tab-screen { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+.tab-screen { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-5); min-block-size: 0; }
+.tab-screen > .tab-header { flex: 0 0 auto; }
+/* One column no wider than the page: a long line ellipsizes in its row instead of widening the screen. The box reaches
+   4 px past the page's sides and top, with the same padding inside, so the content stays where it was and the focus
+   ring of a full-width row is not cut off at the box's edges. */
+.tab-scroll {
+  /* Absolutely placed pieces inside, such as a field's hidden label, are placed and clipped in the box, not the page. */
+  position: relative;
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr);
+  /* Each row keeps its whole height: a list that clips its corners would otherwise be squeezed to fit the box. */
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: var(--space-5);
+  min-block-size: 0;
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-1)) 0;
+  padding: var(--space-1) var(--space-1) var(--space-6);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 /* Redesign 2026-11 §4 S2 시안 (redesign-mockups/png/Home.png): a 60 px title line close to the top, the title 22 px. */
 .app-shell[data-view="home"], .app-shell[data-view="my-songs"], .app-shell[data-view="history"] { padding-block-start: max(var(--space-2), env(safe-area-inset-top, 0px)); }
 .tab-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-block-size: 3.75rem; margin-block-end: calc(-1 * var(--space-3)); }
@@ -1179,7 +1208,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 /* Redesign 2026-11 §4 S7 시안: the songs sit in one white card of 64 px rows with a source icon well, the name with its
    source pill, and the summary; an open song shows its sections as rows with an accent bar and a play triangle on a
    quiet ground, its takes the same way, and its menu below them. Warm-ups sit in the same kind of card. */
-.my-songs-screen > .song-list, .warmup-group .song-list { border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); overflow: hidden; }
+.my-songs-screen .tab-scroll > .song-list, .warmup-group .song-list { border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); overflow: hidden; }
 .my-songs-screen .song-row-head { justify-content: flex-start; gap: var(--space-3); padding: var(--space-2) var(--space-1) var(--space-2) 0.875rem; }
 .my-songs-screen .song-row-head .row-main { flex: 1 1 auto; gap: 0.125rem; }
 .song-row-title { display: flex; align-items: center; gap: 0.375rem; min-inline-size: 0; }

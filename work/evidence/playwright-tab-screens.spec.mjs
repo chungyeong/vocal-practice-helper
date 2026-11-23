@@ -910,23 +910,28 @@ test('fits the result screen right after a take and of a recovered take at 320 a
   expect(problems).toEqual([]);
 });
 
-// Redesign §4 R1-4: a tab is shown from its top; neither tab keeps its scroll position.
+// Redesign §4 R1-4: a tab is shown from its top; neither tab keeps its scroll position. Only the content box of a tab
+// scrolls, never the page (§4 "화면 높이 개정").
 test('shows each tab from its top when the tabs are switched', async ({ page }) => {
+  const box = () => page.locator('[data-tab-screen] > [data-tab-scroll]');
+  const scrollToEnd = () => box().evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+    return element.scrollTop;
+  });
   await page.setViewportSize({ width: 360, height: 420 });
   await page.goto('/');
   await addSong(page);
   await page.locator('[data-action="open-library"]').click();
   await tab(page, 'open-my-songs').click();
   await page.locator('[data-action="toggle-song-row"]').click();
-  await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
-  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  expect(await scrollToEnd()).toBeGreaterThan(0);
 
   await tab(page, 'open-home').click();
-  expect(await page.evaluate(() => scrollY)).toBe(0);
-  await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
-  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  expect(await box().evaluate((element) => element.scrollTop)).toBe(0);
+  expect(await scrollToEnd()).toBeGreaterThan(0);
 
   await tab(page, 'open-my-songs').click();
-  expect(await page.evaluate(() => scrollY)).toBe(0);
+  expect(await box().evaluate((element) => element.scrollTop)).toBe(0);
   await expect(page.locator('[data-action="toggle-song-row"]')).toHaveAttribute('aria-expanded', 'true');
+  expect(await page.evaluate(() => scrollY)).toBe(0);
 });

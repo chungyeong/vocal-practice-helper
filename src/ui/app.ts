@@ -1202,6 +1202,17 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange, locale, noteNotation));
   };
 
+  const restoreTabScroll = (shown: HTMLElement, scrollTop: number) => {
+    // Only a scrolled box is looked for: a screen that is no tab, such as a long result, is not searched.
+    if (scrollTop <= 0) {
+      return;
+    }
+    const box = shown.querySelector<HTMLElement>('[data-tab-scroll]');
+    if (box) {
+      box.scrollTop = scrollTop;
+    }
+  };
+
   /** The screen the page shows (none before the first render) and its running entrance (redesign §9-10). */
   let shownView: View | undefined;
   let viewEntrance: ViewEntrance | null = null;
@@ -1214,6 +1225,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const showView = (next: HTMLElement) => {
     const current = root.firstElementChild;
     const now = performance.now();
+    // A redraw of the same tab keeps where its content box was scrolled (redesign §4 screen height amendment).
+    const keptScroll = current instanceof HTMLElement && current.dataset.view === view && isTabView(view)
+      ? current.querySelector<HTMLElement>('[data-tab-scroll]')?.scrollTop ?? 0
+      : 0;
     viewEntrance = nextViewEntrance(viewEntrance, shownView, view, isTabView, now);
     shownView = view;
     if (view === 'my-songs' && root.childElementCount === 1 && current instanceof HTMLElement && current.dataset.view === 'my-songs') {
@@ -1225,6 +1240,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const host = youtubeHost?.element;
     if (!host) {
       root.replaceChildren(next);
+      restoreTabScroll(next, keptScroll);
       return;
     }
     // The YouTube player's host stays where it is: moving its iframe would load the video again (redesign §7 R2-1).
@@ -1234,6 +1250,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
     }
     root.insertBefore(next, host);
+    restoreTabScroll(next, keptScroll);
   };
 
   /** The YouTube song Practice shows now, if any. */
@@ -2862,6 +2879,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     beginViewIntent();
     navigate(tab);
     window.scrollTo(0, 0);
+    // The content box of the tab scrolls, not the page (redesign §4 screen height amendment).
+    const box = root.querySelector<HTMLElement>('[data-tab-scroll]');
+    if (box) {
+      box.scrollTop = 0;
+    }
   };
 
   /** Reads the takes of every song for My songs; a failure says so on its line and leaves their counts unknown. */

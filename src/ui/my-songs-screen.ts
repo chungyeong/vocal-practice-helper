@@ -50,7 +50,8 @@ export function mySongsScreenMarkup(state: MySongsScreenState): string {
   const songsPart = songs.length === 0
     ? emptyStateMarkup('data-my-songs-empty', 'music', [copy.mySongsEmpty])
     : `<ul class="song-list" data-song-list>${songs.map((song) => songRowMarkup(song, state, copy)).join('')}</ul>`;
-  return `<div class="tab-screen my-songs-screen" data-tab-screen data-my-songs-screen>${header}${message}${songsPart}${warmupGroupMarkup(state.templates, copy)}</div>`;
+  // Redesign 2026-11 §4 screen height amendment: only the content box under the title line scrolls.
+  return `<div class="tab-screen my-songs-screen" data-tab-screen data-my-songs-screen>${header}<div class="tab-scroll" data-tab-scroll>${message}${songsPart}${warmupGroupMarkup(state.templates, copy)}</div></div>`;
 }
 
 /** The popular-song MR list of the add-song sheet (redesign §7 R2-3): the screen it shows and what the list screen holds. */
