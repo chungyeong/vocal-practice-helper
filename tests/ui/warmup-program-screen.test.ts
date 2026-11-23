@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { APP_LOCALES, warmupProgramCopy, type AppLocale } from '../../src/i18n/catalog';
 import type { NoteNotation } from '../../src/ui/note-notation';
 import type { WarmupProgramViewState } from '../../src/ui/warmup-program-controller';
-import { patternRows, updateWarmupProgramLive, warmupProgramKey, warmupProgramMarkup, type WarmupProgramScreenState } from '../../src/ui/warmup-program-screen';
+import { patternRows, updateWarmupProgramLive, warmupProgramKey, warmupProgramMarkup, warmupVerdictState, type WarmupProgramScreenState } from '../../src/ui/warmup-program-screen';
 
 // redesign-2026-11.md §6 R4: the markup of S9 — start screen, step bar and pattern ladder, breathing, gates, end, question.
 const STEPS = ['breathing', 'lip-trill', 'humming', 'siren', 'five-tone', 'cooldown'] as const;
@@ -37,6 +37,13 @@ afterEach(() => {
 
 const actions = (root: ParentNode): string[] => [...root.querySelectorAll('[data-action]')].map((element) => element.getAttribute('data-action') ?? '');
 
+/** The word a chip shows: the one of its words named by its state; every word stays in the chip to keep its room. */
+const shownWord = (chip: Element | null): string => {
+  const state = chip?.getAttribute('data-state') ?? '';
+  return state === '' ? '' : chip?.querySelector(`[data-word="${state}"]`)?.textContent ?? '';
+};
+const words = (chip: Element | null): string[] => [...(chip?.querySelectorAll('[data-word]') ?? [])].map((word) => `${word.getAttribute('data-word')}=${word.textContent}`);
+
 describe('the start screen', () => {
   it('lists the six steps, the range line, the earphones line and the time left, and starts with one button', () => {
     const root = mount(screen({ phase: 'start', stepIndex: 0, remainingSec: 513.75 }));
@@ -56,27 +63,51 @@ describe('the start screen', () => {
 });
 
 describe('a pattern step', () => {
-  it('shows the step bar, the heading, the target, the ladder, the key line and the next key', () => {
+  it('shows the step bar, the heading with the key count, the target, the ladder and the verdict chip', () => {
     const root = mount(screen());
     expect([...root.querySelectorAll('.warmup-step')].map((step) => step.getAttribute('data-state'))).toEqual(['done', 'current', 'todo', 'todo', 'todo', 'todo']);
     expect(root.querySelector('[aria-current="step"] .warmup-step-name')?.textContent).toBe('립트릴');
     expect(root.querySelector('.warmup-step-title')?.textContent).toBe('립트릴 내려오기');
     expect(root.querySelector('[data-warmup-target-note]')?.textContent).toBe('1옥 라');
     expect(root.querySelector('[data-warmup-target-alt]')?.textContent).toBe('A3');
-    expect(root.querySelector('[data-warmup-keyline]')?.textContent).toBe('3 / 11번째 키 · 끝나면 반음 올라가요');
-    expect(root.querySelector('[data-warmup-next]')?.textContent).toBe('다음: 1옥 파 · F3');
+    // Owner feedback 4: the key count sits on the title line, and the card of the next key is gone.
+    expect(root.querySelector('.warmup-title-row > .warmup-step-title + [data-warmup-key-count]')?.textContent).toBe('키 3/11');
+    expect(root.querySelector('[data-warmup-keyline]')).toBeNull();
+    expect(root.querySelector('[data-warmup-next]')).toBeNull();
+    expect(root.textContent).not.toContain('끝나면 반음');
+    expect(root.textContent).not.toContain('다음:');
     expect(root.querySelectorAll('.warmup-row')).toHaveLength(5);
     expect(root.querySelector('[data-live-note]')).not.toBeNull();
-    expect(root.querySelector('[data-live-status]')).not.toBeNull();
+    expect(root.querySelector('[data-warmup-verdict]')).not.toBeNull();
+    // The sentence of the Practice verdict is not on this screen (owner feedback 6).
+    expect(root.querySelector('[data-live-status]')).toBeNull();
     expect(actions(root)).toEqual(['close-warmup-program', 'warmup-skip', 'warmup-pause', 'warmup-stop-here']);
-    expect(root.querySelector('.warmup-stop-hint')?.textContent).toBe(warmupProgramCopy('ko').stopHint);
+    expect(root.querySelector('.warmup-notes .warmup-stop-hint')?.textContent).toBe(warmupProgramCopy('ko').stopHint);
   });
 
-  it('has no stop here on a key that comes down, and says it will go down', () => {
+  it('has no stop here on a key that comes down, and counts the key the same way', () => {
     const root = mount(screen({ keyDirection: 'down', keyNext: 'down', canStopHere: false }));
     expect(actions(root)).not.toContain('warmup-stop-here');
     expect(root.querySelector('.warmup-stop-hint')).toBeNull();
-    expect(root.querySelector('[data-warmup-keyline]')?.textContent).toBe('3 / 11번째 키 · 끝나면 반음 내려가요');
+    expect(root.querySelector('.warmup-notes')).not.toBeNull();
+    expect(root.querySelector('[data-warmup-key-count]')?.textContent).toBe('키 3/11');
+  });
+
+  it('counts the last key of a step as n/n, from the plan of the step', () => {
+    const root = mount(screen({ keyIndex: 10, keyCount: 11, keyNext: 'step-end', canStopHere: false }));
+    expect(root.querySelector('[data-warmup-key-count]')?.textContent).toBe('키 11/11');
+  });
+
+  it('keeps one room of two lines for the message and the stop hint, and gives it to the message when there is one', () => {
+    const copy = warmupProgramCopy('ko');
+    const notes = (state: WarmupProgramScreenState) => [...(mount(state).querySelector('.warmup-notes')?.children ?? [])].map((child) => child.className);
+    expect(notes(screen())).toEqual(['warmup-message', 'warmup-stop-hint']);
+    host?.remove();
+    expect(notes(screen({ message: 'save-failed' }))).toEqual(['warmup-message']);
+    expect(host?.querySelector('.warmup-notes [data-warmup-message]')?.textContent).toBe(copy.saveFailed);
+    host?.remove();
+    expect(notes(screen({ phase: 'paused', canStopHere: false }))).toEqual(['warmup-message']);
+    expect(host?.querySelector('.warmup-notes [data-warmup-message]')?.textContent).toBe(copy.pausedLine);
   });
 
   it('puts a note that comes twice in the pattern on one row of the ladder, in its two columns', () => {
@@ -94,19 +125,60 @@ describe('a pattern step', () => {
     expect(current[0].getAttribute('data-col')).toBe('3');
   });
 
-  it('names what the program is doing: the call, the response, the rest', () => {
+  it('names the call and the response, says nothing in the rest (owner feedback 5), and keeps both words in the chip', () => {
     const copy = warmupProgramCopy('ko');
-    expect(mount(screen({ phase: 'call' })).querySelector('[data-warmup-phase-chip]')?.textContent).toBe(copy.callLabel);
-    host?.remove();
-    expect(mount(screen({ phase: 'response' })).querySelector('[data-warmup-phase-chip]')?.textContent).toBe(copy.responseLabel);
-    host?.remove();
-    expect(mount(screen({ phase: 'rest' })).querySelector('[data-warmup-phase-chip]')?.textContent).toBe(copy.restLabel);
+    const chip = (phase: WarmupProgramViewState['phase']) => {
+      host?.remove();
+      return mount(screen({ phase })).querySelector('[data-warmup-phase-chip]');
+    };
+    expect(shownWord(chip('call'))).toBe(copy.callLabel);
+    expect(shownWord(chip('response'))).toBe(copy.responseLabel);
+    expect(shownWord(chip('rest'))).toBe('');
+    expect(host?.textContent).not.toContain('잠깐 쉬어요');
+    for (const phase of ['call', 'response', 'rest', 'paused'] as const) {
+      expect(words(chip(phase))).toEqual([`call=${copy.callLabel}`, `response=${copy.responseLabel}`]);
+    }
   });
 
-  it('leaves the verdict pill empty and the note unset until a frame of the response says otherwise', () => {
+  it('leaves the verdict chip empty and the note unset until a frame of the response says otherwise, with every verdict word kept for its room', () => {
+    const copy = warmupProgramCopy('ko');
     const root = mount(screen({ phase: 'response' }));
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('');
+    const chip = root.querySelector('[data-warmup-verdict]');
+    expect(shownWord(chip)).toBe('');
+    expect(words(chip)).toEqual([
+      `on=${copy.verdict.on}`, `high=${copy.verdict.high}`, `low=${copy.verdict.low}`,
+      `octave-above=${copy.verdict['octave-above']}`, `octave-below=${copy.verdict['octave-below']}`
+    ]);
     expect(root.querySelector('[data-live-note]')?.textContent).toBe('—');
+  });
+
+  it('turns a judged frame into a short state: on, a direction, an octave, or nothing', () => {
+    const judged = (overrides: Partial<Parameters<typeof warmupVerdictState>[0]>) => warmupVerdictState({ voiced: true, targeted: true, verdict: null, octaveNotice: null, deviationCents: null, ...overrides });
+    expect(judged({ verdict: { step: 'on', direction: null } })).toBe('on');
+    for (const step of ['slightly', 'semitone', 'other'] as const) {
+      expect(judged({ verdict: { step, direction: 'high' } })).toBe('high');
+      expect(judged({ verdict: { step, direction: 'low' } })).toBe('low');
+    }
+    expect(judged({ verdict: { step: 'other', direction: 'high' }, octaveNotice: 'octave-above' })).toBe('octave-above');
+    expect(judged({ verdict: { step: 'on', direction: null }, octaveNotice: 'octave-below' })).toBe('octave-below');
+    // A note whose verdict is not out yet brings no news.
+    expect(judged({ verdict: null })).toBeNull();
+    expect(judged({ voiced: false, verdict: { step: 'on', direction: null } })).toBe('');
+    expect(judged({ targeted: false, verdict: { step: 'on', direction: null } })).toBe('');
+  });
+
+  it('reads an average an octave off as that octave at once, before any verdict or octave notice', () => {
+    const judged = (deviationCents: number, verdict: Parameters<typeof warmupVerdictState>[0]['verdict'] = null) =>
+      warmupVerdictState({ voiced: true, targeted: true, verdict, octaveNotice: null, deviationCents });
+    expect(judged(1_200)).toBe('octave-above');
+    expect(judged(1_150, { step: 'other', direction: 'high' })).toBe('octave-above');
+    expect(judged(1_250)).toBe('octave-above');
+    expect(judged(-1_200)).toBe('octave-below');
+    expect(judged(-1_249, { step: 'other', direction: 'low' })).toBe('octave-below');
+    // Outside the 50-cent band of an octave the verdict decides.
+    expect(judged(1_100, { step: 'other', direction: 'high' })).toBe('high');
+    expect(judged(1_300, { step: 'other', direction: 'high' })).toBe('high');
+    expect(judged(1_100)).toBeNull();
   });
 });
 
@@ -116,6 +188,7 @@ describe('the breathing', () => {
     expect(root.querySelector('[data-warmup-breath-word]')?.textContent).toBe('내쉬기');
     expect(root.querySelector('[data-warmup-breath-count]')?.textContent).toBe('2 / 5회');
     expect(root.querySelector('[data-warmup-ladder]')).toBeNull();
+    expect(root.querySelector('[data-warmup-key-count]')).toBeNull();
     expect(actions(root)).toEqual(['close-warmup-program', 'warmup-skip', 'warmup-pause']);
   });
 });

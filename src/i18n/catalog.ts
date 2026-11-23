@@ -1304,6 +1304,9 @@ export function rangeTestCopy(locale: AppLocale): RangeTestCopy {
 }
 
 /** The copy of the warm-up program S9 (redesign §6 R4). Step ids are those of the program. */
+/** The states of the warm-up verdict chip that have a word (redesign §6 R4, owner feedback 6). */
+export type WarmupVerdictWord = 'on' | 'high' | 'low' | 'octave-above' | 'octave-below';
+
 export interface WarmupProgramCopy {
   title: string;
   /** "남은 시간 6:10"; `time` is already formatted. */
@@ -1315,11 +1318,11 @@ export interface WarmupProgramCopy {
   breathCount(cycle: number, cycles: number): string;
   callLabel: string;
   responseLabel: string;
-  restLabel: string;
   targetLabel: string;
-  /** "3 / 6번째 키 · 끝나면 반음 올라가요"; `next` is where the next key goes, or the end of the step. */
-  keyLine(index: number, total: number, next: 'up' | 'down' | 'step-end'): string;
-  nextLine(note: string): string;
+  /** The count of the key on the step's title line (owner feedback 4), "키 4/9". */
+  keyCount(index: number, total: number): string;
+  /** The short verdict of the warm-up chip (owner feedback 6): a sign, then one or two words. */
+  verdict: Record<WarmupVerdictWord, string>;
   stopHint: string;
   skip: string;
   stopHere: string;
@@ -1369,10 +1372,9 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     breathCount: (cycle, cycles) => `${cycle} / ${cycles}회`,
     callLabel: '들려주는 중',
     responseLabel: '따라 불러요',
-    restLabel: '잠깐 쉬어요',
     targetLabel: '목표',
-    keyLine: (index, total, next) => `${index} / ${total}번째 키 · ${next === 'up' ? '끝나면 반음 올라가요' : next === 'down' ? '끝나면 반음 내려가요' : '이 단계의 마지막 키예요'}`,
-    nextLine: (note) => `다음: ${note}`,
+    keyCount: (index, total) => `키 ${index}/${total}`,
+    verdict: { on: '✓ 맞아요', high: '↑ 높아요', low: '↓ 낮아요', 'octave-above': '↑ 한 옥타브 위', 'octave-below': '↓ 한 옥타브 아래' },
     stopHint: '힘들면 “여기서 멈추기” — 그 음을 내 상한으로 기억해요.',
     skip: '건너뛰기',
     stopHere: '여기서 멈추기',
@@ -1419,10 +1421,9 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     breathCount: (cycle, cycles) => `${cycle} / ${cycles}`,
     callLabel: 'Listen',
     responseLabel: 'Sing along',
-    restLabel: 'Rest',
     targetLabel: 'Target',
-    keyLine: (index, total, next) => `Key ${index} / ${total} · ${next === 'up' ? 'goes up a semitone next' : next === 'down' ? 'goes down a semitone next' : 'last key of this step'}`,
-    nextLine: (note) => `Next: ${note}`,
+    keyCount: (index, total) => `Key ${index}/${total}`,
+    verdict: { on: '✓ On pitch', high: '↑ High', low: '↓ Low', 'octave-above': '↑ Octave high', 'octave-below': '↓ Octave low' },
     stopHint: 'If it is hard, press “Stop here” — that note is kept as your limit.',
     skip: 'Skip',
     stopHere: 'Stop here',
@@ -1469,10 +1470,9 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     breathCount: (cycle, cycles) => `${cycle} / ${cycles}回`,
     callLabel: '聞く',
     responseLabel: '続けて歌う',
-    restLabel: '休む',
     targetLabel: '目標',
-    keyLine: (index, total, next) => `${index} / ${total}キー目 · ${next === 'up' ? '次は半音上' : next === 'down' ? '次は半音下' : '最後のキー'}`,
-    nextLine: (note) => `次: ${note}`,
+    keyCount: (index, total) => `キー ${index}/${total}`,
+    verdict: { on: '✓ 合っています', high: '↑ 高め', low: '↓ 低め', 'octave-above': '↑ 1オクターブ上', 'octave-below': '↓ 1オクターブ下' },
     stopHint: 'つらいときは「ここで止める」で、その音が上限に。',
     skip: 'スキップ',
     stopHere: 'ここで止める',
@@ -1519,10 +1519,9 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     breathCount: (cycle, cycles) => `第 ${cycle} / ${cycles} 次`,
     callLabel: '先听',
     responseLabel: '跟着唱',
-    restLabel: '休息',
     targetLabel: '目标',
-    keyLine: (index, total, next) => `第 ${index} / ${total} 个调 · ${next === 'up' ? '接下来升高半音' : next === 'down' ? '接下来降低半音' : '本步最后一个调'}`,
-    nextLine: (note) => `下一个：${note}`,
+    keyCount: (index, total) => `第 ${index}/${total} 个调`,
+    verdict: { on: '✓ 准确', high: '↑ 偏高', low: '↓ 偏低', 'octave-above': '↑ 高八度', 'octave-below': '↓ 低八度' },
     stopHint: '觉得吃力就按“停在这里”，这个音会记为你的上限。',
     skip: '跳过',
     stopHere: '停在这里',
@@ -1569,10 +1568,9 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     breathCount: (cycle, cycles) => `第 ${cycle} / ${cycles} 次`,
     callLabel: '先聽',
     responseLabel: '跟著唱',
-    restLabel: '休息',
     targetLabel: '目標',
-    keyLine: (index, total, next) => `第 ${index} / ${total} 個調 · ${next === 'up' ? '接下來升高半音' : next === 'down' ? '接下來降低半音' : '本步最後一個調'}`,
-    nextLine: (note) => `下一個：${note}`,
+    keyCount: (index, total) => `第 ${index}/${total} 個調`,
+    verdict: { on: '✓ 準確', high: '↑ 偏高', low: '↓ 偏低', 'octave-above': '↑ 高八度', 'octave-below': '↓ 低八度' },
     stopHint: '覺得吃力就按「停在這裡」，這個音會記為你的上限。',
     skip: '跳過',
     stopHere: '停在這裡',
@@ -1608,7 +1606,7 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     remaining: (time) => `Quedan ${time}`,
     steps: {
       'breathing': { name: 'Respiro', title: 'Respiración', hint: 'Inspira 4 s y espira 8 s con una “sss” larga' },
-      'lip-trill': { name: 'Trino', title: 'Trino de labios, bajando', hint: 'Vibra los labios en sol-fa-mi-re-do. Con voz suave.' },
+      'lip-trill': { name: 'Trino', title: 'Trino de labios', hint: 'Vibra los labios en sol-fa-mi-re-do. Con voz suave.' },
       'humming': { name: 'Tarareo', title: 'Tarareo', hint: 'Boca cerrada, con “mm”.' },
       'siren': { name: 'Sirena', title: 'Sirena', hint: 'Desliza hacia arriba y abajo con “uu”.' },
       'five-tone': { name: 'Cinco', title: 'Cinco notas', hint: 'Con “ah”, una nota clara cada vez.' },
@@ -1619,10 +1617,9 @@ const warmupProgramMessages: Record<AppLocale, WarmupProgramCopy> = {
     breathCount: (cycle, cycles) => `${cycle} de ${cycles}`,
     callLabel: 'Escucha',
     responseLabel: 'Canta',
-    restLabel: 'Pausa',
     targetLabel: 'Objetivo',
-    keyLine: (index, total, next) => `Tono ${index} / ${total} · ${next === 'up' ? 'luego sube un semitono' : next === 'down' ? 'luego baja un semitono' : 'último tono de este paso'}`,
-    nextLine: (note) => `Siguiente: ${note}`,
+    keyCount: (index, total) => `Tono ${index}/${total}`,
+    verdict: { on: '✓ Afinado', high: '↑ Alto', low: '↓ Bajo', 'octave-above': '↑ Octava arriba', 'octave-below': '↓ Octava abajo' },
     stopHint: 'Si cuesta, pulsa «Parar aquí»: esa nota queda como tu límite.',
     skip: 'Saltar',
     stopHere: 'Parar aquí',

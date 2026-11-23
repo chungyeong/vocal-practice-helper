@@ -1,4 +1,6 @@
-import { microphoneGateCopy, rangeTestCopy, warmupProgramCopy, type AppLocale, type WarmupProgramCopy } from '../i18n/catalog';
+import { microphoneGateCopy, rangeTestCopy, warmupProgramCopy, type AppLocale, type WarmupProgramCopy, type WarmupVerdictWord } from '../i18n/catalog';
+import type { LiveVerdict } from '../practice/live-verdict';
+import { octaveSide, type OctaveNotice } from '../practice/target-pitch';
 import { formatRemaining } from '../practice/warmup-program';
 import { formatNoteName, type NoteNotation } from './note-notation';
 import { escapeAttribute, escapeHtml } from './practice-screen';
@@ -92,9 +94,50 @@ function ladderMarkup(state: WarmupProgramScreenState, copy: WarmupProgramCopy):
   return `<div class="warmup-ladder" data-warmup-ladder role="img" aria-label="${escapeAttribute(copy.ladderLabel)}">${rows.join('')}<span class="warmup-playhead" data-warmup-playhead aria-hidden="true"></span></div>`;
 }
 
-function phaseLabel(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
-  const { phase } = state.program;
-  return phase === 'call' ? copy.callLabel : phase === 'response' ? copy.responseLabel : phase === 'rest' ? copy.restLabel : '';
+/** The state of the warm-up verdict chip; '' shows no word. */
+export type WarmupVerdictState = WarmupVerdictWord | '';
+
+const VERDICT_WORDS: readonly WarmupVerdictWord[] = ['on', 'high', 'low', 'octave-above', 'octave-below'];
+
+/**
+ * The short verdict of a judged frame (redesign §6 R4 "화면 높이·자리 개정", owner feedback 6): on, or only the
+ * direction for a near, a semitone or another note; an octave off before the verdict, read from the 0.2 s average
+ * at once (each note of a key starts the verdict and the octave count again, so the notice of Practice would come
+ * too late to last the chip's hold); nothing for a frame with no voice or no target. A voiced frame on a target whose
+ * verdict is not out yet brings no news: null.
+ */
+export function warmupVerdictState(judged: { voiced: boolean; targeted: boolean; verdict: LiveVerdict | null; octaveNotice: OctaveNotice | null; deviationCents: number | null }): WarmupVerdictState | null {
+  if (!judged.voiced || !judged.targeted) {
+    return '';
+  }
+  const octave = judged.octaveNotice ?? octaveSide(judged.deviationCents);
+  if (octave !== null) {
+    return octave;
+  }
+  if (judged.verdict === null) {
+    return null;
+  }
+  if (judged.verdict.step === 'on') {
+    return 'on';
+  }
+  return judged.verdict.direction ?? '';
+}
+
+/** Shows the state on the verdict chip of the shown screen, if it has one. */
+export function setWarmupVerdict(root: ParentNode, state: WarmupVerdictState): void {
+  const chip = root.querySelector<HTMLElement>('[data-warmup-verdict]');
+  if (chip && chip.dataset.state !== state) {
+    chip.dataset.state = state;
+  }
+}
+
+/**
+ * A chip that holds every word it can show in one place and shows the one its state names, so it always takes the
+ * room of its longest word and nothing beside it moves when the word changes (owner feedback 1).
+ */
+function chipMarkup(className: string, attribute: string, state: string, words: ReadonlyArray<readonly [string, string]>): string {
+  const spans = words.map(([key, word]) => `<span class="warmup-chip-word" data-word="${key}">${escapeHtml(word)}</span>`).join('');
+  return `<span class="${className}" ${attribute} data-state="${state}">${spans}</span>`;
 }
 
 function targetParts(state: WarmupProgramScreenState): { primary: string; secondary: string } {
@@ -108,18 +151,17 @@ function targetParts(state: WarmupProgramScreenState): { primary: string; second
 }
 
 function patternBody(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
-  const { program } = state;
+  const { phase } = state.program;
   const target = targetParts(state);
   const rangeCopy = rangeTestCopy(state.locale);
-  const next = program.nextTonic === null ? '' : `<strong class="warmup-next" data-warmup-next>${escapeHtml(copy.nextLine(noteLabel(program.nextTonic, state)))}</strong>`;
-  const keyLine = program.keyNext === null ? '' : copy.keyLine(program.keyIndex + 1, program.keyCount, program.keyNext);
-  const stopHint = program.canStopHere ? `<p class="warmup-stop-hint">${escapeHtml(copy.stopHint)}</p>` : '';
+  // The rest between keys names nothing (owner feedback 5); the chip keeps its room.
+  const phaseChip = chipMarkup('warmup-phase-chip', 'data-warmup-phase-chip', phase === 'call' || phase === 'response' ? phase : '', [['call', copy.callLabel], ['response', copy.responseLabel]]);
+  const verdictChip = chipMarkup('status-pill warmup-verdict', 'data-warmup-verdict', '', VERDICT_WORDS.map((word) => [word, copy.verdict[word]] as const));
   return `<section class="warmup-card" data-warmup-card><div class="warmup-card-head"><div class="warmup-target"><p class="warmup-target-label">${escapeHtml(copy.targetLabel)}</p>`
     + `<p class="warmup-target-note"><span data-warmup-target-note>${escapeHtml(target.primary)}</span> <small data-warmup-target-alt>${escapeHtml(target.secondary)}</small></p></div>`
-    + `<div class="warmup-card-status"><span class="warmup-phase-chip" data-warmup-phase-chip>${escapeHtml(phaseLabel(state, copy))}</span><span class="status-pill warmup-verdict" data-live-status></span></div></div>`
+    + `<div class="warmup-card-status">${phaseChip}${verdictChip}</div></div>`
     + `<p class="warmup-sung"><span class="warmup-sung-label">${escapeHtml(rangeCopy.nowLabel)}</span> <strong data-live-note>${escapeHtml(rangeCopy.none)}</strong></p>`
-    + `${ladderMarkup(state, copy)}</section>`
-    + `<div class="warmup-keyline"><span data-warmup-keyline>${escapeHtml(keyLine)}</span>${next}</div>${stopHint}`;
+    + `${ladderMarkup(state, copy)}</section>`;
 }
 
 function gateBody(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
@@ -133,24 +175,35 @@ function gateBody(state: WarmupProgramScreenState, copy: WarmupProgramCopy): str
     + `<button class="button button-primary" type="button" data-action="warmup-retry">${escapeHtml(gate.retry)}</button></div>`;
 }
 
-function messageLine(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+function messageText(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
   const { phase, message } = state.program;
-  const text = message === 'save-failed' ? copy.saveFailed
+  return message === 'save-failed' ? copy.saveFailed
     : phase === 'paused' ? copy.pausedLine
     : phase === 'loading' ? copy.loading
     : message === 'skipped-step' ? copy.skippedStep
     : '';
-  return `<p class="warmup-message" data-warmup-message role="status">${escapeHtml(text)}</p>`;
+}
+
+function messageLine(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  return `<p class="warmup-message" data-warmup-message role="status">${escapeHtml(messageText(state, copy))}</p>`;
+}
+
+/** One room of two lines under the card: the message when there is one, else the stop hint on a key going up. */
+function notesMarkup(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
+  const stopHint = messageText(state, copy) === '' && state.program.canStopHere ? `<p class="warmup-stop-hint">${escapeHtml(copy.stopHint)}</p>` : '';
+  return `<div class="warmup-notes">${messageLine(state, copy)}${stopHint}</div>`;
 }
 
 function runningBody(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {
-  const { phase, stepIndex } = state.program;
+  const { phase, stepIndex, keyIndex, keyCount } = state.program;
   const step = state.program.planSteps[stepIndex];
   const text = step === undefined ? null : copy.steps[step.id];
-  const heading = text === null ? '' : `<h2 class="warmup-step-title">${escapeHtml(text.title)}</h2><p class="warmup-step-hint">${escapeHtml(text.hint)}</p>`;
+  // The count of the key sits on the title line of a pattern step (owner feedback 4); the breathing has no keys.
+  const count = stepIndex > 0 && keyCount > 0 ? `<span class="warmup-key-count" data-warmup-key-count>${escapeHtml(copy.keyCount(keyIndex + 1, keyCount))}</span>` : '';
+  const heading = text === null ? '' : `<div class="warmup-title-row"><h2 class="warmup-step-title">${escapeHtml(text.title)}</h2>${count}</div><p class="warmup-step-hint">${escapeHtml(text.hint)}</p>`;
   const gate = phase === 'mic-denied' || phase === 'mic-failed' || phase === 'audio-failed';
   const body = gate ? gateBody(state, copy) : stepIndex === 0 ? breathingBody(state, copy) : patternBody(state, copy);
-  return `${stepBar(state, copy)}${heading}${body}${messageLine(state, copy)}`;
+  return `${stepBar(state, copy)}${heading}${body}${notesMarkup(state, copy)}`;
 }
 
 function finishedBody(state: WarmupProgramScreenState, copy: WarmupProgramCopy): string {

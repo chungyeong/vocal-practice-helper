@@ -167,7 +167,8 @@ export function createOctaveNoticeTracker(): OctaveNoticeTracker {
   };
 }
 
-function octaveSide(deviation: number | null): OctaveNotice | null {
+/** The octave a deviation is within 50 cents of, above or below, or null. */
+export function octaveSide(deviation: number | null): OctaveNotice | null {
   if (deviation === null || !Number.isFinite(deviation)) {
     return null;
   }

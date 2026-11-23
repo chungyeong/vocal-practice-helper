@@ -4,14 +4,16 @@ import { APP_LOCALES, warmupProgramCopy, type AppLocale } from '../../src/i18n/c
 // redesign-2026-11.md §6 "R4 구현 기준": the copy of the warm-up program in six languages, with no score, grade or praise.
 const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 const STEPS = ['breathing', 'lip-trill', 'humming', 'siren', 'five-tone', 'cooldown'] as const;
+const VERDICTS = ['on', 'high', 'low', 'octave-above', 'octave-below'] as const;
 
 function lines(locale: AppLocale): string[] {
   const copy = warmupProgramCopy(locale);
-  const { steps, remaining, breathCount, keyLine, nextLine, rangeLine, highestLine, capChange, ...plain } = copy;
+  const { steps, remaining, breathCount, keyCount, verdict, rangeLine, highestLine, capChange, ...plain } = copy;
   return [
     ...Object.values(plain),
     ...STEPS.flatMap((id) => [steps[id].name, steps[id].title, steps[id].hint]),
-    remaining('6:10'), breathCount(2, 5), keyLine(3, 6, 'up'), keyLine(3, 6, 'down'), keyLine(6, 6, 'step-end'), nextLine('F♯3'), rangeLine('C3 ~ D4'), highestLine('E4'), capChange('F4', 'F♯4')
+    ...VERDICTS.map((state) => verdict[state]),
+    remaining('6:10'), breathCount(2, 5), keyCount(3, 6), rangeLine('C3 ~ D4'), highestLine('E4'), capChange('F4', 'F♯4')
   ] as string[];
 }
 
@@ -24,7 +26,6 @@ const SHIPPED: Record<AppLocale, Record<string, unknown>> = {
     breathOut: '내쉬기',
     callLabel: '들려주는 중',
     responseLabel: '따라 불러요',
-    restLabel: '잠깐 쉬어요',
     targetLabel: '목표',
     stopHint: '힘들면 “여기서 멈추기” — 그 음을 내 상한으로 기억해요.',
     skip: '건너뛰기',
@@ -86,10 +87,8 @@ const SHIPPED: Record<AppLocale, Record<string, unknown>> = {
     },
     remaining: '남은 시간 6:10',
     breathCount: '2 / 5회',
-    keyUp: '3 / 6번째 키 · 끝나면 반음 올라가요',
-    keyDown: '3 / 6번째 키 · 끝나면 반음 내려가요',
-    keyEnd: '6 / 6번째 키 · 이 단계의 마지막 키예요',
-    nextLine: '다음: F♯3',
+    keyCount: '키 3/6',
+    verdict: { on: '✓ 맞아요', high: '↑ 높아요', low: '↓ 낮아요', 'octave-above': '↑ 한 옥타브 위', 'octave-below': '↓ 한 옥타브 아래' },
     rangeLine: '내 음역 C3 ~ D4',
     highestLine: '가장 높이 부른 음 E4',
     capChange: '내 상한 F4 → F♯4',
@@ -100,7 +99,6 @@ const SHIPPED: Record<AppLocale, Record<string, unknown>> = {
     breathOut: 'Breathe out',
     callLabel: 'Listen',
     responseLabel: 'Sing along',
-    restLabel: 'Rest',
     targetLabel: 'Target',
     stopHint: 'If it is hard, press “Stop here” — that note is kept as your limit.',
     skip: 'Skip',
@@ -162,10 +160,8 @@ const SHIPPED: Record<AppLocale, Record<string, unknown>> = {
     },
     remaining: '6:10 left',
     breathCount: '2 / 5',
-    keyUp: 'Key 3 / 6 · goes up a semitone next',
-    keyDown: 'Key 3 / 6 · goes down a semitone next',
-    keyEnd: 'Key 6 / 6 · last key of this step',
-    nextLine: 'Next: F♯3',
+    keyCount: 'Key 3/6',
+    verdict: { on: '✓ On pitch', high: '↑ High', low: '↓ Low', 'octave-above': '↑ Octave high', 'octave-below': '↓ Octave low' },
     rangeLine: 'Your range C3 ~ D4',
     highestLine: 'Highest note you sang: E4',
     capChange: 'Your limit F4 → F♯4',
@@ -176,7 +172,6 @@ const SHIPPED: Record<AppLocale, Record<string, unknown>> = {
     breathOut: '吐く',
     callLabel: '聞く',
     responseLabel: '続けて歌う',
-    restLabel: '休む',
     targetLabel: '目標',
     stopHint: 'つらいときは「ここで止める」で、その音が上限に。',
     skip: 'スキップ',
@@ -238,10 +233,8 @@ const SHIPPED: Record<AppLocale, Record<string, unknown>> = {
     },
     remaining: '残り 6:10',
     breathCount: '2 / 5回',
-    keyUp: '3 / 6キー目 · 次は半音上',
-    keyDown: '3 / 6キー目 · 次は半音下',
-    keyEnd: '6 / 6キー目 · 最後のキー',
-    nextLine: '次: F♯3',
+    keyCount: 'キー 3/6',
+    verdict: { on: '✓ 合っています', high: '↑ 高め', low: '↓ 低め', 'octave-above': '↑ 1オクターブ上', 'octave-below': '↓ 1オクターブ下' },
     rangeLine: '私の音域 C3 ~ D4',
     highestLine: '一番高く歌った音 E4',
     capChange: '上限 F4 → F♯4',
@@ -252,7 +245,6 @@ const SHIPPED: Record<AppLocale, Record<string, unknown>> = {
     breathOut: '呼气',
     callLabel: '先听',
     responseLabel: '跟着唱',
-    restLabel: '休息',
     targetLabel: '目标',
     stopHint: '觉得吃力就按“停在这里”，这个音会记为你的上限。',
     skip: '跳过',
@@ -314,10 +306,8 @@ const SHIPPED: Record<AppLocale, Record<string, unknown>> = {
     },
     remaining: '剩余 6:10',
     breathCount: '第 2 / 5 次',
-    keyUp: '第 3 / 6 个调 · 接下来升高半音',
-    keyDown: '第 3 / 6 个调 · 接下来降低半音',
-    keyEnd: '第 6 / 6 个调 · 本步最后一个调',
-    nextLine: '下一个：F♯3',
+    keyCount: '第 3/6 个调',
+    verdict: { on: '✓ 准确', high: '↑ 偏高', low: '↓ 偏低', 'octave-above': '↑ 高八度', 'octave-below': '↓ 低八度' },
     rangeLine: '我的音域 C3 ~ D4',
     highestLine: '唱到的最高音 E4',
     capChange: '我的上限 F4 → F♯4',
@@ -328,7 +318,6 @@ const SHIPPED: Record<AppLocale, Record<string, unknown>> = {
     breathOut: '吐氣',
     callLabel: '先聽',
     responseLabel: '跟著唱',
-    restLabel: '休息',
     targetLabel: '目標',
     stopHint: '覺得吃力就按「停在這裡」，這個音會記為你的上限。',
     skip: '跳過',
@@ -390,10 +379,8 @@ const SHIPPED: Record<AppLocale, Record<string, unknown>> = {
     },
     remaining: '剩餘 6:10',
     breathCount: '第 2 / 5 次',
-    keyUp: '第 3 / 6 個調 · 接下來升高半音',
-    keyDown: '第 3 / 6 個調 · 接下來降低半音',
-    keyEnd: '第 6 / 6 個調 · 本步最後一個調',
-    nextLine: '下一個：F♯3',
+    keyCount: '第 3/6 個調',
+    verdict: { on: '✓ 準確', high: '↑ 偏高', low: '↓ 偏低', 'octave-above': '↑ 高八度', 'octave-below': '↓ 低八度' },
     rangeLine: '我的音域 C3 ~ D4',
     highestLine: '唱到的最高音 E4',
     capChange: '我的上限 F4 → F♯4',
@@ -404,7 +391,6 @@ const SHIPPED: Record<AppLocale, Record<string, unknown>> = {
     breathOut: 'Espira',
     callLabel: 'Escucha',
     responseLabel: 'Canta',
-    restLabel: 'Pausa',
     targetLabel: 'Objetivo',
     stopHint: 'Si cuesta, pulsa «Parar aquí»: esa nota queda como tu límite.',
     skip: 'Saltar',
@@ -440,7 +426,7 @@ const SHIPPED: Record<AppLocale, Record<string, unknown>> = {
       },
       'lip-trill': {
         name: 'Trino',
-        title: 'Trino de labios, bajando',
+        title: 'Trino de labios',
         hint: 'Vibra los labios en sol-fa-mi-re-do. Con voz suave.',
       },
       humming: {
@@ -466,10 +452,8 @@ const SHIPPED: Record<AppLocale, Record<string, unknown>> = {
     },
     remaining: 'Quedan 6:10',
     breathCount: '2 de 5',
-    keyUp: 'Tono 3 / 6 · luego sube un semitono',
-    keyDown: 'Tono 3 / 6 · luego baja un semitono',
-    keyEnd: 'Tono 6 / 6 · último tono de este paso',
-    nextLine: 'Siguiente: F♯3',
+    keyCount: 'Tono 3/6',
+    verdict: { on: '✓ Afinado', high: '↑ Alto', low: '↓ Bajo', 'octave-above': '↑ Octava arriba', 'octave-below': '↓ Octava abajo' },
     rangeLine: 'Tu rango C3 ~ D4',
     highestLine: 'Nota más alta cantada: E4',
     capChange: 'Tu límite F4 → F♯4',
@@ -477,8 +461,8 @@ const SHIPPED: Record<AppLocale, Record<string, unknown>> = {
 };
 
 function shipped(locale: AppLocale): Record<string, unknown> {
-  const { steps, remaining, breathCount, keyLine, nextLine, rangeLine, highestLine, capChange, ...plain } = warmupProgramCopy(locale);
-  return { ...plain, steps, remaining: remaining('6:10'), breathCount: breathCount(2, 5), keyUp: keyLine(3, 6, 'up'), keyDown: keyLine(3, 6, 'down'), keyEnd: keyLine(6, 6, 'step-end'), nextLine: nextLine('F♯3'), rangeLine: rangeLine('C3 ~ D4'), highestLine: highestLine('E4'), capChange: capChange('F4', 'F♯4') };
+  const { steps, remaining, breathCount, keyCount, rangeLine, highestLine, capChange, ...plain } = warmupProgramCopy(locale);
+  return { ...plain, steps, remaining: remaining('6:10'), breathCount: breathCount(2, 5), keyCount: keyCount(3, 6), rangeLine: rangeLine('C3 ~ D4'), highestLine: highestLine('E4'), capChange: capChange('F4', 'F♯4') };
 }
 
 describe('the warm-up program copy', () => {
@@ -497,12 +481,18 @@ describe('the warm-up program copy', () => {
     });
   });
 
-  it.each(APP_LOCALES)('tells the three key lines and the two questions apart in %s', (locale) => {
+  it.each(APP_LOCALES)('tells the five verdicts and the two questions apart, and counts the key with both numbers, in %s', (locale) => {
     const copy = warmupProgramCopy(locale);
-    expect(new Set([copy.keyLine(3, 6, 'up'), copy.keyLine(3, 6, 'down'), copy.keyLine(3, 6, 'step-end')]).size).toBe(3);
+    expect(new Set(VERDICTS.map((state) => copy.verdict[state])).size).toBe(5);
     expect(copy.quitYes).not.toBe(copy.quitNo);
-    expect(copy.keyLine(3, 6, 'up')).toContain('3');
-    expect(copy.keyLine(3, 6, 'up')).toContain('6');
+    expect(copy.keyCount(3, 6)).toContain('3/6');
+    expect(copy.keyCount(10, 11)).toContain('10/11');
+  });
+
+  // Owner feedback 6: a short sign first, so the state reads at a glance; the direction is in the sign.
+  it.each(APP_LOCALES)('starts each verdict with its sign in %s', (locale) => {
+    const { verdict } = warmupProgramCopy(locale);
+    expect(VERDICTS.map((state) => verdict[state].slice(0, 2))).toEqual(['✓ ', '↑ ', '↓ ', '↑ ', '↓ ']);
   });
 
   it.each(APP_LOCALES)('has no score, grade or praise in %s', (locale) => {
@@ -528,9 +518,8 @@ describe('the warm-up program copy', () => {
     expect(copy.steps.siren.hint).toBe('“우—”로 미끄러지듯 올라갔다 내려와요.');
     expect(copy.steps['five-tone'].hint).toBe('“아”로 또박또박.');
     expect(copy.steps.cooldown.hint).toBe('편하게 내려오며 마무리해요.');
-    expect(copy.keyLine(3, 6, 'up')).toBe('3 / 6번째 키 · 끝나면 반음 올라가요');
-    expect(copy.keyLine(8, 11, 'down')).toBe('8 / 11번째 키 · 끝나면 반음 내려가요');
-    expect(copy.nextLine('1옥 솔#')).toBe('다음: 1옥 솔#');
+    expect(copy.keyCount(4, 9)).toBe('키 4/9');
+    expect(copy.verdict).toEqual({ on: '✓ 맞아요', high: '↑ 높아요', low: '↓ 낮아요', 'octave-above': '↑ 한 옥타브 위', 'octave-below': '↓ 한 옥타브 아래' });
     expect(copy.stopHint).toBe('힘들면 “여기서 멈추기” — 그 음을 내 상한으로 기억해요.');
     expect(copy.skip).toBe('건너뛰기');
     expect(copy.stopHere).toBe('여기서 멈추기');
