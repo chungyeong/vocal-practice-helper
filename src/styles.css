@@ -139,7 +139,7 @@ a { display: inline-flex; align-items: center; min-block-size: var(--control-hei
   align-content: center;
   gap: var(--space-3);
   margin-inline: auto;
-  padding: max(var(--space-8), env(safe-area-inset-top, 0px)) max(var(--space-5), env(safe-area-inset-right, 0px)) max(var(--space-8), env(safe-area-inset-bottom, 0px)) max(var(--space-5), env(safe-area-inset-left, 0px));
+  padding: max(var(--space-8), env(safe-area-inset-top, 0px)) max(var(--space-5), env(safe-area-inset-right, 0px)) max(var(--space-8), var(--safe-bottom)) max(var(--space-5), env(safe-area-inset-left, 0px));
 }
 
 .boot-screen p, .boot-screen h1 { margin: 0; }
@@ -159,8 +159,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 
 /* Native app ads 3: the Android banner's reported height, plus the bottom system-bar inset only while a
    banner is reported, stays free below the page and its fixed dialogs. */
-:root { --native-ad-reserved: 0px; }
-:root[data-native-ad-visible] { --native-ad-reserved: calc(var(--native-ad-inset, 0px) + env(safe-area-inset-bottom, 0px)); }
+/* Redesign 2026-11 §5-1 하단 여백 개정 (owner feedback 17): --safe-bottom is the bottom system bar. A bottom control
+   keeps --bottom-gap (12 px) above whatever is under it, the system bar or the banner, and nothing more with nothing
+   under it (a browser). --below-controls is the system bar a bottom control still has to clear itself: none while the
+   banner shows, as the page already keeps the banner and the bar under it free. */
+:root {
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --native-ad-reserved: 0px;
+  --below-controls: var(--safe-bottom);
+  --bottom-gap: min(max(var(--native-ad-reserved), var(--safe-bottom)), 0.75rem);
+}
+:root[data-native-ad-visible] { --native-ad-reserved: calc(var(--native-ad-inset, 0px) + var(--safe-bottom)); --below-controls: 0px; }
 
 /* Redesign 2026-11 §5-1 R1-1: the page draws under the system bars (viewport-fit=cover, Android 15+ edge to edge),
    so every screen keeps its first and last rows and its sides inside the safe area. Without a banner the bottom
@@ -169,7 +178,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   inline-size: min(100%, var(--page-width));
   min-block-size: 100vh;
   margin-inline: auto;
-  padding: max(var(--space-6), env(safe-area-inset-top, 0px)) max(var(--space-5), env(safe-area-inset-right, 0px)) calc(var(--space-12) + max(var(--native-ad-reserved), env(safe-area-inset-bottom, 0px))) max(var(--space-5), env(safe-area-inset-left, 0px));
+  padding: max(var(--space-6), env(safe-area-inset-top, 0px)) max(var(--space-5), env(safe-area-inset-right, 0px)) calc(var(--space-12) + max(var(--native-ad-reserved), var(--safe-bottom))) max(var(--space-5), env(safe-area-inset-left, 0px));
   background: var(--color-page);
   color: var(--color-ink);
 }
@@ -375,7 +384,7 @@ h2 {
   min-block-size: 0;
   overflow: hidden;
   /* The tab bar is its height plus its top hairline. */
-  padding-block-end: calc(var(--tab-bar-height) + var(--border-hairline) + max(var(--native-ad-reserved), env(safe-area-inset-bottom, 0px)));
+  padding-block-end: calc(var(--tab-bar-height) + var(--border-hairline) + max(var(--native-ad-reserved), var(--safe-bottom)) + var(--bottom-gap));
 }
 .tab-screen { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-5); min-block-size: 0; }
 .tab-screen > .tab-header { flex: 0 0 auto; }
@@ -409,7 +418,7 @@ h2 {
   block-size: 100dvh;
   min-block-size: 0;
   overflow: hidden;
-  padding-block-end: max(var(--native-ad-reserved), env(safe-area-inset-bottom, 0px));
+  padding-block-end: max(var(--native-ad-reserved), var(--safe-bottom));
 }
 .app-shell[data-view="take-review"] > .notebook-header, .app-shell[data-view="result-audio"] > .notebook-header, .app-shell[data-view="result-video"] > .notebook-header { flex: 0 0 auto; }
 .result-page[data-result-scroll] {
@@ -533,11 +542,10 @@ h2 {
   inline-size: min(100%, var(--page-width));
   min-block-size: var(--tab-bar-height);
   margin-inline: auto;
-  padding: 0 max(var(--space-1), env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(var(--space-1), env(safe-area-inset-left, 0px));
+  padding: 0 max(var(--space-1), env(safe-area-inset-right, 0px)) calc(var(--below-controls) + var(--bottom-gap)) max(var(--space-1), env(safe-area-inset-left, 0px));
   border-block-start: var(--border-hairline) solid var(--color-line);
   background: var(--color-surface-raised);
 }
-:root[data-native-ad-visible] .tab-bar { padding-block-end: 0; }
 .tab-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem; min-inline-size: 0; min-block-size: var(--tab-bar-height); padding: var(--space-1) 0; border: 0; background: transparent; color: var(--color-ink-muted); font: inherit; font-size: var(--text-xs); font-weight: 750; white-space: nowrap; }
 .tab-button[aria-current="page"] { color: var(--color-primary); }
 .tab-button:disabled { cursor: not-allowed; opacity: 0.55; }
@@ -600,7 +608,7 @@ input, select {
 .practice-key-stepper output { display: grid; place-items: center; min-block-size: var(--control-height); color: var(--color-ink); font-size: var(--text-sm); font-weight: 800; white-space: nowrap; }
 .key-stepper-button { min-inline-size: var(--control-height); min-block-size: var(--control-height); padding-inline: 0; font-size: var(--text-lg); }
 .key-reset { min-block-size: var(--control-height); padding-inline: var(--space-2); color: var(--color-ink-muted); font-size: var(--text-xs); }
-.confirm-dialog { position: fixed; inset-inline: 50%; inset-block-end: calc(var(--space-6) + max(var(--native-ad-reserved), env(safe-area-inset-bottom, 0px))); z-index: 2; inline-size: min(calc(100% - var(--space-10)), 34rem); transform: translateX(-50%); padding: var(--space-6); border: var(--border-hairline) solid var(--color-line-strong); border-radius: var(--radius-xl); background: var(--color-surface-raised); box-shadow: var(--shadow-raised); }
+.confirm-dialog { position: fixed; inset-inline: 50%; inset-block-end: calc(var(--space-6) + max(var(--native-ad-reserved), var(--safe-bottom))); z-index: 2; inline-size: min(calc(100% - var(--space-10)), 34rem); transform: translateX(-50%); padding: var(--space-6); border: var(--border-hairline) solid var(--color-line-strong); border-radius: var(--radius-xl); background: var(--color-surface-raised); box-shadow: var(--shadow-raised); }
 .confirm-dialog h2 { margin-block: var(--space-2); }
 .confirm-dialog p:not(.kicker) { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 .confirm-dialog p.dialog-message { margin-block-start: var(--space-3); color: var(--color-danger); }
@@ -693,7 +701,7 @@ input, select {
 .youtube-player-host iframe { display: block; inline-size: 100%; block-size: 100%; border: 0; }
 /* Nothing lies over the player: a sheet, a dialog and their backdrops start below it. */
 .app-shell[data-youtube-player] .sheet-layer, .app-shell[data-youtube-player] .dialog-backdrop { inset-block-start: var(--practice-media-bottom, 0px); }
-.app-shell[data-youtube-player] .confirm-dialog { max-block-size: calc(100dvh - var(--practice-media-bottom, 0px) - 2 * var(--space-6) - max(var(--native-ad-reserved), env(safe-area-inset-bottom, 0px))); overflow-y: auto; }
+.app-shell[data-youtube-player] .confirm-dialog { max-block-size: calc(100dvh - var(--practice-media-bottom, 0px) - 2 * var(--space-6) - max(var(--native-ad-reserved), var(--safe-bottom))); overflow-y: auto; }
 
 .practice-screen > .practice-lane, .practice-lane-scroll > .practice-lane { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 12.5rem; padding: var(--space-3); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); }
 /* The page is as high as the screen: below 700 px the lane gives way down to 140 px, then only the lane scrolls,
@@ -758,7 +766,7 @@ input, select {
 
 /* The transport: the section, play, record and settings in one row; 4.5625rem high, or the bottom inset in place of
    its 0.5rem bottom padding when that is larger. */
-.practice-transport { position: sticky; inset-block-end: 0; z-index: 2; display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr) minmax(0, 1fr); align-items: center; justify-items: center; gap: var(--space-1); margin-inline: calc(var(--space-4) * -1); padding-block-start: var(--space-2); padding-block-end: max(var(--space-2), env(safe-area-inset-bottom, 0px)); padding-inline: var(--space-2); border-block-start: var(--border-hairline) solid var(--color-line); background: var(--color-page); }
+.practice-transport { position: sticky; inset-block-end: 0; z-index: 2; display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr) minmax(0, 1fr); align-items: center; justify-items: center; gap: var(--space-1); margin-inline: calc(var(--space-4) * -1); padding-block-start: var(--space-2); padding-block-end: max(var(--space-2), calc(var(--below-controls) + var(--bottom-gap))); padding-inline: var(--space-2); border-block-start: var(--border-hairline) solid var(--color-line); background: var(--color-page); }
 /* Free sing (redesign §4 R1-4) has only recording and the settings. */
 .practice-transport-free { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .transport-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem; inline-size: 100%; min-inline-size: var(--control-height); min-block-size: var(--control-height); padding: var(--space-1); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--color-ink); font-size: var(--text-xs); font-weight: 750; line-height: 1.3; }
@@ -787,7 +795,7 @@ input, select {
 .sheet-layer { position: fixed; inset: 0; z-index: 3; display: flex; flex-direction: column; justify-content: flex-end; }
 .sheet-layer[hidden] { display: none; }
 .sheet-backdrop { position: absolute; inset: 0; background: var(--color-scrim); opacity: 0.48; }
-.bottom-sheet { position: relative; display: flex; flex-direction: column; inline-size: min(100%, var(--page-width)); max-block-size: 85%; margin-inline: auto; padding-block-end: env(safe-area-inset-bottom, 0px); border: var(--border-hairline) solid var(--color-line); border-block-end: 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--color-surface-raised); box-shadow: var(--shadow-raised); }
+.bottom-sheet { position: relative; display: flex; flex-direction: column; inline-size: min(100%, var(--page-width)); max-block-size: 85%; margin-inline: auto; padding-block-end: calc(var(--safe-bottom) + var(--bottom-gap)); border: var(--border-hairline) solid var(--color-line); border-block-end: 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--color-surface-raised); box-shadow: var(--shadow-raised); }
 /* Redesign 2026-11 §5-1 시안 (redesign-mockups/png/AddSong.png): a 24 px top radius and a grab line above the title. */
 .bottom-sheet { border-radius: 1.5rem 1.5rem 0 0; }
 .bottom-sheet::before { content: ""; flex: 0 0 auto; inline-size: 2.5rem; block-size: 0.25rem; margin: var(--space-2) auto 0; border-radius: 0.125rem; background: var(--color-line-strong); opacity: 0.5; }
@@ -974,7 +982,7 @@ input, select {
 .launch-ad-frame iframe { display: block; inline-size: 100%; block-size: 15rem; border: 0; background: var(--color-surface); }
 
 @media (min-width: 44rem) {
-  .app-shell { padding: max(var(--space-8), env(safe-area-inset-top, 0px)) max(var(--space-10), env(safe-area-inset-right, 0px)) calc(var(--space-16) + max(var(--native-ad-reserved), env(safe-area-inset-bottom, 0px))) max(var(--space-10), env(safe-area-inset-left, 0px)); }
+  .app-shell { padding: max(var(--space-8), env(safe-area-inset-top, 0px)) max(var(--space-10), env(safe-area-inset-right, 0px)) calc(var(--space-16) + max(var(--native-ad-reserved), var(--safe-bottom))) max(var(--space-10), env(safe-area-inset-left, 0px)); }
   .button-wide { inline-size: auto; min-inline-size: 13rem; }
 }
 
@@ -1040,7 +1048,7 @@ button.compare-card { cursor: pointer; }
 .compare-change-mark { text-align: center; }
 .compare-changes li[data-change-mark="✓"] .compare-change-mark { color: var(--color-primary); }
 .compare-changes li[data-change-mark="▲"] .compare-change-mark { color: var(--color-review-high); }
-.compare-transport { position: sticky; inset-block-end: 0; display: flex; align-items: center; justify-content: space-around; gap: var(--space-4); padding: var(--space-3) 0 max(var(--space-3), env(safe-area-inset-bottom, 0px)); border-block-start: var(--border-hairline) solid var(--color-line); background: var(--color-page); }
+.compare-transport { position: sticky; inset-block-end: 0; display: flex; align-items: center; justify-content: space-around; gap: var(--space-4); padding: var(--space-3) 0 max(var(--space-3), calc(var(--below-controls) + var(--bottom-gap))); border-block-start: var(--border-hairline) solid var(--color-line); background: var(--color-page); }
 .compare-transport-button { display: grid; place-items: center; inline-size: var(--control-height); block-size: var(--control-height); border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
 .compare-transport-button[aria-pressed="true"] { color: var(--color-primary); }
 .compare-transport-play { inline-size: 4rem; block-size: 4rem; background: var(--color-primary); color: var(--color-on-primary); }
@@ -1049,7 +1057,10 @@ button.compare-card { cursor: pointer; }
 /* §4 "화면 높이 개정" for S10: the screen is exactly the height of the screen and the page never scrolls; the header and
    the footer stay, and the seven cells of the ladder share what the body has left. Only the body scrolls, and only
    when even its least does not fit (a large system font). */
-.range-test { display: flex; flex-direction: column; block-size: calc(100vh - var(--native-ad-reserved)); block-size: calc(100dvh - var(--native-ad-reserved)); min-block-size: 0; overflow: hidden; inline-size: min(100%, var(--page-width)); margin-inline: auto; padding-block-start: env(safe-area-inset-top, 0px); color: var(--color-ink); }
+.range-test { display: flex; flex-direction: column; block-size: calc(100vh - var(--native-ad-reserved)); block-size: calc(100dvh - var(--native-ad-reserved)); min-block-size: 0; overflow: hidden; inline-size: min(100%, var(--page-width)); margin-inline: auto; padding-block: env(safe-area-inset-top, 0px) calc(var(--below-controls) + var(--bottom-gap)); color: var(--color-ink); }
+/* Its content box is the height left between the system bars and the bottom gap (§5-1 하단 여백 개정), which the
+   short-screen rules below measure, not the height of the screen. */
+.range-test { container: range-test / size; }
 .range-header, .range-footer { flex: 0 0 auto; }
 .range-header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-2), env(safe-area-inset-left, 0px)); }
 .range-close { color: inherit; }
@@ -1084,7 +1095,7 @@ button.compare-card { cursor: pointer; }
 .range-dot-strain { background: var(--color-range-strain); }
 .range-record-note { color: var(--color-ink-muted); }
 .range-recommend { font-size: var(--text-lg); font-weight: 800; }
-.range-footer { display: grid; gap: var(--space-2); padding: var(--space-2) max(var(--space-4), env(safe-area-inset-right, 0px)) max(var(--space-4), env(safe-area-inset-bottom, 0px)) max(var(--space-4), env(safe-area-inset-left, 0px)); }
+.range-footer { display: grid; gap: var(--space-2); padding: var(--space-2) max(var(--space-4), env(safe-area-inset-right, 0px)) max(0px, calc(var(--space-4) - var(--below-controls) - var(--bottom-gap))) max(var(--space-4), env(safe-area-inset-left, 0px)); }
 .range-footer > * { min-inline-size: 0; margin: 0; }
 .range-message { min-block-size: 1.4em; color: var(--color-ink); font-weight: 750; }
 .range-safety { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-sm); }
@@ -1098,7 +1109,10 @@ button.compare-card { cursor: pointer; }
 /* §6 R4 "화면 높이·자리 개정" (owner feedback 2, 1-a): the screen is exactly the height of the screen and the page never
    scrolls; the header stays at the top and the footer at the bottom, and the body between them takes what is left. Only
    the body scrolls, and only when even its least does not fit (a large system font). */
-.warmup-program { display: flex; flex-direction: column; block-size: calc(100vh - var(--native-ad-reserved)); block-size: calc(100dvh - var(--native-ad-reserved)); min-block-size: 0; overflow: hidden; inline-size: min(100%, var(--page-width)); margin-inline: auto; padding-block-start: env(safe-area-inset-top, 0px); color: var(--color-ink); }
+.warmup-program { display: flex; flex-direction: column; block-size: calc(100vh - var(--native-ad-reserved)); block-size: calc(100dvh - var(--native-ad-reserved)); min-block-size: 0; overflow: hidden; inline-size: min(100%, var(--page-width)); margin-inline: auto; padding-block: env(safe-area-inset-top, 0px) calc(var(--below-controls) + var(--bottom-gap)); color: var(--color-ink); }
+/* Its content box is the height left between the system bars and the bottom gap (§5-1 하단 여백 개정), which the
+   short-screen rules below measure, not the height of the screen. */
+.warmup-program { container: warmup-program / size; }
 .warmup-header, .warmup-footer { flex: 0 0 auto; }
 .warmup-header { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "close title" ". remaining"; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-2), env(safe-area-inset-left, 0px)); }
 .warmup-close { grid-area: close; color: inherit; }
@@ -1191,20 +1205,20 @@ button.compare-card { cursor: pointer; }
 .warmup-gate > * { margin: 0; }
 .warmup-gate h2 { font-size: var(--text-lg); }
 .warmup-gate > p:not(.kicker) { color: var(--color-ink-muted); font-size: var(--text-sm); }
-.warmup-footer { position: sticky; inset-block-end: 0; z-index: 1; background: var(--color-page); display: grid; gap: var(--space-2); padding: var(--space-2) max(var(--space-4), env(safe-area-inset-right, 0px)) max(var(--space-4), env(safe-area-inset-bottom, 0px)) max(var(--space-4), env(safe-area-inset-left, 0px)); border-block-start: var(--border-hairline) solid var(--color-line); }
+.warmup-footer { position: sticky; inset-block-end: 0; z-index: 1; background: var(--color-page); display: grid; gap: var(--space-2); padding: var(--space-2) max(var(--space-4), env(safe-area-inset-right, 0px)) max(0px, calc(var(--space-4) - var(--below-controls) - var(--bottom-gap))) max(var(--space-4), env(safe-area-inset-left, 0px)); border-block-start: var(--border-hairline) solid var(--color-line); }
 .warmup-footer > * { min-inline-size: 0; margin: 0; }
 /* While the program runs the footer is as tall with "resume" or a gate's button as with the round pause (owner feedback 1). */
 .warmup-program:not([data-warmup-phase="start"]):not([data-warmup-phase="finished"]) .warmup-footer { grid-auto-rows: minmax(4rem, auto); align-items: center; }
-/* A short screen (360×640 and below) tightens the spaces, the target and the ladder rows so a key still fits whole. */
-@media (max-height: 41.25rem) {
+/* A short screen (660 px left and below) tightens the spaces, the target and the ladder rows so a key still fits whole. */
+@container warmup-program (max-height: 41.25rem) {
   .warmup-header { padding-block: var(--space-2) var(--space-1); }
   .warmup-body { gap: var(--space-2); padding-block: var(--space-2); }
   .warmup-card { gap: var(--space-2); padding: var(--space-3); }
   .warmup-card .warmup-verdict { padding-block: var(--space-1); }
   .warmup-ladder { --warmup-row-min: 0.875rem; }
 }
-/* The shortest checked screens (568 px): a smaller target and 12 px ladder rows. */
-@media (max-height: 37.5rem) {
+/* The shortest checked screens (600 px left and below): a smaller target and 12 px ladder rows. */
+@container warmup-program (max-height: 37.5rem) {
   .warmup-card .warmup-target-note { font-size: 2rem; }
   .warmup-ladder { --warmup-row-min: 0.75rem; }
 }
@@ -1462,20 +1476,20 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .range-instruction { font-size: 1.375rem; font-weight: 800; }
 /* The seven cells share the height of the main row, 44 px each at the most and --range-cell-min at the least. */
 .range-ladder { grid-template-rows: repeat(7, minmax(var(--range-cell-min, 1.5rem), 2.75rem)); align-content: center; }
-/* A short screen (360×640 and below) tightens the spaces and lets the cells get smaller. */
-/* A screen up to 720 px tall sets each row of the summary being measured on one line: its dot, its name, its note.
+/* A short screen (660 px left and below) tightens the spaces and lets the cells get smaller. */
+/* A screen with up to 720 px left sets each row of the summary being measured on one line: its dot, its name, its note.
    The name keeps three characters at the least and ellipsizes; a note too long for the rest wraps in its cell. */
-@media (max-height: 45rem) {
+@container range-test (max-height: 45rem) {
   .range-summary[data-range-summary] { grid-template-columns: auto minmax(3em, 1fr) auto; align-items: center; column-gap: var(--space-2); row-gap: var(--space-1); padding: var(--space-2) var(--space-3); }
   .range-summary[data-range-summary] > .range-summary-row { display: contents; }
   .range-summary[data-range-summary] .range-summary-value { min-inline-size: 0; font-size: var(--text-base); text-align: end; }
 }
-@media (max-height: 41.25rem) {
+@container range-test (max-height: 41.25rem) {
   .range-header { padding-block: var(--space-2) var(--space-1); }
   .range-body { gap: var(--space-2); padding-block: var(--space-2); }
   .range-body > .range-main { --range-cell-min: 1.125rem; }
 }
-@media (max-height: 37.5rem) {
+@container range-test (max-height: 37.5rem) {
   .range-body > .range-main { --range-cell-min: 1rem; }
   .range-footer { gap: var(--space-1); padding-block-start: var(--space-1); }
   .range-safety { padding-block: var(--space-2); }

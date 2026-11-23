@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { entrancesEnded } from './entrances.mjs';
+import { barBottom, bottomGapProblems, setBottomInset } from './bottom-inset.mjs';
 import { SAVED_WARMUP } from './saved-warmup.mjs';
 
 // Redesign 2026-11 §4 "화면 높이 개정" (owner feedback 2 and 1-a) in the production build: a tab screen (Home, My songs,
@@ -180,4 +181,38 @@ test('keeps the page the height of the screen while a song far down the list is 
   expect(shown.pageOverflow).toBeLessThanOrEqual(0.5);
   await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
   expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
+// Redesign 2026-11 §5-1 하단 여백 개정 (owner feedback 17): the tab bar keeps its buttons 12 px above a bottom system bar
+// or a banner, and where they were with nothing under it; the content box still ends above the tab bar.
+test('keeps the tab buttons 12 px above a bottom system bar or a banner, and where they were with nothing under them', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/');
+  await open(page, 'home');
+  const alone = await barBottom(page, '[data-tab-bar]');
+  expect(alone.content).toBeCloseTo(800, 0);
+  const problems = [...await bottomGapProblems(page, '[data-tab-bar]', 24), ...await bottomGapProblems(page, '[data-tab-bar]', 24, 50)];
+  for (const [inset, banner] of [[24, 0], [24, 50]]) {
+    await setBottomInset(page, inset, banner);
+    const fit = await layout(page);
+    if (fit.boxBottom > fit.tabBarTop + 0.5 || fit.pageOverflow > 0.5) {
+      problems.push(`${inset} px system bar, ${banner} px banner: ${JSON.stringify(fit)}`);
+    }
+  }
+  expect(problems).toEqual([]);
+});
+
+test('keeps every tab screen in the screen at 360×640 with a 48 px bottom system bar', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto('/');
+  const problems = [];
+  for (const screen of ['home', 'my-songs', 'history']) {
+    await open(page, screen);
+    await setBottomInset(page, 48);
+    const fit = await layout(page);
+    if (fit.pageOverflow > 0.5 || fit.boxBottom > fit.tabBarTop + 0.5) {
+      problems.push(`${screen}: ${JSON.stringify(fit)}`);
+    }
+  }
+  expect(problems).toEqual([]);
 });

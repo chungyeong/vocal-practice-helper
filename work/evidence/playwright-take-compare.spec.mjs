@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { entrancesEnded } from './entrances.mjs';
+import { bottomGapProblems } from './bottom-inset.mjs';
 import { Buffer } from 'node:buffer';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -769,4 +770,16 @@ test.describe('the layer above a YouTube player', () => {
     expect(await topAt()).toBe('player');
     await expect(page.locator('[data-youtube-player-host] iframe')).toHaveCount(1);
   });
+});
+
+// Redesign 2026-11 §5-1 하단 여백 개정 (owner feedback 17): the transport of the comparison keeps its buttons 12 px above
+// a bottom system bar.
+test('keeps the transport of the comparison 12 px above a bottom system bar', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await seedStore(page, seededLibrary());
+  await openFullScreenFromMySongs(page, 'now');
+  await page.locator('[data-action="review-compare"]').click();
+  await expect(layer(page)).toBeVisible();
+  await entrancesEnded(page);
+  expect(await bottomGapProblems(page, '.compare-transport', 24)).toEqual([]);
 });
