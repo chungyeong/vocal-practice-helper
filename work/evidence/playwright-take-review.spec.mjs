@@ -521,4 +521,36 @@ test.describe('a past take, full screen', () => {
     await expect(page.locator('[data-take-review]')).toHaveCount(0);
     await expect(page.locator('[data-take-summary]')).toBeVisible();
   });
+
+  // Redesign 2026-11 §4 "화면 높이 개정", 결과·비교: the result page of a whole recording keeps the page in the screen and
+  // scrolls only the box under its header, at every checked size.
+  test('keeps the result page of a free sing recording in the screen, with only its box scrolling', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto('/');
+    await page.locator('[data-action="start-free-sing"]').click();
+    await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
+    await pressRecord(page);
+    await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'recording');
+    await page.waitForTimeout(1_200);
+    await recordButton(page).click();
+    await expect(currentView(page)).toHaveAttribute('data-view', 'result-audio', { timeout: 15_000 });
+
+    const problems = [];
+    for (const [width, height] of [[360, 800], [390, 844], [412, 915], [360, 700], [360, 640], [360, 568], [320, 568]]) {
+      await page.setViewportSize({ width, height });
+      const fit = await page.evaluate(() => {
+        const box = document.querySelector('[data-result-scroll]');
+        box?.scrollTo(0, box.scrollHeight);
+        const remove = document.querySelector('[data-action="request-delete-recording"]').getBoundingClientRect();
+        const header = document.querySelector('.app-shell > .notebook-header').getBoundingClientRect();
+        const fitted = { pageOverflow: document.scrollingElement.scrollHeight - innerHeight, headerTop: header.top, removeBottom: remove.bottom, boxBottom: box?.getBoundingClientRect().bottom ?? null, innerHeight };
+        box?.scrollTo(0, 0);
+        return fitted;
+      });
+      if (fit.pageOverflow > 0.5 || fit.boxBottom === null || fit.boxBottom > fit.innerHeight + 0.5 || fit.headerTop < 0 || fit.removeBottom > fit.boxBottom + 0.5) {
+        problems.push(`${width}×${height}: ${JSON.stringify(fit)}`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
 });
