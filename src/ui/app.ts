@@ -212,6 +212,8 @@ const LIVE_CURVE_STROKE: Readonly<Record<LiveCurveClass, { width: string; radius
 };
 /** How long a new state of the warm-up verdict chip has to last before it shows (redesign §6 R4, owner feedback 6). */
 const WARMUP_VERDICT_HOLD_MS = 500;
+/** The box a tab screen or a full screen result scrolls in, as the page does not (redesign §4 screen height amendment). */
+const SCROLL_BOX = '[data-tab-scroll], [data-result-scroll]';
 const TEMPO_PERCENT_MIN = 50;
 const TEMPO_PERCENT_MAX = 100;
 const TEMPO_PERCENT_STEP = 5;
@@ -1154,7 +1156,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const focusedSelection = sheetShown ? focusedTextSelectionOf(root) : null;
     releaseYouTubePlayer();
     replacingPage = true;
-    showView(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, resultOrigin === 'settings', {
+    const keptScroll = showView(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, resultOrigin === 'settings', {
       openingId: openingSavedRecordingId(),
       deletingIds: recordingDeletionsInFlight,
       pendingDeletionId: pendingSavedRecordingDeletion?.id ?? null
@@ -1176,6 +1178,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       writeStatusLine(root, view, recordModeLine());
     }
     markRecordingLine();
+    // Put back once the page holds its final words: a box still in the source language may be too short to scroll to it.
+    restoreBoxScroll(keptScroll);
     if (isTabView(view)) {
       applyTabScreenState(focusedSheetControl, focusedSelection);
     }
@@ -1209,12 +1213,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange, locale, noteNotation));
   };
 
-  const restoreTabScroll = (shown: HTMLElement, scrollTop: number) => {
-    // Only a scrolled box is looked for: a screen that is no tab, such as a long result, is not searched.
+  const restoreBoxScroll = (scrollTop: number) => {
+    // Only a scrolled box is looked for: a screen that has none, such as Practice, is not searched.
     if (scrollTop <= 0) {
       return;
     }
-    const box = shown.querySelector<HTMLElement>('[data-tab-scroll]');
+    const box = root.querySelector<HTMLElement>(SCROLL_BOX);
     if (box) {
       box.scrollTop = scrollTop;
     }
@@ -1227,28 +1231,28 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   /**
    * Shows a rendered view. A redraw of My songs changes the page in place, so the open row and a name being typed keep
    * their field, focus, caret and composition (redesign §4 R1-4); any other render replaces the page. A new screen comes
-   * in, and a redraw while it comes in goes on with its entrance (redesign §9-10).
+   * in, and a redraw while it comes in goes on with its entrance (redesign §9-10). Returns where the box of a redrawn
+   * tab or full screen result was scrolled, for the render to put back (0 when there is nothing to put back).
    */
-  const showView = (next: HTMLElement) => {
+  const showView = (next: HTMLElement): number => {
     const current = root.firstElementChild;
     const now = performance.now();
-    // A redraw of the same tab keeps where its content box was scrolled (redesign §4 screen height amendment).
-    const keptScroll = current instanceof HTMLElement && current.dataset.view === view && isTabView(view)
-      ? current.querySelector<HTMLElement>('[data-tab-scroll]')?.scrollTop ?? 0
+    // A redraw of the same tab or full screen result keeps where its box was scrolled (redesign §4 screen height amendment).
+    const keptScroll = current instanceof HTMLElement && current.dataset.view === view && (isTabView(view) || isResultView(view))
+      ? current.querySelector<HTMLElement>(SCROLL_BOX)?.scrollTop ?? 0
       : 0;
     viewEntrance = nextViewEntrance(viewEntrance, shownView, view, isTabView, now);
     shownView = view;
     if (view === 'my-songs' && root.childElementCount === 1 && current instanceof HTMLElement && current.dataset.view === 'my-songs') {
       carryEntrances(current, next);
       patchNode(current, next);
-      return;
+      return 0;
     }
     applyViewEntrance(next, viewEntrance, now);
     const host = youtubeHost?.element;
     if (!host) {
       root.replaceChildren(next);
-      restoreTabScroll(next, keptScroll);
-      return;
+      return keptScroll;
     }
     // The YouTube player's host stays where it is: moving its iframe would load the video again (redesign §7 R2-1).
     for (const child of Array.from(root.children)) {
@@ -1257,7 +1261,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
     }
     root.insertBefore(next, host);
-    restoreTabScroll(next, keptScroll);
+    return keptScroll;
   };
 
   /** The YouTube song Practice shows now, if any. */
@@ -6290,7 +6294,7 @@ function renderView(
     const mediaState = recording?.mediaState ?? 'verifying';
     const controls = mediaState === 'playable' ? ' controls' : '';
     const media = hasVideo
-      ? `<video data-local-media playsinline${controls} src="${recording?.objectUrl ?? ''}" aria-label="${S.localVideoRecordingAria}"></video>`
+      ? `<video data-local-media playsinline${videoSizeAttributes(recording?.localRecording ?? null)}${controls} src="${recording?.objectUrl ?? ''}" aria-label="${S.localVideoRecordingAria}"></video>`
       : `<audio data-local-media${controls} src="${recording?.objectUrl ?? ''}" aria-label="${S.localAudioRecordingAria}"></audio>`;
     const resultDeleteAction = recording?.isFinal === false
       ? `<button class="button button-quiet" type="button" data-action="discard-recoverable-recording" data-recording-id="${escapeAttribute(recording.id)}">${S.deleteRecoveredOriginalAction}</button>`
@@ -6298,8 +6302,8 @@ function renderView(
     const actions = `<div class="result-actions"><button class="button button-secondary" type="button" data-action="export-recording">${S.exportAsFileAction}</button>${resultDeleteAction}</div><p data-result-media-status class="result-message" role="status">${RESULT_MEDIA_STATUS[mediaState]}</p><p data-result-message class="result-message" role="status"></p>`;
     const header = resultBackToSettings ? subpageHeader(S.practiceResultHeader, 'open-settings', S.settings) : subpageHeader(S.practiceResultHeader, 'open-library', tabLabel);
     const page = view === 'take-review'
-      ? `<section class="result-page take-review-page" data-result-state="${mediaState}" aria-labelledby="result-title"><div data-take-review-screen>${practiceDisplay.takeReviewScreen}</div>${media}${actions}</section>`
-      : `<section class="result-page" data-result-state="${mediaState}" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${recordedPitchReviewMarkup(recording?.pitchSamples ?? [], locale, practiceDisplay.notation)}${recording ? takeSummaryMarkup(recording.takeSummary, locale) : ''}${actions}</section>`;
+      ? `<section class="result-page take-review-page" data-result-scroll data-result-state="${mediaState}" aria-labelledby="result-title"><div data-take-review-screen>${practiceDisplay.takeReviewScreen}</div>${media}${actions}</section>`
+      : `<section class="result-page" data-result-scroll data-result-state="${mediaState}" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${recordedPitchReviewMarkup(recording?.pitchSamples ?? [], locale, practiceDisplay.notation)}${recording ? takeSummaryMarkup(recording.takeSummary, locale) : ''}${actions}</section>`;
     container.innerHTML = `
       ${header}
       ${page}${pendingRecordingDeletion ? recordingDeletionDialog() : ''}${view === 'take-review' ? practiceDisplay.takeCompare : ''}
@@ -6672,6 +6676,16 @@ function playableObjectUrl(blob: unknown): string | null {
 function tabLabelOf(tab: TabView, locale: AppLocale): string {
   const copy = libraryCopy(locale);
   return tab === 'home' ? copy.homeTab : tab === 'my-songs' ? copy.mySongsTab : copy.historyTab;
+}
+
+/**
+ * The stored size of a video take as attributes, so its box has its height before the video loads and a redraw of
+ * the result does not shorten the page it scrolls in (redesign §4 screen height amendment, results and comparison).
+ */
+function videoSizeAttributes(recording: LocalRecording | null): string {
+  const width = recording?.width ?? null;
+  const height = recording?.height ?? null;
+  return width !== null && height !== null && width > 0 && height > 0 ? ` width="${width}" height="${height}"` : '';
 }
 
 function isTabView(view: View): view is TabView {

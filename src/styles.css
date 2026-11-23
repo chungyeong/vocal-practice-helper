@@ -398,6 +398,31 @@ h2 {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* Redesign 2026-11 §4 screen height amendment, 결과·비교: a full screen result is exactly the height of the screen and the
+   page never scrolls. Its header stays at the top and only the box of the result under it scrolls, with 48 px below
+   its last line. The box reaches 4 px past the page's sides with the same padding inside, so the focus ring of a
+   full-width button is not cut off. */
+.app-shell[data-view="take-review"], .app-shell[data-view="result-audio"], .app-shell[data-view="result-video"] {
+  display: flex;
+  flex-direction: column;
+  block-size: 100vh;
+  block-size: 100dvh;
+  min-block-size: 0;
+  overflow: hidden;
+  padding-block-end: max(var(--native-ad-reserved), env(safe-area-inset-bottom, 0px));
+}
+.app-shell[data-view="take-review"] > .notebook-header, .app-shell[data-view="result-audio"] > .notebook-header, .app-shell[data-view="result-video"] > .notebook-header { flex: 0 0 auto; }
+.result-page[data-result-scroll] {
+  /* Absolutely placed pieces inside are placed and clipped in the box, not the page. */
+  position: relative;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  margin-inline: calc(-1 * var(--space-1));
+  padding-inline: var(--space-1);
+  padding-block-end: var(--space-12);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 /* Redesign 2026-11 §4 S2 시안 (redesign-mockups/png/Home.png): a 60 px title line close to the top, the title 22 px. */
 .app-shell[data-view="home"], .app-shell[data-view="my-songs"], .app-shell[data-view="history"] { padding-block-start: max(var(--space-2), env(safe-area-inset-top, 0px)); }
 .tab-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-block-size: 3.75rem; margin-block-end: calc(-1 * var(--space-3)); }
@@ -830,7 +855,8 @@ input, select {
 
 .result-page > .page-copy { margin-block-end: var(--space-6); }
 .result-page audio, .result-page video, .result-pitch-curve { inline-size: 100%; margin: 0 0 var(--space-6); }
-.result-page video { border-radius: var(--radius-lg); background: var(--color-focus-surface); }
+/* As wide as the page; its height follows its stored size before it loads, then the video's own. */
+.result-page video { block-size: auto; border-radius: var(--radius-lg); background: var(--color-focus-surface); }
 .recorded-pitch-review { display: grid; gap: var(--space-3); margin-block: var(--space-8); padding-block: var(--space-6); border-block: var(--border-hairline) solid var(--color-line); }
 .recorded-pitch-review h2 { font-size: var(--text-base); }
 .result-pitch-curve { color: var(--color-primary); }
@@ -926,7 +952,7 @@ input, select {
 .take-review-details { font-size: var(--text-sm); }
 .take-review-details summary { min-block-size: var(--control-height); color: var(--color-primary); font-weight: 750; text-align: center; }
 .take-review-details p { margin: var(--space-1) 0 0; }
-.take-review-page { display: grid; gap: var(--space-4); }
+.take-review-page { display: grid; grid-auto-rows: max-content; align-content: start; gap: var(--space-4); }
 .take-review-page > * { min-inline-size: 0; }
 .take-review-page audio, .take-review-page video { margin: 0; }
 .take-review-title { margin: 0 0 var(--space-3); font-size: var(--text-lg); font-weight: 750; overflow-wrap: anywhere; }
@@ -1020,13 +1046,19 @@ button.compare-card { cursor: pointer; }
 .compare-transport-play { inline-size: 4rem; block-size: 4rem; background: var(--color-primary); color: var(--color-on-primary); }
 
 /* Range test S10 (redesign §6 R3-4): a full screen of its own, no tab bar, no banner. */
-.range-test { display: flex; flex-direction: column; min-block-size: 100dvh; inline-size: min(100%, var(--page-width)); margin-inline: auto; padding-block-start: env(safe-area-inset-top, 0px); color: var(--color-ink); }
+/* §4 "화면 높이 개정" for S10: the screen is exactly the height of the screen and the page never scrolls; the header and
+   the footer stay, and the seven cells of the ladder share what the body has left. Only the body scrolls, and only
+   when even its least does not fit (a large system font). */
+.range-test { display: flex; flex-direction: column; block-size: calc(100vh - var(--native-ad-reserved)); block-size: calc(100dvh - var(--native-ad-reserved)); min-block-size: 0; overflow: hidden; inline-size: min(100%, var(--page-width)); margin-inline: auto; padding-block-start: env(safe-area-inset-top, 0px); color: var(--color-ink); }
+.range-header, .range-footer { flex: 0 0 auto; }
 .range-header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-2), env(safe-area-inset-left, 0px)); }
 .range-close { color: inherit; }
 .range-title { flex: 1; min-inline-size: 0; overflow: hidden; font-size: var(--text-lg); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .range-stage { flex: none; color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 800; white-space: nowrap; }
-.range-body { display: grid; flex: 1; align-content: start; gap: var(--space-3); padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-3) max(var(--space-4), env(safe-area-inset-left, 0px)); }
-.range-body > * { min-inline-size: 0; margin: 0; }
+.range-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-3); min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-3) max(var(--space-4), env(safe-area-inset-left, 0px)); }
+.range-body > * { flex: 0 0 auto; min-inline-size: 0; margin: 0; }
+/* Its one row is as tall as the room the body gives it, so the ladder in it shrinks with it. */
+.range-body > .range-main { --range-cell-min: 1.5rem; flex: 1 1 auto; grid-template-rows: minmax(0, 1fr); min-block-size: calc(7 * var(--range-cell-min)); }
 .range-instruction { font-size: var(--text-xl); line-height: 1.3; }
 .range-hint { color: var(--color-ink-muted); }
 .range-main { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: var(--space-4); align-items: stretch; }
@@ -1428,7 +1460,26 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
    a dot on a line across the bar; the note heard now set large; the summary a white 16 px card; the safety note on a
    warm caution colour with its icon in the colour of "high". */
 .range-instruction { font-size: 1.375rem; font-weight: 800; }
-.range-ladder { grid-template-rows: repeat(7, 2.75rem); }
+/* The seven cells share the height of the main row, 44 px each at the most and --range-cell-min at the least. */
+.range-ladder { grid-template-rows: repeat(7, minmax(var(--range-cell-min, 1.5rem), 2.75rem)); align-content: center; }
+/* A short screen (360×640 and below) tightens the spaces and lets the cells get smaller. */
+/* A screen up to 720 px tall sets each row of the summary being measured on one line: its dot, its name, its note.
+   The name keeps three characters at the least and ellipsizes; a note too long for the rest wraps in its cell. */
+@media (max-height: 45rem) {
+  .range-summary[data-range-summary] { grid-template-columns: auto minmax(3em, 1fr) auto; align-items: center; column-gap: var(--space-2); row-gap: var(--space-1); padding: var(--space-2) var(--space-3); }
+  .range-summary[data-range-summary] > .range-summary-row { display: contents; }
+  .range-summary[data-range-summary] .range-summary-value { min-inline-size: 0; font-size: var(--text-base); text-align: end; }
+}
+@media (max-height: 41.25rem) {
+  .range-header { padding-block: var(--space-2) var(--space-1); }
+  .range-body { gap: var(--space-2); padding-block: var(--space-2); }
+  .range-body > .range-main { --range-cell-min: 1.125rem; }
+}
+@media (max-height: 37.5rem) {
+  .range-body > .range-main { --range-cell-min: 1rem; }
+  .range-footer { gap: var(--space-1); padding-block-start: var(--space-1); }
+  .range-safety { padding-block: var(--space-2); }
+}
 .range-cell { grid-template-columns: minmax(0, 1fr) 2.5rem; column-gap: var(--space-3); }
 .range-cell-bar { position: relative; border-inline: 0; }
 .range-cell:first-child .range-cell-bar { border-start-start-radius: var(--radius-round); border-start-end-radius: var(--radius-round); }

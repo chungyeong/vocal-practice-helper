@@ -93,7 +93,7 @@ function seededLibrary({ nowAt = Date.now(), olderTakes = 0 } = {}) {
   };
 }
 
-function seedStore(page, { audio, templates, recordings }) {
+function seedStore(page, { audio, templates, recordings, video = '', videoIds = [] }) {
   return page.addInitScript((seed) => {
     if (location.protocol === 'about:' || window.__seeded) {
       return;
@@ -113,21 +113,52 @@ function seedStore(page, { audio, templates, recordings }) {
         transaction.objectStore('templates').put(template);
       }
       for (const recording of seed.recordings ?? []) {
+        // A take named in seed.videoIds holds seed.video, a 960×540 WebM as the app records it, instead of the sound.
+        const video = (seed.videoIds ?? []).includes(recording.id);
+        const bytes = Uint8Array.from(atob(video ? seed.video : seed.audio), (character) => character.charCodeAt(0));
         transaction.objectStore('recordings').put({
           ...recording,
-          mimeType: 'audio/wav',
-          hasVideo: false,
-          width: null,
-          height: null,
-          frameRate: null,
+          mimeType: video ? 'video/webm' : 'audio/wav',
+          hasVideo: video,
+          width: video ? 960 : null,
+          height: video ? 540 : null,
+          frameRate: video ? 24 : null,
           audioBitrate: 128_000,
-          blob: new Blob([Uint8Array.from(atob(seed.audio), (character) => character.charCodeAt(0))], { type: 'audio/wav' }),
+          blob: new Blob([bytes], { type: video ? 'video/webm' : 'audio/wav' }),
           isFinal: true
         });
       }
     });
     request.addEventListener('success', () => request.result.close());
-  }, { audio, templates, recordings });
+  }, { audio, templates, recordings, video, videoIds });
+}
+
+/** A short 960×540 WebM made the way the app records a video take (a canvas stream), as base64. */
+function recordedVideo(page) {
+  return page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 960;
+    canvas.height = 540;
+    const context = canvas.getContext('2d');
+    const recorder = new MediaRecorder(canvas.captureStream(24), { mimeType: 'video/webm' });
+    const chunks = [];
+    recorder.addEventListener('dataavailable', (event) => chunks.push(event.data));
+    const stopped = new Promise((resolve) => recorder.addEventListener('stop', resolve));
+    recorder.start();
+    for (let frame = 0; frame < 12; frame += 1) {
+      context.fillStyle = `hsl(${frame * 30} 60% 50%)`;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    recorder.stop();
+    await stopped;
+    const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
+    let binary = '';
+    for (const byte of bytes) {
+      binary += String.fromCharCode(byte);
+    }
+    return btoa(binary);
+  });
 }
 
 test.beforeEach(async ({ page, context }, testInfo) => {
@@ -200,6 +231,101 @@ async function lineProblems(page, oneLine, twoLines) {
 // count of a card may take a second line at 320 px (the spec's own example is 22 characters before the note name).
 const COMPARE_ONE_LINE = ['.compare-heading h1', '.compare-card-line', '.compare-listen-option', '.compare-position', '.compare-choice'];
 const COMPARE_TWO_LINES = ['.compare-card-spots', '.compare-change-text'];
+
+// Redesign 2026-11 §4 "화면 높이 개정", 결과·비교: a full screen result is the height of the screen at every checked
+// size. Its header stays at the top and only the box of the result under it scrolls; a redraw keeps where it is.
+const FIT_SIZES = [[360, 800], [390, 844], [412, 915], [360, 700], [360, 640], [360, 568], [320, 568]];
+
+/** How the full screen result sits in the screen as it shows now. */
+function resultFit(page) {
+  return page.evaluate(() => {
+    const box = document.querySelector('[data-result-scroll]');
+    const header = document.querySelector('.app-shell > .notebook-header').getBoundingClientRect();
+    return {
+      pageOverflow: document.scrollingElement.scrollHeight - innerHeight,
+      boxBottom: box ? box.getBoundingClientRect().bottom : null,
+      boxScrolls: box ? box.scrollHeight - box.clientHeight : null,
+      headerTop: header.top,
+      innerHeight
+    };
+  });
+}
+
+test.describe('the full screen result in the screen (seeded takes)', () => {
+  test('keeps the page in the screen at every size, the header at the top and the end of the result reachable in its box', async ({ page }) => {
+    test.setTimeout(90_000);
+    await seedStore(page, seededLibrary());
+    await openFullScreenFromMySongs(page, 'now');
+    await entrancesEnded(page);
+    const problems = [];
+    for (const [width, height] of FIT_SIZES) {
+      await page.setViewportSize({ width, height });
+      const fit = await resultFit(page);
+      if (fit.pageOverflow > 0.5 || fit.boxBottom === null || fit.boxBottom > fit.innerHeight + 0.5) {
+        problems.push(`${width}×${height}: ${JSON.stringify(fit)}`);
+        continue;
+      }
+      await page.locator('[data-result-scroll]').evaluate((box) => { box.scrollTop = box.scrollHeight; });
+      const after = await resultFit(page);
+      const remove = await page.locator('[data-action="request-delete-recording"]').boundingBox();
+      if (after.headerTop < 0 || remove === null || remove.y + remove.height > after.boxBottom + 0.5) {
+        problems.push(`${width}×${height} at the end: ${JSON.stringify({ ...after, remove })}`);
+      }
+      await page.locator('[data-result-scroll]').evaluate((box) => { box.scrollTop = 0; });
+    }
+    expect(problems).toEqual([]);
+  });
+
+  for (const [name, languages, video] of [['a sound take in ko', ['ko-KR'], false], ['a sound take in es', ['es-ES'], false], ['a video take in ko', ['ko-KR'], true]]) {
+    test(`keeps where the result was scrolled when the delete question opens over it and closes: ${name}`, async ({ page }) => {
+      test.setTimeout(60_000);
+      await page.setViewportSize({ width: 360, height: 640 });
+      await page.addInitScript((value) => {
+        Object.defineProperty(navigator, 'languages', { configurable: true, get: () => value });
+      }, languages);
+      const library = seededLibrary();
+      await seedStore(page, video ? { ...library, video: await recordedVideo(page), videoIds: ['now'] } : library);
+      await openFullScreenFromMySongs(page, 'now');
+      await entrancesEnded(page);
+      if (video) {
+        await expect(page.locator('video[data-local-media]')).toHaveAttribute('controls', '');
+      }
+      const box = page.locator('[data-result-scroll]');
+      await box.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+      const scrolled = await box.evaluate((element) => element.scrollTop);
+      expect(scrolled).toBeGreaterThan(0);
+
+      await page.locator('[data-action="request-delete-recording"]').evaluate((button) => button.click());
+      await expect(page.locator('[data-action="cancel-delete-recording"]')).toBeVisible();
+      expect(await box.evaluate((element) => element.scrollTop)).toBeCloseTo(scrolled, 0);
+      await page.locator('[data-action="cancel-delete-recording"]').click();
+      await expect(page.locator('[data-action="cancel-delete-recording"]')).toHaveCount(0);
+      expect(await box.evaluate((element) => element.scrollTop)).toBeCloseTo(scrolled, 0);
+    });
+  }
+
+  test('keeps the comparison in the screen at every size, its transport on screen and only its body scrolling', async ({ page }) => {
+    test.setTimeout(90_000);
+    await seedStore(page, seededLibrary());
+    await openFullScreenFromMySongs(page, 'now');
+    await page.locator('[data-action="review-compare"]').click();
+    await expect(layer(page)).toBeVisible();
+    await entrancesEnded(page);
+    const problems = [];
+    for (const [width, height] of FIT_SIZES) {
+      await page.setViewportSize({ width, height });
+      const fit = await page.evaluate(() => {
+        const shown = document.querySelector('[data-compare-layer]');
+        const transport = shown.querySelector('.compare-transport').getBoundingClientRect();
+        return { pageOverflow: document.scrollingElement.scrollHeight - innerHeight, layerScrolls: shown.scrollHeight - shown.clientHeight, transportTop: transport.top, transportBottom: transport.bottom, innerHeight };
+      });
+      if (fit.pageOverflow > 0.5 || fit.layerScrolls > 0.5 || fit.transportTop < 0 || fit.transportBottom > fit.innerHeight + 0.5) {
+        problems.push(`${width}×${height}: ${JSON.stringify(fit)}`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+});
 
 test.describe('over the full screen result of a past take (seeded takes)', () => {
   test('rises over the result, covers the whole screen, lists the changes in the order of the spec with their times and closes back to the result', async ({ page }) => {

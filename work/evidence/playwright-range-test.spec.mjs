@@ -224,6 +224,134 @@ test('opens from the foot of a scrolled Settings with its header in view and no 
   expect(at.header).toBeGreaterThanOrEqual(0);
 });
 
+// Redesign 2026-11 §4 "화면 높이 개정" for S10: the screen is the height of the screen at every checked size and in
+// every language, neither the page nor the body scrolls, the footer is on screen, and the seven cells of the ladder
+// share what the body has left (24 px each at the least, 18 px up to 660 px tall, 16 px up to 600 px) without running
+// into the summary, also when stage 2 shows the note sung with effort.
+const SIZES = [[360, 800], [390, 844], [412, 915], [360, 700], [360, 640], [360, 568], [320, 568]];
+const LANGUAGES = [['ko', 'ko-KR'], ['en', 'en-US'], ['ja', 'ja-JP'], ['zh-CN', 'zh-CN'], ['zh-TW', 'zh-TW'], ['es', 'es-ES']];
+
+/** What does not fit on the range test as it shows now. */
+function rangeFitProblems(page, name) {
+  return page.evaluate((label) => {
+    const problems = [];
+    const body = document.querySelector('.range-body');
+    const footer = document.querySelector('.range-footer').getBoundingClientRect();
+    const pageOverflow = document.scrollingElement.scrollHeight - innerHeight;
+    if (pageOverflow > 0.5) {
+      problems.push(`${label}: the page is ${pageOverflow} px taller than the screen`);
+    }
+    if (body.scrollHeight - body.clientHeight > 0.5) {
+      problems.push(`${label}: the body scrolls ${body.scrollHeight - body.clientHeight} px`);
+    }
+    if (footer.bottom > innerHeight + 0.5) {
+      problems.push(`${label}: the footer ends at ${footer.bottom}, under the screen`);
+    }
+    const cells = [...document.querySelectorAll('.range-ladder > .range-cell')];
+    if (cells.length > 0) {
+      const least = innerHeight <= 600 ? 16 : innerHeight <= 660 ? 18 : 24;
+      const heights = cells.map((cell) => cell.getBoundingClientRect().height);
+      if (cells.length !== 7 || Math.min(...heights) < least - 0.5) {
+        problems.push(`${label}: the ladder has ${cells.length} cells of ${heights.map((h) => h.toFixed(1)).join(', ')} px, under ${least}`);
+      }
+      const ladder = document.querySelector('.range-ladder').getBoundingClientRect();
+      const summary = document.querySelector('.range-summary').getBoundingClientRect();
+      if (ladder.bottom > summary.top + 0.5) {
+        problems.push(`${label}: the ladder ends at ${ladder.bottom}, over the summary at ${summary.top}`);
+      }
+    }
+    return problems;
+  }, name);
+}
+
+/** The problems of the screen as it shows now at every checked size. */
+async function fitAtEverySize(page, name) {
+  const problems = [];
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    problems.push(...await rangeFitProblems(page, `${name} at ${width}×${height}`));
+  }
+  await page.setViewportSize({ width: 360, height: 800 });
+  return problems;
+}
+
+for (const [locale, tag] of LANGUAGES) {
+  test(`fits the range test at every size in ${locale}: listening, with a note sung with effort, paused and on its result`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await useLanguage(page, tag);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await seedStore(page, { settings: {} });
+    await page.goto('/');
+    await page.locator('[data-action="open-settings"]').click();
+    await page.locator('[data-action="open-range-test"]').click();
+    await listening(page);
+    await expect(page.locator('.range-ladder > .range-cell')).toHaveCount(7);
+    const problems = [...await fitAtEverySize(page, 'stage 1')];
+
+    await singComfortable(page, G3, 55);
+    await page.locator('[data-action="range-done"]').click();
+    await expect(page.locator('[data-range-stage]')).toHaveText(rangeTestCopy(locale).stage(2));
+    await singComfortable(page, G4, 67);
+    // A high note sung briefly with effort, then silence: the summary keeps its second row.
+    await page.evaluate((value) => window.__tone(value), A4);
+    await expect(page.locator('[data-range-strain]')).toBeVisible({ timeout: 10_000 });
+    await page.evaluate(() => window.__tone(0));
+    await expect(page.locator('[data-range-strain]')).toBeVisible();
+    problems.push(...await fitAtEverySize(page, 'stage 2 with effort'));
+
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(rangeTest(page)).toHaveAttribute('data-range-phase', 'paused');
+    problems.push(...await fitAtEverySize(page, 'paused'));
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.locator('[data-action="range-resume"]').click();
+    await listening(page);
+
+    await page.locator('[data-action="range-done"]').click();
+    await expect(rangeTest(page)).toHaveAttribute('data-range-phase', 'result');
+    problems.push(...await fitAtEverySize(page, 'result'));
+    expect(problems).toEqual([]);
+  });
+}
+
+// Redesign 2026-11 §4 S10 (화면 높이 개정): with a large system font the one-line rows of the summary keep at least
+// three characters of their name, and a long note wraps inside the card instead of running out of it.
+test('keeps the name of each summary row and the notes inside the card with a large font on a short screen', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await seedStore(page, { settings: {} });
+  await page.goto('/');
+  await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+  await page.locator('[data-action="open-settings"]').click();
+  await page.locator('[data-action="open-range-test"]').evaluate((button) => button.click());
+  await listening(page);
+  await singComfortable(page, G3, 55);
+  await page.locator('[data-action="range-done"]').evaluate((button) => button.click());
+  await singComfortable(page, G4, 67);
+  await page.evaluate((value) => window.__tone(value), A4);
+  await expect(page.locator('[data-range-strain]')).toBeVisible({ timeout: 10_000 });
+  await page.evaluate(() => window.__tone(0));
+
+  const rows = await page.evaluate(() => {
+    const card = document.querySelector('[data-range-summary]').getBoundingClientRect();
+    return [...document.querySelectorAll('[data-range-summary] .range-summary-label')].map((label) => {
+      const value = label.parentElement.nextElementSibling.getBoundingClientRect();
+      return { name: label.getBoundingClientRect().width, least: 3 * parseFloat(getComputedStyle(label).fontSize), valueLeft: value.left, valueRight: value.right, cardLeft: card.left, cardRight: card.right };
+    });
+  });
+  expect(rows).toHaveLength(2);
+  for (const row of rows) {
+    expect(row.name, JSON.stringify(row)).toBeGreaterThanOrEqual(row.least - 0.5);
+    expect(row.valueRight, JSON.stringify(row)).toBeLessThanOrEqual(row.cardRight + 0.5);
+    expect(row.valueLeft, JSON.stringify(row)).toBeGreaterThanOrEqual(row.cardLeft);
+  }
+});
+
 // Redesign 2026-11 §4 S10 "시안 반영" (redesign-mockups/png/RangeTest.png), read from computed style in the light theme.
 test.describe('the range test look', () => {
   test.use({ colorScheme: 'light' });
