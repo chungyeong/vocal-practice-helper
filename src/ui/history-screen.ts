@@ -124,5 +124,6 @@ export function historyScreenMarkup(state: HistoryScreenState): string {
     const more = state.hasMore ? `<button class="button button-secondary button-wide" type="button" data-action="history-more">${escapeHtml(copy.more)}</button>` : '';
     body = `${groupsMarkup(state)}${more}`;
   }
-  return `<div class="tab-screen history-screen" data-tab-screen data-history-screen>${header}${message}${rangeGroupMarkup(state)}${body}</div>`;
+  // Redesign 2026-11 §4 screen height amendment: only the content box under the title line scrolls.
+  return `<div class="tab-screen history-screen" data-tab-screen data-history-screen>${header}<div class="tab-scroll" data-tab-scroll>${message}${rangeGroupMarkup(state)}${body}</div></div>`;
 }

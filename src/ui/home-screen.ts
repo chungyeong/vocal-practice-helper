@@ -52,12 +52,14 @@ export function homeScreenMarkup(state: HomeScreenState): string {
   const copy = libraryCopy(state.locale);
   return `<div class="tab-screen home-screen" data-tab-screen data-home-screen>`
     + `<header class="tab-header"><h1 id="home-title" class="tab-title">${escapeHtml(copy.homeTitle)}</h1><button class="button button-quiet icon-button" type="button" data-action="open-settings" aria-label="${escapeAttribute(copy.settingsAction)}">${ICONS.settings}</button></header>`
+    // Redesign 2026-11 §4 screen height amendment: only the content box under the title line scrolls.
+    + '<div class="tab-scroll" data-tab-scroll>'
     + '<p class="home-message" role="status"></p>'
     + resumeCardMarkup(state.templates, state.lastPractice, state.locale)
     + newStartMarkup(copy, state.locale, state.addingSong)
     + recentSongsMarkup(state.templates, state.locale, copy)
     + state.recovery
-    + '</div>';
+    + '</div></div>';
 }
 
 /** The tab bar of Home, My songs and History; the current tab is marked as the page. */
