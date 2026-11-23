@@ -1001,28 +1001,29 @@ async function laneHeadingLayout(page, { states, steady, besideOnly, overWide },
   }, { pairs: states, steadyPairs: steady, besidePairs: besideOnly, wide: overWide, badgeLabel: badgeText });
 }
 
-test('fits the practice lane heading above the chart from 320 px to desktop in all six locales for every status', async ({ page }) => {
-  test.setTimeout(180_000);
-  // A silent microphone keeps the rendered empty state on its waiting label; the request completes on demand.
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
-      configurable: true,
-      value: () => new Promise((resolve) => {
-        window.__completeMicrophoneRequest = () => resolve(new AudioContext().createMediaStreamDestination().stream);
-      })
+// One test per locale: each walks some 107 widths, and the six together came close to one test's time on a slow runner.
+for (const [locale, copy] of Object.entries(pitchHeadingCopy.locales)) {
+  test(`fits the practice lane heading above the chart from 320 px to desktop for every status in ${locale}`, async ({ page }) => {
+    test.setTimeout(180_000);
+    // A silent microphone keeps the rendered empty state on its waiting label; the request completes on demand.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        configurable: true,
+        value: () => new Promise((resolve) => {
+          window.__completeMicrophoneRequest = () => resolve(new AudioContext().createMediaStreamDestination().stream);
+        })
+      });
     });
-  });
-  const widths = [];
-  for (let width = 320; width <= 720; width += 4) {
-    widths.push(width);
-  }
-  widths.push(768, 1024, 1280);
-  const oneLinePillProblems = () => page.evaluate(() => [...document.querySelectorAll('.section-count, .status-pill, .practice-stage')]
-    .filter((pill) => !pill.closest('.lane-heading') && getComputedStyle(pill).whiteSpace !== 'nowrap')
-    .map((pill) => `${pill.className} "${pill.textContent}" is ${getComputedStyle(pill).whiteSpace}`));
+    const widths = [];
+    for (let width = 320; width <= 720; width += 4) {
+      widths.push(width);
+    }
+    widths.push(768, 1024, 1280);
+    const oneLinePillProblems = () => page.evaluate(() => [...document.querySelectorAll('.section-count, .status-pill, .practice-stage')]
+      .filter((pill) => !pill.closest('.lane-heading') && getComputedStyle(pill).whiteSpace !== 'nowrap')
+      .map((pill) => `${pill.className} "${pill.textContent}" is ${getComputedStyle(pill).whiteSpace}`));
 
-  const problems = [];
-  for (const [locale, copy] of Object.entries(pitchHeadingCopy.locales)) {
+    const problems = [];
     await page.setViewportSize({ width: 414, height: 900 });
     await page.goto('/');
     await page.locator('[data-action="open-settings"]').click();
@@ -1052,9 +1053,9 @@ test('fits the practice lane heading above the chart from 320 px to desktop in a
     if (!overWideWrapped) {
       problems.push(`${locale}: the over-wide status never wrapped inside its pill`);
     }
-  }
-  expect(problems).toEqual([]);
-});
+    expect(problems).toEqual([]);
+  });
+}
 
 // Redesign §5-1 R1-1 (amended 2026-11-09): the note and the verdict sit in the lane heading, and the chart and its
 // axis names start below it, so nothing in the heading covers what the chart draws. A song with an automatic
