@@ -253,15 +253,17 @@ test.describe('a key: the call is not judged, the response is', () => {
     // The call lasts 3.75 s: the first note A3 is sung along from the start, and nothing is judged.
     await page.waitForTimeout(1_500);
     await phase(page, 'call', 1_000);
-    await expect(page.locator('[data-live-status]')).toHaveText('');
+    await expect(page.locator('[data-warmup-verdict]')).toHaveAttribute('data-state', '');
     await expect(page.locator('[data-live-note]')).toHaveText('—');
 
+    // The response shows a short verdict (redesign §6 R4 "화면 높이·자리 개정", owner feedback 6), not a sentence.
     await phase(page, 'response');
-    await expect(page.locator('[data-live-status]')).not.toHaveText('', { timeout: 5_000 });
+    await expect(page.locator('[data-warmup-verdict]')).not.toHaveAttribute('data-state', '', { timeout: 5_000 });
     await expect(page.locator('[data-live-note]')).not.toHaveText('—');
+    await expect(page.locator('[data-live-status]')).toHaveCount(0);
 
     await phase(page, 'rest');
-    await expect(page.locator('[data-live-status]')).toHaveText('');
+    await expect(page.locator('[data-warmup-verdict]')).toHaveAttribute('data-state', '');
     await expect(page.locator('[data-live-note]')).toHaveText('—');
   });
 });
@@ -293,10 +295,10 @@ test.describe('stop here, the cap and the raise', () => {
     await page.locator('[data-action="warmup-skip"]').click();
     await phase(page, 'call');
     await expect(page.locator('[data-action="warmup-stop-here"]')).toHaveCount(1);
-    await expect(page.locator('[data-warmup-keyline]')).toHaveText('1 / 11번째 키 · 끝나면 반음 올라가요');
+    await expect(page.locator('[data-warmup-key-count]')).toHaveText('키 1/11');
 
     // The seventh key is the first one that comes down: it has no stop here.
-    await expect(page.locator('[data-warmup-keyline]')).toHaveText('7 / 11번째 키 · 끝나면 반음 내려가요', { timeout: 70_000 });
+    await expect(page.locator('[data-warmup-key-count]')).toHaveText('키 7/11', { timeout: 70_000 });
     await expect(page.locator('[data-action="warmup-stop-here"]')).toHaveCount(0);
   });
 
@@ -592,8 +594,8 @@ test.describe('six languages at 320 px', () => {
       await page.locator('[data-action="warmup-skip"]').click();
       await phase(page, 'call');
       await check('call', {
-        one: ['.warmup-remaining', '.warmup-target-note', '.warmup-row-label', '.warmup-next'],
-        two: ['.warmup-title', '.warmup-step-name', '.warmup-step-title', '.warmup-step-hint', '.warmup-phase-chip', '.warmup-sung', '.warmup-keyline > span', '.warmup-stop-hint', '.warmup-skip', '.warmup-stop']
+        one: ['.warmup-remaining', '.warmup-target-note', '.warmup-row-label', '.warmup-key-count', '.warmup-phase-chip', '.warmup-sung'],
+        two: ['.warmup-title', '.warmup-step-name', '.warmup-step-title', '.warmup-step-hint', '.warmup-stop-hint', '.warmup-skip', '.warmup-stop']
       });
       const footer = await page.locator('.warmup-footer').boundingBox();
       expect(footer.y + footer.height, `${locale}: the controls are in view without scrolling`).toBeLessThanOrEqual(568 + 0.5);

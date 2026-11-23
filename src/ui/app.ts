@@ -23,6 +23,7 @@ import type { DetectedPitch, PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
 import { dropShortReferenceExcursions, hasReferenceNoteInSection, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 import { createLiveVerdictTracker, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
+import { createSteadyValue } from '../practice/steady-value';
 import { LiveNoteHold } from '../practice/live-note-hold';
 import type { RecordingButtonState } from '../practice/take-recorder';
 import { appendRangeTest, currentRangeTest, recommendKey, referenceExtent, searchKeyOf, type RangeTest } from '../practice/range-test';
@@ -111,7 +112,7 @@ import { createTakeGuideController, type GuideSurface } from './take-guide-contr
 import { createRangeTestController } from './range-test-controller';
 import { rangeTestMarkup, updateRangeTestLive, type RangeTestScreenState } from './range-test-screen';
 import { createWarmupProgramController, type ProgramFrame } from './warmup-program-controller';
-import { updateWarmupProgramLive, warmupProgramMarkup, type WarmupProgramScreenState } from './warmup-program-screen';
+import { setWarmupVerdict, updateWarmupProgramLive, warmupProgramMarkup, warmupVerdictState, type WarmupProgramScreenState, type WarmupVerdictState } from './warmup-program-screen';
 import { addSongSheetMarkup, copiedLinkButtonMarkup, mrCatalogBodyMarkup, mySongsScreenMarkup, type CatalogSheetState, type CopiedLink, type SongTakes } from './my-songs-screen';
 import { mrSearchUrl, parseYouTubeLink } from '../youtube/link';
 import type { MrCatalog, MrCatalogItem } from '../catalog/mr-catalog';
@@ -209,6 +210,8 @@ const LIVE_CURVE_STROKE: Readonly<Record<LiveCurveClass, { width: string; radius
   off: { width: '3', radius: '3' },
   untargeted: { width: '4', radius: '3.5' }
 };
+/** How long a new state of the warm-up verdict chip has to last before it shows (redesign §6 R4, owner feedback 6). */
+const WARMUP_VERDICT_HOLD_MS = 500;
 const TEMPO_PERCENT_MIN = 50;
 const TEMPO_PERCENT_MAX = 100;
 const TEMPO_PERCENT_STEP = 5;
@@ -798,6 +801,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let warmupProgramState: WarmupProgramState = options.warmupProgram ?? EMPTY_WARMUP_PROGRAM_STATE;
   let programEpoch = -1;
   let programPillShown = false;
+  // The warm-up verdict chip changes only after a new state has lasted half a second (redesign §6 R4, owner feedback 6).
+  const programVerdict = createSteadyValue<WarmupVerdictState>('', WARMUP_VERDICT_HOLD_MS);
+  // When the voice last stopped, while it stays stopped: the chip empties once the silence has lasted the hold.
+  let programSilentSinceMs: number | null = null;
   let pitchShiftEnabled = options.pitchShiftEnabled ?? true;
   let pitchShiftReason = options.pitchShiftReason ?? null;
   let practiceTemplate: PracticeViewTemplate = {
@@ -3682,20 +3689,34 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         clearLivePitch();
         programPillShown = false;
         const note = root.querySelector<HTMLElement>('[data-live-note]');
-        const status = root.querySelector<HTMLElement>('[data-live-status]');
         if (note) {
           note.textContent = rangeTestCopy(locale).none;
         }
-        if (status) {
-          status.textContent = '';
-        }
       }
+      // Outside the response the chip is empty at once, not after the hold.
+      programVerdict.reset('');
+      programSilentSinceMs = null;
+      setWarmupVerdict(root, '');
       return;
     }
     const judgement = judgeLiveFrame(liveVerdicts, octaveNotices, frame, latestOctaveNotice);
     latestOctaveNotice = judgement.octaveNotice;
     programPillShown = true;
     showLiveFrame(frame, judgement);
+    // The chip reads the frame itself, not the note hold. A silence is no news until it has lasted the hold, so a note
+    // sung apart from the next keeps the state the chip shows or waits for; a longer one empties the chip at once.
+    if (!frame.voiced) {
+      programSilentSinceMs ??= frame.timestampMs;
+      if (frame.timestampMs - programSilentSinceMs >= WARMUP_VERDICT_HOLD_MS - 1e-6) {
+        programVerdict.reset('');
+      }
+      setWarmupVerdict(root, programVerdict.shown);
+      return;
+    }
+    programSilentSinceMs = null;
+    const next = warmupVerdictState({ voiced: true, targeted: judgedTarget(frame) !== null, verdict: judgement.verdict, octaveNotice: judgement.octaveNotice, deviationCents: judgement.smoothedCents });
+    // A note whose verdict is not out yet brings no news: the chip and the state it waits for stay as they are.
+    setWarmupVerdict(root, next === null ? programVerdict.shown : programVerdict.push(next, frame.timestampMs));
   };
 
   /** Shows what the program changed: the live parts in place, or the screen again when its build changed. */
@@ -3710,6 +3731,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       programEpoch = state.program.epoch;
       programPillShown = false;
       clearLivePitch();
+      programVerdict.reset('');
+      programSilentSinceMs = null;
     }
     if (!updateWarmupProgramLive(root, state)) {
       const focused = root.querySelector<HTMLElement>(':focus')?.dataset.action;
@@ -6775,6 +6798,8 @@ interface LiveJudgement {
   verdict: LiveVerdict | null;
   octaveNotice: OctaveNotice | null;
   curveClass: LiveCurveClass;
+  /** The 0.2 s average of the deviation from the target, or null for a frame without one. */
+  smoothedCents: number | null;
 }
 
 /** What the big note and the status line were last written from: a frame, its judgement and the held note. */
@@ -6813,7 +6838,7 @@ function judgeLiveFrame(
   const curveClass: LiveCurveClass = target === null || state.smoothedCents === null
     ? 'untargeted'
     : Math.abs(state.smoothedCents) <= LIVE_CURVE_ON_CENTS ? 'on' : 'off';
-  return { verdict: state.verdict, octaveNotice, curveClass };
+  return { verdict: state.verdict, octaveNotice, curveClass, smoothedCents: state.smoothedCents };
 }
 
 /**
@@ -6830,16 +6855,22 @@ function updateLivePitch(
   shownNote: string | null
 ): void {
   const note = root.querySelector<HTMLElement>('[data-live-note]');
+  // The warm-up has no status line: its verdict chip is written apart (redesign §6 R4, owner feedback 6).
   const status = root.querySelector<HTMLElement>('[data-live-status]');
-  if (!note || !status) {
+  if (!note) {
     return;
   }
   if (!pitch.voiced) {
     note.textContent = localizeAppCopy(locale, S.notDetected);
-    status.textContent = localizeAppCopy(locale, (pitch.inputLevel ?? 0) >= 0.01 ? S.analysingPitch : S.waitingForInput);
+    if (status) {
+      status.textContent = localizeAppCopy(locale, (pitch.inputLevel ?? 0) >= 0.01 ? S.analysingPitch : S.waitingForInput);
+    }
     return;
   }
   note.textContent = shownNote === null ? localizeAppCopy(locale, S.notDetected) : noteLabelInNotation(shownNote, locale, notation);
+  if (!status) {
+    return;
+  }
   const target = judgedTarget(pitch);
   status.textContent = target === null ? '' : practiceTargetStatus(locale, {
     targetName: formatNoteName(target.midi, { locale, notation }),

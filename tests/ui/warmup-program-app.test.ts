@@ -225,26 +225,121 @@ describe('the warm-up program S9 in the app (redesign §6 R4)', () => {
       expect(plays).toHaveLength(1);
     });
 
-    it('shows no verdict while the call plays, a verdict in the response, and clears it when the response ends', async () => {
+    /** The word the verdict chip shows; every word stays in the chip to keep its room (owner feedback 1 and 6). */
+    const verdictShown = () => {
+      const chip = root.querySelector('[data-warmup-verdict]');
+      const state = chip?.getAttribute('data-state') ?? '';
+      return state === '' ? '' : chip?.querySelector(`[data-word="${state}"]`)?.textContent ?? null;
+    };
+    // The first key of the lip trill over the 48–72 range: 5-4-3-2-1 from D3, one note every 0.75 s.
+    const FIRST_KEY = [57, 55, 54, 52, 50];
+    /**
+     * Sings the pattern of the first key `offset` semitones off every 20 ms over [fromMs, toMs) of a response that
+     * started at `responseFrom`, and returns the word the chip showed after each frame.
+     */
+    const sing = (offset: number, responseFrom: number, fromMs: number, toMs: number): string[] => {
+      const shown: string[] = [];
+      for (let at = fromMs; at < toMs; at += 20) {
+        const note = FIRST_KEY[Math.min(FIRST_KEY.length - 1, Math.floor((at - responseFrom) / 750))];
+        starts[0].onPitch(frame(at, note + offset));
+        shown.push(verdictShown() ?? '?');
+      }
+      return shown;
+    };
+
+    it('shows no verdict while the call plays, a short verdict in the response, and clears it at once when the response ends', async () => {
       await intoFirstKey();
-      const sink = starts[0].onPitch;
-      const callAt = performance.now();
-      sink(frame(callAt, 57));
-      expect(text('[data-live-status]')).toBe('');
+      const callFrom = performance.now();
+      expect(sing(0, callFrom, callFrom, callFrom + 1_500).every((word) => word === '')).toBe(true);
       expect(text('[data-live-note]')).toBe('—');
 
       const responseFrom = await toResponse();
       expect(phase()).toBe('response');
-      for (let at = responseFrom; at < responseFrom + 600; at += 20) {
-        sink(frame(at, 57));
-      }
+      sing(0, responseFrom, responseFrom, responseFrom + 1_500);
       expect(text('[data-live-note]')).not.toBe('—');
-      expect(text('[data-live-status]')).not.toBe('');
+      expect(verdictShown()).toBe(COPY.verdict.on);
+      // The sentence of Practice, with the name of the target, is not written on this screen.
+      expect(root.querySelector('[data-live-status]')).toBeNull();
+      expect(text('[data-warmup-verdict]')).not.toContain('목표');
 
       await advance(3_750);
       expect(phase()).toBe('rest');
-      expect(text('[data-live-status]')).toBe('');
+      expect(verdictShown()).toBe('');
       expect(text('[data-live-note]')).toBe('—');
+    });
+
+    it('keeps the verdict across the notes of the pattern and changes it only after the new state has lasted half a second', async () => {
+      await intoFirstKey();
+      const responseFrom = await toResponse();
+      const onPitch = sing(0, responseFrom, responseFrom, responseFrom + 1_500);
+      // Never empty again once shown, though each note starts its own verdict.
+      expect(onPitch.slice(onPitch.indexOf(COPY.verdict.on))).toEqual(onPitch.slice(onPitch.indexOf(COPY.verdict.on)).map(() => COPY.verdict.on));
+
+      // Two semitones high: the verdict takes its own half second, and the chip half a second more.
+      const high = sing(2, responseFrom, responseFrom + 1_500, responseFrom + 3_500);
+      const firstHigh = high.indexOf(COPY.verdict.high);
+      expect(firstHigh * 20).toBeGreaterThanOrEqual(1_000);
+      expect(high.slice(0, firstHigh).every((word) => word === COPY.verdict.on)).toBe(true);
+      expect(high.at(-1)).toBe(COPY.verdict.high);
+    });
+
+    it('never shows a state shorter than the hold', async () => {
+      await intoFirstKey();
+      const responseFrom = await toResponse();
+      expect(sing(2, responseFrom, responseFrom, responseFrom + 1_500).at(-1)).toBe(COPY.verdict.high);
+
+      // Long enough for the verdict itself to say low (its own half second), shorter than that and the chip's hold.
+      const dip = [...sing(-2, responseFrom, responseFrom + 1_500, responseFrom + 2_300), ...sing(2, responseFrom, responseFrom + 2_300, responseFrom + 3_500)];
+      expect(dip).not.toContain(COPY.verdict.low);
+      expect(dip.at(-1)).toBe(COPY.verdict.high);
+    });
+
+    it('empties the chip half a second after the voice stops, not later', async () => {
+      await intoFirstKey();
+      const responseFrom = await toResponse();
+      sing(0, responseFrom, responseFrom, responseFrom + 1_500);
+      const silent: string[] = [];
+      for (let at = responseFrom + 1_500; at < responseFrom + 3_000; at += 20) {
+        starts[0].onPitch({ timestampMs: at, frequencyHz: 0, note: '—', cents: 0, confidence: 0, voiced: false });
+        silent.push(verdictShown() ?? '?');
+      }
+      // Review finding: the note hold's own half second must not come before the chip's.
+      const emptyAfterMs = silent.indexOf('') * 20;
+      expect(silent[0]).toBe(COPY.verdict.on);
+      expect(emptyAfterMs).toBeGreaterThanOrEqual(480);
+      expect(emptyAfterMs).toBeLessThanOrEqual(540);
+    });
+
+    // Review finding: each note starts its verdict and octave count again, so the octave has to be read at once.
+    it.each([[12, 'octave-above', 'high'], [-12, 'octave-below', 'low']] as const)('says a key sung %i semitones off is that octave, never on pitch or only a direction', async (offset, octave, direction) => {
+      await intoFirstKey();
+      const responseFrom = await toResponse();
+      const shown = sing(offset, responseFrom, responseFrom, responseFrom + 3_700);
+      expect(shown.at(-1)).toBe(COPY.verdict[octave]);
+      expect(shown).not.toContain(COPY.verdict[direction]);
+      expect(shown).not.toContain(COPY.verdict.on);
+    });
+
+    // Review finding: a note sung apart from the next ("“아”로 또박또박") leaves a short silence at its end, which is no news.
+    it.each([[0, 'on'], [2, 'high']] as const)('shows the verdict of a key sung %i semitones off note by note, with a short silence after each note', async (offset, state) => {
+      await intoFirstKey();
+      const responseFrom = await toResponse();
+      const shown: string[] = [];
+      for (let at = responseFrom; at < responseFrom + 3_740; at += 20) {
+        const inNote = (at - responseFrom) % 750;
+        const note = FIRST_KEY[Math.floor((at - responseFrom) / 750)];
+        starts[0].onPitch(inNote >= 650 ? { timestampMs: at, frequencyHz: 0, note: '—', cents: 0, confidence: 0, voiced: false } : frame(at, note + offset));
+        shown.push(verdictShown() ?? '?');
+      }
+      expect(shown.at(-1)).toBe(COPY.verdict[state]);
+      expect(shown.slice(shown.indexOf(COPY.verdict[state]))).toEqual(shown.slice(shown.indexOf(COPY.verdict[state])).map(() => COPY.verdict[state]));
+    });
+
+    it('turns an on-pitch chip into an octave once the octave has lasted half a second', async () => {
+      await intoFirstKey();
+      const responseFrom = await toResponse();
+      expect(sing(0, responseFrom, responseFrom, responseFrom + 1_500).at(-1)).toBe(COPY.verdict.on);
+      expect(sing(12, responseFrom, responseFrom + 1_500, responseFrom + 3_000).at(-1)).toBe(COPY.verdict['octave-above']);
     });
 
     it('says the microphone was denied, and the retry starts it again', async () => {
