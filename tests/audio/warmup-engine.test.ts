@@ -737,3 +737,99 @@ describe('notes played for the warm-up program', () => {
     expect(progress).toEqual([]);
   });
 });
+
+// Redesign 2026-11 안내음 개정 (owner feedback 3): a guide note rings as the piano recording decays for its whole beat,
+// and the app damps it only in the last 0.08 s, so it ends silent at the end of its beat as before.
+describe('the piano voice of a guide note', () => {
+  type Automation = { setValueAtTime: ReturnType<typeof vi.fn>; exponentialRampToValueAtTime: ReturnType<typeof vi.fn> };
+  type Played = { start: number; stop: number; gain: Automation };
+
+  beforeEach(() => {
+    vi.stubGlobal('window', globalThis);
+    vi.stubGlobal('document', { baseURI: 'http://localhost/' });
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** The level the app's gain gives at a time: held after a set value, exponential along a ramp to the next. */
+  function gainAt(gain: Automation, time: number): number {
+    const events = [
+      ...gain.setValueAtTime.mock.calls.map(([value, at], order) => ({ value: Number(value), at: Number(at), ramp: false, order })),
+      ...gain.exponentialRampToValueAtTime.mock.calls.map(([value, at], order) => ({ value: Number(value), at: Number(at), ramp: true, order: 1_000 + order }))
+    ].sort((a, b) => a.at - b.at || a.order - b.order);
+    let level = Number.NaN;
+    let from = Number.NEGATIVE_INFINITY;
+    for (const event of events) {
+      if (event.at <= time) {
+        level = event.value;
+        from = event.at;
+        continue;
+      }
+      return event.ramp ? level * (event.value / level) ** ((time - from) / (event.at - from)) : level;
+    }
+    return level;
+  }
+
+  /** Every note the engine scheduled: when its sound starts and stops, and the gain it set for it. */
+  function playedNotes(harness: ReturnType<typeof createProgressHarness>): Played[] {
+    const sources = harness.createBufferSource.mock.results.map((result) => result.value as { start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> });
+    const gains = (harness.context as unknown as { createGain: ReturnType<typeof vi.fn> }).createGain.mock.results.map((result) => (result.value as { gain: Automation }).gain);
+    return sources.map((source, index) => ({
+      start: Number(source.start.mock.calls[0]?.[0]),
+      stop: Number(source.stop.mock.calls.find((call) => call.length > 0)?.[0]),
+      gain: gains[index]
+    }));
+  }
+
+  function expectPianoVoice(note: Played, beatSec: number) {
+    expect(note.stop - note.start).toBeCloseTo(beatSec, 6);
+    // Held at its level until the damper: the recording's own decay is the piano's.
+    for (const at of [note.start, note.start + 0.1, note.start + 0.3, note.stop - 0.08]) {
+      expect(gainAt(note.gain, at)).toBeCloseTo(0.82, 6);
+    }
+    // Damped in the last 0.08 s, silent when its sound stops.
+    expect(gainAt(note.gain, note.stop - 0.04)).toBeLessThan(0.82 * 0.1);
+    expect(gainAt(note.gain, note.stop)).toBeLessThanOrEqual(0.001);
+  }
+
+  it('rings every note of a warm-up program key for its beat and damps it only at its end', async () => {
+    const harness = createProgressHarness(twoPassWarmup);
+    harness.context.currentTime = 2;
+    const notes = [{ midi: 50, startSec: 0, durationSec: 0.75 }, { midi: 54, startSec: 0.75, durationSec: 0.75 }, { midi: 57, startSec: 1.5, durationSec: 0.75 }];
+
+    await (harness.engine as WarmupAudioEngine & { playNotes(played: typeof notes): Promise<unknown> }).playNotes(notes);
+
+    const played = playedNotes(harness);
+    expect(played.map((note) => Number(note.start.toFixed(6)))).toEqual([2.05, 2.8, 3.55]);
+    for (const note of played) {
+      expectPianoVoice(note, 0.75);
+    }
+  });
+
+  it('rings every note of a piano scale warm-up the same way', async () => {
+    const harness = createProgressHarness(twoPassWarmup);
+    const schedule = createWarmupSchedule(twoPassWarmup);
+
+    await harness.play(twoPassWarmup);
+
+    const played = playedNotes(harness);
+    expect(played).toHaveLength(schedule.length);
+    played.forEach((note, index) => expectPianoVoice(note, schedule[index].durationSec));
+  });
+
+  it('damps a note shorter than the damper from its start and still ends it silent', async () => {
+    const harness = createProgressHarness(twoPassWarmup);
+
+    await (harness.engine as WarmupAudioEngine & { playNotes(notes: unknown[]): Promise<unknown> }).playNotes([{ midi: 60, startSec: 0, durationSec: 0.05 }]);
+
+    const [note] = playedNotes(harness);
+    expect(gainAt(note.gain, note.start)).toBeCloseTo(0.82, 6);
+    expect(gainAt(note.gain, note.stop)).toBeLessThanOrEqual(0.001);
+    expect(note.stop - note.start).toBeCloseTo(0.05, 6);
+  });
+});

@@ -42,6 +42,11 @@ interface PianoSource {
   midi: number;
 }
 
+// The level of a guide note, and the time the app damps it at the end of its beat. Before that the recording rings
+// with its own piano decay (redesign 2026-11 guide tone amendment, owner feedback 3).
+const PIANO_NOTE_GAIN = 0.82;
+const PIANO_DAMPER_SEC = 0.08;
+
 const PIANO_SOURCES: readonly PianoSource[] = [
   { id: 'C2', path: './audio/piano/kawai-c2.mp3', midi: 36 },
   { id: 'F♯2', path: './audio/piano/kawai-fs2.mp3', midi: 42 },
@@ -327,8 +332,10 @@ export class WarmupAudioEngine {
     const gain = context.createGain();
     source.buffer = buffer;
     source.playbackRate.setValueAtTime(item.sample.playbackRate, startsAt);
-    gain.gain.setValueAtTime(0.82, startsAt);
-    gain.gain.exponentialRampToValueAtTime(0.0001, Math.max(startsAt + 0.04, endsAt - 0.035));
+    // Held at its level for the beat, then damped so it is silent when it stops at the end of the beat.
+    gain.gain.setValueAtTime(PIANO_NOTE_GAIN, startsAt);
+    gain.gain.setValueAtTime(PIANO_NOTE_GAIN, Math.max(startsAt, endsAt - PIANO_DAMPER_SEC));
+    gain.gain.exponentialRampToValueAtTime(0.0001, endsAt);
     source.connect(gain);
     gain.connect(context.destination);
     this.trackSource(source, [gain]);
