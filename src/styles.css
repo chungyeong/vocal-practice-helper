@@ -606,8 +606,9 @@ input, select {
 }
 
 .practice-key-stepper output { display: grid; place-items: center; min-block-size: var(--control-height); color: var(--color-ink); font-size: var(--text-sm); font-weight: 800; white-space: nowrap; }
-.key-stepper-button { min-inline-size: var(--control-height); min-block-size: var(--control-height); padding-inline: 0; font-size: var(--text-lg); }
-.key-reset { min-block-size: var(--control-height); padding-inline: var(--space-2); color: var(--color-ink-muted); font-size: var(--text-xs); }
+/* The −/+ steps and the reset beside them are other buttons of redesign §5 (owner feedback 16): 14 px text. */
+.key-stepper-button { min-inline-size: var(--control-height); min-block-size: var(--control-height); padding-inline: 0; font-size: var(--text-sm); }
+.key-reset { min-block-size: var(--control-height); padding-inline: var(--space-2); color: var(--color-ink-muted); font-size: var(--text-sm); }
 .confirm-dialog { position: fixed; inset-inline: 50%; inset-block-end: calc(var(--space-6) + max(var(--native-ad-reserved), var(--safe-bottom))); z-index: 2; inline-size: min(calc(100% - var(--space-10)), 34rem); transform: translateX(-50%); padding: var(--space-6); border: var(--border-hairline) solid var(--color-line-strong); border-radius: var(--radius-xl); background: var(--color-surface-raised); box-shadow: var(--shadow-raised); }
 .confirm-dialog h2 { margin-block: var(--space-2); }
 .confirm-dialog p:not(.kicker) { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
@@ -807,8 +808,7 @@ input, select {
 .sheet-row-inline { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-4); }
 .sheet-row-title { color: var(--color-ink); font-size: var(--text-base); font-weight: 800; }
 .sheet-row label { display: grid; gap: var(--space-2); color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 750; }
-.sheet-row select, .sheet-title-input { border: var(--border-hairline) solid var(--color-line); background: var(--color-surface); }
-.sheet-row-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.sheet-title-input { border: var(--border-hairline) solid var(--color-line); background: var(--color-surface); }
 .sheet-hint, .sheet-pending { margin: 0; color: var(--color-ink-muted); line-height: var(--leading-body); }
 .sheet-pending { color: var(--color-focus-graph); }
 .sheet-pending[hidden] { display: none; }
@@ -822,10 +822,14 @@ input, select {
 .sheet-switch-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-4); }
 .capability-message { margin: 0; color: var(--color-focus-record); font-size: var(--text-xs); line-height: var(--leading-body); }
 /* The value grows to its text; the reset moves to its own line where the row has no room for it. */
-.practice-key-stepper, .practice-tempo-stepper { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.practice-key-stepper .key-stepper-button, .practice-tempo-stepper .key-stepper-button { flex: 0 0 var(--control-height); }
-.practice-key-stepper output, .practice-tempo-stepper output { display: grid; flex: 1 0 auto; place-items: center; min-inline-size: 4.5rem; min-block-size: var(--control-height); color: var(--color-ink); font-size: var(--text-lg); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.practice-key-stepper .key-reset, .practice-tempo-stepper .key-reset { flex: 0 0 auto; }
+/* Redesign 2026-11 연습 시트 단계 버튼 개정 (owner feedback 10): the repeats, the rest and the practice high note are
+   −/+ steppers in the shape of the key and tempo rows, each under its name. */
+.sheet-stepper-field { display: grid; gap: var(--space-2); min-inline-size: 0; }
+.sheet-stepper-name { color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 750; }
+.practice-key-stepper, .practice-tempo-stepper, .sheet-stepper { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.practice-key-stepper .key-stepper-button, .practice-tempo-stepper .key-stepper-button, .sheet-stepper .key-stepper-button { flex: 0 0 var(--control-height); }
+.practice-key-stepper output, .practice-tempo-stepper output, .sheet-stepper output { display: grid; flex: 1 0 auto; place-items: center; min-inline-size: 4.5rem; min-block-size: var(--control-height); color: var(--color-ink); font-size: var(--text-lg); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.practice-key-stepper .key-reset, .practice-tempo-stepper .key-reset, .sheet-stepper .key-reset { flex: 0 0 auto; }
 .pitch-viewport-controls { display: grid; gap: var(--space-2); }
 .pitch-viewport-controls p { margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); line-height: var(--leading-body); }
 .pitch-viewport-controls strong { color: var(--color-ink); }
@@ -1345,7 +1349,6 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .app-shell[data-view="practice"] .theme-option[aria-pressed="true"] { background: var(--color-focus-lit); color: var(--color-ink); }
 @media (hover: hover) { .app-shell[data-view="practice"] .theme-option:not(:disabled):not([aria-pressed="true"]):hover { background: transparent; color: var(--color-ink); } }
 .app-shell[data-view="practice"] .key-stepper-button { border: 0; border-radius: var(--radius-md); background: var(--color-focus-well); color: var(--color-ink); }
-.app-shell[data-view="practice"] .sheet-row select { border: 0; background: var(--color-focus-well); }
 .app-shell[data-view="practice"] .sheet-switch[aria-checked="true"]::before { background: var(--color-focus-play); }
 /* S4b 시안 (redesign-mockups/png/Sections.png): the chosen section chip is lit blue, the section card is a well without a
    frame, and the secondary buttons of the Practice sheets have no frame either. */

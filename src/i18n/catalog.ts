@@ -2200,6 +2200,13 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '재생 속도 조절': 'Playback speed control',
     '재생 속도 낮춤': 'Lower playback speed',
     '재생 속도 높임': 'Raise playback speed',
+    '반복 줄이기': 'Fewer repeats',
+    '반복 늘리기': 'More repeats',
+    '휴식 줄이기': 'Shorter rest',
+    '휴식 늘리기': 'Longer rest',
+    '연습 최고음 낮춤': 'Lower the practice high note',
+    '연습 최고음 높임': 'Raise the practice high note',
+    '자동': 'Auto',
     '원래 속도': 'Original speed',
     '연습 구간': 'Practice range',
     '구간 시작': 'Range start',
@@ -2291,6 +2298,13 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '재생 속도 조절': '再生速度の調節',
     '재생 속도 낮춤': '再生速度を下げる',
     '재생 속도 높임': '再生速度を上げる',
+    '반복 줄이기': '反復を減らす',
+    '반복 늘리기': '反復を増やす',
+    '휴식 줄이기': '休憩を短く',
+    '휴식 늘리기': '休憩を長く',
+    '연습 최고음 낮춤': '練習の最高音を下げる',
+    '연습 최고음 높임': '練習の最高音を上げる',
+    '자동': '自動',
     '원래 속도': '元の速度',
     '연습 구간': '練習区間',
     '구간 시작': '区間の開始',
@@ -2382,6 +2396,13 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '재생 속도 조절': '播放速度调节',
     '재생 속도 낮춤': '降低播放速度',
     '재생 속도 높임': '提高播放速度',
+    '반복 줄이기': '减少重复次数',
+    '반복 늘리기': '增加重复次数',
+    '휴식 줄이기': '缩短休息',
+    '휴식 늘리기': '延长休息',
+    '연습 최고음 낮춤': '降低练习最高音',
+    '연습 최고음 높임': '提高练习最高音',
+    '자동': '自动',
     '원래 속도': '原速',
     '연습 구간': '练习区间',
     '구간 시작': '区间开始',
@@ -2473,6 +2494,13 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '재생 속도 조절': '播放速度調節',
     '재생 속도 낮춤': '調慢播放速度',
     '재생 속도 높임': '調快播放速度',
+    '반복 줄이기': '減少重複次數',
+    '반복 늘리기': '增加重複次數',
+    '휴식 줄이기': '縮短休息',
+    '휴식 늘리기': '延長休息',
+    '연습 최고음 낮춤': '降低練習最高音',
+    '연습 최고음 높임': '提高練習最高音',
+    '자동': '自動',
     '원래 속도': '原速',
     '연습 구간': '練習區間',
     '구간 시작': '區間開始',
@@ -2564,6 +2592,13 @@ const supplementaryCopy: Record<AppLocale, Record<string, string>> = {
     '재생 속도 조절': 'Control de velocidad de reproducción',
     '재생 속도 낮춤': 'Reducir la velocidad de reproducción',
     '재생 속도 높임': 'Aumentar la velocidad de reproducción',
+    '반복 줄이기': 'Menos repeticiones',
+    '반복 늘리기': 'Más repeticiones',
+    '휴식 줄이기': 'Descanso más corto',
+    '휴식 늘리기': 'Descanso más largo',
+    '연습 최고음 낮춤': 'Bajar la nota más alta de práctica',
+    '연습 최고음 높임': 'Subir la nota más alta de práctica',
+    '자동': 'Auto',
     '원래 속도': 'Velocidad original',
     '연습 구간': 'Tramo de práctica',
     '구간 시작': 'Inicio del tramo',
@@ -2732,7 +2767,13 @@ export function localizeAppCopy(locale: AppLocale, source: string): string {
     'zh-TW': { '개': '項', '회': '次', '초': '秒' },
     es: { '개': 'elementos', '회': 'repeticiones', '초': 'segundos' }
   };
-  return `${amount}${locale === 'ja' ? '' : ' '}${unitLabels[locale][unit]}`;
+  // English and Spanish name one of a unit in the singular ("1 repetition", "1 segundo").
+  const singularLabels: Partial<Record<Exclude<AppLocale, 'ko'>, Record<string, string>>> = {
+    en: { '개': 'item', '회': 'repetition', '초': 'second' },
+    es: { '개': 'elemento', '회': 'repetición', '초': 'segundo' }
+  };
+  const label = (Number(amount) === 1 ? singularLabels[locale]?.[unit] : undefined) ?? unitLabels[locale][unit];
+  return `${amount}${locale === 'ja' ? '' : ' '}${label}`;
 }
 
 /**
@@ -3381,6 +3422,13 @@ export const appSourceCopy = {
   slowerTempoAction: '재생 속도 낮춤',
   fasterTempoAction: '재생 속도 높임',
   originalTempo: '원래 속도',
+  fewerRepeatsAction: '반복 줄이기',
+  moreRepeatsAction: '반복 늘리기',
+  shorterRestAction: '휴식 줄이기',
+  longerRestAction: '휴식 늘리기',
+  lowerHighNoteAction: '연습 최고음 낮춤',
+  higherHighNoteAction: '연습 최고음 높임',
+  autoValue: '자동',
   practiceRangeLegend: '연습 구간',
   practiceRangeStartLabel: '구간 시작',
   practiceRangeEndLabel: '구간 끝',

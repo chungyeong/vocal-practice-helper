@@ -642,6 +642,21 @@ function click(root: HTMLElement, selector: string): void {
   element.click();
 }
 
+/**
+ * Presses the repeat - or + button once per step from the shown count to the wanted one, waiting for the save of each
+ * press. A save that fails puts the count back, so the caller checks the count it expects.
+ */
+async function pickLoopCount(root: HTMLElement, loopCount: number): Promise<void> {
+  const shown = Number(/^\d+/.exec(root.querySelector('[data-practice-loop-count]')?.textContent ?? '')?.[0]);
+  const action = shown < loopCount ? 'loop-count-up' : 'loop-count-down';
+  // The button of the other direction is on again once a save settled, even where this one stands at the end.
+  const settledAction = action === 'loop-count-up' ? 'loop-count-down' : 'loop-count-up';
+  for (let press = 0; press < Math.abs(loopCount - shown); press += 1) {
+    click(root, `[data-action="${action}"]`);
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>(`[data-action="${settledAction}"]`)?.disabled).toBe(false));
+  }
+}
+
 function practiceMessage(root: HTMLElement): string | null | undefined {
   return root.querySelector('.practice-message')?.textContent;
 }
@@ -1503,15 +1518,9 @@ describe('main.ts: the practice range fine-tune (Practice range fine-tune 3, 4, 
     await openSongPractice(root);
     click(root, '[data-action="range-end-earlier"]');
 
-    const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    if (!loops) {
-      throw new Error('the repeat control is missing');
-    }
-    loops.value = '2';
-    loops.dispatchEvent(new Event('change', { bubbles: true }));
+    await pickLoopCount(root, 2);
     await settle();
-    loops.value = '4';
-    loops.dispatchEvent(new Event('change', { bubbles: true }));
+    await pickLoopCount(root, 3);
     await settle();
     click(root, '[data-action="toggle-playback"]');
 
@@ -1766,29 +1775,18 @@ describe('main.ts: the last practice song and the key and tempo saved to the son
     expect(harness.playedKeys[0]).toMatchObject({ semitoneShift: 0 });
   });
 
-  /** Picks a repeat count in S4a and waits until its save settled (the controls take presses again). */
-  async function pickLoopCount(root: HTMLElement, loopCount: number): Promise<void> {
-    const select = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    if (!select) {
-      throw new Error('Practice shows no repeat control');
-    }
-    select.value = String(loopCount);
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    await vi.waitFor(() => expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.disabled).toBe(false));
-  }
-
   // Redesign §4 R1-6 남은 결함: the repeat save succeeded, only the list reload after it failed — the value stays, the
   // session plays it, and no save failure is said (the key and tempo already follow this rule).
   it('keeps a saved repeat count whose list reload failed and plays it, with a stale-list notice instead of a save failure', async () => {
     vi.stubGlobal('Blob', NodeBlob);
-    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 0 })];
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 2, restSeconds: 0 })];
     const root = await boot();
     await openSong(root);
     harness.failTemplateLists = true;
 
     await pickLoopCount(root, 1);
 
-    expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.value).toBe('1');
+    expect(root.querySelector('[data-practice-loop-count]')?.textContent).toBe('1 repetition');
     expect(textOf(root, '.practice-stage')).toBe('Rep 1/1');
     expect(textOf(root, '[data-practice-failure]')).toBe(uiFeedbackMessage('en', 'repeat-settings-list-stale'));
     expect(root.textContent).not.toContain(uiFeedbackMessage('en', 'repeat-settings-save-failed'));
@@ -1805,19 +1803,19 @@ describe('main.ts: the last practice song and the key and tempo saved to the son
 
   it('reverts a repeat count whose save itself failed and says it was not saved', async () => {
     vi.stubGlobal('Blob', NodeBlob);
-    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 3, restSeconds: 0 })];
+    harness.templates = [warmupTemplate(), songTemplate({ loopCount: 2, restSeconds: 0 })];
     const root = await boot();
     await openSong(root);
     harness.failRepeatSaves = true;
 
     await pickLoopCount(root, 1);
 
-    expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.value).toBe('3');
-    expect(textOf(root, '.practice-stage')).toBe('Rep 1/3');
+    expect(root.querySelector('[data-practice-loop-count]')?.textContent).toBe('2 repetitions');
+    expect(textOf(root, '.practice-stage')).toBe('Rep 1/2');
     expect(practiceMessage(root)).toBe(uiFeedbackMessage('en', 'repeat-settings-save-failed'));
     expect(textOf(root, '[data-practice-failure]')).toBe('');
     expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
-    expect(await harness.realStore?.getTemplate('s1')).toMatchObject({ loopCount: 3 });
+    expect(await harness.realStore?.getTemplate('s1')).toMatchObject({ loopCount: 2 });
   });
 
   // Redesign §4 R1-6 이어서 연습 복원: the resume card opens the song with its stored range, key and tempo.
@@ -2042,16 +2040,10 @@ describe('main.ts: Practice playback in the background (Playback lifecycle 13)',
     startedMonitor().onFailure?.(new Error('track ended'));
     await settle();
     expect(transportState(root)).toBe('idle');
-    const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    if (!loops) {
-      throw new Error('Practice shows no repeat control');
-    }
-    loops.value = '1';
-    loops.dispatchEvent(new Event('change', { bubbles: true }));
+    await pickLoopCount(root, 1);
     await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/2'));
     await settle();
-    loops.value = '5';
-    loops.dispatchEvent(new Event('change', { bubbles: true }));
+    await pickLoopCount(root, 5);
     await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/5'));
   });
 
@@ -2065,12 +2057,7 @@ describe('main.ts: Practice playback in the background (Playback lifecycle 13)',
     click(root, '[data-action="toggle-playback"]');
     await vi.waitFor(() => expect(transportState(root)).toBe('paused'));
 
-    const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    if (!loops) {
-      throw new Error('Practice shows no repeat control');
-    }
-    loops.value = '6';
-    loops.dispatchEvent(new Event('change', { bubbles: true }));
+    await pickLoopCount(root, 6);
 
     await vi.waitFor(() => expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/6'));
   });
@@ -2990,16 +2977,10 @@ describe('main.ts: the automatic reference, the recent practice time and free si
     analysis().resolve(MELODY);
     await vi.waitFor(() => expect(root.querySelector('[data-practice-failure]')?.textContent).toBe(uiFeedbackMessage('en', 'reference-save-failed')));
     expect(root.querySelector('[data-reference-estimate-badge]')).not.toBeNull();
-    const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    if (!loops) {
-      throw new Error('Practice shows no repeat count');
-    }
-    loops.value = '2';
-    loops.dispatchEvent(new Event('change', { bubbles: true }));
+    await pickLoopCount(root, 2);
     await vi.waitFor(async () => expect((await harness.realStore?.getTemplate('s1'))?.loopCount).toBe(2));
-    loops.value = '4';
-    loops.dispatchEvent(new Event('change', { bubbles: true }));
-    await vi.waitFor(async () => expect((await harness.realStore?.getTemplate('s1'))?.loopCount).toBe(4));
+    await pickLoopCount(root, 3);
+    await vi.waitFor(async () => expect((await harness.realStore?.getTemplate('s1'))?.loopCount).toBe(3));
     await settle();
 
     expect(root.querySelector('[data-reference-estimate-badge]')).not.toBeNull();

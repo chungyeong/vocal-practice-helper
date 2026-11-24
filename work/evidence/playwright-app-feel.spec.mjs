@@ -295,7 +295,7 @@ test('Practice for a song and for a scale, with their sheets open', async ({ pag
   await openSongPractice(page);
   expect.soft(await appFeelProblems(page)).toEqual([]);
   await openPracticeSheet(page, 'open-practice-settings', 'practice-settings');
-  await expect(page.locator('select[name="pitch-viewport-highest"]')).toBeVisible();
+  await expect(page.locator('[data-action="viewport-highest-up"]')).toBeVisible();
   expect.soft(await appFeelProblems(page)).toEqual([]);
   await closePracticeSheet(page);
   await openPracticeSheet(page, 'open-range-sheet', 'range');

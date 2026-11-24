@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { entrancesEnded } from './entrances.mjs';
 import { barBottom, bottomGapProblems } from './bottom-inset.mjs';
+import { stepUntil } from './sheet-steppers.mjs';
 import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 import { Buffer } from 'node:buffer';
 import { practicePassLabel, practiceRestLabel, practiceRuntimeMessage, uiFeedbackMessage } from '../../src/i18n/catalog.ts';
@@ -1206,7 +1207,7 @@ function copyFitProblems(page) {
 }
 
 test('fits the longest copy of every locale in the transport and S4a at 320 px, without mixing note notations', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(300_000);
   await page.setViewportSize({ width: 320, height: 568 });
   await createSongPractice(page);
   const problems = [];
@@ -1257,7 +1258,36 @@ test('fits the longest copy of every locale in the transport and S4a at 320 px, 
     problems.push(...(await copyFitProblems(page)).map((problem) => `${locale} S4a: ${problem}`));
     // The S4a of a song has no 고급 row any more (redesign §6 "R3-1 개정: 녹음 모드").
     await expect(page.locator('[data-sheet-row="advanced"]')).toHaveCount(0);
-    const options = await page.locator('select[name="pitch-viewport-highest"] option:not([value=""])').allTextContents();
+    // Each stepper value stays on one line (owner feedback 10).
+    const wrappedValues = () => page.evaluate(() => ['[data-practice-loop-count]', '[data-practice-rest]', '[data-pitch-viewport-highest]'].filter((selector) => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector(selector));
+      return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size !== 1;
+    }));
+    // The practice high note shows all 22 notes it steps through in the screen's notation, each on one line: up to
+    // the top of the list, then down to its bottom.
+    const options = new Set();
+    for (const action of ['viewport-highest-up', 'viewport-highest-down']) {
+      const step = page.locator(`[data-action="${action}"]`);
+      for (let presses = 0; presses < 30 && await step.isEnabled(); presses += 1) {
+        await step.click();
+        const name = (await page.locator('[data-pitch-viewport-highest]').textContent()) ?? '';
+        options.add(name);
+        problems.push(...(await wrappedValues()).map((selector) => `${locale} S4a at "${name}": ${selector} is not on one line`));
+      }
+    }
+    if (options.size !== 22) {
+      problems.push(`${locale} S4a: the practice high note stepped through ${options.size} notes, not 22`);
+    }
+    await page.locator('[data-action="viewport-highest-auto"]').click();
+    // The longest repeat count fits too, then the count goes back to the one the song had.
+    const loopCount = (await page.locator('[data-practice-loop-count]').textContent()) ?? '';
+    await stepUntil(page, 'loop-count-up', '[data-practice-loop-count]', /^20\D/);
+    await expect(page.locator('[data-action="loop-count-down"]')).toBeEnabled();
+    problems.push(...(await wrappedValues()).map((selector) => `${locale} S4a at 20 repeats: ${selector} is not on one line`));
+    problems.push(...(await copyFitProblems(page)).map((problem) => `${locale} S4a at 20 repeats: ${problem}`));
+    await stepUntil(page, 'loop-count-down', '[data-practice-loop-count]', loopCount);
+    await expect(page.locator('[data-action="loop-count-up"]')).toBeEnabled();
     for (const name of options) {
       if (!pattern.test(name)) {
         problems.push(`${locale} graph range option "${name}" is not in the screen's notation`);
@@ -1271,6 +1301,55 @@ test('fits the longest copy of every locale in the transport and S4a at 320 px, 
     await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('data-recording-state', 'idle');
   }
   expect(problems).toEqual([]);
+});
+
+// Redesign 2026-11 연습 시트 단계 버튼 개정 (owner feedback 10): a keyboard steps one value per Enter, and the focus
+// stays on the sheet when a step turns off while saving, at an end or from auto adjust.
+test('steps a value once per Enter and keeps the keyboard focus on the practice sheet', async ({ page }) => {
+  await createSongPractice(page);
+  await waitForMicrophone(page);
+  // A short phone screen, where the sheet body scrolls.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openSheet(page, 'open-practice-settings', 'practice-settings');
+  const rest = page.locator('[data-practice-rest]');
+  const restUp = page.locator('[data-action="rest-up"]');
+  const start = Number.parseFloat((await rest.textContent()) ?? '');
+
+  await restUp.focus();
+  await page.keyboard.press('Enter');
+  await expect(rest).toHaveText(`${start + 0.5}초`);
+  await expect(restUp).toBeFocused();
+  await expect(restUp).toBeEnabled();
+  await page.keyboard.press('Enter');
+  await expect(rest).toHaveText(`${start + 1}초`);
+  await expect(restUp).toBeFocused();
+
+  // At 1 repetition the − turns off and the focus goes to the + beside it.
+  const loopDown = page.locator('[data-action="loop-count-down"]');
+  await loopDown.focus();
+  for (let presses = 0; presses < 20 && (await page.locator('[data-practice-loop-count]').textContent()) !== '1회'; presses += 1) {
+    await expect(loopDown).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-action="loop-count-up"]')).toBeEnabled();
+  }
+  await expect(page.locator('[data-practice-loop-count]')).toHaveText('1회');
+  await expect(page.locator('[data-action="loop-count-up"]')).toBeFocused();
+
+  // The practice high note changes without a redraw: the sheet keeps its scroll and the focus.
+  const body = page.locator('[data-sheet-layer]:not([hidden]) .sheet-body');
+  const highestUp = page.locator('[data-action="viewport-highest-up"]');
+  await highestUp.focus();
+  const scrolled = await body.evaluate((element) => element.scrollTop);
+  for (let presses = 0; presses < 30 && await highestUp.isEnabled(); presses += 1) {
+    await page.keyboard.press('Enter');
+  }
+  await expect(page.locator('[data-pitch-viewport-highest]')).toHaveText('4옥 도 · C6');
+  await expect(page.locator('[data-action="viewport-highest-down"]')).toBeFocused();
+  expect(Math.abs((await body.evaluate((element) => element.scrollTop)) - scrolled)).toBeLessThanOrEqual(1);
+  await page.locator('[data-action="viewport-highest-auto"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-pitch-viewport-highest]')).toHaveText('자동');
+  await expect(highestUp).toBeFocused();
 });
 
 // Redesign §5-1 R1-1: below 700 px the lane shrinks to 200 px, and when that is still too tall the page scrolls

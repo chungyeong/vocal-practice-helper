@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { entrancesEnded } from './entrances.mjs';
+import { stepHighestNoteTo, stepUntil } from './sheet-steppers.mjs';
 import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
@@ -311,10 +312,9 @@ test('uses the selected Korean high note as the exact practice chart top', async
   await openSavedWarmupPractice(page);
 
   await openPracticeSettings(page);
-  const highest = page.locator('select[name="pitch-viewport-highest"]');
-  await highest.selectOption('72');
+  await stepHighestNoteTo(page, '3옥 도 · C5');
 
-  await expect(highest.locator('option:checked')).toHaveText('3옥 도 · C5');
+  await expect(page.locator('[data-pitch-viewport-highest]')).toHaveText('3옥 도 · C5');
   await expect(page.locator('[data-pitch-viewport-status]')).toHaveText('그래프 상단 3옥 도 · C5에 고정됩니다.');
   await closeSheet(page);
   await expect(page.locator('[data-pitch-octave-label="C4"]')).toBeVisible();
@@ -347,7 +347,7 @@ test('advances an English three-pass warm-up header only at the next first-note 
 
   // Redesign §5-1 R1-1: a warm-up's practice settings have no repeat controls.
   await openPracticeSettings(page);
-  await expect(page.locator('select[name="practice-loop-count"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="loop-count-up"]')).toHaveCount(0);
   await closeSheet(page);
 
   // The second pass and its rest, then the last pass, after which the run starts again.
@@ -373,8 +373,8 @@ test('keeps a song run at its repeat total through a mid-run repeat change and a
   await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');
 
   await openPracticeSettings(page);
-  await page.locator('select[name="practice-loop-count"]').selectOption('5');
-  await expect(page.locator('select[name="practice-loop-count"]')).toBeEnabled();
+  await stepUntil(page, 'loop-count-up', '[data-practice-loop-count]', '5회');
+  await expect(page.locator('[data-action="loop-count-up"]')).toBeEnabled();
   await closeSheet(page);
   await expect(stage).toHaveText('1/3회');
 
@@ -391,7 +391,7 @@ test('keeps the repeats of a saved warm-up and offers no repeat change in its pr
 
   await expect(page.locator('.practice-stage')).toHaveText('1/3회');
   await openPracticeSettings(page);
-  await expect(page.locator('select[name="practice-loop-count"], select[name="practice-rest"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="loop-count-up"], [data-action="rest-up"]')).toHaveCount(0);
   await closeSheet(page);
 
   await page.getByRole('button', { name: '연습 끝내기' }).click();
@@ -1157,7 +1157,7 @@ test('starts the lane chart and everything it draws below the heading from 320 p
     await expect(page.locator('[data-action="toggle-playback"]')).toBeEnabled();
     await expect(page.locator('[data-reference-estimate-badge]')).toHaveCount(1, { timeout: 20_000 });
     await openPracticeSettings(page);
-    await page.locator('select[name="pitch-viewport-highest"]').selectOption('67');
+    await stepHighestNoteTo(page, /(^|· )G4$/);
     await closeSheet(page);
     await page.mouse.move(0, 0);
     const notes = locale === 'ko' ? pitchHeadingCopy.notes.map((note) => KOREAN_NOTE_NAMES[note]) : pitchHeadingCopy.notes;

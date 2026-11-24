@@ -697,8 +697,21 @@ describe('the practice screen (redesign §5-1 R1-1)', () => {
       expect(text('[data-rest-first-note]')).toBe('2옥 미 · E4');
       expect(text('[data-pitch-low]')).toBe('2옥 미 · E4');
       expect(text('[data-pitch-octave-label="C4"]')).toBe('2옥 도 · C4');
-      const options = Array.from(root.querySelectorAll<HTMLOptionElement>('[name="pitch-viewport-highest"] option')).map((option) => option.textContent);
-      expect(options).toContain('3옥 도 · C5');
+      // The practice high note output writes a fixed note in the same notation: step from automatic to C5 and back below it.
+      const highest = () => text('[data-pitch-viewport-highest]') ?? '';
+      expect(highest()).toBe('자동');
+      const noteNames: string[] = [];
+      const press = (action: string) => {
+        root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click();
+        noteNames.push(highest());
+      };
+      press('viewport-highest-up');
+      for (let presses = 0; presses < 30 && highest() !== '3옥 도 · C5'; presses += 1) {
+        const aboveC5 = Number(/(\d)옥/.exec(highest())?.[1]) >= 4 || /^3옥 [레미파솔라시]/.test(highest());
+        press(aboveC5 ? 'viewport-highest-down' : 'viewport-highest-up');
+      }
+      expect(highest()).toBe('3옥 도 · C5');
+      expect(noteNames.every((name) => /^\d옥 \S+ · [A-G]\d$/.test(name))).toBe(true);
     });
 
     it('follows a notation set while practising', async () => {
