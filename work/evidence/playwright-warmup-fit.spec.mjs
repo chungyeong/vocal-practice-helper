@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { warmupProgramCopy } from '../../src/i18n/catalog.ts';
 import { entrancesEnded } from './entrances.mjs';
+import { bottomGapProblems, PHONE_BARS, setBottomInset, setSystemBars } from './bottom-inset.mjs';
 
 // Redesign 2026-11 §6 R4 "화면 높이·자리 개정" (owner feedback 1, 1-a, 2, 4, 5, 6) in the production build: a key of the
 // warm-up program fits the screen at every checked size with neither the page nor its body scrolling; no part moves
@@ -240,4 +241,49 @@ for (const [locale, tag] of LOCALES) {
     expect(problems).toEqual([]);
   });
   }
+}
+
+// Redesign 2026-11 §5-1 하단 여백 개정 (owner feedback 17): the bar under a key keeps its buttons 12 px above a bottom
+// system bar, and a key still fits 360×640 with a 48 px one.
+test('keeps the buttons under a key 12 px above a bottom system bar, and the key whole at 360×640 above a 48 px one', async ({ page }) => {
+  await seed(page, 'ko', 'ko-KR');
+  await page.setViewportSize({ width: 360, height: 800 });
+  await intoFirstKey(page);
+  const problems = [...await bottomGapProblems(page, '.warmup-footer', 24)];
+  await page.setViewportSize({ width: 360, height: 640 });
+  await setBottomInset(page, 48);
+  const fit = await page.evaluate(() => {
+    const body = document.querySelector('.warmup-body');
+    return { pageOverflow: document.scrollingElement.scrollHeight - innerHeight, bodyScroll: body.scrollHeight - body.clientHeight };
+  });
+  if (fit.pageOverflow > 0.5 || fit.bodyScroll > 0.5) {
+    problems.push(`360×640 above a 48 px system bar: ${JSON.stringify(fit)}`);
+  }
+  expect(problems).toEqual([]);
+});
+
+// Redesign 2026-11 §6 R4 "화면 높이·자리 개정" with §5-1 하단 여백 개정: on a phone with its status bar and bottom bar
+// a key fits whole in every language, as the short-screen rules measure the height left between the bars.
+for (const [locale, tag] of LOCALES) {
+  test(`keeps a key whole on phones with their system bars in ${locale}`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await seed(page, locale, tag);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await intoFirstKey(page);
+    const problems = [];
+    for (const shown of ['call', 'response']) {
+      await phase(page, shown);
+      for (const { width, height, top, bottom } of PHONE_BARS) {
+        await page.setViewportSize({ width, height });
+        await setSystemBars(page, { top, bottom });
+        const fit = await layout(page);
+        if (fit.pageOverflow > 0.5 || fit.bodyScroll > 0.5 || fit.outOfCard.length > 0 || fit.cardOverNotes || fit.notesOverFooter) {
+          problems.push(`${shown} at ${width}×${height} with bars of ${top} and ${bottom} px: ${JSON.stringify({ ...fit, boxes: undefined })}`);
+        }
+      }
+      await setSystemBars(page);
+      await page.setViewportSize({ width: 360, height: 800 });
+    }
+    expect(problems).toEqual([]);
+  });
 }

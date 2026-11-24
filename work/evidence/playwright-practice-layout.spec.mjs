@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { entrancesEnded } from './entrances.mjs';
+import { barBottom, bottomGapProblems } from './bottom-inset.mjs';
 import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 import { Buffer } from 'node:buffer';
 import { practicePassLabel, practiceRestLabel, practiceRuntimeMessage, uiFeedbackMessage } from '../../src/i18n/catalog.ts';
@@ -1590,4 +1591,22 @@ test('draws a lone live frame as a dot in the colour of its class', async ({ pag
 
   const colours = LANE_COLOURS.light;
   expect(await page.evaluate(() => window.__dotFills)).toEqual({ untargeted: [colours.untargeted], on: [colours.on], off: [colours.off] });
+});
+
+// Redesign 2026-11 §5-1 하단 여백 개정 (owner feedback 17): the transport and a sheet keep their controls 12 px above a
+// bottom system bar or a banner; the transport keeps its 8 px with nothing under it.
+test('keeps the transport and the practice sheet 12 px above a bottom system bar or a banner', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await createSongPractice(page);
+  await waitForMicrophone(page);
+  await entrancesEnded(page);
+  const alone = await barBottom(page, '[data-practice-transport]');
+  expect(alone.content).toBeCloseTo(800 - 8, 0);
+  const problems = [
+    ...await bottomGapProblems(page, '[data-practice-transport]', 24),
+    ...await bottomGapProblems(page, '[data-practice-transport]', 24, 50)
+  ];
+  await openSheet(page, 'open-practice-settings', 'practice-settings');
+  problems.push(...await bottomGapProblems(page, '[data-sheet-layer="practice-settings"] .bottom-sheet', 24, 0, { buttons: false }));
+  expect(problems).toEqual([]);
 });

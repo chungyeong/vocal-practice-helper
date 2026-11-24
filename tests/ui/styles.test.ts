@@ -221,7 +221,22 @@ describe('responsive style contract', () => {
 
       expect(reserving.map((rule) => rule.selectors)).toEqual([[':root'], [':root[data-native-ad-visible]']]);
       expect(reserving[0]?.body).toMatch(/--native-ad-reserved:\s*0px;/);
-      expect(reserving[1]?.body).toMatch(/--native-ad-reserved:\s*calc\(var\(--native-ad-inset, 0px\) \+ env\(safe-area-inset-bottom, 0px\)\);/);
+      expect(reserving[1]?.body).toMatch(/--native-ad-reserved:\s*calc\(var\(--native-ad-inset, 0px\) \+ var\(--safe-bottom\)\);/);
+    });
+
+    // Redesign 2026-11 §5-1 하단 여백 개정 (owner feedback 17): the bottom system bar is read once, so every rule that
+    // clears it follows the same value; a bottom control keeps 12 px above what is under it, and only what is there.
+    it('reads the bottom system bar in one place and keeps a 12 px gap above the bar or the banner, none with nothing under', async () => {
+      const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
+      const all = await rules();
+      const root = all.find((rule) => rule.selectors.length === 1 && rule.selectors[0] === ':root' && rule.body.includes('--safe-bottom:'))?.body ?? '';
+      const visible = all.find((rule) => rule.selectors.includes(':root[data-native-ad-visible]'))?.body ?? '';
+
+      expect(css.match(/env\(safe-area-inset-bottom/g)).toHaveLength(1);
+      expect(root).toMatch(/--safe-bottom:\s*env\(safe-area-inset-bottom, 0px\);/);
+      expect(root).toMatch(/--below-controls:\s*var\(--safe-bottom\);/);
+      expect(root).toMatch(/--bottom-gap:\s*min\(max\(var\(--native-ad-reserved\), var\(--safe-bottom\)\), 0\.75rem\);/);
+      expect(visible).toMatch(/--below-controls:\s*0px;/);
     });
 
     // Redesign 2026-11 §5-1 R1-1: the page draws under the system bars, so the practice header keeps the top inset
@@ -231,7 +246,7 @@ describe('responsive style contract', () => {
       const all = await rules();
 
       expect(html).toMatch(/<meta name="viewport" content="[^"]*viewport-fit=cover[^"]*"/);
-      expect(all.find((rule) => rule.selectors.includes('.practice-transport') && rule.media === null)?.body).toMatch(/padding-block-end:\s*max\(var\(--space-2\), env\(safe-area-inset-bottom, 0px\)\)/);
+      expect(all.find((rule) => rule.selectors.includes('.practice-transport') && rule.media === null)?.body).toMatch(/padding-block-end:\s*max\(var\(--space-2\), calc\(var\(--below-controls\) \+ var\(--bottom-gap\)\)\)/);
       expect(all.find((rule) => rule.selectors.includes('.practice-header') && rule.media === null && rule.body.includes('safe-area-inset-top'))?.body).toMatch(/padding-block-start:\s*max\(var\(--space-2\), env\(safe-area-inset-top, 0px\)\)/);
     });
 
@@ -240,7 +255,7 @@ describe('responsive style contract', () => {
       const sheetRules = (await rules()).filter((rule) => targets(rule, 'bottom-sheet') && rule.body.includes('padding'));
 
       expect(sheetRules.map((rule) => rule.media)).toEqual([null]);
-      expect(sheetRules[0]?.body).toMatch(/padding-block-end:\s*env\(safe-area-inset-bottom, 0px\);/);
+      expect(sheetRules[0]?.body).toMatch(/padding-block-end:\s*calc\(var\(--safe-bottom\) \+ var\(--bottom-gap\)\);/);
       expect(sheetRules[0]?.body).not.toMatch(/min\([^;]*safe-area-inset/);
     });
 
@@ -258,7 +273,9 @@ describe('responsive style contract', () => {
       expect(paddingRules.length).toBeGreaterThanOrEqual(4);
       for (const rule of paddingRules) {
         for (const side of sides(rule)) {
-          expect(rule.body, `${rule.selectors.join(', ')} ${rule.media ?? ''} ${side}`).toMatch(new RegExp(`max\\([^;]*env\\(safe-area-inset-${side}, 0px\\)\\)`));
+          // The bottom system bar is read through --safe-bottom (§5-1 하단 여백 개정).
+          const inset = side === 'bottom' ? 'var\\(--safe-bottom\\)' : `env\\(safe-area-inset-${side}, 0px\\)`;
+          expect(rule.body, `${rule.selectors.join(', ')} ${rule.media ?? ''} ${side}`).toMatch(new RegExp(`max\\([^;]*${inset}\\)`));
         }
         expect(rule.body).not.toMatch(/min\([^;]*safe-area-inset/);
       }
@@ -268,11 +285,14 @@ describe('responsive style contract', () => {
       const all = await rules();
       const body = (selector: string) => all.filter((rule) => rule.selectors.includes(selector)).map((rule) => rule.body).join(' ');
 
+      // The screen keeps the bars and the bottom gap in its own padding, so its content box is the height left that its
+      // short-screen rules measure; its footer adds what is missing to the 16 px it keeps with nothing under it.
       for (const selector of ['.warmup-program', '.range-test']) {
-        expect(body(selector), selector).toMatch(/padding-block-start:\s*env\(safe-area-inset-top, 0px\)/);
+        expect(body(selector), selector).toMatch(/padding-block:\s*env\(safe-area-inset-top, 0px\) calc\(var\(--below-controls\) \+ var\(--bottom-gap\)\)/);
+        expect(body(selector), selector).toMatch(/container:\s*[a-z-]+ \/ size/);
       }
       for (const selector of ['.warmup-footer', '.range-footer']) {
-        expect(body(selector), selector).toMatch(/max\([^;]*env\(safe-area-inset-bottom, 0px\)\)/);
+        expect(body(selector), selector).toMatch(/max\(0px, calc\(var\(--space-4\) - var\(--below-controls\) - var\(--bottom-gap\)\)\)/);
       }
     });
 
@@ -281,7 +301,7 @@ describe('responsive style contract', () => {
 
       expect(dialogBottom.length).toBeGreaterThanOrEqual(1);
       for (const rule of dialogBottom) {
-        expect(rule.body).toMatch(/inset-block-end:\s*calc\(var\(--space-6\) \+ max\(var\(--native-ad-reserved\), env\(safe-area-inset-bottom, 0px\)\)\)/);
+        expect(rule.body).toMatch(/inset-block-end:\s*calc\(var\(--space-6\) \+ max\(var\(--native-ad-reserved\), var\(--safe-bottom\)\)\)/);
       }
     });
 

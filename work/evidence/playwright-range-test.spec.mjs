@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import { rangeTestCopy } from '../../src/i18n/catalog.ts';
+import { bottomGapProblems, PHONE_BARS, setBottomInset, setSystemBars } from './bottom-inset.mjs';
 
 // Redesign 2026-11 §6 "R3-4 구현 기준" in the production build: the range test S10 with a fake microphone whose pitch the
 // test sets (an oscillator behind getUserMedia, read by the real pitch pipeline), from Settings, History and Practice,
@@ -249,7 +250,11 @@ function rangeFitProblems(page, name) {
     }
     const cells = [...document.querySelectorAll('.range-ladder > .range-cell')];
     if (cells.length > 0) {
-      const least = innerHeight <= 600 ? 16 : innerHeight <= 660 ? 18 : 24;
+      // The height left between the bars and the bottom gap: the content box of the screen.
+      const screen = document.querySelector('.range-test');
+      const style = getComputedStyle(screen);
+      const left = screen.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      const least = left <= 600 ? 16 : left <= 660 ? 18 : 24;
       const heights = cells.map((cell) => cell.getBoundingClientRect().height);
       if (cells.length !== 7 || Math.min(...heights) < least - 0.5) {
         problems.push(`${label}: the ladder has ${cells.length} cells of ${heights.map((h) => h.toFixed(1)).join(', ')} px, under ${least}`);
@@ -264,13 +269,19 @@ function rangeFitProblems(page, name) {
   }, name);
 }
 
-/** The problems of the screen as it shows now at every checked size. */
+/** The problems of the screen as it shows now at every checked size, and on phones with their system bars. */
 async function fitAtEverySize(page, name) {
   const problems = [];
   for (const [width, height] of SIZES) {
     await page.setViewportSize({ width, height });
     problems.push(...await rangeFitProblems(page, `${name} at ${width}×${height}`));
   }
+  for (const { width, height, top, bottom } of PHONE_BARS) {
+    await page.setViewportSize({ width, height });
+    await setSystemBars(page, { top, bottom });
+    problems.push(...await rangeFitProblems(page, `${name} at ${width}×${height} with bars of ${top} and ${bottom} px`));
+  }
+  await setSystemBars(page);
   await page.setViewportSize({ width: 360, height: 800 });
   return problems;
 }
@@ -897,4 +908,20 @@ test.describe('six languages at 320 px', () => {
       expect(await fitProblems(page, { one: ['.range-settings legend', '.range-settings .button'] })).toEqual([]);
     });
   }
+});
+
+// Redesign 2026-11 §5-1 하단 여백 개정 (owner feedback 17): the footer keeps its button 12 px above a bottom system bar,
+// and the screen still fits 360×640 with a 48 px one.
+test('keeps the footer button 12 px above a bottom system bar, and the screen whole at 360×640 above a 48 px one', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await seedStore(page, { settings: {} });
+  await page.goto('/');
+  await page.locator('[data-action="open-settings"]').click();
+  await page.locator('[data-action="open-range-test"]').click();
+  await listening(page);
+  const problems = [...await bottomGapProblems(page, '.range-footer', 24)];
+  await page.setViewportSize({ width: 360, height: 640 });
+  await setBottomInset(page, 48);
+  problems.push(...await rangeFitProblems(page, '360×640 above a 48 px system bar'));
+  expect(problems).toEqual([]);
 });
