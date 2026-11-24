@@ -76,6 +76,15 @@ function rangeButton(root: HTMLElement, action: RangeAction): HTMLButtonElement 
   return button;
 }
 
+/** A button of the practice sheet's repeat and graph range steppers. */
+function stepButton(root: HTMLElement, action: 'loop-count-up' | 'viewport-highest-up'): HTMLButtonElement {
+  const button = root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+  if (!button) {
+    throw new Error(`no ${action} control`);
+  }
+  return button;
+}
+
 function rangeValue(root: HTMLElement, edge: 'start' | 'end'): string | null | undefined {
   return root.querySelector(`[data-practice-range-${edge}]`)?.textContent;
 }
@@ -358,12 +367,7 @@ describe('Practice range fine-tune on the Practice page', () => {
 
       await vi.waitFor(() => expect(rangeMessage(root)).toBe(uiFeedbackMessage('en', 'practice-range-save-failed')));
       expect(statusMessage(root)).not.toBe(uiFeedbackMessage('en', 'queued-range'));
-      const viewport = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
-      if (!viewport) {
-        throw new Error('no pitch viewport control');
-      }
-      viewport.value = viewport.options[1]?.value ?? viewport.value;
-      viewport.dispatchEvent(new Event('change', { bubbles: true }));
+      stepButton(root, 'viewport-highest-up').click();
       expect(statusMessage(root)).not.toBe(uiFeedbackMessage('en', 'queued-range'));
     });
 
@@ -387,18 +391,13 @@ describe('Practice range fine-tune on the Practice page', () => {
         resolveRepeat = resolve;
       }));
       await openPractice(songTemplate(), { onPracticeRangeChange, onPracticeRepeatSettingsChange, locale: 'en', lastPracticeTemplateId: 'song-1' });
-      const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-      if (!loops) {
-        throw new Error('no repeat control');
-      }
-      loops.value = '5';
-      loops.dispatchEvent(new Event('change', { bubbles: true }));
+      stepButton(root, 'loop-count-up').click();
       rangeButton(root, 'range-end-earlier').click();
-      saves[0]?.resolve(songTemplate({ loopCount: 5, segment: segment(10, 19.9), updatedAt: 3 }));
+      saves[0]?.resolve(songTemplate({ loopCount: 4, segment: segment(10, 19.9), updatedAt: 3 }));
       await settle();
 
       // The repeats were stored before the range, so their result still holds the earlier range.
-      resolveRepeat(songTemplate({ loopCount: 5, updatedAt: 2 }));
+      resolveRepeat(songTemplate({ loopCount: 4, updatedAt: 2 }));
       await settle();
       await leaveToHome();
 
@@ -484,12 +483,7 @@ describe('Practice range fine-tune on the Practice page', () => {
       app.setPlaybackState('paused');
       expect(rangeMessage(root)).toBe(failure);
 
-      const viewport = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
-      if (!viewport) {
-        throw new Error('no pitch viewport control');
-      }
-      viewport.value = viewport.options[1]?.value ?? viewport.value;
-      viewport.dispatchEvent(new Event('change', { bubbles: true }));
+      stepButton(root, 'viewport-highest-up').click();
       expect(rangeMessage(root)).toBe(failure);
       expect(rangeValue(root, 'end')).toBe('00:20.0');
     });
@@ -626,15 +620,10 @@ describe('Practice range fine-tune on the Practice page', () => {
         resolveRepeat = resolve;
       }));
       await openPractice(songTemplate(), { onPracticeRangeChange, onPracticeRepeatSettingsChange });
-      const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-      if (!loops) {
-        throw new Error('no repeat control');
-      }
-      loops.value = '5';
-      loops.dispatchEvent(new Event('change', { bubbles: true }));
+      stepButton(root, 'loop-count-up').click();
       rangeButton(root, 'range-end-earlier').click();
 
-      resolveRepeat(songTemplate({ loopCount: 5 }));
+      resolveRepeat(songTemplate({ loopCount: 4 }));
       await settle();
 
       expect(rangeValue(root, 'end')).toBe('00:19.9');
@@ -648,12 +637,7 @@ describe('Practice range fine-tune on the Practice page', () => {
       await openPractice(songTemplate(), { onPracticeRangeChange, onPracticeRepeatSettingsChange });
       rangeButton(root, 'range-start-later').click();
 
-      const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-      if (!loops) {
-        throw new Error('no repeat control');
-      }
-      loops.value = '5';
-      loops.dispatchEvent(new Event('change', { bubbles: true }));
+      stepButton(root, 'loop-count-up').click();
       await settle();
 
       expect(onPracticeRepeatSettingsChange).toHaveBeenCalledOnce();
@@ -665,14 +649,9 @@ describe('Practice range fine-tune on the Practice page', () => {
     it('still moves a whole-source song from the whole source after its repeats were saved', async () => {
       const { onPracticeRangeChange } = createRangeSaves();
       const wholeSong = songTemplate({ segment: null });
-      const onPracticeRepeatSettingsChange = vi.fn(async () => ({ ...wholeSong, loopCount: 5 }));
+      const onPracticeRepeatSettingsChange = vi.fn(async () => ({ ...wholeSong, loopCount: 4 }));
       await openPractice(wholeSong, { onPracticeRangeChange, onPracticeRepeatSettingsChange });
-      const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-      if (!loops) {
-        throw new Error('no repeat control');
-      }
-      loops.value = '5';
-      loops.dispatchEvent(new Event('change', { bubbles: true }));
+      stepButton(root, 'loop-count-up').click();
       await settle();
 
       expect(rangeValue(root, 'end')).toBe('00:30.0');

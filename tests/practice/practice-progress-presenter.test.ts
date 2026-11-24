@@ -438,14 +438,19 @@ describe('the repeat count of a song run changed while it is not playing (redesi
       activeTempoRate: () => 1,
       templateLoopCount: () => template.loopCount
     });
+    // Steps the repeat count with the - and + buttons, waiting for the save of each press.
     const pickLoopCount = async (loopCount: number) => {
-      const select = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-      if (!select) {
-        throw new Error('Practice shows no repeat control');
+      const output = () => root.querySelector('[data-practice-loop-count]')?.textContent;
+      for (let presses = 0; presses < 20 && output() !== `${loopCount} repetitions`; presses += 1) {
+        const action = Number(/^\d+/.exec(output() ?? '')?.[0]) < loopCount ? 'loop-count-up' : 'loop-count-down';
+        const step = root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+        if (!step) {
+          throw new Error('Practice shows no repeat control');
+        }
+        step.click();
+        await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.disabled).toBe(false));
       }
-      select.value = String(loopCount);
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      await vi.waitFor(() => expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.disabled).toBe(false));
+      expect(output()).toBe(`${loopCount} repetitions`);
     };
     return { app, presenter, pickLoopCount };
   }

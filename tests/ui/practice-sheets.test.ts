@@ -6,6 +6,7 @@ import { LocalPracticeSession } from '../../src/app-runtime';
 import { createPracticeProgressPresenter } from '../../src/practice/practice-progress-presenter';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
+import { noteToMidi } from '../../src/ui/pitch-chart';
 
 // Redesign 2026-11 §5-1 (S4a practice settings sheet, range sheet, bottom sheets) and §4 (a sheet closes first
 // on Android back): the sheets hold the practice settings without stopping playback or a recording.
@@ -110,6 +111,31 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
     return element;
   };
   const openSettings = () => control('[data-action="open-practice-settings"]').click();
+  const shownValue = (selector: string) => control(selector).textContent;
+  type RepeatStep = 'loop-count-down' | 'loop-count-up' | 'rest-down' | 'rest-up';
+  // Presses a repeat stepper button once per press. Each press saves, so the next one waits for that save, settled in
+  // microtasks only: it also works under fake timers without moving a rest on.
+  const pressRepeat = async (action: RepeatStep, presses = 1) => {
+    for (let press = 0; press < presses; press += 1) {
+      control<HTMLButtonElement>(`[data-action="${action}"]`).click();
+      for (let tick = 0; tick < 10; tick += 1) {
+        await Promise.resolve();
+      }
+      expect(control<HTMLButtonElement>(`[data-action="${action}"]`).disabled).toBe(false);
+    }
+  };
+  // Steps the practice high note with its - and + buttons to a white key, named as the Korean screen writes it.
+  const stepHighestTo = (note: string, text: string) => {
+    const step = (action: 'viewport-highest-down' | 'viewport-highest-up') => control<HTMLButtonElement>(`[data-action="${action}"]`).click();
+    if (control<HTMLButtonElement>('[data-action="viewport-highest-auto"]').disabled) {
+      step('viewport-highest-up');
+    }
+    for (let presses = 0; presses < 30 && shownValue('[data-pitch-viewport-highest]') !== text; presses += 1) {
+      const shown = noteToMidi(/[A-G]\d$/.exec(shownValue('[data-pitch-viewport-highest]') ?? '')?.[0] ?? '');
+      step((shown ?? 0) > (noteToMidi(note) ?? 0) ? 'viewport-highest-down' : 'viewport-highest-up');
+    }
+    expect(shownValue('[data-pitch-viewport-highest]')).toBe(text);
+  };
   const focusedControl = () => (document.activeElement as HTMLElement | null)?.dataset.sheetControl ?? null;
 
   it('opens S4a from the transport with every listed control, focus inside and the screen behind it inert', async () => {
@@ -125,9 +151,11 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
     for (const selector of [
       '[data-action="shift-down"]', '[data-action="shift-up"]', '[data-practice-key]',
       '[data-action="tempo-down"]', '[data-action="tempo-up"]', '[data-practice-tempo]',
-      '[name="practice-loop-count"]', '[name="practice-rest"]',
+      '[data-action="loop-count-down"]', '[data-action="loop-count-up"]', '[data-practice-loop-count]',
+      '[data-action="rest-down"]', '[data-action="rest-up"]', '[data-practice-rest]',
       '[data-action="toggle-reference-display"]',
-      '[name="pitch-viewport-highest"]', '[data-pitch-low]', '[data-pitch-high]',
+      '[data-action="viewport-highest-down"]', '[data-action="viewport-highest-up"]', '[data-action="viewport-highest-auto"]',
+      '[data-pitch-viewport-highest]', '[data-pitch-low]', '[data-pitch-high]',
       '[data-recording-mode="audio"]', '[data-recording-mode="camera"]',
       '[data-action="rerun-reference-analysis"]'
     ]) {
@@ -153,10 +181,10 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
     expect(onTempoRateChange).toHaveBeenCalledWith(0.95);
     expect(control('[data-practice-tempo]').textContent).toBe('95%');
 
-    const loops = control<HTMLSelectElement>('[name="practice-loop-count"]');
-    loops.value = '5';
-    loops.dispatchEvent(new Event('change', { bubbles: true }));
-    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledWith({ loopCount: 5, restSeconds: 2 }));
+    // Each press is one repeat and one save.
+    await pressRepeat('loop-count-up', 2);
+    expect(onPracticeRepeatSettingsChange.mock.calls.map(([settings]) => settings)).toEqual([{ loopCount: 4, restSeconds: 2 }, { loopCount: 5, restSeconds: 2 }]);
+    expect(control('[data-practice-loop-count]').textContent).toBe('5회');
     await vi.waitFor(() => expect(root.querySelector('[data-action="open-range-sheet"] .practice-stage')?.textContent).toBe('1/5회'));
 
     expect(root.querySelector('[data-reference-curve]')).not.toBeNull();
@@ -165,9 +193,7 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
     expect(root.querySelector('[data-reference-curve]')).toBeNull();
     expect(control('[data-action="toggle-reference-display"]').getAttribute('aria-checked')).toBe('false');
 
-    const highest = control<HTMLSelectElement>('[name="pitch-viewport-highest"]');
-    highest.value = '72';
-    highest.dispatchEvent(new Event('change', { bubbles: true }));
+    stepHighestTo('C5', '3옥 도 · C5');
     expect(root.querySelector('[data-pitch-octave-label="C5"]')).not.toBeNull();
 
     control('[data-recording-mode="camera"]').click();
@@ -272,10 +298,10 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
     // A new run after an earlier one re-renders Practice.
     app.setPlaybackState('playing');
     app.setPlaybackState('idle');
-    control<HTMLSelectElement>('[name="practice-rest"]').focus();
+    control('[data-action="rest-up"]').focus();
     app.setPlaybackState('playing');
     expect(isOpen('practice-settings')).toBe(true);
-    expect(focusedControl()).toBe('rest');
+    expect(focusedControl()).toBe('rest-up');
     expect(root.querySelectorAll('[data-sheet-layer="practice-settings"]')).toHaveLength(1);
   });
 
@@ -697,9 +723,7 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
     it('restores a failure the queued key notice stood in for when playback stops', async () => {
       const { app } = await playWithPresenter({ onPracticeRepeatSettingsChange: async () => { throw new Error('quota'); } });
       const saveFailure = uiFeedbackMessage('ko', 'repeat-settings-save-failed');
-      const loopCount = control<HTMLSelectElement>('[name="practice-loop-count"]');
-      loopCount.value = '5';
-      loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+      control('[data-action="loop-count-up"]').click();
       await vi.waitFor(() => expect(status()).toBe(saveFailure));
       control('[data-action="shift-up"]').click();
       expect(status()).toBe('키 +1 준비 중 · 다음 반복부터 적용');
@@ -752,16 +776,10 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
         control('[data-action="toggle-playback"]').click();
         await vi.waitFor(() => expect(status()).toBe('1회차 재생 중'));
         openSettings();
-        // Settles the save in microtasks only, so it also works under fake timers without moving a rest on.
+        // Steps the repeats and then the rest one button press at a time, each press saved before the next.
         const changeRepeats = async (loopCount: number, restSeconds = current.restSeconds) => {
-          const loopControl = control<HTMLSelectElement>('[name="practice-loop-count"]');
-          loopControl.value = String(loopCount);
-          control<HTMLSelectElement>('[name="practice-rest"]').value = String(restSeconds);
-          loopControl.dispatchEvent(new Event('change', { bubbles: true }));
-          for (let tick = 0; tick < 10; tick += 1) {
-            await Promise.resolve();
-          }
-          expect(loopControl.disabled).toBe(false);
+          await pressRepeat(loopCount > current.loopCount ? 'loop-count-up' : 'loop-count-down', Math.abs(loopCount - current.loopCount));
+          await pressRepeat(restSeconds > current.restSeconds ? 'rest-up' : 'rest-down', Math.abs(restSeconds - current.restSeconds) * 2);
           expect(current).toMatchObject({ loopCount, restSeconds });
         };
         if (initialLoopCount !== null) {
@@ -855,12 +873,12 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       });
 
       it('completes after the playing pass when repeats are lowered below the next pass', async () => {
-        const { ends, changeRepeats } = await playWithSession({ loopCount: 5, restSeconds: 0 }, null);
+        const { ends, changeRepeats } = await playWithSession({ loopCount: 4, restSeconds: 0 }, null);
         await endPass(ends);
         await endPass(ends);
-        expect(stage()).toBe('3/5회');
+        expect(stage()).toBe('3/4회');
         await changeRepeats(3);
-        expect(stage()).toBe('3/5회');
+        expect(stage()).toBe('3/4회');
 
         const passes = ends.length;
         ends.at(-1)?.();
@@ -912,12 +930,10 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
     control('[data-action="shift-up"]').click();
     control('[data-action="shift-up"]').click();
     control('[data-action="tempo-down"]').click();
-    const loops = control<HTMLSelectElement>('[name="practice-loop-count"]');
-    loops.value = '5';
-    loops.dispatchEvent(new Event('change', { bubbles: true }));
+    control('[data-action="loop-count-up"]').click();
     control<HTMLElement>('[data-sheet-layer="practice-settings"] .sheet-backdrop').click();
-    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledWith({ loopCount: 5, restSeconds: template.restSeconds }));
-    await vi.waitFor(() => expect(control<HTMLSelectElement>('[name="practice-loop-count"]').disabled).toBe(false));
+    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledWith({ loopCount: 4, restSeconds: template.restSeconds }));
+    await vi.waitFor(() => expect(control<HTMLButtonElement>('[data-action="loop-count-up"]').disabled).toBe(false));
 
     openSettings();
     expect(control('[data-practice-key]').textContent).toBe('+2 반음');
@@ -940,8 +956,8 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       expect(settings?.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.disabled, action).toBe(true);
     }
     expect(settings?.querySelector('[data-sheet-row="key"] .capability-message')?.textContent).not.toBe('');
-    for (const selector of ['[name="practice-loop-count"]', '[name="practice-rest"]', '[data-action="toggle-reference-display"]', '[name="pitch-viewport-highest"]', '[data-recording-mode="camera"]', '[data-action="rerun-reference-analysis"]']) {
-      expect(settings?.querySelector<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(selector)?.disabled, selector).toBe(false);
+    for (const selector of ['[data-action="loop-count-down"]', '[data-action="loop-count-up"]', '[data-action="rest-down"]', '[data-action="rest-up"]', '[data-action="toggle-reference-display"]', '[data-action="viewport-highest-down"]', '[data-action="viewport-highest-up"]', '[data-recording-mode="camera"]', '[data-action="rerun-reference-analysis"]']) {
+      expect(settings?.querySelector<HTMLButtonElement>(selector)?.disabled, selector).toBe(false);
     }
   });
 
@@ -950,10 +966,10 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
     openSettings();
     const settings = sheet('practice-settings');
 
-    for (const selector of ['[data-action="shift-up"]', '[data-action="tempo-up"]', '[name="practice-loop-count"]', '[name="practice-rest"]', '[name="practice-title"]']) {
+    for (const selector of ['[data-action="shift-up"]', '[data-action="tempo-up"]', '[data-action="loop-count-up"]', '[data-practice-loop-count]', '[data-action="rest-up"]', '[data-practice-rest]', '[name="practice-title"]']) {
       expect(settings?.querySelector(selector), selector).toBeNull();
     }
-    for (const selector of ['[data-action="toggle-reference-display"]', '[name="pitch-viewport-highest"]', '[data-recording-mode="audio"]']) {
+    for (const selector of ['[data-action="toggle-reference-display"]', '[data-action="viewport-highest-up"]', '[data-pitch-viewport-highest]', '[data-recording-mode="audio"]']) {
       expect(settings?.querySelector(selector), selector).not.toBeNull();
     }
     expect(Array.from(settings?.querySelectorAll<HTMLElement>('[data-sheet-row]') ?? []).map((row) => row.dataset.sheetRow)).toEqual(['reference', 'graph-range', 'recording-mode']);

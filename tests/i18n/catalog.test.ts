@@ -85,6 +85,11 @@ describe('local interface translations', () => {
   it('localizes dynamic Korean count suffixes used by the interface', () => {
     expect(localizeAppCopy('en', '0개')).toBe('0 items');
     expect(localizeAppCopy('ja', '3회')).toBe('3回');
+    // One of a unit is singular in English and Spanish (owner feedback 10: the stepper values show it large).
+    expect(['1회', '1초', '1개'].map((source) => localizeAppCopy('en', source))).toEqual(['1 repetition', '1 second', '1 item']);
+    expect(['1회', '1초', '1개'].map((source) => localizeAppCopy('es', source))).toEqual(['1 repetición', '1 segundo', '1 elemento']);
+    expect(['1.5초', '0초', '2회'].map((source) => localizeAppCopy('en', source))).toEqual(['1.5 seconds', '0 seconds', '2 repetitions']);
+    expect(localizeAppCopy('ja', '1회')).toBe('1回');
     expect(localizeAppCopy('zh-CN', '5초')).toBe('5 秒');
     expect(localizeAppCopy('es', '2개')).toBe('2 elementos');
   });

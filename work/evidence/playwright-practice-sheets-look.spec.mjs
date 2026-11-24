@@ -55,7 +55,9 @@ test('lights only the chosen part of a segmented strip, and draws fields as fram
   expect((await look(page, `${sheet} [data-youtube-tempo]`)).background).toBe('rgb(16, 22, 31)');
   expect((await look(page, `${sheet} [data-youtube-tempo] [aria-pressed="true"]`)).background).toBe('rgb(47, 58, 75)');
   expect((await look(page, `${sheet} [data-youtube-tempo] .theme-option`)).borderWidth).toBe('0px');
-  expect(await look(page, `${sheet} select[name="practice-loop-count"]`)).toMatchObject({ background: 'rgb(34, 43, 56)', borderWidth: '0px' });
+  // The −/+ steppers of the repeats and the rest are frameless dark wells like the key and tempo steps (owner feedback 10).
+  expect(await look(page, `${sheet} [data-action="loop-count-up"]`)).toMatchObject({ background: 'rgb(34, 43, 56)', borderWidth: '0px' });
+  expect(await look(page, `${sheet} [data-action="rest-down"]`)).toMatchObject({ background: 'rgb(34, 43, 56)', borderWidth: '0px' });
   expect((await look(page, `${sheet} [data-action="toggle-reference-display"][aria-checked="true"]`, '::before')).background).toBe('rgb(91, 132, 240)');
 });
 

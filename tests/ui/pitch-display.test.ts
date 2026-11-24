@@ -8,7 +8,7 @@ import type { AppLocale } from '../../src/i18n/catalog';
 import type { ReferencePitchEvent } from '../../src/practice/reference-pitch';
 import type { LocalRecording, PracticeTemplate } from '../../src/storage/local-store';
 import { recordedPitchReview, renderApp as renderProductionApp, type LivePitchView } from '../../src/ui/app';
-import { advancePitchViewport, createPitchViewport, midiToNote, type PitchViewport } from '../../src/ui/pitch-chart';
+import { advancePitchViewport, createPitchViewport, midiToNote, noteToMidi, type PitchViewport } from '../../src/ui/pitch-chart';
 
 interface GoldenFixture {
   samples: LivePitchView[];
@@ -90,13 +90,33 @@ function axisLabels(root: ParentNode, axisSelector: string): string[] {
   return Array.from(root.querySelectorAll(`${axisSelector} [data-pitch-octave-label]`)).map((label) => label.textContent ?? '');
 }
 
-function selectFixedHighest(root: HTMLElement, value: string): void {
-  const select = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
-  if (!select) {
-    throw new Error('The fixed chart-top control is unavailable.');
+/** The text the practice high note output shows for a white key: the screen's note name in the default notation. */
+function fixedHighestText(midi: number, locale: AppLocale = 'ko'): string {
+  return expectedAxis(locale, [midiToNote(midi)])[0];
+}
+
+/** Steps the practice high note with the - and + buttons until it is the note, and fails if it cannot get there. */
+function selectFixedHighest(root: HTMLElement, midi: number, locale: AppLocale = 'ko'): void {
+  const output = (): string => root.querySelector('[data-pitch-viewport-highest]')?.textContent ?? '';
+  const press = (action: 'viewport-highest-down' | 'viewport-highest-up'): void => {
+    const stepper = root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+    if (!stepper || stepper.disabled) {
+      throw new Error(`The ${action} button is unavailable.`);
+    }
+    stepper.click();
+  };
+  const expected = fixedHighestText(midi, locale);
+  if (root.querySelector<HTMLButtonElement>('[data-action="viewport-highest-auto"]')?.disabled) {
+    press('viewport-highest-up');
   }
-  select.value = value;
-  select.dispatchEvent(new Event('change', { bubbles: true }));
+  for (let presses = 0; presses < 30 && output() !== expected; presses += 1) {
+    const current = noteToMidi(/[A-G]\d$/.exec(output())?.[0] ?? '');
+    if (current === null) {
+      throw new Error(`The practice high note shows "${output()}", not a note name.`);
+    }
+    press(current > midi ? 'viewport-highest-down' : 'viewport-highest-up');
+  }
+  expect(output()).toBe(expected);
 }
 
 function click(root: HTMLElement, selector: string): void {
@@ -286,24 +306,24 @@ describe('practice pitch display', () => {
       const app = await openWarmupPractice();
       app.setWarmupTargetNote('E4');
 
-      selectFixedHighest(root, '74');
+      selectFixedHighest(root, 74);
       app.setLivePitch(voiced(0, 'E4'));
       expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: latestCurvePointY(root) });
       expect(laneGeometry(root).y).toBe(noteLineY(root, 64));
 
-      selectFixedHighest(root, '79');
+      selectFixedHighest(root, 79);
       const marker = root.querySelector('[data-target-lane]');
       expect(marker?.tagName.toLowerCase()).toBe('polygon');
       expect(marker?.getAttribute('data-target-edge')).toBe('below');
       expect(root.querySelector('path[data-target-lane]')).toBeNull();
 
-      selectFixedHighest(root, '60');
+      selectFixedHighest(root, 60);
       expect(root.querySelector('[data-target-lane]')?.getAttribute('data-target-edge')).toBe('above');
     });
 
     it('projects a target set after a fixed-highest switch with that viewport', async () => {
       const app = await openWarmupPractice();
-      selectFixedHighest(root, '79');
+      selectFixedHighest(root, 79);
 
       app.setWarmupTargetNote('A4');
       expect(laneGeometry(root)).toEqual({ ...plotEdges(root), y: noteLineY(root, 69) });
@@ -327,7 +347,7 @@ describe('practice pitch display', () => {
 
     it('keeps targets exactly at the lowest and highest chart notes inside the window, like the curve', async () => {
       const app = await openWarmupPractice();
-      selectFixedHighest(root, '72');
+      selectFixedHighest(root, 72);
 
       app.setWarmupTargetNote('C4');
       app.setLivePitch(voiced(0, 'C4'));
@@ -412,7 +432,7 @@ describe('practice pitch display', () => {
       feedVoicedFrames(app);
       const before = snapshot(root);
 
-      selectFixedHighest(root, '77');
+      selectFixedHighest(root, 77);
       const after = snapshot(root);
 
       expect({ note: after.note, status: after.status, low: after.low, high: after.high }).toEqual({
@@ -426,7 +446,7 @@ describe('practice pitch display', () => {
       freshApp.setTemplates([saved]);
       fresh.querySelector<HTMLElement>('[data-template-id="template-1"]')?.click();
       await vi.waitFor(() => expect(fresh.querySelector('[data-reference-curve]')).not.toBeNull());
-      selectFixedHighest(fresh, '77');
+      selectFixedHighest(fresh, 77);
       feedVoicedFrames(freshApp);
 
       expect(after.curve).toBe(fresh.querySelector('[data-live-curve]')?.innerHTML);
@@ -509,13 +529,13 @@ describe('practice pitch display', () => {
       let reportFailure: ((error: unknown) => void) | undefined;
       const app = renderApp(root, { onStartPitchMonitor: (onFailure) => { reportFailure = onFailure; } });
       app.navigate('practice');
-      selectFixedHighest(root, '72');
+      selectFixedHighest(root, 72);
       app.setLivePitch(voiced(0, 'E4'));
 
       reportFailure?.(new Error('runtime analysis failed'));
       click(root, '[data-action="retry-microphone"]');
 
-      expect(root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]')?.value).toBe('72');
+      expect(root.querySelector('[data-pitch-viewport-highest]')?.textContent).toBe(fixedHighestText(72));
       expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis('ko', C4_TO_C5));
       expect(snapshot(root)).toMatchObject({ note: '감지 전', curve: '' });
     });
@@ -988,7 +1008,7 @@ describe('practice pitch display', () => {
 
     it('keeps the out-of-window triangles in the current colour, without a class', () => {
       const app = practice();
-      selectFixedHighest(root, '72');
+      selectFixedHighest(root, 72);
 
       hold(app, 0, 300, 'A5', 0, { midi: 81, kind: 'warmup' });
 
@@ -1265,7 +1285,7 @@ describe('practice pitch display', () => {
       app.navigate('practice');
       app.setLivePitch(voiced(0, 'E4'));
 
-      selectFixedHighest(root, '74');
+      selectFixedHighest(root, 74, locale);
       expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis(locale, D4_TO_D5));
       app.setLivePitch(voiced(100, 'G4'));
 

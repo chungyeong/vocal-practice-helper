@@ -68,6 +68,52 @@ function expectNear(actual: number | undefined, expected: number): void {
   expect(Math.abs((actual ?? Number.NaN) - expected)).toBeLessThanOrEqual(0.2);
 }
 
+const stepButton = (root: HTMLElement, action: string): HTMLButtonElement => {
+  const found = root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+  if (!found) {
+    throw new Error(`No ${action} button.`);
+  }
+  return found;
+};
+const outputText = (root: HTMLElement, selector: string): string => root.querySelector(selector)?.textContent ?? '';
+
+/** Presses one repeat or rest step and waits until its save settled (the opposite button takes presses again). */
+async function pressRepeatStep(root: HTMLElement, action: 'loop-count-down' | 'loop-count-up' | 'rest-down' | 'rest-up'): Promise<void> {
+  await vi.waitFor(() => expect(stepButton(root, action).disabled).toBe(false));
+  stepButton(root, action).click();
+  const opposite = action.endsWith('-up') ? action.replace('-up', '-down') : action.replace('-down', '-up');
+  await vi.waitFor(() => expect(stepButton(root, opposite).disabled).toBe(false));
+}
+
+/** Steps the repeat count to a target, one saved step at a time. */
+async function stepLoopCountTo(root: HTMLElement, target: number): Promise<void> {
+  const current = () => Number.parseInt(outputText(root, '[data-practice-loop-count]'), 10);
+  for (let presses = 0; presses < 40 && current() !== target; presses += 1) {
+    await pressRepeatStep(root, current() < target ? 'loop-count-up' : 'loop-count-down');
+  }
+  expect(current()).toBe(target);
+}
+
+/** Steps the rest before a repeat to a target in seconds, one saved half-second step at a time. */
+async function stepRestTo(root: HTMLElement, target: number): Promise<void> {
+  const current = () => Number.parseFloat(outputText(root, '[data-practice-rest]'));
+  for (let presses = 0; presses < 40 && current() !== target; presses += 1) {
+    await pressRepeatStep(root, current() < target ? 'rest-up' : 'rest-down');
+  }
+  expect(current()).toBe(target);
+}
+
+/** Steps the practice high note until its output shows the expected note name, up first and then down. */
+function stepHighestTo(root: HTMLElement, expected: string): void {
+  const highest = () => outputText(root, '[data-pitch-viewport-highest]');
+  for (const action of ['viewport-highest-up', 'viewport-highest-down']) {
+    for (let presses = 0; presses < 30 && highest() !== expected && !stepButton(root, action).disabled; presses += 1) {
+      stepButton(root, action).click();
+    }
+  }
+  expect(highest()).toBe(expected);
+}
+
 describe('local practice app views', () => {
   let root: HTMLDivElement;
 
@@ -440,31 +486,22 @@ describe('local practice app views', () => {
     app.navigate('practice');
     root.querySelector<HTMLButtonElement>('[data-action="shift-up"]')?.click();
     expect(root.querySelector<HTMLOutputElement>('[data-practice-key]')?.textContent).toBe('+1 반음');
-    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    expect(loopCount).not.toBeNull();
-    if (!loopCount) {
-      return;
-    }
-    loopCount.value = '5';
-    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+    await stepLoopCountTo(root, 5);
 
-    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledWith({ loopCount: 5, restSeconds: 2 }));
+    expect(onPracticeRepeatSettingsChange.mock.calls.map(([settings]) => settings)).toEqual([
+      { loopCount: 4, restSeconds: 2 },
+      { loopCount: 5, restSeconds: 2 }
+    ]);
     expect(root.querySelector('.practice-stage')?.textContent).toBe('1/5회');
-    expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.value).toBe('5');
+    expect(outputText(root, '[data-practice-loop-count]')).toBe('5회');
     root.querySelector<HTMLButtonElement>('[data-action="shift-up"]')?.click();
     expect(root.querySelector<HTMLOutputElement>('[data-practice-key]')?.textContent).toBe('+2 반음');
 
-    const rest = root.querySelector<HTMLSelectElement>('[name="practice-rest"]');
-    expect(rest).not.toBeNull();
-    if (!rest) {
-      return;
-    }
-    rest.value = '4';
-    rest.dispatchEvent(new Event('change', { bubbles: true }));
+    await stepRestTo(root, 4);
 
-    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenLastCalledWith({ loopCount: 5, restSeconds: 4 }));
+    expect(onPracticeRepeatSettingsChange).toHaveBeenLastCalledWith({ loopCount: 5, restSeconds: 4 });
     expect(root.querySelector('.practice-stage')?.textContent).toBe('1/5회');
-    expect(root.querySelector<HTMLSelectElement>('[name="practice-rest"]')?.value).toBe('4');
+    expect(outputText(root, '[data-practice-rest]')).toBe('4초');
   });
 
   it('keeps the repeat settings of an opened piano-scale template out of Practice', async () => {
@@ -482,9 +519,9 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-action="open-practice-settings"]')?.click();
     const sheet = root.querySelector('[data-sheet="practice-settings"]');
     expect(sheet?.closest<HTMLElement>('[data-sheet-layer]')?.hidden).toBe(false);
-    expect(sheet?.querySelector('[name="practice-loop-count"]')).toBeNull();
-    expect(sheet?.querySelector('[name="practice-rest"]')).toBeNull();
-    expect(root.querySelector('[name="practice-loop-count"], [name="practice-rest"]')).toBeNull();
+    expect(sheet?.querySelector('[data-practice-loop-count], [data-practice-rest]')).toBeNull();
+    expect(root.querySelector('[data-practice-loop-count], [data-practice-rest]')).toBeNull();
+    expect(root.querySelector('[data-action="loop-count-down"], [data-action="loop-count-up"], [data-action="rest-down"], [data-action="rest-up"]')).toBeNull();
     expect(root.querySelector('.practice-stage')?.textContent).toBe('1/3회');
     expect(onPracticeRepeatSettingsChange).not.toHaveBeenCalled();
   });
@@ -500,12 +537,8 @@ describe('local practice app views', () => {
     expect(key?.querySelector('[data-practice-key]')?.textContent).toBe('Original key');
     const repeat = sheet?.querySelector('[data-sheet-row="repeat"]');
     expect(repeat?.querySelector('.sheet-row-title')?.textContent).toBe('Repeat settings');
-    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    const rest = root.querySelector<HTMLSelectElement>('[name="practice-rest"]');
-    expect(loopCount?.value).toBe('3');
-    expect(rest?.value).toBe('2');
-    expect(loopCount?.selectedOptions[0]?.textContent).toMatch(/^3\D/);
-    expect(rest?.selectedOptions[0]?.textContent).toMatch(/^2\D/);
+    expect(outputText(root, '[data-practice-loop-count]')).toBe('3 repetitions');
+    expect(outputText(root, '[data-practice-rest]')).toBe('2 seconds');
     expect(repeat?.textContent).toContain('Changes while playing apply from the next repeat.');
     expect(sheet?.textContent).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
   });
@@ -567,21 +600,16 @@ describe('local practice app views', () => {
     passAwareApp.setPracticePass(2);
     expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/3');
 
-    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    if (!loopCount) {
-      throw new Error('Practice repeat control is unavailable.');
-    }
-    loopCount.value = '5';
-    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
-    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledOnce());
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/5');
+    await pressRepeatStep(root, 'loop-count-up');
+    expect(onPracticeRepeatSettingsChange).toHaveBeenCalledExactlyOnceWith({ loopCount: 4, restSeconds: 2 });
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/4');
 
     app.setPitchShiftCapability({ enabled: false, reason: 'render-failed', standardPlaybackEnabled: true });
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/5');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/4');
 
     app.navigate('home');
     app.navigate('practice');
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/5');
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/4');
   });
 
   it('keeps an active run pass and total snapshot stable until the next structured run start', async () => {
@@ -608,7 +636,7 @@ describe('local practice app views', () => {
     app.setPitchShiftCapability({ enabled: false, reason: 'audio-worklet-unavailable', standardPlaybackEnabled: true });
     expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
     // Redesign §5-1 R1-1: a warm-up offers no repeat change in Practice, so a run's total changes only at a run start.
-    expect(root.querySelector('[name="practice-loop-count"]')).toBeNull();
+    expect(root.querySelector('[data-practice-loop-count], [data-action="loop-count-up"], [data-action="loop-count-down"]')).toBeNull();
     expect(onPracticeRepeatSettingsChange).not.toHaveBeenCalled();
 
     progressAwareApp.setPracticePass(2, 3);
@@ -643,14 +671,8 @@ describe('local practice app views', () => {
     // Mid-run: the song plays (redesign §4 R1-6 — a change while it is not playing shows at once instead).
     app.setPlaybackState('playing');
 
-    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    if (!loopCount) {
-      throw new Error('Practice repeat control is unavailable.');
-    }
-    loopCount.value = '5';
-    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
-    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledWith({ loopCount: 5, restSeconds: 2 }));
-    await vi.waitFor(() => expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.disabled).toBe(false));
+    await pressRepeatStep(root, 'loop-count-up');
+    expect(onPracticeRepeatSettingsChange).toHaveBeenCalledExactlyOnceWith({ loopCount: 4, restSeconds: 2 });
     expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/3');
 
     app.setPitchShiftCapability({ enabled: false, reason: 'render-failed', standardPlaybackEnabled: true });
@@ -658,8 +680,8 @@ describe('local practice app views', () => {
     app.setPracticePass(2, 3);
     expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 2/3');
 
-    app.setPracticePass(1, 5);
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/5');
+    app.setPracticePass(1, 4);
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/4');
   });
 
   // Redesign §4 R1-6 남은 결함: while the song is not playing — paused, or stopped in Practice by a microphone,
@@ -669,8 +691,8 @@ describe('local practice app views', () => {
     type RepeatChange = (settings: { loopCount: number; restSeconds: number }) => Promise<PracticeTemplate | { template: PracticeTemplate; listRefresh: 'list-refresh-failed' }>;
 
     const stage = () => root.querySelector('.practice-stage')?.textContent;
-    const loopSelect = () => root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    const restSelect = () => root.querySelector<HTMLSelectElement>('[name="practice-rest"]');
+    const loopShown = () => outputText(root, '[data-practice-loop-count]');
+    const restShown = () => outputText(root, '[data-practice-rest]');
 
     async function openSong(onPracticeRepeatSettingsChange?: RepeatChange) {
       const saved = createTemplate({ loopCount: 3, restSeconds: 2 });
@@ -687,16 +709,8 @@ describe('local practice app views', () => {
       return { app, change };
     }
 
-    /** Picks a repeat count in S4a and waits until its save settled (the controls take presses again). */
-    async function pickLoopCount(loopCount: number): Promise<void> {
-      const select = loopSelect();
-      if (!select) {
-        throw new Error('Practice repeat control is unavailable.');
-      }
-      select.value = String(loopCount);
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      await vi.waitFor(() => expect(loopSelect()?.disabled).toBe(false));
-    }
+    /** Steps the repeat count in S4a to a target, waiting out the save of each step. */
+    const pickLoopCount = (loopCount: number) => stepLoopCountTo(root, loopCount);
 
     it('shows the new count at once while paused, and keeps the pass shown when the count goes below it', async () => {
       const { app } = await openSong();
@@ -729,7 +743,7 @@ describe('local practice app views', () => {
       const first = createDeferredValue<PracticeTemplate>();
       const second = createDeferredValue<PracticeTemplate>();
       const saves = [first, second];
-      const { app } = await openSong(() => {
+      const { app, change } = await openSong(() => {
         const next = saves.shift();
         if (!next) {
           throw new Error('a third repeat save');
@@ -739,20 +753,22 @@ describe('local practice app views', () => {
       app.setPracticePass(2, 3);
       app.setPlaybackState('playing');
       app.setPlaybackState('paused');
-      const select = loopSelect();
-      if (!select) {
-        throw new Error('Practice repeat control is unavailable.');
-      }
+      const up = () => stepButton(root, 'loop-count-up');
 
-      select.value = '4';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      select.value = '6';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+      up().click();
+      // While the first save is pending every repeat button is off, so a quick second press is not taken.
+      up().click();
+      expect(change).toHaveBeenCalledOnce();
       first.resolve(createTemplate({ loopCount: 4, restSeconds: 2 }));
-      second.resolve(createTemplate({ loopCount: 6, restSeconds: 2 }));
+      await vi.waitFor(() => expect(up().disabled).toBe(false));
+      expect(stage()).toBe('Rep 2/4');
 
-      await vi.waitFor(() => expect(stage()).toBe('Rep 2/6'));
-      expect(loopSelect()?.value).toBe('6');
+      up().click();
+      expect(change).toHaveBeenCalledTimes(2);
+      second.resolve(createTemplate({ loopCount: 5, restSeconds: 2 }));
+
+      await vi.waitFor(() => expect(stage()).toBe('Rep 2/5'));
+      expect(loopShown()).toBe('5 repetitions');
     });
 
     it('waits for the next pass boundary for a change while playing, also through a pause in the rest that follows', async () => {
@@ -761,7 +777,7 @@ describe('local practice app views', () => {
       app.setPlaybackState('playing');
       app.setRestCountdown({ nextPass: 2, remainingMs: 1_500, totalMs: 2_000 });
 
-      await pickLoopCount(1);
+      await pickLoopCount(2);
       expect(stage()).toBe('Rep 1/3');
       expect(root.querySelector('[data-rest-label]')?.textContent).toBe('Rep 2/3 · starts in 2');
 
@@ -802,8 +818,8 @@ describe('local practice app views', () => {
 
       await pickLoopCount(5);
 
-      expect(loopSelect()?.value).toBe('5');
-      expect(restSelect()?.value).toBe('2');
+      expect(loopShown()).toBe('5 repetitions');
+      expect(restShown()).toBe('2 seconds');
       expect(stage()).toBe('Rep 2/5');
       expect(root.querySelector('[data-practice-failure]')?.textContent).toBe(uiFeedbackMessage('en', 'repeat-settings-list-stale'));
       expect(root.textContent).not.toContain(uiFeedbackMessage('en', 'repeat-settings-save-failed'));
@@ -824,7 +840,7 @@ describe('local practice app views', () => {
       listFails = false;
       await pickLoopCount(6);
 
-      expect(loopSelect()?.value).toBe('6');
+      expect(loopShown()).toBe('6 repetitions');
       expect(failureLine()?.textContent).toBe('');
       expect(failureLine()?.hidden).toBe(true);
     });
@@ -833,12 +849,7 @@ describe('local practice app views', () => {
     it('leaves a new Practice visit untouched by the stale-list result of a save made in the visit before', async () => {
       const save = createDeferredValue<{ template: PracticeTemplate; listRefresh: 'list-refresh-failed' }>();
       await openSong(() => save.promise);
-      const select = loopSelect();
-      if (!select) {
-        throw new Error('Practice repeat control is unavailable.');
-      }
-      select.value = '5';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+      stepButton(root, 'loop-count-up').click();
       root.querySelector<HTMLButtonElement>('.practice-header [data-action="open-library"]')?.click();
       const openAgain = '[data-action="open-template"][data-template-id="template-1"]';
       await vi.waitFor(() => expect(root.querySelector(openAgain)).not.toBeNull());
@@ -862,9 +873,9 @@ describe('local practice app views', () => {
       app.setPlaybackState('playing');
       app.setPlaybackState('paused');
 
-      await pickLoopCount(5);
+      await pressRepeatStep(root, 'loop-count-up');
 
-      expect(loopSelect()?.value).toBe('3');
+      expect(loopShown()).toBe('3 repetitions');
       expect(stage()).toBe('Rep 2/3');
       expect(root.querySelector('.practice-message')?.textContent).toBe(uiFeedbackMessage('en', 'repeat-settings-save-failed'));
       expect(root.querySelector('[data-practice-failure]')?.textContent).toBe('');
@@ -1033,17 +1044,12 @@ describe('local practice app views', () => {
       onPracticeRepeatSettingsChange
     } as Parameters<typeof renderApp>[1]);
     app.navigate('practice');
-    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    if (!loopCount) {
-      throw new Error('Practice repeat control is unavailable.');
-    }
 
-    loopCount.value = '5';
-    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+    await pressRepeatStep(root, 'loop-count-up');
 
-    await vi.waitFor(() => expect(onPracticeRepeatSettingsChange).toHaveBeenCalledOnce());
-    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/5');
-    expect(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.selectedOptions[0]?.textContent).toMatch(/^5\D/);
+    expect(onPracticeRepeatSettingsChange).toHaveBeenCalledOnce();
+    expect(root.querySelector('.practice-stage')?.textContent).toBe('Rep 1/4');
+    expect(outputText(root, '[data-practice-loop-count]')).toBe('4 repetitions');
     expect(root.querySelector('[data-sheet="practice-settings"]')?.textContent).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
   });
 
@@ -1055,17 +1061,13 @@ describe('local practice app views', () => {
       onPracticeRepeatSettingsChange
     } as Parameters<typeof renderApp>[1]);
     app.navigate('practice');
-    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    if (!loopCount) {
-      throw new Error('Practice repeat control is unavailable.');
-    }
 
-    loopCount.value = '5';
-    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+    stepButton(root, 'loop-count-up').click();
 
     await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toBe('Could not save repeat settings. Try again.'));
     expect(root.querySelector('.practice-message')?.textContent).not.toContain('반복 설정');
-    expect(loopCount.disabled).toBe(false);
+    expect(['loop-count-down', 'loop-count-up', 'rest-down', 'rest-up'].map((action) => stepButton(root, action).disabled)).toEqual([false, false, false, false]);
+    expect(outputText(root, '[data-practice-loop-count]')).toBe('3 repetitions');
   });
 
   it('uses typed English fallback copy instead of a Korean repeat-settings Error message', async () => {
@@ -1076,17 +1078,13 @@ describe('local practice app views', () => {
       onPracticeRepeatSettingsChange
     } as Parameters<typeof renderApp>[1]);
     app.navigate('practice');
-    const loopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-    if (!loopCount) {
-      throw new Error('Practice repeat control is unavailable.');
-    }
 
-    loopCount.value = '5';
-    loopCount.dispatchEvent(new Event('change', { bubbles: true }));
+    stepButton(root, 'loop-count-up').click();
 
     await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toBe('Could not save repeat settings. Try again.'));
     expect(root.querySelector('.practice-message')?.textContent).not.toContain('반복 설정');
-    expect(loopCount.disabled).toBe(false);
+    expect(['loop-count-down', 'loop-count-up', 'rest-down', 'rest-up'].map((action) => stepButton(root, action).disabled)).toEqual([false, false, false, false]);
+    expect(outputText(root, '[data-practice-loop-count]')).toBe('3 repetitions');
   });
 
   it('keeps the English warm-up target label after runtime mutations', async () => {
@@ -1370,17 +1368,11 @@ describe('local practice app views', () => {
     const app = renderApp(root);
     app.navigate('practice');
 
-    const highest = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
-    expect(highest).not.toBeNull();
-    if (!highest) {
-      return;
-    }
-    highest.value = '72';
-    highest.dispatchEvent(new Event('change', { bubbles: true }));
-
-    expect(highest.selectedOptions[0]?.textContent).toBe('3옥 도 · C5');
-    expect(Array.from(highest.options).find((option) => option.value === '71')?.textContent).toBe('2옥 시 · B4');
-    expect(Array.from(highest.options).find((option) => option.value === '74')?.textContent).toBe('3옥 레 · D5');
+    // The note names around C5 as the stepper shows them.
+    stepHighestTo(root, '2옥 시 · B4');
+    stepHighestTo(root, '3옥 레 · D5');
+    stepHighestTo(root, '3옥 도 · C5');
+    expect(outputText(root, '[data-pitch-viewport-highest]')).toBe('3옥 도 · C5');
     expect(root.querySelector('[data-pitch-viewport-status]')?.textContent).toBe('그래프 상단 3옥 도 · C5에 고정됩니다.');
     [0, 100, 200, 300].forEach((timestampMs) => {
       app.setLivePitch({ timestampMs, note: 'C6', cents: 0, confidence: 0.92, voiced: true });
@@ -1390,12 +1382,8 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-pitch-octave-label="C5"]')).not.toBeNull();
     expect(root.querySelector('[data-pitch-octave-label="E5"]')).toBeNull();
 
-    const automatic = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
-    if (!automatic) {
-      throw new Error('Automatic chart control is unavailable.');
-    }
-    automatic.value = '';
-    automatic.dispatchEvent(new Event('change', { bubbles: true }));
+    stepButton(root, 'viewport-highest-auto').click();
+    expect(outputText(root, '[data-pitch-viewport-highest]')).toBe('자동');
     expect(root.textContent).toContain('현재 음에 맞춰 자동으로 움직입니다.');
     app.setLivePitch({ timestampMs: 400, note: 'C6', cents: 0, confidence: 0.92, voiced: true });
 
@@ -1406,12 +1394,7 @@ describe('local practice app views', () => {
     const app = renderApp(root);
     app.navigate('practice');
 
-    const highest = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
-    if (!highest) {
-      throw new Error('Fixed chart control is unavailable.');
-    }
-    highest.value = '72';
-    highest.dispatchEvent(new Event('change', { bubbles: true }));
+    stepHighestTo(root, '3옥 도 · C5');
 
     app.setLivePitch({ timestampMs: 0, note: 'C6', cents: 0, confidence: 0.92, voiced: true });
     app.setLivePitch({ timestampMs: 40, note: 'D6', cents: 0, confidence: 0.92, voiced: true });
@@ -1424,13 +1407,7 @@ describe('local practice app views', () => {
     const app = renderApp(root, { locale: 'en' });
     app.navigate('practice');
 
-    const highest = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
-    expect(Array.from(highest?.options ?? []).find((option) => option.value === '72')?.textContent).toBe('C5');
-    if (!highest) {
-      throw new Error('Fixed chart control is unavailable.');
-    }
-    highest.value = '72';
-    highest.dispatchEvent(new Event('change', { bubbles: true }));
+    stepHighestTo(root, 'C5');
     expect(root.querySelector('[data-pitch-viewport-status]')?.textContent).toBe('Chart top C5 is locked.');
     expect(root.querySelector('[data-pitch-viewport-status]')?.textContent).not.toContain('옥');
   });
@@ -1442,12 +1419,7 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
     await vi.waitFor(() => expect(root.querySelector('[data-reference-curve]')).not.toBeNull());
 
-    const highest = root.querySelector<HTMLSelectElement>('[name="pitch-viewport-highest"]');
-    if (!highest) {
-      throw new Error('Fixed chart control is unavailable.');
-    }
-    highest.value = '72';
-    highest.dispatchEvent(new Event('change', { bubbles: true }));
+    stepHighestTo(root, '3옥 도 · C5');
     app.setLivePitch({ timestampMs: 0, sourceTimeSec: 0, note: 'C5', cents: 0, confidence: 0.92, voiced: true });
     app.setReferenceSemitoneShift(-1);
 
@@ -2766,16 +2738,8 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
         onPracticeRepeatSettingsChange: async ({ loopCount, restSeconds }) => createTemplate({ loopCount, restSeconds, sections: [] })
       });
       button('save-section').click();
-      const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-      if (!loops) {
-        throw new Error('no repeat control');
-      }
-      loops.value = '2';
-      loops.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      loops.value = '4';
-      loops.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await pressRepeatStep(root, 'loop-count-down');
+      await pressRepeatStep(root, 'loop-count-down');
 
       expect(chips().map((element) => element.dataset.sectionId)).toEqual([saves[0]?.sections[0]?.id]);
       expect(saveRow().hidden).toBe(true);
@@ -2804,13 +2768,7 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
         lastPracticeTemplateId: 'template-1',
         onPracticeRepeatSettingsChange: async ({ loopCount, restSeconds }) => createTemplate({ loopCount, restSeconds, sections: [] })
       });
-      const loops = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-      if (!loops) {
-        throw new Error('no repeat control');
-      }
-      loops.value = '2';
-      loops.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await pressRepeatStep(root, 'loop-count-down');
       button('close-sheet').click();
       button('open-library').click();
 

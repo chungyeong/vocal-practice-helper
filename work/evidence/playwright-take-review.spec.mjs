@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { takeReviewCopy } from '../../src/i18n/catalog.ts';
 import { reviewTake } from '../../src/practice/take-review.ts';
 import { reviewAudioStartSec } from '../../src/practice/take-review-playback.ts';
+import { stepUntil } from './sheet-steppers.mjs';
 
 // Redesign 2026-11 §6 "R3-2 구현 기준" in the production build with the fake microphone: the S5 sheet rises over
 // Practice when the student pauses after a saved section take ("R3-1 개정: 녹음 모드"), plays the take from a spot, sings again, practises a spot as a
@@ -168,8 +169,9 @@ async function pressRecord(page) {
 async function setRest(page, seconds) {
   await page.locator('[data-action="open-practice-settings"]').click();
   await expect(page.locator('[data-sheet-layer="practice-settings"]')).toBeVisible();
-  await page.locator('[name="practice-rest"]').selectOption(String(seconds));
-  await expect(page.locator('[name="practice-rest"]')).toBeEnabled();
+  const current = Number.parseFloat((await page.locator('[data-practice-rest]').textContent()) ?? '');
+  await stepUntil(page, seconds < current ? 'rest-down' : 'rest-up', '[data-practice-rest]', `${seconds}초`);
+  await expect(page.locator('[data-action="rest-up"]')).toBeEnabled();
   await page.locator('[data-sheet-layer]:not([hidden]) .sheet-close').click();
   await expect(page.locator('[data-sheet-layer]:not([hidden])')).toHaveCount(0);
 }

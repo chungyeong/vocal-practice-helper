@@ -217,6 +217,22 @@ const SCROLL_BOX = '[data-tab-scroll], [data-result-scroll]';
 const TEMPO_PERCENT_MIN = 50;
 const TEMPO_PERCENT_MAX = 100;
 const TEMPO_PERCENT_STEP = 5;
+// The S4a repeats and the rest before a repeat (redesign 2026-11 practice sheet stepper amendment, owner feedback 10).
+const LOOP_COUNT_MIN = 1;
+const LOOP_COUNT_MAX = 20;
+const REST_SECONDS_MIN = 0;
+const REST_SECONDS_MAX = 10;
+const REST_SECONDS_STEP = 0.5;
+/** The step a keyboard focus moves to when the step it was on turns off. */
+const STEPPER_OTHER_STEP: Record<string, string> = {
+  'loop-count-down': 'loop-count-up',
+  'loop-count-up': 'loop-count-down',
+  'rest-down': 'rest-up',
+  'rest-up': 'rest-down',
+  'viewport-highest-down': 'viewport-highest-up',
+  'viewport-highest-up': 'viewport-highest-down',
+  'viewport-highest-auto': 'viewport-highest-up'
+};
 // How long the delete button of a saved section asks to confirm (redesign §5-5 R1-3).
 const SECTION_DELETE_CONFIRM_MS = 3_000;
 // A shared text is cut to this many code points before it fills the link row (redesign §7 R2-2).
@@ -933,6 +949,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let practicePitchRange: PracticePitchRange = { lowMidi: null, highMidi: null };
   let pitchViewport: PitchViewport = createPitchViewport();
   let fixedPitchHighestMidi: number | null = null;
+  // A repeat or rest step being saved: its song shows the new values with every repeat button off until the save ends,
+  // through any redraw meanwhile (redesign 2026-11 practice sheet stepper amendment, owner feedback 10).
+  let repeatSaving: { token: number; templateId: string | undefined; loopCount: number; restSeconds: number } | null = null;
+  let repeatSaveToken = 0;
   let recording: RecordingViewState | null = null;
   let resultOrigin: ResultOrigin = 'tab';
   // The saved recording being read for its result view, owned by the open's view intent.
@@ -1172,6 +1192,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }, { settingsSheet, notices: { text: noticesText, reading: noticesReading }, savedRecordingsFailed, rangeTests }));
     replacingPage = false;
     localizeRenderedCopy(root, locale);
+    if (repeatSaving && repeatSaving.templateId === practiceTemplate.id) {
+      updateRepeatSteppers(root, locale, repeatSaving.loopCount, repeatSaving.restSeconds, true);
+    }
     if (statusMessage?.view === view) {
       writeStatusLine(root, view, statusMessage.text);
     } else if (view === 'practice' && recordModeOn()) {
@@ -4832,6 +4855,26 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       changePracticeKey(semitoneShift, action === 'reset-key' ? options.onResetSemitone?.() : options.onSemitoneChange?.(action === 'shift-down' ? -1 : 1));
       return;
     }
+    if (action === 'loop-count-down' || action === 'loop-count-up' || action === 'rest-down' || action === 'rest-up') {
+      const loopStep = action === 'loop-count-down' ? -1 : action === 'loop-count-up' ? 1 : 0;
+      const restStep = action === 'rest-down' ? -REST_SECONDS_STEP : action === 'rest-up' ? REST_SECONDS_STEP : 0;
+      const loopCount = Math.max(LOOP_COUNT_MIN, Math.min(LOOP_COUNT_MAX, practiceTemplate.loopCount + loopStep));
+      const restSeconds = Math.max(REST_SECONDS_MIN, Math.min(REST_SECONDS_MAX, practiceTemplate.restSeconds + restStep));
+      // A step being saved holds every repeat button until it ends, through a redraw too.
+      if (repeatSaving && repeatSaving.templateId === practiceTemplate.id) {
+        return;
+      }
+      if (loopCount !== practiceTemplate.loopCount || restSeconds !== practiceTemplate.restSeconds) {
+        saveRepeatSettings(loopCount, restSeconds, action);
+      }
+      return;
+    }
+    if (action === 'viewport-highest-down' || action === 'viewport-highest-up' || action === 'viewport-highest-auto') {
+      applyViewportHighest(action === 'viewport-highest-auto'
+        ? null
+        : steppedViewportHighest(fixedPitchHighestMidi, pitchViewport.highMidi, action === 'viewport-highest-down' ? -1 : 1), action);
+      return;
+    }
     if (action === 'tempo-down' || action === 'tempo-up' || action === 'reset-tempo') {
       if (!pitchShiftEnabled) {
         return;
@@ -5527,6 +5570,101 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
    * Follows the save of a key or tempo chosen in Practice (redesign §5-5 R1-3, key and tempo saves). A result that settles
    * after the student left only lists it; a failure shows the stored value again and says it was not saved.
    */
+  /**
+   * Saves a step of the repeats or the rest (redesign 2026-11 practice sheet stepper amendment, owner feedback 10). The stepper
+   * shows the new value at once and every repeat button is off until the save ends; a failed save puts the saved
+   * values back and says so. While playing, the new count waits for the next pass boundary (redesign §4 R1-6).
+   */
+  const saveRepeatSettings = (loopCount: number, restSeconds: number, action: string) => {
+    const previousTemplate = practiceTemplate;
+    const templateId = practiceTemplate.id;
+    const token = ++repeatSaveToken;
+    const pressed = root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+    const hadFocus = pressed !== null && document.activeElement === pressed;
+    repeatSaving = { token, templateId, loopCount, restSeconds };
+    updateRepeatSteppers(root, locale, loopCount, restSeconds, true);
+    const page = viewGeneration;
+    const persist = options.onPracticeRepeatSettingsChange
+      ? options.onPracticeRepeatSettingsChange({ loopCount, restSeconds })
+      : { ...previousTemplate, loopCount, restSeconds } as PracticeTemplate;
+    void Promise.resolve(persist)
+      .then((saved) => {
+        // Saved but not listed again: the value stays and the app lists it itself (redesign §4 R1-6).
+        const staleList = 'listRefresh' in saved;
+        const updatedTemplate = staleList ? saved.template : saved;
+        if (staleList) {
+          templates = templates.map((listed) => (listed.id === updatedTemplate.id
+            ? { ...listed, loopCount: updatedTemplate.loopCount, restSeconds: updatedTemplate.restSeconds }
+            : listed));
+        }
+        // A save that ends after another song was opened changes only the list, never the song open now.
+        if (practiceTemplate.id !== templateId) {
+          return;
+        }
+        practiceTemplate = {
+          ...practiceTemplate,
+          loopCount: updatedTemplate.loopCount,
+          restSeconds: updatedTemplate.restSeconds
+        };
+        // Not playing (paused, or stopped in Practice), the run shows the new count at once, never below the pass
+        // shown or the pass a paused rest leads to; while playing it waits for the next pass boundary (redesign §4 R1-6).
+        if (playbackState !== 'playing' && activePracticeTotalPasses !== null) {
+          activePracticeTotalPasses = Math.max(restCountdown?.nextPass ?? currentPracticePass, practiceTemplate.loopCount);
+        }
+        const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;
+        currentPracticePass = normalizePracticePass(currentPracticePass, visibleTotalPasses);
+        updatePracticeStage(root, visibleTotalPasses, currentPracticePass, locale);
+        updateRestDisplay();
+        if (page !== viewGeneration) {
+          return;
+        }
+        const staleNotice = uiFeedbackMessage(locale, 'repeat-settings-list-stale');
+        if (staleList) {
+          showPracticeFailure(staleNotice);
+        } else if (practiceFailureMessage === staleNotice) {
+          // The list was read again after this save, so its stale notice no longer applies (redesign §4 R1-6).
+          showPracticeFailure('');
+        }
+      })
+      .catch((error: unknown) => {
+        setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'repeat-settings-save-failed'), locale));
+      })
+      .finally(() => {
+        if (repeatSaving?.token === token) {
+          repeatSaving = null;
+        }
+        if (practiceTemplate.id !== templateId) {
+          return;
+        }
+        // The steppers show what is saved: the new values, or the ones before a failed save.
+        updateRepeatSteppers(root, locale, practiceTemplate.loopCount, practiceTemplate.restSeconds, false);
+        // The buttons went off while saving, which took the keyboard focus from the one pressed: it goes back to it,
+        // or, at the end of its range, to the other step of the same value.
+        const active = document.activeElement;
+        if (hadFocus && openSheet === 'practice-settings' && (active === null || active === document.body)) {
+          const again = root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+          (again && !again.disabled ? again : root.querySelector<HTMLButtonElement>(`[data-action="${STEPPER_OTHER_STEP[action]}"]`))?.focus();
+        }
+      });
+  };
+
+  /**
+   * Fixes the practice high note, or goes back to automatic, in place: the chart, the value, the step buttons and the
+   * status change without a redraw of the sheet, so the value stays the one read out and the focus stays on the sheet.
+   */
+  const applyViewportHighest = (fixed: number | null, action: string) => {
+    const pressed = root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+    const hadFocus = pressed !== null && document.activeElement === pressed;
+    fixedPitchHighestMidi = fixed;
+    pitchViewport = fixed === null ? createPitchViewport() : createFixedPitchViewport(fixed);
+    updateLivePitchChart();
+    updateViewportHighestControls(root, locale, fixed, pitchViewport, (midi) => formatNoteName(midi, { locale, notation: noteNotation }));
+    // A step that turned itself off (an end of the list, or automatic again) hands the focus to the other step.
+    if (hadFocus && pressed.disabled) {
+      root.querySelector<HTMLButtonElement>(`[data-action="${STEPPER_OTHER_STEP[action]}"]`)?.focus();
+    }
+  };
+
   const savePracticePlayback = (kind: 'key' | 'tempo', saving: Promise<PracticeSaveResult> | PracticeSaveResult | void) => {
     if (saving === undefined) {
       return;
@@ -5612,78 +5750,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       updateCalibrationValue(root, calibrationCents);
       return;
     }
-    if (input.name === 'pitch-viewport-highest') {
-      const requestedMidi = Number(input.value);
-      fixedPitchHighestMidi = isPracticeViewportHighestMidi(requestedMidi) ? requestedMidi : null;
-      pitchViewport = fixedPitchHighestMidi === null ? createPitchViewport() : createFixedPitchViewport(fixedPitchHighestMidi);
-      render();
-      return;
-    }
     if (input.name === 'section-name' || input.name === 'section-memo') {
       if (!replacingPage) {
         commitSectionField(input.name === 'section-name' ? 'name' : 'memo', input.value);
       }
       return;
-    }
-    if (input.name === 'practice-loop-count' || input.name === 'practice-rest') {
-      const previousTemplate = practiceTemplate;
-      const loopCount = Number(root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]')?.value);
-      const restSeconds = Number(root.querySelector<HTMLSelectElement>('[name="practice-rest"]')?.value);
-      if (!Number.isInteger(loopCount) || loopCount < 1 || !Number.isFinite(restSeconds) || restSeconds < 0) {
-        return;
-      }
-      const controls = root.querySelectorAll<HTMLSelectElement>('[name="practice-loop-count"], [name="practice-rest"]');
-      controls.forEach((control) => { control.disabled = true; });
-      const page = viewGeneration;
-      const persist = options.onPracticeRepeatSettingsChange
-        ? options.onPracticeRepeatSettingsChange({ loopCount, restSeconds })
-        : { ...previousTemplate, loopCount, restSeconds } as PracticeTemplate;
-      void Promise.resolve(persist)
-        .then((saved) => {
-          // Saved but not listed again: the value stays and the app lists it itself (redesign §4 R1-6).
-          const staleList = 'listRefresh' in saved;
-          const updatedTemplate = staleList ? saved.template : saved;
-          if (staleList) {
-            templates = templates.map((listed) => (listed.id === updatedTemplate.id
-              ? { ...listed, loopCount: updatedTemplate.loopCount, restSeconds: updatedTemplate.restSeconds }
-              : listed));
-          }
-          practiceTemplate = {
-            ...practiceTemplate,
-            loopCount: updatedTemplate.loopCount,
-            restSeconds: updatedTemplate.restSeconds
-          };
-          // Not playing (paused, or stopped in Practice), the run shows the new count at once, never below the pass
-          // shown or the pass a paused rest leads to; while playing it waits for the next pass boundary (redesign §4 R1-6).
-          if (playbackState !== 'playing' && activePracticeTotalPasses !== null) {
-            activePracticeTotalPasses = Math.max(restCountdown?.nextPass ?? currentPracticePass, practiceTemplate.loopCount);
-          }
-          const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;
-          currentPracticePass = normalizePracticePass(currentPracticePass, visibleTotalPasses);
-          updatePracticeStage(root, visibleTotalPasses, currentPracticePass, locale);
-          updateRestDisplay();
-          if (page !== viewGeneration) {
-            return;
-          }
-          const staleNotice = uiFeedbackMessage(locale, 'repeat-settings-list-stale');
-          if (staleList) {
-            showPracticeFailure(staleNotice);
-          } else if (practiceFailureMessage === staleNotice) {
-            // The list was read again after this save, so its stale notice no longer applies (redesign §4 R1-6).
-            showPracticeFailure('');
-          }
-        })
-        .catch((error: unknown) => {
-          const currentLoopCount = root.querySelector<HTMLSelectElement>('[name="practice-loop-count"]');
-          const currentRest = root.querySelector<HTMLSelectElement>('[name="practice-rest"]');
-          if (currentLoopCount) currentLoopCount.value = String(previousTemplate.loopCount);
-          if (currentRest) currentRest.value = String(previousTemplate.restSeconds);
-          setPracticeMessage(messageFromError(error, uiFeedbackMessage(locale, 'repeat-settings-save-failed'), locale));
-        })
-        .finally(() => {
-          root.querySelectorAll<HTMLSelectElement>('[name="practice-loop-count"], [name="practice-rest"]')
-            .forEach((control) => { control.disabled = false; });
-        });
     }
   };
 
@@ -6516,7 +6587,7 @@ function practiceTitleOf(template: PracticeViewTemplate, locale: AppLocale): str
 /** The S4a rows only a song has: the key, the tempo and the repeats with their rest. */
 function songSettingsRows(options: PracticeViewOptions): string {
   const { template, pitchShiftEnabled, tempoPercent } = options;
-  const repeats = sheetRowMarkup('repeat', S.repeatSettingsLegend, `<div class="sheet-row-pair"><label>${S.repeatLabel}<select name="practice-loop-count" data-sheet-control="loop-count">${loopOptions(template.loopCount)}</select></label><label>${S.restBeforeRepeatLabel}<select name="practice-rest" data-sheet-control="rest">${restOptions(template.restSeconds)}</select></label></div><p class="sheet-hint">${S.repeatSettingsHint}</p>`);
+  const repeats = sheetRowMarkup('repeat', S.repeatSettingsLegend, `${repeatSteppersMarkup(template.loopCount, template.restSeconds)}<p class="sheet-hint">${S.repeatSettingsHint}</p>`);
   // A YouTube song has no key, and only the tempos its player offers (redesign §7 R2-1, key and tempo).
   if (template.youtube) {
     return `${youtubeKeyHintRowMarkup(options.locale, options.display.youtubeKeyChip)}<div data-guide-release-slot>${guideReleaseRowMarkup(options.locale, options.display.guideRelease)}</div>${youtubeTempoRowMarkup(options.locale, options.display.youtubeRates, tempoPercent)}${repeats}`;
@@ -6938,35 +7009,107 @@ function clampTempoPercent(percent: number): number {
   return Math.max(TEMPO_PERCENT_MIN, Math.min(TEMPO_PERCENT_MAX, percent));
 }
 
-function loopOptions(selected = 3): string {
-  return Array.from({ length: 20 }, (_, index) => index + 1)
-    .map((value) => `<option value="${value}"${value === selected ? ' selected' : ''}>${value}${S.unitRepeats}</option>`)
-    .join('');
+/** A −/+ stepper of S4a with its name above it (redesign 2026-11 practice sheet stepper amendment, owner feedback 10). */
+function sheetStepperMarkup(step: { name: string; control: string; output: string; value: string; down: string; up: string; downOff: boolean; upOff: boolean; extra?: string }): string {
+  const stepButton = (direction: 'down' | 'up', label: string, off: boolean) => `<button class="button button-secondary key-stepper-button" type="button" data-action="${step.control}-${direction}" data-sheet-control="${step.control}-${direction}" aria-label="${label}"${off ? ' disabled' : ''}>${direction === 'down' ? '−' : '+'}</button>`;
+  return `<div class="sheet-stepper-field"><span class="sheet-stepper-name">${step.name}</span><div class="sheet-stepper" role="group" aria-label="${step.name}">${stepButton('down', step.down, step.downOff)}<output ${step.output} aria-live="polite">${step.value}</output>${stepButton('up', step.up, step.upOff)}${step.extra ?? ''}</div></div>`;
 }
 
-function restOptions(selected = 2): string {
-  return Array.from({ length: 21 }, (_, index) => index / 2)
-    .map((value) => `<option value="${value}"${value === selected ? ' selected' : ''}>${value}${S.unitSeconds}</option>`)
-    .join('');
+/** The S4a repeats and the rest before a repeat, each a stepper at its ends off. */
+function repeatSteppersMarkup(loopCount: number, restSeconds: number): string {
+  return sheetStepperMarkup({ name: S.repeatLabel, control: 'loop-count', output: 'data-practice-loop-count', value: `${loopCount}${S.unitRepeats}`, down: S.fewerRepeatsAction, up: S.moreRepeatsAction, downOff: loopCount <= LOOP_COUNT_MIN, upOff: loopCount >= LOOP_COUNT_MAX })
+    + sheetStepperMarkup({ name: S.restBeforeRepeatLabel, control: 'rest', output: 'data-practice-rest', value: `${restSeconds}${S.unitSeconds}`, down: S.shorterRestAction, up: S.longerRestAction, downOff: restSeconds <= REST_SECONDS_MIN, upOff: restSeconds >= REST_SECONDS_MAX });
+}
+
+/** The repeats and the rest shown in the steppers, with their buttons off at the ends or while a step saves. */
+function updateRepeatSteppers(root: HTMLElement, locale: AppLocale, loopCount: number, restSeconds: number, saving: boolean): void {
+  const loopOutput = root.querySelector<HTMLOutputElement>('[data-practice-loop-count]');
+  if (loopOutput) {
+    loopOutput.textContent = localizeAppCopy(locale, `${loopCount}${S.unitRepeats}`);
+  }
+  const restOutput = root.querySelector<HTMLOutputElement>('[data-practice-rest]');
+  if (restOutput) {
+    restOutput.textContent = localizeAppCopy(locale, `${restSeconds}${S.unitSeconds}`);
+  }
+  const off: Record<string, boolean> = {
+    'loop-count-down': loopCount <= LOOP_COUNT_MIN,
+    'loop-count-up': loopCount >= LOOP_COUNT_MAX,
+    'rest-down': restSeconds <= REST_SECONDS_MIN,
+    'rest-up': restSeconds >= REST_SECONDS_MAX
+  };
+  for (const [action, atEnd] of Object.entries(off)) {
+    const button = root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+    if (button) {
+      button.disabled = saving || atEnd;
+    }
+  }
+}
+
+/**
+ * The practice high note a step of the graph range stepper fixes: one white key below or above the fixed note, or,
+ * from automatic, below or above the white key nearest the chart's top now. At either end of the list it stays there.
+ */
+function steppedViewportHighest(fixedHighestMidi: number | null, chartTopMidi: number, direction: -1 | 1): number {
+  const notes: readonly number[] = PRACTICE_VIEWPORT_HIGHEST_MIDIS;
+  const from = fixedHighestMidi !== null && notes.includes(fixedHighestMidi)
+    ? notes.indexOf(fixedHighestMidi)
+    : notes.reduce((nearest, midi, index) => (Math.abs(midi - chartTopMidi) < Math.abs(notes[nearest] - chartTopMidi) ? index : nearest), 0);
+  return notes[Math.max(0, Math.min(notes.length - 1, from + direction))];
 }
 
 /** The S4a graph range: automatic, or a fixed highest note named in the notation of the screen. */
+/** What the graph range status says: automatic, or the fixed top of the chart. */
+function pitchViewportStatusContent(fixedHighestMidi: number | null, viewport: PitchViewport, noteName: (midi: number) => string): string {
+  return fixedHighestMidi === null
+    ? S.viewportAutoStatus
+    : `<span>${S.chartTopLabel}</span> <strong>${escapeHtml(noteName(viewport.highMidi))}</strong><span>${S.chartTopLockedSuffix}</span>`;
+}
+
+/** Which steps of the practice high note are off: from automatic none, a fixed note at an end of the list that way. */
+function viewportHighestStepsOff(fixedHighestMidi: number | null): { down: boolean; up: boolean } {
+  const notes: readonly number[] = PRACTICE_VIEWPORT_HIGHEST_MIDIS;
+  const index = fixedHighestMidi === null ? -1 : notes.indexOf(fixedHighestMidi);
+  return { down: fixedHighestMidi !== null && index <= 0, up: fixedHighestMidi !== null && index >= notes.length - 1 };
+}
+
+/** The practice high note changed in place: its value, its step buttons and the status under it. */
+function updateViewportHighestControls(root: HTMLElement, locale: AppLocale, fixedHighestMidi: number | null, viewport: PitchViewport, noteName: (midi: number) => string): void {
+  const output = root.querySelector<HTMLOutputElement>('[data-pitch-viewport-highest]');
+  if (output) {
+    output.textContent = fixedHighestMidi === null ? localizeAppCopy(locale, S.autoValue) : noteName(fixedHighestMidi);
+  }
+  const off = viewportHighestStepsOff(fixedHighestMidi);
+  const states: Record<string, boolean> = { 'viewport-highest-down': off.down, 'viewport-highest-up': off.up, 'viewport-highest-auto': fixedHighestMidi === null };
+  for (const [action, disabled] of Object.entries(states)) {
+    const button = root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+    if (button) {
+      button.disabled = disabled;
+    }
+  }
+  const status = root.querySelector<HTMLElement>('[data-pitch-viewport-status]');
+  if (status) {
+    status.innerHTML = pitchViewportStatusContent(fixedHighestMidi, viewport, noteName);
+    localizeRenderedCopy(status, locale);
+  }
+}
+
 function pitchViewportControlsMarkup(fixedHighestMidi: number | null, viewport: PitchViewport, noteName: (midi: number) => string): string {
-  const status = fixedHighestMidi === null
-    ? `<p data-pitch-viewport-status>${S.viewportAutoStatus}</p>`
-    : `<p data-pitch-viewport-status><span>${S.chartTopLabel}</span> <strong>${escapeHtml(noteName(viewport.highMidi))}</strong><span>${S.chartTopLockedSuffix}</span></p>`;
-  return `<div class="pitch-viewport-controls"><label>${S.practiceHighNoteSelectLabel}<select name="pitch-viewport-highest" data-sheet-control="viewport-highest">${pitchViewportHighestOptions(fixedHighestMidi, noteName)}</select></label>${status}</div>`;
-}
-
-function pitchViewportHighestOptions(selectedMidi: number | null, noteName: (midi: number) => string): string {
-  const automatic = `<option value=""${selectedMidi === null ? ' selected' : ''}>${S.autoAdjustOption}</option>`;
-  return automatic + PRACTICE_VIEWPORT_HIGHEST_MIDIS
-    .map((midi) => `<option value="${midi}"${midi === selectedMidi ? ' selected' : ''}>${escapeHtml(noteName(midi))}</option>`)
-    .join('');
-}
-
-function isPracticeViewportHighestMidi(midi: number): midi is typeof PRACTICE_VIEWPORT_HIGHEST_MIDIS[number] {
-  return (PRACTICE_VIEWPORT_HIGHEST_MIDIS as readonly number[]).includes(midi);
+  const status = `<p data-pitch-viewport-status>${pitchViewportStatusContent(fixedHighestMidi, viewport, noteName)}</p>`;
+  const off = viewportHighestStepsOff(fixedHighestMidi);
+  const automatic = `<button class="button button-quiet key-reset" type="button" data-action="viewport-highest-auto" data-sheet-control="viewport-highest-auto"${fixedHighestMidi === null ? ' disabled' : ''}>${S.autoAdjustOption}</button>`;
+  // From automatic both steps fix a note; a fixed note at either end of the list turns that step off.
+  const stepper = sheetStepperMarkup({
+    name: S.practiceHighNoteSelectLabel,
+    control: 'viewport-highest',
+    output: 'data-pitch-viewport-highest',
+    value: fixedHighestMidi === null ? S.autoValue : escapeHtml(noteName(fixedHighestMidi)),
+    down: S.lowerHighNoteAction,
+    up: S.higherHighNoteAction,
+    downOff: off.down,
+    upOff: off.up,
+    extra: automatic
+  });
+  return `<div class="pitch-viewport-controls">${stepper}${status}</div>`;
 }
 
 function formatCalibration(value: number): string {
