@@ -1512,7 +1512,7 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.click();
     root.querySelector<HTMLButtonElement>('[data-action="confirm-start-recording"]')?.click();
 
-    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toContain('중단된 녹음으로 보관했습니다.'));
+    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toContain('중단된 녹음·녹화로 보관했습니다.'));
   });
 
   it('keeps the English recording finalization recovery message instead of a generic permission error', async () => {
@@ -1566,7 +1566,7 @@ describe('local practice app views', () => {
 
     root.querySelector<HTMLButtonElement>('[data-action="open-library"]')?.click();
 
-    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toContain('중단된 녹음으로 보관했습니다.'));
+    await vi.waitFor(() => expect(root.querySelector('.practice-message')?.textContent).toContain('중단된 녹음·녹화로 보관했습니다.'));
   });
 
   it('preserves the English recording recovery message when leaving Practice cannot finalize a retained recording', async () => {

@@ -426,6 +426,8 @@ export interface PracticeTransportOptions {
   recordingBusy?: boolean;
   /** The song's video cannot be played (redesign §7 R2-1, blocked videos and errors): play takes no press. */
   songUnplayable?: boolean;
+  /** The recording mode is the camera: the record button says "recording" as a video one (redesign §6, the video wording amendment). */
+  video?: boolean;
 }
 
 /** Whether the state is a recording that runs: the record mode ('on') is not one (redesign §6 R3-1 record mode amendment). */
@@ -444,17 +446,23 @@ export function recordButtonDisabled(state: RecordingButtonState, busy: boolean,
 /**
  * The spoken name (Korean source copy) and the label of the record button for a state. A song's button is the switch
  * of the record mode (redesign §6 R3-1 record mode amendment); free singing and the warm-ups start and save a recording.
+ * With the camera as the recording mode the button says "recording" as a video one (redesign §6, the video wording amendment).
  */
-function recordButtonCopy(state: RecordingButtonState, copy: ReturnType<typeof practiceScreenCopy>, modeSwitch: boolean): { action: string; label: string } {
+function recordButtonCopy(state: RecordingButtonState, copy: ReturnType<typeof practiceScreenCopy>, modeSwitch: boolean, video: boolean): { action: string; label: string } {
+  const turnOff = video ? S.turnRecordingOffVideoAction : S.turnRecordingOffAction;
+  const recordingLabel = video ? copy.recordingVideoLabel : copy.recordingLabel;
   switch (state) {
     case 'on':
-      return { action: S.turnRecordingOffAction, label: copy.recordOnLabel };
+      return { action: turnOff, label: video ? copy.recordOnVideoLabel : copy.recordOnLabel };
     case 'take-recording':
-      return { action: S.turnRecordingOffAction, label: copy.recordingLabel };
+      return { action: turnOff, label: recordingLabel };
     case 'recording':
-      return { action: S.saveRecordingAction, label: copy.recordingLabel };
-    case 'idle':
-      return { action: modeSwitch ? S.turnRecordingOnAction : S.startRecordingAction, label: copy.recordLabel };
+      return { action: video ? S.saveRecordingVideoAction : S.saveRecordingAction, label: recordingLabel };
+    case 'idle': {
+      const start = video ? S.startRecordingVideoAction : S.startRecordingAction;
+      const turnOn = video ? S.turnRecordingOnVideoAction : S.turnRecordingOnAction;
+      return { action: modeSwitch ? turnOn : start, label: video ? copy.recordVideoLabel : copy.recordLabel };
+    }
   }
 }
 
@@ -476,7 +484,7 @@ export function practiceTransportMarkup(options: PracticeTransportOptions): stri
   const recordingState = options.recordingState ?? (options.recordingActive ? 'recording' : 'idle');
   const recordWait = recordButtonDisabled(recordingState, options.recordingBusy ?? false, options.microphone) ? ' disabled' : '';
   const modeSwitch = options.kind === 'song';
-  const recordCopy = recordButtonCopy(recordingState, copy, modeSwitch);
+  const recordCopy = recordButtonCopy(recordingState, copy, modeSwitch, options.video ?? false);
   const pressed = modeSwitch ? ` aria-pressed="${recordModePressed(recordingState)}"` : '';
   const section = options.kind === 'song'
     ? `<button class="transport-button transport-section" type="button" data-action="open-range-sheet" aria-haspopup="dialog"${options.range ? '' : ' disabled'}><span class="visually-hidden">${escapeHtml(copy.sectionLabel)}</span><span class="transport-range" data-transport-range>${options.range ? rangeText(options.range) : ''}</span><span class="practice-stage"></span></button>`
@@ -526,15 +534,16 @@ export function updateTransportPlayback(root: HTMLElement, state: PlaybackState,
 
 /**
  * Shows the record button's state (a boolean is the old active or idle) and locks the recording mode in S4a unless the
- * recorder is idle. A control that held focus hands it to the sheet's close button.
+ * recorder is idle. A control that held focus hands it to the sheet's close button. With the camera as the recording
+ * mode (`video`) the button says "recording" as a video one.
  */
-export function updateRecordingControls(root: HTMLElement, state: RecordingButtonState | boolean, locale: AppLocale): void {
+export function updateRecordingControls(root: HTMLElement, state: RecordingButtonState | boolean, locale: AppLocale, video = false): void {
   const buttonState: RecordingButtonState = typeof state === 'boolean' ? (state ? 'recording' : 'idle') : state;
   const button = root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]');
   if (button) {
     // Only a song's button has the switch's pressed state (redesign §6 R3-1 record mode amendment).
     const modeSwitch = button.hasAttribute('aria-pressed');
-    const copy = recordButtonCopy(buttonState, practiceScreenCopy(locale), modeSwitch);
+    const copy = recordButtonCopy(buttonState, practiceScreenCopy(locale), modeSwitch, video);
     button.dataset.recordingActive = String(isRecordingRunning(buttonState));
     button.dataset.recordingState = buttonState;
     if (modeSwitch) {

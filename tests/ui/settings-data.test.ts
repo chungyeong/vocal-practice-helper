@@ -102,7 +102,7 @@ describe('settings saved recordings and local data controls', () => {
 
     await vi.waitFor(() => expect(onListRecordings).toHaveBeenCalledOnce());
     await vi.waitFor(() => expect(root.querySelector('[data-saved-recordings-empty]')).not.toBeNull());
-    expect(root.querySelector('[data-saved-recordings]')?.textContent).toContain('저장된 녹음이 없습니다.');
+    expect(root.querySelector('[data-saved-recordings]')?.textContent).toContain('저장된 녹음·녹화가 없습니다.');
   });
 
   it('lists a saved recording with its practice name, kind, and size', async () => {
@@ -128,7 +128,7 @@ describe('settings saved recordings and local data controls', () => {
     await vi.waitFor(() => expect(root.querySelector('[data-saved-recording-id="recording-1"]')).not.toBeNull());
     const row = root.querySelector('[data-saved-recording-id="recording-1"]');
     expect(row?.textContent).toContain('삭제된 곡');
-    expect(row?.textContent).toContain('영상 녹음');
+    expect(row?.textContent).toContain('영상 녹화');
   });
 
   // Redesign 2026-11 §4 R1-4: a take sung without a song shows as free sing, a take of a deleted song as the deleted
@@ -228,7 +228,7 @@ describe('settings saved recordings and local data controls', () => {
     root.querySelector<HTMLButtonElement>('[data-action="confirm-delete-saved-recording"]')?.click();
 
     await vi.waitFor(() => expect(root.querySelector('.settings-message')?.textContent)
-      .toBe('삭제할 녹음을 찾을 수 없습니다. 녹음 목록을 다시 확인해 주세요.'));
+      .toBe('삭제할 녹음·녹화를 찾을 수 없습니다. 녹음·녹화 목록을 다시 확인해 주세요.'));
     expect(root.querySelector('[data-saved-recording-id="recording-1"]')).toBeNull();
     expect(root.querySelector('[data-saved-recordings-empty]')).not.toBeNull();
   });
@@ -258,7 +258,7 @@ describe('settings saved recordings and local data controls', () => {
 
     openSettings(root);
 
-    await vi.waitFor(() => expect(root.querySelector('.settings-message')?.textContent).toBe('저장된 녹음 목록을 불러오지 못했습니다.'));
+    await vi.waitFor(() => expect(root.querySelector('.settings-message')?.textContent).toBe('저장된 녹음·녹화 목록을 불러오지 못했습니다.'));
     expect(root.textContent).not.toContain('IndexedDB를 열 수 없습니다.');
   });
 
@@ -962,10 +962,10 @@ describe('the Settings groups (S11)', () => {
       ['en', 2, '2 recordings'],
       ['es', 1, '1 grabación'],
       ['es', 3, '3 grabaciones'],
-      ['ko', 2, '녹음 2개'],
-      ['ja', 2, '録音 2件'],
-      ['zh-CN', 2, '2 条录音'],
-      ['zh-TW', 2, '2 筆錄音']
+      ['ko', 2, '녹음·녹화 2개'],
+      ['ja', 2, '録音・録画 2件'],
+      ['zh-CN', 2, '2 条录音/录像'],
+      ['zh-TW', 2, '2 筆錄音/錄影']
     ] as const)('counts the saved recordings in %s: %s', async (locale, total, expected) => {
       const recordings = Array.from({ length: total }, (_, index) => createSummary({ id: `recording-${index}` }));
       renderApp(root, { locale, languagePreference: locale, onListRecordings: async () => recordings });

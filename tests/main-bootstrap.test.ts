@@ -53,6 +53,8 @@ const harness = vi.hoisted(() => ({
   stopRecording: null as (() => Promise<LocalRecording>) | null,
   /** While set, a recorder writes a draft and its chunk, saves with the take it is asked for at its stop and deletes the draft on a discard. */
   realisticRecording: false,
+  /** Whether the recorder the fake gives holds video; false is the fall back to sound only of a camera that cannot be used. */
+  recordingHasVideo: false,
   /** Every recorder main.ts got (prepared or started), with how often it was stopped (saved), discarded and cancelled. */
   takeRecordings: [] as Array<{ options: StartRecordingOptions; stops: number; discards: number; cancels: number; started: boolean }>,
   /** The options of every recording main.ts prepared before it was started (a take that waits for its pass). */
@@ -356,7 +358,7 @@ vi.mock('../src/media/recording', async (importOriginal) => {
     const { options } = record;
     if (!harness.realisticRecording) {
       return {
-        hasVideo: false,
+        hasVideo: harness.recordingHasVideo,
         stop: () => {
           if (!harness.stopRecording) {
             throw new Error('the test did not set how the recorder stops');
@@ -368,7 +370,7 @@ vi.mock('../src/media/recording', async (importOriginal) => {
       };
     }
     return {
-      hasVideo: false,
+      hasVideo: harness.recordingHasVideo,
       stop: async () => {
         record.stops += 1;
         await new Promise((resolve) => {
@@ -427,7 +429,7 @@ vi.mock('../src/media/recording', async (importOriginal) => {
         await writeDraft(options);
       }
       return {
-        hasVideo: false,
+        hasVideo: harness.recordingHasVideo,
         start: async () => {
           harness.recordingStarts.push(options);
           record.started = true;
@@ -800,6 +802,7 @@ beforeEach(() => {
   harness.recordingStarts = [];
   harness.stopRecording = null;
   harness.realisticRecording = false;
+  harness.recordingHasVideo = false;
   harness.takeRecordings = [];
   harness.recordingPrepares = [];
   harness.recordingStartGate = null;
@@ -5473,6 +5476,164 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
       await takeSheetShown(root);
 
       expect(harness.songStops).toBe(stopsBefore);
+    });
+  });
+
+  // Redesign 2026-11 §6 "녹음·녹화 문구 개정": the words follow what is recorded. With the camera as the recording mode the
+  // lines say 녹화, unless the start fell back to sound only, which they say as 녹음.
+  describe('the words follow what is recorded, not the chosen mode', () => {
+    beforeEach(() => {
+      harness.stored = storedSettings({ language: 'ko' });
+    });
+
+    const label = (root: HTMLElement) => recordButton(root).querySelector('.transport-label')?.textContent;
+    const spoken = (root: HTMLElement) => recordButton(root).getAttribute('aria-label');
+
+    async function openWithCamera(): Promise<HTMLElement> {
+      const root = await boot();
+      await openSong(root);
+      click(root, '[data-action="open-practice-settings"]');
+      click(root, '[data-recording-mode="camera"]');
+      click(root, '[data-sheet="practice-settings"] [data-sheet-control="close"]');
+      return root;
+    }
+
+    it('says 녹음 when the camera fell back to sound only: the button, its name and the status lines', async () => {
+      harness.recordingHasVideo = false;
+      const root = await openWithCamera();
+      expect(label(root)).toBe('녹화');
+
+      await armTake(root);
+
+      expect(label(root)).toBe('녹음 켬');
+      expect(spoken(root)).toBe('녹음 끄기');
+      expect(practiceMessage(root)).toBe('재생하면 A부터 녹음해요');
+      await playSong(root);
+      await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
+      expect(label(root)).toBe('녹음 중');
+      expect(spoken(root)).toBe('녹음 끄기');
+      expect(practiceMessage(root)).toBe('녹음 중');
+    });
+
+    it('says 녹화 when the camera is recording: the button, its name and the status lines', async () => {
+      harness.recordingHasVideo = true;
+      const root = await openWithCamera();
+
+      await armTake(root);
+
+      expect(label(root)).toBe('녹화 켬');
+      expect(spoken(root)).toBe('녹화 끄기');
+      expect(practiceMessage(root)).toBe('재생하면 A부터 녹화해요');
+      await playSong(root);
+      await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
+      expect(label(root)).toBe('녹화 중');
+      expect(practiceMessage(root)).toBe('녹화 중');
+    });
+
+    it('goes back to the wording of the chosen mode once the record mode is off', async () => {
+      harness.recordingHasVideo = false;
+      const root = await openWithCamera();
+      await armTake(root);
+      expect(label(root)).toBe('녹음 켬');
+
+      click(root, '[data-action="toggle-recording"]');
+      await vi.waitFor(() => expect(buttonState(root)).toBe('idle'));
+
+      expect(label(root)).toBe('녹화');
+      expect(spoken(root)).toBe('녹화 켜기');
+    });
+
+    // A take that is saved makes main prepare the next one during the rest; one that is ready only after the record mode
+    // went off must not tell the idle app what it holds.
+    async function prepareNextTakeHeld(root: HTMLElement) {
+      await armTake(root);
+      await playSong(root);
+      await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
+      const prompt = gate();
+      harness.recordingStartGate = prompt.promise;
+      endPass();
+      await vi.waitFor(() => expect(harness.recordingPrepares.length).toBeGreaterThan(1));
+      return prompt;
+    }
+
+    /** A song of two repeats with a rest between them, so the next take is made ready during the rest. */
+    const withRest = () => {
+      harness.templates = [warmupTemplate(), songTemplate({ segment: SECTION, referencePitches: REFERENCE, loopCount: 2, restSeconds: 2 })];
+    };
+
+    const chooseMode = (root: HTMLElement, mode: 'audio' | 'camera') => {
+      click(root, '[data-action="open-practice-settings"]');
+      click(root, `[data-recording-mode="${mode}"]`);
+      click(root, '[data-sheet="practice-settings"] [data-sheet-control="close"]');
+    };
+
+    it('does not keep what a late prepared take holds after the record mode went off: sound only reads 녹음 again', async () => {
+      harness.recordingHasVideo = true;
+      withRest();
+      const root = await openWithCamera();
+      const prompt = await prepareNextTakeHeld(root);
+      click(root, '[data-action="toggle-recording"]');
+      await vi.waitFor(() => expect(buttonState(root)).toBe('idle'));
+
+      prompt.open();
+      await settle();
+      chooseMode(root, 'audio');
+
+      expect(label(root)).toBe('녹음');
+      expect(spoken(root)).toBe('녹음 켜기');
+      click(root, '[data-action="toggle-recording"]');
+      expect(root.querySelector('[data-action="confirm-start-recording"]')?.textContent).toBe('녹음 시작');
+    });
+
+    it('does not keep a fall back either: the camera reads 녹화 again once the mode went off', async () => {
+      harness.recordingHasVideo = false;
+      withRest();
+      const root = await openWithCamera();
+      const prompt = await prepareNextTakeHeld(root);
+      click(root, '[data-action="toggle-recording"]');
+      await vi.waitFor(() => expect(buttonState(root)).toBe('idle'));
+
+      prompt.open();
+      await settle();
+
+      expect(label(root)).toBe('녹화');
+      expect(spoken(root)).toBe('녹화 켜기');
+    });
+
+    it('does not carry a late prepared take of the left Practice into free singing', async () => {
+      harness.recordingHasVideo = true;
+      withRest();
+      const root = await openWithCamera();
+      const prompt = await prepareNextTakeHeld(root);
+      click(root, '[data-action="open-library"]');
+      await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+      click(root, '[data-action="start-free-sing"]');
+      await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
+
+      prompt.open();
+      await settle();
+      chooseMode(root, 'audio');
+
+      expect(label(root)).toBe('녹음');
+      expect(spoken(root)).toBe('녹음 시작');
+      click(root, '[data-action="toggle-recording"]');
+      expect(root.querySelector('[data-action="confirm-start-recording"]')?.textContent).toBe('녹음 시작');
+    });
+
+    it.each([
+      [false, '녹음을 저장하지 못했어요'],
+      [true, '녹화를 저장하지 못했어요']
+    ] as const)('says a take that could not be stored by what it recorded (video %s)', async (video, expected) => {
+      harness.recordingHasVideo = video;
+      const root = await openWithCamera();
+      await armTake(root);
+      await playSong(root);
+      await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
+      harness.failRecordingFinalWrite = true;
+
+      endPass();
+
+      await vi.waitFor(() => expect(practiceMessage(root)).toBe(expected));
     });
   });
 });

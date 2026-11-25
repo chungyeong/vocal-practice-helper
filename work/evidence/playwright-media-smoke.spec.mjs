@@ -420,12 +420,13 @@ test('records a generated warm-up with fake microphone and camera devices', asyn
   await cameraMode.click();
   await expect(cameraMode).toHaveAttribute('aria-pressed', 'true');
   await closeSheet(page);
-  await page.getByRole('button', { name: '녹음 시작' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '녹음 시작' }).click();
+  // The camera is the recording mode: the button and the first-recording question say 녹화.
+  await page.getByRole('button', { name: '녹화 시작' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '녹화 시작' }).click();
 
-  await expect(page.getByRole('button', { name: '녹음 저장' })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('button', { name: '녹화 저장' })).toBeVisible({ timeout: 10_000 });
   await page.waitForTimeout(750);
-  await page.getByRole('button', { name: '녹음 저장' }).click();
+  await page.getByRole('button', { name: '녹화 저장' }).click();
 
   await expect(page.locator('video[data-local-media]')).toBeVisible({ timeout: 10_000 });
   // A 750 ms take has under 1 s of targeted singing: the take summary says so instead of numbers.

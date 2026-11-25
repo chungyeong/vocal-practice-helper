@@ -103,7 +103,7 @@ describe('the History tab screen', () => {
 
   it('says there are no takes yet and where to make one, with no list and no more button', () => {
     const root = render(state([], { total: 0 }));
-    expect(Array.from(root.querySelectorAll('[data-history-empty] p')).map((line) => line.textContent)).toEqual(['아직 녹음한 테이크가 없어요', '연습 화면에서 녹음 버튼을 눌러 보세요']);
+    expect(Array.from(root.querySelectorAll('[data-history-empty] p')).map((line) => line.textContent)).toEqual(['아직 녹음·녹화한 테이크가 없어요', '연습 화면에서 녹음 버튼을 눌러 보세요']);
     expect(text(root, '[data-history-title]')).toBe('기록 · 테이크 0개');
     expect(root.querySelector('[data-history-row]')).toBeNull();
   });

@@ -4,7 +4,7 @@ import { barBottom, bottomGapProblems } from './bottom-inset.mjs';
 import { stepUntil } from './sheet-steppers.mjs';
 import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 import { Buffer } from 'node:buffer';
-import { practicePassLabel, practiceRestLabel, practiceRuntimeMessage, uiFeedbackMessage } from '../../src/i18n/catalog.ts';
+import { practicePassLabel, practiceRestLabel, practiceRuntimeMessage, practiceScreenCopy, uiFeedbackMessage } from '../../src/i18n/catalog.ts';
 
 // Redesign 2026-11 §5-1 "R1-1 구현 기준", §5-2 and §10 R1 "360×800에서 연습 화면 스크롤 0, 트랜스포트·레인이 항상
 // 보임": in every practice state the page fits the screen without scrolling, the lane keeps at least 200 px
@@ -1109,7 +1109,13 @@ function longestPracticeCopy(locale) {
     recordOnIdle: practiceRuntimeMessage(locale, 'record-on-idle'),
     takeNotSaved: practiceRuntimeMessage(locale, 'take-not-saved'),
     takeStartTooSlow: practiceRuntimeMessage(locale, 'take-start-too-slow'),
-    takeWriteFailed: practiceRuntimeMessage(locale, 'take-write-failed')
+    takeWriteFailed: practiceRuntimeMessage(locale, 'take-write-failed'),
+    // The same lines for a video recording (redesign §6, the video wording amendment).
+    videoTakeArmed: practiceRuntimeMessage(locale, 'take-armed', { video: true }),
+    videoTakeRecording: practiceRuntimeMessage(locale, 'take-recording', { video: true }),
+    videoRecordOnIdle: practiceRuntimeMessage(locale, 'record-on-idle', { video: true }),
+    videoTakeStartTooSlow: practiceRuntimeMessage(locale, 'take-start-too-slow', { video: true }),
+    videoTakeWriteFailed: practiceRuntimeMessage(locale, 'take-write-failed', { video: true })
   };
 }
 
@@ -1144,6 +1150,11 @@ test('keeps the longest status line, repeat count and rest copy of every locale 
       ['.practice-screen > .practice-message', copy.takeNotSaved],
       ['.practice-screen > .practice-message', copy.takeStartTooSlow],
       ['.practice-screen > .practice-message', copy.takeWriteFailed],
+      ['.practice-screen > .practice-message', copy.videoTakeArmed],
+      ['.practice-screen > .practice-message', copy.videoTakeRecording],
+      ['.practice-screen > .practice-message', copy.videoRecordOnIdle],
+      ['.practice-screen > .practice-message', copy.videoTakeStartTooSlow],
+      ['.practice-screen > .practice-message', copy.videoTakeWriteFailed],
       ['.practice-stage', copy.stage]
     ]) {
       await writeLine(page, selector, text);
@@ -1229,6 +1240,19 @@ test('fits the longest copy of every locale in the transport and S4a at 320 px, 
     await page.locator('[data-action="confirm-start-recording"]').click();
     await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('data-recording-state', 'on');
     problems.push(...(await copyFitProblems(page)).map((problem) => `${locale} record-on transport: ${problem}`));
+    // With the camera as the recording mode the button says "recording" as a video one, and it fits as well.
+    await page.locator('[data-action="toggle-recording"]').click();
+    await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('data-recording-state', 'idle');
+    await openSheet(page, 'open-practice-settings', 'practice-settings');
+    await page.locator('[data-recording-mode="camera"]').click();
+    await closeSheet(page);
+    await expect(page.locator('[data-action="toggle-recording"] .transport-label')).toHaveText(practiceScreenCopy(locale).recordVideoLabel);
+    problems.push(...(await copyFitProblems(page)).map((problem) => `${locale} video record transport: ${problem}`));
+    await page.locator('[data-action="toggle-recording"]').click();
+    await page.locator('[data-action="confirm-start-recording"]').click();
+    await expect(page.locator('[data-action="toggle-recording"]')).toHaveAttribute('data-recording-state', 'on');
+    await expect(page.locator('[data-action="toggle-recording"] .transport-label')).toHaveText(practiceScreenCopy(locale).recordOnVideoLabel);
+    problems.push(...(await copyFitProblems(page)).map((problem) => `${locale} video record-on transport: ${problem}`));
     // Korean screens name notes "2옥 미 · E4" (the default), every other locale "E4" only (redesign §5-2).
     const axis = await page.locator('[data-pitch-axis] [data-pitch-octave-label]').allTextContents();
     const pattern = locale === 'ko' ? /^−?\d+옥 [도레미파솔라시]♯? · [A-G]♯?-?\d$/ : /^[A-G]♯?-?\d$/;
@@ -1256,6 +1280,8 @@ test('fits the longest copy of every locale in the transport and S4a at 320 px, 
     }
     await openSheet(page, 'open-practice-settings', 'practice-settings');
     problems.push(...(await copyFitProblems(page)).map((problem) => `${locale} S4a: ${problem}`));
+    // The name of the recording mode names both kinds and stays on one line (redesign §6, the video wording amendment).
+    problems.push(...(await textFitProblems(page, { oneLine: ['[data-sheet-row="recording-mode"] .sheet-row-title'] })).map((problem) => `${locale} S4a recording mode name: ${problem}`));
     // The S4a of a song has no 고급 row any more (redesign §6 "R3-1 개정: 녹음 모드").
     await expect(page.locator('[data-sheet-row="advanced"]')).toHaveCount(0);
     // Each stepper value stays on one line (owner feedback 10).

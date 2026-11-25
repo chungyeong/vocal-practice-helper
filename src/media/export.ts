@@ -1,3 +1,5 @@
+import { recordingShareTitle } from '../i18n/catalog';
+
 export interface LocalExportableRecording {
   blob: Blob;
   mimeType: string;
@@ -27,7 +29,9 @@ export async function exportLocalRecording(
 export function createWebExportPort(
   browserNavigator: Pick<Navigator, 'canShare' | 'share'> = navigator,
   browserDocument: Document = document,
-  urlApi: Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'> = URL
+  urlApi: Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'> = URL,
+  /** The title the share sheet shows, in the language of the app when the file is shared. */
+  shareTitle: () => string = () => recordingShareTitle('en')
 ): LocalExportPort {
   return {
     canShareFile: (file) => Boolean(browserNavigator.canShare?.({ files: [file] })),
@@ -35,7 +39,7 @@ export function createWebExportPort(
       if (!browserNavigator.share) {
         throw new Error('이 기기에서는 파일 공유를 지원하지 않습니다.');
       }
-      await browserNavigator.share({ files: [file], title: '보컬 연습 녹음' });
+      await browserNavigator.share({ files: [file], title: shareTitle() });
     },
     download: (file) => {
       const objectUrl = urlApi.createObjectURL(file);
