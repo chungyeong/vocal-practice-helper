@@ -501,14 +501,14 @@ describe('local interface translations', () => {
 
   // Redesign 2026-11 §6 R3-1 저장소: deleting a song deletes its recordings, and the confirmation says so in six languages.
   it('says in the template-deletion confirmation, in every locale, that the recordings of the song are deleted with it', () => {
-    expect(appSourceCopy.deleteTemplateBody).toBe('템플릿과 이 기기에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음도 함께 삭제됩니다.');
+    expect(appSourceCopy.deleteTemplateBody).toBe('템플릿과 이 기기에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음·녹화도 함께 삭제됩니다.');
     expect(appSourceCopy.deleteTemplateBody).not.toContain('녹음 결과는 삭제하지 않습니다');
     const english = localizeAppCopy('en', appSourceCopy.deleteTemplateBody);
     expect(english).toMatch(/recordings of this song are deleted too/i);
     expect(english).not.toMatch(/kept/i);
-    expect(localizeAppCopy('ja', appSourceCopy.deleteTemplateBody)).toContain('この曲の録音も一緒に削除されます');
-    expect(localizeAppCopy('zh-CN', appSourceCopy.deleteTemplateBody)).toContain('这首歌的录音也会一并删除');
-    expect(localizeAppCopy('zh-TW', appSourceCopy.deleteTemplateBody)).toContain('這首歌的錄音也會一併刪除');
+    expect(localizeAppCopy('ja', appSourceCopy.deleteTemplateBody)).toContain('この曲の録音・録画も一緒に削除されます');
+    expect(localizeAppCopy('zh-CN', appSourceCopy.deleteTemplateBody)).toContain('这首歌的录音/录像也会一并删除');
+    expect(localizeAppCopy('zh-TW', appSourceCopy.deleteTemplateBody)).toContain('這首歌的錄音/錄影也會一併刪除');
     for (const locale of ['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const) {
       expect(localizeAppCopy(locale, appSourceCopy.deleteTemplateBody), locale).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
     }
@@ -1038,7 +1038,7 @@ describe('onboarding and Settings group copy (redesign §4 R1-5)', () => {
   it('counts recordings with the plural forms of English and Spanish', () => {
     expect([0, 1, 2].map((count) => settingsGroupCopy('en').recordingCount(count))).toEqual(['0 recordings', '1 recording', '2 recordings']);
     expect([1, 5].map((count) => settingsGroupCopy('es').recordingCount(count))).toEqual(['1 grabación', '5 grabaciones']);
-    expect(settingsGroupCopy('ko').recordingCount(3)).toBe('녹음 3개');
+    expect(settingsGroupCopy('ko').recordingCount(3)).toBe('녹음·녹화 3개');
   });
 
   it('says a settings save failed in the wording of the SDD', () => {
@@ -1391,5 +1391,442 @@ describe('the record mode copy (R3-1 amendment)', () => {
     expect(copy.advancedLegend).toBeUndefined();
     expect(copy.wholeSongRecordingLegend).toBeUndefined();
     expect(Object.keys(appSourceCopy)).not.toContain('cancelTakeArmAction');
+  });
+});
+
+// Redesign 2026-11 §6 "녹음·녹화 문구 개정" (owner feedback 11): a recording with the camera on is "녹화" (ja 録画,
+// zh-CN 录像, zh-TW 錄影); a sound-only one stays "녹음". English and Spanish say one word for both.
+describe('the video recording wording (owner feedback 11)', () => {
+  const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const satisfies readonly AppLocale[];
+  const CHANGING = ['ko', 'ja', 'zh-CN', 'zh-TW'] as const;
+  const SHARED = ['en', 'es'] as const;
+  const AUDIO_WORD: Record<(typeof CHANGING)[number], string> = { ko: '녹음', ja: '録音', 'zh-CN': '录音', 'zh-TW': '錄音' };
+  const VIDEO_WORD: Record<(typeof CHANGING)[number], string> = { ko: '녹화', ja: '録画', 'zh-CN': '录像', 'zh-TW': '錄影' };
+  const KEYS = ['recording-limit', 'take-armed', 'take-recording', 'record-on-idle', 'take-start-too-slow', 'take-write-failed'] as const;
+
+  it('words the status lines and the not-saved lines of a video recording in Korean', () => {
+    const video = (key: (typeof KEYS)[number]) => practiceRuntimeMessage('ko', key, { video: true });
+    expect(video('take-armed')).toBe('다음 반복을 녹화해요');
+    expect(video('take-recording')).toBe('녹화 중');
+    expect(video('record-on-idle')).toBe('재생하면 A부터 녹화해요');
+    expect(video('take-start-too-slow')).toBe('녹화를 시작하지 못해 저장하지 않았어요');
+    expect(video('take-write-failed')).toBe('녹화를 저장하지 못했어요');
+    expect(video('recording-limit')).toBe('최대 10분에 도달해 녹화를 저장합니다.');
+  });
+
+  it('words the lines of a video recording in Japanese and Chinese', () => {
+    expect(practiceRuntimeMessage('ja', 'take-armed', { video: true })).toBe('次の反復を録画します');
+    expect(practiceRuntimeMessage('ja', 'take-recording', { video: true })).toBe('録画中');
+    expect(practiceRuntimeMessage('ja', 'record-on-idle', { video: true })).toBe('再生するとAから録画します');
+    expect(practiceRuntimeMessage('ja', 'take-start-too-slow', { video: true })).toBe('録画が始まらず、保存しませんでした');
+    expect(practiceRuntimeMessage('ja', 'take-write-failed', { video: true })).toBe('録画を保存できませんでした');
+    expect(practiceRuntimeMessage('ja', 'recording-limit', { video: true })).toBe('10分の上限に達したため、録画を保存します。');
+    expect(practiceRuntimeMessage('zh-CN', 'take-recording', { video: true })).toBe('正在录像');
+    expect(practiceRuntimeMessage('zh-CN', 'record-on-idle', { video: true })).toBe('播放后从A开始录像');
+    expect(practiceRuntimeMessage('zh-CN', 'take-start-too-slow', { video: true })).toBe('录像没有开始，所以没有保存');
+    expect(practiceRuntimeMessage('zh-CN', 'take-write-failed', { video: true })).toBe('保存失败，这次录像没有保存');
+    expect(practiceRuntimeMessage('zh-CN', 'recording-limit', { video: true })).toBe('已达到 10 分钟上限，正在保存录像。');
+    expect(practiceRuntimeMessage('zh-TW', 'take-recording', { video: true })).toBe('正在錄影');
+    expect(practiceRuntimeMessage('zh-TW', 'record-on-idle', { video: true })).toBe('播放後從A開始錄影');
+    expect(practiceRuntimeMessage('zh-TW', 'take-start-too-slow', { video: true })).toBe('錄影沒有開始，所以沒有儲存');
+    expect(practiceRuntimeMessage('zh-TW', 'take-write-failed', { video: true })).toBe('儲存失敗，這次錄影沒有儲存');
+    expect(practiceRuntimeMessage('zh-TW', 'recording-limit', { video: true })).toBe('已達 10 分鐘上限，正在儲存錄影。');
+  });
+
+  it('keeps no sound-only word in a video line and no video word in a sound-only line', () => {
+    for (const locale of CHANGING) {
+      for (const key of KEYS) {
+        expect(practiceRuntimeMessage(locale, key, { video: true }), `${locale} ${key} video`).not.toContain(AUDIO_WORD[locale]);
+        expect(practiceRuntimeMessage(locale, key), `${locale} ${key} audio`).not.toContain(VIDEO_WORD[locale]);
+        expect(practiceRuntimeMessage(locale, key, { video: false }), `${locale} ${key} explicit audio`).toBe(practiceRuntimeMessage(locale, key));
+      }
+    }
+  });
+
+  it('keeps the audio lines as they were', () => {
+    expect(practiceRuntimeMessage('ko', 'take-recording')).toBe('녹음 중');
+    expect(practiceRuntimeMessage('ja', 'take-recording')).toBe('録音中');
+    expect(practiceRuntimeMessage('zh-CN', 'take-recording')).toBe('正在录音');
+    expect(practiceRuntimeMessage('zh-TW', 'take-recording')).toBe('正在錄音');
+  });
+
+  it('says the same in English and Spanish for both kinds', () => {
+    for (const locale of SHARED) {
+      for (const key of KEYS) {
+        expect(practiceRuntimeMessage(locale, key, { video: true }), `${locale} ${key}`).toBe(practiceRuntimeMessage(locale, key));
+      }
+    }
+  });
+
+  it('labels the record button of a video recording in every language, one short line like the sound-only label', () => {
+    const labels = (locale: AppLocale) => {
+      const copy = practiceScreenCopy(locale);
+      return [copy.recordVideoLabel, copy.recordingVideoLabel, copy.recordOnVideoLabel];
+    };
+    expect(labels('ko')).toEqual(['녹화', '녹화 중', '녹화 켬']);
+    expect(labels('ja')).toEqual(['録画', '録画中', '録画オン']);
+    expect(labels('zh-CN')).toEqual(['录像', '录像中', '录像已开']);
+    expect(labels('zh-TW')).toEqual(['錄影', '錄影中', '錄影已開']);
+    for (const locale of SHARED) {
+      const copy = practiceScreenCopy(locale);
+      expect(labels(locale)).toEqual([copy.recordLabel, copy.recordingLabel, copy.recordOnLabel]);
+    }
+    for (const locale of LOCALES) {
+      const copy = practiceScreenCopy(locale);
+      const audio = [copy.recordLabel, copy.recordingLabel, copy.recordOnLabel];
+      labels(locale).forEach((label, index) => {
+        expect(label, `${locale} ${index}`).not.toMatch(/\n/);
+        expect(label.length, `${locale} ${index}`).toBeLessThanOrEqual(audio[index].length);
+      });
+    }
+  });
+
+  it('keeps the sound-only labels', () => {
+    expect([practiceScreenCopy('ko').recordLabel, practiceScreenCopy('ko').recordingLabel, practiceScreenCopy('ko').recordOnLabel]).toEqual(['녹음', '녹음 중', '녹음 켬']);
+    expect(practiceScreenCopy('ja').recordLabel).toBe('録音');
+    expect(practiceScreenCopy('zh-CN').recordLabel).toBe('录音');
+    expect(practiceScreenCopy('zh-TW').recordLabel).toBe('錄音');
+  });
+
+  it('names the record button of a video recording in every language', () => {
+    const names = [
+      ['turnRecordingOnVideoAction', '녹화 켜기', 'Turn recording on', 'turnRecordingOnAction'],
+      ['turnRecordingOffVideoAction', '녹화 끄기', 'Turn recording off', 'turnRecordingOffAction'],
+      ['startRecordingVideoAction', '녹화 시작', 'Start recording', 'startRecordingAction'],
+      ['saveRecordingVideoAction', '녹화 저장', 'Save recording', 'saveRecordingAction']
+    ] as const;
+    const spoken: Record<string, Record<(typeof CHANGING)[number], string>> = {
+      turnRecordingOnVideoAction: { ko: '녹화 켜기', ja: '録画をオンにする', 'zh-CN': '开启录像', 'zh-TW': '開啟錄影' },
+      turnRecordingOffVideoAction: { ko: '녹화 끄기', ja: '録画をオフにする', 'zh-CN': '关闭录像', 'zh-TW': '關閉錄影' },
+      startRecordingVideoAction: { ko: '녹화 시작', ja: '録画開始', 'zh-CN': '开始录像', 'zh-TW': '開始錄影' },
+      saveRecordingVideoAction: { ko: '녹화 저장', ja: '録画を保存', 'zh-CN': '保存录像', 'zh-TW': '儲存錄影' }
+    };
+    for (const [key, korean, english, audioKey] of names) {
+      expect(appSourceCopy[key]).toBe(korean);
+      for (const locale of CHANGING) {
+        expect(localizeAppCopy(locale, appSourceCopy[key]), `${locale} ${key}`).toBe(spoken[key][locale]);
+      }
+      for (const locale of SHARED) {
+        expect(localizeAppCopy(locale, appSourceCopy[key]), `${locale} ${key}`).toBe(localizeAppCopy(locale, appSourceCopy[audioKey]));
+      }
+      expect(localizeAppCopy('en', appSourceCopy[key])).toBe(english);
+    }
+    expect(appSourceCopy.turnRecordingOnAction).toBe('녹음 켜기');
+    expect(appSourceCopy.saveRecordingAction).toBe('녹음 저장');
+  });
+
+  it('names the saved kind, the video\'s screen-reader name and the one-recording delete window as a video recording', () => {
+    expect(settingsDataCopy('ko').recordingVideoLabel).toBe('영상 녹화');
+    expect(settingsDataCopy('ja').recordingVideoLabel).toBe('動画録画');
+    expect(settingsDataCopy('zh-CN').recordingVideoLabel).toBe('视频录像');
+    expect(settingsDataCopy('zh-TW').recordingVideoLabel).toBe('影片錄影');
+    expect(settingsDataCopy('en').recordingVideoLabel).toBe('Video recording');
+    expect(settingsDataCopy('es').recordingVideoLabel).toBe('Grabación de vídeo');
+    expect(settingsDataCopy('ko').recordingAudioLabel).toBe('오디오 녹음');
+
+    expect(appSourceCopy.localVideoRecordingAria).toBe('로컬 비디오 녹화');
+    expect(localizeAppCopy('ja', appSourceCopy.localVideoRecordingAria)).toBe('ローカル動画録画');
+    expect(localizeAppCopy('zh-CN', appSourceCopy.localVideoRecordingAria)).toBe('本地视频录像');
+    expect(localizeAppCopy('zh-TW', appSourceCopy.localVideoRecordingAria)).toBe('本機影片錄影');
+    expect(localizeAppCopy('en', appSourceCopy.localVideoRecordingAria)).toBe('Local video recording');
+    expect(localizeAppCopy('es', appSourceCopy.localVideoRecordingAria)).toBe('Grabación de vídeo local');
+    expect(appSourceCopy.localAudioRecordingAria).toBe('로컬 오디오 녹음');
+
+    expect(settingsDataCopy('ko').recordingVideoDeleteDialogTitle).toBe('이 녹화를 삭제할까요?');
+    expect(settingsDataCopy('ko').recordingVideoDeleteDialogBody).toBe('이 녹화와 피치 기록은 이 기기에서 삭제되며 되돌릴 수 없습니다.');
+    expect(settingsDataCopy('ja').recordingVideoDeleteDialogTitle).toBe('この録画を削除しますか？');
+    expect(settingsDataCopy('ja').recordingVideoDeleteDialogBody).toBe('この録画とピッチ記録はこのデバイスから削除され、元に戻せません。');
+    expect(settingsDataCopy('zh-CN').recordingVideoDeleteDialogTitle).toBe('要删除此录像吗？');
+    expect(settingsDataCopy('zh-CN').recordingVideoDeleteDialogBody).toBe('此录像及其音高记录将从此设备中删除，且无法恢复。');
+    expect(settingsDataCopy('zh-TW').recordingVideoDeleteDialogTitle).toBe('要刪除此錄影嗎？');
+    expect(settingsDataCopy('zh-TW').recordingVideoDeleteDialogBody).toBe('此錄影及其音高記錄將從此裝置中刪除，且無法復原。');
+    for (const locale of SHARED) {
+      expect(settingsDataCopy(locale).recordingVideoDeleteDialogTitle).toBe(settingsDataCopy(locale).recordingDeleteDialogTitle);
+      expect(settingsDataCopy(locale).recordingVideoDeleteDialogBody).toBe(settingsDataCopy(locale).recordingDeleteDialogBody);
+    }
+    expect(settingsDataCopy('ko').recordingDeleteDialogTitle).toBe('이 녹음을 삭제할까요?');
+
+    const result = [
+      ['deleteVideoRecordingKicker', '로컬 녹화 삭제', { ja: 'ローカル録画の削除', 'zh-CN': '删除本地录像', 'zh-TW': '刪除本機錄影' }],
+      ['deleteVideoRecordingTitle', '녹화 결과를 삭제할까요?', { ja: '録画結果を削除しますか？', 'zh-CN': '要删除录像结果吗？', 'zh-TW': '要刪除錄影結果嗎？' }],
+      ['deleteVideoRecordingBody', '이 녹화와 피치 기록은 이 기기에서 삭제되며 되돌릴 수 없습니다.', { ja: 'この録画とピッチ記録はこのデバイスから削除され、元に戻せません。', 'zh-CN': '此录像及其音高记录将从此设备中删除，且无法恢复。', 'zh-TW': '此錄影及其音高記錄將從此裝置中刪除，且無法復原。' }]
+    ] as const;
+    const audioOf = { deleteVideoRecordingKicker: 'deleteLocalRecordingKicker', deleteVideoRecordingTitle: 'deleteRecordingTitle', deleteVideoRecordingBody: 'deleteRecordingBody' } as const;
+    for (const [key, korean, translations] of result) {
+      expect(appSourceCopy[key]).toBe(korean);
+      for (const locale of ['ja', 'zh-CN', 'zh-TW'] as const) {
+        expect(localizeAppCopy(locale, appSourceCopy[key]), `${locale} ${key}`).toBe(translations[locale]);
+      }
+      for (const locale of SHARED) {
+        expect(localizeAppCopy(locale, appSourceCopy[key]), `${locale} ${key}`).toBe(localizeAppCopy(locale, appSourceCopy[audioOf[key]]));
+      }
+    }
+    expect(appSourceCopy.deleteRecordingTitle).toBe('녹음 결과를 삭제할까요?');
+  });
+
+  it('words the failed delete of one video recording as a 녹화 in the four languages, and keeps English and Spanish', () => {
+    expect(settingsDataCopy('ko').recordingVideoDeleteFailed).toBe('녹화를 삭제하지 못했습니다. 다시 시도하세요.');
+    expect(settingsDataCopy('ja').recordingVideoDeleteFailed).toBe('録画を削除できませんでした。もう一度お試しください。');
+    expect(settingsDataCopy('zh-CN').recordingVideoDeleteFailed).toBe('无法删除录像，请重试。');
+    expect(settingsDataCopy('zh-TW').recordingVideoDeleteFailed).toBe('無法刪除錄影，請再試一次。');
+    for (const locale of SHARED) {
+      expect(settingsDataCopy(locale).recordingVideoDeleteFailed).toBe(settingsDataCopy(locale).recordingDeleteFailed);
+    }
+    expect(settingsDataCopy('ko').recordingDeleteFailed).toBe('녹음을 삭제하지 못했습니다. 다시 시도하세요.');
+    expect(settingsDataCopy('ja').recordingDeleteFailed).toBe('録音を削除できませんでした。もう一度お試しください。');
+  });
+
+  it('tells a video recording that could not be opened as a video recording, and a sound-only one as before', () => {
+    const keys = ['recording-open-missing', 'recording-open-unreadable', 'recording-open-failed'] as const;
+    const expected = {
+      ko: ['이 녹화를 찾을 수 없습니다. 다른 탭에서 삭제되었을 수 있어 목록에서 뺐습니다.', '이 녹화는 이 기기에서 재생할 수 없습니다. 목록에서 삭제할 수 있습니다.', '녹화를 열지 못했습니다. 다시 시도하세요.'],
+      ja: ['この録画が見つかりません。別のタブで削除された可能性があるため、一覧から外しました。', 'この録画はこのデバイスでは再生できません。一覧から削除できます。', '録画を開けませんでした。もう一度お試しください。'],
+      'zh-CN': ['找不到此录像。它可能已在其他标签页中删除，因此已从列表中移除。', '此录像无法在此设备上播放。你可以从列表中删除它。', '无法打开录像。请重试。'],
+      'zh-TW': ['找不到此錄影。它可能已在其他分頁中刪除，因此已從清單中移除。', '此錄影無法在此裝置上播放。你可以從清單中刪除它。', '無法開啟錄影。請再試一次。']
+    } as const;
+    for (const locale of CHANGING) {
+      keys.forEach((key, index) => {
+        expect(uiFeedbackMessage(locale, key, { video: true }), `${locale} ${key}`).toBe(expected[locale][index]);
+        expect(uiFeedbackMessage(locale, key), `${locale} ${key} audio`).toContain(AUDIO_WORD[locale]);
+        expect(uiFeedbackMessage(locale, key, { video: false }), `${locale} ${key} audio`).toBe(uiFeedbackMessage(locale, key));
+      });
+    }
+    for (const locale of SHARED) {
+      for (const key of keys) {
+        expect(uiFeedbackMessage(locale, key, { video: true }), `${locale} ${key}`).toBe(uiFeedbackMessage(locale, key));
+      }
+    }
+  });
+
+  // Owner decision 2026-11-25: the words that cover both kinds are "녹음·녹화" (ja 録音・録画, zh-CN 录音/录像,
+  // zh-TW 錄音/錄影); English and Spanish already have one word for both.
+  it('says 녹음·녹화 where the saved recordings of both kinds are meant, in every language that has two words', () => {
+    const expected = {
+      ko: {
+        recordingsTitle: '저장된 녹음·녹화',
+        recordingsDescription: '확정한 녹음·녹화는 이 기기에만 저장됩니다. 필요 없는 녹음·녹화는 여기에서 삭제하세요.',
+        recordingsEmpty: '저장된 녹음·녹화가 없습니다.',
+        recordingsLoadFailed: '저장된 녹음·녹화 목록을 불러오지 못했습니다.',
+        deleteAllDescription: '저장한 템플릿, 원곡 파일, 녹음·녹화, 설정을 이 기기에서 모두 지웁니다.',
+        deleteAllDialogBody: '저장한 템플릿, 원곡 파일, 녹음·녹화, 설정이 모두 삭제되며 되돌릴 수 없습니다. 삭제 후 앱이 초기 상태로 다시 시작됩니다.',
+        contactDescription: '문제나 제안이 있으면 이메일로 보내주세요. 녹음·녹화나 파일은 자동으로 첨부되지 않습니다.'
+      },
+      ja: {
+        recordingsTitle: '保存した録音・録画',
+        recordingsDescription: '確定した録音・録画はこのデバイスにのみ保存されます。不要な録音・録画はここで削除してください。',
+        recordingsEmpty: '保存した録音・録画はありません。',
+        recordingsLoadFailed: '保存した録音・録画の一覧を読み込めませんでした。',
+        deleteAllDescription: '保存したテンプレート、原曲ファイル、録音・録画、設定をこのデバイスからすべて消去します。',
+        deleteAllDialogBody: '保存したテンプレート、原曲ファイル、録音・録画、設定がすべて削除され、元に戻せません。削除後、アプリは初期状態で再起動します。',
+        contactDescription: '問題や提案はメールでお送りください。録音・録画やファイルが自動で添付されることはありません。'
+      },
+      'zh-CN': {
+        recordingsTitle: '已保存的录音/录像',
+        recordingsDescription: '确认保存的录音/录像仅存储在此设备中。可以在这里删除不需要的录音/录像。',
+        recordingsEmpty: '没有已保存的录音/录像。',
+        recordingsLoadFailed: '无法加载已保存的录音/录像列表。',
+        deleteAllDescription: '将从此设备中清除所有已保存的模板、原曲文件、录音/录像和设置。',
+        deleteAllDialogBody: '所有已保存的模板、原曲文件、录音/录像和设置都将被删除，且无法恢复。删除后应用将以初始状态重新启动。',
+        contactDescription: '如有问题或建议，请通过电子邮件发送。录音/录像和文件不会被自动附加。'
+      },
+      'zh-TW': {
+        recordingsTitle: '已儲存的錄音/錄影',
+        recordingsDescription: '確認儲存的錄音/錄影僅保存在此裝置中。可以在這裡刪除不需要的錄音/錄影。',
+        recordingsEmpty: '沒有已儲存的錄音/錄影。',
+        recordingsLoadFailed: '無法載入已儲存的錄音/錄影清單。',
+        deleteAllDescription: '將從此裝置中清除所有已儲存的範本、原曲檔案、錄音/錄影與設定。',
+        deleteAllDialogBody: '所有已儲存的範本、原曲檔案、錄音/錄影與設定都將被刪除，且無法復原。刪除後 App 將以初始狀態重新啟動。',
+        contactDescription: '如有問題或建議，請透過電子郵件寄送。錄音/錄影和檔案不會被自動附加。'
+      }
+    } as const;
+    for (const locale of CHANGING) {
+      for (const [key, text] of Object.entries(expected[locale])) {
+        expect(settingsDataCopy(locale)[key as keyof (typeof expected)['ko']], `${locale} ${key}`).toBe(text);
+      }
+    }
+  });
+
+  it('keeps English and Spanish as they were where one word covers both kinds', () => {
+    expect(settingsDataCopy('en').recordingsTitle).toBe('Saved recordings');
+    expect(settingsDataCopy('en').recordingsEmpty).toBe('There are no saved recordings.');
+    expect(settingsDataCopy('es').recordingsTitle).toBe('Grabaciones guardadas');
+    expect(settingsDataCopy('es').deleteAllDescription).toContain('grabaciones');
+    expect(catalogModule.historyCopy('en').empty).toBe('No takes recorded yet');
+    expect(catalogModule.historyCopy('es').empty).toBe('Aún no hay tomas grabadas');
+    expect(settingsGroupCopy('en').recordingCount(2)).toBe('2 recordings');
+    expect(localizeAppCopy('en', appSourceCopy.recordingModeLegend)).toBe('Recording mode');
+    expect(localizeAppCopy('es', appSourceCopy.recordingModeLegend)).toBe('Modo de grabación');
+  });
+
+  it('keeps the kind each saved row names for itself', () => {
+    expect(settingsDataCopy('ko').recordingVideoLabel).toBe('영상 녹화');
+    expect(settingsDataCopy('ko').recordingAudioLabel).toBe('오디오 녹음');
+  });
+
+  it('says 녹음·녹화 in the ad choice, the first screen, the local processing hint, the count line and the history empty state', () => {
+    expect(nativeAdCopy('ko').sheetChoiceBody).toContain('연습 녹음·녹화와 곡 파일은 이 기기에만 저장됩니다');
+    expect(nativeAdCopy('ja').sheetChoiceBody).toContain('練習の録音・録画と曲のファイル');
+    expect(nativeAdCopy('zh-CN').sheetChoiceBody).toContain('练习录音/录像和歌曲文件');
+    expect(nativeAdCopy('zh-TW').sheetChoiceBody).toContain('練習錄音/錄影和歌曲檔案');
+    expect(nativeAdCopy('en').sheetChoiceBody).toContain('practice recordings');
+    expect(nativeAdCopy('es').sheetChoiceBody).toContain('grabaciones de práctica');
+
+    expect(appSourceCopy.launchPrivacy).toBe('원곡, 목소리, 녹음·녹화는 이 기기 밖으로 전송하지 않습니다.');
+    expect(localizeAppCopy('ja', appSourceCopy.launchPrivacy)).toBe('原曲、声、録音・録画がこのデバイス外へ送信されることはありません。');
+    expect(localizeAppCopy('zh-CN', appSourceCopy.launchPrivacy)).toBe('原曲、你的声音和录音/录像不会被发送到此设备之外。');
+    expect(localizeAppCopy('zh-TW', appSourceCopy.launchPrivacy)).toBe('原曲、你的聲音和錄音/錄影不會傳送到這台裝置以外。');
+    expect(localizeAppCopy('en', appSourceCopy.launchPrivacy)).toBe('Source audio, your voice, and recordings never leave this device.');
+    expect(localizeAppCopy('es', appSourceCopy.launchPrivacy)).toBe('La canción, tu voz y las grabaciones nunca salen de este dispositivo.');
+
+    expect(appSourceCopy.localProcessingHint).toBe('업로드한 원곡, 녹음·녹화, 피치 기록은 이 기기의 저장 공간에만 남습니다.');
+    expect(localizeAppCopy('ja', appSourceCopy.localProcessingHint)).toBe('アップロードした原曲、録音・録画、ピッチ記録はこのデバイスの保存領域にのみ残ります。');
+    expect(localizeAppCopy('zh-CN', appSourceCopy.localProcessingHint)).toBe('上传的原曲、录音/录像和音高记录仅保留在此设备的存储空间中。');
+    expect(localizeAppCopy('zh-TW', appSourceCopy.localProcessingHint)).toBe('上傳的原曲、錄音/錄影與音高記錄僅保留在此裝置的儲存空間中。');
+    expect(localizeAppCopy('en', appSourceCopy.localProcessingHint)).toBe('Uploaded source audio, recordings, and pitch history stay only in this device’s storage.');
+
+    expect(settingsGroupCopy('ko').recordingCount(3)).toBe('녹음·녹화 3개');
+    expect(settingsGroupCopy('ko').recordingCountUnknown).toBe('녹음·녹화 —');
+    expect(settingsGroupCopy('ja').recordingCount(3)).toBe('録音・録画 3件');
+    expect(settingsGroupCopy('zh-CN').recordingCount(3)).toBe('3 条录音/录像');
+    expect(settingsGroupCopy('zh-TW').recordingCount(3)).toBe('3 筆錄音/錄影');
+
+    expect(catalogModule.historyCopy('ko').empty).toBe('아직 녹음·녹화한 테이크가 없어요');
+    expect(catalogModule.historyCopy('ja').empty).toBe('まだ録音・録画したテイクがありません');
+    expect(catalogModule.historyCopy('zh-CN').empty).toBe('还没有录音/录像记录');
+    expect(catalogModule.historyCopy('zh-TW').empty).toBe('還沒有錄音/錄影記錄');
+  });
+
+  it('names the recording mode 녹음·녹화 방식 in the four languages with two words, in one line of similar length', () => {
+    expect(appSourceCopy.recordingModeLegend).toBe('녹음·녹화 방식');
+    expect(localizeAppCopy('ja', appSourceCopy.recordingModeLegend)).toBe('録音・録画方式');
+    expect(localizeAppCopy('zh-CN', appSourceCopy.recordingModeLegend)).toBe('录音/录像方式');
+    expect(localizeAppCopy('zh-TW', appSourceCopy.recordingModeLegend)).toBe('錄音/錄影方式');
+    for (const locale of CHANGING) {
+      expect(localizeAppCopy(locale, appSourceCopy.recordingModeLegend), locale).not.toMatch(/\n/);
+    }
+  });
+
+  // Owner decision 2026-11-25, second round: every place that names the recordings of both kinds.
+  it('says 녹음·녹화 in the delete body of a song, the interrupted recordings and the recovery messages', () => {
+    expect(appSourceCopy.deleteTemplateBody).toBe('템플릿과 이 기기에 저장된 원곡 파일이 삭제됩니다. 이 곡의 녹음·녹화도 함께 삭제됩니다.');
+    expect(localizeAppCopy('ja', appSourceCopy.deleteTemplateBody)).toContain('この曲の録音・録画も一緒に削除されます');
+    expect(localizeAppCopy('zh-CN', appSourceCopy.deleteTemplateBody)).toContain('这首歌的录音/录像也会一并删除');
+    expect(localizeAppCopy('zh-TW', appSourceCopy.deleteTemplateBody)).toContain('這首歌的錄音/錄影也會一併刪除');
+    expect(localizeAppCopy('en', appSourceCopy.deleteTemplateBody)).toContain('Recordings of this song are deleted too.');
+    expect(localizeAppCopy('es', appSourceCopy.deleteTemplateBody)).toContain('Las grabaciones de esta canción también se eliminan.');
+
+    expect(appSourceCopy.interruptedRecordings).toBe('중단된 녹음·녹화');
+    expect(appSourceCopy.recoveryIntro).toBe('녹음·녹화가 정상 종료되지 않았습니다. 남아 있는 부분을 먼저 확인하거나 직접 삭제할 수 있습니다.');
+    expect(localizeAppCopy('ja', appSourceCopy.interruptedRecordings)).toBe('中断された録音・録画');
+    expect(localizeAppCopy('zh-CN', appSourceCopy.interruptedRecordings)).toBe('中断的录音/录像');
+    expect(localizeAppCopy('zh-TW', appSourceCopy.interruptedRecordings)).toBe('中斷的錄音/錄影');
+    expect(localizeAppCopy('ja', appSourceCopy.recoveryIntro)).toBe('録音・録画が正常に終了しませんでした。残っている部分を先に確認するか、直接削除できます。');
+    expect(localizeAppCopy('zh-CN', appSourceCopy.recoveryIntro)).toBe('录音/录像未正常结束。你可以先查看剩余部分，或直接删除。');
+    expect(localizeAppCopy('zh-TW', appSourceCopy.recoveryIntro)).toBe('錄音/錄影未正常結束。你可以先查看剩餘部分，或直接刪除。');
+    expect(localizeAppCopy('en', appSourceCopy.interruptedRecordings)).toBe('Interrupted recordings');
+    expect(localizeAppCopy('es', appSourceCopy.interruptedRecordings)).toBe('Grabaciones interrumpidas');
+
+    const expected = {
+      ko: {
+        'recording-recover-failed': '중단된 녹음·녹화를 복구할 수 없습니다.',
+        'recording-discard-failed': '중단된 녹음·녹화를 삭제할 수 없습니다.',
+        'recording-discard-list-stale': '중단된 녹음·녹화를 삭제했지만 목록을 새로 고치지 못했습니다. 잠시 후 다시 열어 보세요.',
+        'recovery-list-failed': '중단된 녹음·녹화 목록을 불러오지 못했습니다. 녹음·녹화는 이 기기에 그대로 있으니 연습 노트를 다시 열어 보세요.',
+        'recording-generic': '녹음·녹화 권한 또는 이 기기의 로컬 저장 공간을 확인하세요.',
+        'recording-storage-low': '녹음·녹화를 시작하려면 이 기기에 200MB 이상의 여유 공간이 필요합니다.',
+        'recording-delete-missing': '삭제할 녹음·녹화를 찾을 수 없습니다. 녹음·녹화 목록을 다시 확인해 주세요.'
+      },
+      ja: {
+        'recording-recover-failed': '中断された録音・録画を復元できません。',
+        'recording-discard-failed': '中断された録音・録画を削除できません。',
+        'recording-discard-list-stale': '中断された録音・録画は削除しましたが、一覧を更新できませんでした。しばらくしてから開き直してください。',
+        'recovery-list-failed': '中断された録音・録画の一覧を読み込めませんでした。録音・録画はこのデバイスに残っています。練習ノートを開き直してください。',
+        'recording-generic': '録音・録画権限またはこのデバイスのローカルストレージを確認してください。',
+        'recording-storage-low': '録音・録画を開始するには、このデバイスに200MB以上の空き容量が必要です。',
+        'recording-delete-missing': '削除する録音・録画が見つかりません。録音・録画一覧をもう一度確認してください。'
+      },
+      'zh-CN': {
+        'recording-recover-failed': '无法恢复中断的录音/录像。',
+        'recording-discard-failed': '无法删除中断的录音/录像。',
+        'recording-discard-list-stale': '中断的录音/录像已删除，但无法刷新列表。请稍后重新打开。',
+        'recovery-list-failed': '无法加载中断的录音/录像列表。录音/录像仍保留在此设备上，请重新打开练习笔记。',
+        'recording-generic': '请检查录音/录像权限或此设备的本地存储空间。',
+        'recording-storage-low': '开始录音/录像需要此设备至少有 200MB 可用空间。',
+        'recording-delete-missing': '找不到要删除的录音/录像。请再次检查录音/录像列表。'
+      },
+      'zh-TW': {
+        'recording-recover-failed': '無法復原中斷的錄音/錄影。',
+        'recording-discard-failed': '無法刪除中斷的錄音/錄影。',
+        'recording-discard-list-stale': '中斷的錄音/錄影已刪除，但無法重新整理清單。請稍後再開啟。',
+        'recovery-list-failed': '無法載入中斷的錄音/錄影清單。錄音/錄影仍保留在此裝置上，請重新開啟練習筆記。',
+        'recording-generic': '請檢查錄音/錄影權限或此裝置的本機儲存空間。',
+        'recording-storage-low': '開始錄音/錄影需要此裝置至少有 200MB 可用空間。',
+        'recording-delete-missing': '找不到要刪除的錄音/錄影。請再次檢查錄音/錄影清單。'
+      }
+    } as const;
+    for (const locale of CHANGING) {
+      for (const [key, text] of Object.entries(expected[locale])) {
+        expect(uiFeedbackMessage(locale, key as keyof (typeof expected)['ko']), `${locale} ${key}`).toBe(text);
+      }
+    }
+    expect(recordingRecoveryMessage('ko')).toBe('녹음·녹화를 저장하지 못했지만 가능한 부분은 중단된 녹음·녹화로 보관했습니다. 연습 노트에서 복구할 수 있습니다.');
+    expect(recordingRecoveryMessage('ja')).toBe('録音・録画を保存できませんでしたが、利用可能な部分は中断された録音・録画として保持されています。練習ノートから復元できます。');
+    expect(recordingRecoveryMessage('zh-CN')).toBe('无法保存录音/录像，但可用部分已作为中断录音/录像保留。你可以在练习笔记中恢复它。');
+    expect(recordingRecoveryMessage('zh-TW')).toBe('無法儲存錄音/錄影，但可用部分已保留為中斷的錄音/錄影。你可以在練習筆記中復原它。');
+    expect(uiFeedbackMessage('en', 'recording-delete-missing')).toBe('The recording to delete could not be found. Check the recording list again.');
+  });
+
+  it('says 녹음·녹화 in the export-unavailable line and keeps English and Spanish', () => {
+    expect(appSourceCopy.exportUnavailable).toBe('이 기기에서 결과 파일을 내보낼 수 없습니다. 녹음·녹화는 이 기기에 그대로 남아 있습니다.');
+    expect(localizeAppCopy('ja', appSourceCopy.exportUnavailable)).toBe('このデバイスでは結果ファイルを書き出せません。録音・録画はこのデバイスに残ります。');
+    expect(localizeAppCopy('zh-CN', appSourceCopy.exportUnavailable)).toBe('此设备无法导出结果文件，录音/录像仍保留在此设备中。');
+    expect(localizeAppCopy('zh-TW', appSourceCopy.exportUnavailable)).toBe('此裝置無法匯出結果檔案，錄音/錄影仍保留在此裝置中。');
+    expect(localizeAppCopy('en', appSourceCopy.exportUnavailable)).toContain('The recording remains on this device.');
+    expect(localizeAppCopy('es', appSourceCopy.exportUnavailable)).toContain('La grabación permanece en este dispositivo.');
+  });
+
+  it('says 录音/录像 and 錄音/錄影 for the takes of My songs and the History count, where those languages say recording', () => {
+    expect(libraryCopy('zh-CN').takeCount(2)).toBe('2 条录音/录像');
+    expect(libraryCopy('zh-CN').takeCountUnknown).toBe('— 条录音/录像');
+    expect(libraryCopy('zh-CN').takesTitle).toBe('录音/录像');
+    expect(libraryCopy('zh-CN').noTakes).toBe('还没有录音/录像');
+    expect(libraryCopy('zh-TW').takeCount(2)).toBe('2 條錄音/錄影');
+    expect(libraryCopy('zh-TW').takeCountUnknown).toBe('— 條錄音/錄影');
+    expect(libraryCopy('zh-TW').takesTitle).toBe('錄音/錄影');
+    expect(libraryCopy('zh-TW').noTakes).toBe('還沒有錄音/錄影');
+    expect(uiFeedbackMessage('zh-CN', 'take-list-failed')).toBe('无法加载录音/录像列表');
+    expect(uiFeedbackMessage('zh-TW', 'take-list-failed')).toBe('無法載入錄音/錄影清單');
+    expect(catalogModule.historyCopy('zh-CN').title(3)).toBe('记录 · 3 条录音/录像');
+    expect(catalogModule.historyCopy('zh-TW').title(3)).toBe('記錄 · 3 筆錄音/錄影');
+    // Korean and Japanese name a take as one, and English and Spanish with one word: none of these changes.
+    expect(libraryCopy('ko').takeCount(2)).toBe('테이크 2개');
+    expect(libraryCopy('ja').takeCount(2)).toBe('テイク2件');
+    expect(libraryCopy('en').takeCount(2)).toBe('2 takes');
+    expect(libraryCopy('es').takeCount(2)).toBe('2 tomas');
+  });
+
+  it('titles the share sheet of a recording through the catalog, for both kinds', () => {
+    expect(catalogModule.recordingShareTitle('ko')).toBe('보컬 연습 녹음·녹화');
+    expect(catalogModule.recordingShareTitle('ja')).toBe('ボーカル練習の録音・録画');
+    expect(catalogModule.recordingShareTitle('zh-CN')).toBe('声乐练习录音/录像');
+    expect(catalogModule.recordingShareTitle('zh-TW')).toBe('聲樂練習錄音/錄影');
+    expect(catalogModule.recordingShareTitle('en')).toBe('Vocal practice recording');
+    expect(catalogModule.recordingShareTitle('es')).toBe('Grabación de práctica vocal');
+  });
+
+  it('says no sound-only word alone where both kinds are meant', () => {
+    for (const locale of CHANGING) {
+      const collective = [
+        settingsDataCopy(locale).recordingsTitle,
+        settingsDataCopy(locale).recordingsEmpty,
+        settingsDataCopy(locale).deleteAllDescription,
+        settingsGroupCopy(locale).recordingCount(1),
+        catalogModule.historyCopy(locale).empty
+      ];
+      for (const text of collective) {
+        expect(text, `${locale} ${text}`).toContain(AUDIO_WORD[locale]);
+        expect(text, `${locale} ${text}`).toContain(VIDEO_WORD[locale]);
+      }
+    }
   });
 });

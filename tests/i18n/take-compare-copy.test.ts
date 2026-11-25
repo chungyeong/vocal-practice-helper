@@ -129,7 +129,7 @@ describe('the comparison and history copy', () => {
     expect(copy.noReference).toBe('기준선 없음');
     const history = historyCopy('ko');
     expect(history.title(12)).toBe('기록 · 테이크 12개');
-    expect(history.empty).toBe('아직 녹음한 테이크가 없어요');
+    expect(history.empty).toBe('아직 녹음·녹화한 테이크가 없어요');
     expect(history.emptyHint).toBe('연습 화면에서 녹음 버튼을 눌러 보세요');
     expect(history.deletedSong).toBe('지운 곡');
     expect(history.warmup).toBe('목 풀기');

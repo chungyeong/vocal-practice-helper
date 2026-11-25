@@ -17,8 +17,8 @@ const COUNTS: Record<Locale, { headings: [string, string, string]; sections: [st
   ko: { headings: ['내 곡 0곡 · 최근 연습 순', '내 곡 1곡 · 최근 연습 순', '내 곡 2곡 · 최근 연습 순'], sections: ['구간 0개', '구간 1개', '구간 2개'], takes: ['테이크 0개', '테이크 1개', '테이크 2개'] },
   en: { headings: ['My songs 0 · recent', 'My songs 1 · recent', 'My songs 2 · recent'], sections: ['0 sections', '1 section', '2 sections'], takes: ['0 takes', '1 take', '2 takes'] },
   ja: { headings: ['自分の曲 0曲 · 最近順', '自分の曲 1曲 · 最近順', '自分の曲 2曲 · 最近順'], sections: ['区間0個', '区間1個', '区間2個'], takes: ['テイク0件', 'テイク1件', 'テイク2件'] },
-  'zh-CN': { headings: ['我的歌曲 0 首 · 最近练习', '我的歌曲 1 首 · 最近练习', '我的歌曲 2 首 · 最近练习'], sections: ['0 个片段', '1 个片段', '2 个片段'], takes: ['0 条录音', '1 条录音', '2 条录音'] },
-  'zh-TW': { headings: ['我的歌曲 0 首 · 最近練習', '我的歌曲 1 首 · 最近練習', '我的歌曲 2 首 · 最近練習'], sections: ['0 個片段', '1 個片段', '2 個片段'], takes: ['0 條錄音', '1 條錄音', '2 條錄音'] },
+  'zh-CN': { headings: ['我的歌曲 0 首 · 最近练习', '我的歌曲 1 首 · 最近练习', '我的歌曲 2 首 · 最近练习'], sections: ['0 个片段', '1 个片段', '2 个片段'], takes: ['0 条录音/录像', '1 条录音/录像', '2 条录音/录像'] },
+  'zh-TW': { headings: ['我的歌曲 0 首 · 最近練習', '我的歌曲 1 首 · 最近練習', '我的歌曲 2 首 · 最近練習'], sections: ['0 個片段', '1 個片段', '2 個片段'], takes: ['0 條錄音/錄影', '1 條錄音/錄影', '2 條錄音/錄影'] },
   es: { headings: ['Canciones 0 · recientes', 'Canciones 1 · recientes', 'Canciones 2 · recientes'], sections: ['0 tramos', '1 tramo', '2 tramos'], takes: ['0 tomas', '1 toma', '2 tomas'] }
 };
 
@@ -26,8 +26,8 @@ const DAY_LABELS: Record<Locale, { today: string; yesterday: string; days: strin
   ko: { today: '오늘', yesterday: '어제', days: '3일 전', never: '연습 전', unknownTakes: '테이크 —' },
   en: { today: 'Today', yesterday: 'Yesterday', days: '3 days ago', never: 'Not practised yet', unknownTakes: '— takes' },
   ja: { today: '今日', yesterday: '昨日', days: '3日前', never: '未練習', unknownTakes: 'テイク—件' },
-  'zh-CN': { today: '今天', yesterday: '昨天', days: '3 天前', never: '未练习', unknownTakes: '— 条录音' },
-  'zh-TW': { today: '今天', yesterday: '昨天', days: '3 天前', never: '未練習', unknownTakes: '— 條錄音' },
+  'zh-CN': { today: '今天', yesterday: '昨天', days: '3 天前', never: '未练习', unknownTakes: '— 条录音/录像' },
+  'zh-TW': { today: '今天', yesterday: '昨天', days: '3 天前', never: '未練習', unknownTakes: '— 條錄音/錄影' },
   es: { today: 'Hoy', yesterday: 'Ayer', days: 'hace 3 días', never: 'Sin practicar', unknownTakes: '— tomas' }
 };
 
@@ -597,7 +597,7 @@ describe('My songs and the add-song sheet (redesign §4 R1-4, S7 and S3)', () =>
 
       click('[data-song-row="song-1"] [data-action="request-delete-template"]');
       expect(onDeleteTemplate).not.toHaveBeenCalled();
-      expect(element('[role="alertdialog"]').textContent).toContain('이 곡의 녹음도 함께 삭제됩니다.');
+      expect(element('[role="alertdialog"]').textContent).toContain('이 곡의 녹음·녹화도 함께 삭제됩니다.');
       click('[data-action="confirm-delete-template"]');
 
       await vi.waitFor(() => expect(onDeleteTemplate).toHaveBeenCalledWith('song-1'));

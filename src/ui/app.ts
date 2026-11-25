@@ -315,6 +315,12 @@ export interface LocalPracticeApp {
   setPitchShiftCapability(capability: PitchShiftCapability): void;
   setRecordingActive(isActive: boolean): void;
   /**
+   * Tells whether the recorder that is ready or recording holds video: false when the camera mode fell back to sound
+   * only. The record button and the lines about what is recorded speak of video only for video; the words go back to the chosen
+   * recording mode once the recorder is idle again.
+   */
+  setRecordingVideo(video: boolean): void;
+  /**
    * What the record button shows (redesign §6 R3-1 record mode amendment): 'on' is a song's record mode, which records each
    * pass and is not itself a recording, and the recording mode is locked unless it is 'idle'. setRecordingActive(true)
    * is 'recording' and (false) ends a running recording, leaving the record mode alone.
@@ -761,6 +767,8 @@ interface PracticeDisplayState {
   youtubeRates: readonly number[];
   recordingState: RecordingButtonState;
   recordingBusy: boolean;
+  /** The record button and its lines speak of video (redesign §6, the video wording amendment). */
+  recordingVideo: boolean;
   /** The S5 sheet of the take just saved (redesign §6 R3-2); empty when none is open. */
   takeReviewSheet: string;
   /** A temporary range hangs: its label and the button that ends it show (redesign §6 R3-2). */
@@ -969,6 +977,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // A recording start or stop is being handled; recordingActive tells only once it settled.
   let recordingToggling = false;
   let recordingMode: RecordingMode = 'audio';
+  // What the recorder actually holds once it is ready: false when the camera fell back to sound only. Without it
+  // (null: no recorder is ready yet) the chosen mode decides the words (redesign §6, the video wording amendment).
+  let recordingHoldsVideo: boolean | null = null;
+  const recordsVideo = (): boolean => recordingHoldsVideo ?? recordingMode === 'camera';
   let recordingPreflightVisible = false;
   let templates: PracticeTemplate[] = [];
   let pendingTemplateDeletion: PracticeTemplate | null = null;
@@ -1106,6 +1118,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     youtubeRates: youtubePlaybackRates,
     recordingState,
     recordingBusy,
+    recordingVideo: recordsVideo(),
     takeReviewSheet: takeReviewSheetNow(),
     temporaryRange,
     takeReviewScreen: takeReviewScreenNow(),
@@ -1458,12 +1471,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
    */
   const recordModeLine = (): string => {
     if (recordingState === 'take-recording') {
-      return practiceRuntimeMessage(locale, 'take-recording');
+      return practiceRuntimeMessage(locale, 'take-recording', { video: recordsVideo() });
     }
     if (recordingState !== 'on') {
       return '';
     }
-    return practiceRuntimeMessage(locale, playbackState === 'playing' ? 'take-armed' : 'record-on-idle');
+    return practiceRuntimeMessage(locale, playbackState === 'playing' ? 'take-armed' : 'record-on-idle', { video: recordsVideo() });
   };
   /** The "recording" line wears the blinking record dot; any other text on the practice status line does not. */
   const markRecordingLine = () => {
@@ -1521,9 +1534,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const clearViewMessage = () => showViewMessage(null, '');
 
   // The store has no locale, so a recording it no longer holds is told apart by the error's kind.
-  const recordingDeletionFailureMessage = (error: unknown) => (isRecordingNotFoundError(error)
+  const recordingDeletionFailureMessage = (error: unknown, hasVideo: boolean) => (isRecordingNotFoundError(error)
     ? uiFeedbackMessage(locale, 'recording-delete-missing')
-    : messageFromError(error, settingsDataCopy(locale).recordingDeleteFailed, locale));
+    : messageFromError(error, hasVideo ? settingsDataCopy(locale).recordingVideoDeleteFailed : settingsDataCopy(locale).recordingDeleteFailed, locale));
 
   /**
    * Says in the ad choice sheet that its choice was not saved, and the sheet keeps asking (redesign §4 R1-5 S12), or
@@ -2538,6 +2551,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
    * or by deleting all local data shows nothing.
    */
   const openSavedRecording = (recordingId: string, origin: ResultOrigin) => {
+    // What the message of a failed open calls it: a recording with video is a video recording (redesign §6, the video
+    // wording amendment). The lists the row was opened from know it; a recording they do not list is called a sound one.
+    const listedVideo = [
+      savedRecordings,
+      Array.isArray(songTakes) ? songTakes : [],
+      Array.isArray(historyRecords) ? historyRecords : []
+    ].flat().find((listed) => listed.id === recordingId)?.hasVideo ?? false;
     clearViewMessage();
     const isLatestIntent = beginViewIntent();
     savedRecordingOpening = { recordingId, isLatest: isLatestIntent };
@@ -2565,13 +2585,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
             historyRecords = historyRecords.filter((listed) => listed.id !== recordingId);
           }
           render();
-          setRecordingListMessage(uiFeedbackMessage(locale, 'recording-open-missing'));
+          setRecordingListMessage(uiFeedbackMessage(locale, 'recording-open-missing', { video: listedVideo }));
           return;
         }
         const objectUrl = playableObjectUrl(saved.blob);
         if (!objectUrl) {
           render();
-          setRecordingListMessage(uiFeedbackMessage(locale, 'recording-open-unreadable'));
+          setRecordingListMessage(uiFeedbackMessage(locale, 'recording-open-unreadable', { video: saved.hasVideo }));
           return;
         }
         showRecording(saved, objectUrl, origin, review);
@@ -2582,7 +2602,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         }
         savedRecordingOpening = null;
         render();
-        setRecordingListMessage(messageFromError(error, uiFeedbackMessage(locale, 'recording-open-failed'), locale));
+        setRecordingListMessage(messageFromError(error, uiFeedbackMessage(locale, 'recording-open-failed', { video: listedVideo }), locale));
       }));
   };
 
@@ -2614,7 +2634,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const previousLine = recordModeLine();
     recordingState = next;
     recordingActive = isRecordingRunning(next);
-    updateRecordingControls(root, next, locale);
+    if (next === 'idle') {
+      // Nothing is made ready any more: the chosen mode decides the words again.
+      recordingHoldsVideo = null;
+    }
+    updateRecordingControls(root, next, locale, recordsVideo());
     refreshRecordButton();
     const line = recordModeLine();
     if (line !== '' && line !== previousLine) {
@@ -4586,7 +4610,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           // Shown on Settings, or on the result a pending open showed meanwhile; a failure
           // after the student started another action is not shown (Failure visibility 1 and 5).
           if (intentAtConfirm === viewIntent) {
-            showCurrentViewMessage(recordingDeletionFailureMessage(error));
+            showCurrentViewMessage(recordingDeletionFailureMessage(error, deleting.hasVideo));
           }
         })
         .finally(() => {
@@ -4988,7 +5012,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           }
           pendingRecordingDeletion = null;
           render();
-          setResultMessage(recordingDeletionFailureMessage(error));
+          setResultMessage(recordingDeletionFailureMessage(error, deleting.hasVideo));
         });
       return;
     }
@@ -6184,6 +6208,19 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         applyRecordingState(isActive ? 'recording' : 'idle');
       }
     },
+    setRecordingVideo: (video) => {
+      // An idle recorder holds nothing: a late answer of one that was made ready before it went idle is not kept. The
+      // answer of a recorder that is being made ready by this press comes while the button still reads idle.
+      if ((recordingState === 'idle' && !recordingToggling) || recordingHoldsVideo === video) {
+        return;
+      }
+      recordingHoldsVideo = video;
+      updateRecordingControls(root, recordingState, locale, recordsVideo());
+      // A record line already on the status line is written again in the new words; another message is left as it is.
+      if (view === 'practice' && statusMessage === null && recordModeOn()) {
+        showViewMessage(['practice'], '');
+      }
+    },
     setRecordingState: (state) => {
       recordingStateEvents += 1;
       applyRecordingState(state);
@@ -6353,7 +6390,7 @@ function renderView(
       recordingActive,
       recordingMode
     }) + (practiceTemplate.youtube ? addSongSheetMarkup(addSongSheetState(locale, library, true)) : '')
-      + (recordingPreflightVisible ? recordingPreflightDialog() : '');
+      + (recordingPreflightVisible ? recordingPreflightDialog(practiceDisplay.recordingVideo) : '');
     if (practiceTemplate.youtube) {
       // The sheets and dialogs of a YouTube song start below its player (redesign §7 R2-1, player).
       container.dataset.youtubePlayer = '';
@@ -6377,7 +6414,7 @@ function renderView(
       : `<section class="result-page" data-result-scroll data-result-state="${mediaState}" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${recordedPitchReviewMarkup(recording?.pitchSamples ?? [], locale, practiceDisplay.notation)}${recording ? takeSummaryMarkup(recording.takeSummary, locale) : ''}${actions}</section>`;
     container.innerHTML = `
       ${header}
-      ${page}${pendingRecordingDeletion ? recordingDeletionDialog() : ''}${view === 'take-review' ? practiceDisplay.takeCompare : ''}
+      ${page}${pendingRecordingDeletion ? recordingDeletionDialog(pendingRecordingDeletion.hasVideo) : ''}${view === 'take-review' ? practiceDisplay.takeCompare : ''}
     `;
   }
 
@@ -6557,7 +6594,8 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
     recordingActive: options.recordingActive,
     recordingState: display.recordingState,
     recordingBusy: display.recordingBusy,
-    songUnplayable: youtube !== undefined && display.youtubeStatus !== 'loading' && display.youtubeStatus !== 'ready'
+    songUnplayable: youtube !== undefined && display.youtubeStatus !== 'loading' && display.youtubeStatus !== 'ready',
+    video: display.recordingVideo
   })}</div>`;
   const settingsSheet = practiceSettingsSheetMarkup({
     locale,
@@ -6670,8 +6708,12 @@ function templateDeletionDialog(template: PracticeTemplate, failure: string | nu
   return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-template-title" aria-describedby="delete-template-copy"><p class="kicker">${S.deleteLocalFileKicker}</p><h2 id="delete-template-title">${S.deleteTemplateTitle}</h2><p id="delete-template-copy"><span data-user-copy>${escapeHtml(template.name)}</span> ${S.deleteTemplateBody}</p>${failureLine}<div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-template">${S.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-template">${S.deleteAction}</button></div></section>`;
 }
 
-function recordingDeletionDialog(): string {
-  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-recording-title" aria-describedby="delete-recording-copy"><p class="kicker">${S.deleteLocalRecordingKicker}</p><h2 id="delete-recording-title">${S.deleteRecordingTitle}</h2><p id="delete-recording-copy">${S.deleteRecordingBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-recording">${S.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-recording">${S.deleteAction}</button></div></section>`;
+/** The window that asks before one recording is deleted; it uses the video wording for a recording that has video (redesign §6, the video wording amendment). */
+function recordingDeletionDialog(hasVideo: boolean): string {
+  const kicker = hasVideo ? S.deleteVideoRecordingKicker : S.deleteLocalRecordingKicker;
+  const title = hasVideo ? S.deleteVideoRecordingTitle : S.deleteRecordingTitle;
+  const body = hasVideo ? S.deleteVideoRecordingBody : S.deleteRecordingBody;
+  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-recording-title" aria-describedby="delete-recording-copy"><p class="kicker">${kicker}</p><h2 id="delete-recording-title">${title}</h2><p id="delete-recording-copy">${body}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-recording">${S.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-recording">${S.deleteAction}</button></div></section>`;
 }
 
 function recoverySection(recordings: readonly LocalRecording[], locale: AppLocale): string {
@@ -6769,7 +6811,7 @@ function isResultView(view: View): boolean {
 
 function savedRecordingDeletionDialog(recording: RecordingSummary, copy: SettingsDataCopy, locale: AppLocale): string {
   const name = savedRecordingName(recording, copy, locale);
-  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-saved-recording-title" aria-describedby="delete-saved-recording-copy"><h2 id="delete-saved-recording-title">${copy.recordingDeleteDialogTitle}</h2><p id="delete-saved-recording-copy"><span data-user-copy>${escapeHtml(name)}</span> · ${copy.recordingDeleteDialogBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-saved-recording">${copy.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-saved-recording">${copy.confirmDeleteAction}</button></div></section>`;
+  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-saved-recording-title" aria-describedby="delete-saved-recording-copy"><h2 id="delete-saved-recording-title">${recording.hasVideo ? copy.recordingVideoDeleteDialogTitle : copy.recordingDeleteDialogTitle}</h2><p id="delete-saved-recording-copy"><span data-user-copy>${escapeHtml(name)}</span> · ${recording.hasVideo ? copy.recordingVideoDeleteDialogBody : copy.recordingDeleteDialogBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-saved-recording">${copy.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-saved-recording">${copy.confirmDeleteAction}</button></div></section>`;
 }
 
 function allDataDeletionDialog(copy: SettingsDataCopy): string {
@@ -6788,8 +6830,8 @@ function formatRecordingDate(createdAt: number, locale: AppLocale): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(createdAt));
 }
 
-function recordingPreflightDialog(): string {
-  return `<section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="recording-notice-title" aria-describedby="recording-notice-copy"><p class="kicker">${S.recordingNoticeKicker}</p><h2 id="recording-notice-title">${S.headphonesQuestion}</h2><p id="recording-notice-copy">${S.headphonesBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-recording-preflight">${S.cancelAction}</button><button class="button button-record" type="button" data-action="confirm-start-recording">${S.startRecordingAction}</button></div></section>`;
+function recordingPreflightDialog(video: boolean): string {
+  return `<section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="recording-notice-title" aria-describedby="recording-notice-copy"><p class="kicker">${S.recordingNoticeKicker}</p><h2 id="recording-notice-title">${S.headphonesQuestion}</h2><p id="recording-notice-copy">${S.headphonesBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-recording-preflight">${S.cancelAction}</button><button class="button button-record" type="button" data-action="confirm-start-recording">${video ? S.startRecordingVideoAction : S.startRecordingAction}</button></div></section>`;
 }
 
 /** The caret or selection of a focused text field, kept across a re-render of its sheet. */

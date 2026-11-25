@@ -373,7 +373,7 @@ test.describe('no whole-song switch, and the recordings without a song', () => {
     await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
     await page.locator('[data-action="toggle-song-row"]').click();
     await page.locator('[data-action="request-delete-template"]').click();
-    await expect(page.getByRole('alertdialog')).toContainText('이 곡의 녹음도 함께 삭제됩니다');
+    await expect(page.getByRole('alertdialog')).toContainText('이 곡의 녹음·녹화도 함께 삭제됩니다');
     await page.locator('[data-action="confirm-delete-template"]').click();
     await expect(page.locator('[data-song-row]')).toHaveCount(0);
 

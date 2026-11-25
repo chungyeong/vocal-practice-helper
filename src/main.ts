@@ -36,7 +36,7 @@ import { FREE_TAKE, isDeleteDatabaseBlockedError, isYouTubeTemplate, LocalPracti
 import { renderApp, type AppPlatform, type LocalPracticeApp, type NativeClipboard, type RenderAppOptions } from './ui/app';
 import { renderBootstrapFailure } from './ui/bootstrap-error';
 import { registerPwa } from './pwa';
-import { CatalogCopyError, practiceRuntimeMessage, recordingRecoveryMessage, resolveAppLocale, uiFeedbackMessage } from './i18n/catalog';
+import { CatalogCopyError, practiceRuntimeMessage, recordingRecoveryMessage, recordingShareTitle, resolveAppLocale, uiFeedbackMessage } from './i18n/catalog';
 import { createRuntimeLocale } from './i18n/runtime-locale';
 import { selectPitchPipeline } from './pitch-pipeline-preview';
 import { youtubeOEmbedUrl } from './youtube/link';
@@ -441,6 +441,13 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   nativeAds = ads;
   let progressPresenter: PracticeProgressPresenter;
   let takeRecorder: TakeRecorder<RecordingMode>;
+  // Whether the recorder that is ready or recording holds video: the camera as the recording mode, until the recorder says it
+  // fell back to sound only. The lines about what is recorded say "recording" as a video one only for video.
+  let recordingHoldsVideo = false;
+  const setRecordingHoldsVideo = (video: boolean) => {
+    recordingHoldsVideo = video;
+    app.setRecordingVideo(video);
+  };
   // The practice's progress goes to the Practice view and to the record mode, which records each repeat (redesign §6
   // "R3-1 개정: 녹음 모드").
   const onSessionEvent = (event: PracticeProgressEvent) => {
@@ -518,7 +525,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     }
   });
   const warmupAudio = new WarmupAudioEngine();
-  const exportPort = createWebExportPort();
+  const exportPort = createWebExportPort(navigator, document, URL, () => recordingShareTitle(runtimeLocale.current()));
   // The screen stays on while a song plays, a take records or a warm-up runs (Redesign 2026-11 §9.2).
   const screenOn = createWakeLockController({
     keepScreenOn: appShell.available ? (on) => appShell.setKeepScreenOn(on) : undefined,
@@ -726,7 +733,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       });
       return;
     }
-    app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'recording-limit'));
+    app.setPracticeMessage(practiceRuntimeMessage(runtimeLocale.current(), 'recording-limit', { video: recordingHoldsVideo }));
     void stopActiveRecording(token).catch(() => {
       // stopActiveRecording reports the localized recovery error for this token.
     });
@@ -809,6 +816,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         return false;
       }
       take.recording = startedRecording;
+      setRecordingHoldsVideo(startedRecording.hasVideo);
       if (!recordingCoordinator.isActive(token)) {
         return false;
       }
@@ -845,6 +853,11 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       await assertStorageForRecording();
       const prepared = await prepareLocalRecording(recordingOptions(mode, template.id, token, take));
       preparedTake = { token, prepared, take };
+      // Only a take that is still wanted says what it holds: one made ready after the record mode went off, or after
+      // Practice was left, is released and must not set the words of whatever is recorded next.
+      if (takeRecorder.isOn && currentRecordingToken === token) {
+        setRecordingHoldsVideo(prepared.hasVideo);
+      }
     } catch (error) {
       recordingCoordinator.complete(token);
       if (currentRecordingToken === token) {
@@ -974,7 +987,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     },
     notSavedMessage: (reason) => practiceRuntimeMessage(
       runtimeLocale.current(),
-      reason === 'write-failed' ? 'take-write-failed' : reason === 'start-too-slow' ? 'take-start-too-slow' : 'take-not-saved'
+      reason === 'write-failed' ? 'take-write-failed' : reason === 'start-too-slow' ? 'take-start-too-slow' : 'take-not-saved',
+      { video: recordingHoldsVideo }
     ),
     view: {
       setRecordingState: (state) => app.setRecordingState(state),
@@ -1104,6 +1118,9 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       });
     },
     onToggleRecording: async (mode) => {
+      // The recording mode only changes while the recorder is idle: until the recorder says what it holds, the chosen
+      // mode is what the lines below speak of.
+      recordingHoldsVideo = mode === 'camera';
       if (takeRecorder.state !== 'idle') {
         return takeRecorder.press(mode);
       }
