@@ -14,7 +14,7 @@ const HINTS = [
 ] as const;
 const MESSAGES = [
   'home-message', 'my-songs-message', 'practice-message', 'sheet-message', 'sheet-pending', 'youtube-panel-message',
-  'take-guide-message', 'take-guide-saved', 'practice-range-message', 'range-message', 'warmup-message',
+  'take-guide-message', 'take-guide-saved', 'practice-range-message', 'range-message', 'range-share-status', 'warmup-message',
   'onboarding-message', 'onboarding-denied', 'result-message', 'settings-message'
 ] as const;
 

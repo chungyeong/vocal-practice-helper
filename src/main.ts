@@ -39,6 +39,8 @@ import { registerPwa } from './pwa';
 import { CatalogCopyError, practiceRuntimeMessage, recordingRecoveryMessage, recordingShareTitle, resolveAppLocale, uiFeedbackMessage } from './i18n/catalog';
 import { createRuntimeLocale } from './i18n/runtime-locale';
 import { selectPitchPipeline } from './pitch-pipeline-preview';
+import { rangeCardFileName, rangeShareText, renderRangeCard } from './share/range-card';
+import { clearShareCache, createSharePort } from './share/share-port';
 import { youtubeOEmbedUrl } from './youtube/link';
 import { createYouTubePlayer, type YouTubeApiWindow, type YouTubePlayer } from './youtube/player';
 
@@ -526,6 +528,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
   });
   const warmupAudio = new WarmupAudioEngine();
   const exportPort = createWebExportPort(navigator, document, URL, () => recordingShareTitle(runtimeLocale.current()));
+  const sharePort = createSharePort();
   // The screen stays on while a song plays, a take records or a warm-up runs (Redesign 2026-11 §9.2).
   const screenOn = createWakeLockController({
     keepScreenOn: appShell.available ? (on) => appShell.setKeepScreenOn(on) : undefined,
@@ -1090,6 +1093,15 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     // The range test (redesign §6 R3-4) reads the live pitch with a sink of its own and stops the microphone when it ends.
     onStartRangeMonitor: (onPitch, onFailure) => pitchMonitor.start(onPitch, onFailure),
     onStopRangeMonitor: () => pitchMonitor.stop().catch((error: unknown) => warnAppShellFailure('stopping the range test microphone', error)),
+    // The share of the range result (redesign share revision S1): the card is made when the result opens, the share port sends it.
+    onPrepareRangeShare: async (input) => ({
+      file: await renderRangeCard(input),
+      fileName: rangeCardFileName(input.test.measuredAt),
+      mimeType: 'image/png',
+      text: rangeShareText(input),
+      title: 'Vocal Drill'
+    }),
+    onShareRange: (request, signal) => sharePort.share(request, signal),
     // The warm-up program (redesign §6 R4): its call plays through the warm-up engine, which answers when the audio
     // really starts and ends, and its microphone has a sink of its own that stops when the program ends.
     onStartProgramMonitor: (onPitch, onFailure) => pitchMonitor.start(onPitch, onFailure),
@@ -1154,6 +1166,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         }
         throw error;
       }
+      // The cached range card holds the range and its date. A failure to remove it is reported but does not stop the reload: the database is already gone.
+      await clearShareCache().catch((error: unknown) => console.warn('Vocal Drill share: removing the cached share card failed', error));
       // Only a completed deletion removes the ad data, so the next launch asks for the choice again (Native app ads 11).
       await ads?.clearStoredData();
       await reloadApp();

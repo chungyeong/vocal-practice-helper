@@ -16,7 +16,8 @@ const GOOGLE_PARTNER_POLICY = 'https://policies.google.com/technologies/partner-
 // Redesign §7 R2-1 개인정보처리방침: playing a YouTube video falls under these two (YouTube API Services developer policies).
 const YOUTUBE_TERMS = 'https://www.youtube.com/t/terms';
 const GOOGLE_PRIVACY_POLICY = 'https://policies.google.com/privacy';
-const EFFECTIVE_DATE = '2026-11-13';
+// Redesign 2026-11 share revision: the share paragraph changes the policy, so the effective date moves to the day it was added.
+const EFFECTIVE_DATE = '2026-11-25';
 const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 
 type PolicyLanguage = 'ko' | 'en';
@@ -34,7 +35,11 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       'YouTube 곡의 링크, 제목, 구간은 기기에만 저장',
       'YouTube API 서비스(IFrame 플레이어, oEmbed)를 사용',
       'YouTube 서비스 약관',
-      'Google 개인정보처리방침'
+      'Google 개인정보처리방침',
+      // Redesign 2026-11 share revision: nothing is uploaded; a shared file goes only to the app the user picks.
+      '공유 버튼을 누르면 만든 이미지나 영상 파일과 문구를 Android의 공유 창으로 넘깁니다',
+      '앱은 아무것도 업로드하지 않으며',
+      '직접 고른 앱으로만 전달됩니다'
     ],
     3: [
       '마이크는 연습하는 목소리의 음높이를 분석',
@@ -91,7 +96,11 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       'link, title and sections are stored only on your device',
       'uses YouTube API Services (the IFrame player and oEmbed)',
       'YouTube Terms of Service',
-      'Google Privacy Policy'
+      'Google Privacy Policy',
+      // Redesign 2026-11 share revision: nothing is uploaded; a shared file goes only to the app the user picks.
+      'When you press Share, the app hands the image or video file it made, with a short text, to the Android share sheet',
+      'The app uploads nothing',
+      'goes only to the app you pick'
     ],
     3: [
       'requests the microphone to analyse the pitch of your voice',

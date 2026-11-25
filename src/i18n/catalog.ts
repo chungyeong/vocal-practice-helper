@@ -4970,3 +4970,98 @@ const mrCatalogMessages: Record<AppLocale, MrCatalogCopy> = {
 export function mrCatalogCopy(locale: AppLocale): MrCatalogCopy {
   return mrCatalogMessages[locale];
 }
+
+/** The words of sharing the range card and the takes (redesign §6 "공유 개정"). "Vocal Drill" and "Google Play" stay as they are. */
+export interface ShareCopy {
+  shareAction: string;
+  preparing: string;
+  failed: string;
+  savedImage: string;
+  savedVideo: string;
+  rangeCardTitle: string;
+  rangeComfortLabel: string;
+  rangeStrainLabel: string;
+  /** The line at the foot of the card. */
+  playLine: string;
+  /** The text sent with the card, without the link; `range` is the card's range text. No particle follows the note names. */
+  rangeShareText(range: string): string;
+}
+
+const shareMessages: Record<AppLocale, ShareCopy> = {
+  ko: {
+    shareAction: '공유',
+    preparing: '준비 중…',
+    failed: '공유하지 못했어요. 다시 해 보세요.',
+    savedImage: '이미지를 저장했어요',
+    savedVideo: '영상을 저장했어요',
+    rangeCardTitle: '내 음역',
+    rangeComfortLabel: '편한 음역',
+    rangeStrainLabel: rangeTestMessages.ko.strainLabel,
+    playLine: 'Google Play에서 Vocal Drill',
+    rangeShareText: (range) => `내 편한 음역: ${range} · Vocal Drill로 찾았어요`
+  },
+  en: {
+    shareAction: 'Share',
+    preparing: 'Preparing…',
+    failed: 'Couldn’t share. Please try again.',
+    savedImage: 'Image saved',
+    savedVideo: 'Video saved',
+    rangeCardTitle: 'My range',
+    rangeComfortLabel: 'Comfortable range',
+    rangeStrainLabel: rangeTestMessages.en.strainLabel,
+    playLine: 'Vocal Drill on Google Play',
+    rangeShareText: (range) => `My comfortable range: ${range} · found with Vocal Drill`
+  },
+  ja: {
+    shareAction: '共有',
+    preparing: '準備中…',
+    failed: '共有できませんでした。もう一度お試しください。',
+    savedImage: '画像を保存しました',
+    savedVideo: '動画を保存しました',
+    rangeCardTitle: '私の音域',
+    rangeComfortLabel: '楽な音域',
+    rangeStrainLabel: rangeTestMessages.ja.strainLabel,
+    playLine: 'Google Play の Vocal Drill',
+    rangeShareText: (range) => `私の楽な音域：${range} · Vocal Drillで見つけました`
+  },
+  'zh-CN': {
+    shareAction: '分享',
+    preparing: '准备中…',
+    failed: '分享失败，请重试。',
+    savedImage: '图片已保存',
+    savedVideo: '视频已保存',
+    rangeCardTitle: '我的音域',
+    rangeComfortLabel: '舒适音域',
+    rangeStrainLabel: rangeTestMessages['zh-CN'].strainLabel,
+    playLine: 'Google Play 上的 Vocal Drill',
+    rangeShareText: (range) => `我的舒适音域：${range} · 用 Vocal Drill 找到的`
+  },
+  'zh-TW': {
+    shareAction: '分享',
+    preparing: '準備中…',
+    failed: '分享失敗，請再試一次。',
+    savedImage: '圖片已儲存',
+    savedVideo: '影片已儲存',
+    rangeCardTitle: '我的音域',
+    rangeComfortLabel: '舒適音域',
+    rangeStrainLabel: rangeTestMessages['zh-TW'].strainLabel,
+    playLine: 'Google Play 上的 Vocal Drill',
+    rangeShareText: (range) => `我的舒適音域：${range} · 用 Vocal Drill 找到的`
+  },
+  es: {
+    shareAction: 'Compartir',
+    preparing: 'Preparando…',
+    failed: 'No se pudo compartir. Inténtalo de nuevo.',
+    savedImage: 'Imagen guardada',
+    savedVideo: 'Vídeo guardado',
+    rangeCardTitle: 'Mi rango',
+    rangeComfortLabel: 'Rango cómodo',
+    rangeStrainLabel: rangeTestMessages.es.strainLabel,
+    playLine: 'Vocal Drill en Google Play',
+    rangeShareText: (range) => `Mi rango cómodo: ${range} · lo encontré con Vocal Drill`
+  }
+};
+
+export function shareCopy(locale: AppLocale): ShareCopy {
+  return shareMessages[locale];
+}

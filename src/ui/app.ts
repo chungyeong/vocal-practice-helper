@@ -110,7 +110,9 @@ import { historyRowOf, historySummaryOf, visibleRows, type HistorySummary } from
 import { createTakeCompareController } from './take-compare-controller';
 import { createTakeGuideController, type GuideSurface } from './take-guide-controller';
 import { createRangeTestController } from './range-test-controller';
-import { rangeTestMarkup, updateRangeTestLive, type RangeTestScreenState } from './range-test-screen';
+import { rangeTestMarkup, updateRangeTestLive, type RangeShareView, type RangeTestScreenState } from './range-test-screen';
+import type { RangeCardInput } from '../share/range-card';
+import type { ShareOutcome, ShareRequest } from '../share/share-port';
 import { createWarmupProgramController, type ProgramFrame } from './warmup-program-controller';
 import { setWarmupVerdict, updateWarmupProgramLive, warmupProgramMarkup, warmupVerdictState, type WarmupProgramScreenState, type WarmupVerdictState } from './warmup-program-screen';
 import { addSongSheetMarkup, copiedLinkButtonMarkup, mrCatalogBodyMarkup, mySongsScreenMarkup, type CatalogSheetState, type CopiedLink, type SongTakes } from './my-songs-screen';
@@ -182,6 +184,18 @@ type RecordingMode = 'audio' | 'camera';
 type ResultOrigin = 'tab' | 'settings';
 
 /** The song a range test was opened from Practice for: what its recommended key is calculated from (redesign §6 R3-4). */
+/** The share of one result of the range test: its card, the state of the button and the last message. */
+interface RangeShareSession {
+  test: RangeTest;
+  abort: AbortController;
+  phase: RangeShareView['phase'];
+  status: RangeShareView['status'];
+  card: 'pending' | 'ready' | 'failed';
+  request: ShareRequest | null;
+  /** The card being made, or null once it failed. */
+  made: Promise<ShareRequest | null>;
+}
+
 interface RangeTestSong {
   /** A YouTube song has no key: its result says the key and offers no button to practise at it (redesign §6 R3-5). */
   youtube: boolean;
@@ -499,6 +513,10 @@ export interface RenderAppOptions {
   rangeTests?: readonly RangeTest[];
   /** Saves the list of range tests; resolves whether it was stored (a failed save is reverted and not rejected). */
   onRangeTestsSave?: (tests: readonly RangeTest[]) => Promise<boolean>;
+  /** Makes the card of a range result; called once when the result opens, with the locale and the note notation of the app. */
+  onPrepareRangeShare?: (input: RangeCardInput) => Promise<ShareRequest>;
+  /** Shares the card; the result of the range test has no share button without it. An aborted signal means the student left. */
+  onShareRange?: (request: ShareRequest, signal: AbortSignal) => Promise<ShareOutcome>;
   /** The stored safety cap and records of the warm-up program (redesign §6 R4). */
   warmupProgram?: WarmupProgramState;
   /** Saves the cap and the records; resolves whether they were stored (a failed save is reverted and not rejected). */
@@ -823,6 +841,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let showReference = options.showReference ?? true;
   let rangeTests: readonly RangeTest[] = options.rangeTests ?? [];
   let rangeOrigin: RangeTestOrigin = { kind: 'settings' };
+  let rangeShare: RangeShareSession | null = null;
   // The stored cap and records of the warm-up program, and what the screen last showed of its verdict (redesign §6 R4).
   let warmupProgramState: WarmupProgramState = options.warmupProgram ?? EMPTY_WARMUP_PROGRAM_STATE;
   let programEpoch = -1;
@@ -3980,10 +3999,125 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     return semitones === null ? null : { semitones, canApply: pitchShiftEnabled && !rangeOrigin.song.youtube };
   };
 
-  const rangeScreenState = (): RangeTestScreenState => ({ locale, notation: noteNotation, test: rangeTest.state(), recommendation: rangeRecommendation() });
+  const rangeScreenState = (): RangeTestScreenState => ({
+    locale,
+    notation: noteNotation,
+    test: rangeTest.state(),
+    recommendation: rangeRecommendation(),
+    share: options.onShareRange ? { phase: rangeShare?.phase ?? 'idle', status: rangeShare?.status ?? 'none' } : undefined
+  });
+
+  /** Makes the card of the result of this session; a card that fails to be made is made again at the next press. */
+  const prepareRangeCard = (session: RangeShareSession) => {
+    session.card = 'pending';
+    session.request = null;
+    const made = new Promise<ShareRequest>((resolve) => {
+      if (!options.onPrepareRangeShare) {
+        throw new Error('No maker for the card of a range result.');
+      }
+      resolve(options.onPrepareRangeShare({ test: session.test, locale, notation: noteNotation }));
+    });
+    session.made = made.then(
+      (request) => {
+        session.card = 'ready';
+        session.request = request;
+        return request;
+      },
+      () => {
+        session.card = 'failed';
+        return null;
+      }
+    );
+  };
+
+  const endRangeShare = () => {
+    rangeShare?.abort.abort();
+    rangeShare = null;
+  };
+
+  /** The share of the result on screen: begun when a result opens, ended when it is left or replaced by another one. */
+  const syncRangeShare = () => {
+    const state = rangeTest.state();
+    const test = rangeTest.isOpen && state.phase === 'result' ? state.saved : null;
+    if ((rangeShare?.test ?? null) === test) {
+      return;
+    }
+    endRangeShare();
+    if (test !== null && options.onShareRange) {
+      const session: RangeShareSession = { test, abort: new AbortController(), phase: 'idle', status: 'none', card: 'pending', request: null, made: Promise.resolve(null) };
+      rangeShare = session;
+      prepareRangeCard(session);
+    }
+  };
+
+  /** Hands the card to the share port in the call of the press, so that the web keeps its user activation. */
+  const startRangeShare = (session: RangeShareSession, request: ShareRequest) => {
+    session.phase = 'sharing';
+    const sharing = new Promise<ShareOutcome>((resolve) => {
+      if (!options.onShareRange) {
+        throw new Error('No share for a range result.');
+      }
+      resolve(options.onShareRange(request, session.abort.signal));
+    });
+    applyRangeTest();
+    const settle = (status: RangeShareSession['status']) => {
+      // A share of a result that was left ends without a word.
+      if (rangeShare !== session) {
+        return;
+      }
+      session.phase = 'idle';
+      session.status = status;
+      applyRangeTest();
+    };
+    sharing.then(
+      (outcome) => settle(outcome === 'downloaded' ? 'saved' : 'none'),
+      () => settle('failed')
+    );
+  };
+
+  const shareRange = () => {
+    const session = rangeShare;
+    if (view !== 'range-test' || session === null || session.phase !== 'idle') {
+      return;
+    }
+    session.status = 'none';
+    if (session.card === 'ready' && session.request !== null) {
+      startRangeShare(session, session.request);
+      return;
+    }
+    session.phase = 'preparing';
+    // A card that already failed is made again by this press; one that fails while this press waits for it gets the same one more try.
+    const remade = session.card === 'failed';
+    if (remade) {
+      prepareRangeCard(session);
+    }
+    applyRangeTest();
+    shareWhenMade(session, remade);
+  };
+
+  const shareWhenMade = (session: RangeShareSession, remade: boolean) => {
+    void session.made.then((request) => {
+      if (rangeShare !== session) {
+        return;
+      }
+      if (request === null && !remade) {
+        prepareRangeCard(session);
+        shareWhenMade(session, true);
+        return;
+      }
+      if (request === null) {
+        session.phase = 'idle';
+        session.status = 'failed';
+        applyRangeTest();
+        return;
+      }
+      startRangeShare(session, request);
+    });
+  };
 
   /** Shows what the test changed: the live parts in place, or the screen again when its build changed. */
   const applyRangeTest = () => {
+    syncRangeShare();
     if (view !== 'range-test' || !rangeTest.isOpen) {
       return;
     }
@@ -4148,6 +4282,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         return true;
       case 'range-retry-microphone':
         rangeTest.retryMicrophone();
+        return true;
+      case 'range-share':
+        shareRange();
         return true;
       case 'range-apply-key': {
         const recommendation = rangeRecommendation();

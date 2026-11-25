@@ -36,6 +36,33 @@ registers the plugin), the shared core and enums chunk above, and the plugin's
 web fallback (`assets/web-*.js`), which Capacitor loads only where no native
 plugin is present. Full license text is in the deployed notice file.
 
+## @capacitor/share 8.0.3
+
+MIT. Copyright 2020-present Ionic. The share plugin of the Android app, pinned
+exactly in `package.json`. Only its native code ships (in the APK); the web
+bundle does not contain its JavaScript, because the app calls it through the
+Capacitor bridge. Full license text is in the deployed notice file.
+
+## @capacitor/filesystem 8.1.5
+
+MIT. Copyright (c) 2025 Ionic. The filesystem plugin of the Android app, pinned
+exactly in `package.json`, used to write the shared file into the app's cache
+folder. Only its native code ships (in the APK); the web bundle does not
+contain its JavaScript. Full license text is in the deployed notice file.
+
+## ionfilesystem-android 1.1.1
+
+MIT. Copyright (c) 2025 Ionic. The Android library
+`io.ionic.libs:ionfilesystem-android` that the filesystem plugin depends on.
+Full license text is in the deployed notice file.
+
+## Kotlin, AndroidX and kotlinx libraries (Apache-2.0)
+
+Apache-2.0. The two plugins bring these unmodified libraries into the APK:
+kotlin-stdlib 2.2.20, androidx core-ktx 1.17.0 (and `androidx.core:core`),
+activity-ktx 1.11.0, and kotlinx-coroutines-core and kotlinx-coroutines-android
+1.10.2. The full Apache License 2.0 text is in the deployed notice file.
+
 ## @soundtouchjs/audio-worklet 2.1.0
 
 This project uses `@soundtouchjs/audio-worklet` as an unmodified dependency
