@@ -1,4 +1,4 @@
-import { keyLabel, koreanNoteName, microphoneGateCopy, rangeTestCopy, type AppLocale } from '../i18n/catalog';
+import { keyLabel, koreanNoteName, microphoneGateCopy, rangeTestCopy, shareCopy, type AppLocale } from '../i18n/catalog';
 import type { StageSummary } from '../practice/range-test';
 import type { RangeTestState } from './range-test-controller';
 import { formatNoteName, type NoteNotation } from './note-notation';
@@ -12,12 +12,20 @@ const WARNING_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none
 /** The ladder shows this many semitones, the note being sung in the middle. */
 export const LADDER_CELLS = 7;
 
+/** The share of the result: what the button is doing, and what the status line says of the last share. */
+export interface RangeShareView {
+  phase: 'idle' | 'preparing' | 'sharing';
+  status: 'none' | 'saved' | 'failed';
+}
+
 export interface RangeTestScreenState {
   locale: AppLocale;
   notation: NoteNotation;
   test: RangeTestState;
   /** The key the result suggests for the song Practice was opened from, and whether the key can be applied. */
   recommendation: { semitones: number; canApply: boolean } | null;
+  /** Absent when the app cannot share: the result then has no share button and no status line. */
+  share?: RangeShareView;
 }
 
 /** A date of a measured range: "11월 16일", with the year when it is not this year; never today or yesterday. */
@@ -129,7 +137,7 @@ function messageText(state: RangeTestScreenState): string {
 export function rangeTestKey(state: RangeTestScreenState): string {
   const { stage, phase, message } = state.test;
   const values = summaryValues(state.test);
-  return [stage, phase, message, values.strain === null ? 'plain' : 'strain', state.recommendation?.semitones ?? 'none', state.recommendation?.canApply ?? '', state.locale, state.notation].join('|');
+  return [stage, phase, message, values.strain === null ? 'plain' : 'strain', state.recommendation?.semitones ?? 'none', state.recommendation?.canApply ?? '', state.locale, state.notation, state.share === undefined ? 'no-share' : 'share'].join('|');
 }
 
 function gateMarkup(state: RangeTestScreenState): string {
@@ -156,6 +164,20 @@ function measuringFooter(state: RangeTestScreenState): string {
     + `<p class="range-safety">${WARNING_ICON}<span>${escapeHtml(copy.safetyNote)}</span></p>${action}`;
 }
 
+/** The button's label: the one word, or "preparing" from the press until the share sheet has taken over. */
+function shareLabel(state: RangeTestScreenState): string {
+  const copy = shareCopy(state.locale);
+  return state.share?.phase === 'idle' ? copy.shareAction : copy.preparing;
+}
+
+function shareStatusText(state: RangeTestScreenState): string {
+  const copy = shareCopy(state.locale);
+  if (state.share?.status === 'saved') {
+    return copy.savedImage;
+  }
+  return state.share?.status === 'failed' ? copy.failed : '';
+}
+
 function resultMarkup(state: RangeTestScreenState): { body: string; footer: string } {
   const copy = rangeTestCopy(state.locale);
   const saved = state.test.saved;
@@ -167,9 +189,14 @@ function resultMarkup(state: RangeTestScreenState): { body: string; footer: stri
   const apply = state.recommendation !== null && state.recommendation.canApply
     ? `<button class="button button-primary button-wide" type="button" data-action="range-apply-key">${escapeHtml(copy.practiceWith(state.recommendation.semitones, keyLabel(state.locale, state.recommendation.semitones)))}</button>`
     : '';
+  // The status line is always there, empty, so that a message does not move what is under it.
+  const shareStatus = state.share === undefined ? '' : `<p class="range-share-status" data-range-share-status role="status">${escapeHtml(shareStatusText(state))}</p>`;
+  const share = state.share === undefined
+    ? ''
+    : `<button class="button button-secondary button-wide" type="button" data-action="range-share"${state.share.phase === 'idle' ? '' : ' disabled'}>${escapeHtml(shareLabel(state))}</button>`;
   const body = `<h1 class="range-instruction" data-range-instruction>${escapeHtml(copy.savedTitle)}</h1>`
-    + `<div class="range-summary"><p class="range-summary-value" data-range-comfort>${escapeHtml(copy.comfortSummary(range))}</p>${strain}</div>${suggestion}`;
-  return { body, footer: `${apply}<button class="button button-secondary button-wide" type="button" data-action="close-range-test">${escapeHtml(copy.close)}</button>` };
+    + `<div class="range-summary"><p class="range-summary-value" data-range-comfort>${escapeHtml(copy.comfortSummary(range))}</p>${strain}</div>${suggestion}${shareStatus}`;
+  return { body, footer: `${apply}${share}<button class="button button-secondary button-wide" type="button" data-action="close-range-test">${escapeHtml(copy.close)}</button>` };
 }
 
 /** The whole screen of S10: a page of its own with no tab bar and no banner. */
@@ -186,6 +213,26 @@ export function rangeTestMarkup(state: RangeTestScreenState): string {
     + `<div class="range-body">${body}</div><div class="range-footer">${footer}</div></section>`;
 }
 
+/** The share button and the status line follow the state in place: a status line that is drawn again is not read out. */
+function patchShare(section: HTMLElement, state: RangeTestScreenState): void {
+  if (state.share === undefined) {
+    return;
+  }
+  const button = section.querySelector<HTMLButtonElement>('[data-action="range-share"]');
+  const label = shareLabel(state);
+  if (button && button.textContent !== label) {
+    button.textContent = label;
+  }
+  if (button && button.disabled !== (state.share.phase !== 'idle')) {
+    button.disabled = state.share.phase !== 'idle';
+  }
+  const line = section.querySelector<HTMLElement>('[data-range-share-status]');
+  const message = shareStatusText(state);
+  if (line && line.textContent !== message) {
+    line.textContent = message;
+  }
+}
+
 // The markup a ladder on screen was made from, so that a frame that changes nothing touches nothing.
 const shownLadders = new WeakMap<Element, string>();
 
@@ -198,7 +245,11 @@ export function updateRangeTestLive(root: ParentNode, state: RangeTestScreenStat
   if (!section || section.dataset.rangeKey !== rangeTestKey(state)) {
     return false;
   }
-  if (state.test.phase === 'result' || state.test.phase === 'denied' || state.test.phase === 'failed') {
+  if (state.test.phase === 'result') {
+    patchShare(section, state);
+    return true;
+  }
+  if (state.test.phase === 'denied' || state.test.phase === 'failed') {
     return true;
   }
   const ladder = section.querySelector<HTMLElement>('[data-range-ladder]');

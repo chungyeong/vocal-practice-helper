@@ -2512,6 +2512,73 @@ describe('main.ts: the Android ads wiring (Native app ads 1-11)', () => {
     expect(adsHarness.calls.filter((call) => ['dispose', 'disposed', 'reload'].includes(call))).toEqual(['dispose', 'disposed', 'reload']);
   });
 
+  /** The bridge of the Android app with the Filesystem plugin, recording its calls; `rmdir` answers with `rmdir`. */
+  function stubFilesystemBridge(rmdir: () => Promise<unknown>): Array<{ plugin: string; method: string; options: unknown }> {
+    const calls: Array<{ plugin: string; method: string; options: unknown }> = [];
+    vi.stubGlobal('Capacitor', {
+      isNativePlatform: () => true,
+      getPlatform: () => 'android',
+      isPluginAvailable: (name: string) => name === 'Filesystem',
+      nativePromise: async (plugin: string, method: string, options: unknown) => {
+        calls.push({ plugin, method, options });
+        adsHarness.calls.push(`${plugin}.${method}`);
+        return method === 'rmdir' ? rmdir() : undefined;
+      }
+    });
+    return calls;
+  }
+
+  it('removes the cached share card after the database is deleted and before the reload (redesign share revision)', async () => {
+    const calls = stubFilesystemBridge(async () => undefined);
+    const root = await boot();
+    await openSettings(root);
+    const { reload } = stubReload();
+    adsHarness.calls = [];
+
+    click(root, '[data-action="request-delete-all-data"]');
+    click(root, '[data-action="confirm-delete-all-data"]');
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+
+    expect(calls).toEqual([{ plugin: 'Filesystem', method: 'rmdir', options: { path: 'share', directory: 'CACHE', recursive: true } }]);
+    const order = ['database-deleted', 'Filesystem.rmdir', 'reload'];
+    expect(adsHarness.calls.filter((call) => order.includes(call))).toEqual(order);
+  });
+
+  it('still deletes the database and reloads when the cached share card cannot be removed, and reports it', async () => {
+    stubFilesystemBridge(async () => {
+      throw new Error('Permission denied');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const root = await boot();
+    await openSettings(root);
+    const { reload } = stubReload();
+    adsHarness.calls = [];
+
+    click(root, '[data-action="request-delete-all-data"]');
+    click(root, '[data-action="confirm-delete-all-data"]');
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+
+    expect(harness.deleteDatabaseCalls).toBe(1);
+    expect(adsHarness.calls).toContain('clear');
+    expect(warn.mock.calls.map((call) => call[0])).toContain('Vocal Drill share: removing the cached share card failed');
+  });
+
+  it('does not remove the cached share card when deleting all data is blocked by another open app', async () => {
+    const calls = stubFilesystemBridge(async () => undefined);
+    const root = await boot();
+    await openSettings(root);
+    harness.blockDeleteDatabase = true;
+    const { reload } = stubReload();
+
+    click(root, '[data-action="request-delete-all-data"]');
+    click(root, '[data-action="confirm-delete-all-data"]');
+    await vi.waitFor(() => expect(harness.deleteDatabaseCalls).toBe(1));
+    await settle(30);
+
+    expect(calls).toEqual([]);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('deletes all data and reloads on the web, where no ads controller exists', async () => {
     const root = await boot();
     await openSettings(root);

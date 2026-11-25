@@ -535,12 +535,14 @@ function bridgeCapturePermissions(source: string, resource: 'AUDIO_CAPTURE' | 'V
 
 const APP_SOURCE_DIR = 'android/app/src/main/java/com/vocaldrill/app/';
 // Redesign 2026-11 §9.1: the AppShell plugin is compiled into the app, so no npm package or Gradle project is added.
+// Redesign 2026-11 share revision (S1): @capacitor/share and @capacitor/filesystem carry the native share path; the JS
+// calls them through window.Capacitor.nativePromise, so neither is imported by the entry chunk.
 const PINNED_NPM_DEPENDENCIES = [
-  '@capacitor-community/admob', '@capacitor/android', '@capacitor/cli', '@capacitor/core', '@capacitor/ios',
-  '@playwright/test', '@soundtouchjs/audio-worklet', '@types/node', 'fake-indexeddb', 'jsdom', 'pitchy',
+  '@capacitor-community/admob', '@capacitor/android', '@capacitor/cli', '@capacitor/core', '@capacitor/filesystem',
+  '@capacitor/ios', '@capacitor/share', '@playwright/test', '@soundtouchjs/audio-worklet', '@types/node', 'fake-indexeddb', 'jsdom', 'pitchy',
   'typescript', 'vite', 'vitest'
 ];
-const PINNED_GRADLE_PROJECTS = ["':capacitor-android'", "':capacitor-community-admob'"];
+const PINNED_GRADLE_PROJECTS = ["':capacitor-android'", "':capacitor-community-admob'", "':capacitor-filesystem'", "':capacitor-share'"];
 const PINNED_APP_GRADLE_DEPENDENCIES = [
   "implementation fileTree(include: ['*.jar'], dir: 'libs')",
   'implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"',
@@ -551,7 +553,9 @@ const PINNED_APP_GRADLE_DEPENDENCIES = [
   'androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"',
   'androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"',
   "implementation project(':capacitor-cordova-android-plugins')",
-  "implementation project(':capacitor-community-admob')"
+  "implementation project(':capacitor-community-admob')",
+  "implementation project(':capacitor-filesystem')",
+  "implementation project(':capacitor-share')"
 ];
 
 interface AppShellSources {
@@ -2015,6 +2019,23 @@ describe('Android AdMob delivery', () => {
     expect(settings).toContain("new File('../node_modules/@capacitor-community/admob/android')");
     expect(appBuild).toContain("implementation project(':capacitor-community-admob')");
     expect(podfile).not.toMatch(/admob/i);
+  });
+
+  // Redesign 2026-11 share revision (S1): the share path needs exactly these two native plugins, pinned to the approved versions.
+  it.each([
+    ['@capacitor/share', '8.0.3', 'capacitor-share', 'share'],
+    ['@capacitor/filesystem', '8.1.5', 'capacitor-filesystem', 'filesystem']
+  ])('pins %s %s exactly, includes it in the Android project and keeps it out of iOS', (name, version, project, folder) => {
+    const manifest = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
+    const settings = readFileSync(join(REPO_ROOT, 'android/capacitor.settings.gradle'), 'utf8');
+    const appBuild = readFileSync(join(REPO_ROOT, 'android/app/capacitor.build.gradle'), 'utf8');
+    const podfile = readFileSync(join(REPO_ROOT, 'ios/App/Podfile'), 'utf8');
+
+    expect(manifest.dependencies[name]).toBe(version);
+    expect(settings).toContain(`include ':${project}'`);
+    expect(settings).toContain(`new File('../node_modules/${name}/android')`);
+    expect(appBuild).toContain(`implementation project(':${project}')`);
+    expect(podfile).not.toMatch(new RegExp(folder, 'i'));
   });
 
   it('lists the merged release permissions: the app\'s own plus those the pinned SDKs add, AD_ID included', () => {

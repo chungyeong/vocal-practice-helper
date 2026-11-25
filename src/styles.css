@@ -572,7 +572,7 @@ h2 {
    14 px on every screen; a context sets only its colour, weight and place. tests/ui/notice-styles.test.ts keeps every
    other rule from sizing them. */
 .sheet-hint, .sheet-callout, .youtube-panel-hint, .practice-media-hint, .take-guide-none, .range-hint, .range-record-note, .warmup-step-hint, .warmup-stop-hint, .warmup-earphones, .onboarding-earphone, .onboarding-option-note { font-size: var(--text-hint); }
-.home-message, .my-songs-message, .practice-message, .sheet-message, .sheet-pending, .youtube-panel-message, .take-guide-message, .take-guide-saved, .practice-range-message, .range-message, .warmup-message, .onboarding-message, .onboarding-denied, .result-message, .settings-message { font-size: var(--text-sm); }
+.home-message, .my-songs-message, .practice-message, .sheet-message, .sheet-pending, .youtube-panel-message, .take-guide-message, .take-guide-saved, .practice-range-message, .range-message, .range-share-status, .warmup-message, .onboarding-message, .onboarding-denied, .result-message, .settings-message { font-size: var(--text-sm); }
 /* Redesign §4 "같은 역할 컴포넌트" (owner feedback 16): every empty state is this one card, a 24 px icon on the left and
    left-aligned text, at least two lines of text tall so a one-line and a two-line card are the same height. */
 .empty-state { display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; min-block-size: calc(2 * var(--text-sm) * var(--leading-body) + 2 * var(--space-4)); margin: 0; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--color-icon-well); color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); text-align: start; }
@@ -1102,6 +1102,7 @@ button.compare-card { cursor: pointer; }
 .range-footer { display: grid; gap: var(--space-2); padding: var(--space-2) max(var(--space-4), env(safe-area-inset-right, 0px)) max(0px, calc(var(--space-4) - var(--below-controls) - var(--bottom-gap))) max(var(--space-4), env(safe-area-inset-left, 0px)); }
 .range-footer > * { min-inline-size: 0; margin: 0; }
 .range-message { min-block-size: 1.4em; color: var(--color-ink); font-weight: 750; }
+.range-share-status { min-block-size: 1.4em; color: var(--color-ink); font-weight: 750; }
 .range-safety { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-sm); }
 .range-safety svg { flex: none; }
 .range-gate { display: grid; gap: var(--space-2); }
