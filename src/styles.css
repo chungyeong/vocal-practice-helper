@@ -956,6 +956,19 @@ input, select {
 .take-review-long-notes p { margin: 0; }
 .take-review-actions { display: grid; gap: var(--space-2); }
 .take-review-actions .button { inline-size: 100%; min-inline-size: 0; }
+/* The take share (redesign share revision, take video): the button, the progress row that takes its place while the video is made, the first-minute note and the status line. */
+.take-share { display: grid; gap: var(--space-2); min-inline-size: 0; }
+.take-share > .button { inline-size: 100%; min-inline-size: 0; }
+.take-share-making { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-block-size: var(--control-height); }
+.take-share-making[hidden] { display: none; }
+.take-share-progress { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-variant-numeric: tabular-nums; font-weight: 750; }
+.take-share-making .button { flex: none; min-inline-size: 0; padding-inline: var(--space-3); white-space: nowrap; }
+.result-page > .take-share { margin-block-end: var(--space-4); }
+.take-share-note { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); text-align: center; }
+.take-share-status { min-block-size: 1.4em; margin: 0; color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; text-align: center; }
+/* An empty status line stays in the accessibility tree (a later message is announced) but takes no room, so the sheet keeps its fit. */
+.take-share { position: relative; }
+.take-share-status:empty { position: absolute; inline-size: 1px; block-size: 1px; min-block-size: 0; overflow: hidden; clip-path: inset(50%); }
 .take-guide { display: grid; gap: var(--space-2); }
 .take-guide-message, .take-guide-none, .take-guide-saved { margin: 0; color: var(--color-ink-muted); line-height: var(--leading-body); text-align: center; }
 .take-guide-message { color: var(--color-danger); }

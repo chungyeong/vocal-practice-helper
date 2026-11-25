@@ -22,7 +22,7 @@ import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isYouTubeTempla
 import type { DetectedPitch, PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
 import { dropShortReferenceExcursions, hasReferenceNoteInSection, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
-import { createLiveVerdictTracker, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
+import { createLiveVerdictTracker, LIVE_CURVE_ON_CENTS, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
 import { createSteadyValue } from '../practice/steady-value';
 import { LiveNoteHold } from '../practice/live-note-hold';
 import type { RecordingButtonState } from '../practice/take-recorder';
@@ -103,7 +103,7 @@ import { adChoiceSheetMarkup, homeScreenMarkup, homeShowsYouTubeTitle, resumeSon
 import { earphoneSheetMarkup, onboardingScreenMarkup, type OnboardingMicrophone, type OnboardingScreenState, type OnboardingStep } from './onboarding-screen';
 import { createWebBackHistory } from './web-back-history';
 import { createTakeReviewController, type ReviewAudio } from './take-review-controller';
-import { takeReviewScreenMarkup, takeReviewSheetMarkup } from './take-review-sheet';
+import { patchTakeShare, takeReviewScreenMarkup, takeReviewSheetMarkup, takeShareMarkup, type TakeShareView } from './take-review-sheet';
 import { takeCompareLayerMarkup } from './take-compare-screen';
 import { historyScreenMarkup, type HistoryEntry, type HistoryScreenState } from './history-screen';
 import { historyRowOf, historySummaryOf, visibleRows, type HistorySummary } from '../practice/history-list';
@@ -113,6 +113,8 @@ import { createRangeTestController } from './range-test-controller';
 import { rangeTestMarkup, updateRangeTestLive, type RangeShareView, type RangeTestScreenState } from './range-test-screen';
 import type { RangeCardInput } from '../share/range-card';
 import type { ShareOutcome, ShareRequest } from '../share/share-port';
+import type { TakeVideoInput } from '../share/take-video';
+import { TAKE_VIDEO_MAX_MS } from '../share/take-video-layout';
 import { createWarmupProgramController, type ProgramFrame } from './warmup-program-controller';
 import { setWarmupVerdict, updateWarmupProgramLive, warmupProgramMarkup, warmupVerdictState, type WarmupProgramScreenState, type WarmupVerdictState } from './warmup-program-screen';
 import { addSongSheetMarkup, copiedLinkButtonMarkup, mrCatalogBodyMarkup, mySongsScreenMarkup, type CatalogSheetState, type CopiedLink, type SongTakes } from './my-songs-screen';
@@ -143,6 +145,7 @@ import {
   settingsDataCopy,
   settingsGroupCopy,
   takeCompareCopy,
+  takeShareCopy,
   takeSummaryCopy,
   uiFeedbackMessage,
   youtubeCopy,
@@ -196,6 +199,21 @@ interface RangeShareSession {
   made: Promise<ShareRequest | null>;
 }
 
+/** The video of one take being made or handed to the share sheet (redesign share revision, take video). */
+interface TakeShareSession {
+  recordingId: string;
+  abort: AbortController;
+  phase: 'making' | 'sharing';
+  percent: number;
+}
+
+/** The surface on screen a take can be shared from: the take, and the two lines the video writes on its card background. */
+interface TakeShareTarget {
+  recording: LocalRecording;
+  title: string;
+  subtitle: string | null;
+}
+
 interface RangeTestSong {
   /** A YouTube song has no key: its result says the key and offers no button to practise at it (redesign §6 R3-5). */
   youtube: boolean;
@@ -218,7 +236,6 @@ const PRACTICE_VIEWPORT_HIGHEST_MIDIS = [48, 50, 52, 53, 55, 57, 59, 60, 62, 64,
 const RESULT_PITCH_CHART_FRAME: LaneFrame = { width: 342, height: 150, left: 48, top: 14 };
 // Redesign §5-3 R1-2: the Practice lane curve by class, its line width and the radius of a
 // single-frame dot (the untargeted ones keep the current 4 px line and 3.5 px dot).
-const LIVE_CURVE_ON_CENTS = 30;
 const LIVE_CURVE_STROKE: Readonly<Record<LiveCurveClass, { width: string; radius: string }>> = {
   on: { width: '5', radius: '4' },
   off: { width: '3', radius: '3' },
@@ -517,6 +534,15 @@ export interface RenderAppOptions {
   onPrepareRangeShare?: (input: RangeCardInput) => Promise<ShareRequest>;
   /** Shares the card; the result of the range test has no share button without it. An aborted signal means the student left. */
   onShareRange?: (request: ShareRequest, signal: AbortSignal) => Promise<ShareOutcome>;
+  /**
+   * Makes the share video of a take in real time; the app builds its title and subtitle. It reports its percent as it goes and rejects
+   * with an AbortError when the signal aborts (also when the page goes to the background).
+   */
+  onPrepareTakeShare?: (input: TakeVideoInput, options: { signal: AbortSignal; onProgress: (percent: number) => void }) => Promise<ShareRequest>;
+  /** Shares the video; a take has no share button without it. An aborted signal means the student left. */
+  onShareTake?: (request: ShareRequest, signal: AbortSignal) => Promise<ShareOutcome>;
+  /** True from the start of a video until it is made or stopped (main.ts keeps the screen on meanwhile). */
+  onTakeShareMaking?: (making: boolean) => void;
   /** The stored safety cap and records of the warm-up program (redesign §6 R4). */
   warmupProgram?: WarmupProgramState;
   /** Saves the cap and the records; resolves whether they were stored (a failed save is reverted and not rejected). */
@@ -793,6 +819,8 @@ interface PracticeDisplayState {
   temporaryRange: boolean;
   /** The result of the past section take shown full screen (redesign §6 R3-2); empty in any other view. */
   takeReviewScreen: string;
+  /** The share block of a result page (redesign share revision, take video); empty in any other view. */
+  takeShare: string;
   /** The comparison layer (redesign §6 R3-3, S6) over Practice or the full screen result; empty when closed. */
   takeCompare: string;
   /** The range test S10 (redesign §6 R3-4); empty in any other view. */
@@ -1141,6 +1169,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     takeReviewSheet: takeReviewSheetNow(),
     temporaryRange,
     takeReviewScreen: takeReviewScreenNow(),
+    takeShare: takeSharePageNow(),
     takeCompare: takeCompareNow(),
     rangeTest: view === 'range-test' ? rangeTestMarkup(rangeScreenState()) : '',
     warmupProgram: view === 'warmup-program' ? warmupProgramMarkup(warmupScreenState()) : '',
@@ -1776,7 +1805,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     cancelFrame: (id) => window.cancelAnimationFrame(id),
     onChange: () => drawTakeReviewSheet(),
     onPlayhead: (sourceSec) => moveReviewPlayhead(sourceSec),
-    onClosed: () => takeGuide.end('review')
+    onClosed: () => {
+      takeGuide.end('review');
+      endTakeShare();
+    }
   });
   // The comparison of two takes of one section (redesign §6 R3-3, S6): a full-screen layer over Practice or over the
   // full screen result of a past take, with the audio of each take read only when it is played.
@@ -1886,6 +1918,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (!takeCompare.open({ recording: reviewed.recording, songTakes: reviewed.songTakes, songName, sections: reviewed.sections })) {
       return;
     }
+    // A video being made leaves with the surface it was started on, without a word.
+    cancelTakeShare();
     // A question over the result is closed, not answered, by the comparison that opens over it (redesign §6 R3-5).
     takeGuide.cancel('review');
     takeGuide.begin('compare', songThereForCompare ? reviewed.input : null, reviewed.review);
@@ -1995,10 +2029,16 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // and after it is answered the record mode is turned on and the practice played (redesign §6 R3-1 record mode amendment).
   let singAgainStage: 'waiting-for-microphone' | 'asked' | null = null;
 
-  /** What the result shows now, with the state of its guide button (redesign §6 R3-5). */
+  // The share of a take as a video (redesign share revision, take video). One video is made at a time, in the whole app.
+  let takeShare: TakeShareSession | null = null;
+  // True from a press until its video is made, failed or stopped: the renderer of a stopped video may still be winding down.
+  let takeMaking = false;
+  let takeShareStatus: { recordingId: string; status: 'saved' | 'failed' } | null = null;
+
+  /** What the sheet and the result show now, with the state of their guide and share buttons (redesign §6 R3-5). */
   const reviewModel = (actions: boolean) => {
     const model = takeReview.model(locale, noteNotation, actions);
-    return model ? { ...model, guide: takeGuide.view('review') } : null;
+    return model ? { ...model, guide: takeGuide.view('review'), share: takeShareViewNow() } : null;
   };
 
   const takeReviewScreenNow = (): string => {
@@ -2009,6 +2049,184 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   const takeReviewSheetNow = (): string => {
     const model = view === 'practice' ? reviewModel(true) : null;
     return model ? takeReviewSheetMarkup(model) : '';
+  };
+
+  /**
+   * The two lines of a section take's card background: the song's name, and the section's name or its A–B times as the result
+   * shows them. A deleted song gives no lines, and a section that is the whole song gives no second line.
+   */
+  const sectionTakeLines = (songName: string, songSec: number | null, section: { startSec: number; endSec: number }, sectionName: string | null) => {
+    if (songName === '') {
+      return { title: '', subtitle: null };
+    }
+    const wholeSong = songSec !== null && songSec > 0 && section.startSec <= 0.05 && section.endSec >= songSec - 0.5;
+    const subtitle = wholeSong ? null : sectionName ?? `${formatReviewTime(section.startSec)}–${formatReviewTime(section.endSec)}`;
+    return { title: songName, subtitle };
+  };
+
+  /** The title of a take on a result page: the name of its song or warm-up when it is known, else the free-singing title. */
+  const resultTakeTitle = (taken: LocalRecording): string => {
+    const free = takeShareCopy(locale).freeSingingTitle;
+    if (taken.templateId === null) {
+      return free;
+    }
+    if (taken.templateId === BUILTIN_WARMUP_ID) {
+      return builtinWarmupName(locale);
+    }
+    const name = templates.find((listed) => listed.id === taken.templateId)?.name ?? (practiceTemplate.id === taken.templateId ? practiceTemplate.name : '');
+    return name === '' ? free : name;
+  };
+
+  /** The take the surface on screen can share, or null where there is no share button: unfinished and recovered takes have none. */
+  const takeShareTarget = (): TakeShareTarget | null => {
+    if (!options.onShareTake) {
+      return null;
+    }
+    const reviewed = takeReview.current;
+    const sectionName = () => takeReview.model(locale, noteNotation, false)?.sectionName ?? null;
+    if (view === 'practice' && openSheet === 'take-review' && reviewed?.recording.isFinal) {
+      return { recording: reviewed.recording, ...sectionTakeLines(practiceTitleOf(practiceTemplate, locale), practiceTemplate.sourceDurationSec ?? null, reviewed.section, sectionName()) };
+    }
+    if (!recording?.isFinal) {
+      return null;
+    }
+    if (view === 'take-review' && reviewed) {
+      return { recording: reviewed.recording, ...sectionTakeLines(reviewScreen?.songName ?? '', reviewScreen?.songSec ?? null, reviewed.section, sectionName()) };
+    }
+    if (view === 'result-audio' || view === 'result-video') {
+      return { recording: recording.localRecording, title: resultTakeTitle(recording.localRecording), subtitle: null };
+    }
+    return null;
+  };
+
+  const takeShareViewOf = (target: TakeShareTarget): TakeShareView => {
+    const id = target.recording.id;
+    const session = takeShare?.recordingId === id ? takeShare : null;
+    return {
+      phase: session?.phase ?? 'idle',
+      percent: session?.percent ?? 0,
+      status: takeShareStatus?.recordingId === id ? takeShareStatus.status : 'none',
+      firstMinuteOnly: target.recording.durationMs > TAKE_VIDEO_MAX_MS
+    };
+  };
+
+  const takeShareViewNow = (): TakeShareView | null => {
+    const target = takeShareTarget();
+    return target ? takeShareViewOf(target) : null;
+  };
+
+  /** The share block of a result page; the sheet and the past take screen have theirs in their own markup. */
+  const takeSharePageNow = (): string => {
+    const shown = view === 'result-audio' || view === 'result-video' ? takeShareViewNow() : null;
+    return shown ? takeShareMarkup(locale, shown) : '';
+  };
+
+  /** Moves the share block on screen to the state in place: a result page's video is never drawn again for a percent. */
+  const patchTakeShareNow = () => {
+    const shown = takeShareViewNow();
+    if (shown) {
+      patchTakeShare(root, locale, shown);
+    }
+  };
+
+  /** Stops the video being made or shared and forgets its line, without a word. The renderer's abort ends its work. */
+  const endTakeShare = () => {
+    const session = takeShare;
+    takeShare = null;
+    takeShareStatus = null;
+    session?.abort.abort();
+  };
+
+  const releaseTakeMaking = () => {
+    if (takeMaking) {
+      takeMaking = false;
+      options.onTakeShareMaking?.(false);
+    }
+  };
+
+  const isAbortError = (error: unknown): boolean => typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError';
+
+  /** A share that ended: its line (none after a cancel, an abort or a share), and the button back to idle. Nothing for a share that was left. */
+  const settleTakeShare = (session: TakeShareSession, status: 'none' | 'saved' | 'failed') => {
+    if (takeShare !== session) {
+      return;
+    }
+    takeShare = null;
+    takeShareStatus = status === 'none' ? null : { recordingId: session.recordingId, status };
+    patchTakeShareNow();
+  };
+
+  const handTakeToShare = (session: TakeShareSession, request: ShareRequest) => {
+    session.phase = 'sharing';
+    patchTakeShareNow();
+    const sharing = new Promise<ShareOutcome>((resolve) => {
+      if (!options.onShareTake) {
+        throw new Error('No share for a take.');
+      }
+      resolve(options.onShareTake(request, session.abort.signal));
+    });
+    sharing.then(
+      (outcome) => settleTakeShare(session, outcome === 'downloaded' ? 'saved' : 'none'),
+      (error: unknown) => settleTakeShare(session, isAbortError(error) ? 'none' : 'failed')
+    );
+  };
+
+  /** The press of the share button of a take: makes its video, then hands it to the share port. A press while one is made does nothing. */
+  const pressTakeShare = () => {
+    if (takeShare !== null || takeMaking) {
+      return;
+    }
+    const target = takeShareTarget();
+    if (target === null) {
+      return;
+    }
+    const session: TakeShareSession = { recordingId: target.recording.id, abort: new AbortController(), phase: 'making', percent: 0 };
+    takeShare = session;
+    takeShareStatus = null;
+    takeMaking = true;
+    options.onTakeShareMaking?.(true);
+    // The take of this surface stops sounding: the video is made from its recording, in real time.
+    takeReview.stop();
+    for (const media of root.querySelectorAll<HTMLMediaElement>('[data-local-media]')) {
+      if (!media.paused) {
+        media.pause();
+      }
+    }
+    patchTakeShareNow();
+    const made = new Promise<ShareRequest>((resolve) => {
+      if (!options.onPrepareTakeShare) {
+        throw new Error('No maker for the video of a take.');
+      }
+      resolve(options.onPrepareTakeShare(
+        { recording: target.recording, title: target.title, subtitle: target.subtitle, locale },
+        {
+          signal: session.abort.signal,
+          onProgress: (percent) => {
+            if (takeShare === session && session.phase === 'making') {
+              session.percent = percent;
+              patchTakeShareNow();
+            }
+          }
+        }
+      ));
+    });
+    made.then(
+      (request) => {
+        releaseTakeMaking();
+        if (takeShare === session) {
+          handTakeToShare(session, request);
+        }
+      },
+      (error: unknown) => {
+        releaseTakeMaking();
+        settleTakeShare(session, isAbortError(error) ? 'none' : 'failed');
+      }
+    );
+  };
+
+  const cancelTakeShare = () => {
+    endTakeShare();
+    patchTakeShareNow();
   };
 
   /** Draws the sheet again from the state as it is now, keeping its scroll position and the focused control. */
@@ -2385,6 +2603,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     // A result sheet and the result waiting behind a sheet belong to the Practice page they came to; its audio stops.
     // The full screen result of a past take opens its take before it is shown.
     takeCompare.close();
+    // The video of a take belongs to the surface it was started on.
+    endTakeShare();
     if (nextView !== 'range-test') {
       rangeTest.close();
     }
@@ -2494,6 +2714,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   // Releases the object URL of the shown recording once and drops the recording from the app.
   const releaseRecording = () => {
+    endTakeShare();
     if (!recording) {
       return;
     }
@@ -4584,6 +4805,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (warmupProgramAction(action)) {
       return;
     }
+    if (action === 'take-share') {
+      pressTakeShare();
+      return;
+    }
+    if (action === 'take-share-cancel') {
+      cancelTakeShare();
+      return;
+    }
     if (takeReviewAction(action, target)) {
       return;
     }
@@ -6548,7 +6777,7 @@ function renderView(
     const header = resultBackToSettings ? subpageHeader(S.practiceResultHeader, 'open-settings', S.settings) : subpageHeader(S.practiceResultHeader, 'open-library', tabLabel);
     const page = view === 'take-review'
       ? `<section class="result-page take-review-page" data-result-scroll data-result-state="${mediaState}" aria-labelledby="result-title"><div data-take-review-screen>${practiceDisplay.takeReviewScreen}</div>${media}${actions}</section>`
-      : `<section class="result-page" data-result-scroll data-result-state="${mediaState}" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${recordedPitchReviewMarkup(recording?.pitchSamples ?? [], locale, practiceDisplay.notation)}${recording ? takeSummaryMarkup(recording.takeSummary, locale) : ''}${actions}</section>`;
+      : `<section class="result-page" data-result-scroll data-result-state="${mediaState}" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${recordedPitchReviewMarkup(recording?.pitchSamples ?? [], locale, practiceDisplay.notation)}${recording ? takeSummaryMarkup(recording.takeSummary, locale) : ''}${practiceDisplay.takeShare}${actions}</section>`;
     container.innerHTML = `
       ${header}
       ${page}${pendingRecordingDeletion ? recordingDeletionDialog(pendingRecordingDeletion.hasVideo) : ''}${view === 'take-review' ? practiceDisplay.takeCompare : ''}

@@ -5065,3 +5065,78 @@ const shareMessages: Record<AppLocale, ShareCopy> = {
 export function shareCopy(locale: AppLocale): ShareCopy {
   return shareMessages[locale];
 }
+
+export interface TakeShareCopy {
+  /** The progress text while the take video is made; `percent` is 0–100. */
+  making: (percent: number) => string;
+  cancel: string;
+  /** Shown when the take is longer than the 60 s the video uses. */
+  firstMinuteOnly: string;
+  endCardIntro: string;
+  endCardGetIt: string;
+  /** The title line of a free-singing take: the existing free-sing name. */
+  freeSingingTitle: string;
+  /** The text sent with the video, without the link. */
+  takeShareText: string;
+}
+
+const takeShareMessages: Record<AppLocale, TakeShareCopy> = {
+  ko: {
+    making: (percent) => `영상 만드는 중 ${percent}%`,
+    cancel: settingsDataMessages.ko.cancelAction,
+    firstMinuteOnly: '처음 60초만 공유해요',
+    endCardIntro: '내 음정을 보면서 노래 연습',
+    endCardGetIt: 'Google Play에서 받기',
+    freeSingingTitle: settingsDataMessages.ko.recordingFreeSingName,
+    takeShareText: 'Vocal Drill로 연습했어요'
+  },
+  en: {
+    making: (percent) => `Making video ${percent}%`,
+    cancel: settingsDataMessages.en.cancelAction,
+    firstMinuteOnly: 'Shares only the first 60 s',
+    endCardIntro: 'Practice singing with your pitch in view',
+    endCardGetIt: 'Get it on Google Play',
+    freeSingingTitle: settingsDataMessages.en.recordingFreeSingName,
+    takeShareText: 'Practiced with Vocal Drill'
+  },
+  ja: {
+    making: (percent) => `動画を作成中 ${percent}%`,
+    cancel: settingsDataMessages.ja.cancelAction,
+    firstMinuteOnly: '最初の60秒だけ共有されます',
+    endCardIntro: '自分の音程を見ながら歌の練習',
+    endCardGetIt: 'Google Play で入手',
+    freeSingingTitle: settingsDataMessages.ja.recordingFreeSingName,
+    takeShareText: 'Vocal Drillで練習しました'
+  },
+  'zh-CN': {
+    making: (percent) => `正在生成视频 ${percent}%`,
+    cancel: settingsDataMessages['zh-CN'].cancelAction,
+    firstMinuteOnly: '只分享前 60 秒',
+    endCardIntro: '看着自己的音准练歌',
+    endCardGetIt: '在 Google Play 下载',
+    freeSingingTitle: settingsDataMessages['zh-CN'].recordingFreeSingName,
+    takeShareText: '用 Vocal Drill 练习了'
+  },
+  'zh-TW': {
+    making: (percent) => `正在製作影片 ${percent}%`,
+    cancel: settingsDataMessages['zh-TW'].cancelAction,
+    firstMinuteOnly: '只分享前 60 秒',
+    endCardIntro: '看著自己的音準練歌',
+    endCardGetIt: '在 Google Play 下載',
+    freeSingingTitle: settingsDataMessages['zh-TW'].recordingFreeSingName,
+    takeShareText: '用 Vocal Drill 練習了'
+  },
+  es: {
+    making: (percent) => `Creando vídeo ${percent}%`,
+    cancel: settingsDataMessages.es.cancelAction,
+    firstMinuteOnly: 'Compartes solo los primeros 60 s',
+    endCardIntro: 'Practica canto viendo tu entonación',
+    endCardGetIt: 'Consíguelo en Google Play',
+    freeSingingTitle: settingsDataMessages.es.recordingFreeSingName,
+    takeShareText: 'Practiqué con Vocal Drill'
+  }
+};
+
+export function takeShareCopy(locale: AppLocale): TakeShareCopy {
+  return takeShareMessages[locale];
+}

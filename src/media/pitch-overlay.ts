@@ -4,6 +4,16 @@ import { targetPitchStatus } from '../practice/target-pitch';
 import { drawPitchSegments } from '../ui/pitch-canvas';
 import { advancePitchViewport, createPitchViewport, pitchAxisLabels, projectPitchWindow } from '../ui/pitch-chart';
 
+/** Where the overlay panel is drawn in a video of the given size; the take share video's crop starts right of it. */
+export function pitchOverlayPanelRect(width: number, height: number): { x: number; y: number; width: number; height: number } {
+  return {
+    x: 24,
+    y: 24,
+    width: Math.min(320, Math.max(220, width - 48)),
+    height: Math.min(184, Math.max(142, height - 48))
+  };
+}
+
 /**
  * Draws the recording overlay: current note, status (against the latest
  * frame's target when it has one), cents and the recent pitch chart. The words
@@ -18,10 +28,7 @@ export function drawPitchOverlay(
   samples: readonly DetectedPitch[],
   locale: AppLocale
 ): void {
-  const panelX = 24;
-  const panelY = 24;
-  const panelWidth = Math.min(320, Math.max(220, width - 48));
-  const panelHeight = Math.min(184, Math.max(142, height - 48));
+  const { x: panelX, y: panelY, width: panelWidth, height: panelHeight } = pitchOverlayPanelRect(width, height);
   const chartLeft = panelX + 50;
   const chartTop = panelY + 76;
   const chartWidth = panelWidth - 64;

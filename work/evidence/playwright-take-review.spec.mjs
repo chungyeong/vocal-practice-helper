@@ -377,11 +377,15 @@ test.describe('the temporary range of a spot', () => {
 test.describe('the layout of the result', () => {
   test('fits the sheet without scrolling at 360 x 800, and scrolls inside it with the buttons reachable at 360 x 640', async ({ page }) => {
     test.setTimeout(90_000);
-    await page.setViewportSize({ width: 360, height: 800 });
+    // 12 px under 800 is the room Linux fonts need over these (redesign §6 문구 맞춤: Linux 글꼴 여유 12px).
+    await page.setViewportSize({ width: 360, height: 788 });
     await songWithTake(page);
     const body = page.locator('[data-sheet="take-review"] .sheet-body');
     const scrolls = () => body.evaluate((element) => element.scrollHeight > element.clientHeight + 1);
-    expect(await scrolls()).toBe(false);
+    const heights = () => body.evaluate((element) => JSON.stringify({ scroll: element.scrollHeight, client: element.clientHeight }));
+    expect(await scrolls(), await heights()).toBe(false);
+    await page.setViewportSize({ width: 360, height: 800 });
+    expect(await scrolls(), await heights()).toBe(false);
     await expect(page.locator('[data-action="review-sing-again"]')).toBeInViewport();
 
     await page.setViewportSize({ width: 360, height: 640 });

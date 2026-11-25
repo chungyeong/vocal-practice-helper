@@ -1,4 +1,4 @@
-import { practiceScreenCopy, takeReviewCopy, takeSummaryCopy, type AppLocale } from '../i18n/catalog';
+import { practiceScreenCopy, shareCopy, takeReviewCopy, takeShareCopy, takeSummaryCopy, type AppLocale } from '../i18n/catalog';
 import { formatReviewTime, shownSeconds, type OffSpot, type TakeComparison, type TakeReview } from '../practice/take-review';
 import { bottomSheetMarkup } from './bottom-sheet';
 import { formatNoteName, type NoteNotation } from './note-notation';
@@ -38,6 +38,18 @@ export interface TakeReviewModel {
   detailsOpen: boolean;
   /** The button that makes the take the guide reference of its section (redesign §6 R3-5); null shows none. */
   guide?: GuideView | null;
+  /** The take share button of this surface (redesign share revision, take video); absent or null shows none. */
+  share?: TakeShareView | null;
+}
+
+/** What the take share button of a surface is doing: idle, making the video (with its percent) or handing it over. */
+export interface TakeShareView {
+  phase: 'idle' | 'making' | 'sharing';
+  percent: number;
+  /** The line of the last share: nothing, the video was saved (the web fell back to a download) or it failed. */
+  status: 'none' | 'saved' | 'failed';
+  /** The take is longer than the 60 s the video uses. */
+  firstMinuteOnly: boolean;
 }
 
 export const GRAPH_WIDTH = 400;
@@ -75,10 +87,10 @@ export function takeReviewBodyMarkup(model: TakeReviewModel): string {
   const copy = takeReviewCopy(model.locale);
   if (review.shortVoice) {
     const reason = takeSummaryCopy(model.locale).shortVoice(shownSeconds(review.voicedSec));
-    return `<div class="take-review" data-take-review role="group" aria-label="${escapeHtml(copy.sheetLabel)}"><p class="take-review-reason" data-review-short-voice>${escapeHtml(reason)}</p>${actionsMarkup(model)}</div>`;
+    return `<div class="take-review" data-take-review role="group" aria-label="${escapeHtml(copy.sheetLabel)}"><p class="take-review-reason" data-review-short-voice>${escapeHtml(reason)}</p>${actionsMarkup(model)}${shareMarkup(model)}</div>`;
   }
   const headline = review.hasReference ? headlineMarkup(model) : `<p class="take-review-reason" data-review-no-reference>${escapeHtml(copy.noReferenceLine)}</p>`;
-  return `<div class="take-review" data-take-review role="group" aria-label="${escapeHtml(copy.sheetLabel)}">${headline}${graphMarkup(model)}${spotsMarkup(model)}${longNotesMarkup(model)}${actionsMarkup(model)}${detailsMarkup(model)}</div>`;
+  return `<div class="take-review" data-take-review role="group" aria-label="${escapeHtml(copy.sheetLabel)}">${headline}${graphMarkup(model)}${spotsMarkup(model)}${longNotesMarkup(model)}${actionsMarkup(model)}${shareMarkup(model)}${detailsMarkup(model)}</div>`;
 }
 
 function headlineMarkup(model: TakeReviewModel): string {
@@ -192,4 +204,64 @@ function detailsMarkup(model: TakeReviewModel): string {
   const estimateLine = estimate ? `<p data-review-estimate>${escapeHtml(copy.estimateLine)}</p>` : '';
   return `<details class="take-review-details" data-review-details${model.detailsOpen ? ' open' : ''}><summary>${escapeHtml(copy.detailsToggle)}</summary>`
     + `<p data-take-summary-on-target>${escapeHtml(summary.onTarget(detail.onTargetPercent))}</p><p data-take-summary-mean>${escapeHtml(summary.meanDeviation(detail.meanDeviationCents))}</p>${estimateLine}</details>`;
+}
+
+function shareMarkup(model: TakeReviewModel): string {
+  return model.share ? takeShareMarkup(model.locale, model.share) : '';
+}
+
+/** The words and states of the share block for a view; the markup and the in-place patch both read them. */
+function shareParts(locale: AppLocale, view: TakeShareView) {
+  const share = shareCopy(locale);
+  const take = takeShareCopy(locale);
+  return {
+    label: view.phase === 'idle' ? share.shareAction : share.preparing,
+    buttonHidden: view.phase === 'making',
+    buttonDisabled: view.phase !== 'idle',
+    progress: take.making(view.percent),
+    status: view.status === 'saved' ? share.savedVideo : view.status === 'failed' ? share.failed : ''
+  };
+}
+
+/**
+ * The share button of a take with its progress row and status line. While the video is made the button gives way to the
+ * progress and the cancel button; the status line is always there, empty, so that a message does not move what is under it.
+ */
+export function takeShareMarkup(locale: AppLocale, view: TakeShareView): string {
+  const parts = shareParts(locale, view);
+  const take = takeShareCopy(locale);
+  const note = view.firstMinuteOnly ? `<p class="take-share-note" data-take-share-note>${escapeHtml(take.firstMinuteOnly)}</p>` : '';
+  return `<div class="take-share" data-take-share data-take-share-phase="${view.phase}">`
+    + `<button class="button button-secondary" type="button" data-action="take-share"${parts.buttonHidden ? ' hidden' : ''}${parts.buttonDisabled ? ' disabled' : ''}>${escapeHtml(parts.label)}</button>`
+    + `<div class="take-share-making" data-take-share-making${view.phase === 'making' ? '' : ' hidden'}><span class="take-share-progress" data-take-share-progress>${escapeHtml(parts.progress)}</span>`
+    + `<button class="button button-quiet" type="button" data-action="take-share-cancel">${escapeHtml(take.cancel)}</button></div>${note}`
+    + `<p class="take-share-status" data-take-share-status role="status">${escapeHtml(parts.status)}</p></div>`;
+}
+
+/** Moves every share block under the root to the view in place: no block is drawn again, so a status line is read once. */
+export function patchTakeShare(root: ParentNode, locale: AppLocale, view: TakeShareView): void {
+  const parts = shareParts(locale, view);
+  for (const block of root.querySelectorAll<HTMLElement>('[data-take-share]')) {
+    block.dataset.takeSharePhase = view.phase;
+    const button = block.querySelector<HTMLButtonElement>('[data-action="take-share"]');
+    if (button) {
+      if (button.textContent !== parts.label) {
+        button.textContent = parts.label;
+      }
+      button.hidden = parts.buttonHidden;
+      button.disabled = parts.buttonDisabled;
+    }
+    const row = block.querySelector<HTMLElement>('[data-take-share-making]');
+    if (row) {
+      row.hidden = view.phase !== 'making';
+    }
+    const progress = block.querySelector<HTMLElement>('[data-take-share-progress]');
+    if (progress && progress.textContent !== parts.progress) {
+      progress.textContent = parts.progress;
+    }
+    const line = block.querySelector<HTMLElement>('[data-take-share-status]');
+    if (line && line.textContent !== parts.status) {
+      line.textContent = parts.status;
+    }
+  }
 }

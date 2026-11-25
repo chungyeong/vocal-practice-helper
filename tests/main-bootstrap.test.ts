@@ -4,12 +4,14 @@ import { Blob as NodeBlob } from 'node:buffer';
 import { GOOGLE_TEST_IDS } from '../src/ads/admob-ids';
 import type { NativeAds, NativeAdsDeps } from '../src/ads/native-ads';
 import type { DetectedPitch } from '../src/audio/pitch';
-import { mrCatalogCopy, playbackFailureMessage, practiceRuntimeMessage, recordingRecoveryMessage, uiFeedbackMessage, youtubeVideoName } from '../src/i18n/catalog';
+import { mrCatalogCopy, playbackFailureMessage, practiceRuntimeMessage, recordingRecoveryMessage, takeShareCopy, uiFeedbackMessage, youtubeVideoName } from '../src/i18n/catalog';
 import type { ActiveLocalRecording, StartRecordingOptions } from '../src/media/recording';
 import { isYouTubeTemplate, type AppSettings, type LocalPracticeStore, type LocalRecording, type PracticeTemplate } from '../src/storage/local-store';
 import type { YouTubeApiWindow, YTPlayerOptions } from '../src/youtube/player';
 import type { ReferencePitchEvent } from '../src/practice/reference-pitch';
 import type { RenderAppOptions } from '../src/ui/app';
+import { PLAY_STORE_URL, type ShareOutcome, type ShareRequest } from '../src/share/share-port';
+import type { TakeVideoInput, TakeVideoResult } from '../src/share/take-video';
 
 // The bootstrap wiring of src/main.ts, imported for real with the browser
 // media, audio and service-worker ports replaced (Failure visibility 1, 2
@@ -342,6 +344,41 @@ vi.mock('../src/audio/next-live-pitch-monitor', async (importOriginal) => {
   };
 });
 vi.mock('../src/media/export', () => ({ createWebExportPort: () => ({}), exportLocalRecording: async () => 'downloaded' }));
+
+// The take video renderer and the share port main.ts creates (redesign share revision, take video): their own behaviour is tested in tests/share.
+const takeShareHarness = vi.hoisted(() => ({
+  /** Every video main.ts asked the renderer for. */
+  renders: [] as Array<{ input: TakeVideoInput; options: { signal: AbortSignal; onProgress: (percent: number) => void } }>,
+  /** What the renderer does for the next video; the default makes an MP4. */
+  render: null as null | ((call: { input: TakeVideoInput; options: { signal: AbortSignal; onProgress: (percent: number) => void } }) => Promise<TakeVideoResult>),
+  /** Every request main.ts handed to the share port. */
+  shares: [] as Array<{ request: ShareRequest; signal: AbortSignal | undefined }>,
+  shareOutcome: 'shared' as ShareOutcome
+}));
+vi.mock('../src/share/take-video', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../src/share/take-video')>();
+  return {
+    ...original,
+    renderTakeVideo: async (input: TakeVideoInput, options: { signal: AbortSignal; onProgress: (percent: number) => void }): Promise<TakeVideoResult> => {
+      takeShareHarness.renders.push({ input, options });
+      return takeShareHarness.render
+        ? takeShareHarness.render({ input, options })
+        : { blob: new Blob(['video'], { type: 'video/mp4' }), mimeType: 'video/mp4', extension: 'mp4' };
+    }
+  };
+});
+vi.mock('../src/share/share-port', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../src/share/share-port')>();
+  return {
+    ...original,
+    createSharePort: () => ({
+      share: async (request: ShareRequest, signal?: AbortSignal): Promise<ShareOutcome> => {
+        takeShareHarness.shares.push({ request, signal });
+        return takeShareHarness.shareOutcome;
+      }
+    })
+  };
+});
 vi.mock('../src/media/recording', async (importOriginal) => {
   const original = await importOriginal<typeof import('../src/media/recording')>();
   interface FakeRecord { options: StartRecordingOptions; stops: number; discards: number; cancels: number; started: boolean }
@@ -826,6 +863,10 @@ beforeEach(() => {
   harness.settingsSaves = [];
   harness.failWarmupBackgroundStop = false;
   harness.songStops = 0;
+  takeShareHarness.renders = [];
+  takeShareHarness.render = null;
+  takeShareHarness.shares = [];
+  takeShareHarness.shareOutcome = 'shared';
   harness.songPassEnds = [];
   harness.songInterruptions = [];
   harness.failSongPause = false;
@@ -2933,6 +2974,38 @@ describe('main.ts: the Android app shell wiring (Redesign 2026-11 §9.1, §9.2)'
     expect(request.mock.calls).toEqual([['screen']]);
     expect(warn.mock.calls).toEqual([['Vocal Drill app shell: keeping the screen on failed', failure]]);
     expect(transportState(root)).toBe('playing');
+  });
+
+  // Redesign share revision, take video: the screen stays on while the video is made; practice and making are joined by OR.
+  type ScreenOnStep = readonly ['practice' | 'making', boolean];
+  const PRACTICE_FIRST: readonly ScreenOnStep[] = [['practice', true], ['making', true], ['practice', false], ['making', false]];
+  const MAKING_FIRST: readonly ScreenOnStep[] = [['making', true], ['practice', true], ['making', false], ['practice', false]];
+  it.each([
+    ['practice first', PRACTICE_FIRST],
+    ['making first', MAKING_FIRST]
+  ] as const)('keeps the screen on while practice is active or a take video is made, and lets it off after both ended (%s)', async (_name, steps) => {
+    vi.stubGlobal('Blob', NodeBlob);
+    stubAndroidShell();
+    const root = await boot();
+    expect(root).toBeTruthy();
+    const options = harness.appOptions;
+    if (!options?.onPracticeActivityChange || !options.onTakeShareMaking) {
+      throw new Error('main.ts rendered the app without the screen-on handlers');
+    }
+    const on = 'AppShell.setKeepScreenOn:{"on":true}';
+    const off = 'AppShell.setKeepScreenOn:{"on":false}';
+    const calls: string[][] = [];
+    for (const [source, active] of steps) {
+      if (source === 'practice') {
+        options.onPracticeActivityChange(active);
+      } else {
+        options.onTakeShareMaking(active);
+      }
+      await settle();
+      calls.push(keepScreenOnCalls());
+    }
+
+    expect(calls).toEqual([[on], [on], [on], [on, off]]);
   });
 });
 
@@ -5373,6 +5446,93 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
 
       expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'complete'));
       expect(buttonState(root)).toBe('on');
+    });
+
+    // Redesign share revision, take video: the share button of the sheet through the real app, the wiring and its handlers.
+    describe('sharing the take as a video', () => {
+      const shareButton = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('[data-sheet="take-review"] [data-action="take-share"]');
+
+      async function sheetOfATake(): Promise<HTMLElement> {
+        const root = await boot();
+        await recordTake(root);
+        endPass();
+        await takeSheetShown(root);
+        await settle();
+        return root;
+      }
+
+      it.each([
+        ['video/mp4', 'mp4'],
+        ['video/webm', 'webm']
+      ] as const)('hands the share port a %s file with the extension %s, the text with the link once and the title Vocal Drill', async (mimeType, extension) => {
+        takeShareHarness.render = async () => ({ blob: new Blob(['video'], { type: mimeType }), mimeType, extension });
+        const root = await sheetOfATake();
+
+        shareButton(root)?.click();
+        await vi.waitFor(() => expect(takeShareHarness.shares).toHaveLength(1));
+
+        const { request } = takeShareHarness.shares[0];
+        expect(request.mimeType).toBe(mimeType);
+        expect(request.fileName).toMatch(new RegExp(`^vocal-drill-take-\\d{8}-\\d{4}\\.${extension}$`));
+        expect(request.title).toBe('Vocal Drill');
+        expect(request.text).toBe(`${takeShareCopy('en').takeShareText} ${PLAY_STORE_URL}`);
+        expect(request.text.split(PLAY_STORE_URL)).toHaveLength(2);
+        expect(request.file.size).toBeGreaterThan(0);
+      });
+
+      it('passes one signal to the renderer and to the share port, and the progress of the renderer to the sheet', async () => {
+        takeShareHarness.render = async ({ options }) => {
+          options.onProgress(42);
+          await vi.waitFor(() => expect(root.querySelector('[data-take-share-progress]')?.textContent).toBe(takeShareCopy('en').making(42)));
+          return { blob: new Blob(['video']), mimeType: 'video/mp4', extension: 'mp4' };
+        };
+        const root = await sheetOfATake();
+
+        shareButton(root)?.click();
+        await vi.waitFor(() => expect(takeShareHarness.shares).toHaveLength(1));
+
+        expect(takeShareHarness.renders).toHaveLength(1);
+        expect(takeShareHarness.shares[0].signal).toBe(takeShareHarness.renders[0].options.signal);
+        expect(takeShareHarness.renders[0].input).toMatchObject({ locale: 'en', title: 'Chorus' });
+      });
+
+      it.each(['success', 'abort', 'error'] as const)('holds the screen on while the video is made and lets it off after a %s', async (ending) => {
+        let acquired = 0;
+        let released = 0;
+        const request = vi.fn(async () => {
+          acquired += 1;
+          return { released: false, release: async () => { released += 1; } };
+        });
+        Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+        const finish = gate();
+        takeShareHarness.render = async ({ options }) => {
+          options.signal.addEventListener('abort', finish.open);
+          await finish.promise;
+          if (ending === 'abort') {
+            throw new DOMException('stopped', 'AbortError');
+          }
+          if (ending === 'error') {
+            throw new Error('no format');
+          }
+          return { blob: new Blob(['video']), mimeType: 'video/mp4', extension: 'mp4' };
+        };
+        const root = await sheetOfATake();
+        await vi.waitFor(() => expect(released).toBe(acquired));
+        const before = { acquired, released };
+
+        shareButton(root)?.click();
+        await vi.waitFor(() => expect(acquired).toBe(before.acquired + 1));
+        await settle();
+        expect(released).toBe(before.released);
+
+        if (ending === 'abort') {
+          click(root, '[data-sheet="take-review"] [data-action="take-share-cancel"]');
+        } else {
+          finish.open();
+        }
+        await vi.waitFor(() => expect(released).toBe(before.released + 1));
+        expect(acquired).toBe(before.acquired + 1);
+      });
     });
 
     it('shows the last of the saved takes, not the first', async () => {
