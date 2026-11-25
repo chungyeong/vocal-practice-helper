@@ -41,6 +41,8 @@ import { createRuntimeLocale } from './i18n/runtime-locale';
 import { selectPitchPipeline } from './pitch-pipeline-preview';
 import { rangeCardFileName, rangeShareText, renderRangeCard } from './share/range-card';
 import { clearShareCache, createSharePort } from './share/share-port';
+import { renderTakeVideo } from './share/take-video';
+import { takeShareText, takeVideoFileName } from './share/take-video-layout';
 import { youtubeOEmbedUrl } from './youtube/link';
 import { createYouTubePlayer, type YouTubeApiWindow, type YouTubePlayer } from './youtube/player';
 
@@ -536,6 +538,10 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     documentRef: document,
     reportError: (error) => warnAppShellFailure('keeping the screen on', error)
   });
+  // The screen stays on while practice is active or a take video is made: the two states are joined by OR, in either order.
+  let practiceActive = false;
+  let takeVideoMaking = false;
+  const syncScreenOn = () => screenOn.setActive(practiceActive || takeVideoMaking);
   let currentRecordingToken: RecordingOperationToken | null = null;
   const practice = createPracticeWiring({
     store,
@@ -1040,7 +1046,14 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     onExitRequested: () => {
       void appShell.moveToBackground().catch((error: unknown) => warnAppShellFailure('moving the app to the background', error));
     },
-    onPracticeActivityChange: (active) => screenOn.setActive(active),
+    onPracticeActivityChange: (active) => {
+      practiceActive = active;
+      syncScreenOn();
+    },
+    onTakeShareMaking: (making) => {
+      takeVideoMaking = making;
+      syncScreenOn();
+    },
     ...(ads ? nativeAdsAppOptions(ads) : {}),
     ...settings.handlers,
     ...practice.handlers,
@@ -1102,6 +1115,18 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
       title: 'Vocal Drill'
     }),
     onShareRange: (request, signal) => sharePort.share(request, signal),
+    // The share of a take (redesign share revision, take video): the video is made in real time, the share port sends it.
+    onPrepareTakeShare: async (input, { signal, onProgress }) => {
+      const result = await renderTakeVideo(input, { signal, onProgress });
+      return {
+        file: result.blob,
+        fileName: takeVideoFileName(input.recording.createdAt, result.extension),
+        mimeType: result.mimeType,
+        text: takeShareText(input.locale),
+        title: 'Vocal Drill'
+      };
+    },
+    onShareTake: (request, signal) => sharePort.share(request, signal),
     // The warm-up program (redesign §6 R4): its call plays through the warm-up engine, which answers when the audio
     // really starts and ends, and its microphone has a sink of its own that stops when the program ends.
     onStartProgramMonitor: (onPitch, onFailure) => pitchMonitor.start(onPitch, onFailure),

@@ -9,6 +9,8 @@ const MAX_FRAME_GAP_MS = 250;
 const ON_CENTS = 20;
 const SLIGHTLY_CENTS = 50;
 const SEMITONE_CENTS = 150;
+// Redesign §5-3 R1-2: a targeted frame whose 0.2 s average is within this many cents is 'on' on the Practice lane curve.
+export const LIVE_CURVE_ON_CENTS = 30;
 // Frame times are fractional performance.now() milliseconds: a length of exactly 200, 250 or 500 ms between two of
 // them can come out a hair short or long, so the time boundaries take a difference this small as the boundary.
 const TIME_TOLERANCE_MS = 1e-6;
