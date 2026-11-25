@@ -190,6 +190,25 @@ function recordedVideo(page) {
   }, { panel, background: VIDEO_BACKGROUND, panelColor: PANEL_COLOR });
 }
 
+/** How a seeded video plays in this browser: its size, where its clock starts and the length it reports at the end. */
+function describeVideo(page, base64) {
+  return page.evaluate(async (data) => {
+    const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
+    const video = document.createElement('video');
+    video.muted = true;
+    video.src = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }));
+    await new Promise((resolve) => video.addEventListener('loadedmetadata', resolve, { once: true }));
+    const metadata = { width: video.videoWidth, height: video.videoHeight, duration: video.duration, readyState: video.readyState };
+    const playing = new Promise((resolve) => video.addEventListener('playing', () => resolve(video.currentTime), { once: true }));
+    await video.play();
+    const startedAt = await playing;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const after500 = video.currentTime;
+    video.pause();
+    return { ...metadata, startedAt, after500, ended: video.ended };
+  }, base64);
+}
+
 /** navigator.share keeps the File it was handed in window.__shared; files can always be shared. */
 function fakeShare(page) {
   return page.addInitScript(() => {
@@ -434,7 +453,9 @@ test.describe('the video of a take (seeded takes)', () => {
   test('shows nothing of the saved pitch panel in the video of a recorded video take', async ({ page }) => {
     test.setTimeout(120_000);
     const library = seededLibrary();
-    await seedStore(page, { ...library, video: await recordedVideo(page) });
+    const video = await recordedVideo(page);
+    const seeded = await describeVideo(page, video);
+    await seedStore(page, { ...library, video });
     await openFromSettings(page, 'video', 'result-video');
 
     await shareAndCapture(page, '.result-page');
@@ -452,10 +473,12 @@ test.describe('the video of a take (seeded takes)', () => {
     expectContainerMatchesType(shared);
     expect({ width: shared.width, height: shared.height }).toEqual({ width: 720, height: 1280 });
     const [probe] = shared.probes;
+    // What the shared video and the seeded one were, should the pixels below not be the camera's.
+    const facts = JSON.stringify({ type: shared.type, duration: shared.duration, sound: shared.sound, regions: probe.regions, seeded });
     // The window starts 8 px right of the panel: the left column is the camera's own background, never the panel.
-    expect(distance(probe.regions.left.mean, PANEL_COLOR)).toBeGreaterThan(120);
-    expect(distance(probe.regions.left.mean, VIDEO_BACKGROUND)).toBeLessThan(60);
-    expect(distance(probe.regions.body.mean, VIDEO_BACKGROUND)).toBeLessThan(60);
+    expect(distance(probe.regions.left.mean, PANEL_COLOR), facts).toBeGreaterThan(120);
+    expect(distance(probe.regions.left.mean, VIDEO_BACKGROUND), facts).toBeLessThan(60);
+    expect(distance(probe.regions.body.mean, VIDEO_BACKGROUND), facts).toBeLessThan(60);
   });
 });
 
