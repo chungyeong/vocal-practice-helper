@@ -167,6 +167,40 @@ describe('slow practice tempo controls', () => {
     expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false);
   });
 
+  it('demotes the display to the original key too after a failed render, without saving the key', async () => {
+    const saved = createTemplate({ semitoneShift: 2, tempoRate: 0.8 });
+    const onSemitoneSet = vi.fn();
+    const onResetSemitone = vi.fn();
+    const app = renderApp(root, { onOpenTemplate: async () => saved, onSemitoneSet, onResetSemitone });
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-practice-title]')?.textContent).toBe('후렴 고음 반복'));
+    expect(root.querySelector('[data-practice-key]')?.textContent).toBe('+2 반음');
+    expect(practiceTempoText(root)).toBe('80%');
+
+    app.setPitchShiftCapability({ enabled: false, reason: 'render-failed', standardPlaybackEnabled: true });
+
+    expect(root.querySelector('[data-practice-key]')?.textContent).toBe('원키');
+    expect(practiceTempoText(root)).toBe('100%');
+    expect(root.querySelector<HTMLButtonElement>('[data-action="shift-up"]')?.disabled).toBe(true);
+    expect(root.querySelector<HTMLButtonElement>('[data-action="shift-down"]')?.disabled).toBe(true);
+    // A demotion of this visit: the key stored with the song stays.
+    expect(onSemitoneSet).not.toHaveBeenCalled();
+    expect(onResetSemitone).not.toHaveBeenCalled();
+  });
+
+  it('keeps the shown key when the shifts are unavailable for another reason than a failed render', async () => {
+    const saved = createTemplate({ semitoneShift: 2 });
+    const app = renderApp(root, { onOpenTemplate: async () => saved });
+    app.setTemplates([saved]);
+    root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-practice-title]')?.textContent).toBe('후렴 고음 반복'));
+
+    app.setPitchShiftCapability({ enabled: false, reason: 'audio-worklet-unavailable', standardPlaybackEnabled: true });
+
+    expect(root.querySelector('[data-practice-key]')?.textContent).toBe('+2 반음');
+  });
+
   it('shows the saved tempo when opening a practice template', async () => {
     const saved = createTemplate({ tempoRate: 0.8 });
     const app = renderApp(root, { onOpenTemplate: async () => saved });

@@ -13,13 +13,13 @@ export interface TemplateLoaderDependencies {
     /** Returns the stored YouTube song of the template's video, creating it from the given one when none is stored. */
     ensureYouTubeTemplate(template: PracticeTemplate): Promise<{ template: PracticeTemplate; created: boolean }>;
   };
-  audio: Pick<LocalAudioEngine, 'load' | 'unload' | 'preflightPitchShift'>;
+  audio: Pick<LocalAudioEngine, 'load' | 'unload' | 'getPitchShiftCapability'>;
   /** Decodes, validates and saves a new song template (createStartPracticeHandler). */
   startPractice(input: PracticeStartInput): Promise<PracticeTemplate>;
   /** Makes a song template current: its decoded source and key/tempo capability are already loaded. */
   activateSong(template: PracticeTemplate, capability: PitchShiftCapability): void;
   activateWarmup(template: PracticeTemplate): void;
-  /** Makes a YouTube song current (redesign §7 R2-1): it has no file to decode and no key to preflight. */
+  /** Makes a YouTube song current (redesign §7 R2-1): it has no file to decode and no key capability to read. */
   activateYouTubeSong(template: PracticeTemplate): void;
   /** The current interface locale; a failure message is worded in it. */
   locale(): AppLocale;
@@ -90,12 +90,12 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
     dependencies.audio.unload();
     dependencies.activateYouTubeSong(template);
   };
-  const preflightAndActivate = async (template: PracticeTemplate, isCurrent: () => boolean): Promise<PracticeTemplate | null> => {
-    const capability = await dependencies.audio.preflightPitchShift();
+  // A decoded song opens at once with the static capability of the device; a render failing later disables key and tempo then.
+  const activateDecodedSong = (template: PracticeTemplate, isCurrent: () => boolean): PracticeTemplate | null => {
     if (!isCurrent()) {
       return null;
     }
-    dependencies.activateSong(template, capability);
+    dependencies.activateSong(template, dependencies.audio.getPitchShiftCapability());
     return template;
   };
 
@@ -133,14 +133,14 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
       if (!isCurrent()) {
         return null;
       }
-      return preflightAndActivate(template, isCurrent);
+      return activateDecodedSong(template, isCurrent);
     }),
     startPractice: (input) => runLatest(null, async (isCurrent) => {
       const template = await dependencies.startPractice(input);
       if (!isCurrent()) {
         return null;
       }
-      return preflightAndActivate(template, isCurrent);
+      return activateDecodedSong(template, isCurrent);
     }),
     addYouTubeSong: (song) => runLatest(null, async (isCurrent) => {
       const { template } = await dependencies.store.ensureYouTubeTemplate(song);

@@ -219,9 +219,6 @@ vi.mock('../src/audio/engine', () => ({
     getPitchShiftCapability() {
       return { enabled: true, reason: null };
     }
-    async preflightPitchShift() {
-      return { enabled: true, reason: null };
-    }
     async load() {
       return undefined;
     }

@@ -11,7 +11,6 @@ export interface PitchShiftEnvironment {
 export type PitchShiftFailureReason =
   | 'audio-worklet-unavailable'
   | 'insufficient-memory'
-  | 'preflight-failed'
   | 'render-failed';
 
 export interface PitchShiftCapability {
@@ -46,26 +45,6 @@ export function assessPitchShiftCapability(environment: PitchShiftEnvironment): 
     };
   }
   return { enabled: true, reason: null, standardPlaybackEnabled: true };
-}
-
-export async function verifyPitchShiftPreflight(
-  environment: PitchShiftEnvironment,
-  runLocalProcessingTrial: () => Promise<void>
-): Promise<PitchShiftCapability> {
-  const capability = assessPitchShiftCapability(environment);
-  if (!capability.enabled) {
-    return capability;
-  }
-  try {
-    await runLocalProcessingTrial();
-    return capability;
-  } catch {
-    return {
-      enabled: false,
-      reason: 'preflight-failed',
-      standardPlaybackEnabled: true
-    };
-  }
 }
 
 export function queueSemitoneChange(input: {

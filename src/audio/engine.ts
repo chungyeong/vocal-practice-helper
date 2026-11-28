@@ -1,13 +1,13 @@
 import type { Segment } from '../domain/models';
+import { CatalogCopyError } from '../i18n/catalog';
 import {
   assessPitchShiftCapability,
-  verifyPitchShiftPreflight,
   type PitchShiftCapability,
   type PitchShiftFailureReason
 } from './pitch-shift';
 
-const PITCH_SHIFT_TRIAL_SECONDS = 15;
-const PITCH_SHIFT_TRIAL_TIMEOUT_MS = 15_000;
+/** A source that is not read and decoded within this time is not opened (redesign §4 R1-4 곡 바로 열기). */
+export const SOURCE_DECODE_TIMEOUT_MS = 60_000;
 const PITCH_SHIFT_RENDER_TIMEOUT_MS = 45_000;
 const CONTEXT_RESUME_TIMEOUT_MS = 3_000;
 
@@ -60,7 +60,6 @@ export function isLocalAudioPlaybackFailure(error: unknown): error is { reason: 
   const reason = error.reason;
   return reason === 'audio-worklet-unavailable'
     || reason === 'insufficient-memory'
-    || reason === 'preflight-failed'
     || reason === 'render-failed'
     || reason === 'source-not-loaded'
     || reason === 'audio-unavailable';
@@ -215,7 +214,7 @@ export class LocalAudioEngine {
   private preflightCapability: PitchShiftCapability | null = null;
   private readonly preparedShift = new PreparedShiftCache<AudioBuffer>();
   private readonly playbackIntents = new PlaybackIntentGate();
-  // Identity of the source the decoded buffer, preflight and render cache belong to.
+  // Identity of the source the decoded buffer, render capability and render cache belong to.
   private sourceGeneration = 0;
   // The latest render request for the current source and, while it runs, its shared result.
   private currentRenderRequest: ShiftRenderRequest | null = null;
@@ -224,16 +223,39 @@ export class LocalAudioEngine {
   private readonly interruptionListeners = new Set<() => void>();
 
   /**
-   * Decodes a new source. A load superseded by a later load() rejects with
-   * SupersededSourceLoadError and never replaces the decoded source.
+   * Decodes a new source. A load superseded by a later load() or unload() never
+   * replaces the decoded source: it rejects with SupersededSourceLoadError, or
+   * with the failure of its own decode or timeout when that comes first. A source
+   * not read and decoded within SOURCE_DECODE_TIMEOUT_MS is not opened: the load
+   * rejects like a failed decode, starts no decode after the limit, and a decode
+   * ending later is dropped.
    */
   async load(sourceBlob: Blob): Promise<number> {
     this.stop();
     this.resetSource();
     const generation = this.sourceGeneration;
     const context = this.getContext();
-    const encoded = await sourceBlob.arrayBuffer();
-    const decoded = await context.decodeAudioData(encoded);
+    const timeoutError = CatalogCopyError.keyed('source-open-failed');
+    let decoded: AudioBuffer;
+    try {
+      decoded = await withTimeout(
+        sourceBlob.arrayBuffer().then((encoded) => {
+          // A read ending after a newer load, an unload or the time limit has no source left to decode for.
+          if (generation !== this.sourceGeneration) {
+            throw new SupersededSourceLoadError();
+          }
+          return context.decodeAudioData(encoded);
+        }),
+        SOURCE_DECODE_TIMEOUT_MS,
+        timeoutError
+      );
+    } catch (error: unknown) {
+      if (error === timeoutError && generation === this.sourceGeneration) {
+        // The source this load stands for is given up, so its late read or decode is dropped.
+        this.resetSource();
+      }
+      throw error;
+    }
     if (generation !== this.sourceGeneration) {
       throw new SupersededSourceLoadError();
     }
@@ -287,19 +309,6 @@ export class LocalAudioEngine {
       hasAudioWorklet: Boolean(context.audioWorklet),
       deviceMemoryGb: navigatorWithMemory.deviceMemory
     });
-  }
-
-  async preflightPitchShift(): Promise<PitchShiftCapability> {
-    const generation = this.sourceGeneration;
-    const source = this.decodedSource;
-    const capability = await verifyPitchShiftPreflight(
-      this.pitchShiftEnvironment(),
-      () => this.runPitchShiftTrial(source)
-    );
-    if (generation === this.sourceGeneration) {
-      this.preflightCapability = capability;
-    }
-    return capability;
   }
 
   async play(request: PlayRequest): Promise<PlaybackStartResult> {
@@ -519,7 +528,7 @@ export class LocalAudioEngine {
 
   private async renderShiftedSegment(request: ShiftRenderRequest): Promise<AudioBuffer> {
     const source = this.decodedSource;
-    const capability = this.preflightCapability ?? await this.preflightPitchShift();
+    const capability = this.getPitchShiftCapability();
     if (!capability.enabled) {
       throw new LocalAudioPlaybackError(capability.reason ?? 'render-failed');
     }
@@ -580,47 +589,6 @@ export class LocalAudioEngine {
     return segmentBuffer;
   }
 
-  private pitchShiftEnvironment() {
-    const context = this.getContext();
-    const navigatorWithMemory = navigator as Navigator & { deviceMemory?: number };
-    return {
-      hasAudioWorklet: Boolean(context.audioWorklet),
-      deviceMemoryGb: navigatorWithMemory.deviceMemory
-    };
-  }
-
-  private async runPitchShiftTrial(decodedSource: AudioBuffer | null): Promise<void> {
-    if (!decodedSource) {
-      throw new Error('원곡을 불러온 뒤 키 조절을 검증할 수 있습니다.');
-    }
-    const context = this.getContext();
-    const source = this.createPitchShiftTrialBuffer(context, decodedSource);
-    const [{ processOffline }, { default: processorUrl }] = await Promise.all([
-      import('@soundtouchjs/audio-worklet'),
-      import('@soundtouchjs/audio-worklet/processor?url')
-    ]);
-    const startedAt = performance.now();
-    // Worst-case trial: +12 semitones at rate 0.5 clears both key and tempo capability at once.
-    await withTimeout(
-      processOffline({ input: source, processorUrl, pitchSemitones: 12, playbackRate: 0.5 }),
-      PITCH_SHIFT_TRIAL_TIMEOUT_MS,
-      'key-shift-preflight-timeout'
-    );
-    if (performance.now() - startedAt > PITCH_SHIFT_TRIAL_TIMEOUT_MS) {
-      throw new Error('key-shift-preflight-timeout');
-    }
-  }
-
-  private createPitchShiftTrialBuffer(context: AudioContext, source: AudioBuffer): AudioBuffer {
-    const frames = Math.round(source.sampleRate * PITCH_SHIFT_TRIAL_SECONDS);
-    const trial = context.createBuffer(source.numberOfChannels, frames, source.sampleRate);
-    for (let channel = 0; channel < source.numberOfChannels; channel += 1) {
-      const target = trial.getChannelData(channel);
-      target.set(source.getChannelData(channel).subarray(0, frames));
-    }
-    return trial;
-  }
-
   private getContext(): AudioContext {
     if (!this.context) {
       this.context = new AudioContext();
@@ -656,9 +624,9 @@ export class LocalAudioEngine {
   }
 }
 
-function withTimeout<T>(operation: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> {
+function withTimeout<T>(operation: Promise<T>, timeoutMs: number, timeoutError: string | Error): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error(errorMessage)), timeoutMs);
+    const timer = window.setTimeout(() => reject(typeof timeoutError === 'string' ? new Error(timeoutError) : timeoutError), timeoutMs);
     operation.then(
       (value) => {
         window.clearTimeout(timer);

@@ -220,7 +220,7 @@ file again. The app must never silently delete a user's recording.
   Key shifting requires a successful device preflight: AudioWorklet available,
   at least 4 GB reported device memory when exposed, and a 15-second local
   processing trial that completes without an engine underrun. If the preflight
-  fails, unshifted local playback remains available and key shifting is disabled.
+  fails, unshifted local playback remains available and key shifting is disabled. (Superseded 2026-11-28: no processing trial runs; key/tempo controls follow the AudioWorklet and memory checks only, and a failed render at play time disables shifting through the render-failed path. See redesign-2026-11.md §4 R1-4 "곡 바로 열기".)
 - Video: default maximum 10 minutes at 960×540, 24 fps, target video bitrate
   1.2 Mbps and audio bitrate 128 Kbps. Before recording, reserve 200 MB of
   available browser storage when the browser exposes a storage estimate.
