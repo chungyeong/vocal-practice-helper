@@ -6003,6 +6003,15 @@ describe('main.ts: the warm-up program (Redesign 2026-11 §6 R4)', () => {
   }
 
   afterEach(() => {
+    // A program left running keeps rescheduling its tick on the jsdom timers, and a tick that fires after this file's
+    // environment is torn down throws "window is not defined" (main CI, 2026-11-28). Leave it the way the student does.
+    const app = document.querySelector<HTMLElement>('#app');
+    if (app?.querySelector('[data-warmup-program]')) {
+      click(app, '[data-action="close-warmup-program"]');
+      if (app.querySelector('[data-action="warmup-quit-yes"]')) {
+        click(app, '[data-action="warmup-quit-yes"]');
+      }
+    }
     window.history.replaceState(null, '', '/');
   });
 
