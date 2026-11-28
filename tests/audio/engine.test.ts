@@ -96,6 +96,12 @@ describe('local source playback segments', () => {
     expect(levels).toEqual([1, Number((1 - (20 * Math.log10(2)) / 18).toFixed(4)), 0, 0]);
   });
 
+  it('leaves a sample that is not a finite number out of its bucket', () => {
+    const steady = (bad: number) => Array.from({ length: 40 }, (_, index) => (index === 5 ? bad : 0.5));
+    expect(audioEngine.createWaveformPeaks(waveform([steady(Number.POSITIVE_INFINITY)]), 4)).toEqual([1, 1, 1, 1]);
+    expect(audioEngine.createWaveformPeaks(waveform([steady(Number.NaN)]), 4)).toEqual([1, 1, 1, 1]);
+  });
+
   it('gives silence no height, and a silent song no height anywhere', () => {
     expect(audioEngine.createWaveformPeaks(waveform([[0.5, 0.5, 0, 0]]), 2)).toEqual([1, 0]);
     expect(audioEngine.createWaveformPeaks(waveform([[0, 0, 0, 0]]), 2)).toEqual([0, 0]);

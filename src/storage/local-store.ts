@@ -579,11 +579,6 @@ export class LocalPracticeStore {
   }
 
   /**
-   * Saves when a song or warm-up last opened in Practice, writing only that
-   * field (not the update time). A missing template is rejected
-   * (TemplateNotFoundError) instead of created.
-   */
-  /**
    * Writes the waveform of a stored file song (redesign §5-5 파형, 2026-11-28), keeping every other field and the update
    * time. A missing template, a warm-up or a YouTube song is rejected (TemplateNotFoundError).
    */
@@ -601,6 +596,11 @@ export class LocalPracticeStore {
     return normalizeTemplate(updatedTemplate);
   }
 
+  /**
+   * Saves when a song or warm-up last opened in Practice, writing only that
+   * field (not the update time). A missing template is rejected
+   * (TemplateNotFoundError) instead of created.
+   */
   async updateTemplateLastPracticedAt(templateId: string, at: number): Promise<PracticeTemplate> {
     const transaction = this.database.transaction(TEMPLATE_STORE, 'readwrite');
     const templateStore = transaction.objectStore(TEMPLATE_STORE);

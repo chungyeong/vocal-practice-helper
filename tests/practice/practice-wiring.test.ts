@@ -57,6 +57,7 @@ interface WiringHarnessOptions {
   listTemplates?: () => Promise<PracticeTemplate[]>;
   /** A real song session for the wiring instead of the recording fake; the fake is still returned. */
   session?: PracticeWiringDependencies['session'];
+  updateTemplateWaveformPeaks?: PracticeWiringDependencies['store']['updateTemplateWaveformPeaks'];
 }
 
 function createWiringHarness(templates: readonly PracticeTemplate[], options: WiringHarnessOptions = {}) {
@@ -145,7 +146,7 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
       ensureTemplate: async (template) => byId.get(template.id) ?? template,
       ensureYouTubeTemplate: noYouTubeSong,
       updateYouTubeSource: noYouTubeSong,
-      updateTemplateWaveformPeaks: noYouTubeSong
+      updateTemplateWaveformPeaks: options.updateTemplateWaveformPeaks ?? noYouTubeSong
     },
     audio,
     session: options.session ?? session,
@@ -1192,6 +1193,63 @@ describe('practice range moves in the wiring (Practice range fine-tune 3, 4)', (
     const sessionSegments = () => harness.session.updateSegment.mock.calls.map(([segment]) => segment);
     return { ...harness, saves, updateTemplateSegment, sessionSegments };
   }
+
+  // Redesign §5-5 파형(2026-11-28): the waveform of a song stored with another one is saved after the open activates
+  // the song, in the same order as the song's other saves, and its failure is not shown.
+  describe('the waveform save of an opened song', () => {
+    function createWaveformHarness() {
+      const writes: Array<{ templateId: string; peaks: number[]; resolve(): void; reject(error: Error): void }> = [];
+      const order: string[] = [];
+      const updateTemplateWaveformPeaks = vi.fn((templateId: string, peaks: number[]) => new Promise<PracticeTemplate>((resolve, reject) => {
+        order.push('waveform');
+        writes.push({ templateId, peaks, resolve: () => resolve(songTemplate(templateId)), reject });
+      }));
+      const updateTemplateSegment = vi.fn(async (templateId: string, segment: PracticeTemplate['segment'], updatedAt: number) => {
+        order.push('range');
+        return songTemplate(templateId, { segment, updatedAt });
+      });
+      const harness = createWiringHarness([songTemplate('a', { segment: S0 })], { updateTemplateSegment, updateTemplateWaveformPeaks });
+      harness.session.setTemplate.mockImplementation(() => {
+        order.push('activate');
+      });
+      return { ...harness, writes, order, updateTemplateWaveformPeaks, updateTemplateSegment };
+    }
+
+    it('writes the waveform of the decode once, after the song is activated', async () => {
+      const harness = createWaveformHarness();
+      await harness.handlers.onOpenTemplate('a');
+
+      expect(harness.updateTemplateWaveformPeaks).toHaveBeenCalledExactlyOnceWith('a', [0.1]);
+      expect(harness.order).toEqual(['activate', 'waveform']);
+    });
+
+    it('runs a range save asked for meanwhile only after the waveform save', async () => {
+      const harness = createWaveformHarness();
+      await harness.handlers.onOpenTemplate('a');
+
+      const moved = harness.handlers.onPracticeRangeChange('a', S1);
+      await Promise.resolve();
+      expect(harness.updateTemplateSegment).not.toHaveBeenCalled();
+      harness.writes[0]?.resolve();
+
+      await expect(moved).resolves.toMatchObject({ segment: S1 });
+      expect(harness.order).toEqual(['activate', 'waveform', 'range']);
+    });
+
+    it('shows nothing when the waveform save fails, and still saves a later range', async () => {
+      const harness = createWaveformHarness();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await harness.handlers.onOpenTemplate('a');
+
+      const moved = harness.handlers.onPracticeRangeChange('a', S1);
+      harness.writes[0]?.reject(new Error('quota exceeded'));
+
+      await expect(moved).resolves.toMatchObject({ segment: S1 });
+      expect(harness.view.showPracticeVisitFailure).not.toHaveBeenCalled();
+      expect(harness.session.updateSegment.mock.calls.map(([segment]) => segment)).toEqual([S1]);
+      warn.mockRestore();
+    });
+  });
 
   it('moves the session range at once and saves the moved range to the template in place', async () => {
     const harness = createRangeHarness();

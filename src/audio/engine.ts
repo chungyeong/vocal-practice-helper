@@ -208,8 +208,11 @@ export function createWaveformPeaks(source: WaveformSource, peakCount: number): 
     for (const samples of channels) {
       for (let index = start; index < Math.min(end, samples.length); index += 1) {
         const sample = samples[index] ?? 0;
-        sum += sample * sample;
-        count += 1;
+        // A sample that is not a finite number (a broken float file) says nothing of the loudness.
+        if (Number.isFinite(sample)) {
+          sum += sample * sample;
+          count += 1;
+        }
       }
     }
     return count > 0 && sum > 0 ? 10 * Math.log10(sum / count) : Number.NEGATIVE_INFINITY;
