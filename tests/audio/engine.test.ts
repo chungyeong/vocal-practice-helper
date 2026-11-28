@@ -206,7 +206,6 @@ interface EngineInternals {
   play(request: SlowPlayRequest): Promise<'started' | 'cancelled'>;
   pause(): Promise<void>;
   resume(): Promise<'started' | 'cancelled'>;
-  preflightPitchShift(): Promise<{ enabled: boolean; reason: string | null }>;
 }
 
 interface StartCall {
@@ -248,7 +247,6 @@ function createSlowPlaybackHarness(sourceDurationSec: number) {
   const engine = new LocalAudioEngine() as unknown as EngineInternals;
   engine.context = context;
   engine.decodedSource = decodedSource;
-  engine.preflightCapability = { enabled: true, reason: null, standardPlaybackEnabled: true };
   return {
     engine,
     decodedSource,
@@ -440,18 +438,25 @@ describe('slow practice playback (tempo-preserving rate)', () => {
     expect(harness.engine.playbackPositionSec).toBeCloseTo(13);
   });
 
-  it('runs the preflight trial with the worst-case +12 semitones at rate 0.5', async () => {
+  it('renders the first shifted pass directly, with no processing trial before it (redesign §4 R1-4 곡 바로 열기)', async () => {
     const harness = createSlowPlaybackHarness(30);
     harness.engine.preflightCapability = null;
 
-    const capability = await harness.engine.preflightPitchShift();
+    await harness.engine.play({
+      segment: { startSec: 10, endSec: 18, sourceDurationSec: 30 },
+      semitoneShift: -3,
+      playbackRate: 0.5,
+      onEnded: vi.fn()
+    });
 
-    // B9: a single trial render must cover the worst key+tempo combination.
-    expect(capability.enabled).toBe(true);
+    // The only offline processing is the requested render: not a 15 s +12 semitone / rate 0.5 trial.
     expect(vi.mocked(processOffline)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(processOffline)).toHaveBeenCalledWith(
-      expect.objectContaining({ pitchSemitones: 12, playbackRate: 0.5 })
+      expect.objectContaining({ pitchSemitones: -3, playbackRate: 0.5 })
     );
+    const input = vi.mocked(processOffline).mock.calls[0]?.[0].input as unknown as FakeAudioBuffer;
+    expect(input.duration).toBeCloseTo(8);
+    expect(harness.startCalls).toHaveLength(1);
   });
 });
 
@@ -499,7 +504,6 @@ interface LifecycleEngine {
   stop(): void;
   dispose(): void;
   load(source: Blob): Promise<number>;
-  preflightPitchShift(): Promise<{ enabled: boolean; reason: string | null }>;
   getPitchShiftCapability(): { enabled: boolean; reason: string | null };
   prepareShiftedSegment(segment: { startSec: number; durationSec: number }, semitoneShift: number, playbackRate?: number): Promise<FakeAudioBuffer>;
   onInterrupted(listener: () => void): void;
@@ -590,7 +594,6 @@ function createLifecycleHarness(options: { initialState?: string } = {}) {
   const engine = new LocalAudioEngine() as unknown as LifecycleEngine;
   engine.context = context;
   engine.decodedSource = createMarkedBuffer(30, 0.5);
-  engine.preflightCapability = { enabled: true, reason: null, standardPlaybackEnabled: true };
   return {
     engine,
     context,
@@ -815,7 +818,147 @@ describe('failed resume is a playback failure (Playback lifecycle 10 and 7)', ()
   });
 });
 
-describe('source identity for renders, preflight and decoding (Playback lifecycle 11, key-shift 2 and 4)', () => {
+describe('decoding a source gives up after 60 seconds (redesign §4 R1-4 곡 바로 열기)', () => {
+  beforeEach(() => {
+    vi.mocked(processOffline).mockClear();
+    vi.stubGlobal('navigator', { deviceMemory: 8 });
+    vi.stubGlobal('window', globalThis);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('exposes the limit as 60 seconds', () => {
+    expect(audioEngine.SOURCE_DECODE_TIMEOUT_MS).toBe(60_000);
+  });
+
+  it('rejects a load whose decode is still pending after 60 seconds, and not before', async () => {
+    const harness = createLifecycleHarness();
+    harness.context.decodeAudioData.mockImplementation(() => new Promise<FakeAudioBuffer>(() => undefined));
+    const settled = vi.fn();
+
+    const loading = harness.engine.load(new Blob(['hung']));
+    loading.catch(settled);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    await expect(loading).rejects.toMatchObject({ key: 'source-open-failed' });
+    expect(harness.engine.decodedSource).toBeNull();
+    expect(harness.engine.durationSec).toBeNull();
+  });
+
+  it('rejects a load whose source cannot be read within 60 seconds', async () => {
+    const harness = createLifecycleHarness();
+    const unreadable = { arrayBuffer: () => new Promise<ArrayBuffer>(() => undefined) } as unknown as Blob;
+
+    const loading = harness.engine.load(unreadable);
+    const rejection = expect(loading).rejects.toMatchObject({ key: 'source-open-failed' });
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    await rejection;
+    expect(harness.context.decodeAudioData).not.toHaveBeenCalled();
+  });
+
+  it('starts no decode for a source whose read ends after the limit', async () => {
+    const harness = createLifecycleHarness();
+    const lateRead = createDeferred<ArrayBuffer>();
+    const slowBlob = { arrayBuffer: () => lateRead.promise } as unknown as Blob;
+
+    const loading = harness.engine.load(slowBlob);
+    const rejection = expect(loading).rejects.toMatchObject({ key: 'source-open-failed' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await rejection;
+    lateRead.resolve(new ArrayBuffer(8));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(harness.context.decodeAudioData).not.toHaveBeenCalled();
+    expect(harness.engine.decodedSource).toBeNull();
+  });
+
+  it('starts no decode for a source whose read ends after a newer load began', async () => {
+    const harness = createLifecycleHarness();
+    const lateRead = createDeferred<ArrayBuffer>();
+    const slowBlob = { arrayBuffer: () => lateRead.promise } as unknown as Blob;
+    const sourceB = createMarkedBuffer(20, 0.25);
+    harness.context.decodeAudioData.mockResolvedValueOnce(sourceB);
+
+    const loadingA = harness.engine.load(slowBlob);
+    const rejectionA = expect(loadingA).rejects.toMatchObject({ reason: 'superseded' });
+    await expect(harness.engine.load(new Blob(['source-b']))).resolves.toBe(20);
+    lateRead.resolve(new ArrayBuffer(8));
+
+    await rejectionA;
+    expect(harness.context.decodeAudioData).toHaveBeenCalledTimes(1);
+    expect(harness.engine.decodedSource).toBe(sourceB);
+  });
+
+  it('never installs a decode that finishes after the limit', async () => {
+    const harness = createLifecycleHarness();
+    const lateDecode = createDeferred<FakeAudioBuffer>();
+    harness.context.decodeAudioData.mockImplementationOnce(() => lateDecode.promise);
+
+    const loading = harness.engine.load(new Blob(['slow']));
+    const rejection = expect(loading).rejects.toMatchObject({ key: 'source-open-failed' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await rejection;
+    lateDecode.resolve(createMarkedBuffer(30, 0.75));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(harness.engine.decodedSource).toBeNull();
+    expect(harness.engine.durationSec).toBeNull();
+    await expect(harness.engine.play(songRequest())).rejects.toMatchObject({ reason: 'source-not-loaded' });
+  });
+
+  it('lets the next load succeed after a timed-out one, and keeps it when the stale decode ends last', async () => {
+    const harness = createLifecycleHarness();
+    const lateDecode = createDeferred<FakeAudioBuffer>();
+    const sourceB = createMarkedBuffer(20, 0.25);
+    harness.context.decodeAudioData.mockImplementationOnce(() => lateDecode.promise);
+    const loadingA = harness.engine.load(new Blob(['source-a']));
+    const rejectionA = expect(loadingA).rejects.toMatchObject({ key: 'source-open-failed' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await rejectionA;
+
+    harness.context.decodeAudioData.mockResolvedValueOnce(sourceB);
+    await expect(harness.engine.load(new Blob(['source-b']))).resolves.toBe(20);
+    lateDecode.resolve(createMarkedBuffer(30, 0.75));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(harness.engine.decodedSource).toBe(sourceB);
+  });
+
+  it('does not let the timeout of a superseded load touch the load that replaced it', async () => {
+    const harness = createLifecycleHarness();
+    const sourceB = createMarkedBuffer(20, 0.25);
+    harness.context.decodeAudioData.mockImplementationOnce(() => new Promise<FakeAudioBuffer>(() => undefined));
+    const loadingA = harness.engine.load(new Blob(['source-a']));
+    const settledA = expect(loadingA).rejects.toBeDefined();
+    // A's read ends and its decode hangs before B replaces it.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.context.decodeAudioData).toHaveBeenCalledTimes(1);
+    harness.context.decodeAudioData.mockResolvedValueOnce(sourceB);
+
+    await expect(harness.engine.load(new Blob(['source-b']))).resolves.toBe(20);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    await settledA;
+    expect(harness.engine.decodedSource).toBe(sourceB);
+  });
+
+  it('leaves no timer behind once a decode finishes in time', async () => {
+    const harness = createLifecycleHarness();
+
+    await expect(harness.engine.load(new Blob(['source']))).resolves.toBe(30);
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('source identity for renders and decoding (Playback lifecycle 11, key-shift 2 and 4)', () => {
   beforeEach(() => {
     vi.mocked(processOffline).mockClear();
     vi.stubGlobal('navigator', { deviceMemory: 8 });
@@ -834,7 +977,6 @@ describe('source identity for renders, preflight and decoding (Playback lifecycl
 
     harness.context.decodeAudioData.mockResolvedValueOnce(createMarkedBuffer(20, 0.25));
     await expect(harness.engine.load(new Blob(['source-b']))).resolves.toBe(20);
-    harness.engine.preflightCapability = { enabled: true, reason: null, standardPlaybackEnabled: true };
     renderA.resolve(createMarkedBuffer(10, 0.5));
 
     await expect(playingA).resolves.toBe('cancelled');
@@ -858,7 +1000,6 @@ describe('source identity for renders, preflight and decoding (Playback lifecycl
 
     harness.context.decodeAudioData.mockResolvedValueOnce(createMarkedBuffer(30, 0.25));
     await expect(harness.engine.load(new Blob(['source-b']))).resolves.toBe(30);
-    harness.engine.preflightCapability = { enabled: true, reason: null, standardPlaybackEnabled: true };
     const renderB = deferNextRender();
     const playingB = harness.engine.play(songRequest({ semitoneShift: -2 }));
     await waitForRenderCalls(2);
@@ -895,31 +1036,29 @@ describe('source identity for renders, preflight and decoding (Playback lifecycl
     expect(harness.engine.getPitchShiftCapability().enabled).toBe(true);
   });
 
-  it('never records a preflight that finishes after a newer source loaded', async () => {
+  it('reports the static device capability after a load and runs no processing for it', async () => {
     const harness = createLifecycleHarness();
     harness.engine.preflightCapability = null;
-    const trialA = deferNextRender();
-    const preflightA = harness.engine.preflightPitchShift();
-    await waitForRenderCalls(1);
 
     await harness.engine.load(new Blob(['source-b']));
-    trialA.reject(new Error('source A trial failed'));
 
-    await expect(preflightA).resolves.toMatchObject({ enabled: false, reason: 'preflight-failed' });
-    expect(harness.engine.preflightCapability).toBeNull();
-    expect(harness.engine.getPitchShiftCapability().enabled).toBe(true);
+    expect(harness.engine.getPitchShiftCapability()).toMatchObject({ enabled: true, reason: null });
+    expect(vi.mocked(processOffline)).not.toHaveBeenCalled();
+    vi.stubGlobal('navigator', { deviceMemory: 2 });
+    expect(harness.engine.getPitchShiftCapability()).toMatchObject({ enabled: false, reason: 'insufficient-memory' });
+    expect(vi.mocked(processOffline)).not.toHaveBeenCalled();
   });
 
-  it('records a preflight failure for the source that is still current', async () => {
+  it('records a render failure for the source that is still current', async () => {
     const harness = createLifecycleHarness();
     harness.engine.preflightCapability = null;
-    const trial = deferNextRender();
-    const preflight = harness.engine.preflightPitchShift();
+    const render = deferNextRender();
+    const playing = harness.engine.play(songRequest({ semitoneShift: -2 }));
     await waitForRenderCalls(1);
-    trial.reject(new Error('trial failed'));
+    render.reject(new Error('render failed'));
 
-    await expect(preflight).resolves.toMatchObject({ enabled: false, reason: 'preflight-failed' });
-    expect(harness.engine.getPitchShiftCapability()).toMatchObject({ enabled: false, reason: 'preflight-failed' });
+    await expect(playing).rejects.toMatchObject({ reason: 'render-failed' });
+    expect(harness.engine.getPitchShiftCapability()).toMatchObject({ enabled: false, reason: 'render-failed' });
   });
 
   it('keeps the latest load as the decoded source when an earlier decode finishes last', async () => {

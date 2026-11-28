@@ -16,7 +16,6 @@ const recordingOverlayCopy = (catalogModule as unknown as {
 type PitchShiftFailureReason =
   | 'audio-worklet-unavailable'
   | 'insufficient-memory'
-  | 'preflight-failed'
   | 'render-failed';
 type PlaybackFailureReason = PitchShiftFailureReason | 'source-not-loaded' | 'audio-unavailable' | 'unknown';
 type PitchShiftCapabilityMessage = (locale: AppLocale, reason: PitchShiftFailureReason) => string;
@@ -451,7 +450,6 @@ describe('local interface translations', () => {
     const reasons: PitchShiftFailureReason[] = [
       'audio-worklet-unavailable',
       'insufficient-memory',
-      'preflight-failed',
       'render-failed'
     ];
 

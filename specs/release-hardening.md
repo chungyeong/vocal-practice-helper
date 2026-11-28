@@ -13,7 +13,7 @@ server, account, music catalogue, lyric import, or source-melody extraction.
 | Template workflow | A user can filter local templates, create or reopen one, choose a range from an accessible waveform control, edit its settings, and deliberately delete it. (Superseded from R1-4: songs are added from a file and managed in 내 곡; ranges, key, tempo, repeats and rest are set in Practice — `specs/redesign-2026-11.md` §4 "R1-4 구현 기준".) | Unit/UI tests cover filters, range conversion, editing, and confirmation; browser flow uses a local audio fixture. |
 | Recording durability | Before capture, the app shows a headphone notice and checks available quota when supported. It caps capture at ten minutes; quota failure preserves a recoverable partial result, which the user can export or discard. | Unit tests simulate quota and recovery; browser tests cover the visible states. |
 | Vocal feedback | Generated warm-ups render the current target note. The user can save a local A4 calibration offset; imported songs show the user's live pitch against an optional automatic reference estimate that is labelled as an estimate (practice-reliability-and-ux.md "Target-note feedback and take summary"). | Detector, settings, and UI tests cover target and calibrated note labels. |
-| Key shift | Key controls are enabled only after local capability and short processing preflight succeed. A failed preflight leaves unshifted playback usable and explains why. | Deterministic preflight tests plus manual tone/duration and two-minute target-device checklist. |
+| Key shift | Key controls are enabled only after local capability and short processing preflight succeed. A failed preflight leaves unshifted playback usable and explains why. (Superseded 2026-11-28: no processing trial runs; key/tempo controls follow the AudioWorklet and memory checks only, and a failed render at play time disables shifting through the render-failed path. See redesign-2026-11.md §4 R1-4 "곡 바로 열기".) | Deterministic preflight tests plus manual tone/duration and two-minute target-device checklist. |
 | Release boundary | The static app sends no user media or metadata to the network. Production delivery has a CSP that only allows self resources and an optional configured isolated ad frame; launch-ad consent is user-controllable. | Static policy tests, build inspection, and deployed-origin checklist. |
 | Native delivery | The same compiled web bundle can be delivered in chosen iOS and Android containers without a separate media or cloud implementation. | Capacitor configuration, both native projects, and simulator build/install evidence. |
 
@@ -61,7 +61,7 @@ server, account, music catalogue, lyric import, or source-melody extraction.
    settings and is applied only to displayed/detected pitch labels and cents.
 3. A key-shift preflight is a local 15-second processing trial after AudioWorklet
    and memory checks. Any error or timeout disables the key buttons for that
-   source while leaving normal playback available.
+   source while leaving normal playback available. (Superseded 2026-11-28: no processing trial runs; key/tempo controls follow the AudioWorklet and memory checks only, and a failed render at play time disables shifting through the render-failed path. See redesign-2026-11.md §4 R1-4 "곡 바로 열기".)
 4. Automated tests validate the decision logic. Manual release evidence is
    required for the tone, duration, and two-minute target-device checks from
    `local-vocal-practice-pwa.md`; it cannot be fabricated in CI.

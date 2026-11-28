@@ -309,37 +309,31 @@ const pitchShiftCapabilityMessages: Record<AppLocale, Record<PitchShiftFailureRe
   ko: {
     'audio-worklet-unavailable': '이 기기는 템포 유지 키 조절을 지원하지 않습니다. 원키 재생은 가능합니다.',
     'insufficient-memory': '이 기기의 메모리에서는 안정적인 키 조절을 지원하지 않습니다. 원키 재생은 가능합니다.',
-    'preflight-failed': '이 기기에서 키 조절 사전 검증을 완료하지 못했습니다. 원키 재생은 가능합니다.',
     'render-failed': '이 기기에서 안정적인 키 조절 음원을 준비하지 못했습니다. 원키 재생은 가능합니다.'
   },
   en: {
     'audio-worklet-unavailable': 'This device does not support tempo-preserving key changes. Original key playback remains available.',
     'insufficient-memory': 'This device does not have enough memory for stable key changes. Original key playback remains available.',
-    'preflight-failed': 'This device could not complete the key-change preflight. Original key playback remains available.',
     'render-failed': 'This device could not prepare a stable key-shifted version. Original key playback remains available.'
   },
   ja: {
     'audio-worklet-unavailable': 'このデバイスはテンポを保ったキー変更に対応していません。原キーでの再生は利用できます。',
     'insufficient-memory': 'このデバイスのメモリでは安定したキー変更を利用できません。原キーでの再生は利用できます。',
-    'preflight-failed': 'このデバイスでキー変更の事前確認を完了できませんでした。原キーでの再生は利用できます。',
     'render-failed': 'このデバイスで安定したキー変更音源を準備できませんでした。原キーでの再生は利用できます。'
   },
   'zh-CN': {
     'audio-worklet-unavailable': '此设备不支持保持速度的移调。仍可按原调播放。',
     'insufficient-memory': '此设备的内存不足以稳定移调。仍可按原调播放。',
-    'preflight-failed': '此设备未能完成移调预检。仍可按原调播放。',
     'render-failed': '此设备未能准备稳定的移调音频。仍可按原调播放。'
   },
   'zh-TW': {
     'audio-worklet-unavailable': '此裝置不支援保持速度的移調。仍可按原調播放。',
     'insufficient-memory': '此裝置的記憶體不足以穩定移調。仍可按原調播放。',
-    'preflight-failed': '此裝置未能完成移調預先檢查。仍可按原調播放。',
     'render-failed': '此裝置未能準備穩定的移調音訊。仍可按原調播放。'
   },
   es: {
     'audio-worklet-unavailable': 'Este dispositivo no admite cambios de tono sin alterar el tempo. La reproducción en el tono original sigue disponible.',
     'insufficient-memory': 'Este dispositivo no tiene memoria suficiente para cambiar el tono de forma estable. La reproducción en el tono original sigue disponible.',
-    'preflight-failed': 'Este dispositivo no pudo completar la comprobación del cambio de tono. La reproducción en el tono original sigue disponible.',
     'render-failed': 'Este dispositivo no pudo preparar una versión estable con el tono cambiado. La reproducción en el tono original sigue disponible.'
   }
 };
@@ -348,7 +342,6 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
   ko: {
     'audio-worklet-unavailable': '이 기기에서 키를 바꾼 원곡 재생을 시작할 수 없습니다.',
     'insufficient-memory': '이 기기의 메모리에서는 키를 바꾼 원곡 재생을 시작할 수 없습니다.',
-    'preflight-failed': '키 조절 사전 검증에 실패해 원곡 재생을 시작할 수 없습니다.',
     'render-failed': '안정적인 키 조절 음원을 만들지 못해 원곡 재생을 시작할 수 없습니다.',
     'source-not-loaded': '먼저 원곡 파일을 불러오세요.',
     'audio-unavailable': '오디오 출력을 시작할 수 없어 원곡을 재생하지 못했습니다. 다른 앱의 소리를 멈춘 뒤 다시 시도하세요.',
@@ -357,7 +350,6 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
   en: {
     'audio-worklet-unavailable': 'Could not start key-shifted playback on this device.',
     'insufficient-memory': 'Could not start key-shifted playback with this device’s available memory.',
-    'preflight-failed': 'Could not start playback because key-change preflight failed.',
     'render-failed': 'Could not start playback because a stable key-shifted version was unavailable.',
     'source-not-loaded': 'Load the source audio before starting playback.',
     'audio-unavailable': 'Could not start playback because audio output is unavailable. Stop audio in other apps and try again.',
@@ -366,7 +358,6 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
   ja: {
     'audio-worklet-unavailable': 'このデバイスではキーを変更した原曲の再生を開始できません。',
     'insufficient-memory': 'このデバイスのメモリではキーを変更した原曲の再生を開始できません。',
-    'preflight-failed': 'キー変更の事前確認に失敗したため、原曲の再生を開始できません。',
     'render-failed': '安定したキー変更音源を準備できなかったため、原曲の再生を開始できません。',
     'source-not-loaded': '再生を始める前に原曲を読み込んでください。',
     'audio-unavailable': 'オーディオ出力を開始できないため、原曲を再生できません。他のアプリの音声を止めてから、もう一度お試しください。',
@@ -375,7 +366,6 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
   'zh-CN': {
     'audio-worklet-unavailable': '此设备无法开始播放移调后的原曲。',
     'insufficient-memory': '此设备的可用内存不足，无法开始播放移调后的原曲。',
-    'preflight-failed': '移调预检失败，无法开始播放原曲。',
     'render-failed': '无法准备稳定的移调音频，因此无法开始播放原曲。',
     'source-not-loaded': '请先加载原曲，再开始播放。',
     'audio-unavailable': '无法启动音频输出，因此无法播放原曲。请停止其他应用的声音后重试。',
@@ -384,7 +374,6 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
   'zh-TW': {
     'audio-worklet-unavailable': '此裝置無法開始播放移調後的原曲。',
     'insufficient-memory': '此裝置的可用記憶體不足，無法開始播放移調後的原曲。',
-    'preflight-failed': '移調預先檢查失敗，無法開始播放原曲。',
     'render-failed': '無法準備穩定的移調音訊，因此無法開始播放原曲。',
     'source-not-loaded': '請先載入原曲，再開始播放。',
     'audio-unavailable': '無法啟動音訊輸出，因此無法播放原曲。請停止其他應用程式的聲音後再試一次。',
@@ -393,7 +382,6 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
   es: {
     'audio-worklet-unavailable': 'No se pudo iniciar la reproducción con el tono cambiado en este dispositivo.',
     'insufficient-memory': 'No se pudo iniciar la reproducción con el tono cambiado con la memoria disponible.',
-    'preflight-failed': 'No se pudo iniciar la reproducción porque falló la comprobación del cambio de tono.',
     'render-failed': 'No se pudo iniciar la reproducción porque no había una versión estable con el tono cambiado.',
     'source-not-loaded': 'Carga el audio original antes de iniciar la reproducción.',
     'audio-unavailable': 'No se pudo iniciar la reproducción porque la salida de audio no está disponible. Detén el audio de otras aplicaciones e inténtalo de nuevo.',

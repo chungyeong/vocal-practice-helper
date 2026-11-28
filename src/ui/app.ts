@@ -6495,6 +6495,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         // disabled control must show 100% again.
         practiceTempoPercent = TEMPO_PERCENT_MAX;
         activeReferenceTempoRate = 1;
+        if (capability.reason === 'render-failed' && practiceTemplate.type === 'song') {
+          // The session demotes the key with the tempo; the key stored with the song is left as it is.
+          practiceTemplate = { ...practiceTemplate, semitoneShift: 0 };
+          activeReferenceSemitoneShift = 0;
+          if (fixedPitchHighestMidi === null) {
+            pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.referencePitches ?? [], 0);
+          }
+        }
       }
       if (view === 'practice') {
         render();

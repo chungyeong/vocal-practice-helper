@@ -707,7 +707,7 @@ describe('the practice activity signal (§9.2)', () => {
         audio: {
           load: vi.fn(async () => 0),
           unload: vi.fn(),
-          preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true }))
+          getPitchShiftCapability: vi.fn((): PitchShiftCapability => ({ enabled: true, reason: null, standardPlaybackEnabled: true }))
         },
         session: {
           playbackState: 'idle',
@@ -848,7 +848,7 @@ describe('the practice activity signal (§9.2)', () => {
         audio: {
           load: vi.fn(async () => 180),
           unload: vi.fn(),
-          preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true }))
+          getPitchShiftCapability: vi.fn((): PitchShiftCapability => ({ enabled: true, reason: null, standardPlaybackEnabled: true }))
         },
         session,
         warmup: { play: vi.fn(async () => undefined), stop: vi.fn(), stopForBackground: vi.fn() },

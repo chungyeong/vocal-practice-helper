@@ -38,7 +38,7 @@ function songTemplate(id: string): PracticeTemplate {
 }
 
 const ENABLED: PitchShiftCapability = { enabled: true, reason: null, standardPlaybackEnabled: true };
-const DISABLED_A: PitchShiftCapability = { enabled: false, reason: 'preflight-failed', standardPlaybackEnabled: true };
+const DISABLED_A: PitchShiftCapability = { enabled: false, reason: 'insufficient-memory', standardPlaybackEnabled: true };
 
 function createLoaderHarness() {
   const templates = new Map<string, PracticeTemplate>([
@@ -47,7 +47,7 @@ function createLoaderHarness() {
     ['w', { ...songTemplate('w'), type: 'warmup' }]
   ]);
   const loads = new Map<string, Deferred<number>>();
-  const preflights: Array<Deferred<PitchShiftCapability>> = [];
+  const capabilities: PitchShiftCapability[] = [];
   const loadedBlobs: Blob[] = [];
   const blobFor = (id: string) => new Blob([id], { type: 'audio/mpeg' });
   const loadDeferred = (id: string) => {
@@ -87,11 +87,8 @@ function createLoaderHarness() {
         return loadDeferred(await blob.text()).promise;
       }),
       unload: vi.fn(),
-      preflightPitchShift: vi.fn(() => {
-        const preflight = createDeferred<PitchShiftCapability>();
-        preflights.push(preflight);
-        return preflight.promise;
-      })
+      // The static capability of the device; no processing trial decides it (redesign §4 R1-4 곡 바로 열기).
+      getPitchShiftCapability: vi.fn(() => capabilities.shift() ?? ENABLED)
     },
     startPractice,
     activateSong: vi.fn(),
@@ -99,7 +96,7 @@ function createLoaderHarness() {
     activateYouTubeSong: vi.fn(),
     locale: () => 'en' as const
   };
-  return { loader: createTemplateLoader(dependencies), dependencies, loadDeferred, preflights, startPractice, templates };
+  return { loader: createTemplateLoader(dependencies), dependencies, loadDeferred, capabilities, startPractice, templates };
 }
 
 async function flush(): Promise<void> {
@@ -117,31 +114,48 @@ describe('template loader identity (Playback lifecycle 11)', () => {
     await flush();
     harness.loadDeferred('b').resolve(120);
     await flush();
-    harness.preflights[0]?.resolve(ENABLED);
     await expect(openB).resolves.toMatchObject({ id: 'b' });
     harness.loadDeferred('a').resolve(120);
 
     await expect(openA).resolves.toBeNull();
     expect(harness.dependencies.activateSong).toHaveBeenCalledOnce();
     expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }), ENABLED);
-    expect(harness.preflights).toHaveLength(1);
   });
 
-  it('ignores the preflight of template A that finishes after template B was opened', async () => {
+  it('activates a saved song right after its decode with the capability the engine reports, without any processing trial', async () => {
     const harness = createLoaderHarness();
+    harness.capabilities.push(DISABLED_A);
 
     const openA = harness.loader.openTemplate('a');
     await flush();
     harness.loadDeferred('a').resolve(120);
+
+    await expect(openA).resolves.toMatchObject({ id: 'a' });
+    expect(harness.dependencies.audio.getPitchShiftCapability).toHaveBeenCalledOnce();
+    expect(harness.dependencies.activateSong).toHaveBeenCalledOnce();
+    expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), DISABLED_A);
+  });
+
+  it('activates an added song right after it is saved with the capability the engine reports', async () => {
+    const harness = createLoaderHarness();
+    harness.startPractice.mockResolvedValueOnce(songTemplate('n'));
+
+    await expect(harness.loader.startPractice({ source: new File(['n'], 'n.mp3') })).resolves.toMatchObject({ id: 'n' });
+
+    expect(harness.dependencies.activateSong).toHaveBeenCalledOnce();
+    expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ id: 'n' }), ENABLED);
+  });
+
+  it('activates nothing for template A when B was opened before A finished decoding', async () => {
+    const harness = createLoaderHarness();
+
+    const openA = harness.loader.openTemplate('a');
     await flush();
-    expect(harness.preflights).toHaveLength(1);
     const openB = harness.loader.openTemplate('b');
     await flush();
+    harness.loadDeferred('a').resolve(120);
     harness.loadDeferred('b').resolve(120);
-    await flush();
-    harness.preflights[1]?.resolve(ENABLED);
     await expect(openB).resolves.toMatchObject({ id: 'b' });
-    harness.preflights[0]?.resolve(DISABLED_A);
 
     await expect(openA).resolves.toBeNull();
     expect(harness.dependencies.activateSong).toHaveBeenCalledOnce();
@@ -188,7 +202,6 @@ describe('template loader identity (Playback lifecycle 11)', () => {
     await flush();
     harness.loadDeferred('b').resolve(120);
     await flush();
-    harness.preflights[0]?.resolve(ENABLED);
     await expect(openB).resolves.toMatchObject({ id: 'b' });
     started.resolve(songTemplate('a'));
 
@@ -206,7 +219,6 @@ describe('template loader identity (Playback lifecycle 11)', () => {
     const startB = harness.loader.startPractice({ source: new File(['b'], 'b.mp3') });
     started.resolve(songTemplate('b'));
     await flush();
-    harness.preflights[0]?.resolve(ENABLED);
     await expect(startB).resolves.toMatchObject({ id: 'b' });
     harness.loadDeferred('a').resolve(120);
 
@@ -241,7 +253,6 @@ describe('template opens in the loader generation (Playback lifecycle 11)', () =
     harness.loadDeferred('a').resolve(120);
 
     await expect(openA).resolves.toBeNull();
-    expect(harness.preflights).toHaveLength(0);
     expect(harness.dependencies.activateSong).not.toHaveBeenCalled();
   });
 
@@ -261,7 +272,6 @@ describe('template opens in the loader generation (Playback lifecycle 11)', () =
     harness.loader.cancelPending('a');
     harness.loadDeferred('b').resolve(120);
     await flush();
-    harness.preflights[0]?.resolve(ENABLED);
     await expect(openB).resolves.toMatchObject({ id: 'b' });
     expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }), ENABLED);
   });
@@ -276,7 +286,6 @@ describe('template opens in the loader generation (Playback lifecycle 11)', () =
     harness.loader.cancelPending('a');
     started.resolve(songTemplate('b'));
     await flush();
-    harness.preflights[0]?.resolve(ENABLED);
     await expect(startB).resolves.toMatchObject({ id: 'b' });
     expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }), ENABLED);
   });
@@ -305,7 +314,6 @@ describe('stale loader work with a slow store read (Playback lifecycle 11)', () 
     await flush();
     harness.loadDeferred('b').resolve(120);
     await flush();
-    harness.preflights[0]?.resolve(ENABLED);
 
     await expect(openB).resolves.toMatchObject({ id: 'b' });
     harness.loadDeferred('a').resolve(120);
@@ -325,7 +333,6 @@ describe('stale loader work with a slow store read (Playback lifecycle 11)', () 
     await flush();
     harness.loadDeferred('b').resolve(120);
     await flush();
-    harness.preflights[0]?.resolve(ENABLED);
     await expect(openB).resolves.toMatchObject({ id: 'b' });
     readW.resolve({ ...songTemplate('w'), type: 'warmup' });
 
@@ -348,7 +355,6 @@ describe('an open or edit that waits for pending saves first (Practice range fin
     await flush();
     harness.loadDeferred('a').resolve(120);
     await flush();
-    harness.preflights[0]?.resolve(ENABLED);
 
     await expect(openA).resolves.toMatchObject({ id: 'a' });
     expect(harness.dependencies.store.getTemplate).toHaveBeenCalledWith('a');
@@ -364,7 +370,6 @@ describe('an open or edit that waits for pending saves first (Practice range fin
     await flush();
     harness.loadDeferred('b').resolve(120);
     await flush();
-    harness.preflights[0]?.resolve(ENABLED);
     await expect(openB).resolves.toMatchObject({ id: 'b' });
     saves.resolve(undefined);
 

@@ -120,7 +120,7 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
     load: vi.fn(async () => 120),
     unload: vi.fn(),
     getWaveformPeaks: vi.fn(() => [0.1]),
-    preflightPitchShift: vi.fn(async () => ENABLED)
+    getPitchShiftCapability: vi.fn(() => ENABLED)
   };
   const wiring = createPracticeWiring({
     store: {
@@ -646,7 +646,7 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
         ensureYouTubeTemplate: noYouTubeSong,
         updateYouTubeSource: noYouTubeSong
       },
-      audio: { load: vi.fn(async () => 0), unload: vi.fn(), preflightPitchShift: vi.fn(async () => ENABLED) },
+      audio: { load: vi.fn(async () => 0), unload: vi.fn(), getPitchShiftCapability: vi.fn(() => ENABLED) },
       session: {
         playbackState: 'idle',
         setTemplate: vi.fn(),
@@ -1014,7 +1014,7 @@ describe('practice wiring for template deletion on the real store', () => {
       audio: {
         load: vi.fn(async () => 120),
         unload: vi.fn(),
-        preflightPitchShift: vi.fn(async () => ENABLED)
+        getPitchShiftCapability: vi.fn(() => ENABLED)
       },
       session: {
         playbackState: 'idle',
@@ -1090,7 +1090,7 @@ describe('practice wiring after a song was deleted with its recordings (redesign
       audio: {
         load: vi.fn(async () => 120),
         unload: vi.fn(),
-        preflightPitchShift: vi.fn(async () => ENABLED)
+        getPitchShiftCapability: vi.fn(() => ENABLED)
       },
       session: {
         playbackState: 'idle',
@@ -2513,7 +2513,7 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
       load: vi.fn(async () => 120),
       unload: vi.fn(),
       getWaveformPeaks: vi.fn(() => [0.1]),
-      preflightPitchShift: vi.fn(async () => ENABLED)
+      getPitchShiftCapability: vi.fn(() => ENABLED)
     };
     const session = {
       playbackState: 'idle' as const,
@@ -2740,7 +2740,7 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
 
     expect(song).toMatchObject({ name: 'YouTube動画', type: 'song', source: { kind: 'youtube', videoId: VIDEO, title: '', durationSec: 0, blobKey: null } });
     expect(harness.audio.load).not.toHaveBeenCalled();
-    expect(harness.audio.preflightPitchShift).not.toHaveBeenCalled();
+    expect(harness.audio.getPitchShiftCapability).not.toHaveBeenCalled();
     expect(harness.session.setTemplate).toHaveBeenLastCalledWith(song);
     expect(await harness.store.getSourceBlob(song.id)).toBeNull();
     // A second link of the same video opens that song; another video adds its own.
@@ -2782,7 +2782,7 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
     await flushPromises();
     expect(harness.fetchYouTubeTitle).toHaveBeenCalledOnce();
     expect(harness.audio.load).not.toHaveBeenCalled();
-    expect(harness.audio.preflightPitchShift).not.toHaveBeenCalled();
+    expect(harness.audio.getPitchShiftCapability).not.toHaveBeenCalled();
     expect(harness.session.setTemplate).toHaveBeenLastCalledWith(expect.objectContaining({ id: song.id }));
   });
 

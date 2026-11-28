@@ -149,7 +149,7 @@ async function openWarmupThroughWiring(root: HTMLElement) {
     audio: {
       load: vi.fn(async () => 0),
       unload: vi.fn(),
-      preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true }))
+      getPitchShiftCapability: vi.fn((): PitchShiftCapability => ({ enabled: true, reason: null, standardPlaybackEnabled: true }))
     },
     session: {
       playbackState: 'idle',

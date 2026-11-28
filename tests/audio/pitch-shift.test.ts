@@ -1,4 +1,4 @@
-import { assessPitchShiftCapability, queueSemitoneChange, verifyPitchShiftPreflight } from '../../src/audio/pitch-shift';
+import { assessPitchShiftCapability, queueSemitoneChange } from '../../src/audio/pitch-shift';
 
 interface QueuedTempoState {
   currentRate: number;
@@ -35,7 +35,7 @@ describe('tempo-preserving pitch-shift gate', () => {
     });
   });
 
-  it('allows the key-shift preflight when AudioWorklet is present and memory is sufficient', () => {
+  it('enables key shifting when AudioWorklet is present and memory is sufficient', () => {
     expect(assessPitchShiftCapability({ hasAudioWorklet: true, deviceMemoryGb: 4 })).toEqual({
       enabled: true,
       reason: null,
@@ -43,33 +43,15 @@ describe('tempo-preserving pitch-shift gate', () => {
     });
   });
 
-  it('disables key shifting when the required local processing trial fails', async () => {
-    await expect(
-      verifyPitchShiftPreflight(
-        { hasAudioWorklet: true, deviceMemoryGb: 8 },
-        async () => Promise.reject(new Error('processor timeout'))
-      )
-    ).resolves.toEqual({
-      enabled: false,
-      reason: 'preflight-failed',
-      standardPlaybackEnabled: true
-    });
-  });
-
-  it('exposes only finite machine-readable capability reasons across assessment and preflight', async () => {
+  it('exposes only finite machine-readable capability reasons', () => {
     const capabilities = [
       assessPitchShiftCapability({ hasAudioWorklet: false, deviceMemoryGb: 8 }),
-      assessPitchShiftCapability({ hasAudioWorklet: true, deviceMemoryGb: 2 }),
-      await verifyPitchShiftPreflight(
-        { hasAudioWorklet: true, deviceMemoryGb: 8 },
-        async () => Promise.reject(new Error('arbitrary external text'))
-      )
+      assessPitchShiftCapability({ hasAudioWorklet: true, deviceMemoryGb: 2 })
     ];
 
     expect(capabilities.map((capability) => capability.reason)).toEqual([
       'audio-worklet-unavailable',
-      'insufficient-memory',
-      'preflight-failed'
+      'insufficient-memory'
     ]);
     expect(capabilities.every((capability) => !/[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(capability.reason ?? ''))).toBe(true);
   });

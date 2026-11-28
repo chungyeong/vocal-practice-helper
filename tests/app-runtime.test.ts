@@ -1047,12 +1047,50 @@ describe('a key or tempo waiting for the next pass across a stop', () => {
     plays[1]?.result.reject(renderFailure());
     await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('render-failed'));
     expect(session.activeTempoRate).toBe(1);
+    expect(session.activeSemitoneShift).toBe(0);
 
     session.stop();
     expect(session.activeTempoRate).toBe(1);
     await session.start();
     await vi.waitFor(() => expect(plays).toHaveLength(3));
-    expect(playedAt(plays, 2)).toMatchObject({ semitoneShift: 1, tempoRate: 1 });
+    // B8: the key is demoted with the tempo.
+    expect(playedAt(plays, 2)).toMatchObject({ semitoneShift: 0, tempoRate: 1 });
+  });
+
+  it('demotes a failed render to the original key and 100%, so the next play starts unshifted', async () => {
+    const { port, plays } = createDeferredPort();
+    const onError = vi.fn();
+    const session = new LocalPracticeSession(port, onError);
+    session.setTemplate(songTemplate({ restSeconds: 0, semitoneShift: 2, tempoRate: 0.8 }));
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(1));
+    expect(playedAt(plays, 0)).toMatchObject({ semitoneShift: 2, tempoRate: 0.8 });
+    plays[0]?.result.reject(renderFailure());
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('render-failed'));
+
+    expect(session.activeSemitoneShift).toBe(0);
+    expect(session.activeTempoRate).toBe(1);
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(2));
+    expect(playedAt(plays, 1)).toMatchObject({ semitoneShift: 0, tempoRate: 1 });
+  });
+
+  it('drops a key queued during the failed render with the demotion', async () => {
+    const { port, plays } = createDeferredPort();
+    const onError = vi.fn();
+    const session = new LocalPracticeSession(port, onError);
+    session.setTemplate(songTemplate({ restSeconds: 0, semitoneShift: 2 }));
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(1));
+    session.changeSemitone(5);
+    plays[0]?.result.reject(renderFailure());
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('render-failed'));
+
+    session.stop();
+    expect(session.activeSemitoneShift).toBe(0);
+    await session.start();
+    await vi.waitFor(() => expect(plays).toHaveLength(2));
+    expect(playedAt(plays, 1)).toMatchObject({ semitoneShift: 0 });
   });
 
   it('keeps a render failure demotion of a tempo queued during the failed render through a later stop', async () => {

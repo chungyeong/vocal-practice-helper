@@ -333,7 +333,9 @@ export class LocalPracticeSession {
     this.endRun();
     this.audio.stop();
     if (reason === 'render-failed') {
-      // B8: a failed render demotes playback to the original tempo.
+      // B8: a failed render demotes playback to the original key and tempo; the song keeps the key and tempo it stores.
+      this.currentShift = 0;
+      this.queuedShift = null;
       this.currentTempo = 1;
       this.queuedTempo = null;
     }
