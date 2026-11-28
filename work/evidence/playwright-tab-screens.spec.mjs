@@ -317,7 +317,7 @@ test('keeps the Home title, the tiles, the tabs and the My songs heading on one 
     if (locale !== 'ko') {
       await chooseLanguage(page, locale);
     }
-    problems.push(...(await oneLineProblems(page, ['#home-title', '.start-tile > span', '.tab-button > span', '#new-start-title', '#recent-title'])).map((problem) => `${locale} home: ${problem}`));
+    problems.push(...(await oneLineProblems(page, ['#home-title', '.start-row-label', '.tab-button > span', '#new-start-title', '#recent-title'])).map((problem) => `${locale} home: ${problem}`));
     await tab(page, 'open-my-songs').click();
     await expect(page.locator('[data-song-row]')).toHaveCount(2);
     problems.push(...(await oneLineProblems(page, ['#my-songs-title > span', '.tab-button > span'])).map((problem) => `${locale} my songs: ${problem}`));

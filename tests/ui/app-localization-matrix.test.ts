@@ -150,9 +150,12 @@ describe('non-Korean locale coverage for the tabs, dialogs, result, and recovery
     const app = renderApp(root, { locale, languagePreference: locale, lastPracticeTemplateId: 'template-1' });
     app.setTemplates([createTemplate(), userWarmup()]);
 
-    for (const text of [copy.homeTitle, copy.resumeTitle, copy.resumeAction, copy.fileTile, copy.warmupTile, copy.freeSingTile, copy.recentTitle, copy.seeAll, copy.homeTab, copy.mySongsTab]) {
+    for (const text of [copy.homeTitle, copy.resumeAction, copy.fileTile, copy.warmupTile, copy.freeSingTile, copy.recentTitle, copy.seeAll, copy.homeTab, copy.mySongsTab]) {
       expect(root.textContent).toContain(text);
     }
+    // Redesign §12-2: the resume card's title is its accessible name, not a line of text.
+    expect(root.querySelector('[data-resume-card]')?.getAttribute('aria-label')).toBe(copy.resumeTitle);
+    expect(root.textContent).not.toContain(copy.resumeTitle);
     expectNoKoreanInterface(root);
   });
 

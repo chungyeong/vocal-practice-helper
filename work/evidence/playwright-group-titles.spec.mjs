@@ -82,7 +82,8 @@ test('sets every group title of Home, My songs, History and Settings in one 15 p
     expect({ fontSize: title.fontSize, fontWeight: title.fontWeight, color: title.color }, `${title.where} "${title.text}"`).toEqual({ fontSize: '15px', fontWeight: '700', color: INK });
   }
   // The resume card's label, then "구간" and "테이크".
-  expect(labels.map((label) => label.where)).toEqual(['Home', 'My songs', 'My songs']);
+  // Redesign §12-2: the resume card has no label line any more; the card labels left are My songs' group headings.
+  expect(labels.map((label) => label.where)).toEqual(['My songs', 'My songs']);
   for (const label of labels) {
     expect({ fontSize: label.fontSize, fontWeight: label.fontWeight }, `${label.where} "${label.text}"`).toEqual({ fontSize: '12px', fontWeight: '600' });
   }
