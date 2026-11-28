@@ -23,7 +23,7 @@ describe('responsive style contract', () => {
     expect(css).not.toContain('Noto Serif KR');
   });
 
-  // Redesign §4 R1-4: the song editor's analysis panel went with the editor; S4a's rerun is a plain sheet row.
+  // Redesign §4 R1-4: the song editor's analysis panel went with the editor and the automatic analysis went with S4a's rerun row.
   it('carries no styles for the removed manual reference-note editor and the song editor analysis panel', async () => {
     const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
 
@@ -119,12 +119,13 @@ describe('responsive style contract', () => {
       expect(css).toMatch(/\.lane-heading \.status-pill:empty\s*\{\s*visibility:\s*hidden;\s*\}/);
     });
 
-    it('shrinks the note beside the estimate badge and keeps the note row at the full-size note line height', async () => {
+    it('keeps the note row at the full-size note line height and carries no estimate badge styles', async () => {
       const css = (await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
 
       expect(/^\.lane-note\s*\{([^}]*)\}/m.exec(css)?.[1]).toMatch(/font-size:\s*var\(--lane-note-size\);[^}]*line-height:\s*1\.1;/);
       expect(/^\.lane-note-row\s*\{([^}]*)\}/m.exec(css)?.[1]).toMatch(/min-block-size:\s*calc\(1\.1 \* var\(--lane-note-size\)\);/);
-      expect(css).toMatch(/\.lane-note-row:has\(\.lane-badge\) \.lane-note\s*\{\s*font-size:\s*clamp\(1\.25rem, 6\.5vw, 2\.5rem\);\s*\}/);
+      expect(css).not.toContain('.lane-badge');
+      expect(css).not.toContain('data-take-summary-estimate');
     });
   });
 

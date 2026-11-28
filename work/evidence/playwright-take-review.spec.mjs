@@ -7,6 +7,7 @@ import { takeReviewCopy } from '../../src/i18n/catalog.ts';
 import { reviewTake } from '../../src/practice/take-review.ts';
 import { reviewAudioStartSec } from '../../src/practice/take-review-playback.ts';
 import { stepUntil } from './sheet-steppers.mjs';
+import { giveSongReference, manualReference } from './manual-reference.mjs';
 
 // Redesign 2026-11 §6 "R3-2 구현 기준" in the production build with the fake microphone: the S5 sheet rises over
 // Practice when the student pauses after a saved section take ("R3-1 개정: 녹음 모드"), plays the take from a spot, sings again, practises a spot as a
@@ -121,22 +122,6 @@ async function addSong(page, source) {
   await expect(playButton(page)).toBeEnabled();
 }
 
-/** The song's automatic reference is stored once its analysis is done; a take started earlier would copy none. */
-async function waitForReference(page) {
-  await expect.poll(() => page.evaluate(() => new Promise((resolve, reject) => {
-    const request = indexedDB.open('vocal-practice-helper');
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const all = request.result.transaction('templates', 'readonly').objectStore('templates').getAll();
-      all.onerror = () => reject(all.error);
-      all.onsuccess = () => {
-        request.result.close();
-        resolve(all.result.some((template) => template.type === 'song' && (template.referencePitches ?? []).length > 0));
-      };
-    };
-  })), { timeout: 20_000 }).toBe(true);
-}
-
 /** The recordings and the template as the app stored them, with every field a review needs. */
 function stored(page) {
   return page.evaluate(() => new Promise((resolve, reject) => {
@@ -209,7 +194,8 @@ async function recordTake(page) {
 async function songWithTake(page, { restSeconds = 2, seconds = 3 } = {}) {
   await page.goto('/');
   await addSong(page, tone(seconds));
-  await waitForReference(page);
+  // The app makes no reference of a song: the take copies the manual one the song is given.
+  await giveSongReference(page, manualReference([57], seconds));
   if (restSeconds !== 2) {
     await setRest(page, restSeconds);
   }
@@ -222,7 +208,7 @@ test.describe('the sheet of a saved take', () => {
       test.setTimeout(90_000);
       await page.goto('/');
       await addSong(page, tone(3));
-      await waitForReference(page);
+      await giveSongReference(page, manualReference([57], 3));
       if (restSeconds !== 2) {
         await setRest(page, restSeconds);
       }

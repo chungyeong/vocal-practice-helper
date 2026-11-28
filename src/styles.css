@@ -715,10 +715,9 @@ input, select {
 /* The note and the verdict sit in the lane heading, and the chart with its axis names starts below it, so the
    heading never covers the chart (redesign §5-1 R1-1, amended 2026-11-09). Whether the verdict sits below the note
    or beside it depends only on the width, never on the text (Practice feedback 14): below 44rem it has its own row;
-   from 44rem, where every note and status of the six locales fits beside the note and the estimate badge on one
-   line, it sits beside them. So at a given width the heading, and with it the chart, keeps its height while the
-   student sings; only a stacked status wider than the column wraps in its pill and moves the chart down. The
-   estimate badge sits beside the note in the first row. */
+   from 44rem, where every note and status of the six locales fits beside the note on one line, it sits beside it.
+   So at a given width the heading, and with it the chart, keeps its height while the student sings; only a stacked
+   status wider than the column wraps in its pill and moves the chart down. */
 .lane-heading { --lane-note-size: clamp(1.5rem, 8vw, 2.5rem); display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1) var(--space-3); }
 .lane-note-row { display: flex; align-items: center; gap: var(--space-2); max-inline-size: 100%; min-block-size: calc(1.1 * var(--lane-note-size)); }
 .lane-note-row .lane-note { flex: 0 1 auto; min-inline-size: 0; }
@@ -727,18 +726,10 @@ input, select {
   .lane-heading .lane-note-row { flex: 0 0 auto; }
 }
 .lane-note { max-inline-size: 100%; overflow: hidden; font-size: var(--lane-note-size); font-weight: 800; letter-spacing: -0.04em; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
-/* The estimate badge shares the note's row, so beside it the note takes a smaller size: at 320 px the longest
-   empty-state label (English `No pitch`, Spanish `Sin tono`) and the longest badge (`Estimated reference`,
-   `Referencia estimada`) leave about 22 px of the column spare, and still 16 px with the wider integer glyph
-   advances of Linux Chromium (Practice feedback 14). The badge keeps its size, so it stays legible and never
-   clips. The row keeps the line height of the full-size note, so the heading is as high with the badge as without
-   it. */
-.lane-note-row:has(.lane-badge) .lane-note { font-size: clamp(1.25rem, 6.5vw, 2.5rem); }
 /* A fixed line height keeps fallback glyphs such as ♯ from changing the pill height. */
 .lane-heading .status-pill { flex: 0 1 auto; max-inline-size: 100%; min-block-size: calc(1.4em + 2 * var(--space-2)); line-height: 1.4; white-space: normal; }
 /* A voiced frame without a target has no status (redesign §5-3 R1-2): the pill keeps its one-line height, unseen. */
 .lane-heading .status-pill:empty { visibility: hidden; }
-.lane-badge { flex: 0 0 auto; padding: 0 var(--space-2); border: var(--border-hairline) solid var(--color-focus-record); border-radius: var(--radius-round); background: var(--color-focus-surface); color: var(--color-focus-record); font-size: var(--text-xs); font-weight: 750; line-height: 1.6; }
 /* The chart takes the lane's content box below the heading; the SVG inside it adds nothing to its height. */
 .lane-chart-box { position: relative; flex: 1 1 auto; min-block-size: 0; }
 .lane-chart-box > svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; color: var(--color-focus-graph); }
@@ -881,7 +872,7 @@ input, select {
 .take-summary h3 { margin: var(--space-2) 0 0; font-size: var(--text-sm); }
 .take-summary p, .take-summary ol { margin: 0; }
 .take-summary ol { padding-inline-start: var(--space-5); }
-.take-summary [data-take-summary-not-enough], .take-summary [data-take-summary-estimate] { color: var(--color-ink-muted); }
+.take-summary [data-take-summary-not-enough] { color: var(--color-ink-muted); }
 .result-actions { flex-wrap: wrap; }
 
 .settings-page { display: grid; gap: var(--space-8); }

@@ -694,7 +694,6 @@ describe('the practice activity signal (§9.2)', () => {
           updateTemplatePlayback: async () => template,
           setLastPracticeTemplateId: async () => undefined,
           updateTemplateLastPracticedAt: async () => template,
-          updateTemplateReferencePitches: async () => template,
           replaceTemplateReferenceInSection: async (): Promise<never> => {
             throw new Error('This test writes no guide reference');
           },
@@ -708,9 +707,7 @@ describe('the practice activity signal (§9.2)', () => {
         audio: {
           load: vi.fn(async () => 0),
           unload: vi.fn(),
-          preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })),
-          // No analysis result: an opened song without a reference stays without one (redesign §4 R1-4).
-          analyzeReferencePitches: vi.fn(async () => [])
+          preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true }))
         },
         session: {
           playbackState: 'idle',
@@ -838,7 +835,6 @@ describe('the practice activity signal (§9.2)', () => {
           updateTemplatePlayback: async () => template,
           setLastPracticeTemplateId: async () => undefined,
           updateTemplateLastPracticedAt: async () => template,
-          updateTemplateReferencePitches: async () => template,
           replaceTemplateReferenceInSection: async (): Promise<never> => {
             throw new Error('This test writes no guide reference');
           },
@@ -852,9 +848,7 @@ describe('the practice activity signal (§9.2)', () => {
         audio: {
           load: vi.fn(async () => 180),
           unload: vi.fn(),
-          preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })),
-          // No analysis result: an opened song without a reference stays without one (redesign §4 R1-4).
-          analyzeReferencePitches: vi.fn(async () => [])
+          preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true }))
         },
         session,
         warmup: { play: vi.fn(async () => undefined), stop: vi.fn(), stopForBackground: vi.fn() },

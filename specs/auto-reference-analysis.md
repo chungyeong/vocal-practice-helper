@@ -1,6 +1,6 @@
 # Automatic local reference analysis
 
-Status: approved
+Status: superseded (2026-11-28) — the app no longer analyses songs and ignores stored `analysis` events; see redesign-2026-11.md §4 R1-4 "자동 기준 분석 제거".
 Scope: local song templates only
 
 ## Behaviour

@@ -350,7 +350,7 @@ describe('recommendKey', () => {
 });
 
 describe('referenceExtent', () => {
-  const event = (timeSec: number, midi: number | null, origin: 'analysis' | 'manual' = 'manual') => ({ timeSec, midi, origin });
+  const event = (timeSec: number, midi: number | null) => ({ timeSec, midi, origin: 'manual' as const });
 
   it('is the lowest and highest note of the whole song when there is no section, rests left out', () => {
     expect(referenceExtent([event(0, 60), event(1, null), event(2, 67), event(3, 55)], null)).toEqual({ lowest: 55, highest: 67 });
@@ -360,11 +360,6 @@ describe('referenceExtent', () => {
     const events = [event(0, 50), event(4, 62), event(6, 64), event(9, 70), event(12, 40)];
     expect(referenceExtent(events, { startSec: 5, endSec: 10 })).toEqual({ lowest: 62, highest: 70 });
     expect(referenceExtent(events, { startSec: 4, endSec: 6 })).toEqual({ lowest: 62, highest: 62 });
-  });
-
-  it('leaves a short analysis spike out as the take review does', () => {
-    const events = [event(0, 60, 'analysis'), event(1, 84, 'analysis'), event(1.1, 60, 'analysis'), event(2, 62, 'analysis')];
-    expect(referenceExtent(events, null)).toEqual({ lowest: 60, highest: 62 });
   });
 
   it('is null without a note: no events, only rests, or a section with none', () => {

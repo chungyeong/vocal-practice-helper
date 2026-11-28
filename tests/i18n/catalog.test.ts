@@ -29,7 +29,7 @@ const playbackFailureMessage = (catalogModule as unknown as {
   playbackFailureMessage?: PlaybackFailureMessage;
 }).playbackFailureMessage;
 
-type TargetStatus = { verdict: 'on-target' | 'high' | 'low'; targetNote: string; kind: 'warmup' | 'estimate' | 'manual' };
+type TargetStatus = { verdict: 'on-target' | 'high' | 'low'; targetNote: string; kind: 'warmup' | 'manual' };
 interface TakeSummaryCopyShape {
   title: string;
   shortVoice(seconds: number): string;
@@ -40,7 +40,6 @@ interface TakeSummaryCopyShape {
   sectionsTitle: string;
   section(side: 'high' | 'low', start: string, end: string): string;
   noSections: string;
-  estimateNote: string;
 }
 const targetPitchStatusMessage = (catalogModule as unknown as {
   targetPitchStatusMessage?: (locale: AppLocale, status: TargetStatus, octaveNotice?: 'octave-above' | 'octave-below' | null) => string;
@@ -249,7 +248,7 @@ describe('local interface translations', () => {
     // tests/i18n/pitch-heading-copy.json feeds the pitch heading fit e2e (Practice feedback and recorded review 14).
     const shared = JSON.parse(readFileSync('tests/i18n/pitch-heading-copy.json', 'utf8')) as {
       notes: string[];
-      locales: Record<AppLocale, Record<'notDetected' | 'waitingForInput' | 'analysingPitch' | 'nearlyInTune' | 'slightlySharp' | 'slightlyFlat' | 'target' | 'estimate' | 'onTarget' | 'high' | 'low' | 'octaveAbove' | 'octaveBelow', string>>;
+      locales: Record<AppLocale, Record<'notDetected' | 'waitingForInput' | 'analysingPitch' | 'nearlyInTune' | 'slightlySharp' | 'slightlyFlat' | 'target' | 'onTarget' | 'high' | 'low' | 'octaveAbove' | 'octaveBelow', string>>;
     };
     const runtimeKeys = {
       notDetected: '감지 전',
@@ -268,7 +267,7 @@ describe('local interface translations', () => {
         expect(localizeAppCopy(locale, source), `${locale} ${field}`).toBe(copy[field]);
       }
       for (const targetNote of shared.notes) {
-        for (const [kind, label] of [['warmup', copy.target], ['estimate', copy.estimate]] as const) {
+        for (const [kind, label] of [['warmup', copy.target], ['manual', copy.target]] as const) {
           for (const [verdict, field] of Object.entries(verdicts) as [TargetStatus['verdict'], (typeof verdicts)[TargetStatus['verdict']]][]) {
             expect(targetPitchStatusMessage?.(locale, { verdict, targetNote, kind })).toBe(`${label} ${targetNote} · ${copy[field]}`);
           }
@@ -277,15 +276,6 @@ describe('local interface translations', () => {
           expect(targetPitchStatusMessage?.(locale, { verdict: 'low', targetNote, kind }, 'octave-below')).toBe(`${label} ${targetNote} · ${copy.octaveBelow}`);
         }
       }
-    }
-  });
-
-  it('words the estimate badge the pitch heading fit e2e places beside the note like the estimate label it measures', () => {
-    // The e2e puts a badge of the shared `estimate` text in the heading's first row (redesign §5-1 R1-1).
-    const shared = JSON.parse(readFileSync('tests/i18n/pitch-heading-copy.json', 'utf8')) as { locales: Record<AppLocale, { estimate: string }> };
-
-    for (const [locale, copy] of Object.entries(shared.locales) as [AppLocale, { estimate: string }][]) {
-      expect(practiceScreenCopy(locale).estimateBadge, locale).toBe(copy.estimate);
     }
   });
 
@@ -575,24 +565,24 @@ describe('local interface translations', () => {
       return { verdict, targetNote, kind };
     }
 
-    it('words the targeted status in English, naming the target and labelling an estimate', () => {
+    it('words the targeted status in English, naming the target', () => {
       expect(typeof targetPitchStatusMessage).toBe('function');
       expect(VERDICTS.map((verdict) => targetPitchStatusMessage?.('en', status(verdict)))).toEqual([
         'Target A4 · on pitch',
         'Target A4 · high',
         'Target A4 · low'
       ]);
-      expect(targetPitchStatusMessage?.('en', status('high', 'estimate', 'C♯4'))).toBe('Estimated reference C♯4 · high');
+      expect(targetPitchStatusMessage?.('en', status('high', 'manual', 'C♯4'))).toBe('Target C♯4 · high');
       expect(targetPitchStatusMessage?.('ko', status('on-target'))).toBe('목표 A4 · 맞음');
-      expect(targetPitchStatusMessage?.('ko', status('low', 'estimate'))).toBe('추정 기준 A4 · 낮음');
+      expect(targetPitchStatusMessage?.('ko', status('low', 'manual'))).toBe('목표 A4 · 낮음');
     });
 
-    it.each(LOCALES)('names the target note and tells on target, high and low apart in %s, labelling only an estimate as one', (locale) => {
+    it.each(LOCALES)('names the target note and tells on target, high and low apart in %s', (locale) => {
       const message = (verdict: TargetStatus['verdict'], kind: TargetStatus['kind'] = 'warmup') => targetPitchStatusMessage?.(locale, status(verdict, kind)) ?? '';
       const english = (verdict: TargetStatus['verdict'], kind: TargetStatus['kind'] = 'warmup') => targetPitchStatusMessage?.('en', status(verdict, kind)) ?? '';
 
       for (const verdict of VERDICTS) {
-        for (const kind of ['warmup', 'estimate', 'manual'] as const) {
+        for (const kind of ['warmup', 'manual'] as const) {
           expect(message(verdict, kind)).toContain('A4');
           if (locale === 'ko') {
             expect(message(verdict, kind)).toMatch(HANGUL);
@@ -603,7 +593,6 @@ describe('local interface translations', () => {
             expect(message(verdict, kind)).not.toBe(english(verdict, kind));
           }
         }
-        expect(message(verdict, 'estimate')).not.toBe(message(verdict, 'warmup'));
         expect(message(verdict, 'manual')).toBe(message(verdict, 'warmup'));
       }
       expect(new Set(VERDICTS.map((verdict) => message(verdict))).size).toBe(3);
@@ -629,7 +618,6 @@ describe('local interface translations', () => {
         ], locale).toEqual(expected[locale]);
         expect(targetPitchStatusMessage?.(locale, status('high'), null)).toBe(targetPitchStatusMessage?.(locale, status('high')));
       }
-      expect(targetPitchStatusMessage?.('ko', status('low', 'estimate'), 'octave-below')).toBe('추정 기준 A4 · 한 옥타브 아래로 부르고 있어요');
     });
 
     it.each(LOCALES)('shows the targeted status on the recording overlay in %s, and the nearest-note status without one', (locale) => {
@@ -653,7 +641,7 @@ describe('local interface translations', () => {
       }
     });
 
-    it('words the English take summary with its numbers and the estimate caveat', () => {
+    it('words the English take summary with its numbers', () => {
       expect(typeof takeSummaryCopy).toBe('function');
       const copy = takeSummaryCopy?.('en');
       expect(copy?.title).toBe('Take summary');
@@ -664,7 +652,6 @@ describe('local interface translations', () => {
       expect(copy?.meanDeviation(12)).toBe('Average deviation: 12 cents');
       expect(copy?.section('high', '0:12', '0:13')).toBe('0:12–0:13 high');
       expect(copy?.section('low', '1:02', '1:05')).toBe('1:02–1:05 low');
-      expect(copy?.estimateNote).toBe('Measured against an automatic estimate of the song, not an exact grade.');
     });
 
     it.each(LOCALES)('writes every take summary line in %s with its numbers kept and without pasted English', (locale) => {
@@ -683,8 +670,7 @@ describe('local interface translations', () => {
         sectionsTitle: copy.sectionsTitle,
         high: copy.section('high', '0:12', '0:13'),
         low: copy.section('low', '0:12', '0:13'),
-        noSections: copy.noSections,
-        estimateNote: copy.estimateNote
+        noSections: copy.noSections
       };
       const englishLines = {
         title: english.title,
@@ -696,8 +682,7 @@ describe('local interface translations', () => {
         sectionsTitle: english.sectionsTitle,
         high: english.section('high', '0:12', '0:13'),
         low: english.section('low', '0:12', '0:13'),
-        noSections: english.noSections,
-        estimateNote: english.estimateNote
+        noSections: english.noSections
       };
 
       expect(lines.onTarget).toContain('87');
@@ -771,7 +756,7 @@ describe('practice range fine-tune copy (Practice range fine-tune 1, 3, 4)', () 
 });
 
 // Redesign 2026-11 §5-3 "R1-2 구현 기준": the Practice verdict pill names the target in every step, words
-// the four steps the same way in all six languages and labels an automatic-analysis estimate as one.
+// the four steps the same way in all six languages.
 describe('the Practice live verdict copy', () => {
   const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const satisfies readonly AppLocale[];
   const VERDICTS = {
@@ -806,30 +791,28 @@ describe('the Practice live verdict copy', () => {
   });
 
   it('says the target alone before a verdict, and the target with the step after one', () => {
-    const status = (verdict: LiveVerdict | null) => practiceTargetStatus('ko', { targetName: '2옥 레 · D4', estimate: false, verdict, octave: null });
+    const status = (verdict: LiveVerdict | null) => practiceTargetStatus('ko', { targetName: '2옥 레 · D4', verdict, octave: null });
 
     expect(status(null)).toBe('목표 2옥 레 · D4');
     expect(status(VERDICTS.slightlyHigh)).toBe('목표 2옥 레 · D4 · 살짝 높아요');
     expect(status(VERDICTS.otherLow)).toBe('목표 2옥 레 · D4 · 다른 음이에요');
   });
 
-  it.each(LOCALES)('labels an estimate as the estimated reference in %s, in place of the target label', (locale) => {
-    const [estimateLabel, targetLabel] = {
-      ko: ['추정 기준', '목표'], en: ['Estimated reference', 'Target'], ja: ['推定基準', '目標'],
-      'zh-CN': ['估计参考', '目标'], 'zh-TW': ['估計參考', '目標'], es: ['Referencia estimada', 'Objetivo']
+  it.each(LOCALES)('labels the target of every verdict in %s with the target label', (locale) => {
+    const targetLabel = {
+      ko: '목표', en: 'Target', ja: '目標', 'zh-CN': '目标', 'zh-TW': '目標', es: 'Objetivo'
     }[locale];
     const [on] = WORDS[locale];
 
-    expect(practiceTargetStatus(locale, { targetName: 'D4', estimate: true, verdict: VERDICTS.on, octave: null })).toBe(`${estimateLabel} D4 · ${on}`);
-    expect(practiceTargetStatus(locale, { targetName: 'D4', estimate: true, verdict: null, octave: null })).toBe(`${estimateLabel} D4`);
-    expect(practiceTargetStatus(locale, { targetName: 'D4', estimate: false, verdict: VERDICTS.on, octave: null })).toBe(`${targetLabel} D4 · ${on}`);
+    expect(practiceTargetStatus(locale, { targetName: 'D4', verdict: VERDICTS.on, octave: null })).toBe(`${targetLabel} D4 · ${on}`);
+    expect(practiceTargetStatus(locale, { targetName: 'D4', verdict: null, octave: null })).toBe(`${targetLabel} D4`);
   });
 
   it('shows the octave notice in place of the verdict', () => {
-    expect(practiceTargetStatus('ko', { targetName: '2옥 레 · D4', estimate: false, verdict: VERDICTS.otherLow, octave: 'octave-below' }))
+    expect(practiceTargetStatus('ko', { targetName: '2옥 레 · D4', verdict: VERDICTS.otherLow, octave: 'octave-below' }))
       .toBe('목표 2옥 레 · D4 · 한 옥타브 아래로 부르고 있어요');
-    expect(practiceTargetStatus('en', { targetName: 'D4', estimate: true, verdict: null, octave: 'octave-above' }))
-      .toBe('Estimated reference D4 · an octave high');
+    expect(practiceTargetStatus('en', { targetName: 'D4', verdict: null, octave: 'octave-above' }))
+      .toBe('Target D4 · an octave high');
   });
 
   it('never uses the nearest-semitone words of a frame without a target', () => {
@@ -1124,14 +1107,14 @@ describe('saved section and resume copy (redesign §5-5 R1-3)', () => {
   });
 });
 
-// Redesign 2026-11 §4 "R1-4 구현 기준": the failure lines and the progress of the automatic reference and the recent
-// practice time, and the names a song added from a file and the built-in warm-up get, in all six languages.
-describe('automatic reference, recent practice time and library name copy (redesign §4 R1-4)', () => {
+// Redesign 2026-11 §4 "R1-4 구현 기준": the failure line of the recent practice time, and the names a song added from a
+// file and the built-in warm-up get, in all six languages.
+describe('recent practice time and library name copy (redesign §4 R1-4)', () => {
   const KOREAN = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
   const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const;
   const OTHER_LOCALES = ['ja', 'zh-CN', 'zh-TW', 'es'] as const;
-  const FAILURE_KEYS = ['last-practiced-save-failed', 'reference-save-failed', 'reference-analysis-failed'] as const;
-  const feedback = uiFeedbackMessage as (locale: AppLocale, key: string, parameters?: { percent?: number }) => string;
+  const FAILURE_KEYS = ['last-practiced-save-failed'] as const;
+  const feedback = uiFeedbackMessage as (locale: AppLocale, key: string) => string;
 
   it.each(FAILURE_KEYS)('words the %s failure in every locale without Hangul or pasted English outside Korean', (key) => {
     const english = feedback('en', key);
@@ -1145,7 +1128,7 @@ describe('automatic reference, recent practice time and library name copy (redes
     }
   });
 
-  it('keeps the new failures apart from each other and from the last practice failure in every locale', () => {
+  it('keeps the recent practice time failure apart from the last practice failure in every locale', () => {
     for (const locale of LOCALES) {
       const texts = [...FAILURE_KEYS, 'last-practice-save-failed'].map((key) => feedback(locale, key));
       expect(new Set(texts).size, locale).toBe(texts.length);
@@ -1154,23 +1137,8 @@ describe('automatic reference, recent practice time and library name copy (redes
 
   it('uses the Korean wording of the SDD', () => {
     expect(feedback('ko', 'last-practiced-save-failed')).toBe('최근 연습 시각을 저장하지 못했어요');
-    expect(feedback('ko', 'reference-save-failed')).toBe('기준을 저장하지 못했어요');
-    expect(feedback('ko', 'reference-analysis-failed')).toBe('기준을 만들지 못했어요');
-    expect(feedback('ko', 'reference-analysis-progress', { percent: 42 })).toBe('기준 만드는 중 42%');
     expect(newSongName('ko')).toBe('새 곡');
     expect(builtinWarmupName('ko')).toBe('기본 목 풀기');
-  });
-
-  it.each(LOCALES)('writes the analysis progress with its whole percent in %s', (locale) => {
-    const at7 = feedback(locale, 'reference-analysis-progress', { percent: 7 });
-    expect(at7).toContain('7%');
-    expect(at7).not.toBe(feedback(locale, 'reference-analysis-progress', { percent: 8 }));
-    if (locale !== 'ko') {
-      expect(at7).not.toMatch(KOREAN);
-    }
-    if (locale !== 'en') {
-      expect(at7).not.toBe(feedback('en', 'reference-analysis-progress', { percent: 7 }));
-    }
   });
 
   it('names a new song and the built-in warm-up in every locale without Hangul or pasted English outside Korean', () => {

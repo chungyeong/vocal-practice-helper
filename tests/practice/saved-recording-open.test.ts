@@ -240,7 +240,7 @@ describe('opening a saved recording from Settings shows the result view of that 
     const targeted = Array.from({ length: 20 }, (_, index): DetectedPitch => ({
       ...pitch(812_400 + index * 100, 'A4', 440),
       cents: index < 12 ? 10 : 40,
-      target: { midi: 69, kind: 'estimate' }
+      target: { midi: 69, kind: 'manual' }
     }));
     const { store } = await openStore();
     const finalized = await finalizeRecording(store, 'targeted-take', { pitchSamples: targeted });
@@ -255,7 +255,7 @@ describe('opening a saved recording from Settings shows the result view of that 
 
     expect(root.querySelector('[data-take-summary]')?.getAttribute('data-take-summary')).toBe('summary');
     expect(root.querySelector('[data-take-summary-on-target]')?.textContent).toBe('Within ±25 cents of the target: 58%');
-    expect(root.querySelector('[data-take-summary-estimate]')).not.toBeNull();
+    expect(root.querySelector('[data-take-summary-estimate]')).toBeNull();
     expect(root.querySelector('[data-take-summary]')?.innerHTML).toBe(justRecorded.querySelector('[data-take-summary]')?.innerHTML);
   });
 

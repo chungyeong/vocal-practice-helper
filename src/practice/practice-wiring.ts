@@ -1,5 +1,4 @@
 import type { LocalPracticeSession, PracticeStartInput } from '../app-runtime';
-import type { LocalAudioEngine } from '../audio/engine';
 import type { PitchTarget } from '../audio/pitch';
 import { createWarmupSchedule, type WarmupAudioEngine, type WarmupScheduleNote } from '../audio/warmup-engine';
 import { songNameFromFileName } from '../domain/library';
@@ -11,8 +10,7 @@ import { isYouTubeTemplate, type LocalPracticeStore, type PracticeTemplate } fro
 import type { LocalPracticeApp, RenderAppOptions, SavedWithStaleList } from '../ui/app';
 import { stopPracticeLifecycle } from './lifecycle';
 import type { PracticeProgressPresenter } from './practice-progress-presenter';
-import { startReferenceAnalysis, withAnalysisEvents, type ReferenceAnalysisRun } from './reference-analysis-controller';
-import { dropShortReferenceExcursions, hasReferenceNoteInSection, type ReferencePitchEvent } from './reference-pitch';
+import { hasReferenceNoteInSection } from './reference-pitch';
 import { resolveFrameTarget } from './target-pitch';
 import { createTemplateLoader, type TemplateLoaderDependencies } from './template-loader';
 
@@ -20,18 +18,17 @@ export type PracticeWiringView = Pick<
   LocalPracticeApp,
   | 'setPitchShiftCapability' | 'setPlaybackFailure' | 'setPlaybackState' | 'setPracticePass' | 'setRestCountdown' | 'setTemplates' | 'setWarmupTargetNote'
   | 'setWarmupRunActive' | 'setLastPracticeTemplateId' | 'showLastPracticeSaveFailure'
-  | 'setReferenceAnalysisProgress' | 'setPracticeReference' | 'showPracticeVisitFailure' | 'updatePracticeSong'
+  | 'setPracticeReference' | 'showPracticeVisitFailure' | 'updatePracticeSong'
 >;
 
 export interface PracticeWiringDependencies {
   store: TemplateLoaderDependencies['store'] & Pick<
     LocalPracticeStore,
     | 'listTemplates' | 'deleteTemplate' | 'updateTemplateSegment' | 'updateTemplateSections' | 'updateTemplatePlayback'
-    | 'setLastPracticeTemplateId' | 'updateTemplateLastPracticedAt' | 'updateTemplateReferencePitches' | 'updateYouTubeSource'
+    | 'setLastPracticeTemplateId' | 'updateTemplateLastPracticedAt' | 'updateYouTubeSource'
     | 'replaceTemplateReferenceInSection' | 'removeTemplateReferenceOrigin'
   >;
-  /** The song engine; it also analyses the decoded song for its automatic reference (redesign §4 R1-4). */
-  audio: TemplateLoaderDependencies['audio'] & Pick<LocalAudioEngine, 'analyzeReferencePitches'>;
+  audio: TemplateLoaderDependencies['audio'];
   session: Pick<
     LocalPracticeSession,
     'playbackState' | 'setTemplate' | 'start' | 'pause' | 'resume' | 'pauseForBackground' | 'stop' | 'changeSemitone' | 'changeTempo' | 'updateSegment'
@@ -77,7 +74,6 @@ export type PracticeWiringHandlers = Required<Pick<
   | 'onAddYouTubeSong'
   | 'onStartFreeSing'
   | 'onOpenTemplateWithRange'
-  | 'onRerunReferenceAnalysis'
   | 'onPracticeTemplateOpened'
   | 'onPracticeVisitEnded'
   | 'onSaveTakeGuide'
@@ -110,9 +106,9 @@ export interface PracticeWiring {
 
 /**
  * What a change saves to its template: the range, the saved sections, the key or the tempo (redesign §5-5 R1-3), the
- * recent practice time or the reference (redesign §4 R1-4).
+ * recent practice time (redesign §4 R1-4) or what the YouTube player or oEmbed told of a song.
  */
-type SaveKind = 'range' | 'sections' | 'key' | 'tempo' | 'last-practiced' | 'reference' | 'duration' | 'title';
+type SaveKind = 'range' | 'sections' | 'key' | 'tempo' | 'last-practiced' | 'duration' | 'title';
 
 type SaveResult = PracticeTemplate | SavedWithStaleList | 'superseded';
 
@@ -139,10 +135,6 @@ interface TemplateSaves {
  */
 interface PracticeVisit {
   templateId: string;
-  /** The automatic reference analysis running in this visit, aborted when the visit ends. */
-  analysis: ReferenceAnalysisRun | null;
-  /** The reference this visit's analysis applied; a save of another field of the song never drops it. */
-  reference: ReferencePitchEvent[] | null;
 }
 
 function templateSavesOf(template: PracticeTemplate): TemplateSaves {
@@ -150,7 +142,7 @@ function templateSavesOf(template: PracticeTemplate): TemplateSaves {
     storedSegment: template.segment,
     storedSemitoneShift: template.semitoneShift,
     storedTempoRate: template.tempoRate ?? 1,
-    latest: { range: 0, sections: 0, key: 0, tempo: 0, 'last-practiced': 0, reference: 0, duration: 0, title: 0 },
+    latest: { range: 0, sections: 0, key: 0, tempo: 0, 'last-practiced': 0, duration: 0, title: 0 },
     pending: 0,
     settled: Promise.resolve()
   };
@@ -166,9 +158,6 @@ function templateSavesOf(template: PracticeTemplate): TemplateSaves {
 export function createPracticeWiring(dependencies: PracticeWiringDependencies): PracticeWiring {
   const { store, session, warmup, view, progress } = dependencies;
   let currentTemplate: PracticeTemplate | null = null;
-  // The current template's references with short excursions dropped, for
-  // judging; the template itself keeps the stored events (redesign §9.6).
-  let judgedReferences: ReferencePitchEvent[] = [];
   let requestedSemitone = 0;
   // The warm-up note from its start until the next note, the pass rest, the
   // end or a stop of the warm-up, a replay or another template.
@@ -177,10 +166,6 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
   const setWarmupTarget = (note: string | null) => {
     warmupTargetNote = note;
     view().setWarmupTargetNote(note);
-  };
-  const makeCurrent = (template: PracticeTemplate) => {
-    currentTemplate = template;
-    judgedReferences = dropShortReferenceExcursions(template.referencePitches ?? []);
   };
   // Counts the warm-up plays; a failure of a play a newer one superseded leaves the newer run alone.
   let warmupPlays = 0;
@@ -225,7 +210,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     activateSong: (template, capability) => {
       view().setPitchShiftCapability(capability);
       requestedSemitone = template.semitoneShift;
-      makeCurrent(template);
+      currentTemplate = template;
       setWarmupTarget(null);
       session.setTemplate(template);
       // Opens wait for pending saves, so the activated template holds the stored range, key and tempo.
@@ -234,12 +219,12 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       }
     },
     activateWarmup: (template) => {
-      makeCurrent(template);
+      currentTemplate = template;
       setWarmupTarget(null);
     },
     activateYouTubeSong: (template) => {
       requestedSemitone = template.semitoneShift;
-      makeCurrent(template);
+      currentTemplate = template;
       setWarmupTarget(null);
       session.setTemplate(template);
       if (!templateSaves.get(template.id)?.pending) {
@@ -468,21 +453,13 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     if (currentTemplate?.id !== template.id) {
       return false;
     }
-    // A save of another field returns the stored song: the reference this visit applied stays (redesign §4 R1-4).
-    const applied = visit?.templateId === template.id ? visit.reference : null;
-    makeCurrent(applied ? { ...template, referencePitches: applied } : template);
+    currentTemplate = template;
     return true;
   };
-  /** Ends the current Practice visit, if any: its analysis stops at its next batch boundary and saves nothing. */
+  /** Ends the current Practice visit, if any, with the temporary range of it. */
   const endVisit = () => {
-    const ended = visit;
     visit = null;
     temporary = null;
-    if (ended?.analysis) {
-      ended.analysis.abort();
-      ended.analysis = null;
-      view().setReferenceAnalysisProgress(null);
-    }
   };
   /** Saves when the template of a visit was opened, writing only that field (redesign §4 R1-4 최근 연습 시각). */
   const saveLastPracticedAt = (template: PracticeTemplate, opened: PracticeVisit) => {
@@ -493,57 +470,6 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
           view().showPracticeVisitFailure('last-practiced-save-failed');
         }
       });
-  };
-  /**
-   * Uses an analysis result in the visit at once, for the lane, the badge and the targets of the pass playing now,
-   * and saves it through the song's saves; a failed save keeps it in the visit and says so (redesign §4 R1-4).
-   */
-  const applyReference = (song: PracticeTemplate, target: PracticeVisit, reference: ReferencePitchEvent[]) => {
-    target.reference = reference;
-    makeCurrent({ ...song, referencePitches: reference });
-    view().setPracticeReference(song.id, reference);
-    void queueSave(song.id, savesOf(song), 'reference', () => store.updateTemplateReferencePitches(song.id, reference, Date.now()), () => undefined, () => undefined)
-      .catch(() => {
-        if (visit === target) {
-          view().showPracticeVisitFailure('reference-save-failed');
-        }
-      });
-  };
-  /**
-   * Analyses the song of a visit on the device (redesign §4 R1-4 자동 기준 분석). Its result replaces the analysis
-   * events of the reference the visit uses and keeps the manual ones; a result without events changes nothing. A
-   * visit that ended meanwhile gets nothing; a failure is said once and not retried in the visit.
-   */
-  const analyse = (target: PracticeVisit) => {
-    const run = startReferenceAnalysis(
-      (options) => dependencies.audio.analyzeReferencePitches(options),
-      (percent) => view().setReferenceAnalysisProgress(percent)
-    );
-    target.analysis = run;
-    const settle = () => {
-      target.analysis = null;
-      view().setReferenceAnalysisProgress(null);
-    };
-    void run.result.then(
-      (events) => {
-        if (events === null || visit !== target) {
-          return;
-        }
-        settle();
-        const song = currentTemplate;
-        if (events.length === 0 || song?.id !== target.templateId) {
-          return;
-        }
-        applyReference(song, target, withAnalysisEvents(song.referencePitches ?? [], events, song.source.durationSec));
-      },
-      () => {
-        if (visit !== target) {
-          return;
-        }
-        settle();
-        view().showPracticeVisitFailure('reference-analysis-failed');
-      }
-    );
   };
   /**
    * Saves a field the YouTube player or oEmbed told of a song through its saves (redesign §7 R2-1), and shows the
@@ -732,7 +658,6 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       endVisit();
       loader.cancelPending();
       currentTemplate = null;
-      judgedReferences = [];
       setWarmupTarget(null);
     },
     // A section or the whole song picked in 내 곡 is saved as the current range first; the open waits for it and for
@@ -760,28 +685,19 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       })();
       return loader.openTemplate(templateId, { awaitBefore: rangeSaved });
     },
-    onRerunReferenceAnalysis: () => {
-      const song = currentTemplate;
-      if (visit && !visit.analysis && song?.type === 'song' && !isYouTubeTemplate(song) && song.id === visit.templateId) {
-        analyse(visit);
-      }
-    },
-    // Practice shows the template now: a visit starts with its recent practice time and, for a song without any
-    // reference event, its automatic reference (redesign §4 R1-4). A template that is not current is no visit.
+    // Practice shows the template now: a visit starts with its recent practice time. A template that is not current is
+    // no visit. A song is never analysed for a reference (redesign §4 R1-4 자동 기준 분석 제거).
     onPracticeTemplateOpened: (templateId) => {
       const template = currentTemplate;
       if (template?.id !== templateId) {
         return;
       }
       endVisit();
-      const opened: PracticeVisit = { templateId, analysis: null, reference: null };
+      const opened: PracticeVisit = { templateId };
       visit = opened;
       saveLastPracticedAt(template, opened);
-      // A YouTube song is never analysed, nor is the file song decoded before it (redesign §7 R2-1 기준선).
       if (isYouTubeTemplate(template)) {
         fetchMissingTitle(template);
-      } else if (template.type === 'song' && (template.referencePitches?.length ?? 0) === 0) {
-        analyse(opened);
       }
     },
     onPracticeVisitEnded: endVisit,
@@ -828,7 +744,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       const songWithKnownKey = currentTemplate?.type === 'song' && activeShift !== undefined;
       return resolveFrameTarget({
         warmupTargetNote,
-        referencePitches: songWithKnownKey ? judgedReferences : [],
+        referencePitches: songWithKnownKey ? currentTemplate?.referencePitches ?? [] : [],
         sourceTimeSec,
         semitoneShift: songWithKnownKey ? activeShift() : 0
       });

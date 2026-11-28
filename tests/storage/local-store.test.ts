@@ -570,7 +570,7 @@ describe('LocalPracticeStore', () => {
     const draft = createDraft({ id: 'targeted-recording' });
     const samples = [
       { timestampMs: 0, frequencyHz: 440, note: 'A4', cents: 3, confidence: 0.9, voiced: true, target: { midi: 69, kind: 'warmup' as const } },
-      { timestampMs: 100, frequencyHz: 440, note: 'A4', cents: 3, confidence: 0.9, voiced: true, target: { midi: 71, kind: 'estimate' as const } },
+      { timestampMs: 100, frequencyHz: 440, note: 'A4', cents: 3, confidence: 0.9, voiced: true, target: { midi: 71, kind: 'manual' as const } },
       { timestampMs: 200, frequencyHz: 440, note: 'A4', cents: 3, confidence: 0.9, voiced: true, target: null },
       { timestampMs: 300, frequencyHz: 440, note: 'A4', cents: 3, confidence: 0.9, voiced: true, target: { midi: Number.NaN, kind: 'warmup' as const } }
     ];
@@ -706,11 +706,11 @@ describe('LocalPracticeStore', () => {
     // Unsorted as stored: duplicate times, a gap, and non-finite times
     // (NaN and a negative infinity) that must stay after every finite time.
     const storedEvents: NonNullable<PracticeTemplate['referencePitches']> = [
-      { timeSec: 5, midi: 64, origin: 'analysis', confidence: 0.8 },
+      { timeSec: 5, midi: 64, origin: 'manual', confidence: 0.8 },
       { timeSec: Number.NaN, midi: 61 },
       { timeSec: 1, midi: 60 },
       { timeSec: Number.NEGATIVE_INFINITY, midi: 62 },
-      { timeSec: 3, midi: null, origin: 'analysis' },
+      { timeSec: 3, midi: null, origin: 'take' },
       { timeSec: 1, midi: 67 },
       { timeSec: 0.25, midi: 59 }
     ];
@@ -718,8 +718,8 @@ describe('LocalPracticeStore', () => {
       { timeSec: 0.25, midi: 59 },
       { timeSec: 1, midi: 60 },
       { timeSec: 1, midi: 67 },
-      { timeSec: 3, midi: null, origin: 'analysis' },
-      { timeSec: 5, midi: 64, origin: 'analysis', confidence: 0.8 },
+      { timeSec: 3, midi: null, origin: 'take' },
+      { timeSec: 5, midi: 64, origin: 'manual', confidence: 0.8 },
       { timeSec: Number.NaN, midi: 61 },
       { timeSec: Number.NEGATIVE_INFINITY, midi: 62 }
     ];
@@ -770,6 +770,87 @@ describe('LocalPracticeStore', () => {
       const stored = await readStoredRecord('unsorted-reference');
       expect(stored?.loopCount).toBe(6);
       expect(stored?.referencePitches).toEqual(storedEvents);
+    });
+  });
+
+  // Redesign 2026-11 §4 "R1-4 구현 기준" 자동 기준 분석 제거: a stored `analysis` event is left out of every returned template,
+  // while the stored record keeps it.
+  describe('stored analysis reference events are not read', () => {
+    const analysisAndManual: NonNullable<PracticeTemplate['referencePitches']> = [
+      { timeSec: 4, midi: 64, origin: 'analysis', confidence: 0.8 },
+      { timeSec: 1, midi: 60, origin: 'manual' },
+      { timeSec: 3, midi: null, origin: 'analysis' },
+      { timeSec: 6, midi: 67, origin: 'take' },
+      { timeSec: 2, midi: 62, origin: 'manual' }
+    ];
+    const readable: NonNullable<PracticeTemplate['referencePitches']> = [
+      { timeSec: 1, midi: 60, origin: 'manual' },
+      { timeSec: 2, midi: 62, origin: 'manual' },
+      { timeSec: 6, midi: 67, origin: 'take' }
+    ];
+
+    async function readStoredRecord(id: string): Promise<PracticeTemplate | undefined> {
+      const database = (store as unknown as { database: IDBDatabase }).database;
+      const transaction = database.transaction('templates', 'readonly');
+      return new Promise((resolve, reject) => {
+        const request = transaction.objectStore('templates').get(id);
+        request.onsuccess = () => resolve(request.result as PracticeTemplate | undefined);
+        request.onerror = () => reject(request.error);
+      });
+    }
+
+    beforeEach(async () => {
+      await store.saveTemplate(createTemplate({ id: 'mixed-reference', referencePitches: analysisAndManual }));
+      await store.saveTemplate(createTemplate({
+        id: 'analysis-only',
+        referencePitches: [{ timeSec: 1, midi: 60, origin: 'analysis' }, { timeSec: 2, midi: null, origin: 'analysis' }]
+      }));
+    });
+
+    it('returns only the manual and take events from getTemplate and keeps the analysis ones in the stored record', async () => {
+      const loaded = await store.getTemplate('mixed-reference');
+
+      expect(loaded?.referencePitches).toEqual(readable);
+      expect((await readStoredRecord('mixed-reference'))?.referencePitches).toEqual(analysisAndManual);
+    });
+
+    it('returns only the manual and take events from listTemplates and keeps the analysis ones in the stored record', async () => {
+      const listed = await store.listTemplates();
+
+      expect(listed.find((template) => template.id === 'mixed-reference')?.referencePitches).toEqual(readable);
+      expect((await readStoredRecord('mixed-reference'))?.referencePitches).toEqual(analysisAndManual);
+    });
+
+    it('returns a song that only had analysis events with no reference event, as a song without a reference', async () => {
+      await expect(store.getTemplate('analysis-only')).resolves.toMatchObject({ referencePitches: [] });
+      expect((await store.listTemplates()).find((template) => template.id === 'analysis-only')?.referencePitches).toEqual([]);
+      expect((await readStoredRecord('analysis-only'))?.referencePitches).toHaveLength(2);
+    });
+
+    it('leaves them out of what a field save returns, without rewriting the stored events', async () => {
+      const updated = await store.updateTemplateTitle('mixed-reference', '새 제목', 2);
+
+      expect(updated.referencePitches).toEqual(readable);
+      expect((await readStoredRecord('mixed-reference'))?.referencePitches).toEqual(analysisAndManual);
+    });
+
+    it('leaves them out of a saved take reference when the take is read', async () => {
+      const draft = createDraft({ id: 'old-take' });
+      await store.startRecordingDraft(draft);
+      await store.appendRecordingChunk(draft.id, new Blob(['take'], { type: 'audio/webm' }));
+      const take: TakeInfo = {
+        mode: 'section',
+        section: { startSec: 40, endSec: 50 },
+        semitones: 0,
+        tempoRate: 1,
+        source: 'file',
+        reference: [{ timeSec: 39, midi: 60, origin: 'analysis' }, { timeSec: 42, midi: 62, origin: 'manual' }],
+        passStartAudioMs: null
+      };
+      await store.finalizeRecording(draft.id, 1_000, [], take);
+
+      expect(takeOf({ take }).reference).toEqual([{ timeSec: 42, midi: 62, origin: 'manual' }]);
+      await expect(store.getRecording('old-take')).resolves.toMatchObject({ take: { reference: [{ timeSec: 42, midi: 62, origin: 'manual' }] } });
     });
   });
 
@@ -1139,16 +1220,10 @@ describe('LocalPracticeStore', () => {
   // and local-vocal-practice-pwa.md "Local data model".
   describe('R1-4 field-only writes', () => {
     const chorus: SavedSection = { id: 'chorus', name: '후렴', startSec: 40, endSec: 50, memo: '' };
-    // Unsorted as given, with a manual event among the analysis ones: the store writes the list it is given.
-    const givenEvents: NonNullable<PracticeTemplate['referencePitches']> = [
-      { timeSec: 5, midi: 64, origin: 'analysis', confidence: 0.8 },
-      { timeSec: 1, midi: 60, origin: 'manual' },
-      { timeSec: 3, midi: null, origin: 'analysis' }
-    ];
     const sortedEvents: NonNullable<PracticeTemplate['referencePitches']> = [
       { timeSec: 1, midi: 60, origin: 'manual' },
-      { timeSec: 3, midi: null, origin: 'analysis' },
-      { timeSec: 5, midi: 64, origin: 'analysis', confidence: 0.8 }
+      { timeSec: 3, midi: null, origin: 'take' },
+      { timeSec: 5, midi: 64, origin: 'manual', confidence: 0.8 }
     ];
 
     function createWarmup(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
@@ -1240,41 +1315,6 @@ describe('LocalPracticeStore', () => {
 
     });
 
-    describe('reference update in place', () => {
-      it('writes the given list as is with the update time, keeping every other field, and returns it in time order', async () => {
-        await store.saveTemplate({ ...createTemplate({ createdAt: 5, updatedAt: 5 }), tempoRate: 0.8 });
-        await store.updateTemplateLastPracticedAt('song-template', 6);
-
-        const updated = await store.updateTemplateReferencePitches('song-template', givenEvents, 9);
-
-        const base = { ...createTemplate({ createdAt: 5 }), tempoRate: 0.8, lastPracticedAt: 6, updatedAt: 9 };
-        expect(updated).toEqual({ ...base, referencePitches: sortedEvents });
-        expect(await readStoredRecord('song-template')).toEqual({ ...base, referencePitches: givenEvents });
-      });
-
-      it('replaces the whole list, so a later empty list reads back empty', async () => {
-        await store.saveTemplate(createTemplate({ referencePitches: [{ timeSec: 2, midi: 62, origin: 'manual' }] }));
-
-        await store.updateTemplateReferencePitches('song-template', givenEvents, 2);
-        await expect(store.getTemplate('song-template')).resolves.toMatchObject({ referencePitches: sortedEvents, updatedAt: 2 });
-
-        await store.updateTemplateReferencePitches('song-template', [], 3);
-        await expect(store.getTemplate('song-template')).resolves.toMatchObject({ referencePitches: [], updatedAt: 3 });
-      });
-
-      it('rejects a missing song without creating it', async () => {
-        await expect(store.updateTemplateReferencePitches('missing-song', givenEvents, 2)).rejects.toSatisfy(isTemplateNotFoundError);
-        await expect(store.getTemplate('missing-song')).resolves.toBeNull();
-      });
-
-      it('rejects a warm-up and leaves it unchanged', async () => {
-        await store.saveTemplate(createWarmup());
-
-        await expect(store.updateTemplateReferencePitches('warmup-template', givenEvents, 2)).rejects.toSatisfy(isTemplateNotFoundError);
-        await expect(store.getTemplate('warmup-template')).resolves.toEqual(createWarmup());
-      });
-    });
-
     describe('guide reference of a take in a section (redesign §6 R3-5)', () => {
       const section = { startSec: 10, endSec: 20 };
       const guide: ReferencePitchEvent[] = [
@@ -1293,9 +1333,9 @@ describe('LocalPracticeStore', () => {
 
         const updated = await store.replaceTemplateReferenceInSection('song-template', section, guide, 9);
 
-        const stored = [manualBefore, ...guide, atB, farAfter];
-        expect(updated).toMatchObject({ referencePitches: stored, updatedAt: 9 });
-        expect(await readStoredRecord('song-template')).toMatchObject({ referencePitches: stored, updatedAt: 9 });
+        // The record keeps the automatic event outside the section; what the store returns leaves it out.
+        expect(updated).toMatchObject({ referencePitches: [manualBefore, ...guide, atB], updatedAt: 9 });
+        expect(await readStoredRecord('song-template')).toMatchObject({ referencePitches: [manualBefore, ...guide, atB, farAfter], updatedAt: 9 });
       });
 
       it('writes nothing at B when the reference there did not change, keeps every other field and works for a song with no reference yet', async () => {
@@ -1356,19 +1396,19 @@ describe('LocalPracticeStore', () => {
         const updated = await store.removeTemplateReferenceOrigin('song-template', section, 'take', 8);
 
         expect(updated.referencePitches).toEqual([
-          { timeSec: 9, midi: 60, origin: 'take' }, { timeSec: 10, midi: null, origin: 'take' }, { timeSec: 14, midi: 63, origin: 'manual' }, { timeSec: 16, midi: 64, origin: 'analysis' }, { timeSec: 20, midi: 65, origin: 'take' }
+          { timeSec: 9, midi: 60, origin: 'take' }, { timeSec: 10, midi: null, origin: 'take' }, { timeSec: 14, midi: 63, origin: 'manual' }, { timeSec: 20, midi: 65, origin: 'take' }
         ]);
+        expect((await readStoredRecord('song-template'))?.referencePitches).toContainEqual({ timeSec: 16, midi: 64, origin: 'analysis' });
         expect(updated.updatedAt).toBe(8);
       });
     });
 
-    it('keeps every field when the recent practice time and reference saves interleave with range, section, key, repeat and title saves', async () => {
-      await store.saveTemplate({ ...createTemplate(), tempoRate: 1 });
+    it('keeps every field when the recent practice time saves interleave with range, section, key, repeat and title saves', async () => {
+      await store.saveTemplate({ ...createTemplate({ referencePitches: sortedEvents }), tempoRate: 1 });
 
       const results = await Promise.all([
         store.updateTemplateLastPracticedAt('song-template', 100),
         store.updateTemplateSegment('song-template', { startSec: 41, endSec: 50, sourceDurationSec: 180 }, 2),
-        store.updateTemplateReferencePitches('song-template', givenEvents, 3),
         store.updateTemplateSections('song-template', [chorus], 4),
         store.updateTemplatePlayback('song-template', { semitoneShift: 3 }, 5),
         store.updateTemplateRepeatSettings('song-template', { loopCount: 5, restSeconds: 1 }, 6),
@@ -1389,7 +1429,7 @@ describe('LocalPracticeStore', () => {
         lastPracticedAt: 200,
         updatedAt: 7
       };
-      expect(results[7]).toEqual(expected);
+      expect(results[6]).toEqual(expected);
       await expect(store.getTemplate('song-template')).resolves.toEqual(expected);
     });
 
@@ -1651,7 +1691,7 @@ describe('LocalPracticeStore', () => {
       semitones: 3,
       tempoRate: 0.8,
       source: 'file',
-      reference: [{ timeSec: 39, midi: 60 }, { timeSec: 42, midi: 62, origin: 'analysis', confidence: 0.9 }],
+      reference: [{ timeSec: 39, midi: 60 }, { timeSec: 42, midi: 62, origin: 'manual', confidence: 0.9 }],
       passStartAudioMs: 1_200
     };
 
@@ -1776,11 +1816,11 @@ describe('LocalPracticeStore', () => {
         expect(reopened?.pitchSamples.map((entry) => entry.sourceTimeSec)).toEqual([12.5, null, null, null]);
       });
 
-      it('rebuilding the reference of the song after a take leaves the take reference unchanged', async () => {
+      it('changing the reference of the song after a take leaves the take reference unchanged', async () => {
         await store.saveTemplate(createTemplate({ referencePitches: [{ timeSec: 39, midi: 60 }] }));
         await saveTake(store, 'rebuilt', 'song-template', SECTION_TAKE);
 
-        await store.updateTemplateReferencePitches('song-template', [{ timeSec: 45, midi: 70 }], 9);
+        await store.replaceTemplateReferenceInSection('song-template', { startSec: 40, endSec: 50 }, [{ timeSec: 45, midi: 70, origin: 'take' }], 9);
 
         await expect(store.getRecording('rebuilt')).resolves.toMatchObject({ take: { reference: SECTION_TAKE.reference } });
       });

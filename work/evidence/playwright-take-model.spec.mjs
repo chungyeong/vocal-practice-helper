@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import { practiceRuntimeMessage } from '../../src/i18n/catalog.ts';
+import { giveSongReference, manualReference } from './manual-reference.mjs';
 
 // Redesign 2026-11 §6 "R3-1 구현 기준" and "R3-1 개정: 녹음 모드" in the production build with the fake microphone: the
 // record button of a song turns the record mode on; every repeat played with it on is saved as a take (section, key,
@@ -88,22 +89,6 @@ async function addSong(page, source) {
   await expect(playButton(page)).toBeEnabled();
 }
 
-/** The song's automatic reference is stored once its analysis is done; a take started earlier would copy none. */
-async function waitForReference(page) {
-  await expect.poll(() => page.evaluate(() => new Promise((resolve, reject) => {
-    const request = indexedDB.open('vocal-practice-helper');
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const all = request.result.transaction('templates', 'readonly').objectStore('templates').getAll();
-      all.onerror = () => reject(all.error);
-      all.onsuccess = () => {
-        request.result.close();
-        resolve(all.result.some((template) => template.type === 'song' && (template.referencePitches ?? []).length > 0));
-      };
-    };
-  })), { timeout: 20_000 }).toBe(true);
-}
-
 /** The recordings the app stored, with the take of each and the source time of each pitch sample, and the leftovers. */
 function stored(page) {
   return page.evaluate(() => new Promise((resolve, reject) => {
@@ -164,7 +149,8 @@ test.describe('the take of one repeat of a file song', () => {
   test('turns the mode on, records the repeat that plays and saves it with how it was sung', async ({ page }) => {
     test.setTimeout(60_000);
     await addSong(page, tone(3));
-    await waitForReference(page);
+    // The app makes no reference of a song: the take copies the manual one the song is given.
+    await giveSongReference(page, manualReference([57], 3));
 
     await pressRecord(page);
     await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'on');

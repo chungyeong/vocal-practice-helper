@@ -99,8 +99,8 @@ function countIndexReads<T>(items: readonly T[]): { items: readonly T[]; reads: 
 
 describe('the target of a reported frame (Target-note feedback 1)', () => {
   const REFERENCE: ReferencePitchEvent[] = [
-    { timeSec: 0, midi: 60, origin: 'analysis', confidence: 0.9 },
-    { timeSec: 1, midi: null, origin: 'analysis' },
+    { timeSec: 0, midi: 60, origin: 'take' },
+    { timeSec: 1, midi: null, origin: 'take' },
     { timeSec: 2, midi: 64 },
     { timeSec: 3, midi: 67, origin: 'manual' }
   ];
@@ -119,14 +119,14 @@ describe('the target of a reported frame (Target-note feedback 1)', () => {
       .toEqual({ midi: 62, kind: 'warmup' });
   });
 
-  it('is the held reference note at the source time transposed by the active shift, an analysis note as an estimate', () => {
+  it('is the held reference note at the source time transposed by the active shift', () => {
     expect(resolveFrameTarget({ warmupTargetNote: null, referencePitches: REFERENCE, sourceTimeSec: 0.5, semitoneShift: 2 }))
-      .toEqual({ midi: 62, kind: 'estimate' });
+      .toEqual({ midi: 62, kind: 'manual' });
     expect(resolveFrameTarget({ warmupTargetNote: null, referencePitches: REFERENCE, sourceTimeSec: 0.5, semitoneShift: -3 }))
-      .toEqual({ midi: 57, kind: 'estimate' });
+      .toEqual({ midi: 57, kind: 'manual' });
   });
 
-  it('labels a legacy reference without an origin and a manual one as manual, never as an estimate', () => {
+  it('labels a legacy reference without an origin, a manual one and one made from a take all as manual', () => {
     expect(resolveFrameTarget({ warmupTargetNote: null, referencePitches: REFERENCE, sourceTimeSec: 2.5, semitoneShift: 0 }))
       .toEqual({ midi: 64, kind: 'manual' });
     expect(resolveFrameTarget({ warmupTargetNote: null, referencePitches: REFERENCE, sourceTimeSec: 3.5, semitoneShift: 1 }))
@@ -144,7 +144,7 @@ describe('the target of a reported frame (Target-note feedback 1)', () => {
 
   it('reads at most ceil(log2 n) + 2 reference events per frame in a 1 200-event song', () => {
     const events = Array.from({ length: 1_200 }, (_, index): ReferencePitchEvent => ({
-      timeSec: index * 0.15, midi: 55 + (index % 12), origin: 'analysis', confidence: 0.9
+      timeSec: index * 0.15, midi: 55 + (index % 12), origin: 'manual'
     }));
     const bound = Math.ceil(Math.log2(events.length)) + 2;
 
@@ -152,7 +152,7 @@ describe('the target of a reported frame (Target-note feedback 1)', () => {
       const counted = countIndexReads(events);
       const target = resolveFrameTarget({ warmupTargetNote: null, referencePitches: counted.items, sourceTimeSec, semitoneShift: 0 });
 
-      expect(target?.kind).toBe('estimate');
+      expect(target?.kind).toBe('manual');
       expect(counted.reads(), `reads at ${sourceTimeSec}`).toBeLessThanOrEqual(bound);
     }
   });
@@ -193,7 +193,7 @@ describe('the deviation from a target (Target-note feedback 2)', () => {
     expect(status('A3', 0)?.verdict).toBe('low');
     expect(status('A5', 0)?.verdict).toBe('high');
     expect(status('C3', 0, { midi: 60, kind: 'warmup' })).toEqual({ verdict: 'low', targetNote: 'C4', kind: 'warmup' });
-    expect(status('C♯4', 0, { midi: 61, kind: 'estimate' })).toEqual({ verdict: 'on-target', targetNote: 'C♯4', kind: 'estimate' });
+    expect(status('C♯4', 0, { midi: 61, kind: 'manual' })).toEqual({ verdict: 'on-target', targetNote: 'C♯4', kind: 'manual' });
   });
 
   it('gives no targeted status without a valid target or for an unvoiced frame', () => {
@@ -217,7 +217,6 @@ describe('the take summary (Target-note feedback 3-5)', () => {
     expect(result.onTargetPercent).toBe(58);
     expect(result.meanDeviationCents).toBe(22);
     expect(result.sections).toEqual([{ side: 'high', startMs: 1_200, endMs: 1_900 }]);
-    expect(result.againstEstimate).toBe(false);
   });
 
   it('rounds the share down to a whole percent', () => {
@@ -381,9 +380,9 @@ describe('the take summary (Target-note feedback 3-5)', () => {
   });
 
   it('does not restart the window for a frame whose target has the same kind and note', () => {
-    // A song estimate whose analysis events arrive every 0.15 s with the same note.
-    const estimate: PitchTarget = { midi: 69, kind: 'estimate' };
-    const frames = run(0, 1_300, 100, (offsetMs) => frame(offsetMs, 'A4', 0, { ...estimate }));
+    // A song reference whose events arrive every 0.15 s with the same note.
+    const reference: PitchTarget = { midi: 69, kind: 'manual' };
+    const frames = run(0, 1_300, 100, (offsetMs) => frame(offsetMs, 'A4', 0, { ...reference }));
 
     const result = summary(frames);
 
@@ -395,20 +394,20 @@ describe('the take summary (Target-note feedback 3-5)', () => {
 
   it('excludes the 150 ms after a change of target note or kind, from that frame', () => {
     const toB4: PitchTarget = { midi: 71, kind: 'warmup' };
-    const toEstimate: PitchTarget = { midi: 71, kind: 'estimate' };
+    const toReference: PitchTarget = { midi: 71, kind: 'manual' };
     const frames = [
       ...run(0, 1_100, 100, (offsetMs) => frame(offsetMs, 'A4', 0)),
       // Target B4 from 1 200: 1 200 and 1 300 fall in its window and are sung low.
       ...run(1_200, 1_300, 100, (offsetMs) => frame(offsetMs, 'A4', 0, toB4)),
       ...run(1_400, 1_700, 100, (offsetMs) => frame(offsetMs, 'B4', 0, toB4)),
-      // Same note as an estimate from 1 800: 1 800 and 1 900 are excluded again.
-      ...run(1_800, 1_900, 100, (offsetMs) => frame(offsetMs, 'C5', 0, toEstimate)),
-      ...run(2_000, 2_200, 100, (offsetMs) => frame(offsetMs, 'B4', 0, toEstimate))
+      // Same note as a song reference from 1 800: 1 800 and 1 900 are excluded again.
+      ...run(1_800, 1_900, 100, (offsetMs) => frame(offsetMs, 'C5', 0, toReference)),
+      ...run(2_000, 2_200, 100, (offsetMs) => frame(offsetMs, 'B4', 0, toReference))
     ];
 
     const result = summary(frames);
 
-    expect(result).toMatchObject({ onTargetPercent: 100, meanDeviationCents: 0, sections: [], againstEstimate: true });
+    expect(result).toMatchObject({ onTargetPercent: 100, meanDeviationCents: 0, sections: [] });
   });
 
   it('keeps one section sung high across four 0.5 s notes at 120 BPM: a target change does not end it', () => {
@@ -498,29 +497,12 @@ describe('the take summary (Target-note feedback 3-5)', () => {
     })));
   });
 
-  it('says it is measured against an estimate only when an estimate target was counted', () => {
-    const estimate: PitchTarget = { midi: 69, kind: 'estimate' };
-    const manual: PitchTarget = { midi: 69, kind: 'manual' };
-    const warmupOnly = run(0, 1_500, 100, (offsetMs) => frame(offsetMs, 'A4', 0));
-    const manualOnly = run(0, 1_500, 100, (offsetMs) => frame(offsetMs, 'A4', 0, manual));
-    const withEstimate = run(0, 1_500, 100, (offsetMs) => frame(offsetMs, 'A4', 0, offsetMs < 800 ? A4 : estimate));
-    // The estimate frames fall only in their window or are unvoiced, so none contributes.
-    const estimateNeverCounted = [
-      ...warmupOnly,
-      frame(1_600, 'A4', 0, estimate),
-      frame(1_700, '—', 0, estimate, false)
-    ];
-
-    expect(summary(warmupOnly).againstEstimate).toBe(false);
-    expect(summary(manualOnly).againstEstimate).toBe(false);
-    expect(summary(withEstimate).againstEstimate).toBe(true);
-    expect(summary(estimateNeverCounted).againstEstimate).toBe(false);
-  });
-
   it('treats malformed stored target fields as no target', () => {
     const malformed: unknown[] = [
       { midi: Number.NaN, kind: 'warmup' },
-      { midi: Number.POSITIVE_INFINITY, kind: 'estimate' },
+      { midi: Number.POSITIVE_INFINITY, kind: 'manual' },
+      // A frame stored while the app still judged against an automatic estimate has no target any more.
+      { midi: 69, kind: 'estimate' },
       { midi: '69', kind: 'warmup' },
       { midi: 69, kind: 'perfect' },
       { midi: 69 },
@@ -539,7 +521,7 @@ describe('the take summary (Target-note feedback 3-5)', () => {
   it('reads each frame a bounded number of times and does no per-frame array copying for 36 000 frames', () => {
     const frameCount = 36_000;
     const frames = Array.from({ length: frameCount }, (_, index) => {
-      const target: PitchTarget = { midi: 60 + (Math.floor(index / 20) % 12), kind: index % 3000 < 1500 ? 'warmup' : 'estimate' };
+      const target: PitchTarget = { midi: 60 + (Math.floor(index / 20) % 12), kind: index % 3000 < 1500 ? 'warmup' : 'manual' };
       if (index % 97 === 96) {
         return frame(index * 100, '—', 0, target, false);
       }
@@ -559,16 +541,16 @@ describe('the take summary (Target-note feedback 3-5)', () => {
 
   it('counts a MIDI target only as a whole note from 0 to 127, in the summary and in the live status', () => {
     for (const midi of [1e308, 60.5, -1e9, 128, -1]) {
-      const frames = run(0, 2_000, 100, (offsetMs) => frame(offsetMs, 'A4', 0, { midi, kind: 'estimate' }));
+      const frames = run(0, 2_000, 100, (offsetMs) => frame(offsetMs, 'A4', 0, { midi, kind: 'manual' }));
       expect(summarizeTake(frames), String(midi)).toEqual({ kind: 'not-enough', reason: 'no-reference' });
-      expect(targetPitchStatus({ voiced: true, note: 'A4', cents: 0, target: { midi, kind: 'estimate' } }), String(midi)).toBeNull();
+      expect(targetPitchStatus({ voiced: true, note: 'A4', cents: 0, target: { midi, kind: 'manual' } }), String(midi)).toBeNull();
     }
     // A reference note shifted to the edges of the MIDI range is still a target.
-    const shiftedHigh = run(0, 2_000, 100, (offsetMs) => frame(offsetMs, 'G9', 0, { midi: 127, kind: 'estimate' }));
+    const shiftedHigh = run(0, 2_000, 100, (offsetMs) => frame(offsetMs, 'G9', 0, { midi: 127, kind: 'manual' }));
     const shiftedLow = run(0, 2_000, 100, (offsetMs) => frame(offsetMs, 'C-1', 30, { midi: 0, kind: 'manual' }));
-    expect(summary(shiftedHigh)).toMatchObject({ onTargetPercent: 100, meanDeviationCents: 0, againstEstimate: true });
+    expect(summary(shiftedHigh)).toMatchObject({ onTargetPercent: 100, meanDeviationCents: 0 });
     expect(summary(shiftedLow)).toMatchObject({ onTargetPercent: 0, meanDeviationCents: 30 });
-    expect(targetPitchStatus({ voiced: true, note: 'G9', cents: 0, target: { midi: 127, kind: 'estimate' } })?.verdict).toBe('on-target');
+    expect(targetPitchStatus({ voiced: true, note: 'G9', cents: 0, target: { midi: 127, kind: 'manual' } })?.verdict).toBe('on-target');
   });
 
   it('keeps the earlier of two sections with equal counted time when a later longer one arrives', () => {
@@ -737,7 +719,7 @@ describe('the octave notice of the Practice live status (Target-note feedback 2,
   });
 
   it('restarts when the target changes its kind or its note', () => {
-    const otherKind: PitchTarget = { midi: 69, kind: 'estimate' };
+    const otherKind: PitchTarget = { midi: 69, kind: 'manual' };
     const otherNote: PitchTarget = { midi: 57, kind: 'warmup' };
 
     expect(restartsAt(frame(450, 'A3', 0, otherKind)).at(-1)).toBeNull();

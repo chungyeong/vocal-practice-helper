@@ -21,7 +21,7 @@ import type { SettingsField } from '../settings/settings-persistence';
 import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isYouTubeTemplate, takeOf, type AdConsent, type HistoryRecord, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
 import type { DetectedPitch, PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
-import { dropShortReferenceExcursions, hasReferenceNoteInSection, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
+import { hasReferenceNoteInSection, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
 import { createLiveVerdictTracker, LIVE_CURVE_ON_CENTS, type LiveVerdict, type LiveVerdictTracker } from '../practice/live-verdict';
 import { createSteadyValue } from '../practice/steady-value';
 import { LiveNoteHold } from '../practice/live-note-hold';
@@ -83,7 +83,6 @@ import {
   updateRecordingControls,
   updateTransportPlayback,
   warmupMediaMarkup,
-  updateReferenceRerun,
   updateGuideReleaseRow,
   updateYouTubeKeyRow,
   youtubeKeyHintRowMarkup,
@@ -162,11 +161,6 @@ export type AppPlatform = 'web' | 'android';
 type PracticeViewTemplate = Pick<PracticeTemplate, 'name' | 'semitoneShift' | 'tempoRate' | 'loopCount' | 'restSeconds' | 'referencePitches'> & {
   /** A song, a warm-up, or free sing without a song (redesign §4 R1-4). */
   type: PracticeKind;
-  /**
-   * The stored references with short excursions dropped, read by the Practice
-   * lane and viewport fit only (redesign §9.6); a save writes `referencePitches`.
-   */
-  practiceReferencePitches?: ReferencePitchEvent[];
   id?: string;
   segment?: PracticeTemplate['segment'];
   /** The decoded source length a song's range moves within (Practice range fine-tune 2). */
@@ -394,14 +388,9 @@ export interface LocalPracticeApp {
   setLastPracticeTemplateId(id: string | null): void;
   /** The song just opened in Practice was not stored as the last practice song; Practice says so on its failure line. */
   showLastPracticeSaveFailure(): void;
-  /**
-   * The whole percent of the automatic reference analysis of the song in Practice, or null when none runs (redesign
-   * §4 R1-4). The status line shows it only while it shows no other message; a running analysis disables the rerun.
-   */
-  setReferenceAnalysisProgress(percent: number | null): void;
-  /** The song in Practice uses this reference from now on: its lane, estimate badge and rest note (redesign §4 R1-4). */
+  /** The song in Practice uses this reference from now on: its lane and rest note (redesign §6 R3-5, a take as the guide). */
   setPracticeReference(templateId: string, pitches: readonly ReferencePitchEvent[]): void;
-  /** A save or the analysis of the Practice visit failed; the visit says so on its failure line (redesign §4 R1-4). */
+  /** A save of the Practice visit failed; the visit says so on its failure line (redesign §4 R1-4). */
   showPracticeVisitFailure(failure: PracticeVisitFailure): void;
   /**
    * The YouTube player of the song in Practice changed its status, with the playback rates from 0.5 to 1 it offers
@@ -436,8 +425,8 @@ export interface NativeClipboard {
 /** A deletion or discard that succeeded but whose list could not be reloaded. */
 export type ListRefreshResult = 'list-refresh-failed';
 
-/** A failure of a Practice visit's own work: its recent practice time, its reference save or its analysis. */
-export type PracticeVisitFailure = Extract<UiFeedbackMessageKey, 'last-practiced-save-failed' | 'reference-save-failed' | 'reference-analysis-failed'>;
+/** A failure of a Practice visit's own work: its recent practice time. */
+export type PracticeVisitFailure = Extract<UiFeedbackMessageKey, 'last-practiced-save-failed'>;
 
 /** A saved edit whose list could not be reloaded. */
 export interface SavedWithStaleList {
@@ -607,10 +596,10 @@ export interface RenderAppOptions {
   onPracticeSongOpened?: (templateId: string) => void;
   /**
    * Practice now shows this template, a song or a warm-up, from any entry (redesign §4 R1-4): its visit starts, with
-   * the recent practice time and the automatic reference. A failed or superseded open reports nothing.
+   * the recent practice time. A failed or superseded open reports nothing.
    */
   onPracticeTemplateOpened?: (templateId: string) => void;
-  /** The student left Practice, by any path; the visit's analysis stops and saves nothing (redesign §4 R1-4). */
+  /** The student left Practice, by any path; the visit ends (redesign §4 R1-4). */
   onPracticeVisitEnded?: () => void;
   /**
    * Adds a song from a picked file and makes it current (redesign §4 R1-4, adding a song); null means a newer open
@@ -665,8 +654,6 @@ export interface RenderAppOptions {
    * a rejection means the range was not saved and nothing opened, null that a newer open superseded it.
    */
   onOpenTemplateWithRange?: (templateId: string, segment: Segment | null) => Promise<PracticeTemplate | null>;
-  /** Makes the reference of the song in Practice again (S4a, make the reference again); ignored while an analysis runs. */
-  onRerunReferenceAnalysis?: () => void;
   /** The last practice song stored on the device; Home's resume row opens it (redesign §5-5 R1-3). */
   lastPracticeTemplateId?: string | null;
   /** The last practice song could not be read at startup: Home says so in place of the resume row. */
@@ -804,8 +791,6 @@ interface PracticeDisplayState {
   notation: NoteNotation;
   showReference: boolean;
   laneSize: LaneSize;
-  /** The progress text of the running automatic reference analysis, or null when none runs (redesign §4 R1-4). */
-  referenceProgress: string | null;
   /** The status of the YouTube player and the playback rates it offers from 0.5 to 1 (redesign §7 R2-1). */
   youtubeStatus: YouTubePlayerStatus;
   youtubeRates: readonly number[];
@@ -918,10 +903,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // The Practice visit that last reported its template, a song or a warm-up, as opened; only that visit shows the
   // failures of its own work (redesign §4 R1-4).
   let practiceVisitPage: number | null = null;
-  // The whole percent of the automatic reference analysis of the song in Practice, null when none runs, and every
-  // progress text written for one: the status line shows the progress only where it shows no other message.
-  let referenceAnalysisPercent: number | null = null;
-  const referenceProgressTexts = new Set<string>();
   let activeReferenceSemitoneShift = 0;
   // The tempo the song plays at now (source seconds per second), told at each pass start.
   let activeReferenceTempoRate = 1;
@@ -1160,7 +1141,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     notation: noteNotation,
     showReference,
     laneSize,
-    referenceProgress: referenceProgressText() || null,
     youtubeStatus: youtubePlayerStatus,
     youtubeRates: youtubePlaybackRates,
     recordingState,
@@ -1536,24 +1516,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       && line.textContent === recordModeLine();
     line.toggleAttribute('data-recording-line', recordingLine);
   };
-  /** The status line text of the running reference analysis, or '' when none runs (redesign §4 R1-4). */
-  const referenceProgressText = (): string => {
-    if (referenceAnalysisPercent === null) {
-      return '';
-    }
-    const text = uiFeedbackMessage(locale, 'reference-analysis-progress', { percent: referenceAnalysisPercent });
-    referenceProgressTexts.add(text);
-    return text;
-  };
   /** Shows a message on the status line of the current view when it is one of the given views. */
   const showViewMessage = (views: readonly View[] | null, message: string, recoveryListStale = false) => {
     if ((views && !views.includes(view)) || !STATUS_LINE_SELECTORS[view]) {
       return;
     }
-    // A practice line left without a message says what the record mode does, or shows the progress of a running
-    // reference analysis. The record line is kept out of statusMessage: it follows the mode, in the language shown.
+    // A practice line left without a message says what the record mode does. The record line is kept out of
+    // statusMessage: it follows the mode, in the language shown.
     const recordLine = message === '' && view === 'practice' ? recordModeLine() : '';
-    const text = message || recordLine || (view === 'practice' ? referenceProgressText() : '');
+    const text = message || recordLine;
     statusMessage = text && recordLine === '' ? { view, text, recoveryListStale } : null;
     writeStatusLine(root, view, text);
     markRecordingLine();
@@ -1568,8 +1539,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (notice && message) {
       practiceNoticeTexts.add(message);
     }
-    // An earlier progress text given back by a withdrawn notice is the progress now.
-    showViewMessage(['practice'], referenceProgressTexts.has(message) ? '' : message);
+    showViewMessage(['practice'], message);
   };
   const setSettingsMessage = (message: string) => showViewMessage(['settings'], message);
   // A saved recording opens from Settings or, as a take, from My songs; its failure is said where it was opened.
@@ -1634,7 +1604,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       frame: laneFrameOf(laneSize, locale, noteNotation),
       locale,
       notation: noteNotation,
-      referencePitches: showReference ? practiceTemplate.practiceReferencePitches ?? [] : [],
+      referencePitches: showReference ? practiceTemplate.referencePitches ?? [] : [],
       referenceSemitoneShift: activeReferenceSemitoneShift,
       referenceTempoRate: activeReferenceTempoRate,
       rangeEndSec: activeRangeEndSec ?? practiceRangeOf(practiceTemplate)?.endSec ?? Number.POSITIVE_INFINITY,
@@ -1783,7 +1753,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const range = practiceRangeOf(practiceTemplate);
     const startSec = range?.startSec ?? practiceTemplate.segment?.startSec ?? 0;
     const endSec = range?.endSec ?? practiceTemplate.segment?.endSec ?? Number.POSITIVE_INFINITY;
-    return firstReferenceMidiFrom(practiceTemplate.practiceReferencePitches ?? [], startSec, endSec, practiceTemplate.semitoneShift);
+    return firstReferenceMidiFrom(practiceTemplate.referencePitches ?? [], startSec, endSec, practiceTemplate.semitoneShift);
   };
 
   // The take result (redesign §6 R3-2): the S5 sheet over Practice, with the audio of the take and the spot it plays from.
@@ -4124,7 +4094,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   /** The key the range of the current Practice recommends, or null without a reference or a measured range. */
   const keyChipNow = (): KeyChipState => {
     const template = practiceTemplate;
-    if (view !== 'practice' || template.type !== 'song' || template.youtube || !template.id || referenceProgressText() !== '') {
+    if (view !== 'practice' || template.type !== 'song' || template.youtube || !template.id) {
       return { kind: 'none' };
     }
     const range = practiceRangeOf(template);
@@ -4201,7 +4171,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   /**
-   * The chip follows what it is made from (the reference, its analysis, the range, the key, the stored range) while S4a
+   * The chip follows what it is made from (the reference, the range, the key, the stored range) while S4a
    * is open; a closed S4a is made again when it opens, and a redraw makes it anyway.
    */
   const refreshKeyChipInSheet = () => {
@@ -4859,13 +4829,6 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (action === 'retry-third-party-notices') {
       readThirdPartyNotices();
       render();
-      return;
-    }
-    if (action === 'rerun-reference-analysis') {
-      // A running analysis keeps its button off; a synthetic press while it runs does nothing (redesign §4 R1-4).
-      if (referenceAnalysisPercent === null) {
-        options.onRerunReferenceAnalysis?.();
-      }
       return;
     }
     if (action === 'toggle-reference-display') {
@@ -6325,7 +6288,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       if (fixedPitchHighestMidi === null) {
         pitchViewport = advancePitchViewport(pitchViewport, pitchHistory);
-        pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.practiceReferencePitches ?? [], activeReferenceSemitoneShift);
+        pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
       }
       showLiveFrame(timestampedPitch, judgement);
       updateLivePitchChart();
@@ -6339,7 +6302,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         activeReferenceTempoRate = tempoRate;
       }
       if (fixedPitchHighestMidi === null) {
-        pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.practiceReferencePitches ?? [], activeReferenceSemitoneShift);
+        pitchViewport = fitPitchViewportToActiveReference(pitchViewport, pitchHistory, practiceTemplate.referencePitches ?? [], activeReferenceSemitoneShift);
       }
       updatePracticeKeyPending();
       updateLivePitchChart();
@@ -6499,29 +6462,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         showPracticeFailure(uiFeedbackMessage(locale, 'last-practice-save-failed'));
       }
     },
-    setReferenceAnalysisProgress: (percent) => {
-      if (percent === referenceAnalysisPercent) {
-        return;
-      }
-      referenceAnalysisPercent = percent;
-      // Any other practice message wins: the progress replaces only no message or an earlier progress.
-      const shown = statusMessage?.view === 'practice' ? statusMessage.text : '';
-      if (view === 'practice' && (shown === '' || referenceProgressTexts.has(shown))) {
-        setPracticeMessage('');
-      }
-      // S4a's rerun button is off with the progress beside it while an analysis runs.
-      updateReferenceRerun(root, referenceProgressText() || null);
-      refreshKeyChipInSheet();
-    },
     setPracticeReference: (templateId, pitches) => {
       if (practiceTemplate.id !== templateId) {
         return;
       }
-      practiceTemplate = { ...practiceTemplate, referencePitches: [...pitches], practiceReferencePitches: dropShortReferenceExcursions(pitches) };
+      practiceTemplate = { ...practiceTemplate, referencePitches: [...pitches] };
       if (view === 'practice') {
         // In place: a redraw would replace an open sheet's fields and break a name being typed (redesign §5-5 R1-3).
-        const { hasReference, hasAnalysisReference } = laneReferenceOf(practiceTemplate);
-        updateLaneReference(root, locale, hasReference && showReference, hasAnalysisReference && showReference);
+        updateLaneReference(root, laneHasReference(practiceTemplate) && showReference);
         updateLivePitchChart();
         updateRestDisplay();
         refreshKeyChipInSheet();
@@ -6913,12 +6861,9 @@ interface PracticeViewOptions {
   recordingMode: RecordingMode;
 }
 
-/** Whether a template's reference draws in the lane and is the automatic analysis's estimate. */
-function laneReferenceOf(template: Pick<PracticeViewTemplate, 'referencePitches'>): { hasReference: boolean; hasAnalysisReference: boolean } {
-  // Gaps alone hold no note: such a song shows no reference and no badge (redesign §4 R1-4, automatic reference).
-  const hasReference = template.referencePitches?.some((event) => event.midi !== null) ?? false;
-  const hasAnalysisReference = hasReference && (template.referencePitches?.some((event) => event.origin === 'analysis') ?? false);
-  return { hasReference, hasAnalysisReference };
+/** Whether a template's reference draws in the lane: gaps alone hold no note, so such a song shows no reference. */
+function laneHasReference(template: Pick<PracticeViewTemplate, 'referencePitches'>): boolean {
+  return template.referencePitches?.some((event) => event.midi !== null) ?? false;
 }
 
 /**
@@ -6931,7 +6876,7 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
   const isSong = template.type === 'song';
   const isWarmup = template.type === 'warmup';
   const range = practiceRangeOf(template);
-  const { hasReference, hasAnalysisReference } = laneReferenceOf(template);
+  const hasReference = laneHasReference(template);
   const frame = laneFrameOf(display.laneSize, locale, display.notation);
   const noteName = (midi: number) => formatNoteName(midi, { locale, notation: display.notation });
   const lane = practiceLaneMarkup({
@@ -6942,7 +6887,6 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
     axisKey: laneAxisKey(options.viewport, frame, display.notation),
     targetLane: isWarmup ? `<g data-target-lane-slot>${display.showReference ? warmupTargetLaneMarkup(options.warmupTargetNote, options.viewport, frame) : ''}</g>` : '',
     drawsReference: hasReference && display.showReference,
-    estimateBadge: hasAnalysisReference && display.showReference,
     microphone: options.microphone
   });
   const youtube = isSong ? template.youtube : undefined;
@@ -6971,10 +6915,7 @@ function practiceViewMarkup(options: PracticeViewOptions): string {
     graphRange: `${pitchViewportControlsMarkup(options.fixedHighestMidi, options.viewport, noteName)}<div class="pitch-range-summary" aria-label="${S.fullPracticeRange}"><span>${S.fullPracticeRange}</span><strong data-pitch-low>—</strong><span>${S.rangeConnector}</span><strong data-pitch-high>—</strong></div>`,
     recordingMode: options.recordingMode,
     recordingActive: options.recordingActive,
-    recordingLocked: display.recordingState !== 'idle',
-    referenceProgress: display.referenceProgress,
-    // A YouTube song is never analysed, so there is no reference to make again (redesign §7 R2-1, reference).
-    referenceRerun: !youtube
+    recordingLocked: display.recordingState !== 'idle'
   });
   const rangeSheet = isSong && range ? rangeSheetMarkup(locale, practiceRangeControlsMarkup(template)) : '';
   return `${screen}${settingsSheet}${rangeSheet}${display.takeReviewSheet}${display.takeCompare}`;
@@ -7367,7 +7308,6 @@ function updateLivePitch(
   const target = judgedTarget(pitch);
   status.textContent = target === null ? '' : practiceTargetStatus(locale, {
     targetName: formatNoteName(target.midi, { locale, notation }),
-    estimate: target.kind === 'estimate',
     verdict: judgement.verdict,
     octave: judgement.octaveNotice
   });
@@ -7716,8 +7656,7 @@ function takeSummaryMarkup(summary: TakeSummary, locale: AppLocale): string {
       `<li data-take-section="${section.side}">${escapeHtml(copy.section(section.side, ...takeSectionTimes(section)))}</li>`
     )).join('')}</ol>`
     : `<p data-take-summary-no-sections>${escapeHtml(copy.noSections)}</p>`;
-  const estimate = summary.againstEstimate ? `<p data-take-summary-estimate>${escapeHtml(copy.estimateNote)}</p>` : '';
-  return `<section class="take-summary" data-take-summary="summary" aria-labelledby="take-summary-title">${heading}<p data-take-summary-on-target>${escapeHtml(copy.onTarget(summary.onTargetPercent))}</p><p data-take-summary-mean>${escapeHtml(copy.meanDeviation(summary.meanDeviationCents))}</p>${sections}${estimate}</section>`;
+  return `<section class="take-summary" data-take-summary="summary" aria-labelledby="take-summary-title">${heading}<p data-take-summary-on-target>${escapeHtml(copy.onTarget(summary.onTargetPercent))}</p><p data-take-summary-mean>${escapeHtml(copy.meanDeviation(summary.meanDeviationCents))}</p>${sections}</section>`;
 }
 
 // A section's start rounded down and end rounded up to whole seconds, as m:ss
@@ -7844,7 +7783,6 @@ function updatePracticeKey(root: HTMLElement, semitoneShift: number, locale: App
 function toPracticeViewTemplate(template: PracticeTemplate): PracticeViewTemplate {
   return {
     ...template,
-    practiceReferencePitches: dropShortReferenceExcursions(template.referencePitches ?? []),
     sourceDurationSec: template.source.durationSec,
     waveformPeaks: template.source.kind === 'youtube' ? [] : template.source.waveformPeaks ?? [],
     youtube: template.source.kind === 'youtube' ? { videoId: template.source.videoId, title: template.source.title } : undefined

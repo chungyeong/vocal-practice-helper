@@ -4,7 +4,6 @@ import { MAX_SAVED_SECTIONS, type SavedSection } from '../domain/sections';
 import {
   appSourceCopy as S,
   guideCopy,
-  libraryCopy,
   localizeAppCopy,
   keyLabel,
   microphoneGateCopy,
@@ -325,43 +324,29 @@ export interface PracticeLaneOptions {
   targetLane: string;
   /** Whether the reference line and its upcoming blocks are drawn. */
   drawsReference: boolean;
-  /** Whether the estimated-reference badge is shown: an automatic-analysis reference that is shown. */
-  estimateBadge: boolean;
   microphone: PracticeMicrophoneState;
 }
 
 /**
- * The pitch lane: the heading with the big current note, the estimate badge beside it and the verdict, the chart
+ * The pitch lane: the heading with the big current note and the verdict, the chart
  * below it with the now line at two thirds, the rest display in its centre and, until the microphone is ready, the
  * microphone gate.
  */
 export function practiceLaneMarkup(options: PracticeLaneOptions): string {
   const copy = practiceScreenCopy(options.locale);
   const nowX = laneNowX(options.frame).toFixed(2);
-  const badge = options.estimateBadge ? estimateBadgeMarkup(options.locale) : '';
   const reference = options.drawsReference ? '<g data-reference-curve></g><g data-reference-blocks></g>' : '';
   const chart = `<div class="lane-chart-box" data-lane-chart-box><svg class="live-pitch-chart" data-lane-chart viewBox="0 0 ${options.laneSize.width} ${options.laneSize.height}" role="img" aria-label="${escapeAttribute(copy.laneAria)}"><g data-pitch-axis data-axis-viewport="${options.axisKey}">${options.axis}</g>${options.targetLane}${reference}<g data-live-curve></g><line class="lane-now" data-lane-now x1="${nowX}" x2="${nowX}" y1="${options.frame.top}" y2="${options.frame.top + options.frame.height}"/></svg></div>`;
   const rest = '<div class="lane-rest" data-rest-countdown hidden aria-live="polite"><strong class="lane-rest-note" data-rest-first-note hidden></strong><p data-rest-label></p></div>';
-  return `<section class="practice-lane" data-practice-lane><div class="lane-heading"><div class="lane-note-row"><strong class="lane-note" data-live-note>${S.notDetected}</strong>${badge}</div><span class="status-pill" data-live-status>${S.waitingForInput}</span></div>${chart}${rest}${microphoneGateMarkup(options.locale, options.microphone)}</section>`;
-}
-
-function estimateBadgeMarkup(locale: AppLocale): string {
-  return `<span class="lane-badge" data-reference-estimate-badge>${escapeHtml(practiceScreenCopy(locale).estimateBadge)}</span>`;
+  return `<section class="practice-lane" data-practice-lane><div class="lane-heading"><div class="lane-note-row"><strong class="lane-note" data-live-note>${S.notDetected}</strong></div><span class="status-pill" data-live-status>${S.waitingForInput}</span></div>${chart}${rest}${microphoneGateMarkup(options.locale, options.microphone)}</section>`;
 }
 
 /**
- * Shows or hides the reference line, its upcoming blocks and the estimate badge of a drawn lane in place. A reference
- * that arrives while practising (redesign §4 R1-4, automatic reference) changes only these, so an open sheet keeps its
- * fields, focus and composition.
+ * Shows or hides the reference line and its upcoming blocks of a drawn lane in place. A reference that arrives while
+ * practising (redesign §6 R3-5, a take as the guide) changes only these, so an open sheet keeps its fields, focus and
+ * composition.
  */
-export function updateLaneReference(root: HTMLElement, locale: AppLocale, drawsReference: boolean, estimateBadge: boolean): void {
-  const noteRow = root.querySelector<HTMLElement>('[data-practice-lane] .lane-note-row');
-  const badge = noteRow?.querySelector('[data-reference-estimate-badge]') ?? null;
-  if (!estimateBadge) {
-    badge?.remove();
-  } else if (noteRow && !badge) {
-    noteRow.insertAdjacentHTML('beforeend', estimateBadgeMarkup(locale));
-  }
+export function updateLaneReference(root: HTMLElement, drawsReference: boolean): void {
   const chart = root.querySelector<SVGSVGElement>('[data-practice-lane] [data-lane-chart]');
   const curve = chart?.querySelector('[data-reference-curve]') ?? null;
   if (!drawsReference) {
@@ -576,16 +561,11 @@ export interface PracticeSettingsSheetOptions {
   recordingActive: boolean;
   /** Whether the recording mode is locked (the recorder is not idle); without it, a running recording locks it. */
   recordingLocked?: boolean;
-  /** The progress text of the song's running reference analysis, or null when none runs. */
-  referenceProgress: string | null;
-  /** Default true: a song has the row that makes its reference again; a YouTube song has none. */
-  referenceRerun?: boolean;
 }
 
 /**
- * S4a (redesign §5-1 R1-1, §4 R1-4): key, tempo and repeats for a song, then the reference display, for a song the
- * button that makes its reference again, the graph range and the recording mode. The song name is renamed in My
- * songs.
+ * S4a (redesign §5-1 R1-1, §4 R1-4): key, tempo and repeats for a song, then the reference display, the graph range
+ * and the recording mode. The song name is renamed in My songs.
  */
 export function practiceSettingsSheetMarkup(options: PracticeSettingsSheetOptions): string {
   const copy = practiceScreenCopy(options.locale);
@@ -595,30 +575,12 @@ export function practiceSettingsSheetMarkup(options: PracticeSettingsSheetOption
   const locked = lockedRecorder ? ' disabled' : '';
   const modeButton = (mode: 'audio' | 'camera', label: string) => `<button class="theme-option" type="button" data-action="set-recording-mode" data-recording-mode="${mode}" data-sheet-control="recording-mode-${mode}" aria-pressed="${options.recordingMode === mode}"${locked}>${label}</button>`;
   const recording = `<div class="sheet-row" data-sheet-row="recording-mode"><span class="sheet-row-title">${S.recordingModeLegend}</span><div class="theme-options" role="group" aria-label="${S.recordingModeLegend}">${modeButton('audio', S.voicePlusPitchOption)}${modeButton('camera', S.includeCameraOption)}</div><p class="sheet-hint">${options.recordingMode === 'audio' ? S.audioModeHint : S.cameraModeHint}</p></div>`;
-  const rerun = options.kind === 'song' && options.referenceRerun !== false ? referenceRerunRowMarkup(options.locale, options.referenceProgress) : '';
   return bottomSheetMarkup({
     id: 'practice-settings',
     title: escapeHtml(copy.settingsSheetTitle),
     closeLabel: escapeAttribute(copy.closeSheet),
-    body: `${practiceFailureLineMarkup('sheet')}${options.kind === 'song' ? options.songRows : ''}${reference}${rerun}${graph}${recording}`
+    body: `${practiceFailureLineMarkup('sheet')}${options.kind === 'song' ? options.songRows : ''}${reference}${graph}${recording}`
   });
-}
-
-/** The S4a row that makes the song's reference again; while an analysis runs it is off and shows the progress. */
-function referenceRerunRowMarkup(locale: AppLocale, progress: string | null): string {
-  return `<div class="sheet-row" data-sheet-row="reference-rerun"><button class="button button-secondary button-wide" type="button" data-action="rerun-reference-analysis" data-sheet-control="reference-rerun"${progress === null ? '' : ' disabled'}>${escapeHtml(libraryCopy(locale).rerunReference)}</button><p class="sheet-hint" data-rerun-progress aria-live="polite">${escapeHtml(progress ?? '')}</p></div>`;
-}
-
-/** Shows the running reference analysis in S4a in place, so an open sheet keeps its focus. */
-export function updateReferenceRerun(root: HTMLElement, progress: string | null): void {
-  const button = root.querySelector<HTMLButtonElement>('[data-action="rerun-reference-analysis"]');
-  if (button) {
-    button.disabled = progress !== null;
-  }
-  const line = root.querySelector<HTMLElement>('[data-rerun-progress]');
-  if (line) {
-    line.textContent = progress ?? '';
-  }
 }
 
 /** The S4a chip next to the key (redesign §6 R3-4): the recommended key, or the way to find the range it needs. */

@@ -136,7 +136,6 @@ async function openWarmupThroughWiring(root: HTMLElement) {
       updateTemplatePlayback: async () => template,
       setLastPracticeTemplateId: async () => undefined,
       updateTemplateLastPracticedAt: async () => template,
-      updateTemplateReferencePitches: async () => template,
       replaceTemplateReferenceInSection: async (): Promise<never> => {
         throw new Error('This test writes no guide reference');
       },
@@ -150,9 +149,7 @@ async function openWarmupThroughWiring(root: HTMLElement) {
     audio: {
       load: vi.fn(async () => 0),
       unload: vi.fn(),
-      preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true })),
-      // The warm-up this test opens starts no analysis.
-      analyzeReferencePitches: vi.fn(async () => [])
+      preflightPitchShift: vi.fn(async (): Promise<PitchShiftCapability> => ({ enabled: true, reason: null, standardPlaybackEnabled: true }))
     },
     session: {
       playbackState: 'idle',

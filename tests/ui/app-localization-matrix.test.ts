@@ -220,8 +220,8 @@ describe('non-Korean locale coverage for the tabs, dialogs, result, and recovery
     expectNoKoreanInterface(root);
   });
 
-  // Redesign 2026-11 §4 R1-4: the S4a row that makes the reference again and its progress while it runs.
-  it.each(NON_KOREAN_LOCALES)('localizes the reference rerun row and its progress in the practice settings for %s', async (locale) => {
+  // Redesign 2026-11 §4 R1-4 자동 기준 분석 제거: S4a has no row that makes the reference again, in any language.
+  it.each(NON_KOREAN_LOCALES)('has no rerun row and no progress in the practice settings for %s', async (locale) => {
     const template = createTemplate();
     const app = renderApp(root, { locale, languagePreference: locale, onOpenTemplate: async () => template });
     app.setTemplates([template]);
@@ -229,10 +229,9 @@ describe('non-Korean locale coverage for the tabs, dialogs, result, and recovery
     await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')).not.toBeNull());
     root.querySelector<HTMLButtonElement>('[data-action="open-practice-settings"]')?.click();
 
-    expect(root.querySelector('[data-action="rerun-reference-analysis"]')?.textContent).toBe(libraryCopy(locale).rerunReference);
-    expectNoKoreanInterface(root);
-    app.setReferenceAnalysisProgress(40);
-    expect(root.querySelector('[data-rerun-progress]')?.textContent).not.toBe('');
+    expect(root.querySelector('[data-sheet-layer="practice-settings"]')?.hasAttribute('hidden')).toBe(false);
+    expect(root.querySelector('[data-action="rerun-reference-analysis"]')).toBeNull();
+    expect(root.querySelector('[data-rerun-progress]')).toBeNull();
     expectNoKoreanInterface(root);
   });
 
@@ -314,7 +313,7 @@ describe('non-Korean locale coverage for the tabs, dialogs, result, and recovery
   it.each(NON_KOREAN_LOCALES)('localizes the practice screen, its rest display and both sheets for %s', async (locale) => {
     const template = createTemplate({
       source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 180, sizeBytes: 10, decodeStatus: 'ready', blobKey: 'template-1:source', waveformPeaks: [0.2, 0.8, 0.4] },
-      referencePitches: [{ timeSec: 95, midi: 64, origin: 'analysis' }, { timeSec: 100, midi: 67, origin: 'analysis' }]
+      referencePitches: [{ timeSec: 95, midi: 64, origin: 'manual' }, { timeSec: 100, midi: 67, origin: 'manual' }]
     });
     let finishMicrophone: () => void = () => undefined;
     const app = renderApp(root, {
@@ -335,7 +334,7 @@ describe('non-Korean locale coverage for the tabs, dialogs, result, and recovery
 
     finishMicrophone();
     await vi.waitFor(() => expect(root.querySelector('[data-microphone-gate]')).toBeNull());
-    app.setLivePitch({ timestampMs: 1_000, sourceTimeSec: 96, note: 'E4', cents: 4, confidence: 0.9, voiced: true, target: { midi: 64, kind: 'estimate' } });
+    app.setLivePitch({ timestampMs: 1_000, sourceTimeSec: 96, note: 'E4', cents: 4, confidence: 0.9, voiced: true, target: { midi: 64, kind: 'manual' } });
     app.setRestCountdown({ nextPass: 2, remainingMs: 1_500, totalMs: 2_000 });
     app.setRecordingActive(true);
     root.querySelector<HTMLButtonElement>('[data-action="open-practice-settings"]')?.click();

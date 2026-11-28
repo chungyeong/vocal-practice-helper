@@ -71,8 +71,6 @@ export type TakeSummary =
       meanDeviationCents: number;
       /** At most five, in time order. */
       sections: TakeSection[];
-      /** An automatic-analysis estimate target contributed to the summary. */
-      againstEstimate: boolean;
     };
 
 export type TakeFrame = Pick<DetectedPitch, 'timestampMs' | 'note' | 'cents' | 'voiced' | 'target'>;
@@ -93,7 +91,7 @@ export function resolveFrameTarget(input: FrameTargetInput): PitchTarget | null 
   if (!held) {
     return null;
   }
-  return { midi: held.midi, kind: held.origin === 'analysis' ? 'estimate' : 'manual' };
+  return { midi: held.midi, kind: 'manual' };
 }
 
 /**
@@ -184,7 +182,7 @@ export function octaveSide(deviation: number | null): OctaveNotice | null {
  */
 export function summarizeTake(frames: readonly TakeFrame[]): TakeSummary {
   const sections = createSectionCollector();
-  const totals: TakeTotals = { countedMs: 0, onTargetMs: 0, weightedDeviation: 0, againstEstimate: false, voicedMs: 0, targetFrames: 0 };
+  const totals: TakeTotals = { countedMs: 0, onTargetMs: 0, weightedDeviation: 0, voicedMs: 0, targetFrames: 0 };
   let takeStartMs: number | null = null;
   let previousTarget: PitchTarget | null = null;
   let windowEndMs = Number.NEGATIVE_INFINITY;
@@ -209,7 +207,7 @@ export function summarizeTake(frames: readonly TakeFrame[]): TakeSummary {
     totals.targetFrames += 1;
     const gapMs = next && Number.isFinite(next.timestampMs) ? Math.max(0, next.timestampMs - timestampMs) : 0;
     if (timestampMs >= windowEndMs) {
-      countFrame(totals, sections, target, deviation, timestampMs - takeStartMs, Math.min(gapMs, MAX_FRAME_COUNTED_MS));
+      countFrame(totals, sections, deviation, timestampMs - takeStartMs, Math.min(gapMs, MAX_FRAME_COUNTED_MS));
     }
     if (gapMs > MAX_FRAME_COUNTED_MS) {
       sections.end();
@@ -227,7 +225,6 @@ interface TakeTotals {
   countedMs: number;
   onTargetMs: number;
   weightedDeviation: number;
-  againstEstimate: boolean;
 }
 
 type SectionCollector = ReturnType<typeof createSectionCollector>;
@@ -236,7 +233,6 @@ type SectionCollector = ReturnType<typeof createSectionCollector>;
 function countFrame(
   totals: TakeTotals,
   sections: SectionCollector,
-  target: PitchTarget,
   deviation: number,
   sinceTakeStartMs: number,
   frameMs: number
@@ -244,7 +240,6 @@ function countFrame(
   const verdict = verdictOf(deviation);
   totals.countedMs += frameMs;
   totals.weightedDeviation += Math.abs(deviation) * frameMs;
-  totals.againstEstimate ||= target.kind === 'estimate';
   if (verdict === 'on-target') {
     totals.onTargetMs += frameMs;
     sections.end();
@@ -276,8 +271,7 @@ function completedSummary(totals: TakeTotals, sections: SectionCollector): TakeS
     kind: 'summary',
     onTargetPercent: Math.floor((100 * totals.onTargetMs) / totals.countedMs + PERCENT_EPSILON),
     meanDeviationCents: Math.round(totals.weightedDeviation / totals.countedMs),
-    sections: sections.listed(),
-    againstEstimate: totals.againstEstimate
+    sections: sections.listed()
   };
 }
 
@@ -354,7 +348,7 @@ function validTarget(value: unknown): PitchTarget | null {
 }
 
 function isTargetKind(value: unknown): value is PitchTargetKind {
-  return value === 'warmup' || value === 'estimate' || value === 'manual';
+  return value === 'warmup' || value === 'manual';
 }
 
 function sameTarget(left: PitchTarget, right: PitchTarget | null): boolean {

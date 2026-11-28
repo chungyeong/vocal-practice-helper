@@ -195,15 +195,14 @@ function actionsMarkup(model: TakeReviewModel): string {
 }
 
 function detailsMarkup(model: TakeReviewModel): string {
-  const { detail, estimate } = model.review;
+  const { detail } = model.review;
   if (!detail) {
     return '';
   }
   const copy = takeReviewCopy(model.locale);
   const summary = takeSummaryCopy(model.locale);
-  const estimateLine = estimate ? `<p data-review-estimate>${escapeHtml(copy.estimateLine)}</p>` : '';
   return `<details class="take-review-details" data-review-details${model.detailsOpen ? ' open' : ''}><summary>${escapeHtml(copy.detailsToggle)}</summary>`
-    + `<p data-take-summary-on-target>${escapeHtml(summary.onTarget(detail.onTargetPercent))}</p><p data-take-summary-mean>${escapeHtml(summary.meanDeviation(detail.meanDeviationCents))}</p>${estimateLine}</details>`;
+    + `<p data-take-summary-on-target>${escapeHtml(summary.onTarget(detail.onTargetPercent))}</p><p data-take-summary-mean>${escapeHtml(summary.meanDeviation(detail.meanDeviationCents))}</p></details>`;
 }
 
 function shareMarkup(model: TakeReviewModel): string {

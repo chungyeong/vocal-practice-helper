@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { entrancesEnded } from './entrances.mjs';
 import { barBottom, bottomGapProblems } from './bottom-inset.mjs';
 import { stepUntil } from './sheet-steppers.mjs';
+import { giveSongReference, MELODY_REFERENCE } from './manual-reference.mjs';
 import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 import { Buffer } from 'node:buffer';
 import { practicePassLabel, practiceRestLabel, practiceRuntimeMessage, practiceScreenCopy, uiFeedbackMessage } from '../../src/i18n/catalog.ts';
@@ -59,7 +60,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-/** A mono float WAV of consecutive tones, so the local analysis finds one reference note per tone. */
+/** A mono float WAV of consecutive tones, one per 1.5 s (a song with its own notes). */
 function createMelodyWav(frequenciesHz, secondsPerNote = 1.5) {
   const sampleRate = 8_000;
   const samples = Math.round(sampleRate * secondsPerNote * frequenciesHz.length);
@@ -88,35 +89,19 @@ const MELODY = { name: 'melody.wav', mimeType: 'audio/wav', buffer: createMelody
 // A 60 s melody: one pass of it outlasts the layout checks of a recording take, so the take still records after them.
 const LONG_MELODY = { name: 'long-melody.wav', mimeType: 'audio/wav', buffer: createMelodyWav([220, 247, 262, 294], 15) };
 
-/** A mono float WAV of silence: the automatic analysis finds no note in it, so the song stays without a reference. */
+/** A mono float WAV of silence: a song with no note in it, and without a reference like every song added. */
 const SILENCE = { name: 'silence.wav', mimeType: 'audio/wav', buffer: createMelodyWav([0], 6) };
 
-/** The reference events stored for every song, read from the app's own store. */
-function storedReferenceCounts(page) {
-  return page.evaluate(() => new Promise((resolve, reject) => {
-    const request = indexedDB.open('vocal-practice-helper');
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const all = request.result.transaction('templates', 'readonly').objectStore('templates').getAll();
-      all.onerror = () => reject(all.error);
-      all.onsuccess = () => {
-        request.result.close();
-        resolve(all.result.filter((template) => template.type === 'song').map((template) => template.referencePitches?.length ?? 0));
-      };
-    };
-  }));
-}
-
 /**
- * Adds a song from the Home file tile (redesign §4 R1-4); Practice opens at once and makes its reference
- * automatically. With `analysed` the reference is waited for: the melody's notes, or the silence's gaps only.
+ * Adds a song from the Home file tile (redesign §4 R1-4); Practice opens at once and the song has no reference. With
+ * `reference` the song is given the manual reference of the melody and opened again (the app makes none itself).
  */
-async function createSongPractice(page, { source = MELODY, analysed = false } = {}) {
+async function createSongPractice(page, { source = MELODY, reference = false } = {}) {
   await page.goto('/');
   await page.locator('[data-song-file-input]').setInputFiles(source);
   await expect(page.locator('[data-practice-screen]')).toBeVisible();
-  if (analysed) {
-    await expect.poll(async () => (await storedReferenceCounts(page)).every((count) => count > 0), { timeout: 20_000 }).toBe(true);
+  if (reference) {
+    await giveSongReference(page, MELODY_REFERENCE);
   }
 }
 
@@ -293,9 +278,9 @@ async function problemsAtEveryViewport(page, state, options = {}) {
 }
 
 test('fits a song with a reference, its S4a and its range sheet in every viewport', async ({ page }) => {
-  await createSongPractice(page, { analysed: true });
+  await createSongPractice(page, { reference: true });
   await waitForMicrophone(page);
-  await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible();
+  await expect(page.locator('[data-reference-estimate-badge]')).toHaveCount(0);
   await page.locator('[data-action="toggle-playback"]').click();
   const block = page.locator('[data-reference-blocks] [data-reference-block]').first();
   await expect(block).toBeAttached({ timeout: 10_000 });
@@ -328,70 +313,12 @@ async function chooseLanguage(page, locale) {
   await expect(page.locator('html')).toHaveAttribute('lang', locale);
 }
 
-/**
- * Every way the estimate badge leaves its place (redesign §5-1 R1-1): it sits in the heading's first row beside
- * the large note, inside the lane's content box, unclipped, and covers neither the chart nor an axis label.
- */
-function estimateBadgeProblems(page) {
-  return page.evaluate(() => {
-    const problems = [];
-    const lane = document.querySelector('[data-practice-lane]');
-    const badgeElement = lane.querySelector('[data-reference-estimate-badge]');
-    if (!badgeElement) {
-      return ['there is no estimate badge'];
-    }
-    const badge = badgeElement.getBoundingClientRect();
-    const note = lane.querySelector('[data-live-note]').getBoundingClientRect();
-    const rect = (box) => `[${box.left.toFixed(1)}, ${box.top.toFixed(1)}, ${box.right.toFixed(1)}, ${box.bottom.toFixed(1)}]`;
-    const overlaps = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
-    if (badge.top >= note.bottom || badge.bottom <= note.top || badge.left < note.right - 0.5) {
-      problems.push(`the badge ${rect(badge)} is not beside the note ${rect(note)}`);
-    }
-    const laneStyle = getComputedStyle(lane);
-    const laneBox = lane.getBoundingClientRect();
-    const contentLeft = laneBox.left + parseFloat(laneStyle.borderLeftWidth) + parseFloat(laneStyle.paddingLeft);
-    const contentRight = laneBox.right - parseFloat(laneStyle.borderRightWidth) - parseFloat(laneStyle.paddingRight);
-    if (badge.left < contentLeft - 0.5 || badge.right > contentRight + 0.5) {
-      problems.push(`the badge ${rect(badge)} leaves the lane content box [${contentLeft.toFixed(1)}, ${contentRight.toFixed(1)}]`);
-    }
-    if (badgeElement.scrollWidth > badgeElement.clientWidth + 0.5) {
-      problems.push(`the badge text ${badgeElement.scrollWidth} px is clipped in ${badgeElement.clientWidth} px`);
-    }
-    const chart = lane.querySelector('[data-lane-chart-box]').getBoundingClientRect();
-    if (overlaps(badge, chart)) {
-      problems.push(`the badge ${rect(badge)} covers the chart ${rect(chart)}`);
-    }
-    for (const label of lane.querySelectorAll('[data-pitch-axis] text')) {
-      const box = label.getBoundingClientRect();
-      if (overlaps(badge, box)) {
-        problems.push(`the badge ${rect(badge)} covers the axis label "${label.textContent}" ${rect(box)}`);
-      }
-    }
-    return problems;
-  });
-}
-
-test('keeps the estimate badge beside the note and off the chart and its axis at 320, 360 and 412 px in Korean and Spanish', async ({ page }) => {
-  test.setTimeout(90_000);
-  const problems = [];
-  for (const locale of ['ko', 'es']) {
-    await chooseLanguage(page, locale);
-    await createSongPractice(page, { analysed: true });
-    await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible();
-    for (const width of [320, 360, 412]) {
-      await page.setViewportSize({ width, height: 800 });
-      await settle(page);
-      problems.push(...(await estimateBadgeProblems(page)).map((problem) => `${locale} ${width} px: ${problem}`));
-    }
-  }
-  expect(problems).toEqual([]);
-});
-
-// Redesign §4 R1-4: a song opened without a reference is analysed at once; a song whose analysis finds no note
-// (silence) is shown as one without a reference.
+// Redesign §4 R1-4 자동 기준 분석 제거: a song is never analysed, so a song opened from a file has no reference, no
+// badge and no progress on the status line.
 test('fits a song without a reference in every viewport', async ({ page }) => {
-  await createSongPractice(page, { source: SILENCE, analysed: true });
+  await createSongPractice(page, { source: SILENCE });
   await waitForMicrophone(page);
+  await expect(page.locator('.practice-screen > .practice-message')).toHaveText('');
   await expect(page.locator('[data-reference-curve]')).toHaveCount(0);
   await expect(page.locator('[data-reference-blocks] [data-reference-block]')).toHaveCount(0);
   await expect(page.locator('[data-reference-estimate-badge]')).toHaveCount(0);
@@ -668,7 +595,7 @@ function seedSavedSections(page, count = 20) {
 
 test('fits a song with 20 saved sections, its range sheet with the 20 chips open and closed again, in every viewport', async ({ page }) => {
   test.setTimeout(120_000);
-  await createSongPractice(page, { analysed: true });
+  await createSongPractice(page);
   await page.locator('[data-action="open-library"]').click();
   await expect(page.locator('[data-view="home"]')).toBeVisible();
   await seedSavedSections(page);
@@ -724,7 +651,7 @@ async function openRangeSheetWithSections(page, count, { microphoneReady = true 
 // the save row that stays at the sheet's bottom (§4 R1-6), with few and many sections in every viewport.
 test('shows a failed section save on the range sheet failure line in every viewport', async ({ page }) => {
   test.setTimeout(150_000);
-  await createSongPractice(page, { analysed: true });
+  await createSongPractice(page);
   const problems = [];
   for (const count of [1, 8, 12]) {
     await openRangeSheetWithSections(page, count);
@@ -774,7 +701,7 @@ function focusedRangeControlProblem(page) {
 // save row that stays at the sheet's bottom, going forward and back, with few and many sections in every viewport.
 test('scrolls each control of the range sheet the keyboard focuses into view above its save row, in every viewport', async ({ page }) => {
   test.setTimeout(150_000);
-  await createSongPractice(page, { analysed: true });
+  await createSongPractice(page);
   const problems = [];
   for (const count of [8, 20]) {
     await openRangeSheetWithSections(page, count);
@@ -1091,7 +1018,7 @@ function textFitProblems(page, { oneLine = [], wraps = [] }) {
 
 /**
  * The longest copy of each locale the practice status lines take, from the catalog: the rest before pass 20, pass 20
- * playing, the analysis at 99 %, the take's waiting line and its not-saved line (redesign §6 R3-1), the transport's
+ * playing, the take's waiting line and its not-saved line (redesign §6 R3-1), the transport's
  * "20/20" (redesign §4 R1-6: one line each), the lane's rest
  * "20/20 · 10" and the stale-list notice of a repeat save on the failure line (both may wrap). Reaching pass 20 or
  * 99 % takes minutes of audio, so each line is given its longest text in place and measured where the app shows it.
@@ -1100,7 +1027,6 @@ function longestPracticeCopy(locale) {
   return {
     rest: practiceRuntimeMessage(locale, 'rest', { nextPass: 20 }),
     playing: practiceRuntimeMessage(locale, 'playing', { pass: 20 }),
-    progress: uiFeedbackMessage(locale, 'reference-analysis-progress', { percent: 99 }),
     stage: practicePassLabel(locale, 20, 20),
     restLabel: practiceRestLabel(locale, 20, 20, 10),
     repeatListStale: uiFeedbackMessage(locale, 'repeat-settings-list-stale'),
@@ -1137,13 +1063,10 @@ test('keeps the longest status line, repeat count and rest copy of every locale 
     await page.locator('[data-action="open-library"]').first().click();
     await page.locator('[data-song-file-input]').setInputFiles(MELODY);
     await waitForMicrophone(page);
-    // The analysis writes its progress on the status line until it is done.
-    await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible({ timeout: 20_000 });
     const copy = longestPracticeCopy(locale);
     for (const [selector, text] of [
       ['.practice-screen > .practice-message', copy.rest],
       ['.practice-screen > .practice-message', copy.playing],
-      ['.practice-screen > .practice-message', copy.progress],
       ['.practice-screen > .practice-message', copy.takeArmed],
       ['.practice-screen > .practice-message', copy.takeRecording],
       ['.practice-screen > .practice-message', copy.recordOnIdle],
@@ -1411,12 +1334,12 @@ test('keeps a long song name on the top line in one line', async ({ page }) => {
   await createSongPractice(page, { source: { ...MELODY, name: 'A very long song name that would never fit on one line of a narrow phone screen.wav' } });
   await expect(page.locator('[data-practice-title]')).toHaveText('A very long song name that would never fit on one line of a narrow phone screen');
 
-  const lines = await page.locator('[data-practice-title]').evaluate((title) => {
+  // Polled: a render right after the open can replace the title, and a replaced one has no line boxes.
+  await expect.poll(() => page.locator('[data-practice-title]').evaluate((title) => {
     const range = document.createRange();
     range.selectNodeContents(title);
     return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
-  });
-  expect(lines).toBe(1);
+  })).toBe(1);
   const header = await page.locator('.practice-header').boundingBox();
   const back = await page.locator('.practice-header [data-action="open-library"]').boundingBox();
   expect(Math.abs(header.y + header.height / 2 - (back.y + back.height / 2))).toBeLessThanOrEqual(8);
@@ -1507,11 +1430,11 @@ test('says on one status line that a key changed during a pass is prepared for t
   expect(problems).toEqual([]);
 });
 
-// Redesign §5-1 R1-1 (amended 2026-11-09): after the first pass the rest names the first analysed note from the
-// range start (0:00 here, where the analysis starts 48 ms in) in the key raised during that pass.
-test('names the first analysed note in the raised key in the rest after the first pass', async ({ page }) => {
+// Redesign §5-1 R1-1 (amended 2026-11-09): after the first pass the rest names the first reference note from the
+// range start (0:00 here) in the key raised during that pass.
+test('names the first reference note in the raised key in the rest after the first pass', async ({ page }) => {
   test.setTimeout(90_000);
-  await createSongPractice(page, { analysed: true });
+  await createSongPractice(page, { reference: true });
   await waitForMicrophone(page);
   await page.locator('[data-action="toggle-playback"]').click();
   await expect(page.locator('[data-action="toggle-playback"]')).toHaveAttribute('data-playback-state', 'playing');

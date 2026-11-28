@@ -308,8 +308,8 @@ describe('the line classes', () => {
 
   it('measures the deviation against the sample\'s own stored target, octaves unfolded', () => {
     expect(classOf({ note: 'D4', cents: 0, target: MANUAL })).toBe('off');
-    expect(classOf({ note: 'C4', cents: 0, target: { midi: 62, kind: 'estimate' } })).toBe('off');
-    expect(classOf({ note: 'D4', cents: 0, target: { midi: 62, kind: 'estimate' } })).toBe('on');
+    expect(classOf({ note: 'C4', cents: 0, target: { midi: 62, kind: 'manual' } })).toBe('off');
+    expect(classOf({ note: 'D4', cents: 0, target: { midi: 62, kind: 'manual' } })).toBe('on');
   });
 
   it('does not fold an octave: a C5 against a C4 target is off, as the live graph has it', () => {

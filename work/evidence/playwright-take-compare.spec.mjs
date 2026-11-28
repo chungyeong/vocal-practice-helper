@@ -9,6 +9,7 @@ import { historyCopy, takeCompareCopy } from '../../src/i18n/catalog.ts';
 import { changeLines } from '../../src/practice/take-compare.ts';
 import { formatReviewTime } from '../../src/practice/take-review.ts';
 import { formatNoteName } from '../../src/ui/note-notation.ts';
+import { giveSongReference, manualReference } from './manual-reference.mjs';
 import { recordingFor, TakeRig } from '../../tests/practice/fixtures/take-review-rig.ts';
 
 // Redesign 2026-11 §6 "R3-3 구현 기준" in the production build: the comparison of two takes of one section (S6) is a
@@ -615,17 +616,8 @@ test.describe('over Practice (real recording)', () => {
     await expect(page.locator('[data-practice-screen]')).toBeVisible();
     await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
     await expect(playButton(page)).toBeEnabled();
-    await expect.poll(() => page.evaluate(() => new Promise((resolve, reject) => {
-      const request = indexedDB.open('vocal-practice-helper');
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => {
-        const all = request.result.transaction('templates', 'readonly').objectStore('templates').getAll();
-        all.onsuccess = () => {
-          request.result.close();
-          resolve(all.result.some((template) => template.type === 'song' && (template.referencePitches ?? []).length > 0));
-        };
-      };
-    })), { timeout: 20_000 }).toBe(true);
+    // The app makes no reference of a song: the take copies the manual one the song is given.
+    await giveSongReference(page, manualReference([57], 3));
     // Redesign §6 "R3-1 개정: 녹음 모드": each pass played with the mode on is a take, saved when the pass ends; the
     // student's pause after it shows its sheet.
     for (let take = 0; take < 2; take += 1) {

@@ -9,6 +9,7 @@ import { takeVideoTimeline } from '../../src/share/take-video-layout.ts';
 import { TakeRig } from '../../tests/practice/fixtures/take-review-rig.ts';
 import { bottomGapProblems, setBottomInset } from './bottom-inset.mjs';
 import { entrancesEnded } from './entrances.mjs';
+import { giveSongReference, manualReference } from './manual-reference.mjs';
 
 // Redesign 2026-11 "공유 개정" 테이크 영상 (12, S2) in the production build with fake media: the share button of a take makes a
 // 720×1280 video of it in real time and hands it to navigator.share (stubbed here to keep the File). The video is
@@ -618,18 +619,8 @@ test.describe('the making at 320 px in six languages (seeded take over a minute,
       await expect(page.locator('[data-practice-screen]')).toBeVisible();
       await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
       await expect(playButton(page)).toBeEnabled();
-      await expect.poll(() => page.evaluate(() => new Promise((resolve, reject) => {
-        const request = indexedDB.open('vocal-practice-helper');
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => {
-          const all = request.result.transaction('templates', 'readonly').objectStore('templates').getAll();
-          all.onerror = () => reject(all.error);
-          all.onsuccess = () => {
-            request.result.close();
-            resolve(all.result.some((template) => template.type === 'song' && (template.referencePitches ?? []).length > 0));
-          };
-        };
-      })), { timeout: 20_000 }).toBe(true);
+      // The app makes no reference of a song: the take copies the manual one the song is given.
+      await giveSongReference(page, manualReference([57], 3));
       await recordButton(page).click();
       await page.locator('[data-action="confirm-start-recording"]').click();
       await expect(recordButton(page)).toHaveAttribute('data-recording-state', 'on');

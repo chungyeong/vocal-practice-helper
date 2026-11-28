@@ -156,8 +156,7 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       '[data-action="toggle-reference-display"]',
       '[data-action="viewport-highest-down"]', '[data-action="viewport-highest-up"]', '[data-action="viewport-highest-auto"]',
       '[data-pitch-viewport-highest]', '[data-pitch-low]', '[data-pitch-high]',
-      '[data-recording-mode="audio"]', '[data-recording-mode="camera"]',
-      '[data-action="rerun-reference-analysis"]'
+      '[data-recording-mode="audio"]', '[data-recording-mode="camera"]'
     ]) {
       expect(settings?.querySelector(selector), selector).not.toBeNull();
     }
@@ -956,7 +955,7 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       expect(settings?.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.disabled, action).toBe(true);
     }
     expect(settings?.querySelector('[data-sheet-row="key"] .capability-message')?.textContent).not.toBe('');
-    for (const selector of ['[data-action="loop-count-down"]', '[data-action="loop-count-up"]', '[data-action="rest-down"]', '[data-action="rest-up"]', '[data-action="toggle-reference-display"]', '[data-action="viewport-highest-down"]', '[data-action="viewport-highest-up"]', '[data-recording-mode="camera"]', '[data-action="rerun-reference-analysis"]']) {
+    for (const selector of ['[data-action="loop-count-down"]', '[data-action="loop-count-up"]', '[data-action="rest-down"]', '[data-action="rest-up"]', '[data-action="toggle-reference-display"]', '[data-action="viewport-highest-down"]', '[data-action="viewport-highest-up"]', '[data-recording-mode="camera"]']) {
       expect(settings?.querySelector<HTMLButtonElement>(selector)?.disabled, selector).toBe(false);
     }
   });
@@ -975,8 +974,8 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
     expect(Array.from(settings?.querySelectorAll<HTMLElement>('[data-sheet-row]') ?? []).map((row) => row.dataset.sheetRow)).toEqual(['reference', 'graph-range', 'recording-mode']);
     expect(layer('range')).toBeNull();
   });
-  // Redesign 2026-11 §4 R1-4: S4a has no song name any more (it moved to My songs), and a song has "기준 다시 만들기",
-  // off with the progress while an analysis runs; a warm-up and free sing have no such button.
+  // Redesign 2026-11 §4 R1-4: S4a has no song name any more (it moved to My songs) and, since the automatic analysis was
+  // removed, no "기준 다시 만들기" for any template.
   describe('S4a in R1-4', () => {
     const rerun = () => sheet('practice-settings')?.querySelector<HTMLButtonElement>('[data-action="rerun-reference-analysis"]') ?? null;
 
@@ -987,36 +986,13 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       expect(sheet('practice-settings')?.querySelector('[data-sheet-row="title"]')).toBeNull();
     });
 
-    it('makes the reference of a song again from its own row and stays open', async () => {
-      const onRerunReferenceAnalysis = vi.fn();
-      await openPractice(createTemplate(), { onRerunReferenceAnalysis });
+    it('has no row that makes the reference of a song again and no progress beside it', async () => {
+      await openPractice(createTemplate());
       openSettings();
 
-      expect(rerun()?.closest('[data-sheet-row]')?.getAttribute('data-sheet-row')).toBe('reference-rerun');
-      expect(rerun()?.textContent?.trim()).toBe('기준 다시 만들기');
-      rerun()?.click();
-
-      expect(onRerunReferenceAnalysis).toHaveBeenCalledTimes(1);
-      expect(isOpen('practice-settings')).toBe(true);
-    });
-
-    it('turns the button off and shows the progress while an analysis runs, and on again when it ends', async () => {
-      const onRerunReferenceAnalysis = vi.fn();
-      const app = await openPractice(createTemplate(), { onRerunReferenceAnalysis });
-      app.setReferenceAnalysisProgress(0);
-      openSettings();
-
-      expect(rerun()?.disabled).toBe(true);
-      expect(sheet('practice-settings')?.querySelector('[data-rerun-progress]')?.textContent).toBe('기준 만드는 중 0%');
-      app.setReferenceAnalysisProgress(42);
-      expect(sheet('practice-settings')?.querySelector('[data-rerun-progress]')?.textContent).toBe('기준 만드는 중 42%');
-      expect(isOpen('practice-settings')).toBe(true);
-      rerun()?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      expect(onRerunReferenceAnalysis).not.toHaveBeenCalled();
-
-      app.setReferenceAnalysisProgress(null);
-      expect(rerun()?.disabled).toBe(false);
-      expect(sheet('practice-settings')?.querySelector('[data-rerun-progress]')?.textContent ?? '').toBe('');
+      expect(rerun()).toBeNull();
+      expect(sheet('practice-settings')?.querySelector('[data-sheet-row="reference-rerun"]')).toBeNull();
+      expect(sheet('practice-settings')?.querySelector('[data-rerun-progress]')).toBeNull();
     });
 
     it('offers no rerun for a warm-up', async () => {

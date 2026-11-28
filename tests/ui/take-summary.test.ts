@@ -126,15 +126,7 @@ describe('the take summary on the result view (Target-note feedback 3-5)', () =>
     expect(summaryText(root, '[data-take-summary-no-sections]')).toBe(takeSummaryCopy('en').noSections);
   });
 
-  it('says a take sung against a song estimate is measured against an automatic estimate, not an exact grade', () => {
-    const app = renderApp(root, { locale: 'en', languagePreference: 'en', onStartPitchMonitor: () => undefined });
-
-    app.showRecording(createRecording(run(0, 2_000, 100, (offsetMs) => frame(offsetMs, 'A4', 0, { midi: 69, kind: 'estimate' }))));
-
-    expect(summaryText(root, '[data-take-summary-estimate]')).toBe('Measured against an automatic estimate of the song, not an exact grade.');
-  });
-
-  it('has no estimate wording for a warm-up take or a take against legacy manual references', () => {
+  it('has no estimate wording for a warm-up take or a take against song references', () => {
     const app = renderApp(root, { locale: 'en', languagePreference: 'en', onStartPitchMonitor: () => undefined });
 
     app.showRecording(createRecording(HIGH_ENDING));
@@ -207,10 +199,10 @@ describe('the take summary on the result view (Target-note feedback 3-5)', () =>
     const app = renderApp(root, { locale, languagePreference: locale, onStartPitchMonitor: () => undefined });
     const copy = takeSummaryCopy(locale);
 
-    app.showRecording(createRecording(run(0, 2_000, 100, (offsetMs) => frame(offsetMs, 'A4', 0, { midi: 69, kind: 'estimate' }))));
+    app.showRecording(createRecording(run(0, 2_000, 100, (offsetMs) => frame(offsetMs, 'A4', 0, { midi: 69, kind: 'manual' }))));
     expect(summaryText(root, 'h2')).toBe(copy.title);
     expect(summaryText(root, '[data-take-summary-mean]')).toBe(copy.meanDeviation(0));
-    expect(summaryText(root, '[data-take-summary-estimate]')).toBe(copy.estimateNote);
+    expect(root.querySelector('[data-take-summary-estimate]')).toBeNull();
 
     app.showRecording(createRecording([], { id: 'empty-take' }));
     expect(summaryText(root, '[data-take-summary-not-enough]')).toBe(copy.shortVoice(0));
