@@ -643,3 +643,13 @@ test.describe('six languages at 320 px', () => {
     });
   }
 });
+
+// Redesign §12-1: the warm-up keeps the edges of its palette; its secondary button stays outlined in the Practice line colour.
+test('keeps the outline of the find-range button on the dark start screen', async ({ page }) => {
+  await seedStore(page, { settings: {} });
+  await page.goto('/');
+  await page.locator('[data-action="open-warmup-program"]').click();
+  const button = page.locator('[data-action="warmup-find-range"]');
+  await expect(button).toBeVisible();
+  expect(await button.evaluate((element) => getComputedStyle(element).borderTopColor)).toBe('rgb(92, 117, 145)');
+});

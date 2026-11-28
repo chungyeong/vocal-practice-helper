@@ -1,44 +1,47 @@
 @font-face {
-  font-family: "NanumSquareNeo"; /* ds-allow-hardcode: font-face registration */
-  src: url("/fonts/NanumSquareNeo-Variable.woff2") format("woff2");
-  font-weight: 300 900;
+  font-family: "Pretendard Variable"; /* ds-allow-hardcode: font-face registration */
+  src: url("/fonts/PretendardVariable.woff2") format("woff2-variations"), url("/fonts/PretendardVariable.woff2") format("woff2");
+  font-weight: 45 920;
   font-style: normal;
   font-display: swap;
 }
 
 :root {
   color-scheme: light;
-  --font-sans: "NanumSquareNeo", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
+  --font-sans: "Pretendard Variable", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
   --font-display: var(--font-sans);
-  --color-page: #f6f5f1;
-  --color-surface: #eeefec;
+  --color-page: #f2f4f6;
+  --color-surface: #f2f4f6;
   --color-surface-raised: #ffffff;
-  --color-ink: #172334;
-  --color-ink-muted: #5b6676;
-  --color-line: #e3e0d8;
-  --color-line-strong: #9aa5b1;
-  --color-primary: #2d5ec6;
+  --color-ink: #191f28;
+  --color-ink-muted: #4e5968;
+  /* Visual language 2026-11-28: a white plane on the grey page needs no drawn edge; the edge keeps its width, so
+     layouts do not move and forced-colors mode still draws it. */
+  --color-plane-edge: transparent;
+  --color-line: #e5e8eb;
+  --color-line-strong: #b0b8c1;
+  --color-primary: #2068e8;
   /* Redesign 2026-11 §4 시안: the dark resume card of Home and the icon wells of rows. */
-  --color-hero: #10161f;
-  --color-hero-ink: #f3f1ec;
-  --color-hero-muted: #9aa6b5;
-  --color-hero-action: #5b84f0;
-  --color-hero-on-action: #10161f;
-  --color-icon-well: #f0eee8;
+  --color-hero: #ffffff;
+  --color-hero-ink: #191f28;
+  --color-hero-muted: #4e5968;
+  --color-hero-action: #2068e8;
+  --color-hero-on-action: #ffffff;
+  --color-icon-well: #f2f4f6;
   /* The sheet backdrop darkens the screen behind it in every theme. */
   --color-scrim: #10161f;
-  --color-primary-hover: #224ba1;
+  --color-primary-hover: #1b5bd0;
   --color-on-primary: #ffffff;
-  --color-secondary: #e7eaee;
-  --color-secondary-hover: #dce1e8;
-  --color-on-secondary: #23344a;
-  --color-record: #be6248;
-  --color-record-hover: #a7503a;
-  --color-danger: #9b3940;
-  --color-danger-hover: #7f2d34;
+  --color-secondary: #e8f3ff;
+  --color-secondary-hover: #d6e8ff;
+  --color-on-secondary: #1b64da;
+  --color-record: #d92b3a;
+  --color-record-hover: #bd2231;
+  --color-danger: #c9252f;
+  --color-danger-hover: #a91e27;
   --color-on-danger: #ffffff;
-  --color-status-bg: #dce6f5;
-  --color-status-text: #244f8d;
+  --color-status-bg: #e8f3ff;
+  --color-status-text: #1b64da;
   --color-focus-surface: #10161f;
   /* Redesign 2026-11 §5 시안: the card of the lane, the sheets and the bottom bar of Practice, a step lighter than its page,
      and the play button in the light blue of the Home resume button. */
@@ -60,11 +63,11 @@
   --color-focus-reference: #8f98a3;
   --color-review-high: #a86a00;
   --color-review-better: #0b7a5c;
-  --color-caution-surface: #fbeee3;
+  --color-caution-surface: #fff4e6;
   --color-range-comfort: #0f8a6a;
   --color-range-strain: #b6e0d2;
   --shadow-focus: 0 0 0 0.125rem var(--color-surface-raised), 0 0 0 0.25rem var(--color-primary);
-  --shadow-raised: 0 0.75rem 2rem rgb(20 40 65 / 10%);
+  --shadow-raised: 0 0.5rem 1.5rem rgb(0 23 51 / 8%);
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -78,8 +81,8 @@
   --space-16: 4rem;
   --radius-sm: 0.5rem;
   --radius-md: 0.75rem;
-  --radius-control-lg: 0.875rem;
-  --radius-lg: 1rem;
+  --radius-control-lg: 1rem;
+  --radius-lg: 1.25rem;
   --radius-xl: 1.5rem;
   --radius-round: 62.5rem;
   --border-hairline: 0.0625rem;
@@ -143,8 +146,8 @@ a { display: inline-flex; align-items: center; min-block-size: var(--control-hei
 }
 
 .boot-screen p, .boot-screen h1 { margin: 0; }
-.boot-wordmark { color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 800; letter-spacing: 0.04em; }
-.boot-screen h1 { max-inline-size: 11ch; font-family: var(--font-display); font-size: var(--text-display); letter-spacing: -0.05em; line-height: var(--leading-tight); }
+.boot-wordmark { color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 700; letter-spacing: 0; }
+.boot-screen h1 { max-inline-size: 11ch; font-family: var(--font-display); font-size: var(--text-display); letter-spacing: -0.035em; line-height: var(--leading-tight); }
 .boot-screen > p:last-child { max-inline-size: 26ch; color: var(--color-ink-muted); font-size: var(--text-base); line-height: var(--leading-body); }
 
 @media (prefers-color-scheme: dark) {
@@ -185,32 +188,32 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 
 .app-shell[data-theme="dark"] {
   color-scheme: dark;
-  --color-page: #12161d;
-  --color-surface: #1a2029;
-  --color-surface-raised: #202833;
-  --color-ink: #f5f4f0;
-  --color-ink-muted: #bac3cf;
-  --color-line: #354353;
-  --color-line-strong: #708195;
-  --color-primary: #8db3ff;
-  --color-hero: #273244;
-  --color-hero-ink: #f5f4f0;
-  --color-hero-muted: #bac3cf;
-  --color-hero-action: #8db3ff;
-  --color-hero-on-action: #10161f;
-  --color-icon-well: #2a3442;
-  --color-primary-hover: #b5ccff;
-  --color-on-primary: #13223a;
-  --color-secondary: #273342;
-  --color-secondary-hover: #344559;
-  --color-on-secondary: #f5f4f0;
+  --color-page: #17171c;
+  --color-surface: #2c2c35;
+  --color-surface-raised: #202027;
+  --color-ink: #f2f2f4;
+  --color-ink-muted: #a8a8b3;
+  --color-line: #33333d;
+  --color-line-strong: #6b6b78;
+  --color-primary: #7ea8ff;
+  --color-hero: #202027;
+  --color-hero-ink: #f2f2f4;
+  --color-hero-muted: #a8a8b3;
+  --color-hero-action: #7ea8ff;
+  --color-hero-on-action: #0b1a33;
+  --color-icon-well: #2c2c35;
+  --color-primary-hover: #a6c3ff;
+  --color-on-primary: #0b1a33;
+  --color-secondary: #23324d;
+  --color-secondary-hover: #2c3f60;
+  --color-on-secondary: #c9dbff;
   --color-record: #ef9975;
   --color-record-hover: #f5b18e;
   --color-danger: #e7868a;
   --color-danger-hover: #f4a6a9;
   --color-on-danger: #251117;
-  --color-status-bg: #273f5d;
-  --color-status-text: #e1edff;
+  --color-status-bg: #23324d;
+  --color-status-text: #c9dbff;
   --color-focus-surface: #10161f;
   --color-focus-text: #f5f4f0;
   --color-focus-muted: #c3cddb;
@@ -234,32 +237,32 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 @media (prefers-color-scheme: dark) {
   .app-shell[data-theme="system"] {
     color-scheme: dark;
-    --color-page: #12161d;
-    --color-surface: #1a2029;
-    --color-surface-raised: #202833;
-    --color-ink: #f5f4f0;
-    --color-ink-muted: #bac3cf;
-    --color-line: #354353;
-    --color-line-strong: #708195;
-    --color-primary: #8db3ff;
-    --color-hero: #273244;
-    --color-hero-ink: #f5f4f0;
-    --color-hero-muted: #bac3cf;
-    --color-hero-action: #8db3ff;
-    --color-hero-on-action: #10161f;
-    --color-icon-well: #2a3442;
-    --color-primary-hover: #b5ccff;
-    --color-on-primary: #13223a;
-    --color-secondary: #273342;
-    --color-secondary-hover: #344559;
-    --color-on-secondary: #f5f4f0;
+    --color-page: #17171c;
+    --color-surface: #2c2c35;
+    --color-surface-raised: #202027;
+    --color-ink: #f2f2f4;
+    --color-ink-muted: #a8a8b3;
+    --color-line: #33333d;
+    --color-line-strong: #6b6b78;
+    --color-primary: #7ea8ff;
+    --color-hero: #202027;
+    --color-hero-ink: #f2f2f4;
+    --color-hero-muted: #a8a8b3;
+    --color-hero-action: #7ea8ff;
+    --color-hero-on-action: #0b1a33;
+    --color-icon-well: #2c2c35;
+    --color-primary-hover: #a6c3ff;
+    --color-on-primary: #0b1a33;
+    --color-secondary: #23324d;
+    --color-secondary-hover: #2c3f60;
+    --color-on-secondary: #c9dbff;
     --color-record: #ef9975;
     --color-record-hover: #f5b18e;
     --color-danger: #e7868a;
     --color-danger-hover: #f4a6a9;
     --color-on-danger: #251117;
-    --color-status-bg: #273f5d;
-    --color-status-text: #e1edff;
+    --color-status-bg: #23324d;
+    --color-status-text: #c9dbff;
     --color-focus-surface: #10161f;
     --color-focus-text: #f5f4f0;
     --color-focus-muted: #c3cddb;
@@ -293,7 +296,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .page-label {
   color: var(--color-ink);
   font-size: var(--text-sm);
-  font-weight: 750;
+  font-weight: 600;
   letter-spacing: 0.01em;
 }
 
@@ -303,8 +306,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   margin: 0;
   color: var(--color-ink-muted);
   font-size: var(--text-xs);
-  font-weight: 750;
-  letter-spacing: 0.08em;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 
 h1, h2, p { overflow-wrap: anywhere; }
@@ -315,8 +318,8 @@ h1 {
   color: var(--color-ink);
   font-family: var(--font-display);
   font-size: var(--text-display);
-  font-weight: 800;
-  letter-spacing: -0.045em;
+  font-weight: 700;
+  letter-spacing: -0.03em;
   line-height: var(--leading-tight);
 }
 
@@ -344,22 +347,22 @@ h2 {
   border: var(--border-hairline) solid transparent;
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
-  font-weight: 750;
+  font-weight: 600;
   line-height: 1;
   text-align: center;
   text-decoration: none;
   transition: background-color var(--duration-fast) var(--easing-standard), color var(--duration-fast) var(--easing-standard), border-color var(--duration-fast) var(--easing-standard), transform var(--duration-fast) var(--easing-standard);
 }
 
-@media (hover: hover) { .button:hover { transform: translateY(calc(var(--space-1) * -0.5)); } }
-.button:active { transform: translateY(0); }
+@media (prefers-reduced-motion: no-preference) { .button:not(:disabled):active { transform: scale(0.98); } }
 .button:disabled { cursor: not-allowed; opacity: 0.55; transform: none; }
 .button-primary { background: var(--color-primary); color: var(--color-on-primary); }
 @media (hover: hover) { .button-primary:hover { background: var(--color-primary-hover); } }
-.button-secondary { border-color: var(--color-line); background: var(--color-secondary); color: var(--color-on-secondary); }
-@media (hover: hover) { .button-secondary:hover { background: var(--color-secondary-hover); border-color: var(--color-line-strong); } }
+.button-secondary { border-color: var(--color-plane-edge); background: var(--color-secondary); color: var(--color-on-secondary); }
+@media (hover: hover) { .button-secondary:hover { background: var(--color-secondary-hover); } }
 .button-quiet { background: transparent; color: var(--color-ink); }
-@media (hover: hover) { .button-quiet:hover { background: var(--color-surface); } }
+/* Redesign §12-1: the secondary ground, which is the old Practice well inside Practice and the warm-up. */
+@media (hover: hover) { .button-quiet:hover { background: var(--color-secondary); } }
 .button-record { background: var(--color-record); color: var(--color-on-primary); }
 @media (hover: hover) { .button-record:hover { background: var(--color-record-hover); } }
 .button-danger { background: var(--color-danger); color: var(--color-on-danger); }
@@ -435,7 +438,7 @@ h2 {
 /* Redesign 2026-11 §4 S2 시안 (redesign-mockups/png/Home.png): a 60 px title line close to the top, the title 22 px. */
 .app-shell[data-view="home"], .app-shell[data-view="my-songs"], .app-shell[data-view="history"] { padding-block-start: max(var(--space-2), env(safe-area-inset-top, 0px)); }
 .tab-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-block-size: 3.75rem; margin-block-end: calc(-1 * var(--space-3)); }
-.tab-title { min-inline-size: 0; max-inline-size: none; margin: 0; overflow: hidden; font-size: 1.375rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.tab-title { min-inline-size: 0; max-inline-size: none; margin: 0; overflow: hidden; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 /* Redesign 2026-11 §4 S7 시안 (redesign-mockups/png/MySongs.png): the 22 px title with the count and order beside it, muted. */
 .my-songs-screen .tab-title { display: flex; flex: 1 1 auto; align-items: baseline; gap: var(--space-2); }
 .my-songs-screen .tab-title > span { flex: 0 0 auto; }
@@ -447,6 +450,8 @@ h2 {
 .tab-section-title, .settings-group-title { margin: 0; color: var(--color-ink); font-size: 0.9375rem; font-weight: 700; }
 .tab-section-title { white-space: nowrap; }
 .tab-section-heading .button-quiet { min-inline-size: var(--control-height); padding-inline: var(--space-2); color: var(--color-primary); }
+/* Blue text keeps 4.5:1 on the hovered ground in its darker secondary blue. */
+@media (hover: hover) { .tab-section-heading .button-quiet:hover { color: var(--color-on-secondary); } }
 .tab-section-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 /* Redesign §4 "같은 역할 컴포넌트": every icon-only button is a 44 px circle with its icon 24 px in the middle; a context
    may change only its colour and place. */
@@ -456,7 +461,7 @@ h2 {
 /* The resume card is the dark card of the 시안: muted kicker and meta, a 20 px name, a 52 px light-blue resume button. */
 .resume-card { display: grid; gap: 0.125rem; margin: 0; padding: 1.125rem 1.125rem 1rem; border: 0; border-radius: 1.25rem; background: var(--color-hero); color: var(--color-hero-ink); }
 .resume-card .kicker { color: var(--color-hero-muted); letter-spacing: 0; }
-.resume-name { margin-block-start: var(--space-1); overflow: hidden; font-size: var(--text-xl); font-weight: 800; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.resume-name { margin-block-start: var(--space-1); overflow: hidden; font-size: var(--text-xl); font-weight: 700; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 .resume-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; color: var(--color-hero-muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 .resume-meta span:empty { display: none; }
 .resume-card .button-primary { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin-block-start: 0.875rem; border: 0; background: var(--color-hero-action); color: var(--color-hero-on-action); }
@@ -468,16 +473,16 @@ h2 {
 /* The start tiles are the white cards of the 시안, icon above the label; four of them sit two by two. */
 .new-start { display: grid; gap: 0.625rem; }
 .start-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.625rem; }
-.start-tile { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: var(--space-2); inline-size: 100%; min-inline-size: 0; min-block-size: 5.25rem; padding: var(--space-3); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); color: var(--color-ink); font: inherit; font-size: var(--text-sm); font-weight: 700; text-align: start; white-space: nowrap; }
+.start-tile { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: var(--space-2); inline-size: 100%; min-inline-size: 0; min-block-size: 5.25rem; padding: var(--space-3); border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); color: var(--color-ink); font: inherit; font-size: var(--text-sm); font-weight: 700; text-align: start; white-space: nowrap; }
 .start-tile span { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; }
 .start-tile svg { flex: 0 0 auto; color: var(--color-primary); }
 .start-tile[aria-busy="true"] { opacity: 0.7; }
 .start-tile:disabled { cursor: not-allowed; }
-@media (hover: hover) { .start-tile:not(:disabled):hover { border-color: var(--color-line-strong); } }
+@media (hover: hover) { .start-tile:not(:disabled):hover { background: var(--color-secondary); } }
 
 .recent-songs { display: grid; gap: var(--space-1); }
 /* Recent songs sit in one white card of 64 px rows, each with an icon well and a plain play triangle. */
-.recent-songs .song-list { border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
+.recent-songs .song-list { border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
 .recent-songs .recent-song { padding: 0 var(--space-2) 0 0.875rem; }
 .song-icon { display: grid; flex: 0 0 2.5rem; place-items: center; inline-size: 2.5rem; block-size: 2.5rem; border-radius: 0.625rem; background: var(--color-icon-well); color: var(--color-ink-muted); }
 .recent-song .row-main { flex: 1 1 auto; }
@@ -499,12 +504,12 @@ h2 {
 .song-row-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .song-row-meta { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; color: var(--color-ink-muted); white-space: nowrap; }
 .song-row-meta > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.source-badge { flex: 0 0 auto; padding: 0.125rem var(--space-2); border-radius: var(--radius-round); background: var(--color-secondary); color: var(--color-on-secondary); font-weight: 750; }
+.source-badge { flex: 0 0 auto; padding: 0.125rem var(--space-2); border-radius: var(--radius-round); background: var(--color-surface); color: var(--color-ink-muted); font-weight: 600; }
 .song-row-chevron { flex: 0 0 auto; color: var(--color-ink-muted); transition: transform var(--duration-fast) var(--easing-standard); }
 .song-row-toggle[aria-expanded="true"] .song-row-chevron { transform: rotate(180deg); }
 .song-detail { display: grid; gap: var(--space-4); padding-block-end: var(--space-4); }
 .detail-group { display: grid; gap: var(--space-2); }
-.detail-group h3 { margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 750; letter-spacing: 0.04em; }
+.detail-group h3 { margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0; }
 .detail-list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .detail-row { display: grid; gap: 0.125rem; inline-size: 100%; min-block-size: var(--control-height); padding: var(--space-2) var(--space-3); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font: inherit; font-size: var(--text-sm); text-align: start; }
 .detail-row-line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); min-inline-size: 0; }
@@ -546,7 +551,7 @@ h2 {
   border-block-start: var(--border-hairline) solid var(--color-line);
   background: var(--color-surface-raised);
 }
-.tab-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem; min-inline-size: 0; min-block-size: var(--tab-bar-height); padding: var(--space-1) 0; border: 0; background: transparent; color: var(--color-ink-muted); font: inherit; font-size: var(--text-xs); font-weight: 750; white-space: nowrap; }
+.tab-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem; min-inline-size: 0; min-block-size: var(--tab-bar-height); padding: var(--space-1) 0; border: 0; background: transparent; color: var(--color-ink-muted); font: inherit; font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
 .tab-button[aria-current="page"] { color: var(--color-primary); }
 .tab-button:disabled { cursor: not-allowed; opacity: 0.55; }
 
@@ -556,7 +561,7 @@ h2 {
 .home-message:empty + *, .my-songs-message:empty + * { margin-block-start: calc(-1 * var(--space-5)); }
 .home-message, .my-songs-message, .practice-message { min-block-size: var(--space-6); margin: var(--space-3) 0 0; color: var(--color-danger); line-height: var(--leading-body); }
 
-.status-pill, .practice-stage { border-radius: var(--radius-round); font-size: var(--text-xs); font-weight: 750; white-space: nowrap; }
+.status-pill, .practice-stage { border-radius: var(--radius-round); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
 
 .row-main { display: grid; gap: var(--space-2); min-inline-size: 0; }
 .row-main strong { font-size: var(--text-base); line-height: 1.35; overflow-wrap: anywhere; }
@@ -590,7 +595,7 @@ h2 {
 
 .result-page, .settings-page { padding-block-start: var(--space-12); }
 .result-page > h1, .settings-page > h1 { font-size: clamp(2.4rem, 10vw, 3.9rem); }
-label { display: grid; gap: var(--space-2); color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
+label { display: grid; gap: var(--space-2); color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; }
 /* Redesign §4 "같은 역할 컴포넌트": every text and choice field has this size, radius and type; a context may change only
    its border and background. */
 input, select {
@@ -605,7 +610,7 @@ input, select {
   font-weight: 400;
 }
 
-.practice-key-stepper output { display: grid; place-items: center; min-block-size: var(--control-height); color: var(--color-ink); font-size: var(--text-sm); font-weight: 800; white-space: nowrap; }
+.practice-key-stepper output { display: grid; place-items: center; min-block-size: var(--control-height); color: var(--color-ink); font-size: var(--text-sm); font-weight: 700; white-space: nowrap; }
 /* The −/+ steps and the reset beside them are other buttons of redesign §5 (owner feedback 16): 14 px text. */
 .key-stepper-button { min-inline-size: var(--control-height); min-block-size: var(--control-height); padding-inline: 0; font-size: var(--text-sm); }
 .key-reset { min-block-size: var(--control-height); padding-inline: var(--space-2); color: var(--color-ink-muted); font-size: var(--text-sm); }
@@ -633,6 +638,8 @@ input, select {
   --color-ink-muted: var(--color-focus-muted);
   --color-line: var(--color-focus-line);
   --color-line-strong: var(--color-focus-muted);
+  /* Redesign §12-1: Practice and the warm-up keep their palette, edges included. */
+  --color-plane-edge: var(--color-focus-line);
   --color-primary: var(--color-focus-graph);
   --color-primary-hover: var(--color-focus-text);
   --color-on-primary: var(--color-focus-surface);
@@ -656,7 +663,7 @@ input, select {
 .practice-screen > * { flex: 0 0 auto; }
 .practice-header { justify-content: flex-start; gap: var(--space-2); padding-block-start: max(var(--space-2), env(safe-area-inset-top, 0px)); }
 .practice-back { margin-inline-start: calc(var(--space-2) * -1); }
-.practice-title { flex: 1 1 auto; min-inline-size: 0; max-inline-size: none; margin: 0; overflow: hidden; font-family: var(--font-sans); font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.02em; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.practice-title { flex: 1 1 auto; min-inline-size: 0; max-inline-size: none; margin: 0; overflow: hidden; font-family: var(--font-sans); font-size: var(--text-lg); font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 .practice-stage { padding: var(--space-1) var(--space-3); background: var(--color-secondary); color: var(--color-ink-muted); font-variant-numeric: tabular-nums; }
 
 /* Redesign §5-5 R1-3: the range track and the A/B row under it are 2.75rem each, so the media area stays within
@@ -681,7 +688,7 @@ input, select {
 .practice-range-window::before { position: absolute; inset: 0; background: var(--color-focus-graph); content: ""; opacity: 0.16; }
 .practice-playhead { position: absolute; inset-block: 0; inline-size: 0.125rem; margin-inline-start: -0.0625rem; background: var(--color-focus-graph); }
 .practice-media-warmup { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-block-size: var(--control-height); }
-.warmup-target { margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 750; text-align: end; }
+.warmup-target { margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 600; text-align: end; }
 .warmup-target strong { color: var(--color-focus-record); font-size: var(--text-base); }
 
 /* Redesign §7 R2-1: a YouTube song's media area. The player's place is full width (the screen's side insets taken
@@ -693,7 +700,7 @@ input, select {
 .youtube-slot { display: grid; inline-size: calc(100% + 2 * var(--space-4)); min-inline-size: 0; min-block-size: 12.5rem; margin-inline: calc(var(--space-4) * -1); aspect-ratio: 16 / 9; background: var(--color-focus-status); }
 .practice-media-youtube:not([data-youtube-status="loading"]):not([data-youtube-status="ready"]) .youtube-slot { aspect-ratio: auto; }
 .youtube-panel { display: grid; align-content: center; gap: var(--space-3); padding: var(--space-4); }
-.youtube-panel-message { margin: 0; color: var(--color-ink); font-weight: 750; line-height: var(--leading-body); }
+.youtube-panel-message { margin: 0; color: var(--color-ink); font-weight: 600; line-height: var(--leading-body); }
 .youtube-panel-hint, .practice-media-hint { margin: 0; color: var(--color-ink-muted); line-height: var(--leading-body); }
 .youtube-panel-actions { display: grid; gap: var(--space-2); }
 .youtube-panel-actions .button { padding-block: var(--space-2); line-height: 1.3; }
@@ -727,7 +734,7 @@ input, select {
   .lane-heading { flex-direction: row; align-items: center; justify-content: space-between; }
   .lane-heading .lane-note-row { flex: 0 0 auto; }
 }
-.lane-note { max-inline-size: 100%; overflow: hidden; font-size: var(--lane-note-size); font-weight: 800; letter-spacing: -0.04em; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+.lane-note { max-inline-size: 100%; overflow: hidden; font-size: var(--lane-note-size); font-weight: 700; letter-spacing: -0.04em; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
 /* A fixed line height keeps fallback glyphs such as ♯ from changing the pill height. */
 .lane-heading .status-pill { flex: 0 1 auto; max-inline-size: 100%; min-block-size: calc(1.4em + 2 * var(--space-2)); line-height: 1.4; white-space: normal; }
 /* A voiced frame without a target has no status (redesign §5-3 R1-2): the pill keeps its one-line height, unseen. */
@@ -747,15 +754,15 @@ input, select {
 .lane-now { stroke: var(--color-focus-text); stroke-width: 1.5; opacity: 0.6; }
 .lane-rest { position: absolute; inset-block-start: 50%; inset-inline: var(--space-3); z-index: 1; display: grid; justify-items: center; gap: var(--space-1); inline-size: fit-content; margin-inline: auto; padding: var(--space-4) var(--space-5); transform: translateY(-50%); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-focus-surface); pointer-events: none; text-align: center; }
 .lane-rest[hidden], .lane-rest-note[hidden] { display: none; }
-.lane-rest-note { font-size: clamp(1.75rem, 10vw, 3rem); font-weight: 800; letter-spacing: -0.04em; line-height: 1.1; white-space: nowrap; }
-.lane-rest p { margin: 0; font-size: var(--text-base); font-variant-numeric: tabular-nums; font-weight: 750; }
+.lane-rest-note { font-size: clamp(1.75rem, 10vw, 3rem); font-weight: 700; letter-spacing: -0.04em; line-height: 1.1; white-space: nowrap; }
+.lane-rest p { margin: 0; font-size: var(--text-base); font-variant-numeric: tabular-nums; font-weight: 600; }
 .lane-gate { position: absolute; inset: 0; z-index: 1; display: grid; align-content: center; justify-items: center; gap: var(--space-3); padding: var(--space-5); border-radius: inherit; background: var(--color-focus-card); text-align: center; }
 .lane-gate h2, .lane-gate p { margin: 0; }
 .lane-gate h2 { font-size: var(--text-xl); }
 .lane-gate > p:not(.kicker) { color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 .practice-screen > .practice-message { min-block-size: calc(var(--text-sm) * 1.6); margin: 0; color: var(--color-focus-record); line-height: 1.6; }
 /* The save failures and the A/B notice (redesign §5-5 R1-3) have their own line, which takes no room while empty. */
-.practice-screen > .practice-failure { margin: 0; color: var(--color-focus-record); font-size: var(--text-xs); font-weight: 750; line-height: 1.6; }
+.practice-screen > .practice-failure { margin: 0; color: var(--color-focus-record); font-size: var(--text-xs); font-weight: 600; line-height: 1.6; }
 [data-failure-line][hidden] { display: none; }
 
 /* The transport: the section, play, record and settings in one row; 4.5625rem high, or the bottom inset in place of
@@ -763,7 +770,7 @@ input, select {
 .practice-transport { position: sticky; inset-block-end: 0; z-index: 2; display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr) minmax(0, 1fr); align-items: center; justify-items: center; gap: var(--space-1); margin-inline: calc(var(--space-4) * -1); padding-block-start: var(--space-2); padding-block-end: max(var(--space-2), calc(var(--below-controls) + var(--bottom-gap))); padding-inline: var(--space-2); border-block-start: var(--border-hairline) solid var(--color-line); background: var(--color-page); }
 /* Free sing (redesign §4 R1-4) has only recording and the settings. */
 .practice-transport-free { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.transport-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem; inline-size: 100%; min-inline-size: var(--control-height); min-block-size: var(--control-height); padding: var(--space-1); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--color-ink); font-size: var(--text-xs); font-weight: 750; line-height: 1.3; }
+.transport-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem; inline-size: 100%; min-inline-size: var(--control-height); min-block-size: var(--control-height); padding: var(--space-1); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--color-ink); font-size: var(--text-xs); font-weight: 600; line-height: 1.3; }
 @media (hover: hover) { .transport-button:not(:disabled):hover { background: var(--color-secondary); } }
 .transport-button:disabled, .transport-play:disabled { cursor: not-allowed; opacity: 0.45; }
 .transport-label { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -794,13 +801,13 @@ input, select {
 .bottom-sheet { border-radius: 1.5rem 1.5rem 0 0; }
 .bottom-sheet::before { content: ""; flex: 0 0 auto; inline-size: 2.5rem; block-size: 0.25rem; margin: var(--space-2) auto 0; border-radius: 0.125rem; background: var(--color-line-strong); opacity: 0.5; }
 .sheet-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) max(var(--space-3), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-5), env(safe-area-inset-left, 0px)); }
-.sheet-header h2 { margin: 0; font-size: var(--text-xl); font-weight: 800; }
+.sheet-header h2 { margin: 0; font-size: var(--text-xl); font-weight: 700; }
 .sheet-body { display: grid; gap: var(--space-4); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2) max(var(--space-5), env(safe-area-inset-right, 0px)) var(--space-6) max(var(--space-5), env(safe-area-inset-left, 0px)); }
 .sheet-row { display: grid; gap: var(--space-2); min-inline-size: 0; padding-block-start: var(--space-4); border-block-start: var(--border-hairline) solid var(--color-line); }
 .sheet-row:first-child { padding-block-start: 0; border-block-start: 0; }
 .sheet-row-inline { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-4); }
-.sheet-row-title { color: var(--color-ink); font-size: var(--text-base); font-weight: 800; }
-.sheet-row label { display: grid; gap: var(--space-2); color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 750; }
+.sheet-row-title { color: var(--color-ink); font-size: var(--text-base); font-weight: 700; }
+.sheet-row label { display: grid; gap: var(--space-2); color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 600; }
 .sheet-title-input { border: var(--border-hairline) solid var(--color-line); background: var(--color-surface); }
 .sheet-hint, .sheet-pending { margin: 0; color: var(--color-ink-muted); line-height: var(--leading-body); }
 .sheet-pending { color: var(--color-focus-graph); }
@@ -818,10 +825,10 @@ input, select {
 /* Redesign 2026-11 연습 시트 단계 버튼 개정 (owner feedback 10): the repeats, the rest and the practice high note are
    −/+ steppers in the shape of the key and tempo rows, each under its name. */
 .sheet-stepper-field { display: grid; gap: var(--space-2); min-inline-size: 0; }
-.sheet-stepper-name { color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 750; }
+.sheet-stepper-name { color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 600; }
 .practice-key-stepper, .practice-tempo-stepper, .sheet-stepper { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .practice-key-stepper .key-stepper-button, .practice-tempo-stepper .key-stepper-button, .sheet-stepper .key-stepper-button { flex: 0 0 var(--control-height); }
-.practice-key-stepper output, .practice-tempo-stepper output, .sheet-stepper output { display: grid; flex: 1 0 auto; place-items: center; min-inline-size: 4.5rem; min-block-size: var(--control-height); color: var(--color-ink); font-size: var(--text-lg); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.practice-key-stepper output, .practice-tempo-stepper output, .sheet-stepper output { display: grid; flex: 1 0 auto; place-items: center; min-inline-size: 4.5rem; min-block-size: var(--control-height); color: var(--color-ink); font-size: var(--text-lg); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .practice-key-stepper .key-reset, .practice-tempo-stepper .key-reset, .sheet-stepper .key-reset { flex: 0 0 auto; }
 .pitch-viewport-controls { display: grid; gap: var(--space-2); }
 .pitch-viewport-controls p { margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); line-height: var(--leading-body); }
@@ -832,14 +839,14 @@ input, select {
 /* The two edges sit side by side only where each gets 15rem; a pair's tracks never shrink below its buttons and time. */
 .practice-range-controls > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space-3); }
 .practice-range-edge { display: grid; grid-template-columns: minmax(min-content, 1fr) auto minmax(min-content, 1fr); align-items: center; gap: var(--space-2); min-inline-size: 0; }
-.practice-range-edge > span { grid-column: 1 / -1; color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 750; }
-.practice-range-edge output { color: var(--color-ink); font-size: var(--text-sm); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.practice-range-edge > span { grid-column: 1 / -1; color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 600; }
+.practice-range-edge output { color: var(--color-ink); font-size: var(--text-sm); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .practice-range-button { min-block-size: var(--control-height); min-inline-size: var(--control-height); padding-inline: var(--space-2); white-space: nowrap; }
 .practice-range-message { margin: 0; color: var(--color-focus-record); line-height: var(--leading-body); }
 /* S4b (redesign §5-5 R1-3): the saved section chips wrap; the pressed one is the current range. */
 .section-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .section-chips[hidden], .section-save[hidden] { display: none; }
-.section-chip { display: grid; justify-items: start; min-inline-size: var(--control-height); max-inline-size: 100%; min-block-size: var(--control-height); padding: var(--space-1) var(--space-3); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; line-height: 1.3; text-align: start; }
+.section-chip { display: grid; justify-items: start; min-inline-size: var(--control-height); max-inline-size: 100%; min-block-size: var(--control-height); padding: var(--space-1) var(--space-3); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; line-height: 1.3; text-align: start; }
 .section-chip[aria-pressed="true"] { border-color: var(--color-primary); box-shadow: inset 0 0 0 var(--border-hairline) var(--color-primary); }
 .section-chip-name { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .section-chip small { color: var(--color-ink-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
@@ -878,19 +885,19 @@ input, select {
 .result-actions { flex-wrap: wrap; }
 
 .settings-page { display: grid; gap: var(--space-8); }
-.theme-settings { display: grid; gap: var(--space-4); margin: 0; padding: var(--space-5); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); }
-.theme-settings legend { padding-inline: var(--space-2); color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
+.theme-settings { display: grid; gap: var(--space-4); margin: 0; padding: var(--space-5); border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); }
+.theme-settings legend { padding-inline: var(--space-2); color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; }
 .theme-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
-.theme-option { min-block-size: var(--control-height); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-sm); background: transparent; color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
+.theme-option { min-block-size: var(--control-height); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-sm); background: transparent; color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; }
 @media (hover: hover) { .theme-option:hover { background: var(--color-secondary); } }
 .theme-option[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-on-primary); }
-.calibration-settings { display: grid; gap: var(--space-4); margin: var(--space-8) 0; padding: var(--space-5); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); }
-.calibration-settings legend { padding-inline: var(--space-2); color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
+.calibration-settings { display: grid; gap: var(--space-4); margin: var(--space-8) 0; padding: var(--space-5); border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); }
+.calibration-settings legend { padding-inline: var(--space-2); color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; }
 .calibration-settings p { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 .calibration-settings output { justify-self: end; color: var(--color-primary); font-size: var(--text-sm); }
 .calibration-settings input[type="range"] { min-block-size: var(--control-height); margin-inline: 0; padding: 0; accent-color: var(--color-primary); }
-.ad-consent-settings { display: grid; gap: var(--space-4); margin: var(--space-8) 0; padding: var(--space-5); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); }
-.ad-consent-settings legend { padding-inline: var(--space-2); color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; }
+.ad-consent-settings { display: grid; gap: var(--space-4); margin: var(--space-8) 0; padding: var(--space-5); border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); }
+.ad-consent-settings legend { padding-inline: var(--space-2); color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; }
 .ad-consent-settings p { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 /* Redesign §4 R1-6: every Settings choice stays on one line at 320 px in every locale, with room for wider fonts. The
    device language takes its own row above the six languages in two columns; each notation choice, with its example,
@@ -907,14 +914,14 @@ input, select {
 .settings-group { display: grid; gap: var(--space-4); }
 .settings-group-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-group .calibration-settings, .settings-group .ad-consent-settings { margin: 0; }
-.settings-count { color: var(--color-ink); font-weight: 750; }
+.settings-count { color: var(--color-ink); font-weight: 600; }
 .privacy-note { padding-block-start: var(--space-6); border-block-start: var(--border-hairline) solid var(--color-line); }
 .privacy-note p { max-inline-size: 42ch; margin: var(--space-3) 0 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 
 .launch-gate { display: grid; gap: var(--space-6); padding-block: var(--space-16); }
 .launch-gate h1 { font-size: clamp(2.6rem, 11vw, 4.8rem); }
-.launch-ad-frame { overflow: hidden; border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); box-shadow: var(--shadow-raised); }
-.frame-label { margin: 0; padding: var(--space-3) var(--space-4); border-block-end: var(--border-hairline) solid var(--color-line); color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 750; letter-spacing: 0.08em; }
+.launch-ad-frame { overflow: hidden; border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); box-shadow: var(--shadow-raised); }
+.frame-label { margin: 0; padding: var(--space-3) var(--space-4); border-block-end: var(--border-hairline) solid var(--color-line); color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0; }
 /* Redesign 2026-11 §4 R1-5: the ad choice sheet over Home (S12). */
 .ad-choice-actions { display: grid; gap: var(--space-3); }
 .sheet-header h2 { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -925,8 +932,8 @@ input, select {
 
 /* Redesign 2026-11 §6 R3-2: the take result (S5), in a sheet over Practice and as the full screen of a past take. */
 .take-review { display: grid; gap: var(--space-3); min-inline-size: 0; }
-[data-sheet="take-review"] .sheet-header h2 { color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 650; }
-.take-review-headline { margin: 0; font-size: var(--text-2xl); font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; }
+[data-sheet="take-review"] .sheet-header h2 { color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 600; }
+.take-review-headline { margin: 0; font-size: var(--text-2xl); font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
 .take-review-compare { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); }
 .take-review-reason, .take-review-none { margin: 0; line-height: var(--leading-body); }
 .take-review-graph { display: block; inline-size: 100%; block-size: auto; border-radius: var(--radius-md); background: var(--color-secondary); color: var(--color-primary); }
@@ -939,7 +946,7 @@ input, select {
 .take-review-spots { display: grid; margin: 0; padding: 0; list-style: none; }
 .take-review-spot { display: grid; grid-template-columns: 2.25rem 1rem minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); inline-size: 100%; min-block-size: var(--control-height); padding: var(--space-1) 0; border: 0; border-block-end: var(--border-hairline) solid var(--color-line); border-radius: 0; background: transparent; color: var(--color-ink); font: inherit; font-size: var(--text-sm); text-align: start; }
 .take-review-spots li:last-child .take-review-spot { border-block-end: 0; }
-.take-review-spot[aria-current="true"] { font-weight: 750; }
+.take-review-spot[aria-current="true"] { font-weight: 600; }
 .take-review-spot .spot-time { color: var(--color-ink-muted); font-variant-numeric: tabular-nums; }
 .take-review-spot .spot-text { min-inline-size: 0; white-space: nowrap; }
 .take-review-spot[data-spot-direction="low"] .spot-symbol, .take-review-spot[data-spot-direction="low"] .spot-word { color: var(--color-primary); }
@@ -954,11 +961,11 @@ input, select {
 .take-share > .button { inline-size: 100%; min-inline-size: 0; }
 .take-share-making { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-block-size: var(--control-height); }
 .take-share-making[hidden] { display: none; }
-.take-share-progress { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-variant-numeric: tabular-nums; font-weight: 750; }
+.take-share-progress { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-variant-numeric: tabular-nums; font-weight: 600; }
 .take-share-making .button { flex: none; min-inline-size: 0; padding-inline: var(--space-3); white-space: nowrap; }
 .result-page > .take-share { margin-block-end: var(--space-4); }
 .take-share-note { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); text-align: center; }
-.take-share-status { min-block-size: 1.4em; margin: 0; color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; text-align: center; }
+.take-share-status { min-block-size: 1.4em; margin: 0; color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; text-align: center; }
 /* An empty status line stays in the accessibility tree (a later message is announced) but takes no room, so the sheet keeps its fit. */
 .take-share { position: relative; }
 .take-share-status:empty { position: absolute; inline-size: 1px; block-size: 1px; min-block-size: 0; overflow: hidden; clip-path: inset(50%); }
@@ -968,23 +975,23 @@ input, select {
 .take-guide-message:empty { display: none; }
 .take-review-actions .guide-dialog .button { inline-size: auto; }
 .take-review-details { font-size: var(--text-sm); }
-.take-review-details summary { min-block-size: var(--control-height); color: var(--color-primary); font-weight: 750; text-align: center; }
+.take-review-details summary { min-block-size: var(--control-height); color: var(--color-primary); font-weight: 600; text-align: center; }
 .take-review-details p { margin: var(--space-1) 0 0; }
 .take-review-page { display: grid; grid-auto-rows: max-content; align-content: start; gap: var(--space-4); }
 .take-review-page > * { min-inline-size: 0; }
 .take-review-page audio, .take-review-page video { margin: 0; }
-.take-review-title { margin: 0 0 var(--space-3); font-size: var(--text-lg); font-weight: 750; overflow-wrap: anywhere; }
+.take-review-title { margin: 0 0 var(--space-3); font-size: var(--text-lg); font-weight: 600; overflow-wrap: anywhere; }
 
 /* Redesign 2026-11 §4 R1-5: onboarding (S1), three steps with the step marker and a skip on each. */
 .onboarding { display: grid; align-content: start; gap: var(--space-6); }
 .onboarding-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-block-size: var(--control-height); }
-.onboarding-progress { color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 750; font-variant-numeric: tabular-nums; }
+.onboarding-progress { color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
 .onboarding-body { display: grid; gap: var(--space-4); }
 .onboarding-body h1 { max-inline-size: none; margin: 0; overflow: hidden; font-size: clamp(1rem, 5.2vw, 2.25rem); letter-spacing: -0.02em; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 .onboarding-body .page-copy { margin: 0; }
 .onboarding-reasons { display: grid; gap: var(--space-2); margin: 0; padding-inline-start: var(--space-5); color: var(--color-ink); font-size: var(--text-base); line-height: var(--leading-body); }
 .onboarding-earphone, .onboarding-denied, .onboarding-option-note { margin: 0; color: var(--color-ink-muted); line-height: var(--leading-body); }
-.onboarding-denied { color: var(--color-ink); font-weight: 650; }
+.onboarding-denied { color: var(--color-ink); font-weight: 600; }
 .onboarding-actions, .onboarding-options { display: grid; gap: var(--space-3); margin-block-start: var(--space-2); }
 /* The line under the YouTube item belongs to it, so it sits closer to it than to the next item. */
 .onboarding-option-note { margin-block-start: calc(var(--space-2) - var(--space-3)); }
@@ -1032,7 +1039,7 @@ input, select {
 .compare-card-now { border: 0.125rem solid var(--color-primary); }
 button.compare-card { cursor: pointer; }
 .compare-card-label { display: flex; align-items: center; gap: var(--space-2); color: var(--color-ink-muted); font-size: var(--text-sm); }
-.compare-card-line { overflow: hidden; font-size: var(--text-sm); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.compare-card-line { overflow: hidden; font-size: var(--text-sm); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .compare-card-spots { color: var(--color-ink-muted); font-size: var(--text-xs); line-height: var(--leading-body); overflow-wrap: anywhere; }
 .compare-swatch { flex: none; inline-size: 1.25rem; block-size: 0; border-block-start: 0.1875rem solid var(--color-primary); }
 .compare-swatch-then { border-block-start-style: dashed; border-block-start-color: var(--color-line-strong); }
@@ -1040,7 +1047,7 @@ button.compare-card { cursor: pointer; }
 .compare-picker-title { margin: 0; font-size: var(--text-sm); color: var(--color-ink-muted); }
 .compare-choices { display: grid; max-block-size: 40vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .compare-choice { inline-size: 100%; min-block-size: var(--control-height); padding: var(--space-2) var(--space-1); border: 0; border-block-end: var(--border-hairline) solid var(--color-line); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.compare-choice[aria-current="true"] { color: var(--color-primary); font-weight: 750; }
+.compare-choice[aria-current="true"] { color: var(--color-primary); font-weight: 600; }
 .compare-graph { display: block; inline-size: 100%; block-size: auto; border-radius: var(--radius-md); background: var(--color-secondary); cursor: pointer; touch-action: manipulation; }
 .compare-graph text { fill: var(--color-ink-muted); font-family: var(--font-sans); font-size: 0.625rem; }
 .compare-graph [data-compare-playhead] { color: var(--color-ink); }
@@ -1049,7 +1056,7 @@ button.compare-card { cursor: pointer; }
 .compare-curve-then path { stroke-width: 2; stroke-dasharray: 5 4; }
 .compare-position { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-align: center; }
 .compare-listen { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); padding: var(--space-1); border-radius: var(--radius-md); background: var(--color-secondary); }
-.compare-listen-option { min-inline-size: 0; min-block-size: var(--control-height); padding: var(--space-1); font-size: var(--text-sm); overflow: hidden; border: 0; border-radius: var(--radius-md); background: transparent; color: inherit; font: inherit; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.compare-listen-option { min-inline-size: 0; min-block-size: var(--control-height); padding: var(--space-1); font-size: var(--text-sm); overflow: hidden; border: 0; border-radius: var(--radius-md); background: transparent; color: inherit; font: inherit; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .compare-listen-option[aria-checked="true"] { background: var(--color-surface-raised); color: var(--color-primary); }
 .compare-message { min-block-size: 0; margin: 0; color: var(--color-danger); font-size: var(--text-sm); line-height: var(--leading-body); }
 .compare-changes ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
@@ -1074,8 +1081,8 @@ button.compare-card { cursor: pointer; }
 .range-header, .range-footer { flex: 0 0 auto; }
 .range-header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-2), env(safe-area-inset-left, 0px)); }
 .range-close { color: inherit; }
-.range-title { flex: 1; min-inline-size: 0; overflow: hidden; font-size: var(--text-lg); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
-.range-stage { flex: none; color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 800; white-space: nowrap; }
+.range-title { flex: 1; min-inline-size: 0; overflow: hidden; font-size: var(--text-lg); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.range-stage { flex: none; color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 700; white-space: nowrap; }
 .range-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-3); min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-3) max(var(--space-4), env(safe-area-inset-left, 0px)); }
 .range-body > * { flex: 0 0 auto; min-inline-size: 0; margin: 0; }
 /* Its one row is as tall as the room the body gives it, so the ladder in it shrinks with it. */
@@ -1086,29 +1093,29 @@ button.compare-card { cursor: pointer; }
 .range-ladder { display: grid; grid-template-rows: repeat(7, 2.5rem); }
 .range-cell { display: grid; grid-template-columns: minmax(0, 1fr) 1.75rem; align-items: center; gap: var(--space-2); }
 .range-cell-label { overflow: hidden; color: var(--color-ink-muted); font-size: var(--text-xs); text-align: end; text-overflow: ellipsis; white-space: nowrap; }
-.range-cell-bar { block-size: 100%; border-inline: 0.125rem solid transparent; background: var(--color-surface); }
+.range-cell-bar { block-size: 100%; border-inline: 0.125rem solid transparent; background: var(--color-line); }
 .range-cell[data-mark="sung"] .range-cell-bar { background: var(--color-range-strain); }
 .range-cell[data-mark="comfortable"] .range-cell-bar { background: var(--color-range-comfort); }
 .range-cell[data-current] .range-cell-bar { border-inline-color: var(--color-ink); }
-.range-cell[data-current] .range-cell-label { color: var(--color-ink); font-weight: 800; }
+.range-cell[data-current] .range-cell-label { color: var(--color-ink); font-weight: 700; }
 .range-now { display: grid; align-content: center; gap: var(--space-1); min-inline-size: 0; }
 .range-now p { margin: 0; }
 .range-now-label { color: var(--color-ink-muted); font-size: var(--text-sm); }
-.range-now-note { overflow: hidden; font-size: 2.5rem; font-weight: 800; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.range-now-note { overflow: hidden; font-size: 2.5rem; font-weight: 700; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
 .range-now-hold { min-block-size: 1.4em; color: var(--color-ink-muted); font-size: var(--text-sm); white-space: nowrap; }
 .range-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding: var(--space-3); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface-raised); }
 .range-summary-row { display: flex; align-items: center; gap: var(--space-2); color: var(--color-ink-muted); font-size: var(--text-sm); }
 .range-summary-label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.range-summary-value { margin: 0; font-size: var(--text-lg); font-weight: 800; overflow-wrap: anywhere; }
+.range-summary-value { margin: 0; font-size: var(--text-lg); font-weight: 700; overflow-wrap: anywhere; }
 .range-dot { flex: none; inline-size: 0.75rem; block-size: 0.75rem; border-radius: 0.2rem; }
 .range-dot-comfort { background: var(--color-range-comfort); }
 .range-dot-strain { background: var(--color-range-strain); }
 .range-record-note { color: var(--color-ink-muted); }
-.range-recommend { font-size: var(--text-lg); font-weight: 800; }
+.range-recommend { font-size: var(--text-lg); font-weight: 700; }
 .range-footer { display: grid; gap: var(--space-2); padding: var(--space-2) max(var(--space-4), env(safe-area-inset-right, 0px)) max(0px, calc(var(--space-4) - var(--below-controls) - var(--bottom-gap))) max(var(--space-4), env(safe-area-inset-left, 0px)); }
 .range-footer > * { min-inline-size: 0; margin: 0; }
-.range-message { min-block-size: 1.4em; color: var(--color-ink); font-weight: 750; }
-.range-share-status { min-block-size: 1.4em; color: var(--color-ink); font-weight: 750; }
+.range-message { min-block-size: 1.4em; color: var(--color-ink); font-weight: 600; }
+.range-share-status { min-block-size: 1.4em; color: var(--color-ink); font-weight: 600; }
 .range-safety { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-sm); }
 .range-safety svg { flex: none; }
 .range-gate { display: grid; gap: var(--space-2); }
@@ -1127,14 +1134,16 @@ button.compare-card { cursor: pointer; }
 .warmup-header, .warmup-footer { flex: 0 0 auto; }
 .warmup-header { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "close title" ". remaining"; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-2), env(safe-area-inset-left, 0px)); }
 .warmup-close { grid-area: close; color: inherit; }
-.warmup-title { grid-area: title; min-inline-size: 0; margin: 0; font-size: var(--text-lg); font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
-.warmup-remaining { grid-area: remaining; justify-self: end; color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 800; white-space: nowrap; }
+/* Like every other screen title it takes its whole column: the h1 cap of 12ch shrank with the narrower digits of
+   Pretendard (redesign §12-1) and left the Japanese title too little room. */
+.warmup-title { grid-area: title; min-inline-size: 0; max-inline-size: none; margin: 0; font-size: var(--text-lg); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.warmup-remaining { grid-area: remaining; justify-self: end; color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 700; white-space: nowrap; }
 .warmup-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-3); min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-3) max(var(--space-4), env(safe-area-inset-left, 0px)); }
 .warmup-body > * { flex: 0 0 auto; min-inline-size: 0; margin: 0; }
 /* The title of a step and the count of its key share one line (owner feedback 4). */
 .warmup-title-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
 .warmup-title-row > .warmup-step-title { min-inline-size: 0; margin: 0; }
-.warmup-key-count { flex: 0 0 auto; color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 800; white-space: nowrap; }
+.warmup-key-count { flex: 0 0 auto; color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 700; white-space: nowrap; }
 /* The instruction keeps two lines of room whatever its length, so the card under it does not move between steps. */
 .warmup-step-hint { min-block-size: calc(2 * var(--text-hint) * var(--leading-body)); line-height: var(--leading-body); }
 .warmup-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
@@ -1144,20 +1153,20 @@ button.compare-card { cursor: pointer; }
 .warmup-step[data-state="current"] .warmup-step-bar { background: var(--color-primary); }
 .warmup-step[data-state="skipped"] .warmup-step-bar { background: transparent; border: var(--border-hairline) dashed var(--color-line); }
 .warmup-step-name { color: var(--color-ink-muted); font-size: 0.6875rem; text-align: center; overflow-wrap: anywhere; line-height: 1.2; }
-.warmup-step[data-state="current"] .warmup-step-name { color: var(--color-ink); font-weight: 800; }
+.warmup-step[data-state="current"] .warmup-step-name { color: var(--color-ink); font-weight: 700; }
 .warmup-step-title, .warmup-section-title, .warmup-finished-title { font-size: var(--text-xl); line-height: 1.3; }
 .warmup-step-hint { color: var(--color-ink-muted); }
 .warmup-plan { display: grid; gap: var(--space-1); margin: 0; padding-inline-start: var(--space-6); }
 .warmup-plan-step { display: grid; gap: 0; overflow-wrap: anywhere; }
 .warmup-plan-skipped { color: var(--color-ink-muted); font-size: var(--text-sm); }
 .warmup-range-row { display: grid; gap: var(--space-2); justify-items: start; }
-.warmup-range { color: var(--color-ink); font-size: var(--text-sm); font-weight: 750; overflow-wrap: anywhere; }
+.warmup-range { color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
 .warmup-range-button { min-block-size: var(--control-height); }
 .warmup-earphones, .warmup-stop-hint { color: var(--color-ink-muted); }
 .warmup-breath { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-8) var(--space-4); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface-raised); text-align: center; }
 .warmup-breath p { margin: 0; }
-.warmup-breath-word { font-size: 2rem; font-weight: 800; overflow-wrap: anywhere; }
-.warmup-breath-count { color: var(--color-ink-muted); font-size: var(--text-lg); font-weight: 750; }
+.warmup-breath-word { font-size: 2rem; font-weight: 700; overflow-wrap: anywhere; }
+.warmup-breath-count { color: var(--color-ink-muted); font-size: var(--text-lg); font-weight: 600; }
 /* The card of a key fills the body's room and its ladder takes what the card has left (owner feedback 2). From the top:
    the chips of the phase and the verdict, the target on one line, the note sung on one line, the ladder. Every part
    but the ladder has one size in every state, note and language (owner feedback 1). */
@@ -1167,8 +1176,8 @@ button.compare-card { cursor: pointer; }
 .warmup-card .warmup-target { display: flex; align-items: baseline; gap: var(--space-2); min-inline-size: 0; white-space: nowrap; }
 .warmup-card .warmup-target p { margin: 0; }
 .warmup-card .warmup-target-label, .warmup-sung { flex: 0 0 auto; color: var(--color-ink-muted); font-size: var(--text-sm); }
-.warmup-target-note { min-inline-size: 0; overflow: hidden; font-size: 2.25rem; font-weight: 800; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
-.warmup-target-note small { color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 750; }
+.warmup-target-note { min-inline-size: 0; overflow: hidden; font-size: 2.25rem; font-weight: 700; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.warmup-target-note small { color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 600; }
 .warmup-card-status { display: flex; order: -1; align-items: center; justify-content: space-between; gap: var(--space-2); min-inline-size: 0; }
 /* A chip holds all its words in one cell and shows the one its state names: it is always as wide as its longest word. */
 .warmup-phase-chip, .warmup-verdict { display: inline-grid; white-space: nowrap; }
@@ -1176,7 +1185,7 @@ button.compare-card { cursor: pointer; }
 .warmup-phase-chip[data-state="call"] > [data-word="call"], .warmup-phase-chip[data-state="response"] > [data-word="response"],
 .warmup-verdict[data-state="on"] > [data-word="on"], .warmup-verdict[data-state="high"] > [data-word="high"], .warmup-verdict[data-state="low"] > [data-word="low"],
 .warmup-verdict[data-state="octave-above"] > [data-word="octave-above"], .warmup-verdict[data-state="octave-below"] > [data-word="octave-below"] { visibility: visible; }
-.warmup-phase-chip { color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 800; }
+.warmup-phase-chip { color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 700; }
 .warmup-verdict { justify-items: end; }
 .warmup-verdict[data-state=""] { visibility: hidden; }
 .warmup-sung { overflow: hidden; margin: 0; text-overflow: ellipsis; white-space: nowrap; }
@@ -1206,12 +1215,12 @@ button.compare-card { cursor: pointer; }
 .warmup-bar[data-col="7"] { grid-column: 7; }
 .warmup-bar[data-col="8"] { grid-column: 8; }
 .warmup-bar[data-col="9"] { grid-column: 9; }
-.warmup-message { min-block-size: 1.4em; color: var(--color-ink); font-weight: 750; }
+.warmup-message { min-block-size: 1.4em; color: var(--color-ink); font-weight: 600; }
 /* One room of two message lines under the card: the message, or the stop hint on a key going up, or nothing. */
 .warmup-notes { display: grid; align-content: start; min-block-size: calc(2 * var(--text-sm) * var(--leading-body)); }
 .warmup-notes > * { margin: 0; line-height: var(--leading-body); }
 .warmup-notes > .warmup-message:empty { min-block-size: 0; }
-.warmup-result { font-size: var(--text-lg); font-weight: 800; overflow-wrap: anywhere; }
+.warmup-result { font-size: var(--text-lg); font-weight: 700; overflow-wrap: anywhere; }
 .warmup-gate { display: grid; gap: var(--space-2); justify-items: start; }
 .warmup-gate > * { margin: 0; }
 .warmup-gate h2 { font-size: var(--text-lg); }
@@ -1248,7 +1257,7 @@ button.compare-card { cursor: pointer; }
 .history-range-list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .history-range-row { color: var(--color-ink); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .range-settings { display: grid; gap: var(--space-2); min-inline-size: 0; margin: 0; padding: 0; border: 0; }
-.range-settings legend { padding: 0; font-weight: 800; }
+.range-settings legend { padding: 0; font-weight: 700; }
 .range-settings-summary { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); }
 .key-chip-slot:empty { display: none; }
 .key-chip { justify-self: start; min-block-size: var(--control-height); font-size: var(--text-sm); }
@@ -1260,6 +1269,8 @@ button.compare-card { cursor: pointer; }
 body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 :lang(ko) :is(button, input, select, textarea) { letter-spacing: inherit; }
 :lang(ko) h1, :lang(ko) .my-songs-screen .tab-title { letter-spacing: -0.025em; }
+/* Redesign §12-1: the boot screen's big title keeps its own tighter spacing in Korean too. */
+:lang(ko) .boot-screen h1 { letter-spacing: -0.035em; }
 :lang(ko) :is(.kicker, .frame-label, .detail-group h3) { letter-spacing: 0; }
 
 /* Redesign 2026-11 §9-10: entrances, only for a device that has not asked to reduce motion (a later reduce-motion
@@ -1307,7 +1318,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 /* Redesign 2026-11 §4 S7 시안: the songs sit in one white card of 64 px rows with a source icon well, the name with its
    source pill, and the summary; an open song shows its sections as rows with an accent bar and a play triangle on a
    quiet ground, its takes the same way, and its menu below them. Warm-ups sit in the same kind of card. */
-.my-songs-screen .tab-scroll > .song-list, .warmup-group .song-list { border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); overflow: hidden; }
+.my-songs-screen .tab-scroll > .song-list, .warmup-group .song-list { border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); overflow: hidden; }
 .my-songs-screen .song-row-head { justify-content: flex-start; gap: var(--space-3); padding: var(--space-2) var(--space-1) var(--space-2) 0.875rem; }
 .my-songs-screen .song-row-head .row-main { flex: 1 1 auto; gap: 0.125rem; }
 .song-row-title { display: flex; align-items: center; gap: 0.375rem; min-inline-size: 0; }
@@ -1335,7 +1346,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
    white tags, and the A and B buttons are quiet times at its two ends; the bottom bar sits on its own ground with the
    play button in light blue. */
 .practice-media-track { border: 0; border-radius: var(--radius-md); }
-.practice-range-handle::after { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; display: grid; place-items: center; inline-size: 1.25rem; block-size: 1.375rem; margin: -0.6875rem 0 0 -1.25rem; border-radius: 0.3125rem; background: var(--color-focus-text); color: var(--color-focus-surface); font-size: 0.75rem; font-weight: 800; line-height: 1; content: "A"; }
+.practice-range-handle::after { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; display: grid; place-items: center; inline-size: 1.25rem; block-size: 1.375rem; margin: -0.6875rem 0 0 -1.25rem; border-radius: 0.3125rem; background: var(--color-focus-text); color: var(--color-focus-surface); font-size: 0.75rem; font-weight: 700; line-height: 1; content: "A"; }
 /* A sits just before its edge and B just after its own, so the two never cover each other on a short range. */
 .practice-range-handle[data-range-handle="end"]::after { margin-inline-start: 0; content: "B"; }
 .practice-ab-row { display: flex; justify-content: space-between; }
@@ -1373,11 +1384,13 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
    part white and outlined in blue. */
 .notebook-header { justify-content: flex-start; gap: var(--space-1); }
 .notebook-header > .icon-button { color: var(--color-ink); }
-.notebook-header .page-label { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; color: var(--color-ink); font-size: 1.0625rem; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.notebook-header .page-label { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; color: var(--color-ink); font-size: 1.0625rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .settings-page { gap: var(--space-6); }
 .settings-group { gap: 0; }
 .settings-group-title { margin: 0 0 var(--space-2) var(--space-1); }
-.settings-group > :not(.settings-group-title) { margin: 0; padding: var(--space-4) var(--space-3); border: var(--border-hairline) solid var(--color-line); border-block-start-width: 0; border-radius: 0; background: var(--color-surface-raised); }
+.settings-group > :not(.settings-group-title) { margin: 0; padding: var(--space-4) var(--space-3); border: var(--border-hairline) solid var(--color-plane-edge); border-block-start-width: 0; border-radius: 0; background: var(--color-surface-raised); }
+/* The card has no drawn edge, but its parts are still divided by the hairline under each one but the last. */
+.settings-group > :not(.settings-group-title, :last-child) { border-block-end-color: var(--color-line); }
 .settings-group > .settings-group-title + * { border-block-start-width: var(--border-hairline); border-start-start-radius: var(--radius-lg); border-start-end-radius: var(--radius-lg); }
 .settings-group > :last-child { border-end-start-radius: var(--radius-lg); border-end-end-radius: var(--radius-lg); }
 .settings-group fieldset { min-inline-size: 0; }
@@ -1389,8 +1402,9 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .settings-group .settings-row .button-secondary, .settings-group [data-contact-link] { justify-self: start; }
 .settings-group .theme-options { gap: 0.25rem; padding: 0.25rem; border-radius: var(--radius-md); background: var(--color-icon-well); }
 /* The text is centred and kept 12 px clear of the edges by its width, so the option gives no width to inline padding. */
-.settings-group .theme-option { padding-inline: 0; border: var(--border-hairline) solid transparent; border-radius: 0.5rem; background: transparent; color: var(--color-ink-muted); font-weight: 700; }
-.settings-group .theme-option[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-surface-raised); color: var(--color-primary); }
+.settings-group .theme-option { padding-inline: 0; border: var(--border-hairline) solid transparent; border-radius: 0.5rem; background: transparent; color: var(--color-ink-muted); font-weight: 500; }
+/* Redesign §12-1: the chosen part is a raised white chip in ink, like a native segmented control; no blue frame. */
+.settings-group .theme-option[aria-pressed="true"] { border-color: var(--color-plane-edge); background: var(--color-surface-raised); color: var(--color-ink); font-weight: 700; box-shadow: 0 1px 3px rgb(0 23 51 / 12%); }
 @media (hover: hover) { .settings-group .theme-option:not(:disabled):not([aria-pressed="true"]):hover { background: transparent; color: var(--color-ink); } }
 .settings-group fieldset > p { margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
 /* Three in one row while each has 4.75 rem; larger system text gives them fewer columns. */
@@ -1409,12 +1423,12 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .history-message:empty + * { margin-block-start: calc(-1 * var(--space-5)); }
 .history-group { gap: var(--space-1); }
 .history-day { margin-inline-start: var(--space-1); }
-.history-list { overflow: hidden; border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
+.history-list { overflow: hidden; border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
 .history-list li + li .history-row { border-block-start: var(--border-hairline) solid var(--color-line); }
 .history-row { padding: var(--space-2) var(--space-3) var(--space-2) 0.875rem; border-block-end: 0; }
 .history-row:focus-visible { box-shadow: inset 0 0 0 0.125rem var(--color-primary); }
 @media (hover: hover) { .history-row:hover { background: var(--color-page); } }
-.history-ranges { padding: var(--space-4) var(--space-3); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
+.history-ranges { padding: var(--space-4) var(--space-3); border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
 /* The time sits beside the song on the first line, so the second line takes the whole row width in the card. */
 .history-row { row-gap: 0.125rem; }
 .history-row-text { display: contents; }
@@ -1427,12 +1441,12 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
    colour of the sheet (a white card on the full screen); the long notes as rows under the spot symbols; the two
    secondary actions side by side while their labels fit, outlined on the dark sheet. */
 /* The full screen names the take as the sheet does: a small muted line over the headline, not a capped 12ch title. */
-.take-review-page .take-review-title { max-inline-size: none; margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 650; line-height: var(--leading-body); }
+.take-review-page .take-review-title { max-inline-size: none; margin: 0; color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 600; line-height: var(--leading-body); }
 .take-review-headline { font-size: 1.0625rem; line-height: 1.1; }
 .take-review-figure { font-size: 2.5rem; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .take-review-compare[data-review-trend="fewer"] { color: var(--color-review-better); font-weight: 700; }
 [data-sheet="take-review"] .take-review-graph { background: var(--color-page); }
-.take-review-page .take-review-graph { border: var(--border-hairline) solid var(--color-line); background: var(--color-surface-raised); }
+.take-review-page .take-review-graph { border: var(--border-hairline) solid var(--color-plane-edge); background: var(--color-surface-raised); }
 .take-review-long-notes { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .take-review-note-row { display: grid; grid-template-columns: 2.25rem 1rem minmax(0, 1fr); align-items: center; gap: var(--space-2); min-block-size: var(--control-height); padding: var(--space-1) 0; border-block-start: var(--border-hairline) solid var(--color-line); }
 .take-review-note-row p { margin: 0; }
@@ -1451,7 +1465,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .compare-transport { margin-block-start: auto; }
 .compare-card { gap: 0.25rem; padding-block: var(--space-3); border-radius: var(--radius-lg); }
 .compare-card-spots { font-size: 0.8125rem; }
-.compare-graph { border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
+.compare-graph { border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
 .app-shell[data-view="practice"] .compare-graph { border-color: transparent; }
 .compare-change-text { font-size: 0.9375rem; font-weight: 700; }
 .compare-changes li[data-change-mark="✓"] .compare-change-mark { color: var(--color-review-better); }
@@ -1465,7 +1479,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 /* Only the step title of a running step is the mockup's 22 px: the end title keeps its size for its room at 320 px. */
 /* §6 R4 "화면 높이·자리 개정": the step title is 22 px from 390 px wide and shrinks with a narrower screen (17 px at 320 px),
    so it and the count of the key stay on one line in every language. */
-.warmup-step-title { font-size: clamp(1rem, 7.2vw - 0.35rem, 1.375rem); font-weight: 800; }
+.warmup-step-title { font-size: clamp(1rem, 7.2vw - 0.35rem, 1.375rem); font-weight: 700; }
 .warmup-card, .warmup-breath { border: 0; border-radius: 1.25rem; background: var(--color-surface-raised); }
 .warmup-target-note { font-size: 2.5rem; letter-spacing: -0.02em; }
 .warmup-track { border-block: 0; background: linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--color-surface) calc(50% - 0.5px), var(--color-surface) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
@@ -1483,7 +1497,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
    bar, the comfortable notes deep green and the notes sung with effort light green in it, the note heard now marked by
    a dot on a line across the bar; the note heard now set large; the summary a white 16 px card; the safety note on a
    warm caution colour with its icon in the colour of "high". */
-.range-instruction { font-size: 1.375rem; font-weight: 800; }
+.range-instruction { font-size: 1.375rem; font-weight: 700; }
 /* The seven cells share the height of the main row, 44 px each at the most and --range-cell-min at the least. */
 .range-ladder { grid-template-rows: repeat(7, minmax(var(--range-cell-min, 1.5rem), 2.75rem)); align-content: center; }
 /* A short screen (660 px left and below) tightens the spaces and lets the cells get smaller. */
@@ -1518,22 +1532,22 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 /* Redesign 2026-11 §4 S1 시안 (redesign-mockups/png/Onboarding.png), step ③: the three ways to start as white 16 px
    cards with an icon well and a line under the name, the YouTube link first and outlined in blue; free sing and Home as
    rows with a chevron; the earphone line as a card with its icon. The whole card takes the press of its button. */
-.onboarding-option { position: relative; display: grid; grid-template-columns: 3rem minmax(0, 1fr); align-items: center; gap: var(--space-3); min-block-size: 4.75rem; padding: var(--space-3) var(--space-4); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
+.onboarding-option { position: relative; display: grid; grid-template-columns: 3rem minmax(0, 1fr); align-items: center; gap: var(--space-3); min-block-size: 4.75rem; padding: var(--space-3) var(--space-4); border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
 .onboarding-option[data-option="youtube"] { border: 0.125rem solid var(--color-primary); }
 .onboarding-option-icon { display: grid; place-items: center; inline-size: 3rem; block-size: 3rem; border-radius: 0.75rem; background: var(--color-icon-well); color: var(--color-ink); }
 .onboarding-option[data-option="youtube"] .onboarding-option-icon { background: var(--color-status-bg); color: var(--color-primary); }
 .onboarding-option-text { display: grid; gap: 0.125rem; min-inline-size: 0; }
-.onboarding-option-button { padding: 0; border: 0; background: transparent; color: var(--color-ink); font: inherit; font-size: 1.0625rem; font-weight: 800; line-height: 1.3; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.onboarding-option-button { padding: 0; border: 0; background: transparent; color: var(--color-ink); font: inherit; font-size: 1.0625rem; font-weight: 700; line-height: 1.3; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
 .onboarding-option-button::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .onboarding-option-button:focus-visible { outline: none; }
 .onboarding-option:has(.onboarding-option-button:focus-visible) { box-shadow: var(--shadow-focus); }
 .onboarding-option:has(.onboarding-option-button:disabled) { opacity: 0.6; }
 .onboarding-option-button:disabled { cursor: default; }
-@media (hover: hover) { .onboarding-option:has(.onboarding-option-button:not(:disabled)):hover { background: var(--color-page); } }
+@media (hover: hover) { .onboarding-option:has(.onboarding-option-button:not(:disabled)):hover { background: var(--color-secondary); } }
 .onboarding-options .onboarding-option-note { margin: 0; }
 .onboarding-option-row { grid-template-columns: minmax(0, 1fr) auto; min-block-size: 4rem; border-color: transparent; background: transparent; }
 .onboarding-option-chevron { display: grid; color: var(--color-ink-muted); }
-.onboarding-earphone-card { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: var(--border-hairline) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); color: var(--color-ink); }
+.onboarding-earphone-card { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); color: var(--color-ink); }
 .onboarding-earphone-card svg { flex: none; color: var(--color-primary); }
 
 /* Redesign 2026-11 §4 S12 시안 (redesign-mockups/png/AdChoice.png): what the two choices mean sits in a quiet 12 px well;
@@ -1543,4 +1557,4 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .ad-choice-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ad-choice-actions > .button { flex: 1 1 0; inline-size: auto; min-inline-size: max-content; }
 [data-sheet="ad-choice"] p:has(> [data-privacy-policy]), [data-sheet="ad-choice"] .sheet-hint { text-align: center; }
-[data-sheet="ad-choice"] [data-privacy-policy] { color: var(--color-primary); font-weight: 750; text-decoration: none; }
+[data-sheet="ad-choice"] [data-privacy-policy] { color: var(--color-primary); font-weight: 600; text-decoration: none; }

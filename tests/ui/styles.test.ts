@@ -11,13 +11,14 @@ describe('responsive style contract', () => {
     expect(bodyRule).not.toContain('min-inline-size');
   });
 
-  it('uses a self-hosted NanumSquare Neo hierarchy without a serif display fallback', async () => {
+  it('uses a self-hosted Pretendard Variable hierarchy without a serif display fallback (redesign §12-1)', async () => {
     const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
 
     expect(css).toContain('@font-face');
-    expect(css).toContain('font-family: "NanumSquareNeo";');
-    expect(css).toContain('url("/fonts/NanumSquareNeo-Variable.woff2") format("woff2")');
-    expect(css).toContain('--font-sans: "NanumSquareNeo"');
+    expect(css).toContain('font-family: "Pretendard Variable";');
+    expect(css).toContain('url("/fonts/PretendardVariable.woff2") format("woff2")');
+    expect(css).toContain('--font-sans: "Pretendard Variable"');
+    expect(css).not.toContain('NanumSquare');
     expect(css).toContain('--font-display: var(--font-sans);');
     expect(css).not.toContain('ui-serif');
     expect(css).not.toContain('Noto Serif KR');

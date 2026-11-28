@@ -54,7 +54,7 @@ const COLOR_REFERENCE = '#9aa3ad';
 const COLOR_WATERMARK = 'rgba(245, 244, 240, 0.9)';
 const COLOR_WATERMARK_SHADOW = 'rgba(0, 0, 0, 0.55)';
 // ds-allow-hardcode:end
-const FONT_FAMILY = '"NanumSquareNeo", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif';
+const FONT_FAMILY = '"Pretendard Variable", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif';
 
 // The curve of a class: its colour, line width and the radius of a single-frame dot, as the Practice lane has them.
 // ds-allow-hardcode:start Canvas frames are recorded pixels and cannot resolve the CSS theme token values.
@@ -94,11 +94,11 @@ const BREAK_SEMITONES = 5;
 // Two reference events whose ends and starts differ by less than this are one held-then-stepped line.
 const CONNECT_TOLERANCE_MS = 1;
 
-const TITLE_FONT = font(800, 44);
+const TITLE_FONT = font(700, 44);
 const SUBTITLE_FONT = font(600, 30);
 const WATERMARK_FONT = font(700, 24);
 const AXIS_FONT = font(600, 20);
-const END_NAME_FONT = font(800, 72);
+const END_NAME_FONT = font(700, 72);
 const END_INTRO_FONT = font(600, 34);
 const END_GET_IT_FONT = font(700, 34);
 

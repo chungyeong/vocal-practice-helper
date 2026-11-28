@@ -69,7 +69,7 @@ async function expectPrivacyStyles(page) {
   await expect.poll(() => page.evaluate(() => document.styleSheets[0]?.cssRules.length ?? 0)).toBeGreaterThan(0);
   await expect.poll(() => page.evaluate(async () => {
     await document.fonts.ready;
-    return [...document.fonts].some((font) => font.family.includes('NanumSquareNeo') && font.status === 'loaded');
+    return [...document.fonts].some((font) => font.family.includes('Pretendard Variable') && font.status === 'loaded');
   })).toBe(true);
 }
 

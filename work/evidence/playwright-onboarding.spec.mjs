@@ -230,12 +230,12 @@ test.describe('the look of step 3', () => {
     }));
     expect(look.map((option) => option.option)).toEqual(['youtube', 'file', 'warmup', 'free-sing', 'home']);
     for (const card of look.slice(0, 3)) {
-      expect({ background: card.background, radius: card.radius, icon: card.icon, chevron: card.chevron }).toEqual({ background: 'rgb(255, 255, 255)', radius: '16px', icon: 48, chevron: false });
+      expect({ background: card.background, radius: card.radius, icon: card.icon, chevron: card.chevron }).toEqual({ background: 'rgb(255, 255, 255)', radius: '20px', icon: 48, chevron: false });
       expect(card.height).toBeGreaterThanOrEqual(64);
       expect(card.note).not.toBeNull();
     }
-    expect(look[0].border).toBe('2px rgb(45, 94, 198)');
-    expect(look[1].border).toBe('1px rgb(227, 224, 216)');
+    expect(look[0].border).toBe('2px rgb(32, 104, 232)');
+    expect(look[1].border).toBe('1px rgba(0, 0, 0, 0)');
     for (const row of look.slice(3)) {
       expect({ background: row.background, icon: row.icon, chevron: row.chevron }).toEqual({ background: 'rgba(0, 0, 0, 0)', icon: null, chevron: true });
       expect(row.height).toBeGreaterThanOrEqual(44);

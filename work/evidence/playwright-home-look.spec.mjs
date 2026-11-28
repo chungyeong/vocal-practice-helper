@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { entrancesEnded } from './entrances.mjs';
 
 // Redesign 2026-11 §4 S2 "시안 반영" (redesign-mockups/png/Home.png), read from computed style and layout boxes at
-// 390×844 in the light theme: the dark resume card with its light-blue button, the quiet empty line that is no field,
+// 390×844 in the light theme (visual language §12-1 over the 시안 colours): the white resume card with its blue button, the quiet empty line that is no field,
 // white start tiles two by two with the icon above the label, recent songs in one white card of 64 px rows with a
 // source icon and a plain play triangle, a white tab bar, and no gap left by an empty message line.
 
@@ -60,18 +60,18 @@ const look = (locator) => locator.evaluate((element) => {
   };
 });
 
-test('draws the resume card dark with its light-blue resume button and the 22 px title line', async ({ page }) => {
+test('draws the resume card white with its blue resume button and the 24 px title line', async ({ page }) => {
   await seed(page, { templates: [YT, FILE], last: 'yt-1' });
   await page.goto('/');
   await expect(page.locator('[data-resume-card]')).toBeVisible();
   await entrancesEnded(page);
 
   const title = await look(page.locator('#home-title'));
-  expect({ fontSize: title.fontSize, fontWeight: title.fontWeight }).toEqual({ fontSize: '22px', fontWeight: '800' });
+  expect({ fontSize: title.fontSize, fontWeight: title.fontWeight }).toEqual({ fontSize: '24px', fontWeight: '700' });
   const card = await look(page.locator('[data-resume-card]'));
-  expect({ background: card.background, color: card.color, radius: card.radius }).toEqual({ background: 'rgb(16, 22, 31)', color: 'rgb(243, 241, 236)', radius: '20px' });
+  expect({ background: card.background, color: card.color, radius: card.radius }).toEqual({ background: 'rgb(255, 255, 255)', color: 'rgb(25, 31, 40)', radius: '20px' });
   const button = await look(page.locator('[data-action="resume-practice"]'));
-  expect({ background: button.background, color: button.color, height: button.height, radius: button.radius }).toEqual({ background: 'rgb(91, 132, 240)', color: 'rgb(16, 22, 31)', height: 52, radius: '14px' });
+  expect({ background: button.background, color: button.color, height: button.height, radius: button.radius }).toEqual({ background: 'rgb(32, 104, 232)', color: 'rgb(255, 255, 255)', height: 52, radius: '16px' });
   await expect(page.locator('[data-action="resume-practice"] svg')).toHaveCount(1);
   // The card starts right under the 60 px title line: no empty message row opens a gap above it.
   const header = await look(page.locator('.home-screen .tab-header'));
@@ -92,7 +92,7 @@ test('sets the four start tiles two by two as white cards, icon above label', as
     boxes.push(await look(tiles.nth(index)));
   }
   for (const box of boxes) {
-    expect({ background: box.background, radius: box.radius, border: box.border, borderWidth: box.borderWidth }).toEqual({ background: 'rgb(255, 255, 255)', radius: '16px', border: 'rgb(227, 224, 216)', borderWidth: '1px' });
+    expect({ background: box.background, radius: box.radius, border: box.border, borderWidth: box.borderWidth }).toEqual({ background: 'rgb(255, 255, 255)', radius: '20px', border: 'rgba(0, 0, 0, 0)', borderWidth: '1px' });
     expect(box.height).toBeGreaterThanOrEqual(80);
   }
   expect(boxes[0].top).toBe(boxes[1].top);
@@ -110,7 +110,7 @@ test('says where to start in a quiet line with an icon that looks like no field'
   await expect(empty).toHaveText('곡을 추가하거나 그냥 불러 보세요');
   await entrancesEnded(page);
   const box = await look(empty);
-  expect({ background: box.background, borderWidth: box.borderWidth }).toEqual({ background: 'rgb(240, 238, 232)', borderWidth: '0px' });
+  expect({ background: box.background, borderWidth: box.borderWidth }).toEqual({ background: 'rgb(242, 244, 246)', borderWidth: '0px' });
   await expect(empty.locator('svg')).toHaveCount(1);
   await expect(page.locator('[data-resume-empty] input, input[data-resume-empty]')).toHaveCount(0);
 });
@@ -123,19 +123,19 @@ test('lists recent songs in one white card of 64 px rows, each with a source ico
   await entrancesEnded(page);
 
   const list = await look(page.locator('.recent-songs .song-list'));
-  expect({ background: list.background, radius: list.radius, border: list.border }).toEqual({ background: 'rgb(255, 255, 255)', radius: '16px', border: 'rgb(227, 224, 216)' });
+  expect({ background: list.background, radius: list.radius, border: list.border }).toEqual({ background: 'rgb(255, 255, 255)', radius: '20px', border: 'rgba(0, 0, 0, 0)' });
   for (let index = 0; index < 2; index += 1) {
     expect((await look(rows.nth(index))).height).toBe(64);
     const well = await look(rows.nth(index).locator('.song-icon'));
-    expect({ background: well.background, width: well.width, height: well.height }).toEqual({ background: 'rgb(240, 238, 232)', width: 40, height: 40 });
+    expect({ background: well.background, width: well.width, height: well.height }).toEqual({ background: 'rgb(242, 244, 246)', width: 40, height: 40 });
     const play = await look(rows.nth(index).locator('.round-play'));
-    expect({ background: play.background, color: play.color }).toEqual({ background: 'rgba(0, 0, 0, 0)', color: 'rgb(45, 94, 198)' });
+    expect({ background: play.background, color: play.color }).toEqual({ background: 'rgba(0, 0, 0, 0)', color: 'rgb(32, 104, 232)' });
   }
   // The source icon follows the song: the YouTube song shows the video frame, the file song the note.
   await expect(rows.nth(0).locator('.song-icon rect')).toHaveCount(1);
   await expect(rows.nth(1).locator('.song-icon circle')).toHaveCount(2);
   const seeAll = await look(page.locator('.recent-songs [data-action="open-my-songs"]'));
-  expect(seeAll.color).toBe('rgb(45, 94, 198)');
+  expect(seeAll.color).toBe('rgb(32, 104, 232)');
 });
 
 test('puts the tab bar on white', async ({ page }) => {

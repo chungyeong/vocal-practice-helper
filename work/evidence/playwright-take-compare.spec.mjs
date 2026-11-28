@@ -553,7 +553,7 @@ test.describe('the result look (seeded takes)', () => {
     await openFullScreenFromMySongs(page, 'now');
     await entrancesEnded(page);
     const look = await resultLook(page);
-    expect({ titleColor: look.titleColor, titleOneLine: look.titleOneLine }).toEqual({ titleColor: 'rgb(91, 102, 118)', titleOneLine: true });
+    expect({ titleColor: look.titleColor, titleOneLine: look.titleOneLine }).toEqual({ titleColor: 'rgb(78, 89, 104)', titleOneLine: true });
     expect({ headlineSize: look.headlineSize, figureSize: look.figureSize }).toEqual({ headlineSize: '17px', figureSize: '40px' });
     await expect(page.locator('[data-review-headline]')).toHaveText('벗어난 곳 2 → 1곳');
     expect(look.compare).toEqual({ color: 'rgb(11, 122, 92)', weight: '700', trend: 'fewer' });
@@ -599,8 +599,8 @@ test.describe('the comparison look (seeded takes)', () => {
     await entrancesEnded(page);
     const look = await compareLook(page);
     expect(look.graph.height).toBeGreaterThanOrEqual(230);
-    expect({ radius: look.graph.radius, background: look.graph.background, border: look.graph.border }).toEqual({ radius: '16px', background: 'rgb(255, 255, 255)', border: 'rgb(227, 224, 216)' });
-    expect(look.cardRadius).toBe('16px');
+    expect({ radius: look.graph.radius, background: look.graph.background, border: look.graph.border }).toEqual({ radius: '20px', background: 'rgb(255, 255, 255)', border: 'rgba(0, 0, 0, 0)' });
+    expect(look.cardRadius).toBe('20px');
     expect(look.change).toEqual({ size: '15px', weight: '700' });
     expect(look.check).toBe('rgb(11, 122, 92)');
     expect(look.transportAtFoot).toBe(true);

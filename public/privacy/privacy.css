@@ -1,7 +1,7 @@
 @font-face {
-  font-family: "NanumSquareNeo";
-  src: url("/fonts/NanumSquareNeo-Variable.woff2") format("woff2");
-  font-weight: 300 900;
+  font-family: "Pretendard Variable";
+  src: url("/fonts/PretendardVariable.woff2") format("woff2-variations"), url("/fonts/PretendardVariable.woff2") format("woff2");
+  font-weight: 45 920;
   font-style: normal;
   font-display: swap;
 }
@@ -29,7 +29,7 @@ body {
   margin: 0;
   background: var(--color-page);
   color: var(--color-ink);
-  font-family: "NanumSquareNeo", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
+  font-family: "Pretendard Variable", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
   line-height: 1.65;
   overflow-wrap: break-word;
   word-break: keep-all;

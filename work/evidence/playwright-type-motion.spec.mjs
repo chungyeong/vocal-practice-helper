@@ -83,10 +83,12 @@ test.describe('Korean type', () => {
   });
 
   test('breaks the lines of onboarding only between words', async ({ page }) => {
+    // At 360 px the narrower Pretendard (redesign §12-1) keeps the first line on one line; 320 px makes it wrap.
+    await page.setViewportSize({ width: 320, height: 800 });
     await page.goto('/');
     await expect(page.locator('#onboarding-title')).toHaveText('내 음정을 보면서 연습해요');
     const lines = page.locator('[data-onboarding-line]');
-    // The first line is longer than 360 px allows, so it does wrap: the check looks at a real break.
+    // The first line is longer than 320 px allows, so it does wrap: the check looks at a real break.
     await expect.poll(() => lines.first().evaluate((element) => element.getClientRects().length > 0 && element.getBoundingClientRect().height > parseFloat(getComputedStyle(element).lineHeight) * 1.5)).toBe(true);
     expect(await breaksInsideWords(page.locator('.onboarding-body p, .onboarding-body h1'))).toEqual([]);
 
@@ -145,7 +147,8 @@ test.describe('the type of another language', () => {
     expect(body.letterSpacing).toBe('normal');
     expect(body.wordBreak).toBe('normal');
     const kicker = await spacing(page.locator('.onboarding-body .kicker'));
-    expect(px(kicker.letterSpacing)).toBeCloseTo(0.08 * kicker.fontSize, 2);
+    // Redesign §12-1: a small heading is not tracked out in any language.
+    expect(px(kicker.letterSpacing)).toBeCloseTo(0, 2);
     const title = await spacing(page.locator('#onboarding-title'));
     expect(px(title.letterSpacing)).toBeCloseTo(-0.02 * title.fontSize, 2);
   });

@@ -358,7 +358,7 @@ describe('drawing the card', () => {
     gate.resolve();
     await renderRangeCard(input(), { createCanvas: () => fake.canvas, fonts: gate.fonts });
     const fonts = fake.calls.filter((call) => call.op === 'fillText').map((call) => call.font);
-    expect(fonts.every((font) => font.includes('"NanumSquareNeo"') && font.endsWith('sans-serif'))).toBe(true);
+    expect(fonts.every((font) => font.includes('"Pretendard Variable"') && font.endsWith('sans-serif'))).toBe(true);
   });
 
   it('rejects when the canvas gives no PNG', async () => {

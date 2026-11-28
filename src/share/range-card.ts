@@ -43,7 +43,7 @@ const COLOR_MUTED = '#bac3cf';
 const COLOR_COMFORT = '#5b84f0';
 const COLOR_STRAIN = '#f0b13e';
 const COLOR_BLACK_KEY = '#1a2029';
-const FONT_FAMILY = '"NanumSquareNeo", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif';
+const FONT_FAMILY = '"Pretendard Variable", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif';
 
 const MAX_TEXT_WIDTH = 960;
 const MIN_FONT_SIZE = 12;
@@ -200,9 +200,9 @@ export async function renderRangeCard(input: RangeCardInput, environment: RangeC
   const { lines } = layout;
   const textLines: Array<TextLine | null> = [
     { text: lines.appName, y: 220, size: 56, weight: 700, color: COLOR_MUTED },
-    { text: lines.title, y: 330, size: 88, weight: 800, color: COLOR_INK },
+    { text: lines.title, y: 330, size: 88, weight: 700, color: COLOR_INK },
     { text: lines.comfortLabel, y: 450, size: 48, weight: 700, color: COLOR_MUTED },
-    { text: lines.range, y: 560, size: 96, weight: 800, color: COLOR_INK },
+    { text: lines.range, y: 560, size: 96, weight: 700, color: COLOR_INK },
     lines.scientific === null ? null : { text: lines.scientific, y: 670, size: 64, weight: 700, color: COLOR_MUTED },
     lines.strain === null ? null : { text: lines.strain, y: 1370, size: 56, weight: 700, color: COLOR_STRAIN },
     { text: lines.date, y: 1520, size: 52, weight: 600, color: COLOR_MUTED },
