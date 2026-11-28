@@ -316,7 +316,8 @@ describe('the result of a past section take, full screen (redesign §6 R3-2)', (
       await vi.waitFor(() => expect(view()).toBe('practice'));
 
       expect(onOpenTemplate).toHaveBeenCalledWith('song-1');
-      expect(onTemporaryRangeChange).toHaveBeenCalledWith('song-1', { startSec: A, endSec: 20, sourceDurationSec: 120 }, { startSec: 30, endSec: 50, sourceDurationSec: 120 });
+      // A song just opened for sing again does not start by itself: the first pass waits for the record mode.
+      expect(onTemporaryRangeChange).toHaveBeenCalledWith('song-1', { startSec: A, endSec: 20, sourceDurationSec: 120 }, { startSec: 30, endSec: 50, sourceDurationSec: 120 }, false);
       await vi.waitFor(() => expect(root.querySelector('[data-action="confirm-start-recording"]')).not.toBeNull());
       expect(onToggleRecording).not.toHaveBeenCalled();
       control('[data-action="confirm-start-recording"]').click();

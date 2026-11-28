@@ -269,7 +269,7 @@ test.describe('the sheet of a saved take', () => {
     await expect(sheet(page)).toHaveCount(0);
   });
 
-  test('practises a spot as a temporary range that is repeated, never stored, and goes away with the original range button', async ({ page }) => {
+  test('practises a spot as a temporary range that plays right there, is repeated, never stored, and goes away with the original range button', async ({ page }) => {
     test.setTimeout(90_000);
     await songWithTake(page);
     const before = (await stored(page)).templates[0].segment;
@@ -280,7 +280,7 @@ test.describe('the sheet of a saved take', () => {
     await expect(page.locator('[data-practice-temporary]')).toBeVisible();
     await expect(page.locator('[data-temporary-label]')).toHaveText(COPY.temporarySection);
     await expect(page.locator('[data-action="end-temporary-range"]')).toHaveText(COPY.backToSection);
-    await playButton(page).click();
+    // Hanging the range plays it right there: no press of play.
     await expect(playButton(page)).toHaveAttribute('data-playback-state', 'playing');
     expect((await stored(page)).templates[0].segment).toEqual(before);
 

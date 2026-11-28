@@ -23,7 +23,7 @@ interface StorePort {
 
 // A start or resume that resolves without a result is treated as 'started'.
 interface PlaybackPort {
-  play(request: { segment: PracticeTemplate['segment']; semitoneShift: number; tempoRate: number; onEnded: () => void }): Promise<PlaybackStartResult | void>;
+  play(request: { segment: PracticeTemplate['segment']; startSec?: number; semitoneShift: number; tempoRate: number; onEnded: () => void }): Promise<PlaybackStartResult | void>;
   stop(): void;
   pause?(): Promise<void> | void;
   resume?(): Promise<PlaybackStartResult | void> | void;
@@ -60,6 +60,9 @@ export interface PracticeStartInput {
 }
 
 type StartPracticeSource = File | PracticeStartInput;
+// A moved end plays from this long before it (owner decision 2026-11-28).
+const END_MOVE_LEAD_SEC = 5;
+const SAME_TIME_SEC = 1e-6;
 const MAX_SOURCE_BYTES = 50 * 1024 * 1024;
 const MAX_SOURCE_DURATION_SEC = 10 * 60;
 
@@ -166,6 +169,26 @@ function unwrap<T>(result: ValidationResult<T>): T {
   return result.value;
 }
 
+/**
+ * Where a pass plays from after the range moved from `before` to `after` (owner decision 2026-11-28): the new A when A
+ * moved, also with B; five seconds before the new B, not before A, when only B moved. Null when the range is the same.
+ * No range is the whole source, of the length the other range carries.
+ */
+export function rangeMoveStartSec(before: Segment | null, after: Segment | null): number | null {
+  const known = before ?? after;
+  if (!known) {
+    return null;
+  }
+  const beforeStartSec = before?.startSec ?? 0;
+  const beforeEndSec = before?.endSec ?? known.sourceDurationSec;
+  const afterStartSec = after?.startSec ?? 0;
+  const afterEndSec = after?.endSec ?? known.sourceDurationSec;
+  if (Math.abs(beforeStartSec - afterStartSec) > SAME_TIME_SEC) {
+    return afterStartSec;
+  }
+  return Math.abs(beforeEndSec - afterEndSec) > SAME_TIME_SEC ? Math.max(afterStartSec, afterEndSec - END_MOVE_LEAD_SEC) : null;
+}
+
 export class LocalPracticeSession {
   private template: PracticeTemplate | null = null;
   private scheduler: PracticeScheduler | null = null;
@@ -185,6 +208,8 @@ export class LocalPracticeSession {
   // Identity of the pass sent to the player; a pass played again replaces it, and the replaced one's reports are ignored.
   private passId = 0;
   private resumeRestartsPass: () => boolean = () => false;
+  // Where the next pass that is announced plays from instead of the start of its range; it is taken by that pass.
+  private nextPassStartSec: number | null = null;
 
   constructor(
     private readonly audio: PlaybackPort | LocalAudioEngine,
@@ -268,7 +293,9 @@ export class LocalPracticeSession {
       if (this.currentShift !== 0 || this.currentTempo !== 1) {
         this.onProgress({ type: 'preparing-shift', pass: event.pass, semitoneShift: this.currentShift });
       }
-      this.playPass(run, scheduler, event.pass);
+      const startSec = this.nextPassStartSec ?? undefined;
+      this.nextPassStartSec = null;
+      this.playPass(run, scheduler, event.pass, startSec);
     }
     if (event.type === 'complete') {
       this.endRun();
@@ -286,13 +313,14 @@ export class LocalPracticeSession {
     return { type: 'paused' };
   }
 
-  private playPass(run: number, scheduler: PracticeScheduler, pass: number): void {
+  private playPass(run: number, scheduler: PracticeScheduler, pass: number, startSec?: number): void {
     this.passId += 1;
     const passId = this.passId;
     const current = () => run === this.runId && passId === this.passId;
     void this.audio
       .play({
         segment: this.passSegment,
+        startSec,
         semitoneShift: this.currentShift,
         tempoRate: this.currentTempo,
         // The audio engine names the same pre-render rate playbackRate.
@@ -381,15 +409,43 @@ export class LocalPracticeSession {
   }
 
   /**
-   * A moved practice range governs the next pass boundary and every later
-   * pass; a pass already playing or paused keeps its range (Practice range
-   * fine-tune 3).
+   * A range moved without playing there (a take being recorded, a save that failed and reverted) governs the next pass
+   * boundary and every later pass; a pass already playing or paused keeps its range (Practice range fine-tune 3).
    */
   updateSegment(segment: Segment | null): void {
     if (!this.template) {
       return;
     }
     this.template = { ...this.template, segment };
+  }
+
+  /**
+   * A range the student moved plays right there (owner decision 2026-11-28): see rangeMoveStartSec for the point,
+   * measured from the range the session holds, which is the range shown (a temporary range hanging included). With the
+   * record mode on the pass plays from A, because it is recorded as a take of the section. A pass playing or paused plays
+   * again from the point with the same number, a rest ends and its pass plays, and a stopped session starts pass 1 of a
+   * new run. The passes after it play from A. Returns whether it played; a range equal to the held one plays nothing.
+   */
+  async moveRange(segment: Segment | null): Promise<boolean> {
+    if (!this.template) {
+      return false;
+    }
+    const moveStartSec = rangeMoveStartSec(this.template.segment, segment);
+    this.template = { ...this.template, segment };
+    if (moveStartSec === null) {
+      return false;
+    }
+    this.nextPassStartSec = this.resumeRestartsPass() ? (segment?.startSec ?? 0) : moveStartSec;
+    if (!this.playing) {
+      await this.start();
+      return true;
+    }
+    const scheduler = this.scheduler;
+    this.audio.stop();
+    this.paused = false;
+    const played = scheduler !== null && (scheduler.isResting ? scheduler.endRest() : scheduler.restartPass());
+    this.nextPassStartSec = null;
+    return played;
   }
 
   /**

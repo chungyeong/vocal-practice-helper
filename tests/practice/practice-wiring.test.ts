@@ -66,6 +66,9 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
   // The key the song session is playing now; a requested change waits for the next pass.
   let activeShift = 0;
   let recordingActive = false;
+  let takeActive = false;
+  // Every range the session was given, in order, by an update that plays nothing or by a move that plays right there.
+  const segmentLog: Array<PracticeTemplate['segment']> = [];
   // Start and pause change the state only after an await, like the real session,
   // so a handler that does not await them or reads the state too early fails.
   const session = {
@@ -95,7 +98,15 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
     }),
     changeSemitone: vi.fn<(requestedShift: number) => void>(),
     changeTempo: vi.fn<(requestedRate: number) => void>(),
-    updateSegment: vi.fn<(segment: PracticeTemplate['segment']) => void>()
+    updateSegment: vi.fn<(segment: PracticeTemplate['segment']) => void>((segment) => {
+      segmentLog.push(segment);
+    }),
+    moveRange: vi.fn<(segment: PracticeTemplate['segment']) => Promise<boolean>>(async (segment) => {
+      segmentLog.push(segment);
+      await Promise.resolve();
+      playbackState = 'playing';
+      return true;
+    })
   };
   const warmup = { play: vi.fn<WarmupAudioEngine['play']>(async () => undefined), stop: vi.fn(), stopForBackground: vi.fn() };
   const pitchMonitor = { stop: vi.fn(async () => undefined) };
@@ -107,6 +118,7 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
     setWarmupTargetNote: vi.fn(),
     setWarmupRunActive: vi.fn(),
     setPlaybackState: vi.fn(),
+    showQueuedRangeNote: vi.fn(),
     setRestCountdown: vi.fn(),
     setLastPracticeTemplateId: vi.fn(),
     showLastPracticeSaveFailure: vi.fn(),
@@ -154,6 +166,7 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
     pitchMonitor,
     startPractice,
     stopRecordingIfActive,
+    takeInProgress: () => takeActive,
     runtimeLocale: { current: () => 'en' },
     fetchYouTubeTitle: async () => null,
     view: () => view,
@@ -171,6 +184,10 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
     audio,
     startPractice,
     stopRecordingIfActive,
+    segmentLog,
+    setTakeInProgress: (active: boolean) => {
+      takeActive = active;
+    },
     setPlaybackState: (state: 'idle' | 'playing' | 'paused') => {
       playbackState = state;
     },
@@ -617,6 +634,7 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
         runActive = active;
       }),
       setPlaybackState: vi.fn(),
+      showQueuedRangeNote: vi.fn(),
       setPracticeMessage: vi.fn(),
       setReferenceSemitoneShift: vi.fn(),
       setRestCountdown: vi.fn(),
@@ -660,7 +678,8 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
         stop: vi.fn(),
         changeSemitone: vi.fn(),
         changeTempo: vi.fn(),
-        updateSegment: vi.fn()
+        updateSegment: vi.fn(),
+        moveRange: vi.fn(async () => false)
       },
       warmup: new WarmupAudioEngine(),
       pitchMonitor: { stop: vi.fn(async () => undefined) },
@@ -1005,6 +1024,7 @@ describe('practice wiring for template deletion on the real store', () => {
       setWarmupTargetNote: vi.fn(),
       setWarmupRunActive: vi.fn(),
       setPlaybackState: vi.fn(),
+      showQueuedRangeNote: vi.fn(),
       setRestCountdown: vi.fn(),
       setLastPracticeTemplateId: vi.fn(),
       showLastPracticeSaveFailure: vi.fn(),
@@ -1029,7 +1049,8 @@ describe('practice wiring for template deletion on the real store', () => {
         stop: vi.fn(),
         changeSemitone: vi.fn(),
         changeTempo: vi.fn(),
-        updateSegment: vi.fn()
+        updateSegment: vi.fn(),
+        moveRange: vi.fn(async () => false)
       },
       warmup,
       pitchMonitor: { stop: vi.fn(async () => undefined) },
@@ -1081,6 +1102,7 @@ describe('practice wiring after a song was deleted with its recordings (redesign
       setWarmupTargetNote: vi.fn(),
       setWarmupRunActive: vi.fn(),
       setPlaybackState: vi.fn(),
+      showQueuedRangeNote: vi.fn(),
       setRestCountdown: vi.fn(),
       setLastPracticeTemplateId: vi.fn(),
       showLastPracticeSaveFailure: vi.fn(),
@@ -1105,7 +1127,8 @@ describe('practice wiring after a song was deleted with its recordings (redesign
         stop: vi.fn(),
         changeSemitone: vi.fn(),
         changeTempo: vi.fn(),
-        updateSegment: vi.fn()
+        updateSegment: vi.fn(),
+        moveRange: vi.fn(async () => false)
       },
       warmup: { play: vi.fn<WarmupAudioEngine['play']>(async () => undefined), stop: vi.fn(), stopForBackground: vi.fn() },
       pitchMonitor: { stop: vi.fn(async () => undefined) },
@@ -1178,7 +1201,7 @@ describe('practice range moves in the wiring (Practice range fine-tune 3, 4)', (
     reject(error: unknown): void;
   }
 
-  function createRangeHarness(options: Pick<WiringHarnessOptions, 'listTemplates'> & { templates?: PracticeTemplate[] } = {}) {
+  function createRangeHarness(options: Pick<WiringHarnessOptions, 'listTemplates' | 'session'> & { templates?: PracticeTemplate[] } = {}) {
     const saves: PendingRangeSave[] = [];
     const updateTemplateSegment = vi.fn((templateId: string, segment: PracticeTemplate['segment'], updatedAt: number) => new Promise<PracticeTemplate>((resolve, reject) => {
       saves.push({
@@ -1190,7 +1213,7 @@ describe('practice range moves in the wiring (Practice range fine-tune 3, 4)', (
     }));
     const { templates = [songTemplate('a', { segment: S0 }), songTemplate('b')], ...harnessOptions } = options;
     const harness = createWiringHarness(templates, { updateTemplateSegment, ...harnessOptions });
-    const sessionSegments = () => harness.session.updateSegment.mock.calls.map(([segment]) => segment);
+    const sessionSegments = () => [...harness.segmentLog];
     return { ...harness, saves, updateTemplateSegment, sessionSegments };
   }
 
@@ -1265,6 +1288,143 @@ describe('practice range moves in the wiring (Practice range fine-tune 3, 4)', (
     expect(harness.view.setTemplates).toHaveBeenCalledOnce();
     expect(harness.session.setTemplate).toHaveBeenCalledOnce();
     expect(harness.session.stop).not.toHaveBeenCalled();
+  });
+
+  describe('a moved range plays right there (owner decision 2026-11-28)', () => {
+    it('starts the song session on the moved range when it is stopped, as a press of play does, and shows it playing', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('a');
+
+      void harness.handlers.onPracticeRangeChange('a', S1);
+
+      expect(harness.progress.beginSongRun).toHaveBeenCalledWith(3);
+      expect(harness.session.moveRange).toHaveBeenCalledWith(S1);
+      expect(harness.session.updateSegment).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(harness.view.setPlaybackState).toHaveBeenCalledWith('playing'));
+    });
+
+    it('moves a playing or paused session without beginning a new run', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('a');
+      harness.setPlaybackState('paused');
+
+      void harness.handlers.onPracticeRangeChange('a', S1);
+
+      expect(harness.session.moveRange).toHaveBeenCalledWith(S1);
+      expect(harness.progress.beginSongRun).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(harness.view.setPlaybackState).toHaveBeenCalledWith('playing'));
+    });
+
+    it('only updates the session range while a take is being recorded, so the take is not cut off', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('a');
+      harness.setPlaybackState('playing');
+      harness.setTakeInProgress(true);
+
+      void harness.handlers.onPracticeRangeChange('a', S1);
+
+      expect(harness.session.updateSegment).toHaveBeenCalledWith(S1);
+      expect(harness.session.moveRange).not.toHaveBeenCalled();
+      expect(harness.progress.beginSongRun).not.toHaveBeenCalled();
+      expect(harness.view.setPlaybackState).not.toHaveBeenCalled();
+      // The view says the range waits exactly when the move waits, and never when it plays.
+      expect(harness.view.showQueuedRangeNote).toHaveBeenCalledOnce();
+    });
+
+    it('says no range waits for a move that plays, a revert, or a range hung on a song just opened', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('a');
+      const T = { startSec: 12, endSec: 14, sourceDurationSec: 120 };
+
+      const moved = harness.handlers.onPracticeRangeChange('a', S1);
+      harness.saves[0]?.reject(new Error('quota exceeded'));
+      await expect(moved).rejects.toThrow('quota exceeded');
+      harness.handlers.onTemporaryRangeChange('a', T, S0);
+      harness.handlers.onTemporaryRangeChange('a', null, S0);
+      harness.handlers.onTemporaryRangeChange('a', T, S0, false);
+
+      expect(harness.view.showQueuedRangeNote).not.toHaveBeenCalled();
+    });
+
+    it('says a temporary range waits while a take is being recorded', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('a');
+      harness.setTakeInProgress(true);
+
+      harness.handlers.onTemporaryRangeChange('a', { startSec: 12, endSec: 14, sourceDurationSec: 120 }, S0);
+
+      expect(harness.view.showQueuedRangeNote).toHaveBeenCalledOnce();
+    });
+
+    it('plays nothing when the save fails and the range goes back, and the revert leaves the playing pass alone', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('a');
+      const moved = harness.handlers.onPracticeRangeChange('a', S1);
+      await vi.waitFor(() => expect(harness.view.setPlaybackState).toHaveBeenCalledTimes(1));
+
+      harness.saves[0]?.reject(new Error('quota exceeded'));
+
+      await expect(moved).rejects.toThrow('quota exceeded');
+      expect(harness.session.moveRange).toHaveBeenCalledTimes(1);
+      expect(harness.session.updateSegment).toHaveBeenCalledExactlyOnceWith(S0);
+      expect(harness.view.setPlaybackState).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not begin a run for a range the session already has, and shows no state', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('a');
+      harness.session.moveRange.mockResolvedValueOnce(false);
+
+      void harness.handlers.onPracticeRangeChange('a', S1);
+
+      await vi.waitFor(() => expect(harness.progress.endSongRun).toHaveBeenCalledOnce());
+      expect(harness.view.setPlaybackState).not.toHaveBeenCalled();
+    });
+
+    it('tells the failure of a start the move made', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('a');
+      harness.session.moveRange.mockRejectedValueOnce(new Error('no audio'));
+
+      void harness.handlers.onPracticeRangeChange('a', S1);
+
+      await vi.waitFor(() => expect(harness.view.setPlaybackFailure).toHaveBeenCalledWith('unknown'));
+    });
+
+    it('plays a temporary range hung over the song and the range it goes back to, but not a range hung on a song just opened', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('a');
+      const hung = { startSec: 12, endSec: 14, sourceDurationSec: 120 };
+
+      harness.handlers.onTemporaryRangeChange('a', hung, S0);
+      harness.handlers.onTemporaryRangeChange('a', null, S0);
+      expect(harness.session.moveRange.mock.calls).toEqual([[hung], [S0]]);
+      expect(harness.session.updateSegment).not.toHaveBeenCalled();
+
+      harness.handlers.onTemporaryRangeChange('a', hung, S0, false);
+      expect(harness.session.updateSegment).toHaveBeenCalledExactlyOnceWith(hung);
+      expect(harness.session.moveRange).toHaveBeenCalledTimes(2);
+    });
+
+    it('only updates the range of a temporary range while a take is being recorded', async () => {
+      const harness = createRangeHarness();
+      await harness.handlers.onOpenTemplate('a');
+      harness.setTakeInProgress(true);
+
+      harness.handlers.onTemporaryRangeChange('a', { startSec: 12, endSec: 14, sourceDurationSec: 120 }, S0);
+
+      expect(harness.session.moveRange).not.toHaveBeenCalled();
+      expect(harness.session.updateSegment).toHaveBeenCalledOnce();
+    });
+
+    it('plays nothing for a warm-up', async () => {
+      const harness = createRangeHarness({ templates: [warmupTemplate('w')] });
+      await harness.handlers.onOpenTemplate('w');
+
+      harness.handlers.onTemporaryRangeChange('w', { startSec: 12, endSec: 14, sourceDurationSec: 120 }, null);
+
+      expect(harness.session.moveRange).not.toHaveBeenCalled();
+    });
   });
 
   it('serializes the saves of a template and saves only the latest of rapid moves', async () => {
@@ -1499,6 +1659,54 @@ describe('practice range moves in the wiring (Practice range fine-tune 3, 4)', (
       expect(harness.sessionSegments().at(-1)).toEqual(S1);
       harness.saves[1]?.resolve();
       await again;
+    });
+
+    // The session holds the range that is shown, so a move is measured against it, not against the stored range.
+    describe('ending it into another range, with the real session', () => {
+      const PICKED = { startSec: 10, endSec: 30, sourceDurationSec: 120 };
+
+      function realSessionRange() {
+        const plays: Array<{ segment: PracticeTemplate['segment']; startSec?: number }> = [];
+        const real = new LocalPracticeSession({
+          play: vi.fn(async (request: { segment: PracticeTemplate['segment']; startSec?: number }) => {
+            plays.push({ segment: request.segment, startSec: request.startSec });
+            return 'started' as const;
+          }),
+          stop: vi.fn()
+        });
+        return { plays, harness: createRangeHarness({ session: real }) };
+      }
+
+      it('plays a picked section once, from its A, when it replaces the range hanging over a stored one', async () => {
+        const { plays, harness } = realSessionRange();
+        await harness.handlers.onOpenTemplate('a');
+        harness.handlers.onTemporaryRangeChange('a', { startSec: 13, endSec: 15, sourceDurationSec: 120 }, S0);
+        await vi.waitFor(() => expect(plays).toHaveLength(1));
+
+        // The app ends the hanging range into the picked one, then stores it.
+        harness.handlers.onTemporaryRangeChange('a', null, PICKED);
+        void harness.handlers.onPracticeRangeChange('a', PICKED);
+
+        await vi.waitFor(() => expect(plays).toHaveLength(2));
+        await Promise.resolve();
+        expect(plays).toEqual([{ segment: { startSec: 13, endSec: 15, sourceDurationSec: 120 }, startSec: 13 }, { segment: PICKED, startSec: 10 }]);
+      });
+
+      it('starts nothing when the range hanging becomes the stored range of a stopped song', async () => {
+        const { plays, harness } = realSessionRange();
+        await harness.handlers.onOpenTemplate('a');
+        const hung = { startSec: 13, endSec: 15, sourceDurationSec: 120 };
+        harness.handlers.onTemporaryRangeChange('a', hung, S0, false);
+
+        harness.handlers.onTemporaryRangeChange('a', null, hung);
+        void harness.handlers.onPracticeRangeChange('a', hung);
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(plays).toEqual([]);
+        expect(harness.progress.endSongRun).toHaveBeenCalled();
+        expect(harness.view.setPlaybackState).not.toHaveBeenCalled();
+      });
     });
 
     it('does not move the session of another template', async () => {
@@ -2564,6 +2772,7 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
       setWarmupTargetNote: vi.fn(),
       setWarmupRunActive: vi.fn(),
       setPlaybackState: vi.fn(),
+      showQueuedRangeNote: vi.fn(),
       setRestCountdown: vi.fn(),
       setLastPracticeTemplateId: vi.fn(),
       showLastPracticeSaveFailure: vi.fn(),
@@ -2587,7 +2796,8 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
       stop: vi.fn(),
       changeSemitone: vi.fn(),
       changeTempo: vi.fn(),
-      updateSegment: vi.fn()
+      updateSegment: vi.fn(),
+      moveRange: vi.fn(async () => false)
     };
     const fetchYouTubeTitle = vi.fn(options.fetchTitle ?? (async () => null));
     const wiring = createPracticeWiring({

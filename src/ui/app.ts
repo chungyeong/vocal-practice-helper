@@ -320,6 +320,8 @@ export interface LocalPracticeApp {
    */
   pressPlayButton(): void;
   setPlaybackState(state: PlaybackState): void;
+  /** Says on the status line that the range just moved applies from the next pass: the move waits, as a take is being recorded. */
+  showQueuedRangeNote(): void;
   setPracticePass(pass: number, totalPasses?: number): void;
   setPlaybackFailure(reason: PlaybackFailureReason): void;
   setLivePitch(pitch: LivePitchView): void;
@@ -573,10 +575,11 @@ export interface RenderAppOptions {
   // A moved practice range of the song in Practice; a rejection means it was not saved and the range went back to the stored one.
   onPracticeRangeChange?: (templateId: string, segment: Segment | null) => Promise<PracticeSaveResult> | PracticeSaveResult;
   /**
-   * The range of the song in Practice is a temporary one, played from the next pass and never saved (redesign §6 R3-2);
-   * null ends it and `restore` is the range that plays again.
+   * The range of the song in Practice is a temporary one, never saved (redesign §6 R3-2); null ends it and `restore` is
+   * the range that plays again. The song plays from there at once (redesign §5-5, a move plays right there), unless `playsNow` is
+   * false: a song just opened with its range hung does not start by itself.
    */
-  onTemporaryRangeChange?: (templateId: string, segment: Segment | null, restore: Segment | null) => void;
+  onTemporaryRangeChange?: (templateId: string, segment: Segment | null, restore: Segment | null, playsNow?: boolean) => void;
   /** The whole saved-section list of the song in Practice (redesign §5-5 R1-3); a rejection means it was not saved. */
   onPracticeSectionsChange?: (templateId: string, sections: SavedSection[]) => Promise<PracticeSaveResult> | PracticeSaveResult;
   /**
@@ -5170,12 +5173,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     if (action === 'select-section') {
       const section = practiceSections.find((saved) => saved.id === target.closest<HTMLElement>('[data-section-id]')?.dataset.sectionId);
-      if (section) {
-        endTemporaryRange();
-      }
       const range = practiceRangeOf(practiceTemplate);
       if (section && range) {
-        changePracticeRange(segmentForStorage({ startSec: section.startSec, endSec: section.endSec, sourceDurationSec: range.sourceDurationSec }));
+        const picked = segmentForStorage({ startSec: section.startSec, endSec: section.endSec, sourceDurationSec: range.sourceDurationSec });
+        if (temporaryRange) {
+          endTemporaryRange({ becomes: picked });
+        } else {
+          changePracticeRange(picked);
+        }
       }
       return;
     }
@@ -5430,9 +5435,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     if (fromTake.spotSec !== null) {
-      beginTemporaryRange(temporarySegment(fromTake.spotSec, fromTake.section, range.sourceDurationSec));
+      beginTemporaryRange(temporarySegment(fromTake.spotSec, fromTake.section, range.sourceDurationSec), false);
     } else if (!sameSection(range, fromTake.section)) {
-      beginTemporaryRange({ startSec: fromTake.section.startSec, endSec: fromTake.section.endSec, sourceDurationSec: range.sourceDurationSec });
+      beginTemporaryRange({ startSec: fromTake.section.startSec, endSec: fromTake.section.endSec, sourceDurationSec: range.sourceDurationSec }, false);
     }
   };
 
@@ -5513,7 +5518,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         }
         updateRestDisplay();
         refreshPracticeRange();
-        // The reverted move no longer applies from the next pass, also when a queued key notice hides it and would
+        // The reverted move no longer waits for the next pass, also when a queued key notice hides it and would
         // show it again; a newer playback status stays.
         const queuedRange = uiFeedbackMessage(locale, 'queued-range');
         if (statusMessage?.view === 'practice' && statusMessage.text === queuedRange) {
@@ -5528,8 +5533,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
 
   /**
    * Makes a range the current one: a nudge, an A/B tap, a handle release and a chosen section all take this path,
-   * so the session plays it from the next pass and it is saved to the song (Practice range fine-tune 2-4, redesign
-   * §5-5 R1-3). A range equal to the current one changes and saves nothing.
+   * so the session plays it right there and it is saved to the song (Practice range fine-tune 2-4, redesign §5-5 R1-3,
+   * a move plays right there). A range equal to the current one changes and saves nothing.
    */
   const changePracticeRange = (segment: Segment | null) => {
     const templateId = practiceTemplate.id;
@@ -5546,26 +5551,23 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     updateRestDisplay();
     showPracticeFailure('');
     refreshPracticeRange();
-    if (playbackState !== 'idle') {
-      setPracticeMessage(uiFeedbackMessage(locale, 'queued-range'), true);
-    }
     savePracticeRange(templateId, segment);
   };
 
-  /** Plays a temporary range from the next pass and shows it; nothing is stored (redesign §6 R3-2). */
-  const showTemporaryRange = (templateId: string, segment: Segment) => {
+  /** Plays a temporary range right there and shows it; nothing is stored (redesign §6 R3-2). */
+  const showTemporaryRange = (templateId: string, segment: Segment, playsNow = true) => {
     practiceTemplate = { ...practiceTemplate, segment };
     updateRestDisplay();
     showPracticeFailure('');
     refreshPracticeRange();
-    if (playbackState !== 'idle') {
-      setPracticeMessage(uiFeedbackMessage(locale, 'queued-range'), true);
-    }
-    options.onTemporaryRangeChange?.(templateId, segment, rangeBeforeTemporary);
+    options.onTemporaryRangeChange?.(templateId, segment, rangeBeforeTemporary, playsNow);
   };
 
-  /** Hangs a temporary range over the current one; another one hanging is replaced and the original range is kept. */
-  const beginTemporaryRange = (segment: Segment) => {
+  /**
+   * Hangs a temporary range over the current one; another one hanging is replaced and the original range is kept. A
+   * range hung on a song just opened for a past take (`playsNow` false) waits for the student's play.
+   */
+  const beginTemporaryRange = (segment: Segment, playsNow = true) => {
     const templateId = practiceTemplate.id;
     if (!templateId || !practiceRangeOf(practiceTemplate)) {
       return;
@@ -5574,22 +5576,32 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       temporaryRange = true;
       rangeBeforeTemporary = practiceTemplate.segment ?? null;
     }
-    showTemporaryRange(templateId, segment);
+    showTemporaryRange(templateId, segment, playsNow);
   };
 
-  /** Ends the temporary range: the range it replaced plays from the next pass again. */
-  const endTemporaryRange = () => {
+  /**
+   * Ends the temporary range: the range it replaced plays right there again. With `becomes` the range that goes on is
+   * that one instead (a section picked, the range saved as a section): one move from the range shown, which is stored
+   * unless it already is the stored one.
+   */
+  const endTemporaryRange = (settlesOn?: { becomes: Segment | null }) => {
     const templateId = practiceTemplate.id;
     if (!temporaryRange || !templateId) {
       return;
     }
+    const stored = rangeBeforeTemporary;
+    const next = settlesOn ? settlesOn.becomes : stored;
     temporaryRange = false;
-    practiceTemplate = { ...practiceTemplate, segment: rangeBeforeTemporary };
-    options.onTemporaryRangeChange?.(templateId, null, rangeBeforeTemporary);
+    practiceTemplate = { ...practiceTemplate, segment: next };
+    options.onTemporaryRangeChange?.(templateId, null, next);
+    if (settlesOn) {
+      showPracticeFailure('');
+    }
     updateRestDisplay();
     refreshPracticeRange();
-    if (playbackState !== 'idle') {
-      setPracticeMessage(uiFeedbackMessage(locale, 'queued-range'), true);
+    const range = practiceRangeOf(practiceTemplate);
+    if (settlesOn && range && !sameRange(practiceRange(stored, range.sourceDurationSec), practiceRange(next, range.sourceDurationSec))) {
+      savePracticeRange(templateId, next);
     }
   };
 
@@ -5602,7 +5614,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     rangeBeforeTemporary = null;
   };
 
-  /** Moves a range edge 0.1 s; the session plays it from the next pass (Practice range fine-tune 2, 3). */
+  /** Moves a range edge 0.1 s; the session plays it right there (Practice range fine-tune 2, 3). */
   const movePracticeRange = (edge: SegmentEdge, direction: -1 | 1) => {
     const range = practiceRangeOf(practiceTemplate);
     const moved = range ? moveSegmentEdge(range, edge, direction) : null;
@@ -5857,10 +5869,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     // The temporary range becomes the range of the new section once the section is stored (redesign §6 R3-2); a section
     // that is not stored leaves the temporary range hanging and nothing of it written.
     const becomesRange = temporaryRange
-      ? () => {
-        endTemporaryRange();
-        changePracticeRange(segmentForStorage(range));
-      }
+      ? () => endTemporaryRange({ becomes: segmentForStorage(range) })
       : undefined;
     savePracticeSections([...practiceSections, { id: crypto.randomUUID(), name, startSec: range.startSec, endSec: range.endSec, memo: '' }], becomesRange);
   };
@@ -6312,6 +6321,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       playbackStateEvents += 1;
       applyPlaybackState(state);
     },
+    showQueuedRangeNote: () => setPracticeMessage(uiFeedbackMessage(locale, 'queued-range'), true),
     setPracticePass: (pass, totalPasses) => {
       activePracticeTotalPasses = totalPasses === undefined ? null : normalizePracticeTotalPasses(totalPasses);
       const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;

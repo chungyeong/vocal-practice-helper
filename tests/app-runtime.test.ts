@@ -1245,7 +1245,7 @@ describe('student guidance from the runtime is keyed catalog copy (Failure visib
 
 });
 
-describe('a moved practice range follows the next-pass rule (Practice range fine-tune 3)', () => {
+describe('a range moved without playing right there waits for the next pass (take recording, a revert; Practice range fine-tune 3)', () => {
   const ORIGINAL = { startSec: 10, endSec: 20, sourceDurationSec: 120 };
   const MOVED = { startSec: 10, endSec: 19.9, sourceDurationSec: 120 };
 
@@ -1364,6 +1364,255 @@ describe('a moved practice range follows the next-pass rule (Practice range fine
 
     await vi.waitFor(() => expect(harness.play).toHaveBeenCalledTimes(1));
     expect(harness.segments()).toEqual([MOVED]);
+  });
+});
+
+describe('a moved practice range plays right there (redesign 2026-11, a move plays at once)', () => {
+  const ORIGINAL = { startSec: 10, endSec: 20, sourceDurationSec: 120 };
+  const START_MOVED = { startSec: 12, endSec: 20, sourceDurationSec: 120 };
+  const END_MOVED = { startSec: 10, endSec: 18, sourceDurationSec: 120 };
+  const BOTH_MOVED = { startSec: 11, endSec: 17, sourceDurationSec: 120 };
+
+  function moveSession(overrides: Partial<PracticeTemplate> = {}) {
+    const ends: Array<() => void> = [];
+    const starts: Array<(result: 'started' | 'cancelled') => void> = [];
+    const play = vi.fn((request: { segment: PracticeTemplate['segment']; startSec?: number; onEnded: () => void }) => {
+      ends.push(request.onEnded);
+      return new Promise<'started' | 'cancelled'>((resolve) => starts.push(resolve));
+    });
+    const stop = vi.fn();
+    const pause = vi.fn(async () => undefined);
+    const resume = vi.fn(async () => undefined);
+    const events: PracticeProgressEvent[] = [];
+    const session = new LocalPracticeSession({ play, stop, pause, resume }, undefined, (event) => events.push(event));
+    session.setTemplate({
+      id: 'template-move', name: 'Chorus', type: 'song',
+      source: { name: 'song.mp3', mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 1, decodeStatus: 'ready', blobKey: 'template-move:source' },
+      segment: ORIGINAL, semitoneShift: 0, loopCount: 3, restSeconds: 0, createdAt: 1, updatedAt: 1,
+      ...overrides
+    });
+    return {
+      session, play, stop, pause, resume, events, starts,
+      endPass: (index = ends.length - 1) => ends[index]?.(),
+      plays: () => play.mock.calls.map(([request]) => ({ segment: request.segment, startSec: request.startSec })),
+      playEvents: () => events.filter((event) => event.type === 'play').map((event) => (event as { pass: number }).pass)
+    };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('plays the pass again from the new A with the same pass number, the replaced pass never ending anything', async () => {
+    const harness = moveSession();
+    await harness.session.start();
+    harness.stop.mockClear();
+
+    const played = await harness.session.moveRange(START_MOVED);
+
+    expect(played).toBe(true);
+    expect(harness.stop).toHaveBeenCalled();
+    expect(harness.plays()).toEqual([{ segment: ORIGINAL, startSec: undefined }, { segment: START_MOVED, startSec: 12 }]);
+    expect(harness.playEvents()).toEqual([1, 1]);
+    expect(harness.session.activePassSegment).toEqual(START_MOVED);
+    expect(harness.session.playbackState).toBe('playing');
+    // The pass that was replaced reports its end late: it changes nothing.
+    harness.endPass(0);
+    expect(harness.play).toHaveBeenCalledTimes(2);
+    // The new pass ends normally: the next pass plays from A.
+    harness.endPass(1);
+    expect(harness.plays()[2]).toEqual({ segment: START_MOVED, startSec: undefined });
+    expect(harness.playEvents()).toEqual([1, 1, 2]);
+  });
+
+  it('plays from the new A when both edges moved', async () => {
+    const harness = moveSession();
+    await harness.session.start();
+
+    await harness.session.moveRange(BOTH_MOVED);
+
+    expect(harness.plays()[1]).toEqual({ segment: BOTH_MOVED, startSec: 11 });
+  });
+
+  it('plays from five seconds before the new B when only B moved, not from A', async () => {
+    const harness = moveSession();
+    await harness.session.start();
+
+    await harness.session.moveRange(END_MOVED);
+
+    expect(harness.plays()[1]).toEqual({ segment: END_MOVED, startSec: 13 });
+  });
+
+  it('plays from A when only B moved and the range is shorter than five seconds', async () => {
+    const harness = moveSession({ segment: { startSec: 10, endSec: 13, sourceDurationSec: 120 } });
+    await harness.session.start();
+
+    await harness.session.moveRange({ startSec: 10, endSec: 12, sourceDurationSec: 120 });
+
+    expect(harness.plays()[1]).toEqual({ segment: { startSec: 10, endSec: 12, sourceDurationSec: 120 }, startSec: 10 });
+  });
+
+  it('counts the whole source as the range of a song without one', async () => {
+    const whole = moveSession({ segment: null });
+    await whole.session.start();
+    await whole.session.moveRange({ startSec: 10, endSec: 120, sourceDurationSec: 120 });
+    expect(whole.plays()[1]?.startSec).toBe(10);
+
+    const toWhole = moveSession();
+    await toWhole.session.start();
+    await toWhole.session.moveRange(null);
+    expect(toWhole.plays()[1]).toEqual({ segment: null, startSec: 0 });
+
+    // A song whose length was not known when it opened keeps 0 in its template: the range carries the length.
+    const unknownLength = moveSession({ segment: { startSec: 0, endSec: 100, sourceDurationSec: 120 }, source: { kind: 'youtube', videoId: 'abc', title: 'Song', durationSec: 0, blobKey: null } });
+    await unknownLength.session.start();
+    await unknownLength.session.moveRange(null);
+    expect(unknownLength.plays()[1]).toEqual({ segment: null, startSec: 115 });
+    const wholeToEnd = moveSession({ segment: null, source: { kind: 'youtube', videoId: 'abc', title: 'Song', durationSec: 0, blobKey: null } });
+    await wholeToEnd.session.start();
+    await wholeToEnd.session.moveRange({ startSec: 0, endSec: 90, sourceDurationSec: 120 });
+    expect(wholeToEnd.plays()[1]?.startSec).toBe(85);
+  });
+
+  it('plays from A, not five seconds before B, when the record mode is on, so the take of the pass is whole', async () => {
+    const harness = moveSession();
+    harness.session.setResumeRestartsPass(() => true);
+    await harness.session.start();
+
+    await harness.session.moveRange(END_MOVED);
+
+    expect(harness.plays()[1]).toEqual({ segment: END_MOVED, startSec: 10 });
+    const stopped = moveSession();
+    stopped.session.setResumeRestartsPass(() => true);
+    await stopped.session.moveRange(END_MOVED);
+    expect(stopped.plays()).toEqual([{ segment: END_MOVED, startSec: 10 }]);
+  });
+
+  it('measures a move against the range the session holds, which is the range shown, a temporary one included', async () => {
+    // A temporary range [13, 15] is shown and held; picking [10, 30] moves A.
+    const temporary = { startSec: 13, endSec: 15, sourceDurationSec: 120 };
+    const picked = moveSession();
+    await picked.session.start();
+    picked.session.updateSegment(temporary);
+    await picked.session.moveRange({ startSec: 10, endSec: 30, sourceDurationSec: 120 });
+    expect(picked.plays()[1]).toEqual({ segment: { startSec: 10, endSec: 30, sourceDurationSec: 120 }, startSec: 10 });
+
+    // The shown range becomes the stored one: nothing moved, nothing plays again.
+    const same = moveSession({ segment: temporary });
+    await same.session.start();
+    expect(await same.session.moveRange({ ...temporary })).toBe(false);
+    expect(same.play).toHaveBeenCalledTimes(1);
+    const idle = moveSession({ segment: temporary });
+    expect(await idle.session.moveRange({ ...temporary })).toBe(false);
+    expect(idle.session.playbackState).toBe('idle');
+  });
+
+  it('plays nothing again for a range equal to the current one', async () => {
+    const harness = moveSession();
+    await harness.session.start();
+
+    const played = await harness.session.moveRange({ ...ORIGINAL });
+
+    expect(played).toBe(false);
+    expect(harness.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a rest and plays the next pass from the moved point at once', async () => {
+    vi.useFakeTimers();
+    const harness = moveSession({ restSeconds: 5 });
+    await harness.session.start();
+    harness.endPass();
+    expect(harness.events.map((event) => event.type)).toContain('rest');
+    expect(harness.play).toHaveBeenCalledTimes(1);
+
+    await harness.session.moveRange(START_MOVED);
+
+    expect(harness.plays()[1]).toEqual({ segment: START_MOVED, startSec: 12 });
+    expect(harness.playEvents()).toEqual([1, 2]);
+    // The cancelled rest does not play a third pass when its time comes.
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(harness.play).toHaveBeenCalledTimes(2);
+  });
+
+  it('plays a paused pass again from the moved point instead of resuming it', async () => {
+    const harness = moveSession();
+    await harness.session.start();
+    await harness.session.pause();
+
+    await harness.session.moveRange(START_MOVED);
+
+    expect(harness.session.playbackState).toBe('playing');
+    expect(harness.resume).not.toHaveBeenCalled();
+    expect(harness.plays()[1]).toEqual({ segment: START_MOVED, startSec: 12 });
+    expect(harness.playEvents()).toEqual([1, 1]);
+  });
+
+  it('ends a paused rest and plays the next pass from the moved point', async () => {
+    vi.useFakeTimers();
+    const harness = moveSession({ restSeconds: 5 });
+    await harness.session.start();
+    harness.endPass();
+    await harness.session.pause();
+
+    await harness.session.moveRange(START_MOVED);
+
+    expect(harness.session.playbackState).toBe('playing');
+    expect(harness.plays()[1]).toEqual({ segment: START_MOVED, startSec: 12 });
+    expect(harness.playEvents()).toEqual([1, 2]);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(harness.play).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts pass 1 of a new run when stopped, before and after a run', async () => {
+    const fresh = moveSession();
+    await fresh.session.moveRange(END_MOVED);
+    expect(fresh.session.playbackState).toBe('playing');
+    expect(fresh.plays()).toEqual([{ segment: END_MOVED, startSec: 13 }]);
+    expect(fresh.playEvents()).toEqual([1]);
+
+    const stopped = moveSession();
+    await stopped.session.start();
+    stopped.endPass();
+    stopped.endPass();
+    stopped.endPass();
+    expect(stopped.session.playbackState).toBe('idle');
+    await stopped.session.moveRange(START_MOVED);
+    expect(stopped.plays().at(-1)).toEqual({ segment: START_MOVED, startSec: 12 });
+    expect(stopped.playEvents().at(-1)).toBe(1);
+  });
+
+  it('plays the passes after the moved one from A', async () => {
+    const harness = moveSession();
+    await harness.session.moveRange(END_MOVED);
+
+    harness.endPass();
+
+    expect(harness.plays()).toEqual([{ segment: END_MOVED, startSec: 13 }, { segment: END_MOVED, startSec: undefined }]);
+  });
+
+  it('ignores the start report of a pass that a move replaced', async () => {
+    const harness = moveSession();
+    await harness.session.start();
+
+    await harness.session.moveRange(START_MOVED);
+    harness.starts[0]?.('started');
+    await flushPromises();
+    expect(harness.events.filter((event) => event.type === 'playback-started')).toEqual([]);
+
+    harness.starts[1]?.('started');
+    await flushPromises();
+    expect(harness.events.filter((event) => event.type === 'playback-started')).toEqual([{ type: 'playback-started', pass: 1 }]);
+  });
+
+  it('moves the range without playing when asked only to update it', async () => {
+    const harness = moveSession();
+    await harness.session.start();
+
+    harness.session.updateSegment(START_MOVED);
+
+    expect(harness.play).toHaveBeenCalledTimes(1);
+    harness.endPass();
+    expect(harness.plays()[1]).toEqual({ segment: START_MOVED, startSec: undefined });
   });
 });
 

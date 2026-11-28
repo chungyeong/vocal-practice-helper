@@ -160,7 +160,7 @@ describe('the temporary range of a spot (redesign §6 R3-2)', () => {
       expect(showsTemporary()).toBe(false);
     });
 
-    it('says the range applies from the next pass while the song is playing', async () => {
+    it('plays the range right there while the song is paused, without a next-pass note', async () => {
       const opened = await openPractice();
       opened.app.setPlaybackState('paused');
       const take = takeOf();
@@ -168,6 +168,23 @@ describe('the temporary range of a spot (redesign §6 R3-2)', () => {
 
       control('[data-action="review-practice-spot"]').click();
 
+      expect(text('.practice-message')).not.toBe(uiFeedbackMessage('ko', 'queued-range'));
+      expect(opened.onTemporaryRangeChange).toHaveBeenCalledOnce();
+      expect(opened.onTemporaryRangeChange).toHaveBeenCalledWith('song-1', expect.anything(), STORED, true);
+    });
+
+    it('leaves the next-pass note to the practice wiring, which says it only when the move waits', async () => {
+      const opened = await openPractice();
+      opened.app.setPlaybackState('playing');
+      opened.app.setRecordingState('take-recording');
+      const take = takeOf();
+      opened.app.showTakeReview({ recording: recordingFor(take, false), songTakes: [take] });
+
+      control('[data-action="review-practice-spot"]').click();
+      opened.app.setRecordingState('idle');
+
+      expect(text('.practice-message')).not.toBe(uiFeedbackMessage('ko', 'queued-range'));
+      opened.app.showQueuedRangeNote();
       expect(text('.practice-message')).toBe(uiFeedbackMessage('ko', 'queued-range'));
     });
   });
@@ -314,10 +331,13 @@ describe('the temporary range of a spot (redesign §6 R3-2)', () => {
 
       control('[data-action="select-section"][data-section-id="s-verse"]').click();
 
-      expect(lastTemporary(onTemporaryRangeChange)).toEqual(['song-1', null, STORED]);
+      // One move: the hanging range ends into the picked one, which plays from its own A; storing it moves nothing more.
+      expect(onTemporaryRangeChange).toHaveBeenCalledTimes(2);
+      expect(lastTemporary(onTemporaryRangeChange)).toEqual(['song-1', null, { startSec: 30, endSec: 50, sourceDurationSec: 120 }]);
       expect(onPracticeRangeChange).toHaveBeenCalledOnce();
       expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 30, endSec: 50, sourceDurationSec: 120 });
       expect(showsTemporary()).toBe(false);
+      expect(abButton('start').textContent).toContain('0:30');
     });
 
     it('ends when the range is saved as a section, which stores the temporary range as the current one', async () => {
@@ -333,7 +353,8 @@ describe('the temporary range of a spot (redesign §6 R3-2)', () => {
       expect(onPracticeSectionsChange).toHaveBeenCalledOnce();
       const saved = onPracticeSectionsChange.mock.calls[0]?.[1] ?? [];
       expect(saved.at(-1)).toMatchObject({ startSec: hung?.startSec, endSec: hung?.endSec });
-      expect(lastTemporary(onTemporaryRangeChange)[1]).toBeNull();
+      // The range shown does not change, so the hanging range ends into itself: nothing is played again.
+      expect(lastTemporary(onTemporaryRangeChange)).toEqual(['song-1', null, hung]);
       expect(showsTemporary()).toBe(false);
       expect(abButton('start').textContent).toContain(`0:${String(Math.floor(hung?.startSec ?? 0)).padStart(2, '0')}`);
     });
