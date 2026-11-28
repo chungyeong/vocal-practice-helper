@@ -9,6 +9,9 @@ export default defineConfig({
   // The build of the real list has its own config and server: npm run test:e2e:real.
   testIgnore: 'playwright-real-catalog.spec.mjs',
   timeout: 30_000,
+  // The shared CI runner ran six workers and timing-sensitive specs failed at random under that load (owner decision
+  // 2026-11-28): CI runs three. Local runs keep Playwright's default.
+  workers: process.env.CI ? 3 : undefined,
   expect: {
     timeout: 10_000
   },
