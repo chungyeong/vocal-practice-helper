@@ -47,6 +47,7 @@ function seed(page, { templates = [], last = null } = {}) {
 test.use({ colorScheme: 'light' });
 
 test.beforeEach(async ({ page }) => {
+  await page.route('https://i.ytimg.com/**', (route) => route.abort());
   await page.setViewportSize({ width: 390, height: 844 });
 });
 

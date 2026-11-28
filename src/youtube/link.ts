@@ -110,6 +110,14 @@ export function youtubeOEmbedUrl(videoId: string): string {
   return `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`;
 }
 
+/**
+ * The address of a video's thumbnail (redesign §12-3 주소): the 320x180 picture of the image server, only for an
+ * 11-character video id; null for any other id, so no request is made for it.
+ */
+export function youtubeThumbnailUrl(videoId: string): string | null {
+  return VIDEO_ID.test(videoId) ? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` : null;
+}
+
 /** The name of a song made from its source title: trimmed and cut to 80 code points, or the fallback without one. */
 export function youtubeSongName(title: string, fallback: string): string {
   const name = truncateCodePoints(title.trim(), MAX_SONG_NAME_LENGTH);

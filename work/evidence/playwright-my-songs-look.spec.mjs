@@ -65,6 +65,10 @@ async function openMySongs(page, { templates = [], width = 390, height = 844 } =
   await entrancesEnded(page);
 }
 
+test.beforeEach(async ({ page }) => {
+  await page.route('https://i.ytimg.com/**', (route) => route.abort());
+});
+
 test('sets the 24 px title with its muted count line, and the list right under the title line', async ({ page }) => {
   await openMySongs(page, { templates: [YT, FILE] });
   const title = await look(page.locator('#my-songs-title > span:first-child'));

@@ -99,6 +99,10 @@ async function routeYouTube(page, { titles = {}, config = {}, api = { fails: fal
     offline.push(route.request().url());
     return route.abort();
   });
+  // The only request besides YouTube's own that may leave the machine (redesign §12-3) is a song's thumbnail,
+  // https://i.ytimg.com/vi/<id>/mqdefault.jpg. It is routed here, so it is not counted as off-machine, and aborted, so
+  // the test stays hermetic and the song keeps its icon.
+  await page.route(/^https:\/\/i\.ytimg\.com\/vi\/[A-Za-z0-9_-]{11}\/mqdefault\.jpg$/, (route) => route.abort());
   await page.route('https://www.youtube.com/iframe_api', (route) => (api.fails
     ? route.abort()
     : route.fulfill({ contentType: 'text/javascript', body: FAKE_API })));

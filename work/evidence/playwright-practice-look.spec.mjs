@@ -50,6 +50,10 @@ const look = (page, selector) => page.evaluate((selector) => {
   return { background: style.backgroundColor, color: style.color, borderWidth: style.borderTopWidth, radius: style.borderTopLeftRadius };
 }, selector);
 
+test.beforeEach(async ({ page }) => {
+  await page.route('https://i.ytimg.com/**', (route) => route.abort());
+});
+
 for (const colorScheme of ['light', 'dark']) {
   test.describe(`${colorScheme} theme`, () => {
     test.use({ colorScheme });

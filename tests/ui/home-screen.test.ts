@@ -879,6 +879,27 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
       expect(shown).toEqual([true, false, true, false]);
     });
 
+    // Redesign §12-3 (H2b): the well of a recent YouTube song with a valid id carries the video id for the thumbnail.
+    it('marks the well of a recent YouTube song with a valid video id, and no other well, the resume card or the start rows', () => {
+      const app = mount({ lastPracticeTemplateId: 'yt-1' });
+      app.setTemplates([
+        youtubeSong('yt-1', { lastPracticedAt: 30, source: { kind: 'youtube', videoId: 'LoveWinsAll', title: 'T', durationSec: 200, blobKey: null } }),
+        createTemplate({ id: 'file', lastPracticedAt: 20 }),
+        youtubeSong('bad', { lastPracticedAt: 10, source: { kind: 'youtube', videoId: 'not-an-id', title: 'T', durationSec: 200, blobKey: null } })
+      ]);
+
+      const wells = Array.from(root.querySelectorAll<HTMLElement>('[data-recent-song] > .song-icon'));
+      expect(wells.map((well) => well.dataset.songArtId)).toEqual(['LoveWinsAll', undefined, undefined]);
+      expect(wells[0]?.getAttribute('aria-hidden')).toBe('true');
+      expect(wells[0]?.classList.contains('song-art')).toBe(true);
+      expect(wells[1]?.classList.contains('song-art')).toBe(false);
+      expect(wells[2]?.classList.contains('song-art')).toBe(false);
+      expect(wells.every((well) => well.querySelector('svg') !== null && well.querySelector('img') === null)).toBe(true);
+      expect(root.querySelectorAll('[data-song-art-id]')).toHaveLength(1);
+      expect(element('[data-resume-card]').querySelector('[data-song-art-id]')).toBeNull();
+      expect(element('[data-new-start]').querySelector('[data-song-art-id]')).toBeNull();
+    });
+
     it('reports no YouTube title for a resume card that could not be read', () => {
       const shown: boolean[] = [];
       const app = mount({ lastPracticeTemplateId: 'yt-1', lastPracticeReadFailed: true, onHomeYouTubeTitleChange: (value) => shown.push(value) });

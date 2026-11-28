@@ -13,6 +13,7 @@ const YT = {
 };
 
 test.beforeEach(async ({ page }) => {
+  await page.route('https://i.ytimg.com/**', (route) => route.abort());
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript((template) => {
     if (location.protocol === 'about:') {

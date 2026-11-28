@@ -56,6 +56,10 @@ const sizes = (page, where) => page.evaluate(([where, hints, messages]) => {
 
 test.use({ viewport: { width: 390, height: 844 }, colorScheme: 'light' });
 
+test.beforeEach(async ({ page }) => {
+  await page.route('https://i.ytimg.com/**', (route) => route.abort());
+});
+
 test('sets every hint sentence at 13 px and every message at 14 px across the app', async ({ page, browser }) => {
   await seed(page, { onboarded: true });
   const found = [];

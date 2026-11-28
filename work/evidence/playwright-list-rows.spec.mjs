@@ -41,6 +41,7 @@ function wavBase64() {
 test.use({ viewport: { width: 390, height: 844 }, colorScheme: 'light' });
 
 test.beforeEach(async ({ page }) => {
+  await page.route('https://i.ytimg.com/**', (route) => route.abort());
   await page.route('**/catalog/mr-catalog.json', (route) => route.fulfill({ contentType: 'application/json', body: CATALOG }));
   await page.addInitScript(([templates, take, audio]) => {
     if (location.protocol === 'about:') {

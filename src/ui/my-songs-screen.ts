@@ -7,6 +7,7 @@ import { bottomSheetMarkup } from './bottom-sheet';
 import { songFileInputMarkup, sourceBadgeText } from './home-screen';
 import { emptyStateMarkup } from './empty-state';
 import { escapeAttribute, escapeHtml, rangeText } from './practice-screen';
+import { songArtworkMarkup } from './song-artwork';
 
 /**
  * Markup of My songs (S7) and the add-song sheet (S3) (redesign §4 R1-4): the title line with the add button, the
@@ -186,7 +187,7 @@ function songRowMarkup(song: PracticeTemplate, state: MySongsScreenState, copy: 
   const summary = isUnplayableTemplate(song) ? `${copy.unplayable} · ${rowSummary}` : rowSummary;
   const badge = `<span class="source-badge${isYouTubeTemplate(song) ? ' source-badge-youtube' : ''}" data-source-badge>${escapeHtml(sourceBadgeText(song, state.locale))}</span>`;
   const meta = `<span class="song-row-meta"><span data-song-summary>${escapeHtml(summary)}</span></span>`;
-  const icon = `<span class="song-icon" aria-hidden="true">${isYouTubeTemplate(song) ? ICONS.youtube : ICONS.file}</span>`;
+  const icon = songArtworkMarkup(song, isYouTubeTemplate(song) ? ICONS.youtube : ICONS.file);
   const head = state.renaming?.templateId === song.id
     ? `<div class="song-row-head song-row-renaming"><label class="song-rename"><span class="visually-hidden">${escapeHtml(copy.renameLabel)}</span><input name="song-name" value="${escapeAttribute(state.renaming.draft)}" autocomplete="off" enterkeyhint="done"></label><span class="song-row-meta">${badge}<span data-song-summary>${escapeHtml(summary)}</span></span></div>`
     : `<button class="song-row-head song-row-toggle" type="button" data-action="toggle-song-row" aria-expanded="${expanded}">${icon}<span class="row-main"><span class="song-row-title"><strong data-song-name data-user-copy>${escapeHtml(song.name)}</strong>${badge}</span>${meta}</span>${ICONS.chevron}</button>`;
