@@ -146,12 +146,13 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
   const song = new File(['local audio'], 'My Song.mp3', { type: 'audio/mpeg' });
 
   describe('the layout of Home', () => {
-    it('shows from the top the title line with the settings gear, the resume card, the new start tiles, the recent songs and the recovery area', () => {
+    // Redesign §12-2: the recent songs come before the new start rows.
+    it('shows from the top the title line with the settings gear, the resume card, the recent songs, the new start rows and the recovery area', () => {
       const app = mount({ lastPracticeTemplateId: 'song-1' });
       app.setTemplates([createTemplate()]);
       app.setRecoverableRecordings([createRecording({ id: 'partial', isFinal: false })]);
 
-      const order = ['#home-title', '[data-action="open-settings"]', '[data-resume-card]', '[data-new-start]', '[data-recent-songs]', '.recovery-section']
+      const order = ['#home-title', '[data-action="open-settings"]', '[data-resume-card]', '[data-recent-songs]', '[data-new-start]', '.recovery-section']
         .map((selector) => element<HTMLElement>(selector));
       for (let index = 1; index < order.length; index += 1) {
         expect(order[index - 1]?.compareDocumentPosition(order[index] as Node) ?? 0).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
@@ -252,6 +253,10 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
       expect(card.querySelector('[data-resume-summary]')?.textContent).toBe(summary);
       expect(card.querySelector('[data-action="resume-practice"]')?.textContent?.trim()).toBe('이어서 부르기');
       expect(root.querySelector('[data-resume-empty]')).toBeNull();
+      // Redesign §12-2: no kicker line; "이어서 연습" stays only as the card's accessible name.
+      expect(card.querySelector('.kicker')).toBeNull();
+      expect(card.textContent).not.toContain('이어서 연습');
+      expect(card.getAttribute('aria-label')).toBe('이어서 연습');
     });
 
     it('opens the song with one tap, without starting playback', async () => {
@@ -745,11 +750,13 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
       ...overrides
     });
 
-    it('starts the new start tiles with the YouTube link, which opens the add-song sheet with the focus in the link field', () => {
+    it('starts the new start rows with the YouTube link, which opens the add-song sheet with the focus in the link field', () => {
       const overlay: boolean[] = [];
       mount({ onOverlayOpenChange: (open) => overlay.push(open) });
 
-      expect(Array.from(root.querySelectorAll<HTMLElement>('[data-new-start] .start-tile')).map((tile) => [tile.dataset.action, tile.textContent?.trim()])).toEqual([
+      // Redesign §12-2: four rows in one list, no tiles.
+      expect(root.querySelectorAll('[data-new-start] .start-tile')).toHaveLength(0);
+      expect(Array.from(root.querySelectorAll<HTMLElement>('[data-new-start] .start-row')).map((row) => [row.dataset.action, row.textContent?.trim()])).toEqual([
         ['open-youtube-link-sheet', 'YouTube 링크'],
         ['pick-song-file', '내 파일'],
         ['open-warmup-program', '목 풀기'],

@@ -798,22 +798,6 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 This Source Code Form is "Incompatible With Secondary Licenses", as
 defined by the Mozilla Public License, v. 2.0.
 
-NanumSquare Neo Variable webfont
---------------------------------
-
-Copyright (c) NAVER Corp.
-
-This application bundles the unmodified `NanumSquareNeo-Variable.woff2`
-webfont (served at `/fonts/NanumSquareNeo-Variable.woff2`) from NAVER's
-official NanumSquare Neo distribution.
-
-The font is provided under NAVER's open font license for NanumSquare
-Neo. Free use, commercial use, and redistribution together with this
-license notice are permitted; selling the font file itself is not
-permitted. Official source and license information:
-
-    https://campaign.naver.com/nanumsquare_neo/
-
 Pretendard Variable webfont - OFL-1.1
 -------------------------------------
 

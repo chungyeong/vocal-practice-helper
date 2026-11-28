@@ -80,27 +80,49 @@ test('draws the resume card white with its blue resume button and the 24 px titl
   expect(card.top - header.bottom).toBeLessThanOrEqual(10);
 });
 
-test('sets the four start tiles two by two as white cards, icon above label', async ({ page }) => {
-  await seed(page);
+// Redesign §12-2: the ways to start are four 64 px rows in one white plane with no drawn edge, each a tinted 40 px
+// well, a one-line 15 px label and a chevron, divided by hairlines; they come after the recent songs.
+test('lists the four ways to start as rows in one white plane, each with its own tinted icon well', async ({ page }) => {
+  await seed(page, { templates: [YT, FILE], last: 'yt-1' });
   await page.goto('/');
-  const tiles = page.locator('.start-tile');
-  await expect(tiles).toHaveCount(4);
+  const rows = page.locator('[data-new-start] .start-row');
+  await expect(rows).toHaveCount(4);
   await entrancesEnded(page);
+  expect(await page.locator('.start-tile').count()).toBe(0);
 
+  const plane = await look(page.locator('.start-rows'));
+  expect({ background: plane.background, radius: plane.radius, border: plane.border }).toEqual({ background: 'rgb(255, 255, 255)', radius: '20px', border: 'rgba(0, 0, 0, 0)' });
   const boxes = [];
   for (let index = 0; index < 4; index += 1) {
-    boxes.push(await look(tiles.nth(index)));
+    boxes.push(await look(rows.nth(index)));
   }
-  for (const box of boxes) {
-    expect({ background: box.background, radius: box.radius, border: box.border, borderWidth: box.borderWidth }).toEqual({ background: 'rgb(255, 255, 255)', radius: '20px', border: 'rgba(0, 0, 0, 0)', borderWidth: '1px' });
-    expect(box.height).toBeGreaterThanOrEqual(80);
+  for (let index = 0; index < 4; index += 1) {
+    expect(boxes[index].height).toBeGreaterThanOrEqual(64);
+    expect(boxes[index].width).toBe(plane.width - 2);
+    expect({ fontSize: boxes[index].fontSize, fontWeight: boxes[index].fontWeight }).toEqual({ fontSize: '15px', fontWeight: '600' });
+    if (index > 0) {
+      expect(boxes[index].top).toBeGreaterThanOrEqual(boxes[index - 1].bottom);
+    }
   }
-  expect(boxes[0].top).toBe(boxes[1].top);
-  expect(boxes[2].top).toBe(boxes[3].top);
-  expect(boxes[2].top).toBeGreaterThan(boxes[0].bottom);
-  expect(boxes[1].left).toBeGreaterThan(boxes[0].left + boxes[0].width);
-  const iconAboveLabel = await tiles.evaluateAll((all) => all.every((tile) => tile.querySelector('svg').getBoundingClientRect().bottom <= tile.querySelector('span').getBoundingClientRect().top));
-  expect(iconAboveLabel).toBe(true);
+  const wells = await page.locator('.start-row-icon').evaluateAll((all) => all.map((well) => {
+    const style = getComputedStyle(well);
+    const box = well.getBoundingClientRect();
+    return { background: style.backgroundColor, color: style.color, radius: style.borderTopLeftRadius, width: Math.round(box.width), height: Math.round(box.height) };
+  }));
+  expect(wells).toEqual([
+    { background: 'rgb(232, 243, 255)', color: 'rgb(32, 104, 232)', radius: '12px', width: 40, height: 40 },
+    { background: 'rgb(240, 235, 255)', color: 'rgb(103, 65, 217)', radius: '12px', width: 40, height: 40 },
+    { background: 'rgb(230, 247, 239)', color: 'rgb(12, 138, 92)', radius: '12px', width: 40, height: 40 },
+    { background: 'rgb(255, 240, 229)', color: 'rgb(217, 72, 15)', radius: '12px', width: 40, height: 40 }
+  ]);
+  // A hairline divides the rows, none above the first.
+  const dividers = await page.locator('.start-rows > li').evaluateAll((all) => all.map((item) => getComputedStyle(item).borderTopWidth));
+  expect(dividers).toEqual(['0px', '1px', '1px', '1px']);
+  await expect(page.locator('.start-row-chevron svg')).toHaveCount(4);
+  // The recent songs come first.
+  const recent = await look(page.locator('[data-recent-songs]'));
+  const start = await look(page.locator('[data-new-start]'));
+  expect(start.top).toBeGreaterThan(recent.bottom);
 });
 
 test('says where to start in a quiet line with an icon that looks like no field', async ({ page }) => {

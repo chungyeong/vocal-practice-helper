@@ -460,8 +460,7 @@ h2 {
 
 /* The resume card is the dark card of the 시안: muted kicker and meta, a 20 px name, a 52 px light-blue resume button. */
 .resume-card { display: grid; gap: 0.125rem; margin: 0; padding: 1.125rem 1.125rem 1rem; border: 0; border-radius: 1.25rem; background: var(--color-hero); color: var(--color-hero-ink); }
-.resume-card .kicker { color: var(--color-hero-muted); letter-spacing: 0; }
-.resume-name { margin-block-start: var(--space-1); overflow: hidden; font-size: var(--text-xl); font-weight: 700; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.resume-name { margin-block-start: 0; overflow: hidden; font-size: var(--text-xl); font-weight: 700; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 .resume-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; color: var(--color-hero-muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 .resume-meta span:empty { display: none; }
 .resume-card .button-primary { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin-block-start: 0.875rem; border: 0; background: var(--color-hero-action); color: var(--color-hero-on-action); }
@@ -470,15 +469,35 @@ h2 {
 /* Without a last song a quiet line in a well says where to start; it is no field and no button. */
 .resume-card-failure { margin: 0; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--color-icon-well); color: var(--color-danger); font-size: var(--text-sm); line-height: var(--leading-body); }
 
-/* The start tiles are the white cards of the 시안, icon above the label; four of them sit two by two. */
+/* Redesign §12-2: the ways to start are four 64 px rows in one white plane, each with a tinted 40 px icon well, a
+   one-line label and a chevron, divided by hairlines. */
 .new-start { display: grid; gap: 0.625rem; }
-.start-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.625rem; }
-.start-tile { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: var(--space-2); inline-size: 100%; min-inline-size: 0; min-block-size: 5.25rem; padding: var(--space-3); border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); color: var(--color-ink); font: inherit; font-size: var(--text-sm); font-weight: 700; text-align: start; white-space: nowrap; }
-.start-tile span { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; }
-.start-tile svg { flex: 0 0 auto; color: var(--color-primary); }
-.start-tile[aria-busy="true"] { opacity: 0.7; }
-.start-tile:disabled { cursor: not-allowed; }
-@media (hover: hover) { .start-tile:not(:disabled):hover { background: var(--color-secondary); } }
+.start-rows { display: grid; margin: 0; padding: 0; overflow: hidden; border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); list-style: none; }
+.start-rows > li + li { border-block-start: var(--border-hairline) solid var(--color-line); }
+.start-row { display: flex; align-items: center; gap: var(--space-3); inline-size: 100%; min-inline-size: 0; min-block-size: 4rem; padding: var(--space-3) var(--space-3) var(--space-3) 0.875rem; border: 0; background: transparent; color: var(--color-ink); font: inherit; font-size: 0.9375rem; font-weight: 600; text-align: start; }
+.start-row-icon { display: grid; flex: 0 0 2.5rem; place-items: center; inline-size: 2.5rem; block-size: 2.5rem; border-radius: var(--radius-md); background: var(--start-tint); color: var(--start-ink); }
+.start-row-icon[data-tone="blue"] { --start-tint: #e8f3ff; --start-ink: #2068e8; }
+.start-row-icon[data-tone="violet"] { --start-tint: #f0ebff; --start-ink: #6741d9; }
+.start-row-icon[data-tone="green"] { --start-tint: #e6f7ef; --start-ink: #0c8a5c; }
+.start-row-icon[data-tone="orange"] { --start-tint: #fff0e5; --start-ink: #d9480f; }
+.start-row-label { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-row-chevron { display: grid; flex: 0 0 auto; color: var(--color-ink-muted); }
+/* The plane clips its rows, so the focus ring is drawn inside the row, as in the other lists. */
+.start-row:focus-visible { box-shadow: inset 0 0 0 0.125rem var(--color-primary); }
+.start-row[aria-busy="true"] { opacity: 0.7; }
+.start-row:disabled { cursor: not-allowed; }
+@media (hover: hover) { .start-row:not(:disabled):hover { background: var(--color-secondary); } }
+/* Redesign §12-2: in the dark theme each start well is its icon colour at 18 % on the plane, with a lighter icon. */
+.app-shell[data-theme="dark"] .start-row-icon[data-tone="blue"] { --start-tint: rgb(126 168 255 / 18%); --start-ink: #7ea8ff; }
+.app-shell[data-theme="dark"] .start-row-icon[data-tone="violet"] { --start-tint: rgb(177 151 252 / 18%); --start-ink: #b197fc; }
+.app-shell[data-theme="dark"] .start-row-icon[data-tone="green"] { --start-tint: rgb(99 230 190 / 18%); --start-ink: #63e6be; }
+.app-shell[data-theme="dark"] .start-row-icon[data-tone="orange"] { --start-tint: rgb(255 169 77 / 18%); --start-ink: #ffa94d; }
+@media (prefers-color-scheme: dark) {
+  .app-shell[data-theme="system"] .start-row-icon[data-tone="blue"] { --start-tint: rgb(126 168 255 / 18%); --start-ink: #7ea8ff; }
+  .app-shell[data-theme="system"] .start-row-icon[data-tone="violet"] { --start-tint: rgb(177 151 252 / 18%); --start-ink: #b197fc; }
+  .app-shell[data-theme="system"] .start-row-icon[data-tone="green"] { --start-tint: rgb(99 230 190 / 18%); --start-ink: #63e6be; }
+  .app-shell[data-theme="system"] .start-row-icon[data-tone="orange"] { --start-tint: rgb(255 169 77 / 18%); --start-ink: #ffa94d; }
+}
 
 .recent-songs { display: grid; gap: var(--space-1); }
 /* Recent songs sit in one white card of 64 px rows, each with an icon well and a plain play triangle. */

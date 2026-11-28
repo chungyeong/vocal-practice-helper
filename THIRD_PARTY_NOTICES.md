@@ -75,16 +75,6 @@ is available from the package publisher at
 https://github.com/cutterbl/SoundTouchJS and includes the full MPL-2.0
 license text.
 
-## NanumSquare Neo Variable
-
-This project bundles the unmodified `NanumSquareNeo-Variable.woff2` webfont
-from NAVER's official NanumSquare Neo distribution.
-
-Copyright © NAVER Corp. The font is provided under NAVER's open font license.
-Commercial use and redistribution with the license notice are permitted; selling
-the font file itself is not permitted. Official source and license information:
-https://campaign.naver.com/nanumsquare_neo/
-
 ## Pretendard Variable
 
 This project bundles the unmodified `PretendardVariable.woff2` webfont from the
