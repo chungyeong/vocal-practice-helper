@@ -96,6 +96,10 @@ function problemsOf(found) {
 
 test.use({ viewport: { width: 390, height: 844 }, colorScheme: 'light' });
 
+test.beforeEach(async ({ page }) => {
+  await page.route('https://i.ytimg.com/**', (route) => route.abort());
+});
+
 test('sizes the buttons and fields of Home, the add-song sheet, the MR list, My songs, History and Settings by their role', async ({ page }) => {
   await page.route('**/catalog/mr-catalog.json', (route) => route.fulfill({ contentType: 'application/json', body: CATALOG }));
   await seed(page);

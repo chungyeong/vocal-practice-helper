@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' blob: https://www.youtube.com https://s.ytimg.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self' https://www.youtube.com; worker-src 'self' blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; form-action 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' blob: https://www.youtube.com https://s.ytimg.com; style-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; font-src 'self'; media-src 'self' blob:; connect-src 'self' https://www.youtube.com; worker-src 'self' blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; form-action 'self'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#111318" />
     <link rel="stylesheet" href="/privacy/privacy.css" />
@@ -23,6 +23,7 @@
           <h2 id="ko-local-data">기기에 남는 데이터</h2>
           <p>원곡 오디오, 녹음, 영상, 피치 데이터, 템플릿과 설정은 모두 사용자의 기기에만 저장됩니다. Vocal Drill에는 계정이 없으며, 이 데이터를 받는 서버도 없습니다.</p>
           <p>이 앱은 YouTube 곡에 YouTube API 서비스(IFrame 플레이어, oEmbed)를 사용합니다. YouTube 곡을 열면 YouTube(Google)가 영상 재생에 필요한 데이터를 받습니다. 영상 제목도 YouTube에서 가져옵니다. YouTube 영상을 재생하면 <a href="https://www.youtube.com/t/terms">YouTube 서비스 약관</a>이 적용되고, 그 데이터는 <a href="https://policies.google.com/privacy">Google 개인정보처리방침</a>에 따라 처리됩니다. YouTube 곡의 링크, 제목, 구간은 기기에만 저장되며, 영상, 썸네일, 오디오는 저장하지 않습니다.</p>
+          <p>홈이나 내 곡에 YouTube 곡이 보이면 앱이 그 영상 ID로 YouTube(Google)의 이미지 서버(i.ytimg.com)에서 썸네일을 받아 옵니다. 이때 Google은 기기의 IP 주소와 브라우저 정보를 받으며, 앱은 리퍼러를 보내지 않습니다.</p>
           <p>공유 버튼을 누르면 만든 이미지나 영상 파일과 문구를 Android의 공유 창으로 넘깁니다. 앱은 아무것도 업로드하지 않으며, 파일과 문구는 공유 창에서 사용자가 직접 고른 앱으로만 전달됩니다. 공유하려고 만든 파일은 앱의 캐시 폴더에 남았다가 다음에 공유할 때 지워집니다.</p>
         </section>
 
@@ -64,7 +65,7 @@
 
         <section data-policy-item="8" aria-labelledby="ko-changes">
           <h2 id="ko-changes">시행일과 변경</h2>
-          <p>이 방침은 <time datetime="2026-11-25">2026년 11월 25일</time>부터 시행됩니다. 방침이 바뀌면 이 페이지에 게시합니다.</p>
+          <p>이 방침은 <time datetime="2026-11-29">2026년 11월 29일</time>부터 시행됩니다. 방침이 바뀌면 이 페이지에 게시합니다.</p>
         </section>
       </section>
 
@@ -81,6 +82,7 @@
           <h2 id="en-local-data">Data that stays on your device</h2>
           <p>Your source audio, recordings, video, pitch data, templates and settings stay on your device. There is no account, and the app has no server that receives this data.</p>
           <p>For YouTube songs the app uses YouTube API Services (the IFrame player and oEmbed). When you open a YouTube song, YouTube (Google) receives the data it needs to play the video. The video title is also read from YouTube. When you play a YouTube video, the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> apply, and that data is handled under the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>. A YouTube song’s link, title and sections are stored only on your device; its video, thumbnail and audio are never stored.</p>
+          <p>When Home or My songs shows a YouTube song, the app fetches that video’s thumbnail by its ID from YouTube’s (Google’s) image server, i.ytimg.com. Google then receives your device’s IP address and browser information, and the app sends no referrer.</p>
           <p>When you press Share, the app hands the image or video file it made, with a short text, to the Android share sheet. The app uploads nothing: what you share goes only to the app you pick in the share sheet. The file made for sharing stays in the app’s cache folder until your next share, which deletes it.</p>
         </section>
 
@@ -122,7 +124,7 @@
 
         <section data-policy-item="8" aria-labelledby="en-changes">
           <h2 id="en-changes">Effective date and changes</h2>
-          <p>This policy is effective from <time datetime="2026-11-25">25 November 2026</time>. Changes to it are posted on this page.</p>
+          <p>This policy is effective from <time datetime="2026-11-29">29 November 2026</time>. Changes to it are posted on this page.</p>
         </section>
       </section>
     </main>

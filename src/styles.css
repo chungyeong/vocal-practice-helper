@@ -504,6 +504,9 @@ h2 {
 .recent-songs .song-list { border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
 .recent-songs .recent-song { padding: 0 var(--space-2) 0 0.875rem; }
 .song-icon { display: grid; flex: 0 0 2.5rem; place-items: center; inline-size: 2.5rem; block-size: 2.5rem; border-radius: 0.625rem; background: var(--color-icon-well); color: var(--color-ink-muted); }
+/* Redesign §12-3: a YouTube song's well holds its thumbnail over the icon; the picture fills the well and the well clips it. */
+.song-art { position: relative; overflow: hidden; }
+.song-art-image { position: absolute; inset: 0; display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
 .recent-song .row-main { flex: 1 1 auto; }
 .song-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .recent-song, .warmup-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-block-size: var(--control-height-lg); padding-block: var(--space-2); border-block-start: var(--border-hairline) solid var(--color-line); }

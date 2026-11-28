@@ -16,8 +16,8 @@ const GOOGLE_PARTNER_POLICY = 'https://policies.google.com/technologies/partner-
 // Redesign §7 R2-1 개인정보처리방침: playing a YouTube video falls under these two (YouTube API Services developer policies).
 const YOUTUBE_TERMS = 'https://www.youtube.com/t/terms';
 const GOOGLE_PRIVACY_POLICY = 'https://policies.google.com/privacy';
-// Redesign 2026-11 share revision: the share paragraph changes the policy, so the effective date moves to the day it was added.
-const EFFECTIVE_DATE = '2026-11-25';
+// Redesign 2026-11 §12-3 (H2b thumbnails): the thumbnail request changes the policy, so the effective date moves to the day it was added.
+const EFFECTIVE_DATE = '2026-11-29';
 const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 
 type PolicyLanguage = 'ko' | 'en';
@@ -39,7 +39,11 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       // Redesign 2026-11 share revision: nothing is uploaded; a shared file goes only to the app the user picks.
       '공유 버튼을 누르면 만든 이미지나 영상 파일과 문구를 Android의 공유 창으로 넘깁니다',
       '앱은 아무것도 업로드하지 않으며',
-      '직접 고른 앱으로만 전달됩니다'
+      '직접 고른 앱으로만 전달됩니다',
+      // Redesign 2026-11 §12-3: Home and My songs fetch a YouTube song's thumbnail from Google's image server; no referrer is sent.
+      // The whole sentences, so a page that says the opposite ("받지 않습니다") does not pass on loose fragments.
+      '홈이나 내 곡에 YouTube 곡이 보이면 앱이 그 영상 ID로 YouTube(Google)의 이미지 서버(i.ytimg.com)에서 썸네일을 받아 옵니다.',
+      'Google은 기기의 IP 주소와 브라우저 정보를 받으며, 앱은 리퍼러를 보내지 않습니다.'
     ],
     3: [
       '마이크는 연습하는 목소리의 음높이를 분석',
@@ -100,7 +104,11 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       // Redesign 2026-11 share revision: nothing is uploaded; a shared file goes only to the app the user picks.
       'When you press Share, the app hands the image or video file it made, with a short text, to the Android share sheet',
       'The app uploads nothing',
-      'goes only to the app you pick'
+      'goes only to the app you pick',
+      // Redesign 2026-11 §12-3: Home and My songs fetch a YouTube song's thumbnail from Google's image server; no referrer is sent.
+      // The whole sentences, so a page that says the opposite does not pass on loose fragments.
+      'When Home or My songs shows a YouTube song, the app fetches that video’s thumbnail by its ID from YouTube’s (Google’s) image server, i.ytimg.com.',
+      'Google then receives your device’s IP address and browser information, and the app sends no referrer.'
     ],
     3: [
       'requests the microphone to analyse the pitch of your voice',

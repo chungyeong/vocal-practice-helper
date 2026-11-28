@@ -6,6 +6,7 @@ import { isYouTubeTemplate, type PracticeTemplate } from '../storage/local-store
 import { bottomSheetMarkup } from './bottom-sheet';
 import { emptyStateMarkup } from './empty-state';
 import { escapeAttribute, escapeHtml, rangeText } from './practice-screen';
+import { songArtworkMarkup } from './song-artwork';
 
 /**
  * Markup of Home (S2) and of the tab bar of the tab screens (redesign §4 R1-4): from the top the title line with
@@ -174,7 +175,7 @@ function recentSongsMarkup(templates: readonly PracticeTemplate[], locale: AppLo
     const parts = [sourceBadgeText(song, locale), copy.sectionCount(song.sections?.length ?? 0)];
     const summary = (isYouTubeTemplate(song) ? parts : [...parts, copy.keySummary(song.semitoneShift)]).join(' · ');
     const icon = isYouTubeTemplate(song) ? ICONS.youtubeSmall : ICONS.fileSmall;
-    return `<li class="recent-song" data-recent-song><span class="song-icon" aria-hidden="true">${icon}</span><span class="row-main"><strong data-recent-name data-user-copy>${escapeHtml(song.name)}</strong><small data-recent-summary>${escapeHtml(summary)}</small></span>`
+    return `<li class="recent-song" data-recent-song>${songArtworkMarkup(song, icon)}<span class="row-main"><strong data-recent-name data-user-copy>${escapeHtml(song.name)}</strong><small data-recent-summary>${escapeHtml(summary)}</small></span>`
       + `<button class="round-play" type="button" data-action="open-template" data-template-id="${escapeAttribute(song.id)}" aria-label="${escapeAttribute(copy.openSong(song.name))}">${ICONS.play}</button></li>`;
   }).join('');
   return `<section class="recent-songs" data-recent-songs aria-labelledby="recent-title"><div class="tab-section-heading"><h2 id="recent-title" class="tab-section-title">${escapeHtml(copy.recentTitle)}</h2><button class="button button-quiet" type="button" data-action="open-my-songs">${escapeHtml(copy.seeAll)}</button></div><ul class="song-list">${rows}</ul></section>`;

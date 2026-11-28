@@ -44,6 +44,8 @@ function seedStore(page, { settings = {}, templates = [] } = {}) {
 }
 
 test.beforeEach(async ({ page, context }, testInfo) => {
+  // A seeded YouTube song draws its thumbnail (redesign §12-3); no request leaves the machine.
+  await page.route('https://i.ytimg.com/**', (route) => route.abort());
   const baseURL = testInfo.project.use.baseURL;
   if (typeof baseURL !== 'string') {
     throw new Error('The take acceptance tests require a configured Playwright baseURL.');

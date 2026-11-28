@@ -263,6 +263,29 @@ describe('My songs and the add-song sheet (redesign §4 R1-4, S7 and S3)', () =>
       expect(root.querySelector('[data-song-row="removed"] [data-action="toggle-song-row"]')).not.toBeNull();
     });
 
+    // Redesign §12-3 (H2b): the well of a YouTube song row with a valid video id carries the video id for the thumbnail.
+    it('marks the well of a YouTube song row with a valid video id, and no well of a file song, an invalid id or a saved warm-up', async () => {
+      const youtube = (id: string, videoId: string, createdAt: number) => createTemplate({
+        id,
+        name: id,
+        createdAt,
+        source: { kind: 'youtube', videoId, title: '', durationSec: 0, blobKey: null }
+      });
+      await openMySongs([youtube('valid', 'LoveWinsAll', 4), youtube('short', 'short', 3), youtube('slash', 'dQw4w9WgXc/', 2), createTemplate({ id: 'file', name: 'file', createdAt: 1 }), createWarmup()]);
+
+      const well = (id: string) => element(`[data-song-row="${id}"] .song-icon`);
+      expect(well('valid').dataset.songArtId).toBe('LoveWinsAll');
+      expect(well('valid').getAttribute('aria-hidden')).toBe('true');
+      expect(well('valid').classList.contains('song-art')).toBe(true);
+      expect(well('valid').querySelector('svg')).not.toBeNull();
+      expect(well('valid').querySelector('img')).toBeNull();
+      for (const id of ['short', 'slash', 'file']) {
+        expect(well(id).hasAttribute('data-song-art-id'), id).toBe(false);
+        expect(well(id).classList.contains('song-art'), id).toBe(false);
+      }
+      expect(root.querySelectorAll('[data-song-art-id]')).toHaveLength(1);
+    });
+
     it('shows the empty hint and the add button only when there are no songs', async () => {
       await openMySongs([]);
 

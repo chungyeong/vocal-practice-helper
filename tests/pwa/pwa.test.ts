@@ -414,6 +414,28 @@ describe('PWA registration', () => {
     expect(dispatchFetch(handlers, { method: 'GET', mode: 'navigate', url: 'https://vocal.test/' })).toBeDefined();
   });
 
+  // Redesign 2026-11 §12-3 AC8: the YouTube thumbnail request (a cross-origin image) is neither answered nor cached by the worker.
+  it.each([
+    ['the thumbnail url', 'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg'],
+    ['a thumbnail url with a query string', 'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg?v=2'],
+    ['a plain-http thumbnail url', 'http://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg']
+  ])('leaves %s to the network: the worker answers no request for it and caches none', async (_name, url) => {
+    const { currentCache, fetchMock, handlers } = await loadServiceWorkerHarness();
+    let answered = 0;
+
+    handlers.get('fetch')?.({ request: { method: 'GET', mode: 'no-cors', url }, respondWith: () => { answered += 1; } });
+    handlers.get('fetch')?.({ request: { method: 'GET', mode: 'cors', url }, respondWith: () => { answered += 1; } });
+    // A worker that caches in the background (no respondWith) acts a few promise ticks later, so wait them out.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(answered).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(currentCache.put).not.toHaveBeenCalled();
+    expect(currentCache.addAll).not.toHaveBeenCalled();
+    // The same harness does answer the app shell, so a worker that answered everything would have shown above.
+    expect(dispatchFetch(handlers, { method: 'GET', mode: 'navigate', url: 'https://vocal.test/' })).toBeDefined();
+  });
+
   it.each(PRIVACY_PAGE_NAVIGATIONS)(
     'passes the online %s navigation to the network for the privacy page itself',
     async (pathname) => {

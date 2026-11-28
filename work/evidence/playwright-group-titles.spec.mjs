@@ -18,6 +18,7 @@ const INK = 'rgb(25, 31, 40)';
 test.use({ viewport: { width: 390, height: 844 }, colorScheme: 'light' });
 
 test.beforeEach(async ({ page }) => {
+  await page.route('https://i.ytimg.com/**', (route) => route.abort());
   await page.addInitScript(([template, warmup]) => {
     if (location.protocol === 'about:') {
       return;

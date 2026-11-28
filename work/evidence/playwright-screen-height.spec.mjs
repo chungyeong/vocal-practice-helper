@@ -52,6 +52,8 @@ function seedStore(page, templates) {
 }
 
 test.beforeEach(async ({ page }) => {
+  // A seeded YouTube song draws its thumbnail (redesign §12-3); no request leaves the machine.
+  await page.route('https://i.ytimg.com/**', (route) => route.abort());
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['ko-KR'] });
   });

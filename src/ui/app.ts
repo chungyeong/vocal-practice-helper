@@ -98,6 +98,7 @@ import {
   type SectionPanelState,
   BACK_ICON
 } from './practice-screen';
+import { isShownThumbnail, requestThumbnails } from './song-artwork';
 import { adChoiceSheetMarkup, homeScreenMarkup, homeShowsYouTubeTitle, resumeSongOf, tabBarMarkup, type TabView } from './home-screen';
 import { earphoneSheetMarkup, onboardingScreenMarkup, type OnboardingMicrophone, type OnboardingScreenState, type OnboardingStep } from './onboarding-screen';
 import { createWebBackHistory } from './web-back-history';
@@ -1278,6 +1279,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       updateLivePitch(root, liveDisplay.pitch, locale, liveDisplay.judgement, noteNotation, liveDisplay.note);
     }
     updatePitchRangeSummary(root, practicePitchRangeSummary(practicePitchRange, locale, noteNotation));
+    // Only the tabs list songs; a result page with thousands of nodes is not searched for wells.
+    if (isTabView(view)) {
+      requestThumbnails(root);
+    }
   };
 
   const restoreBoxScroll = (scrollTop: number) => {
@@ -7205,7 +7210,8 @@ function patchChildren(current: Element, next: DocumentFragment | Element): void
       current.insertBefore(node, current.childNodes[index] ?? null);
     }
   });
-  previous.filter((node) => !kept.has(node)).forEach((node) => node.remove());
+  // A thumbnail shown in a kept well is not in the markup and stays where it is (redesign §12-3).
+  previous.filter((node) => !kept.has(node) && !isShownThumbnail(current, node)).forEach((node) => node.remove());
 }
 
 function patchKey(node: ChildNode): string {
