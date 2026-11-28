@@ -491,10 +491,9 @@ test.describe('from Settings', () => {
     await expect(page.locator('[data-range-now-note]')).toHaveText('—');
 
     // A note held for a quarter of a second is shorter than 0.5 s: it is not marked and the button still finds no note.
-    await page.evaluate((hz) => window.__tone(hz), G3);
-    await page.waitForTimeout(250);
-    await page.evaluate(() => window.__tone(0));
-    await page.waitForTimeout(700);
+    // The length is set in audio time, so a slow runner between two steps cannot make the note longer.
+    await page.evaluate((hz) => window.__toneFor(hz, 0.25), G3);
+    await page.waitForTimeout(950);
     await expect(cell(page, 55)).toHaveAttribute('data-mark', 'none');
     await page.locator('[data-action="range-done"]').click();
     await expect(page.locator('[data-range-message]')).toHaveText(rangeTestCopy('ko').noNotes);
