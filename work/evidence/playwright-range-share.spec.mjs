@@ -59,6 +59,14 @@ function fakeMicrophone(page) {
         oscillator.frequency.setValueAtTime(hz, context.currentTime);
       }
     };
+    // A tone for an exact length of audio time, then silence: a strain note held 0.75 s is sung (0.5 s) but never
+    // comfortable (1.0 s), however slow the runner is between two steps of the test.
+    window.__toneFor = (hz, seconds) => {
+      const at = context.currentTime;
+      oscillator.frequency.setValueAtTime(hz, at);
+      gain.gain.setValueAtTime(0.4, at);
+      gain.gain.setValueAtTime(0, at + seconds);
+    };
     navigator.mediaDevices.getUserMedia = async () => {
       await context.resume();
       // Every call gets its own stream: the app stops the tracks of the stream it was given when it ends.
@@ -215,10 +223,8 @@ async function measure(page, { strain = false, beforeSave } = {}) {
   await page.locator('[data-action="range-done"]').click();
   await singComfortable(page, G4, 67);
   if (strain) {
-    await page.evaluate((value) => window.__tone(value), A4);
+    await page.evaluate((value) => window.__toneFor(value, 0.75), A4);
     await expect(page.locator('[data-range-strain]')).toBeVisible({ timeout: 10_000 });
-    // Silence at once: A4 held 1.0 s would become comfortable, so a slow runner would lose the strain note.
-    await page.evaluate(() => window.__tone(0));
   }
   await beforeSave?.();
   await page.locator('[data-action="range-done"]').click();

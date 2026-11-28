@@ -56,6 +56,14 @@ function fakeMicrophone(page) {
         oscillator.frequency.setValueAtTime(hz, context.currentTime);
       }
     };
+    // A tone for an exact length of audio time, then silence: a strain note held 0.75 s is sung (0.5 s) but never
+    // comfortable (1.0 s), however slow the runner is between two steps of the test.
+    window.__toneFor = (hz, seconds) => {
+      const at = context.currentTime;
+      oscillator.frequency.setValueAtTime(hz, at);
+      gain.gain.setValueAtTime(0.4, at);
+      gain.gain.setValueAtTime(0, at + seconds);
+    };
     navigator.mediaDevices.getUserMedia = async () => {
       if (window.__micDenied) {
         throw new DOMException('Permission denied', 'NotAllowedError');
@@ -165,11 +173,9 @@ async function measure(page, { strain = false } = {}) {
   await expect(page.locator('[data-range-stage]')).toHaveText(rangeTestCopy('ko').stage(2));
   await singComfortable(page, G4, 67);
   if (strain) {
-    await page.evaluate((value) => window.__tone(value), A4);
-    await expect(cell(page, 69)).toHaveAttribute('data-mark', /sung|comfortable/, { timeout: 10_000 });
+    await page.evaluate((value) => window.__toneFor(value, 0.75), A4);
+    await expect(cell(page, 69)).toHaveAttribute('data-mark', 'sung', { timeout: 10_000 });
     await expect(page.locator('[data-range-strain]')).toBeVisible();
-    // Silence at once: A4 held 1.0 s would become comfortable, so a slow runner would lose the strain note.
-    await page.evaluate(() => window.__tone(0));
   }
   await page.locator('[data-action="range-done"]').click();
   await expect(rangeTest(page)).toHaveAttribute('data-range-phase', 'result');
@@ -306,9 +312,8 @@ for (const [locale, tag] of LANGUAGES) {
     await expect(page.locator('[data-range-stage]')).toHaveText(rangeTestCopy(locale).stage(2));
     await singComfortable(page, G4, 67);
     // A high note sung briefly with effort, then silence: the summary keeps its second row.
-    await page.evaluate((value) => window.__tone(value), A4);
+    await page.evaluate((value) => window.__toneFor(value, 0.75), A4);
     await expect(page.locator('[data-range-strain]')).toBeVisible({ timeout: 10_000 });
-    await page.evaluate(() => window.__tone(0));
     await expect(page.locator('[data-range-strain]')).toBeVisible();
     problems.push(...await fitAtEverySize(page, 'stage 2 with effort'));
 
@@ -346,9 +351,8 @@ test('keeps the name of each summary row and the notes inside the card with a la
   await singComfortable(page, G3, 55);
   await page.locator('[data-action="range-done"]').evaluate((button) => button.click());
   await singComfortable(page, G4, 67);
-  await page.evaluate((value) => window.__tone(value), A4);
+  await page.evaluate((value) => window.__toneFor(value, 0.75), A4);
   await expect(page.locator('[data-range-strain]')).toBeVisible({ timeout: 10_000 });
-  await page.evaluate(() => window.__tone(0));
 
   const rows = await page.evaluate(() => {
     const card = document.querySelector('[data-range-summary]').getBoundingClientRect();
@@ -850,11 +854,8 @@ test.describe('six languages at 320 px', () => {
       await check('redo the high side', { two: ['.range-message'] });
 
       await singComfortable(page, G4, 67);
-      await page.evaluate((hz) => window.__tone(hz), A4);
+      await page.evaluate((hz) => window.__toneFor(hz, 0.75), A4);
       await expect(page.locator('[data-range-strain]')).toBeVisible({ timeout: 10_000 });
-      // Silence at once: A4 held 1.0 s would become comfortable and the page would change under the checks below.
-      await page.evaluate(() => window.__tone(0));
-      await expect(page.locator('[data-range-strain]')).toBeVisible();
       await check('stage 2 with a note and a strain note', { one: ['.range-now-note', '.range-now-hold'], two: ['.range-summary-value'] });
       const done = await page.locator('[data-action="range-done"]').boundingBox();
       expect(done.y + done.height, `${locale}: the button is in view without scrolling`).toBeLessThanOrEqual(568);
