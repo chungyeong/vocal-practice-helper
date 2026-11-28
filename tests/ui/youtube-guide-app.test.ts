@@ -307,15 +307,15 @@ describe('a YouTube song in Practice with a reference made from a take (redesign
   });
 
   describe('the lane of a reference made from a take', () => {
-    it('draws it like a manual reference with no estimate badge, unlike one that was analysed', async () => {
+    it('draws it like a manual reference with no estimate badge', async () => {
       await openSheetWith();
       expect(root.querySelector('[data-reference-curve]')).not.toBeNull();
       expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
     });
 
-    it('shows the estimate badge for the same notes when they come from an analysis', async () => {
+    it('draws the same notes of an automatic origin with no estimate badge either', async () => {
       await openSheetWith({}, youtubeSong({ referencePitches: REFERENCE.map((event) => ({ ...event, origin: 'analysis' as const })) }));
-      expect(root.querySelector('[data-reference-estimate-badge]')).not.toBeNull();
+      expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
     });
   });
 

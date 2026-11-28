@@ -2,7 +2,7 @@ import type { DetectedPitch } from '../audio/pitch';
 import type { SavedSection } from '../domain/sections';
 import type { TakeInfo } from '../storage/local-store';
 import { noteToMidi } from '../ui/pitch-chart';
-import { dropShortReferenceExcursions, heldReferenceAt, type GuideNote, type ReferenceOrigin, type ReferencePitchEvent } from './reference-pitch';
+import { heldReferenceAt, type GuideNote, type ReferenceOrigin, type ReferencePitchEvent } from './reference-pitch';
 import { resolveFrameTarget, summarizeTake, targetDeviationCents, type TakeFrame } from './target-pitch';
 
 // redesign-2026-11.md §6 "R3-2 구현 기준": what a section take says about the voice against the song. Lengths and
@@ -82,8 +82,6 @@ export interface LongNoteStats {
 
 export interface TakeReview {
   hasReference: boolean;
-  /** A counted frame was judged against an automatic-analysis reference. */
-  estimate: boolean;
   /** Frame time of the counted frames, in source seconds. */
   voicedSec: number;
   /** Under 1.0 s of voice: nothing else is said about the take. */
@@ -117,7 +115,7 @@ interface ReviewFrame {
 export function reviewTake(input: ReviewTake): TakeReview {
   const { take } = input;
   const section = take.section;
-  const reference = dropShortReferenceExcursions(sortedReference(take.reference));
+  const reference = sortedReference(take.reference);
   const hasReference = take.reference.some((event) => event.midi !== null);
   const frames = section ? usedFrames(input.pitchSamples, section, reference, hasReference, take.semitones) : [];
   const voicedSec = frames.reduce((sum, frame) => sum + frame.lengthSec, 0);
@@ -127,7 +125,6 @@ export function reviewTake(input: ReviewTake): TakeReview {
   const referenceNotes = section ? referenceNotesOf(reference, section, take.semitones) : [];
   return {
     hasReference,
-    estimate: frames.some((frame) => frame.target?.origin === 'analysis'),
     voicedSec,
     shortVoice,
     spotCount: spots.length,
@@ -531,7 +528,7 @@ export function sungInRange(input: ReviewTake, startSec: number, endSec: number)
   if (!section) {
     return { coveredSec: 0, medianCents: null };
   }
-  const reference = dropShortReferenceExcursions(sortedReference(take.reference));
+  const reference = sortedReference(take.reference);
   const hasReference = take.reference.some((event) => event.midi !== null);
   const frames = usedFrames(input.pitchSamples, section, reference, hasReference, take.semitones);
   applySmoothing(frames);

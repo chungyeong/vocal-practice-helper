@@ -191,19 +191,11 @@ describe('the practice screen (redesign §5-1 R1-1)', () => {
       expect(heading?.compareDocumentPosition(lane()?.querySelector('svg') as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
-    it('shows the estimated-reference badge in the lane only for an analysed reference that is shown', async () => {
-      const analysed = REFERENCE.map((event) => ({ ...event, origin: 'analysis' as const }));
-      const app = await openPractice(createTemplate({ referencePitches: analysed }));
-
-      expect(lane()?.querySelector('[data-reference-estimate-badge]')?.textContent).toBe('추정 기준');
-      app.setShowReference(false);
-      expect(lane()?.querySelector('[data-reference-estimate-badge]')).toBeNull();
-    });
-
-    it('shows no estimated badge for a manual reference', async () => {
-      await openPractice(createTemplate({ referencePitches: REFERENCE }));
+    it.each(['manual', 'take', 'analysis'] as const)('shows no estimated-reference badge in the lane for reference notes of origin %s', async (origin) => {
+      await openPractice(createTemplate({ referencePitches: REFERENCE.map((event) => ({ ...event, origin })) }));
 
       expect(lane()?.querySelector('[data-reference-estimate-badge]')).toBeNull();
+      expect(lane()?.textContent).not.toContain('추정 기준');
     });
 
     it('shows the microphone gate inside the lane with the transport visible but play and record disabled', async () => {
@@ -544,11 +536,11 @@ describe('the practice screen (redesign §5-1 R1-1)', () => {
       await vi.waitFor(() => expect(text('[data-rest-first-note]')).toBe('2옥 도 · C4'));
     });
 
-    // An automatic analysis places its first note 48 ms after the start it analysed, so nothing is held at 0:00.
-    it('names the first analysed note of a song practised from 0:00', async () => {
+    // A reference may place its first note a little after the start, so nothing is held at 0:00.
+    it('names the first note of a song practised from 0:00 whose reference starts a moment later', async () => {
       const reference: ReferencePitchEvent[] = [
-        { timeSec: 0.048, midi: 57, origin: 'analysis', confidence: 0.9 },
-        { timeSec: 0.096, midi: 57, origin: 'analysis', confidence: 0.9 }
+        { timeSec: 0.048, midi: 57, origin: 'manual' },
+        { timeSec: 0.096, midi: 57, origin: 'manual' }
       ];
       const app = await openPractice(createTemplate({ referencePitches: reference, segment: null }));
       app.setRestCountdown({ nextPass: 2, remainingMs: 1_000, totalMs: 2_000 });
@@ -1454,7 +1446,7 @@ describe('the practice screen of a YouTube song (redesign §7 R2-1)', () => {
     expect(mounts.at(-1)?.videoId).toBe('AAAAAAAAAAA');
   });
 
-  it('gives S4a a key hint in place of the key row, only the tempos the player offers, and no reference to make again', async () => {
+  it('gives S4a a key hint in place of the key row and only the tempos the player offers', async () => {
     const onTempoRateChange = vi.fn(() => youtubeSong({ tempoRate: 0.75 }));
     const { app } = await openYouTube(youtubeSong(), { onTempoRateChange });
     element('[data-action="open-practice-settings"]').click();
@@ -1463,7 +1455,6 @@ describe('the practice screen of a YouTube song (redesign §7 R2-1)', () => {
     expect(sheet().querySelector('[data-youtube-key-hint]')?.textContent).toBe('To change the key, practise with your own file.');
     expect(sheet().querySelector('[data-action="shift-up"]')).toBeNull();
     expect(sheet().querySelector('[data-action="tempo-down"]')).toBeNull();
-    expect(sheet().querySelector('[data-action="rerun-reference-analysis"]')).toBeNull();
     // Until the player is ready only the tempo in use shows, and takes no press.
     expect(Array.from(sheet().querySelectorAll<HTMLButtonElement>('[data-action="set-tempo-rate"]')).map((choice) => [choice.textContent, choice.disabled])).toEqual([['100%', true]]);
 

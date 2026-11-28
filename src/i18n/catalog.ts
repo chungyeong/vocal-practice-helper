@@ -90,9 +90,6 @@ export type UiFeedbackMessageKey =
   | 'last-practice-save-failed'
   | 'last-practice-read-failed'
   | 'last-practiced-save-failed'
-  | 'reference-save-failed'
-  | 'reference-analysis-failed'
-  | 'reference-analysis-progress'
   | 'take-list-failed'
   | 'song-add-list-stale'
   | 'song-rename-failed'
@@ -103,8 +100,6 @@ export type UiFeedbackMessageKey =
 export interface UiFeedbackMessageParameters {
   semitoneShift?: number;
   tempoPercent?: number;
-  /** The whole percent of an automatic reference analysis done so far. */
-  percent?: number;
   /** The recording the message is about has video: it is a "녹화" (redesign §6 녹음·녹화 문구 개정). */
   video?: boolean;
 }
@@ -407,20 +402,19 @@ const playbackFailureMessages: Record<AppLocale, Record<PlaybackFailureReason, s
 };
 
 // The target label, verdict words and octave notices of a targeted pitch
-// status (Target-note feedback 2): only an automatic-analysis estimate is
-// labelled as one.
-const targetPitchStatusWords: Record<AppLocale, { target: string; estimate: string } & Record<TargetPitchStatus['verdict'] | OctaveNotice, string>> = {
-  ko: { target: '목표', estimate: '추정 기준', 'on-target': '맞음', high: '높음', low: '낮음', 'octave-above': '한 옥타브 위로 부르고 있어요', 'octave-below': '한 옥타브 아래로 부르고 있어요' },
-  en: { target: 'Target', estimate: 'Estimated reference', 'on-target': 'on pitch', high: 'high', low: 'low', 'octave-above': 'an octave high', 'octave-below': 'an octave low' },
-  ja: { target: '目標', estimate: '推定基準', 'on-target': '合っています', high: '高め', low: '低め', 'octave-above': '1オクターブ上で歌っています', 'octave-below': '1オクターブ下で歌っています' },
-  'zh-CN': { target: '目标', estimate: '估计参考', 'on-target': '准确', high: '偏高', low: '偏低', 'octave-above': '唱高了一个八度', 'octave-below': '唱低了一个八度' },
-  'zh-TW': { target: '目標', estimate: '估計參考', 'on-target': '準確', high: '偏高', low: '偏低', 'octave-above': '唱高了一個八度', 'octave-below': '唱低了一個八度' },
-  es: { target: 'Objetivo', estimate: 'Referencia estimada', 'on-target': 'afinado', high: 'alto', low: 'bajo', 'octave-above': 'una octava arriba', 'octave-below': 'una octava abajo' }
+// status (Target-note feedback 2).
+const targetPitchStatusWords: Record<AppLocale, { target: string } & Record<TargetPitchStatus['verdict'] | OctaveNotice, string>> = {
+  ko: { target: '목표', 'on-target': '맞음', high: '높음', low: '낮음', 'octave-above': '한 옥타브 위로 부르고 있어요', 'octave-below': '한 옥타브 아래로 부르고 있어요' },
+  en: { target: 'Target', 'on-target': 'on pitch', high: 'high', low: 'low', 'octave-above': 'an octave high', 'octave-below': 'an octave low' },
+  ja: { target: '目標', 'on-target': '合っています', high: '高め', low: '低め', 'octave-above': '1オクターブ上で歌っています', 'octave-below': '1オクターブ下で歌っています' },
+  'zh-CN': { target: '目标', 'on-target': '准确', high: '偏高', low: '偏低', 'octave-above': '唱高了一个八度', 'octave-below': '唱低了一个八度' },
+  'zh-TW': { target: '目標', 'on-target': '準確', high: '偏高', low: '偏低', 'octave-above': '唱高了一個八度', 'octave-below': '唱低了一個八度' },
+  es: { target: 'Objetivo', 'on-target': 'afinado', high: 'alto', low: 'bajo', 'octave-above': 'una octava arriba', 'octave-below': 'una octava abajo' }
 };
 
 // The four Practice verdict steps (redesign §5-3 "R1-2 구현 기준"), the same in all six languages; "other" has
-// one word for both directions. English and Spanish name the steps by size, so the longest pill (estimate,
-// target and step) stays on one line at 320 px.
+// one word for both directions. English and Spanish name the steps by size, so the longest pill (target and step)
+// stays on one line at 320 px.
 type LiveVerdictWordKey = 'on' | 'slightly-high' | 'slightly-low' | 'semitone-high' | 'semitone-low' | 'other';
 const liveVerdictWordTable: Record<AppLocale, Record<LiveVerdictWordKey, string>> = {
   ko: { on: '맞아요', 'slightly-high': '살짝 높아요', 'slightly-low': '살짝 낮아요', 'semitone-high': '반음쯤 높아요', 'semitone-low': '반음쯤 낮아요', other: '다른 음이에요' },
@@ -434,8 +428,6 @@ const liveVerdictWordTable: Record<AppLocale, Record<LiveVerdictWordKey, string>
 export interface PracticeTargetStatusInput {
   /** The target note in the notation of the screen. */
   targetName: string;
-  /** The target is an automatic-analysis estimate. */
-  estimate: boolean;
   /** The held verdict; null before the first one. */
   verdict: LiveVerdict | null;
   /** Shown in place of the verdict while it lasts. */
@@ -453,7 +445,6 @@ export interface TakeSummaryCopy {
   sectionsTitle: string;
   section(side: TakeSection['side'], start: string, end: string): string;
   noSections: string;
-  estimateNote: string;
 }
 
 const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
@@ -466,8 +457,7 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
     meanDeviation: (cents) => `평균 차이: ${cents}센트`,
     sectionsTitle: '계속 높거나 낮았던 구간',
     section: (side, start, end) => `${start}–${end} ${side === 'high' ? '높음' : '낮음'}`,
-    noSections: '0.5초 이상 계속 높거나 낮았던 구간은 없습니다.',
-    estimateNote: '원곡 자동 분석 추정치를 기준으로 측정한 결과이며 정확한 채점이 아닙니다.'
+    noSections: '0.5초 이상 계속 높거나 낮았던 구간은 없습니다.'
   },
   en: {
     title: 'Take summary',
@@ -478,8 +468,7 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
     meanDeviation: (cents) => `Average deviation: ${cents} cents`,
     sectionsTitle: 'Sections that stayed high or low',
     section: (side, start, end) => `${start}–${end} ${side}`,
-    noSections: 'No section stayed high or low for 0.5 s or longer.',
-    estimateNote: 'Measured against an automatic estimate of the song, not an exact grade.'
+    noSections: 'No section stayed high or low for 0.5 s or longer.'
   },
   ja: {
     title: 'テイクの要約',
@@ -490,8 +479,7 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
     meanDeviation: (cents) => `平均のずれ: ${cents}セント`,
     sectionsTitle: '高め・低めが続いた区間',
     section: (side, start, end) => `${start}–${end} ${side === 'high' ? '高め' : '低め'}`,
-    noSections: '0.5秒以上高め・低めが続いた区間はありません。',
-    estimateNote: '曲の自動解析による推定に対して測ったもので、正確な採点ではありません。'
+    noSections: '0.5秒以上高め・低めが続いた区間はありません。'
   },
   'zh-CN': {
     title: '本次录音小结',
@@ -502,8 +490,7 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
     meanDeviation: (cents) => `平均偏差：${cents} 音分`,
     sectionsTitle: '持续偏高或偏低的段落',
     section: (side, start, end) => `${start}–${end} ${side === 'high' ? '偏高' : '偏低'}`,
-    noSections: '没有持续偏高或偏低 0.5 秒以上的段落。',
-    estimateNote: '这是对照歌曲自动分析估计值的测量，并非精确评分。'
+    noSections: '没有持续偏高或偏低 0.5 秒以上的段落。'
   },
   'zh-TW': {
     title: '本次錄音摘要',
@@ -514,8 +501,7 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
     meanDeviation: (cents) => `平均偏差：${cents} 音分`,
     sectionsTitle: '持續偏高或偏低的段落',
     section: (side, start, end) => `${start}–${end} ${side === 'high' ? '偏高' : '偏低'}`,
-    noSections: '沒有持續偏高或偏低 0.5 秒以上的段落。',
-    estimateNote: '這是對照歌曲自動分析估計值的測量，並非精確評分。'
+    noSections: '沒有持續偏高或偏低 0.5 秒以上的段落。'
   },
   es: {
     title: 'Resumen de la toma',
@@ -526,8 +512,7 @@ const takeSummaryMessages: Record<AppLocale, TakeSummaryCopy> = {
     meanDeviation: (cents) => `Desviación media: ${cents} cents`,
     sectionsTitle: 'Secciones que se mantuvieron altas o bajas',
     section: (side, start, end) => `${start}–${end} ${side === 'high' ? 'alto' : 'bajo'}`,
-    noSections: 'Ninguna sección se mantuvo alta o baja durante 0,5 s o más.',
-    estimateNote: 'Medido frente a una estimación automática de la canción; no es una calificación exacta.'
+    noSections: 'Ninguna sección se mantuvo alta o baja durante 0,5 s o más.'
   }
 };
 
@@ -552,7 +537,6 @@ export interface TakeReviewCopy {
   singAgain: string;
   practiceSpot(time: string): string;
   detailsToggle: string;
-  estimateLine: string;
   noReferenceLine: string;
   graphLabel: string;
   temporarySection: string;
@@ -574,7 +558,6 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
     singAgain: '다시 부르기',
     practiceSpot: (time) => `${time} 부분만 연습`,
     detailsToggle: '자세히 보기',
-    estimateLine: '기준선은 자동 분석 추정이에요',
     noReferenceLine: '기준선이 없는 곡이라 음 높이는 비교하지 않았어요',
     graphLabel: '구간 시간에 따른 기준선과 내 음 높이',
     temporarySection: '임시 구간',
@@ -594,7 +577,6 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
     singAgain: 'Sing again',
     practiceSpot: (time) => `Practice only ${time}`,
     detailsToggle: 'Show details',
-    estimateLine: 'The reference line is an automatic estimate',
     noReferenceLine: 'This song has no reference line, so pitch was not compared',
     graphLabel: 'Reference line and my pitch over the section',
     temporarySection: 'Temporary range',
@@ -614,7 +596,6 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
     singAgain: 'もう一度歌う',
     practiceSpot: (time) => `${time}の部分だけ練習`,
     detailsToggle: '詳しく見る',
-    estimateLine: '基準線は自動解析の推定です',
     noReferenceLine: '基準線がない曲のため、音の高さは比べていません',
     graphLabel: '区間の時間に沿った基準線と自分の音の高さ',
     temporarySection: '一時区間',
@@ -634,7 +615,6 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
     singAgain: '再唱一次',
     practiceSpot: (time) => `只练 ${time} 这段`,
     detailsToggle: '查看详情',
-    estimateLine: '基准线是自动分析的估计',
     noReferenceLine: '这首歌没有基准线，所以没有比较音高',
     graphLabel: '整个段落中的基准线和我的音高',
     temporarySection: '临时段落',
@@ -654,7 +634,6 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
     singAgain: '再唱一次',
     practiceSpot: (time) => `只練 ${time} 這段`,
     detailsToggle: '查看詳情',
-    estimateLine: '基準線是自動分析的估計',
     noReferenceLine: '這首歌沒有基準線，所以沒有比較音高',
     graphLabel: '整個段落中的基準線和我的音高',
     temporarySection: '臨時段落',
@@ -674,7 +653,6 @@ const takeReviewMessages: Record<AppLocale, TakeReviewCopy> = {
     singAgain: 'Cantar otra vez',
     practiceSpot: (time) => `Practicar solo ${time}`,
     detailsToggle: 'Ver detalles',
-    estimateLine: 'La línea de referencia es una estimación automática',
     noReferenceLine: 'La canción no tiene línea de referencia; no se comparó la afinación',
     graphLabel: 'Línea de referencia y mi afinación en la sección',
     temporarySection: 'Tramo temporal',
@@ -2852,13 +2830,12 @@ export function recordingOverlayCopy(
 
 /**
  * Names the target and says whether the frame is on it, high or low, or, with
- * an octave notice, that it is sung an octave above or below; an estimate is
- * labelled as one. The recording overlay words each frame with it; Practice
- * uses practiceTargetStatus.
+ * an octave notice, that it is sung an octave above or below. The recording
+ * overlay words each frame with it; Practice uses practiceTargetStatus.
  */
 export function targetPitchStatusMessage(locale: AppLocale, status: TargetPitchStatus, octaveNotice: OctaveNotice | null = null): string {
   const words = targetPitchStatusWords[locale];
-  return `${status.kind === 'estimate' ? words.estimate : words.target} ${status.targetNote} · ${words[octaveNotice ?? status.verdict]}`;
+  return `${words.target} ${status.targetNote} · ${words[octaveNotice ?? status.verdict]}`;
 }
 
 /** The words of a Practice verdict step. */
@@ -2872,11 +2849,11 @@ export function liveVerdictWords(locale: AppLocale, verdict: LiveVerdict): strin
 
 /**
  * The Practice verdict pill with a target (redesign §5-3 "R1-2 구현 기준"): the target alone before a verdict,
- * then the target and the step, or the octave notice in place of the step; an estimate is labelled as one.
+ * then the target and the step, or the octave notice in place of the step.
  */
 export function practiceTargetStatus(locale: AppLocale, status: PracticeTargetStatusInput): string {
   const words = targetPitchStatusWords[locale];
-  const target = `${status.estimate ? words.estimate : words.target} ${status.targetName}`;
+  const target = `${words.target} ${status.targetName}`;
   if (status.octave !== null) {
     return `${target} · ${words[status.octave]}`;
   }
@@ -3136,7 +3113,6 @@ export function uiFeedbackMessage(
   const semitoneShift = parameters.semitoneShift ?? 0;
   const shift = `${semitoneShift > 0 ? '+' : semitoneShift < 0 ? '−' : ''}${Math.abs(semitoneShift)}`;
   const tempo = `${parameters.tempoPercent ?? 100}%`;
-  const percent = `${parameters.percent ?? 0}%`;
   const messages: Record<AppLocale, Record<UiFeedbackMessageKey, string>> = {
     ko: {
       'microphone-recording': '마이크 권한을 허용하면 녹음할 수 있습니다.',
@@ -3188,9 +3164,6 @@ export function uiFeedbackMessage(
       'last-practice-save-failed': '이어서 연습 정보를 저장하지 못했어요',
       'last-practice-read-failed': '이어서 연습 정보를 읽지 못했어요',
       'last-practiced-save-failed': '최근 연습 시각을 저장하지 못했어요',
-      'reference-save-failed': '기준을 저장하지 못했어요',
-      'reference-analysis-failed': '기준을 만들지 못했어요',
-      'reference-analysis-progress': `기준 만드는 중 ${percent}`,
       'take-list-failed': '테이크 목록을 불러오지 못했어요',
       'song-add-list-stale': '곡을 추가했지만 목록을 새로 고치지 못했어요',
       'song-rename-failed': '이름을 바꾸지 못했어요',
@@ -3248,9 +3221,6 @@ export function uiFeedbackMessage(
       'last-practice-save-failed': 'Could not save where to resume practice',
       'last-practice-read-failed': 'Could not read where to resume practice',
       'last-practiced-save-failed': 'Could not save when you last practiced',
-      'reference-save-failed': 'Could not save the reference',
-      'reference-analysis-failed': 'Could not build the reference',
-      'reference-analysis-progress': `Building the reference ${percent}`,
       'take-list-failed': 'Could not load the takes',
       'song-add-list-stale': 'The song was added, but the list could not be refreshed',
       'song-rename-failed': 'Could not rename the song',
@@ -3308,9 +3278,6 @@ export function uiFeedbackMessage(
       'last-practice-save-failed': '続きから練習の情報を保存できませんでした',
       'last-practice-read-failed': '続きから練習の情報を読み込めませんでした',
       'last-practiced-save-failed': '最近の練習日時を保存できませんでした',
-      'reference-save-failed': '基準を保存できませんでした',
-      'reference-analysis-failed': '基準を作成できませんでした',
-      'reference-analysis-progress': `基準を作成中 ${percent}`,
       'take-list-failed': 'テイクの一覧を読み込めませんでした',
       'song-add-list-stale': '曲を追加しましたが、一覧を更新できませんでした',
       'song-rename-failed': '名前を変更できませんでした',
@@ -3368,9 +3335,6 @@ export function uiFeedbackMessage(
       'last-practice-save-failed': '无法保存继续练习的信息',
       'last-practice-read-failed': '无法读取继续练习的信息',
       'last-practiced-save-failed': '无法保存最近练习时间',
-      'reference-save-failed': '无法保存参考',
-      'reference-analysis-failed': '无法生成参考',
-      'reference-analysis-progress': `正在生成参考 ${percent}`,
       'take-list-failed': '无法加载录音/录像列表',
       'song-add-list-stale': '已添加歌曲，但无法刷新列表',
       'song-rename-failed': '无法重命名歌曲',
@@ -3428,9 +3392,6 @@ export function uiFeedbackMessage(
       'last-practice-save-failed': '無法儲存繼續練習的資訊',
       'last-practice-read-failed': '無法讀取繼續練習的資訊',
       'last-practiced-save-failed': '無法儲存最近練習時間',
-      'reference-save-failed': '無法儲存參考',
-      'reference-analysis-failed': '無法產生參考',
-      'reference-analysis-progress': `正在產生參考 ${percent}`,
       'take-list-failed': '無法載入錄音/錄影清單',
       'song-add-list-stale': '已新增歌曲，但無法重新整理清單',
       'song-rename-failed': '無法重新命名歌曲',
@@ -3488,9 +3449,6 @@ export function uiFeedbackMessage(
       'last-practice-save-failed': 'No se pudo guardar dónde seguir practicando',
       'last-practice-read-failed': 'No se pudo leer dónde seguir practicando',
       'last-practiced-save-failed': 'No se pudo guardar cuándo practicaste por última vez',
-      'reference-save-failed': 'No se pudo guardar la referencia',
-      'reference-analysis-failed': 'No se pudo crear la referencia',
-      'reference-analysis-progress': `Creando la referencia ${percent}`,
       'take-list-failed': 'No se pudieron cargar las tomas',
       'song-add-list-stale': 'Se añadió la canción, pero no se pudo actualizar la lista',
       'song-rename-failed': 'No se pudo cambiar el nombre',
@@ -3792,7 +3750,6 @@ export interface LibraryCopy {
   daysAgo(days: number): string;
   neverPractised: string;
   freeSingTitle: string;
-  rerunReference: string;
 }
 
 // The plural category of a count in the languages that inflect it (English, Spanish).
@@ -3843,8 +3800,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     yesterday: '어제',
     daysAgo: (days) => `${days}일 전`,
     neverPractised: '연습 전',
-    freeSingTitle: '그냥 불러 보기',
-    rerunReference: '기준 다시 만들기'
+    freeSingTitle: '그냥 불러 보기'
   },
   en: {
     tabBarLabel: 'Main screens',
@@ -3889,8 +3845,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     yesterday: 'Yesterday',
     daysAgo: (days) => `${days} days ago`,
     neverPractised: 'Not practised yet',
-    freeSingTitle: 'Just sing',
-    rerunReference: 'Build the reference again'
+    freeSingTitle: 'Just sing'
   },
   ja: {
     tabBarLabel: 'メイン画面',
@@ -3935,8 +3890,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     yesterday: '昨日',
     daysAgo: (days) => `${days}日前`,
     neverPractised: '未練習',
-    freeSingTitle: '自由に歌う',
-    rerunReference: '基準を作り直す'
+    freeSingTitle: '自由に歌う'
   },
   'zh-CN': {
     tabBarLabel: '主要页面',
@@ -3981,8 +3935,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     yesterday: '昨天',
     daysAgo: (days) => `${days} 天前`,
     neverPractised: '未练习',
-    freeSingTitle: '自由演唱',
-    rerunReference: '重新生成参考'
+    freeSingTitle: '自由演唱'
   },
   'zh-TW': {
     tabBarLabel: '主要頁面',
@@ -4027,8 +3980,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     yesterday: '昨天',
     daysAgo: (days) => `${days} 天前`,
     neverPractised: '未練習',
-    freeSingTitle: '自由演唱',
-    rerunReference: '重新產生參考'
+    freeSingTitle: '自由演唱'
   },
   es: {
     tabBarLabel: 'Pantallas principales',
@@ -4074,8 +4026,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     yesterday: 'Ayer',
     daysAgo: (days) => `hace ${days} días`,
     neverPractised: 'Sin practicar',
-    freeSingTitle: 'Canto libre',
-    rerunReference: 'Volver a crear la referencia'
+    freeSingTitle: 'Canto libre'
   }
 };
 
@@ -4365,7 +4316,6 @@ export interface PracticeScreenCopy {
   referenceDisplayHint: string;
   graphRangeLegend: string;
   titleHint: string;
-  estimateBadge: string;
   warmupTargetLabel: string;
   laneAria: string;
   mediaAria: string;
@@ -4392,7 +4342,6 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
     referenceDisplayHint: '다가올 음을 블록으로 보여 줘요.',
     graphRangeLegend: '그래프 범위',
     titleHint: '시트를 닫을 때 저장돼요.',
-    estimateBadge: '추정 기준',
     warmupTargetLabel: '지금 목표음',
     laneAria: '피치 레인: 지나온 내 목소리와 다가올 기준 음',
     mediaAria: '구간과 재생 위치'
@@ -4416,7 +4365,6 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
     referenceDisplayHint: 'Shows the coming notes as blocks.',
     graphRangeLegend: 'Graph range',
     titleHint: 'Saved when the sheet closes.',
-    estimateBadge: 'Estimated reference',
     warmupTargetLabel: 'Target now',
     laneAria: 'Pitch lane: your voice so far and the coming reference notes',
     mediaAria: 'Section and playback position'
@@ -4440,7 +4388,6 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
     referenceDisplayHint: 'これから歌う音をブロックで表示します。',
     graphRangeLegend: 'グラフの範囲',
     titleHint: 'シートを閉じると保存されます。',
-    estimateBadge: '推定基準',
     warmupTargetLabel: '今の目標音',
     laneAria: 'ピッチレーン: これまでの声とこれからの基準音',
     mediaAria: '区間と再生位置'
@@ -4464,7 +4411,6 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
     referenceDisplayHint: '用方块显示接下来要唱的音。',
     graphRangeLegend: '图表范围',
     titleHint: '关闭面板时保存。',
-    estimateBadge: '估计参考',
     warmupTargetLabel: '当前目标音',
     laneAria: '音高轨道：你唱过的音高和接下来的参考音',
     mediaAria: '片段和播放位置'
@@ -4488,7 +4434,6 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
     referenceDisplayHint: '用方塊顯示接下來要唱的音。',
     graphRangeLegend: '圖表範圍',
     titleHint: '關閉面板時儲存。',
-    estimateBadge: '估計參考',
     warmupTargetLabel: '目前目標音',
     laneAria: '音高軌道：你唱過的音高和接下來的參考音',
     mediaAria: '片段和播放位置'
@@ -4513,7 +4458,6 @@ const practiceScreenMessages: Record<AppLocale, PracticeScreenCopy> = {
     referenceDisplayHint: 'Muestra las próximas notas como bloques.',
     graphRangeLegend: 'Rango del gráfico',
     titleHint: 'Se guarda al cerrar la hoja.',
-    estimateBadge: 'Referencia estimada',
     warmupTargetLabel: 'Nota objetivo',
     laneAria: 'Carril de tono: tu voz hasta ahora y las próximas notas de referencia',
     mediaAria: 'Tramo y posición de reproducción'

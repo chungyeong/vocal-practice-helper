@@ -881,33 +881,12 @@ describe('the range test (redesign §6 R3-4)', () => {
     const openRangeSheet = () => control('[data-action="open-range-sheet"]').click();
     const noReference = () => template({ referencePitches: [] });
 
-    it('has no chip while the reference is being analysed, whatever range was measured, and has it again when the analysis ends', async () => {
-      const app = await openPractice({ rangeTests: [RANGE] });
-      sheetOpen();
-      expect(text('[data-key-chip]')).toBe('권장 −5');
-
-      app.setReferenceAnalysisProgress(40);
-      expect(chip()).toBeNull();
-      app.setReferenceAnalysisProgress(null);
-      expect(text('[data-key-chip]')).toBe('권장 −5');
-    });
-
-    it.each([
-      ['the reference then the end of the analysis', (app: LocalPracticeApp) => {
-        app.setPracticeReference(SONG_ID, REFERENCE);
-        app.setReferenceAnalysisProgress(null);
-      }],
-      ['the end of the analysis then the reference', (app: LocalPracticeApp) => {
-        app.setReferenceAnalysisProgress(null);
-        app.setPracticeReference(SONG_ID, REFERENCE);
-      }]
-    ])('shows the chip of a song whose reference arrives while S4a is open: %s', async (_name, arrive) => {
+    it('shows the chip of a song whose reference arrives while S4a is open', async () => {
       const app = await openPractice({ rangeTests: [RANGE] }, noReference());
-      app.setReferenceAnalysisProgress(30);
       sheetOpen();
       expect(chip()).toBeNull();
 
-      arrive(app);
+      app.setPracticeReference(SONG_ID, REFERENCE);
 
       expect(text('[data-key-chip]')).toBe('권장 −5');
       expect(chip()?.dataset.keyChip).toBe('recommend');
@@ -915,11 +894,9 @@ describe('the range test (redesign §6 R3-4)', () => {
 
     it('shows "음역 찾기" once the reference of a song arrives while no range was measured, and opens the test', async () => {
       const app = await openPractice({}, noReference());
-      app.setReferenceAnalysisProgress(30);
       sheetOpen();
       expect(chip()).toBeNull();
       app.setPracticeReference(SONG_ID, REFERENCE);
-      app.setReferenceAnalysisProgress(null);
       expect(text('[data-key-chip]')).toBe('음역 찾기');
       chip()?.click();
       await vi.waitFor(() => expect(view()).toBe('range-test'));
@@ -930,19 +907,6 @@ describe('the range test (redesign §6 R3-4)', () => {
       app.setPracticeReference(SONG_ID, REFERENCE);
       sheetOpen();
       expect(text('[data-key-chip]')).toBe('권장 −5');
-    });
-
-    it('takes the chip away when the analysis runs again with S4a open, and a forced press does nothing', async () => {
-      const onSemitoneSet = vi.fn();
-      const app = await openPractice({ rangeTests: [RANGE], onSemitoneSet });
-      sheetOpen();
-      const stale = chip();
-      expect(stale).not.toBeNull();
-
-      app.setReferenceAnalysisProgress(10);
-      expect(chip()).toBeNull();
-      stale?.click();
-      expect(onSemitoneSet).not.toHaveBeenCalled();
     });
 
     it('says the key of the section that was picked and applies the same key: the label and the press never differ', async () => {

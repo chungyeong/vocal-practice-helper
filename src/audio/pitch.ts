@@ -1,7 +1,7 @@
 import { frequencyToPitch } from '../domain/music';
 
-/** `estimate` is an automatic-analysis reference note, `manual` a legacy manual one. */
-export type PitchTargetKind = 'warmup' | 'estimate' | 'manual';
+/** `manual` is a reference note of the song (a legacy manual one or a note made from a take). */
+export type PitchTargetKind = 'warmup' | 'manual';
 
 /** The note a frame is judged against (practice-reliability-and-ux.md, Target-note feedback 1). */
 export interface PitchTarget {

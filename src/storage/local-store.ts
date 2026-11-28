@@ -598,29 +598,6 @@ export class LocalPracticeStore {
   }
 
   /**
-   * Replaces the reference events of a stored song with the given list as is,
-   * keeping every other field; the caller merges the events it keeps. A
-   * missing song or a warm-up is rejected (TemplateNotFoundError).
-   */
-  async updateTemplateReferencePitches(
-    templateId: string,
-    pitches: ReferencePitchEvent[],
-    updatedAt: number
-  ): Promise<PracticeTemplate> {
-    const transaction = this.database.transaction(TEMPLATE_STORE, 'readwrite');
-    const templateStore = transaction.objectStore(TEMPLATE_STORE);
-    const template = (await requestAsPromise(templateStore.get(templateId))) as PracticeTemplate | undefined;
-    if (template?.type !== 'song') {
-      transaction.abort();
-      throw createTemplateNotFoundError();
-    }
-    const updatedTemplate = { ...template, referencePitches: pitches, updatedAt };
-    templateStore.put(updatedTemplate);
-    await transactionAsPromise(transaction);
-    return normalizeTemplate(updatedTemplate);
-  }
-
-  /**
    * Replaces the reference events from A up to (not including) B of a stored song with the guide events of a take,
    * keeping every event outside, in one transaction (the events are read, changed and written together, so a save
    * of another section cannot be lost). A missing song or a warm-up is rejected (TemplateNotFoundError).
@@ -1043,6 +1020,7 @@ function isValidSection(section: unknown): section is { startSec: number; endSec
  * The take information of a recording: its own when valid, a free take for a recording stored before the take
  * model or holding information this version cannot read (a section take without a usable section included).
  * The start of the pass in the audio reads as null when not finite; a whole or free take has neither it nor a section.
+ * The reference copy reads without the `analysis` events of an earlier version, like a song's reference.
  */
 export function takeOf(recording: Pick<LocalRecording, 'take'>): TakeInfo {
   const stored: unknown = recording.take;
@@ -1068,7 +1046,7 @@ export function takeOf(recording: Pick<LocalRecording, 'take'>): TakeInfo {
     semitones,
     tempoRate,
     source,
-    reference: [...(reference as ReferencePitchEvent[])],
+    reference: withoutAnalysisEvents(reference as ReferencePitchEvent[]),
     passStartAudioMs: isSection && isFiniteNumber(passStartAudioMs) ? passStartAudioMs : null
   };
 }
@@ -1104,13 +1082,16 @@ function withStoredLastPracticedAt(template: PracticeTemplate, stored: PracticeT
 }
 
 // Reference lookups rely on time order, so every returned template lists its
-// reference events by time (stable; non-finite times last). Only the returned
-// object changes: the stored record keeps its events as saved, unfiltered.
+// reference events by time (stable; non-finite times last). The app no longer
+// analyses songs (redesign §4 R1-4 자동 기준 분석 제거), so the `analysis` events
+// an earlier version stored are left out: a song that only had them reads as a
+// song without a reference. Only the returned object changes: the stored
+// record keeps its events as saved, unfiltered.
 function withReferencePitchesInTimeOrder(template: PracticeTemplate): PracticeTemplate {
   if (!template.referencePitches) {
     return template;
   }
-  const referencePitches = [...template.referencePitches].sort((left, right) => {
+  const referencePitches = withoutAnalysisEvents(template.referencePitches).sort((left, right) => {
     const leftFinite = Number.isFinite(left.timeSec);
     const rightFinite = Number.isFinite(right.timeSec);
     if (leftFinite && rightFinite) {
@@ -1119,6 +1100,10 @@ function withReferencePitchesInTimeOrder(template: PracticeTemplate): PracticeTe
     return leftFinite === rightFinite ? 0 : leftFinite ? -1 : 1;
   });
   return { ...template, referencePitches };
+}
+
+function withoutAnalysisEvents(events: readonly ReferencePitchEvent[]): ReferencePitchEvent[] {
+  return events.filter((event) => event.origin !== 'analysis');
 }
 
 function normalizeCalibration(value: number | undefined): number {

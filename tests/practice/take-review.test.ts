@@ -244,13 +244,6 @@ describe('reviewTake detail', () => {
     expect(review.shortVoice).toBe(false);
     expect(review.detail).toBeNull();
   });
-
-  it('marks a take against an analysed reference as an estimate', () => {
-    const analysed = new TakeRig({ reference: [{ timeSec: A, midi: 60, origin: 'analysis' }] }).sing(A, A + 2, 60, 0).mark(A + 2);
-    const manual = new TakeRig({ reference: [{ timeSec: A, midi: 60, origin: 'manual' }] }).sing(A, A + 2, 60, 0).mark(A + 2);
-    expect(reviewTake(analysed.take()).estimate).toBe(true);
-    expect(reviewTake(manual.take()).estimate).toBe(false);
-  });
 });
 
 describe('reviewTake graph data', () => {
@@ -330,19 +323,6 @@ describe('reviewTake long notes', () => {
     expect(longNotesOf(noteRig(STEADY, gap))).toMatchObject({ counted: 1 });
     const split = [{ timeSec: A, midi: 60 }, { timeSec: A + 0.7, midi: null }, { timeSec: A + 0.8, midi: 60 }, { timeSec: A + 1.4, midi: null }, { timeSec: A + 1.5, midi: 60 }, { timeSec: A + 2.1, midi: 62 }];
     expect(longNotesOf(noteRig(STEADY, split))).toBeNull();
-  });
-
-  it('judges against a reference with a short excursion dropped, like the practice verdict', () => {
-    // An analysed 80 for 0.29 s inside a held 60 is dropped: no spot, and the 60 around it is still sung.
-    const reference = [
-      { timeSec: A, midi: 60, origin: 'analysis' as const },
-      { timeSec: A + 0.5, midi: 80, origin: 'analysis' as const },
-      { timeSec: A + 0.79, midi: 60, origin: 'analysis' as const },
-      { timeSec: A + 2.1, midi: 62, origin: 'analysis' as const }
-    ];
-    const review = reviewTake(noteRig(STEADY.map(() => 0), reference).take());
-    expect(review.spotCount).toBe(0);
-    expect(review.referenceNotes.map((note) => [note.startSec, note.midi])).toEqual([[A, 60], [A + 0.79, 60], [A + 2.1, 62]]);
   });
 
   it('needs the note to be sung for 60 % of its length', () => {

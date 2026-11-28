@@ -7,7 +7,6 @@ import { createPracticeWiring, type PracticeWiringDependencies } from '../../src
 import { newSongName, type AppLocale } from '../../src/i18n/catalog';
 import { isYouTubeTemplate, LocalPracticeStore, type PracticeTemplate } from '../../src/storage/local-store';
 import { guideEventsOf, referenceEventsForSection, removeOriginInSection, replaceReferenceInSection, type ReferencePitchEvent } from '../../src/practice/reference-pitch';
-import type { ReferenceAnalysisOptions } from '../../src/audio/reference-analysis';
 import type { PracticeVisitFailure } from '../../src/ui/app';
 import { noteToMidi } from '../../src/ui/pitch-chart';
 
@@ -110,7 +109,6 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
     setRestCountdown: vi.fn(),
     setLastPracticeTemplateId: vi.fn(),
     showLastPracticeSaveFailure: vi.fn(),
-    setReferenceAnalysisProgress: vi.fn<(percent: number | null) => void>(),
     setPracticeReference: vi.fn<(templateId: string, pitches: readonly ReferencePitchEvent[]) => void>(),
     showPracticeVisitFailure: vi.fn<(failure: PracticeVisitFailure) => void>(),
     updatePracticeSong: vi.fn<(template: PracticeTemplate) => void>()
@@ -122,9 +120,7 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
     load: vi.fn(async () => 120),
     unload: vi.fn(),
     getWaveformPeaks: vi.fn(() => [0.1]),
-    preflightPitchShift: vi.fn(async () => ENABLED),
-    // An analysis that never finishes unless a test settles its own; only an opened song without a reference starts one.
-    analyzeReferencePitches: vi.fn((_options?: ReferenceAnalysisOptions) => new Promise<ReferencePitchEvent[]>(() => undefined))
+    preflightPitchShift: vi.fn(async () => ENABLED)
   };
   const wiring = createPracticeWiring({
     store: {
@@ -140,7 +136,6 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
       updateTemplatePlayback: async (templateId, playback, updatedAt) => ({ ...requireListed(byId, templateId), ...playback, updatedAt }),
       setLastPracticeTemplateId: async () => undefined,
       updateTemplateLastPracticedAt: async (templateId, at) => ({ ...requireListed(byId, templateId), lastPracticedAt: at }),
-      updateTemplateReferencePitches: async (templateId, referencePitches, updatedAt) => ({ ...requireListed(byId, templateId), referencePitches, updatedAt }),
       replaceTemplateReferenceInSection: async (): Promise<never> => {
         throw new Error('This test writes no guide reference');
       },
@@ -625,7 +620,6 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
       setRestCountdown: vi.fn(),
       setLastPracticeTemplateId: vi.fn(),
       showLastPracticeSaveFailure: vi.fn(),
-      setReferenceAnalysisProgress: vi.fn(),
       setPracticeReference: vi.fn(),
       showPracticeVisitFailure: vi.fn(),
       updatePracticeSong: vi.fn()
@@ -642,7 +636,6 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
         updateTemplatePlayback: async () => template,
         setLastPracticeTemplateId: async () => undefined,
         updateTemplateLastPracticedAt: async () => template,
-        updateTemplateReferencePitches: async () => template,
         replaceTemplateReferenceInSection: async (): Promise<never> => {
           throw new Error('This test writes no guide reference');
         },
@@ -653,8 +646,7 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
         ensureYouTubeTemplate: noYouTubeSong,
         updateYouTubeSource: noYouTubeSong
       },
-      // The warm-up this test opens starts no analysis.
-      audio: { load: vi.fn(async () => 0), unload: vi.fn(), preflightPitchShift: vi.fn(async () => ENABLED), analyzeReferencePitches: vi.fn(async () => []) },
+      audio: { load: vi.fn(async () => 0), unload: vi.fn(), preflightPitchShift: vi.fn(async () => ENABLED) },
       session: {
         playbackState: 'idle',
         setTemplate: vi.fn(),
@@ -814,8 +806,8 @@ describe('the warm-up rest display', () => {
 
 describe('the target of each reported frame (Target-note feedback 1, 5)', () => {
   const REFERENCE = [
-    { timeSec: 0, midi: 60, origin: 'analysis' as const, confidence: 0.9 },
-    { timeSec: 1, midi: null, origin: 'analysis' as const },
+    { timeSec: 0, midi: 60, origin: 'take' as const },
+    { timeSec: 1, midi: null, origin: 'take' as const },
     { timeSec: 2, midi: 64, origin: 'manual' as const }
   ];
 
@@ -875,7 +867,7 @@ describe('the target of each reported frame (Target-note feedback 1, 5)', () => 
 
     first.onTargetNote('G3');
     await harness.handlers.onOpenTemplate('a');
-    expect(harness.wiring.frameTarget(0.5)).toEqual({ midi: 60, kind: 'estimate' });
+    expect(harness.wiring.frameTarget(0.5)).toEqual({ midi: 60, kind: 'manual' });
     expect(harness.wiring.frameTarget(null)).toBeNull();
   });
 
@@ -898,10 +890,10 @@ describe('the target of each reported frame (Target-note feedback 1, 5)', () => 
 
     harness.handlers.onSemitoneChange(1);
     expect(harness.session.changeSemitone).toHaveBeenLastCalledWith(1);
-    expect(harness.wiring.frameTarget(0.5)).toEqual({ midi: 60, kind: 'estimate' });
+    expect(harness.wiring.frameTarget(0.5)).toEqual({ midi: 60, kind: 'manual' });
 
     harness.setActiveShift(1);
-    expect(harness.wiring.frameTarget(0.5)).toEqual({ midi: 61, kind: 'estimate' });
+    expect(harness.wiring.frameTarget(0.5)).toEqual({ midi: 61, kind: 'manual' });
     expect(harness.wiring.frameTarget(2.5)).toEqual({ midi: 65, kind: 'manual' });
     expect(harness.wiring.frameTarget(1.5)).toBeNull();
     expect(harness.wiring.frameTarget(null)).toBeNull();
@@ -911,8 +903,8 @@ describe('the target of each reported frame (Target-note feedback 1, 5)', () => 
     const harness = createWiringHarness([songTemplate('a', { referencePitches: REFERENCE }), songTemplate('b')]);
     await harness.handlers.onOpenTemplate('a');
 
-    harness.wiring.updateCurrentTemplate(songTemplate('a', { referencePitches: [{ timeSec: 0, midi: 67, origin: 'analysis' }] }));
-    expect(harness.wiring.frameTarget(0.5)).toEqual({ midi: 67, kind: 'estimate' });
+    harness.wiring.updateCurrentTemplate(songTemplate('a', { referencePitches: [{ timeSec: 0, midi: 67, origin: 'manual' }] }));
+    expect(harness.wiring.frameTarget(0.5)).toEqual({ midi: 67, kind: 'manual' });
 
     await harness.handlers.onOpenTemplate('b');
     expect(harness.wiring.frameTarget(0.5)).toBeNull();
@@ -995,47 +987,6 @@ describe('one source for the warm-up target shown and judged (redesign §9.5)', 
   });
 });
 
-describe('short reference excursions in judging (redesign §5-4, §9.6)', () => {
-  // E4 every 0.15 s with one 0.15 s +12 semitone blip at 1.05 s.
-  const WITH_BLIP: ReferencePitchEvent[] = Array.from({ length: 21 }, (_, index) => ({
-    timeSec: Number((index * 0.15).toFixed(3)),
-    midi: index === 7 ? 76 : 64,
-    origin: 'analysis' as const,
-    confidence: 0.9
-  }));
-
-  it('judges the blip time as having no reference and keeps the stored events as saved', async () => {
-    const harness = createWiringHarness([songTemplate('a', { referencePitches: WITH_BLIP })]);
-    await harness.handlers.onOpenTemplate('a');
-
-    expect(harness.wiring.frameTarget(0.95)).toEqual({ midi: 64, kind: 'estimate' });
-    expect(harness.wiring.frameTarget(1.05)).toBeNull();
-    expect(harness.wiring.frameTarget(1.15)).toBeNull();
-    expect(harness.wiring.frameTarget(1.2)).toEqual({ midi: 64, kind: 'estimate' });
-    expect(harness.wiring.currentTemplate()?.referencePitches?.[7]).toMatchObject({ timeSec: 1.05, midi: 76 });
-    expect(harness.session.setTemplate.mock.calls[0]?.[0].referencePitches?.[7]?.midi).toBe(76);
-  });
-
-  it('drops the blip of a saved revision of the current song too', async () => {
-    const harness = createWiringHarness([songTemplate('a')]);
-    await harness.handlers.onOpenTemplate('a');
-
-    harness.wiring.updateCurrentTemplate(songTemplate('a', { referencePitches: WITH_BLIP }));
-
-    expect(harness.wiring.frameTarget(1.1)).toBeNull();
-    expect(harness.wiring.frameTarget(1.3)).toEqual({ midi: 64, kind: 'estimate' });
-    expect(harness.wiring.currentTemplate()?.referencePitches?.[7]?.midi).toBe(76);
-  });
-
-  it('keeps a manual reference note that differs as much as a blip', async () => {
-    const manual = WITH_BLIP.map((event, index) => (index === 7 ? { ...event, origin: 'manual' as const } : event));
-    const harness = createWiringHarness([songTemplate('a', { referencePitches: manual })]);
-    await harness.handlers.onOpenTemplate('a');
-
-    expect(harness.wiring.frameTarget(1.1)).toEqual({ midi: 76, kind: 'manual' });
-  });
-});
-
 describe('practice wiring for template deletion on the real store', () => {
   async function createStoreHarness(templates: readonly PracticeTemplate[], overrides: Partial<Pick<PracticeWiringDependencies, 'store'>> = {}) {
     const store = await LocalPracticeStore.open(`practice-wiring-${crypto.randomUUID()}`);
@@ -1054,7 +1005,6 @@ describe('practice wiring for template deletion on the real store', () => {
       setRestCountdown: vi.fn(),
       setLastPracticeTemplateId: vi.fn(),
       showLastPracticeSaveFailure: vi.fn(),
-      setReferenceAnalysisProgress: vi.fn(),
       setPracticeReference: vi.fn(),
       showPracticeVisitFailure: vi.fn(),
       updatePracticeSong: vi.fn()
@@ -1064,8 +1014,7 @@ describe('practice wiring for template deletion on the real store', () => {
       audio: {
         load: vi.fn(async () => 120),
         unload: vi.fn(),
-        preflightPitchShift: vi.fn(async () => ENABLED),
-        analyzeReferencePitches: vi.fn(() => new Promise<ReferencePitchEvent[]>(() => undefined))
+        preflightPitchShift: vi.fn(async () => ENABLED)
       },
       session: {
         playbackState: 'idle',
@@ -1132,7 +1081,6 @@ describe('practice wiring after a song was deleted with its recordings (redesign
       setRestCountdown: vi.fn(),
       setLastPracticeTemplateId: vi.fn(),
       showLastPracticeSaveFailure: vi.fn(),
-      setReferenceAnalysisProgress: vi.fn(),
       setPracticeReference: vi.fn(),
       showPracticeVisitFailure: vi.fn(),
       updatePracticeSong: vi.fn()
@@ -1142,8 +1090,7 @@ describe('practice wiring after a song was deleted with its recordings (redesign
       audio: {
         load: vi.fn(async () => 120),
         unload: vi.fn(),
-        preflightPitchShift: vi.fn(async () => ENABLED),
-        analyzeReferencePitches: vi.fn(() => new Promise<ReferencePitchEvent[]>(() => undefined))
+        preflightPitchShift: vi.fn(async () => ENABLED)
       },
       session: {
         playbackState: 'idle',
@@ -1557,7 +1504,6 @@ describe('saved sections, key and tempo saves and the last practice song (redesi
         lastPractice = templateId;
       }),
       updateTemplateLastPracticedAt: async (templateId, at) => update(templateId, { lastPracticedAt: at }),
-      updateTemplateReferencePitches: async (templateId, referencePitches, updatedAt) => update(templateId, { referencePitches, updatedAt }),
       replaceTemplateReferenceInSection: async (): Promise<never> => {
         throw new Error('This test writes no guide reference');
       },
@@ -2017,7 +1963,7 @@ describe('saved sections, key and tempo saves and the last practice song (redesi
 // time, the automatic reference of an opened song and opening a song with a range from 내 곡. Deciding tests (a)-(o) of
 // the R1-4a plan are named in each title.
 describe('R1-4 wiring (redesign §4 R1-4)', () => {
-  type WriteKind = 'segment' | 'last-practiced' | 'reference' | 'guide' | 'release';
+  type WriteKind = 'segment' | 'last-practiced' | 'guide' | 'release';
   interface PendingWrite {
     kind: WriteKind;
     templateId: string;
@@ -2025,22 +1971,6 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
     resolve(): void;
     reject(error: unknown): void;
   }
-  interface AnalysisCall {
-    signal: AbortSignal;
-    onProgress: NonNullable<ReferenceAnalysisOptions['onProgress']>;
-    resolve(events: ReferencePitchEvent[]): void;
-    reject(error: unknown): void;
-  }
-
-  const MELODY: ReferencePitchEvent[] = [
-    { timeSec: 1, midi: 60, origin: 'analysis', confidence: 0.9 },
-    { timeSec: 2, midi: 62, origin: 'analysis', confidence: 0.9 },
-    { timeSec: 3, midi: null, origin: 'analysis' }
-  ];
-  const GAPS: ReferencePitchEvent[] = [
-    { timeSec: 1, midi: null, origin: 'analysis' },
-    { timeSec: 2, midi: null, origin: 'analysis' }
-  ];
   const RANGE = { startSec: 10, endSec: 20, sourceDurationSec: 120 };
   const WITH_REFERENCE: Partial<PracticeTemplate> = { referencePitches: [{ timeSec: 1, midi: 67, origin: 'manual' }] };
 
@@ -2056,7 +1986,6 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
     const base = createWiringHarness([]);
     const records = new Map(templates.map((template) => [template.id, template]));
     const writes: PendingWrite[] = [];
-    const analyses: AnalysisCall[] = [];
     const autoResolve = new Set(options.autoResolve ?? ['last-practiced']);
     const update = (templateId: string, changes: Partial<PracticeTemplate>): PracticeTemplate => {
       const template = records.get(templateId);
@@ -2098,28 +2027,31 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       updateTemplatePlayback: async (templateId, playback, updatedAt) => update(templateId, { ...playback, updatedAt }),
       setLastPracticeTemplateId: async () => undefined,
       updateTemplateLastPracticedAt: (templateId, at) => write('last-practiced', templateId, at, { lastPracticedAt: at }),
-      updateTemplateReferencePitches: (templateId, referencePitches, updatedAt) => write('reference', templateId, referencePitches, { referencePitches, updatedAt }),
       replaceTemplateReferenceInSection: (templateId, section, guide, updatedAt) => write('guide', templateId, { section, guide }, () => ({ referencePitches: replaceReferenceInSection(records.get(templateId)?.referencePitches ?? [], section, guide), updatedAt })),
       removeTemplateReferenceOrigin: (templateId, section, origin, updatedAt) => write('release', templateId, { section, origin }, () => ({ referencePitches: removeOriginInSection(records.get(templateId)?.referencePitches ?? [], section, origin), updatedAt }))
     };
-    const audio = {
-      ...base.audio,
-      analyzeReferencePitches: vi.fn((analysisOptions?: ReferenceAnalysisOptions) => new Promise<ReferencePitchEvent[]>((resolve, reject) => {
-        if (!analysisOptions?.signal || !analysisOptions.onProgress) {
-          reject(new Error('the analysis was started without an abort signal and a progress callback'));
-          return;
-        }
-        analyses.push({ signal: analysisOptions.signal, onProgress: analysisOptions.onProgress, resolve, reject });
-      }))
-    };
+    const audio = { ...base.audio };
     const startPractice = options.startPractice ?? vi.fn(async () => {
       const started = songTemplate('started');
       records.set(started.id, started);
       return started;
     });
+    // Whatever the wiring reads or calls on the engine or the view that has to do with analysing a song or showing
+    // its progress (the app never analyses a song, redesign §4 R1-4 자동 기준 분석 제거).
+    const analysisTouches: string[] = [];
+    const watched = <T extends object>(target: T, pattern: RegExp): T => new Proxy(target, {
+      get(object, property, receiver) {
+        if (typeof property === 'string' && pattern.test(property)) {
+          analysisTouches.push(property);
+        }
+        return Reflect.get(object, property, receiver) as unknown;
+      }
+    });
+    const watchedAudio = watched(audio, /analy/i);
+    const watchedView = watched(base.view, /analy|progress/i);
     const wiring = createPracticeWiring({
       store,
-      audio,
+      audio: watchedAudio,
       session: base.session,
       warmup: base.warmup,
       pitchMonitor: base.pitchMonitor,
@@ -2127,17 +2059,17 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       stopRecordingIfActive: async () => false,
       runtimeLocale: { current: () => 'en' },
       fetchYouTubeTitle: async () => null,
-      view: () => base.view,
+      view: () => watchedView,
       progress: () => base.progress,
       activeSemitoneShift: () => 0
     });
     return {
       wiring,
       handlers: wiring.handlers,
+      analysisTouches,
       records,
       writes,
       writesOf: (kind: WriteKind) => writes.filter((pending) => pending.kind === kind),
-      analyses,
       audio,
       view: base.view,
       session: base.session,
@@ -2159,10 +2091,6 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
         setTimeout(resolve, 0);
       });
     }
-  }
-
-  function progressAt(completedFrames: number, totalFrames: number) {
-    return { completedFrames, totalFrames, ratio: completedFrames / totalFrames };
   }
 
   function audioFile(name: string): File {
@@ -2326,16 +2254,6 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       expect(harness.session.setTemplate).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'late' }));
     });
 
-    it('starts the automatic reference once Practice shows the added song', async () => {
-      const { harness } = addHarness();
-
-      await harness.handlers.onAddSongFile(audioFile('fresh.mp3'));
-      expect(harness.analyses).toHaveLength(0);
-      harness.handlers.onPracticeTemplateOpened('added');
-
-      expect(harness.analyses).toHaveLength(1);
-    });
-
     // Redesign §4 R1-4 곡 추가: "저장되면 바로 그 곡의 연습 화면을 연다" — a list that could not be reloaded is no add failure.
     it('still makes the saved song current and says only that the list is stale when the list refresh fails', async () => {
       const saved: PracticeTemplate[] = [];
@@ -2359,8 +2277,6 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       expect(saved.map((template) => template.id)).toEqual(['added']);
       expect(harness.view.setTemplates).not.toHaveBeenCalled();
       expect(harness.wiring.currentTemplate()).toMatchObject({ id: 'added' });
-      harness.handlers.onPracticeTemplateOpened('added');
-      expect(harness.analyses).toHaveLength(1);
     });
   });
 
@@ -2387,7 +2303,7 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       expect(harness.session.setTemplate).not.toHaveBeenCalled();
     });
 
-    it('writes no recent practice time and starts no analysis for the song opened before it', async () => {
+    it('writes no recent practice time and analyses nothing for the song opened before it', async () => {
       const harness = createR14Harness([songTemplate('a')]);
       await harness.handlers.onOpenTemplate('a');
 
@@ -2395,7 +2311,7 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       harness.handlers.onPracticeTemplateOpened('a');
 
       expect(harness.writesOf('last-practiced')).toEqual([]);
-      expect(harness.analyses).toEqual([]);
+      expect(harness.analysisTouches).toEqual([]);
     });
   });
 
@@ -2534,292 +2450,37 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
     });
   });
 
-  describe('the automatic reference of an opened song', () => {
-    it('starts only for a song with no stored reference event, not for a song with one or a warm-up', async () => {
-      const harness = createR14Harness([songTemplate('fresh'), songTemplate('gapped', { referencePitches: GAPS }), warmupTemplate('w')]);
+  describe('no automatic reference (redesign §4 R1-4 자동 기준 분석 제거)', () => {
+    it('never analyses the song of a file with no reference event, nor shows a progress, on open, on play or later', async () => {
+      const harness = createR14Harness([songTemplate('fresh')]);
 
-      await openInPractice(harness, 'gapped');
-      harness.handlers.onPracticeVisitEnded();
-      await openInPractice(harness, 'w');
-      harness.handlers.onPracticeVisitEnded();
-      expect(harness.analyses).toHaveLength(0);
       await openInPractice(harness, 'fresh');
-
-      expect(harness.analyses).toHaveLength(1);
-      expect(harness.audio.analyzeReferencePitches).toHaveBeenCalledWith(expect.not.objectContaining({ startSec: expect.anything() }));
-    });
-
-    it('saves the result and gives the current pass its target and the app the reference while playing (b)', async () => {
-      const harness = createR14Harness([songTemplate('fresh')], { autoResolve: ['last-practiced'] });
-      await openInPractice(harness, 'fresh');
+      await ticks();
+      await harness.handlers.onTogglePlayback();
       harness.setPlaybackState('playing');
-      expect(harness.wiring.frameTarget(1.5)).toBeNull();
-
-      harness.analyses[0]?.resolve(MELODY);
-      await vi.waitFor(() => expect(harness.writesOf('reference')).toHaveLength(1));
-
-      expect(harness.writesOf('reference')[0]?.payload).toEqual(MELODY);
-      expect(harness.wiring.frameTarget(1.5)).toEqual({ midi: 60, kind: 'estimate' });
-      expect(harness.view.setPracticeReference).toHaveBeenCalledWith('fresh', MELODY);
-      expect(harness.view.setReferenceAnalysisProgress).toHaveBeenLastCalledWith(null);
-      harness.writesOf('reference')[0]?.resolve();
-      await vi.waitFor(() => expect(harness.records.get('fresh')?.referencePitches).toEqual(MELODY));
-    });
-
-    it('lets a reopen right after the result wait for its save and not analyse again (c)', async () => {
-      const harness = createR14Harness([songTemplate('fresh')]);
-      await openInPractice(harness, 'fresh');
-      harness.analyses[0]?.resolve(MELODY);
-      await vi.waitFor(() => expect(harness.writesOf('reference')).toHaveLength(1));
-      harness.handlers.onPracticeVisitEnded();
-      harness.audio.load.mockClear();
-
-      const reopened = harness.handlers.onOpenTemplate('fresh');
       await ticks();
-      expect(harness.audio.load).not.toHaveBeenCalled();
-      harness.writesOf('reference')[0]?.resolve();
-      await expect(reopened).resolves.toMatchObject({ referencePitches: MELODY });
-      harness.handlers.onPracticeTemplateOpened('fresh');
-
-      expect(harness.analyses).toHaveLength(1);
-      expect(harness.wiring.frameTarget(2.5)).toEqual({ midi: 62, kind: 'estimate' });
-    });
-
-    it('saves nothing for a result with no event and analyses no more in that visit (d)', async () => {
-      const harness = createR14Harness([songTemplate('fresh')]);
-      await openInPractice(harness, 'fresh');
-
-      harness.analyses[0]?.resolve([]);
-      await vi.waitFor(() => expect(harness.view.setReferenceAnalysisProgress).toHaveBeenLastCalledWith(null));
-      harness.wiring.updateCurrentTemplate({ ...songTemplate('fresh'), loopCount: 5 });
-      await ticks();
-
-      expect(harness.writesOf('reference')).toEqual([]);
-      expect(harness.view.setPracticeReference).not.toHaveBeenCalled();
-      expect(harness.analyses).toHaveLength(1);
-    });
-
-    it('saves a result of gaps only, gives no target and never analyses that song again (n)', async () => {
-      const harness = createR14Harness([songTemplate('fresh')], { autoResolve: ['last-practiced', 'reference'] });
-      await openInPractice(harness, 'fresh');
-
-      harness.analyses[0]?.resolve(GAPS);
-      await vi.waitFor(() => expect(harness.records.get('fresh')?.referencePitches).toEqual(GAPS));
-      expect(harness.wiring.frameTarget(1.5)).toBeNull();
+      await harness.handlers.onTogglePlayback();
       harness.handlers.onPracticeVisitEnded();
       await openInPractice(harness, 'fresh');
+      await ticks();
 
-      expect(harness.analyses).toHaveLength(1);
+      expect(harness.analysisTouches).toEqual([]);
       expect(harness.wiring.frameTarget(1.5)).toBeNull();
     });
 
-    it('says on the failure line that the reference was not made and does not try again in that visit, but on the next open', async () => {
-      const harness = createR14Harness([songTemplate('fresh')]);
-      await openInPractice(harness, 'fresh');
+    it('never analyses a song added from a file once Practice shows it', async () => {
+      const harness = createR14Harness([]);
 
-      harness.analyses[0]?.reject(new Error('decoded source missing'));
-      await vi.waitFor(() => expect(harness.view.showPracticeVisitFailure).toHaveBeenCalledWith('reference-analysis-failed'));
-      expect(harness.view.setReferenceAnalysisProgress).toHaveBeenLastCalledWith(null);
-      harness.wiring.updateCurrentTemplate({ ...songTemplate('fresh'), loopCount: 5 });
-      expect(harness.analyses).toHaveLength(1);
-      harness.handlers.onPracticeVisitEnded();
-      await openInPractice(harness, 'fresh');
-
-      expect(harness.analyses).toHaveLength(2);
-    });
-
-    it('keeps the applied reference and says it was not saved when its save fails, and analyses again on the next open', async () => {
-      const harness = createR14Harness([songTemplate('fresh')]);
-      await openInPractice(harness, 'fresh');
-      harness.analyses[0]?.resolve(MELODY);
-      await vi.waitFor(() => expect(harness.writesOf('reference')).toHaveLength(1));
-
-      harness.writesOf('reference')[0]?.reject(new Error('quota exceeded'));
-      await vi.waitFor(() => expect(harness.view.showPracticeVisitFailure).toHaveBeenCalledWith('reference-save-failed'));
-
-      expect(harness.wiring.frameTarget(1.5)).toEqual({ midi: 60, kind: 'estimate' });
-      harness.handlers.onPracticeVisitEnded();
-      await openInPractice(harness, 'fresh');
-      expect(harness.analyses).toHaveLength(2);
-    });
-
-    it.each([
-      ['pending', (_harness: R14Harness): void => undefined],
-      ['failed', (harness: R14Harness): void => harness.writesOf('reference')[0]?.reject(new Error('quota exceeded'))]
-    ] as const)('keeps the session\'s reference and targets through a repeat save while its save is %s (j)', async (_state, settle) => {
-      const harness = createR14Harness([songTemplate('fresh')]);
-      await openInPractice(harness, 'fresh');
-      harness.analyses[0]?.resolve(MELODY);
-      await vi.waitFor(() => expect(harness.writesOf('reference')).toHaveLength(1));
-      settle(harness);
+      await harness.handlers.onAddSongFile(audioFile('fresh.mp3'));
+      harness.handlers.onPracticeTemplateOpened('started');
       await ticks();
 
-      // The repeat save returns the stored song, which has no reference yet (main.ts onPracticeRepeatSettingsChange).
-      expect(harness.wiring.updateCurrentTemplate({ ...songTemplate('fresh'), loopCount: 5 })).toBe(true);
-
-      expect(harness.wiring.currentTemplate()).toMatchObject({ loopCount: 5, referencePitches: MELODY });
-      expect(harness.wiring.frameTarget(1.5)).toEqual({ midi: 60, kind: 'estimate' });
-    });
-
-    it('changes nothing on the next visit for a save that settles after the student left and opened another song, and writes it once (a)', async () => {
-      for (const outcome of ['saved', 'failed'] as const) {
-        const harness = createR14Harness([songTemplate('fresh'), songTemplate('b', WITH_REFERENCE)]);
-        await openInPractice(harness, 'fresh');
-        harness.analyses[0]?.resolve(MELODY);
-        await vi.waitFor(() => expect(harness.writesOf('reference')).toHaveLength(1));
-        harness.handlers.onPracticeVisitEnded();
-        await openInPractice(harness, 'b');
-        await ticks();
-        harness.view.setPracticeReference.mockClear();
-        harness.view.setTemplates.mockClear();
-
-        if (outcome === 'saved') {
-          harness.writesOf('reference')[0]?.resolve();
-        } else {
-          harness.writesOf('reference')[0]?.reject(new Error('quota exceeded'));
-        }
-        await ticks();
-
-        expect(harness.writesOf('reference'), outcome).toHaveLength(1);
-        expect(harness.view.setPracticeReference, outcome).not.toHaveBeenCalled();
-        expect(harness.view.showPracticeVisitFailure, outcome).not.toHaveBeenCalled();
-        expect(harness.wiring.frameTarget(1.5), outcome).toEqual({ midi: 67, kind: 'manual' });
-        if (outcome === 'saved') {
-          expect(harness.records.get('fresh')?.referencePitches).toEqual(MELODY);
-          expect(harness.view.setTemplates).toHaveBeenCalledOnce();
-        }
-      }
-    });
-
-    it('saves and shows nothing for a result that arrives after the student left, though the analysis ignored its abort (a)', async () => {
-      const harness = createR14Harness([songTemplate('fresh')]);
-      await openInPractice(harness, 'fresh');
-
-      harness.handlers.onPracticeVisitEnded();
-      harness.analyses[0]?.resolve(MELODY);
-      await ticks();
-
-      expect(harness.writesOf('reference')).toEqual([]);
-      expect(harness.view.setPracticeReference).not.toHaveBeenCalled();
-      expect(harness.wiring.frameTarget(1.5)).toBeNull();
-    });
-  });
-
-  describe('where the automatic reference stops (k)', () => {
-    it.each([
-      ['leaving Practice (끝내기, back, a recording\'s result)', (harness: R14Harness): void => harness.handlers.onPracticeVisitEnded()],
-      ['opening another template', (harness: R14Harness): void => void harness.handlers.onOpenTemplate('b')],
-      ['opening another song with a range', (harness: R14Harness): void => void harness.handlers.onOpenTemplateWithRange('b', null)],
-      ['starting free sing', (harness: R14Harness): void => harness.handlers.onStartFreeSing()],
-      ['adding a song', (harness: R14Harness): void => void harness.handlers.onAddSongFile(audioFile('other.mp3'))]
-    ] as const)('aborts it and saves nothing on %s', async (_name, leave) => {
-      const harness = createR14Harness([songTemplate('fresh'), songTemplate('b', WITH_REFERENCE)]);
-      await openInPractice(harness, 'fresh');
-      const analysis = harness.analyses[0];
-
-      leave(harness);
-
-      expect(analysis?.signal.aborted).toBe(true);
-      expect(harness.view.setReferenceAnalysisProgress).toHaveBeenLastCalledWith(null);
-      analysis?.reject(new DOMException('aborted', 'AbortError'));
-      await ticks();
-      expect(harness.writesOf('reference')).toEqual([]);
-      expect(harness.view.showPracticeVisitFailure).not.toHaveBeenCalled();
-    });
-
-    it('keeps it running when playback stops in place, such as a microphone failure', async () => {
-      const harness = createR14Harness([songTemplate('fresh')]);
-      await openInPractice(harness, 'fresh');
-
-      await harness.wiring.stopPractice();
-
-      expect(harness.analyses[0]?.signal.aborted).toBe(false);
-      harness.analyses[0]?.resolve(MELODY);
-      await vi.waitFor(() => expect(harness.writesOf('reference')).toHaveLength(1));
-    });
-  });
-
-  describe('the analysis progress on the status line (o)', () => {
-    it('tells the app 0% at the start and then only each change of the whole percent, and nothing once the visit ended', () => {
-      const harness = createR14Harness([songTemplate('fresh')]);
-      return openInPractice(harness, 'fresh').then(() => {
-        const analysis = harness.analyses[0];
-        analysis?.onProgress(progressAt(1, 300));
-        analysis?.onProgress(progressAt(3, 300));
-        analysis?.onProgress(progressAt(4, 300));
-        analysis?.onProgress(progressAt(6, 300));
-        harness.handlers.onPracticeVisitEnded();
-        analysis?.onProgress(progressAt(30, 300));
-
-        expect(harness.view.setReferenceAnalysisProgress.mock.calls).toEqual([[0], [1], [2], [null]]);
-      });
-    });
-  });
-
-  describe('기준 다시 만들기 (e)', () => {
-    const MIXED: ReferencePitchEvent[] = [
-      { timeSec: 0.5, midi: 64, origin: 'manual' },
-      { timeSec: 1, midi: 55, origin: 'analysis', confidence: 0.5 }
-    ];
-
-    it('replaces the analysis events with the new result and keeps the manual ones', async () => {
-      const harness = createR14Harness([songTemplate('mixed', { referencePitches: MIXED })]);
-      await openInPractice(harness, 'mixed');
-      expect(harness.analyses).toHaveLength(0);
-
-      harness.handlers.onRerunReferenceAnalysis();
-      expect(harness.view.setReferenceAnalysisProgress).toHaveBeenLastCalledWith(0);
-      harness.analyses[0]?.resolve([{ timeSec: 1.2, midi: 57, origin: 'analysis', confidence: 0.8 }]);
-      await vi.waitFor(() => expect(harness.writesOf('reference')).toHaveLength(1));
-
-      const replaced = [{ timeSec: 0.5, midi: 64, origin: 'manual' }, { timeSec: 1.2, midi: 57, origin: 'analysis', confidence: 0.8 }];
-      expect(harness.writesOf('reference')[0]?.payload).toEqual(replaced);
-      expect(harness.view.setPracticeReference).toHaveBeenCalledWith('mixed', replaced);
-      expect(harness.wiring.frameTarget(1.5)).toEqual({ midi: 57, kind: 'estimate' });
-    });
-
-    it('keeps the old reference and says it was not made when the new analysis fails', async () => {
-      const harness = createR14Harness([songTemplate('mixed', { referencePitches: MIXED })]);
-      await openInPractice(harness, 'mixed');
-
-      harness.handlers.onRerunReferenceAnalysis();
-      harness.analyses[0]?.reject(new Error('decoded source missing'));
-      await vi.waitFor(() => expect(harness.view.showPracticeVisitFailure).toHaveBeenCalledWith('reference-analysis-failed'));
-
-      expect(harness.writesOf('reference')).toEqual([]);
-      expect(harness.view.setPracticeReference).not.toHaveBeenCalled();
-      expect(harness.wiring.frameTarget(1.5)).toEqual({ midi: 55, kind: 'estimate' });
-    });
-
-    it('keeps the old reference for a result with no event', async () => {
-      const harness = createR14Harness([songTemplate('mixed', { referencePitches: MIXED })]);
-      await openInPractice(harness, 'mixed');
-
-      harness.handlers.onRerunReferenceAnalysis();
-      harness.analyses[0]?.resolve([]);
-      await vi.waitFor(() => expect(harness.view.setReferenceAnalysisProgress).toHaveBeenLastCalledWith(null));
-
-      expect(harness.writesOf('reference')).toEqual([]);
-      expect(harness.wiring.frameTarget(1.5)).toEqual({ midi: 55, kind: 'estimate' });
-    });
-
-    it('starts no second analysis while one runs, and none for a warm-up', async () => {
-      const harness = createR14Harness([songTemplate('fresh'), warmupTemplate('w')]);
-      await openInPractice(harness, 'fresh');
-
-      harness.handlers.onRerunReferenceAnalysis();
-      expect(harness.analyses).toHaveLength(1);
-      harness.handlers.onPracticeVisitEnded();
-      await openInPractice(harness, 'w');
-      harness.handlers.onRerunReferenceAnalysis();
-
-      expect(harness.analyses).toHaveLength(1);
+      expect(harness.analysisTouches).toEqual([]);
     });
   });
 });
 
-// Redesign 2026-11 §7 "R2-1 구현 기준": a YouTube song is a song without a file, named from its oEmbed title, never
-// analysed, and its length is saved once the player tells it, through the song's saves, on the real store.
+// Redesign 2026-11 §7 "R2-1 구현 기준": a YouTube song is a song without a file, named from its oEmbed title, and its length is saved once the player tells it, through the song's saves, on the real store.
 describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
   const VIDEO = 'dQw4w9WgXcQ';
   const OTHER_VIDEO = 'AAAAAAAAAAA';
@@ -2844,7 +2505,6 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
       setRestCountdown: vi.fn(),
       setLastPracticeTemplateId: vi.fn(),
       showLastPracticeSaveFailure: vi.fn(),
-      setReferenceAnalysisProgress: vi.fn<(percent: number | null) => void>(),
       setPracticeReference: vi.fn<(templateId: string, pitches: readonly ReferencePitchEvent[]) => void>(),
       showPracticeVisitFailure: vi.fn<(failure: PracticeVisitFailure) => void>(),
       updatePracticeSong: vi.fn<(template: PracticeTemplate) => void>()
@@ -2853,8 +2513,7 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
       load: vi.fn(async () => 120),
       unload: vi.fn(),
       getWaveformPeaks: vi.fn(() => [0.1]),
-      preflightPitchShift: vi.fn(async () => ENABLED),
-      analyzeReferencePitches: vi.fn((_options?: ReferenceAnalysisOptions) => new Promise<ReferencePitchEvent[]>(() => undefined))
+      preflightPitchShift: vi.fn(async () => ENABLED)
     };
     const session = {
       playbackState: 'idle' as const,
@@ -2945,7 +2604,7 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
     });
 
     it('asks first when a note is in the section, writes nothing until it is confirmed, and then replaces every origin there', async () => {
-      const { harness, song } = await openedSong([{ timeSec: 12, midi: 55, origin: 'manual' }, { timeSec: 18, midi: 57, origin: 'analysis' }, { timeSec: 20, midi: 59, origin: 'manual' }]);
+      const { harness, song } = await openedSong([{ timeSec: 12, midi: 55, origin: 'manual' }, { timeSec: 18, midi: 57, origin: 'take' }, { timeSec: 20, midi: 59, origin: 'manual' }]);
       const writes = vi.spyOn(harness.store, 'replaceTemplateReferenceInSection');
 
       await expect(harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, false)).resolves.toBe('needs-confirm');
@@ -2968,10 +2627,20 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
     });
 
     it('does not ask when the section holds only rests, and saves over them', async () => {
-      const { harness, song } = await openedSong([{ timeSec: 12, midi: null, origin: 'analysis' }]);
+      const { harness, song } = await openedSong([{ timeSec: 12, midi: null, origin: 'take' }]);
 
       await expect(harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, false)).resolves.toBe('saved');
       expect((await harness.stored(song.id)).referencePitches?.some((event) => event.timeSec === 12)).toBe(false);
+    });
+
+    // Redesign §4 R1-4 자동 기준 분석 제거: a stored automatic note is not a reference, so it is not asked about, and the
+    // song without any other note has no target.
+    it('does not ask for a song whose only stored note is an automatic one, and gives no target before the guide', async () => {
+      const { harness, song } = await openedSong([{ timeSec: 12, midi: 55, origin: 'analysis' }]);
+
+      expect(harness.wiring.frameTarget(12.5)).toBeNull();
+      await expect(harness.handlers.onSaveTakeGuide(song.id, SECTION, GUIDE, false)).resolves.toBe('saved');
+      expect(harness.wiring.frameTarget(12.5)).toEqual({ midi: 60, kind: 'manual' });
     });
 
     it('changes nothing and rejects when the write fails, and the next save still works', async () => {
@@ -3036,7 +2705,7 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
       expect(await harness.store.getTemplate('missing')).toBeNull();
     });
 
-    it('releases only the take events inside the section, keeping manual and analysis ones there and every event outside', async () => {
+    it('releases only the take events inside the section, keeping manual ones there and every event outside', async () => {
       const { harness, song } = await openedSong([{ timeSec: 8, midi: 50, origin: 'take' }, { timeSec: 12, midi: 55, origin: 'manual' }]);
       await harness.handlers.onSaveTakeGuide(song.id, { startSec: 14, endSec: 20 }, [{ timeSec: 14, midi: 62, origin: 'take' }, { timeSec: 16, midi: null, origin: 'take' }], true);
 
@@ -3083,19 +2752,15 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
     expect(await harness.store.listTemplates()).toHaveLength(2);
   });
 
-  it('never analyses a YouTube song, nor the file song decoded before it, and has no reference to make again', async () => {
+  it('makes no reference for a YouTube song, nor for the file song decoded before it', async () => {
     const harness = await createYouTubeHarness();
     await harness.store.saveTemplate(songTemplate('file'), new Blob(['file'], { type: 'audio/mpeg' }));
-    // A file song without a reference is analysed: the harness sees an analysis start.
     await harness.open('file');
-    expect(harness.audio.analyzeReferencePitches).toHaveBeenCalledOnce();
     harness.handlers.onPracticeVisitEnded();
 
     await harness.add(VIDEO);
-    harness.handlers.onRerunReferenceAnalysis();
     await flushPromises();
 
-    expect(harness.audio.analyzeReferencePitches).toHaveBeenCalledOnce();
     expect(harness.audio.unload).toHaveBeenCalled();
     expect(harness.view.showPracticeVisitFailure).not.toHaveBeenCalled();
     expect(harness.view.setPracticeReference).not.toHaveBeenCalled();
@@ -3196,7 +2861,7 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
 
   it('saves no length for a file song in Practice', async () => {
     const harness = await createYouTubeHarness();
-    await harness.store.saveTemplate(songTemplate('file', { referencePitches: [{ timeSec: 0, midi: 60, origin: 'analysis' }] }), new Blob(['file'], { type: 'audio/mpeg' }));
+    await harness.store.saveTemplate(songTemplate('file', { referencePitches: [{ timeSec: 0, midi: 60, origin: 'manual' }] }), new Blob(['file'], { type: 'audio/mpeg' }));
     await harness.open('file');
 
     harness.wiring.youtubeDurationKnown(99);

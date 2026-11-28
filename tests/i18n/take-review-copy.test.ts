@@ -28,7 +28,6 @@ function lines(locale: AppLocale): Record<string, string> {
     singAgain: copy.singAgain,
     practiceSpot: copy.practiceSpot('0:07'),
     detailsToggle: copy.detailsToggle,
-    estimateLine: copy.estimateLine,
     noReferenceLine: copy.noReferenceLine,
     graphLabel: copy.graphLabel,
     temporarySection: copy.temporarySection,
@@ -99,7 +98,6 @@ describe('the take review copy', () => {
     expect(copy.practiceSpot('0:07')).toBe('0:07 부분만 연습');
     expect(copy.title('후렴', 2)).toBe('후렴 · 2번째로 부른 것');
     expect(copy.noReferenceLine).toBe('기준선이 없는 곡이라 음 높이는 비교하지 않았어요');
-    expect(copy.estimateLine).toBe('기준선은 자동 분석 추정이에요');
     expect(copy.temporarySection).toBe('임시 구간');
     expect(copy.backToSection).toBe('원래 구간으로');
   });

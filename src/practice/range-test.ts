@@ -1,6 +1,6 @@
 import type { DetectedPitch } from '../audio/pitch';
 import { noteToMidi } from '../ui/pitch-chart';
-import { dropShortReferenceExcursions, referenceEventsForSection, type ReferencePitchEvent } from './reference-pitch';
+import { referenceEventsForSection, type ReferencePitchEvent } from './reference-pitch';
 
 // redesign-2026-11.md §6 R3-4 "음역 찾기": the note hold tracker, the two stages, the stored range and the recommended key.
 
@@ -197,7 +197,7 @@ export function recommendKey(extent: { lowest: number; highest: number } | null,
 
 /**
  * The lowest and highest note of the reference inside a section (the whole song without one): the note held at its
- * start and the notes inside it, short analysis excursions left out as the take review does, rests not counted.
+ * start and the notes inside it, rests not counted.
  * Null when there is no note.
  */
 export function referenceExtent(
@@ -208,7 +208,7 @@ export function referenceExtent(
   const inSection = section === null ? ordered : referenceEventsForSection(ordered, section);
   let lowest = Number.POSITIVE_INFINITY;
   let highest = Number.NEGATIVE_INFINITY;
-  for (const event of dropShortReferenceExcursions(inSection)) {
+  for (const event of inSection) {
     if (event.midi !== null && Number.isFinite(event.midi)) {
       lowest = Math.min(lowest, event.midi);
       highest = Math.max(highest, event.midi);

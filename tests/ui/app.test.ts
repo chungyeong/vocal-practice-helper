@@ -47,8 +47,8 @@ function openSongRowInMySongs(root: HTMLElement, templateId: string): void {
 type ReferencePitchFixture = NonNullable<PracticeTemplate['referencePitches']>;
 
 const LANE_SOURCE_DURATION_SEC = 10;
-// Sequences that hold at least one analysis event alongside manual ones, so the
-// automatic wording applies regardless of order or whether that event is voiced.
+// Sequences that hold at least one analysis event alongside manual ones. A song read from the store never has them, but
+// an app that is handed such a template still shows no estimate wording, whatever the order or whether the event is voiced.
 const MIXED_REFERENCE_SEQUENCES: readonly (readonly [string, ReferencePitchFixture])[] = [
   ['manual then analysis', [{ timeSec: 1, midi: 60, origin: 'manual' }, { timeSec: 2, midi: 64, origin: 'analysis', confidence: 0.8 }]],
   ['analysis then manual', [{ timeSec: 1, midi: 64, origin: 'analysis', confidence: 0.8 }, { timeSec: 2, midi: 60, origin: 'manual' }]],
@@ -294,7 +294,7 @@ describe('local practice app views', () => {
 
     expect(root.querySelector('[data-target-note]')?.textContent).toBe('1옥 도 · C3');
     expect(root.querySelector('[data-target-lane]')).not.toBeNull();
-    // A warm-up draws its target, never a song reference line or the estimated-reference badge.
+    // A warm-up draws its target, never a song reference line or an estimated-reference badge.
     expect(root.querySelector('[data-reference-curve]')).toBeNull();
     expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
   });
@@ -322,11 +322,11 @@ describe('local practice app views', () => {
     expect(referenceYs).toHaveLength(2);
     expectNear(referenceYs[0], tickY(60));
     expectNear(referenceYs[1], tickY(63));
-    // Redesign §5-1 R1-1: only an automatic-analysis reference carries the "추정 기준" badge.
+    // Redesign §4 R1-4: no reference carries an "추정 기준" badge any more.
     expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
   });
 
-  it.each(MIXED_REFERENCE_SEQUENCES)('shows the estimated-reference badge in Practice for a mixed sequence (%s)', async (_label, mixed) => {
+  it.each(MIXED_REFERENCE_SEQUENCES)('shows no estimated-reference badge in Practice for a mixed sequence (%s)', async (_label, mixed) => {
     const saved = createLaneTemplate([...mixed]);
     const app = renderApp(root, { onOpenTemplate: async () => saved });
     app.setTemplates([saved]);
@@ -334,7 +334,8 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-template-id="template-1"]')?.click();
     await vi.waitFor(() => expect(root.querySelector('[data-reference-curve]')).not.toBeNull());
 
-    expect(root.querySelector('[data-practice-lane] [data-reference-estimate-badge]')?.textContent).toBe('추정 기준');
+    expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
+    expect(root.querySelector('[data-practice-lane]')?.textContent).not.toContain('추정 기준');
   });
 
   it.each([
@@ -937,43 +938,6 @@ describe('local practice app views', () => {
     }
   );
 
-  it.each(['en', 'ja', 'zh-CN', 'zh-TW', 'es'] as const)(
-    'localizes the estimated-reference badge of an automatic reference, none for a manual one, while preserving user and musical values for %s',
-    async (locale) => {
-      const manual = createTemplate({
-        id: 'manual-reference',
-        name: 'Student-owned title — C4',
-        referencePitches: [{ timeSec: 0, midi: 60 }]
-      });
-      const automatic = createTemplate({
-        id: 'automatic-reference',
-        name: 'Automatic title — F♯4',
-        referencePitches: [{ timeSec: 0, midi: 66, origin: 'analysis', confidence: 0.9 }]
-      });
-      const app = renderApp(root, {
-        locale,
-        languagePreference: locale,
-        onOpenTemplate: async (templateId) => templateId === manual.id ? manual : automatic
-      } as Parameters<typeof renderApp>[1]);
-      app.setTemplates([manual, automatic]);
-
-      root.querySelector<HTMLButtonElement>('[data-template-id="manual-reference"]')?.click();
-      await vi.waitFor(() => expect(root.querySelector('[data-reference-curve]')).not.toBeNull());
-      expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
-      expect(root.querySelector('[data-practice-title]')?.textContent).toBe('Student-owned title — C4');
-      app.setLivePitch({ note: 'C4', cents: 7, confidence: 0.9, voiced: true });
-      expect(root.querySelector('[data-live-note]')?.textContent).toBe('C4');
-
-      app.navigate('home');
-      root.querySelector<HTMLButtonElement>('[data-template-id="automatic-reference"]')?.click();
-      await vi.waitFor(() => expect(root.querySelector('[data-practice-title]')?.textContent).toBe('Automatic title — F♯4'));
-      const badge = root.querySelector('[data-reference-estimate-badge]')?.textContent ?? '';
-      expect(badge).not.toBe('');
-      expect(badge).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
-      expect(root.querySelector('[data-practice-title]')?.textContent).toBe('Automatic title — F♯4');
-    }
-  );
-
   it('keeps English transport, live-pitch, and recording labels after runtime mutations', () => {
     const app = renderApp(root, { locale: 'en', languagePreference: 'en' } as Parameters<typeof renderApp>[1]);
     app.navigate('practice');
@@ -1309,7 +1273,7 @@ describe('local practice app views', () => {
     expect(root.querySelector<SVGPathElement>('[data-live-curve] path')?.getAttribute('d')).toBe(replayPath);
   });
 
-  it('renders a transposed stepped reference behind the live curve without the estimate badge', async () => {
+  it('renders a transposed stepped reference behind the live curve without an estimate badge', async () => {
     const saved = createTemplate({ semitoneShift: 0, referencePitches: [{ timeSec: 0, midi: 64 }, { timeSec: 2, midi: 67 }] });
     const app = renderApp(root, { onOpenTemplate: async () => saved });
     app.setTemplates([saved]);
@@ -1321,7 +1285,7 @@ describe('local practice app views', () => {
     const initialPath = root.querySelector<SVGPathElement>('[data-reference-curve] path')?.getAttribute('d');
     const setReferenceSemitoneShift = (app as unknown as { setReferenceSemitoneShift?: (shift: number) => void }).setReferenceSemitoneShift;
 
-    // Redesign §5-1 R1-1: a manual reference is drawn without the estimated-reference badge.
+    // Redesign §4 R1-4: a reference is drawn without an estimated-reference badge.
     expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
     expect(initialPath).toContain('M');
     expect(typeof setReferenceSemitoneShift).toBe('function');
@@ -1335,7 +1299,7 @@ describe('local practice app views', () => {
     expect(root.querySelector('[data-pitch-octave-label="A3"]')).not.toBeNull();
   });
 
-  it('labels a persisted automatic reference estimate separately from the student pitch', async () => {
+  it('draws a persisted reference of automatic origin without any estimate label, apart from the student pitch', async () => {
     const saved = createTemplate({
       semitoneShift: -1,
       referencePitches: [{ timeSec: 0, midi: 64, origin: 'analysis', confidence: 0.9 }]
@@ -1347,7 +1311,7 @@ describe('local practice app views', () => {
     await vi.waitFor(() => expect(root.querySelector('[data-reference-curve]')).not.toBeNull());
     app.setLivePitch({ timestampMs: 0, sourceTimeSec: 0, note: 'D4', cents: 0, confidence: 0.92, voiced: true });
 
-    expect(root.querySelector('[data-practice-lane] [data-reference-estimate-badge]')?.textContent).toBe('추정 기준');
+    expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
     expect(root.querySelector('[data-reference-curve] path')).not.toBeNull();
   });
 
@@ -2326,17 +2290,17 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
     });
   });
 
-  // Redesign §4 R1-4 자동 기준 분석 and §5-5 R1-3: a reference made while practising shows at once, and a redraw never
-  // breaks a value being typed, so its arrival changes the lane in place.
+  // Redesign §6 R3-5 and §5-5 R1-3: a reference made while practising (a take as the guide) shows at once, and a redraw
+  // never breaks a value being typed, so its arrival changes the lane in place.
   describe('a reference that arrives while practising', () => {
-    const ESTIMATE = [
-      { timeSec: 95, midi: 64, origin: 'analysis', confidence: 0.9 },
-      { timeSec: 100, midi: 67, origin: 'analysis', confidence: 0.9 }
+    const ARRIVED = [
+      { timeSec: 95, midi: 64, origin: 'take' },
+      { timeSec: 100, midi: 67, origin: 'take' }
     ] as const;
-    const GAPS_ONLY = [{ timeSec: 95, midi: null, origin: 'analysis', confidence: 0.9 }] as const;
+    const GAPS_ONLY = [{ timeSec: 95, midi: null, origin: 'take' }] as const;
     const badges = () => root.querySelectorAll('[data-reference-estimate-badge]');
 
-    it('keeps the page, the open sheet and the field typed in with its focus, value and caret, and shows the badge and the lane reference', async () => {
+    it('keeps the page, the open sheet and the field typed in with its focus, value and caret, and shows the lane reference without a badge', async () => {
       const { app, onPracticeSectionsChange } = await openSong(createTemplate({ sections: [], referencePitches: [] }));
       const page = root.querySelector('[data-practice-screen]');
       const typing = field('section-new-name');
@@ -2347,7 +2311,7 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
       expect(badges()).toHaveLength(0);
       expect(root.querySelector('[data-reference-curve]')).toBeNull();
 
-      app.setPracticeReference('template-1', ESTIMATE);
+      app.setPracticeReference('template-1', ARRIVED);
 
       expect(field('section-new-name')).toBe(typing);
       expect(document.activeElement).toBe(typing);
@@ -2356,8 +2320,7 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
       expect(root.querySelector('[data-practice-screen]')).toBe(page);
       expect(sheetOpen()).toBe(true);
       expect(onPracticeSectionsChange).not.toHaveBeenCalled();
-      expect(root.querySelector('[data-practice-lane] .lane-note-row [data-reference-estimate-badge]')?.textContent).toBe('추정 기준');
-      expect(badges()).toHaveLength(1);
+      expect(badges()).toHaveLength(0);
       // The reference draws behind the live curve, as a page drawn with it does.
       const curve = root.querySelector('[data-lane-chart] [data-reference-curve]');
       expect(curve?.nextElementSibling?.hasAttribute('data-reference-blocks')).toBe(true);
@@ -2373,26 +2336,26 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
       const note = root.querySelector<HTMLElement>('[data-rest-first-note]');
       expect(note?.hidden).toBe(true);
 
-      app.setPracticeReference('template-1', ESTIMATE);
+      app.setPracticeReference('template-1', ARRIVED);
 
       expect(root.querySelector('[data-rest-first-note]')).toBe(note);
       expect(note?.hidden).toBe(false);
       expect(note?.textContent).toContain('D4');
     });
 
-    it('keeps one badge and one reference line when a new estimate replaces the one shown', async () => {
-      const { app } = await openSong(createTemplate({ sections: [], referencePitches: [...ESTIMATE] }));
-      expect(badges()).toHaveLength(1);
+    it('keeps one reference line when a new reference replaces the one shown', async () => {
+      const { app } = await openSong(createTemplate({ sections: [], referencePitches: [...ARRIVED] }));
+      expect(badges()).toHaveLength(0);
 
-      app.setPracticeReference('template-1', [{ timeSec: 95, midi: 69, origin: 'analysis', confidence: 0.9 }]);
+      app.setPracticeReference('template-1', [{ timeSec: 95, midi: 69, origin: 'take' }]);
 
-      expect(badges()).toHaveLength(1);
+      expect(badges()).toHaveLength(0);
       expect(root.querySelectorAll('[data-reference-curve]')).toHaveLength(1);
       expect(root.querySelectorAll('[data-reference-blocks]')).toHaveLength(1);
     });
 
-    it('takes the badge and the reference line away when the new estimate holds gaps only', async () => {
-      const { app } = await openSong(createTemplate({ sections: [], referencePitches: [...ESTIMATE] }));
+    it('takes the reference line away when the new reference holds gaps only', async () => {
+      const { app } = await openSong(createTemplate({ sections: [], referencePitches: [...ARRIVED] }));
       const typing = field('section-new-name');
       type(typing, '구간');
 
@@ -2404,11 +2367,11 @@ describe('saved sections, the resume row and the key and tempo saves (redesign �
       expect(field('section-new-name')).toBe(typing);
     });
 
-    it('shows neither the badge nor the line for a reference that arrives while the reference display is off', async () => {
+    it('shows no line for a reference that arrives while the reference display is off', async () => {
       const { app } = await openSong(createTemplate({ sections: [], referencePitches: [] }));
       app.setShowReference(false);
 
-      app.setPracticeReference('template-1', ESTIMATE);
+      app.setPracticeReference('template-1', ARRIVED);
 
       expect(badges()).toHaveLength(0);
       expect(root.querySelector('[data-reference-curve]')).toBeNull();

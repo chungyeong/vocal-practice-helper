@@ -278,7 +278,7 @@ export interface UpcomingReferenceOptions {
 /**
  * Projects the reference notes held in the next LANE_FUTURE_MS of playback right of the now line, one block
  * per held note. A note holds from its event until the next event, and consecutive events of the same note
- * (an analysis reference repeats its note every frame) make one block; a gap event (no MIDI) draws nothing. The
+ * make one block; a gap event (no MIDI) draws nothing. The
  * source time covered is the wall-clock window times the tempo, cut at the section end. A note outside the
  * viewport is drawn at the chart edge and marked with that edge. Events must be in time order with any
  * non-finite times after the finite ones (the order the store returns); the note held now is found by a

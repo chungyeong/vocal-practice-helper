@@ -69,11 +69,11 @@ describe('recording pitch overlay axis labels', () => {
 describe('recording pitch overlay status (Target-note feedback 2)', () => {
   it.each(LOCALES)('shows the same targeted status as Practice for a frame with a target in %s', (locale) => {
     const { context, texts } = createRecordingContext();
-    const latest: DetectedPitch = { ...pitch(0, 'A4', 30), target: { midi: 69, kind: 'estimate' } };
+    const latest: DetectedPitch = { ...pitch(0, 'A4', 30), target: { midi: 69, kind: 'manual' } };
 
     drawPitchOverlay(context, 640, 360, latest, [latest], locale);
 
-    expect(texts).toContain(targetPitchStatusMessage(locale, { verdict: 'high', targetNote: 'A4', kind: 'estimate' }));
+    expect(texts).toContain(targetPitchStatusMessage(locale, { verdict: 'high', targetNote: 'A4', kind: 'manual' }));
     expect(texts).not.toContain(localizeAppCopy(locale, '조금 높음'));
   });
 

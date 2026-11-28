@@ -25,7 +25,7 @@ describe('local pitch analysis', () => {
   });
 
   it('keeps the target of every persisted frame, including none (Target-note feedback 1)', () => {
-    const targets = [{ midi: 57, kind: 'warmup' }, null, { midi: 59, kind: 'estimate' }, { midi: 60, kind: 'manual' }] as const;
+    const targets = [{ midi: 57, kind: 'warmup' }, null, { midi: 59, kind: 'manual' }, { midi: 60, kind: 'manual' }] as const;
     const samples = [0, 50, 100, 200].map((timestampMs, index) => ({
       ...frequencyToDetectedPitch(220, timestampMs, 0.9),
       target: targets[index] === null ? null : { ...targets[index] }

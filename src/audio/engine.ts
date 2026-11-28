@@ -5,8 +5,6 @@ import {
   type PitchShiftCapability,
   type PitchShiftFailureReason
 } from './pitch-shift';
-import { analyzeLocalReferencePitches, type ReferenceAnalysisOptions } from './reference-analysis';
-import type { ReferencePitchEvent } from '../practice/reference-pitch';
 
 const PITCH_SHIFT_TRIAL_SECONDS = 15;
 const PITCH_SHIFT_TRIAL_TIMEOUT_MS = 15_000;
@@ -277,13 +275,6 @@ export class LocalAudioEngine {
       throw new Error('먼저 원곡 파일을 불러와야 합니다.');
     }
     return createWaveformPeaks(this.decodedSource, peakCount);
-  }
-
-  analyzeReferencePitches(options?: ReferenceAnalysisOptions): Promise<ReferencePitchEvent[]> {
-    if (!this.decodedSource) {
-      throw new Error('먼저 원곡 파일을 불러와야 합니다.');
-    }
-    return analyzeLocalReferencePitches(this.decodedSource, options);
   }
 
   getPitchShiftCapability(): PitchShiftCapability {

@@ -243,9 +243,9 @@ function countArrayElementWork(run: () => void): number {
 }
 
 const REFERENCE: ReferencePitchEvent[] = [
-  { timeSec: 0, midi: 64, origin: 'analysis', confidence: 0.9 },
-  { timeSec: 0.2, midi: 67, origin: 'analysis', confidence: 0.9 },
-  { timeSec: 0.4, midi: 65, origin: 'analysis', confidence: 0.9 }
+  { timeSec: 0, midi: 64, origin: 'manual' },
+  { timeSec: 0.2, midi: 67, origin: 'manual' },
+  { timeSec: 0.4, midi: 65, origin: 'manual' }
 ];
 
 describe('practice pitch display', () => {
@@ -605,12 +605,12 @@ describe('practice pitch display', () => {
       }
     });
 
-    it('labels a song estimate target as the estimated reference', async () => {
+    it('labels a song reference target as the target, never as an estimate', async () => {
       const app = await openReferencePractice();
 
-      hold(app, 0, 250, 'E4', 30, { midi: 64, kind: 'estimate' }, { sourceTimeSec: 0 });
+      hold(app, 0, 250, 'E4', 30, { midi: 64, kind: 'manual' }, { sourceTimeSec: 0 });
 
-      expect(status()).toBe('추정 기준 2옥 미 · E4 · 살짝 높아요');
+      expect(status()).toBe('목표 2옥 미 · E4 · 살짝 높아요');
     });
 
     it('shows the note and an empty status for a voiced frame without a target, never a nearest-semitone word', () => {
@@ -732,8 +732,7 @@ describe('practice pitch display', () => {
     });
 
     it.each([
-      [{ midi: 69, kind: 'warmup' }, { midi: 69, kind: 'estimate' }, '목표 2옥 라 · A4 · 맞아요', '추정 기준 2옥 라 · A4'],
-      [{ midi: 69, kind: 'estimate' }, { midi: 69, kind: 'manual' }, '추정 기준 2옥 라 · A4 · 맞아요', '목표 2옥 라 · A4'],
+      [{ midi: 69, kind: 'warmup' }, { midi: 69, kind: 'manual' }, '목표 2옥 라 · A4 · 맞아요', '목표 2옥 라 · A4'],
       [{ midi: 69, kind: 'manual' }, { midi: 69, kind: 'warmup' }, '목표 2옥 라 · A4 · 맞아요', '목표 2옥 라 · A4']
     ] as const)('clears the verdict when a %j target becomes a %j one of the same note', (before, after, held, changed) => {
       const app = practice();
@@ -747,15 +746,15 @@ describe('practice pitch display', () => {
 
     it('keeps the verdict across a new pass at the same target note', async () => {
       const app = await openReferencePractice();
-      const E4_ESTIMATE = { midi: 64, kind: 'estimate' } as const;
-      hold(app, 0, 300, 'E4', 0, E4_ESTIMATE, { sourceTimeSec: 0 });
-      expect(status()).toBe('추정 기준 2옥 미 · E4 · 맞아요');
+      const E4_REFERENCE = { midi: 64, kind: 'manual' } as const;
+      hold(app, 0, 300, 'E4', 0, E4_REFERENCE, { sourceTimeSec: 0 });
+      expect(status()).toBe('목표 2옥 미 · E4 · 맞아요');
 
       app.setPracticePass(2, 3);
       app.setReferenceSemitoneShift(0, 1);
-      hold(app, 350, 350, 'E4', 0, E4_ESTIMATE, { sourceTimeSec: 0 });
+      hold(app, 350, 350, 'E4', 0, E4_REFERENCE, { sourceTimeSec: 0 });
 
-      expect(status()).toBe('추정 기준 2옥 미 · E4 · 맞아요');
+      expect(status()).toBe('목표 2옥 미 · E4 · 맞아요');
     });
 
     it('starts the verdict over when the pitch monitor starts again after a failure', () => {
@@ -1025,99 +1024,8 @@ describe('practice pitch display', () => {
     });
   });
 
-  describe('short automatic-analysis reference excursions (redesign §5-4, §9.6)', () => {
-    // E4 every 0.15 s with one 0.15 s +12 semitone blip at 1.05 s.
-    const BLIP_INDEX = 7;
-    function reference(blipMidi: number | null): ReferencePitchEvent[] {
-      return Array.from({ length: 21 }, (_, index): ReferencePitchEvent => ({
-        timeSec: Number((index * 0.15).toFixed(3)),
-        midi: index === BLIP_INDEX ? blipMidi : 64,
-        origin: 'analysis',
-        confidence: 0.9
-      }));
-    }
-    const WITH_BLIP = reference(76);
-    const WITHOUT_BLIP = reference(null);
-
-    /** Sings E4 from source time 0.6 s to 1.5 s, across the blip. */
-    function singAcrossBlip(app: ReturnType<typeof renderApp>): void {
-      for (let index = 0; index <= 18; index += 1) {
-        app.setLivePitch(voiced(index * 50, 'E4', { sourceTimeSec: Number((0.6 + index * 0.05).toFixed(3)) }));
-      }
-    }
-
-    /** Sings E4 from source time 0.6 s to 1.1 s, stopping inside the blip. */
-    function singIntoBlip(app: ReturnType<typeof renderApp>): void {
-      for (let index = 0; index <= 10; index += 1) {
-        app.setLivePitch(voiced(index * 50, 'E4', { sourceTimeSec: Number((0.6 + index * 0.05).toFixed(3)) }));
-      }
-    }
-
-    async function practiceView(
-      events: readonly ReferencePitchEvent[],
-      sing: (app: ReturnType<typeof renderApp>) => void = singAcrossBlip
-    ) {
-      const target = document.createElement('div');
-      document.body.append(target);
-      const saved = createTemplate({ referencePitches: [...events] });
-      const app = renderApp(target, { onOpenTemplate: async () => saved });
-      app.setTemplates([saved]);
-      click(target, '[data-template-id="template-1"]');
-      await vi.waitFor(() => expect(target.querySelector('[data-reference-curve]')).not.toBeNull());
-      sing(app);
-      const view = {
-        reference: target.querySelector('[data-reference-curve]')?.innerHTML,
-        axis: axisLabels(target, '[data-pitch-axis]')
-      };
-      target.remove();
-      return view;
-    }
-
-    it('draws the Practice reference line with the blip as no reference, while the stored template keeps it', async () => {
-      const filtered = await practiceView(WITH_BLIP);
-      const blipFree = await practiceView(WITHOUT_BLIP);
-
-      expect(filtered.reference).toContain('<path');
-      expect(filtered.reference).toBe(blipFree.reference);
-      expect(WITH_BLIP[BLIP_INDEX].midi).toBe(76);
-    });
-
-    it('fits the Practice viewport as if the blip were not there', async () => {
-      const filtered = await practiceView(WITH_BLIP);
-      const blipFree = await practiceView(WITHOUT_BLIP);
-
-      expect(blipFree.axis).toEqual(expectedAxis('ko', C4_TO_C5));
-      expect(filtered.axis).toEqual(blipFree.axis);
-    });
-
-    it('fits the Practice viewport after a key shift as if the blip were not there', async () => {
-      const shiftInsideBlip = (app: ReturnType<typeof renderApp>): void => {
-        singIntoBlip(app);
-        app.setReferenceSemitoneShift(2);
-      };
-      const filtered = await practiceView(WITH_BLIP, shiftInsideBlip);
-      const blipFree = await practiceView(WITHOUT_BLIP, shiftInsideBlip);
-
-      // The shifted blip would be F#5, above the C4–C5 window the sung E4 keeps.
-      expect(blipFree.axis).toEqual(expectedAxis('ko', C4_TO_C5));
-      expect(filtered.axis).toEqual(blipFree.axis);
-    });
-
-    // Redesign §4 R1-4: the automatic reference of a visit arrives with its stored events, blip included; the lane drops it.
-    it('keeps the lane filtered when the automatic reference arrives with the blip', async () => {
-      const saved = createTemplate({ referencePitches: WITHOUT_BLIP.slice(0, 1) });
-      const app = renderApp(root, { onOpenTemplate: async () => saved });
-      app.setTemplates([saved]);
-      click(root, '[data-template-id="template-1"]');
-      await vi.waitFor(() => expect(root.querySelector('[data-reference-curve]')).not.toBeNull());
-
-      app.setPracticeReference('template-1', WITH_BLIP);
-      singAcrossBlip(app);
-
-      expect(root.querySelector('[data-reference-curve]')?.innerHTML).toBe((await practiceView(WITHOUT_BLIP)).reference);
-    });
-
-    // A reference made for another song (one left before its analysis ended) never draws in the song Practice shows.
+  describe('a reference that arrives while practising (redesign §6 R3-5)', () => {
+    // A reference made for another song never draws in the song Practice shows.
     it('ignores a reference that arrives for another song than the one Practice shows', async () => {
       const saved = createTemplate({ referencePitches: [{ timeSec: 0, midi: 64, origin: 'manual' }] });
       const app = renderApp(root, { onOpenTemplate: async () => saved });
@@ -1125,12 +1033,10 @@ describe('practice pitch display', () => {
       click(root, '[data-template-id="template-1"]');
       await vi.waitFor(() => expect(root.querySelector('[data-reference-curve]')).not.toBeNull());
       const shown = root.querySelector('[data-reference-curve]')?.innerHTML;
-      expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
 
-      app.setPracticeReference('another-song', [{ timeSec: 0, midi: 67, origin: 'analysis', confidence: 0.9 }, { timeSec: 4, midi: 69, origin: 'analysis', confidence: 0.9 }]);
+      app.setPracticeReference('another-song', [{ timeSec: 0, midi: 67, origin: 'take' }, { timeSec: 4, midi: 69, origin: 'take' }]);
 
       expect(root.querySelector('[data-reference-curve]')?.innerHTML).toBe(shown);
-      expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
     });
   });
 
@@ -1193,8 +1099,7 @@ describe('practice pitch display', () => {
             return timeSec;
           },
           midi: 60 + (index % 5),
-          origin: 'analysis',
-          confidence: 0.9
+          origin: 'manual'
         };
       });
       const app = await openReferencePractice(events);

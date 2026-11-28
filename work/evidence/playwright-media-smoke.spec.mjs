@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { entrancesEnded } from './entrances.mjs';
 import { stepHighestNoteTo, stepUntil } from './sheet-steppers.mjs';
+import { giveSongReference, manualReference } from './manual-reference.mjs';
 import { openSavedWarmup, SAVED_WARMUP } from './saved-warmup.mjs';
 import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
@@ -470,106 +471,23 @@ test('records a generated warm-up with fake microphone and camera devices', asyn
   await expect(savedRow).toHaveCount(1);
 });
 
-// Redesign §4 R1-4 automatic reference: a song opened without a reference is analysed on the device at once, and
-// its result shows in the lane with the estimate badge and is stored with the song.
-test('shows the estimated-reference badge in the lane after the automatic analysis of a song opened without one', async ({ page }) => {
+// Redesign §4 R1-4 자동 기준 분석 제거: a song is never analysed. A song opened from a file has no reference in its lane, no
+// badge and no progress on the status line, S4a has no row that makes a reference again, and nothing is stored for it.
+test('never analyses a song opened without a reference, and offers no way to make one', async ({ page }) => {
   await page.goto('/');
-  await addSong(page, 'public/audio/piano/kawai-c4.mp3');
-
-  await expect(page.locator('[data-practice-lane] [data-reference-estimate-badge]')).toHaveText('추정 기준', { timeout: 20_000 });
-  await expect.poll(async () => (await storedReferences(page))[0]?.length ?? 0).toBeGreaterThan(0);
-  expect((await storedReferences(page))[0].every((event) => event.origin === 'analysis')).toBe(true);
-});
-
-// Redesign §4 R1-4: the automatic analysis takes the whole song, whatever the range is, and keeps the song's timeline.
-test('analyses the whole song automatically and keeps the absolute timeline position of its notes', async ({ page }) => {
-  await page.goto('/');
-  await addSong(page, { name: 'six-second-tone.wav', mimeType: 'audio/wav', buffer: createToneWav(6) });
-
-  await expect.poll(async () => (await storedReferences(page))[0]?.length ?? 0, { timeout: 20_000 }).toBeGreaterThan(0);
-  const voiced = (await storedReferences(page))[0].filter((event) => event.midi !== null).map((event) => event.timeSec);
-  expect(Math.min(...voiced)).toBeLessThan(0.5);
-  expect(Math.max(...voiced)).toBeGreaterThan(5);
-  expect(Math.max(...voiced)).toBeLessThanOrEqual(6);
-});
-
-/**
- * Lets the test park the local analysis at the event-loop yield after its batches (a zero-delay timeout called while
- * the status line shows a progress of at least `window.__parkAnalysisAt`), so it is still running when the test
- * looks, whatever the machine's load. `__releaseAnalysis` stops parking and runs the parked yields.
- */
-async function parkAnalysisYields(page) {
-  await page.addInitScript(() => {
-    const timeout = window.setTimeout.bind(window);
-    const parked = [];
-    const shownProgress = () => /^기준 만드는 중 (\d+)%$/.exec(document.querySelector('.practice-screen > .practice-message')?.textContent ?? '')?.[1];
-    window.setTimeout = (handler, delay, ...args) => {
-      const progress = shownProgress();
-      if (!delay && progress !== undefined && window.__parkAnalysisAt !== undefined && Number(progress) >= window.__parkAnalysisAt) {
-        parked.push(() => handler(...args));
-        return 0;
-      }
-      return timeout(handler, delay, ...args);
-    };
-    window.__releaseAnalysis = () => {
-      window.__parkAnalysisAt = undefined;
-      parked.splice(0).forEach((run) => run());
-    };
-  });
-}
-
-// Redesign §4 R1-4: the status line says "기준 만드는 중 n%" while the analysis runs, the page stays responsive, and S4a's
-// "기준 다시 만들기" is off with the progress until it ends. The analysis is parked at its first yield and released; a
-// 10 ms heartbeat notes the progress it sees above the released one, and once it has ticked at two growing progresses
-// below 100% it parks the analysis 2 points further on, so the rerun is looked at while the analysis still runs. The
-// heartbeat only counts ticks at progresses the analysis reached after the release, never ticks during a park.
-test('paints the automatic analysis progress, keeps the page heartbeat responsive and turns the rerun off while it runs, for a long local source', async ({ page }) => {
-  await parkAnalysisYields(page);
-  await page.addInitScript(() => {
-    window.__parkAnalysisAt = 0;
-  });
-  await page.goto('/');
-  await page.evaluate(() => {
-    window.__analysisHeartbeatProgresses = [];
-    window.__analysisHeartbeatTimer = window.setInterval(() => {
-      const shown = /^기준 만드는 중 (\d+)%$/.exec(document.querySelector('.practice-screen > .practice-message')?.textContent ?? '')?.[1];
-      if (window.__analysisReleasedAt === undefined || window.__analysisParkedAgainAt !== undefined || shown === undefined) {
-        return;
-      }
-      const progress = Number(shown);
-      const seen = window.__analysisHeartbeatProgresses;
-      if (progress > window.__analysisReleasedAt && progress < 100 && progress > (seen.at(-1) ?? -1)) {
-        seen.push(progress);
-      }
-      if (seen.length >= 2) {
-        window.__analysisParkedAgainAt = progress + 2;
-        window.__parkAnalysisAt = progress + 2;
-      }
-    }, 10);
-  });
   await addSong(page, { name: 'two-minute-tone.wav', mimeType: 'audio/wav', buffer: createToneWav(2 * 60) });
+  await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('[data-action="toggle-playback"]')).toBeEnabled();
+  // The time an analysis took to show its first progress, and then some.
+  await page.waitForTimeout(2_000);
 
-  const status = page.locator('.practice-screen > .practice-message');
-  await expect(status).toHaveText(/^기준 만드는 중 (?:[1-9]|[1-9]\d)%$/, { timeout: 15_000 });
-  await page.evaluate(() => {
-    window.__analysisReleasedAt = Number(/(\d+)%/.exec(document.querySelector('.practice-screen > .practice-message')?.textContent ?? '')?.[1] ?? 0);
-    window.__releaseAnalysis();
-  });
-  await expect.poll(() => page.evaluate(() => window.__analysisParkedAgainAt ?? null), { timeout: 10_000 }).not.toBeNull();
-  const parkedAgainAt = await page.evaluate(() => window.__analysisParkedAgainAt);
-  expect(parkedAgainAt).toBeLessThan(100);
-  await expect(status).toHaveText(`기준 만드는 중 ${parkedAgainAt}%`);
-
+  await expect(page.locator('.practice-screen > .practice-message')).toHaveText('');
+  await expect(page.locator('[data-reference-estimate-badge]')).toHaveCount(0);
+  await expect(page.locator('[data-reference-curve]')).toHaveCount(0);
+  expect(await storedReferences(page)).toEqual([[]]);
   await openPracticeSettings(page);
-  const rerun = page.locator('[data-action="rerun-reference-analysis"]');
-  await expect(rerun).toHaveText('기준 다시 만들기');
-  await expect(rerun).toBeDisabled();
-  await expect(page.locator('[data-rerun-progress]')).toHaveText(/^기준 만드는 중 \d+%$/);
-
-  await page.evaluate(() => window.__releaseAnalysis());
-  await expect(rerun).toBeEnabled({ timeout: 30_000 });
-  await expect(page.locator('[data-rerun-progress]')).toHaveText('');
-  await page.evaluate(() => window.clearInterval(window.__analysisHeartbeatTimer));
+  await expect(page.locator('[data-action="rerun-reference-analysis"]')).toHaveCount(0);
+  await expect(page.locator('[data-rerun-progress]')).toHaveCount(0);
 });
 
 // Redesign §4 R1-4: a song is renamed in My songs (S4a has no name field any more) and Practice shows the new name.
@@ -865,7 +783,7 @@ const KOREAN_NOTE_NAMES = { 'A♯4': '2옥 라♯ · A♯4', 'C♯6': '4옥 도�
 // The real empty, voiced and target states (redesign §5-3 R1-2: no status without a target, the target alone
 // before a verdict, the target with one of the four steps or an octave notice), plus one deliberately over-wide
 // status that has to wrap inside its pill. The steady states are the input states, the empty pill and every
-// verdict up to the longest (estimate + target + step): none of them changes the heading height. Beside the note
+// verdict up to the longest (target + step): none of them changes the heading height. Beside the note
 // the status never makes the heading taller than the note (Practice feedback 14), so there the octave notices
 // keep the height too; stacked, a notice wider than the column may wrap onto further lines.
 function pitchHeadingStates(copy, notes) {
@@ -875,10 +793,8 @@ function pitchHeadingStates(copy, notes) {
   const octaves = [];
   for (const note of notes) {
     steady.push([note, '']);
-    for (const label of [copy.target, copy.estimate]) {
-      steady.push([note, `${label} ${note}`], ...steps.map((step) => [note, `${label} ${note} · ${step}`]));
-      octaves.push([note, `${label} ${note} · ${copy.octaveAbove}`], [note, `${label} ${note} · ${copy.octaveBelow}`]);
-    }
+    steady.push([note, `${copy.target} ${note}`], ...steps.map((step) => [note, `${copy.target} ${note} · ${step}`]));
+    octaves.push([note, `${copy.target} ${note} · ${copy.octaveAbove}`], [note, `${copy.target} ${note} · ${copy.octaveBelow}`]);
   }
   states.push(...octaves, ...steady.slice(2));
   const longest = states.map(([, status]) => status).reduce((widest, status) => (status.length > widest.length ? status : widest));
@@ -889,13 +805,9 @@ function pitchHeadingStates(copy, notes) {
 // updater cannot interleave. The heading sits above the chart (redesign §5-1 R1-1, amended 2026-11-09): the note
 // stays on one unclipped line, the status wraps inside its pill and shows unless it is empty (§5-3 R1-2), both stay
 // inside the lane, and no text that keeps the heading height moves or resizes the chart; a stacked status that wraps
-// moves the chart down below it, which the chart test after this one checks. Every pair is measured again with the
-// estimate badge beside the note in the heading's first row, as an automatic-analysis song shows it: the badge stays
-// unclipped beside the note, inside the lane, and the heading keeps the height it has without the badge. Stacked,
-// the note at its natural width and the badge leave at least 12 px of the column spare, so glyph metrics a few
-// pixels wider than macOS's (Linux Chromium measured the badge row up to about 6 px wider) cannot clip the note.
-async function laneHeadingLayout(page, { states, steady, besideOnly, overWide }, badgeText) {
-  return page.evaluate(async ({ pairs, steadyPairs, besidePairs, wide, badgeLabel }) => {
+// moves the chart down below it, which the chart test after this one checks.
+async function laneHeadingLayout(page, { states, steady, besideOnly, overWide }) {
+  return page.evaluate(async ({ pairs, steadyPairs, besidePairs, wide }) => {
     await document.fonts.ready;
     const problems = [];
     const lane = document.querySelector('[data-practice-lane]');
@@ -918,14 +830,12 @@ async function laneHeadingLayout(page, { states, steady, besideOnly, overWide },
     const keptPairs = getComputedStyle(heading).flexDirection === 'row' ? [...steadyPairs, ...besidePairs] : steadyPairs;
     const kept = new Set(keptPairs.map((pair) => pair.join('\n')));
     const stacked = getComputedStyle(heading).flexDirection === 'column';
-    const minimumBadgeRowSpare = 12;
-    const measure = (badge) => {
-      const suffix = badge ? ' with the estimate badge' : '';
+    const measure = () => {
       for (const [noteText, statusText] of [...pairs, wide]) {
         note.textContent = noteText;
         status.textContent = statusText;
-        const label = `"${noteText}" + "${statusText}"${suffix}`;
-        const elements = [['heading', heading], ['note', note], ['status', status], ...(badge ? [['badge', badge]] : [])];
+        const label = `"${noteText}" + "${statusText}"`;
+        const elements = [['heading', heading], ['note', note], ['status', status]];
         for (const [name, element] of elements) {
           const box = element.getBoundingClientRect();
           if (box.left < columnLeft - 0.5 || box.right > columnRight + 0.5) {
@@ -949,20 +859,6 @@ async function laneHeadingLayout(page, { states, steady, besideOnly, overWide },
         if (visibility !== (statusText === '' ? 'hidden' : 'visible')) {
           problems.push(`${label}: the status pill is ${visibility}`);
         }
-        if (badge) {
-          const badgeBox = badge.getBoundingClientRect();
-          if (badgeBox.top >= noteBox.bottom || badgeBox.bottom <= noteBox.top || badgeBox.left < noteBox.right - 0.5) {
-            problems.push(`${label}: the badge [${badgeBox.left.toFixed(1)}, ${badgeBox.top.toFixed(1)}, ${badgeBox.right.toFixed(1)}, ${badgeBox.bottom.toFixed(1)}] is not beside the note`);
-          }
-          if (badge.scrollWidth > badge.clientWidth + 0.5) {
-            problems.push(`${label}: badge text ${badge.scrollWidth} px is clipped in its ${badge.clientWidth} px box`);
-          }
-          const rowGap = parseFloat(getComputedStyle(badge.parentElement).columnGap);
-          const spare = columnRight - columnLeft - note.scrollWidth - rowGap - badgeBox.width;
-          if (stacked && spare < minimumBadgeRowSpare) {
-            problems.push(`${label}: the note (${note.scrollWidth} px) and the badge (${badgeBox.width.toFixed(1)} px) leave ${spare.toFixed(1)} px of the ${(columnRight - columnLeft).toFixed(1)} px column spare, under ${minimumBadgeRowSpare} px`);
-          }
-        }
         const box = chart.getBoundingClientRect();
         if (kept.has(`${noteText}\n${statusText}`) && ['top', 'left', 'width', 'height'].some((side) => Math.abs(box[side] - chartBox[side]) > 0.5)) {
           problems.push(`${label}: the chart moved to ${box.width.toFixed(1)}×${box.height.toFixed(1)} at (${box.left.toFixed(1)}, ${box.top.toFixed(1)})`);
@@ -973,33 +869,25 @@ async function laneHeadingLayout(page, { states, steady, besideOnly, overWide },
         }
       }
     };
-    measure(null);
-    // The heading is as high for every steady state, with the badge or without it, as for the waiting state at
-    // this width; beside the note, for the octave notices too.
+    measure();
+    // The heading is as high for every steady state as for the waiting state at this width; beside the note, for the
+    // octave notices too.
     [note.textContent, status.textContent] = steadyPairs[0];
     const steadyHeight = heading.getBoundingClientRect().height;
-    const measureSteady = (suffix) => {
+    const measureSteady = () => {
       for (const [noteText, statusText] of keptPairs) {
         note.textContent = noteText;
         status.textContent = statusText;
         const height = heading.getBoundingClientRect().height;
         if (Math.abs(height - steadyHeight) > 0.5) {
-          problems.push(`"${noteText}" + "${statusText}"${suffix}: the heading is ${height.toFixed(1)} px high, not ${steadyHeight.toFixed(1)} px`);
+          problems.push(`"${noteText}" + "${statusText}": the heading is ${height.toFixed(1)} px high, not ${steadyHeight.toFixed(1)} px`);
         }
       }
     };
-    measureSteady('');
-    const badge = document.createElement('span');
-    badge.className = 'lane-badge';
-    badge.dataset.referenceEstimateBadge = '';
-    badge.textContent = badgeLabel;
-    note.after(badge);
-    measure(badge);
-    measureSteady(' with the estimate badge');
-    badge.remove();
+    measureSteady();
     [note.textContent, status.textContent] = original;
     return { problems, overWideWrapped };
-  }, { pairs: states, steadyPairs: steady, besidePairs: besideOnly, wide: overWide, badgeLabel: badgeText });
+  }, { pairs: states, steadyPairs: steady, besidePairs: besideOnly, wide: overWide });
 }
 
 // One test per locale: each walks some 107 widths, and the six together came close to one test's time on a slow runner.
@@ -1047,7 +935,7 @@ for (const [locale, copy] of Object.entries(pitchHeadingCopy.locales)) {
     let overWideWrapped = false;
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
-      const layout = await laneHeadingLayout(page, states, copy.estimate);
+      const layout = await laneHeadingLayout(page, states);
       overWideWrapped ||= layout.overWideWrapped;
       problems.push(...layout.problems.map((problem) => `${locale} ${width} px: ${problem}`));
     }
@@ -1059,11 +947,11 @@ for (const [locale, copy] of Object.entries(pitchHeadingCopy.locales)) {
 }
 
 // Redesign §5-1 R1-1 (amended 2026-11-09): the note and the verdict sit in the lane heading, and the chart and its
-// axis names start below it, so nothing in the heading covers what the chart draws. A song with an automatic
+// axis names start below it, so nothing in the heading covers what the chart draws. A song with a manual
 // reference plays in a fixed G3–G4 range while the microphone alternates C4 (a curve) with G5 (a triangle at the
 // top edge), so the chart holds axis names and lines, the live curve, edge triangles, the reference line and the
-// upcoming blocks. At every width each heading state, with the estimate badge and without it, is injected and
-// measured in one synchronous pass against the chart box and every element the chart draws.
+// upcoming blocks. At every width each heading state is injected and measured in one synchronous pass against the
+// chart box and every element the chart draws.
 function laneChartContentProblems(page, { states, overWide }) {
   return page.evaluate(({ pairs }) => {
     const problems = [];
@@ -1071,7 +959,6 @@ function laneChartContentProblems(page, { states, overWide }) {
     const heading = lane.querySelector('.lane-heading');
     const note = heading.querySelector('[data-live-note]');
     const status = heading.querySelector('[data-live-status]');
-    const badge = heading.querySelector('[data-reference-estimate-badge]');
     const chart = lane.querySelector('[data-lane-chart-box]');
     const svg = chart.querySelector('[data-lane-chart]');
     const original = [note.textContent, status.textContent];
@@ -1079,11 +966,11 @@ function laneChartContentProblems(page, { states, overWide }) {
     const overlaps = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
     const describe = (element) => `${element.tagName.toLowerCase()}${element.textContent ? ` "${element.textContent}"` : ''}`;
     const drawn = [...svg.querySelectorAll('text, path, rect, polygon, circle, line')];
-    const measure = (suffix) => {
+    const measure = () => {
       for (const [noteText, statusText] of pairs) {
         note.textContent = noteText;
         status.textContent = statusText;
-        const label = `"${noteText}" + "${statusText}"${suffix}`;
+        const label = `"${noteText}" + "${statusText}"`;
         const chartBox = chart.getBoundingClientRect();
         const parts = [heading, ...heading.querySelectorAll('*')].map((element) => [element, element.getBoundingClientRect()]);
         for (const [element, box] of parts) {
@@ -1099,10 +986,7 @@ function laneChartContentProblems(page, { states, overWide }) {
         }
       }
     };
-    measure(' with the estimate badge');
-    badge.remove();
-    measure('');
-    heading.querySelector('.lane-note-row').append(badge);
+    measure();
     [note.textContent, status.textContent] = original;
     return problems;
   }, { pairs: [...states, overWide] });
@@ -1156,7 +1040,7 @@ test('starts the lane chart and everything it draws below the heading from 320 p
     await addSong(page, { name: 'tone.wav', mimeType: 'audio/wav', buffer: createToneWav(12, 220) });
     await expect(page.locator('[data-microphone-gate]')).toHaveCount(0, { timeout: 15_000 });
     await expect(page.locator('[data-action="toggle-playback"]')).toBeEnabled();
-    await expect(page.locator('[data-reference-estimate-badge]')).toHaveCount(1, { timeout: 20_000 });
+    await giveSongReference(page, manualReference([57, 59], 6));
     await openPracticeSettings(page);
     await stepHighestNoteTo(page, /(^|· )G4$/);
     await closeSheet(page);

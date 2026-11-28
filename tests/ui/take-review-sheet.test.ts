@@ -207,7 +207,7 @@ describe('the graph, the long notes and the details', () => {
     expect(render(modelOf(reviewOf([], { reference: [{ timeSec: A, midi: 60 }, { timeSec: A + 0.5, midi: 62 }, { timeSec: A + 1, midi: 60 }, { timeSec: A + 1.5, midi: 62 }] }))).querySelector('[data-review-long-notes]')).toBeNull();
   });
 
-  it('puts the share within 25 cents and the mean in the details, with the estimate line only for an automatic reference', () => {
+  it('puts the share within 25 cents and the mean in the details, with no line about an automatic estimate', () => {
     const manual = render(modelOf(stable()));
     const details = manual.querySelector('[data-review-details]');
     expect(details).not.toBeNull();
@@ -216,8 +216,10 @@ describe('the graph, the long notes and the details', () => {
     expect(text(details as Element, '[data-take-summary-on-target]')).toBe(takeSummaryCopy('ko').onTarget(Math.floor(stable().detail?.onTargetPercent ?? 0)));
     expect(text(details as Element, '[data-take-summary-mean]')).toBe(takeSummaryCopy('ko').meanDeviation(stable().detail?.meanDeviationCents ?? 0));
     expect(manual.querySelector('[data-review-estimate]')).toBeNull();
+    // A take whose reference copy still holds automatic events says nothing about an estimate either.
     const analysed = reviewOf([], { reference: [{ timeSec: A, midi: 60, origin: 'analysis' }] });
-    expect(text(render(modelOf(analysed)), '[data-review-estimate]')).toBe('기준선은 자동 분석 추정이에요');
+    expect(render(modelOf(analysed)).querySelector('[data-review-estimate]')).toBeNull();
+    expect(render(modelOf(analysed)).textContent).not.toContain('자동 분석');
     expect(render(modelOf(stable(), { detailsOpen: true })).querySelector('[data-review-details]')?.hasAttribute('open')).toBe(true);
   });
 

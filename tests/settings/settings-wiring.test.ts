@@ -311,7 +311,7 @@ describe('one runtime locale shared by the settings and practice wiring', () => 
     const practice = createPracticeWiring({
       store,
       fetchYouTubeTitle: async () => null,
-      audio: { load: async () => 0, unload: () => undefined, preflightPitchShift: async () => ({ enabled: true, reason: null, standardPlaybackEnabled: true }), analyzeReferencePitches: async () => [] },
+      audio: { load: async () => 0, unload: () => undefined, preflightPitchShift: async () => ({ enabled: true, reason: null, standardPlaybackEnabled: true }) },
       session: {
         playbackState: 'idle',
         setTemplate: () => undefined,

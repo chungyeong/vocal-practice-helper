@@ -54,7 +54,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-/** A mono float WAV of consecutive tones, so the local analysis finds one reference note per tone. */
+/** A mono float WAV of consecutive tones, one per 1.5 s. */
 function createMelodyWav(frequenciesHz, secondsPerNote = 1.5) {
   const sampleRate = 8_000;
   const samples = Math.round(sampleRate * secondsPerNote * frequenciesHz.length);
@@ -446,38 +446,29 @@ test('plays a song picked from the Home file tile within two app taps', async ({
   await expect(page.locator('[data-sheet-layer]:not([hidden])')).toHaveCount(0);
 });
 
-// Redesign §4 R1-4 automatic reference: the reference made on the first open is stored, so the song shows it after a
-// reload without analysing again; the resume card names the song, its range and its key.
-test('keeps the automatic reference and the resume card of a fresh melody song after a reload', async ({ page }) => {
+// Redesign §4 R1-4 자동 기준 분석 제거: a fresh melody song has no reference, stays without one after a reload and is not
+// analysed when it is opened again from the resume card, which names the song, its range and its key.
+test('keeps a fresh melody song without a reference after a reload, and its resume card', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/');
   await addSong(page, MELODY);
-  await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[data-reference-estimate-badge]')).toHaveCount(0);
+  await expect(page.locator('.practice-screen > .practice-message')).toHaveText('');
   await page.locator('[data-action="open-library"]').click();
 
-  // The result is stored on the song: one song, with the reference events the analysis found.
-  await expect.poll(async () => (await storedReferenceCounts(page))[0] ?? 0, { timeout: 10_000 }).toBeGreaterThan(0);
-  const [stored] = await storedReferenceCounts(page);
+  expect(await storedReferenceCounts(page)).toEqual([0]);
 
   await page.reload();
-  expect(await storedReferenceCounts(page)).toEqual([stored]);
   await expect(page.locator('[data-resume-name]')).toHaveText('melody');
   await expect(page.locator('[data-resume-range]')).toHaveText('곡 전체');
   await expect(page.locator('[data-resume-summary]')).toHaveText('원키');
-  await page.evaluate(() => {
-    window.__analysing = false;
-    new MutationObserver(() => {
-      if (document.querySelector('.practice-screen > .practice-message')?.textContent?.includes('기준 만드는 중')) {
-        window.__analysing = true;
-      }
-    }).observe(document.body, { childList: true, subtree: true, characterData: true });
-  });
   await page.locator('[data-action="resume-practice"]').click();
 
-  await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible();
+  await expect(page.locator('[data-practice-screen]')).toBeVisible();
   await page.waitForTimeout(1_000);
-  expect(await page.evaluate(() => window.__analysing)).toBe(false);
-  expect(await storedReferenceCounts(page)).toEqual([stored]);
+  await expect(page.locator('.practice-screen > .practice-message')).toHaveText('');
+  await expect(page.locator('[data-reference-estimate-badge]')).toHaveCount(0);
+  expect(await storedReferenceCounts(page)).toEqual([0]);
 });
 
 // Redesign §4 R1-4: while a picked file is prepared, no tile, tab, row, resume, Settings or back is taken, and the
@@ -624,42 +615,6 @@ test('keeps the open row and the name being typed, with an open composition, whe
   await expect(field).toHaveValue('새 이름 하');
   await field.press('Enter');
   await expect(page.locator('[data-song-name]')).toHaveText('새 이름 하');
-});
-
-// Redesign §4 R1-4 자동 기준 분석 and §5-5 R1-3: the reference made while a section name is being composed shows at
-// once and leaves the field, its focus and the open composition as they were. The melody is long, so the analysis is
-// still running when the composition opens.
-test('keeps a section name being composed in the range sheet when the automatic reference is ready', async ({ page }) => {
-  test.setTimeout(120_000);
-  const longMelody = {
-    name: 'long-melody.wav',
-    mimeType: 'audio/wav',
-    buffer: createMelodyWav(Array.from({ length: 390 }, (_, index) => [220, 247, 262, 294, 330][index % 5]))
-  };
-  await page.goto('/');
-  await addSong(page, longMelody);
-  await expect(page.locator('[data-microphone-gate]')).toHaveCount(0);
-  await page.locator('[data-action="open-range-sheet"]').click();
-  const field = page.locator('[name="section-new-name"]');
-  await field.focus();
-  // A property, not an attribute: a redraw of the sheet would bring a new field without it.
-  await field.evaluate((input) => {
-    input.keptProbe = true;
-  });
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Input.insertText', { text: '구간' });
-  await cdp.send('Input.imeSetComposition', { text: 'ㅎ', selectionStart: 1, selectionEnd: 1 });
-  await expect(page.locator('[data-reference-estimate-badge]')).toHaveCount(0);
-  await expect(page.locator('.practice-screen > .practice-message')).toHaveText(/^기준 만드는 중 \d+%$/);
-
-  await expect(page.locator('[data-reference-estimate-badge]')).toBeVisible({ timeout: 90_000 });
-
-  await expect(page.locator('.practice-screen > .practice-message')).toHaveText('');
-  expect(await page.evaluate(() => document.activeElement?.keptProbe === true)).toBe(true);
-  await expect(page.locator('[data-sheet-layer="range"]')).toBeVisible();
-  await cdp.send('Input.imeSetComposition', { text: '후', selectionStart: 1, selectionEnd: 1 });
-  await cdp.send('Input.insertText', { text: '후' });
-  await expect(field).toHaveValue('구간후');
 });
 
 // Redesign 2026-11 §6 R4: the Home tile opens the warm-up program; the built-in warm-up of an earlier version stays stored

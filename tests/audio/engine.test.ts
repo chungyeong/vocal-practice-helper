@@ -95,33 +95,6 @@ describe('local source playback segments', () => {
     expect(peaks).toEqual([0.4, 0.6, 0.8, 0.9]);
   });
 
-  it('analyzes only the already-decoded local source without loading another file', async () => {
-    const sampleRate = 44_100;
-    const samples = new Float32Array(sampleRate);
-    for (let index = 0; index < samples.length; index += 1) {
-      samples[index] = 0.4 * Math.sin((2 * Math.PI * 440 * index) / sampleRate);
-    }
-    const engine = new LocalAudioEngine() as unknown as {
-      decodedSource: { sampleRate: number; length: number; numberOfChannels: number; getChannelData(channel: number): Float32Array } | null;
-      analyzeReferencePitches?: () => Promise<Array<{ midi: number | null; origin?: string }>>;
-    };
-    engine.decodedSource = {
-      sampleRate,
-      length: samples.length,
-      numberOfChannels: 1,
-      getChannelData: () => samples
-    };
-
-    expect(typeof engine.analyzeReferencePitches).toBe('function');
-    if (!engine.analyzeReferencePitches) {
-      return;
-    }
-
-    const events = await engine.analyzeReferencePitches();
-
-    expect(events.some((event) => event.midi === 69 && event.origin === 'analysis')).toBe(true);
-  });
-
   it('keeps only the current local shifted render and rejects an invalid render before playback', () => {
     const cache = new PreparedShiftCache<object>();
     const segment = { startSec: 12, durationSec: 8 };

@@ -126,15 +126,13 @@ const harness = vi.hoisted(() => ({
   failPlaybackSaves: false,
   /** The real store under the one main.ts opened, for a test to read back what was saved. */
   realStore: null as LocalPracticeStore | null,
-  /** Every reference analysis main.ts started on the song audio engine; each waits until the test settles it. */
+  /** Every reference analysis main.ts started on the song audio engine: the app analyses no song, so a test expects none. */
   analyses: [] as Array<{
     signal: AbortSignal | undefined;
     onProgress: ((progress: { completedFrames: number; totalFrames: number; ratio: number }) => void) | undefined;
     resolve(events: ReferencePitchEvent[]): void;
     reject(error: unknown): void;
   }>,
-  /** While set, saving the reference of a song fails. */
-  failReferenceSaves: false,
   /** While set, saving the recent practice time of a template fails. */
   failLastPracticedWrites: false,
   /** While set, listing the templates fails. */
@@ -575,12 +573,6 @@ vi.mock('../src/storage/local-store', async (importOriginal) => {
             }
             return real.updateTemplatePlayback(...args);
           },
-          updateTemplateReferencePitches: async (...args: Parameters<LocalPracticeStore['updateTemplateReferencePitches']>) => {
-            if (harness.failReferenceSaves) {
-              throw new Error(INTERNAL_ERROR_TEXT);
-            }
-            return real.updateTemplateReferencePitches(...args);
-          },
           updateTemplateLastPracticedAt: async (...args: Parameters<LocalPracticeStore['updateTemplateLastPracticedAt']>) => {
             if (harness.failLastPracticedWrites) {
               throw new Error(INTERNAL_ERROR_TEXT);
@@ -640,7 +632,7 @@ function songTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTempla
     loopCount: 1,
     restSeconds: 0,
     tempoRate: 1,
-    referencePitches: [{ timeSec: 0, midi: 69, origin: 'analysis', confidence: 0.9 }],
+    referencePitches: [{ timeSec: 0, midi: 69, origin: 'manual' }],
     createdAt: 11,
     updatedAt: 11,
     ...overrides
@@ -881,7 +873,6 @@ beforeEach(() => {
   harness.failPlaybackSaves = false;
   harness.realStore = null;
   harness.analyses = [];
-  harness.failReferenceSaves = false;
   harness.failLastPracticedWrites = false;
   harness.failTemplateLists = false;
   harness.failRepeatSaves = false;
@@ -1313,7 +1304,7 @@ describe('main.ts: one target per frame for Practice, the overlay and the stored
     vi.unstubAllGlobals();
   });
 
-  it('judges a song frame against its estimated reference note in Practice, on the overlay and in the stored recording', async () => {
+  it('judges a song frame against its reference note in Practice, on the overlay and in the stored recording', async () => {
     // jsdom's Blob does not survive fake-indexeddb's structured clone; Node's does.
     vi.stubGlobal('Blob', NodeBlob);
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:bootstrap-take');
@@ -1341,7 +1332,7 @@ describe('main.ts: one target per frame for Practice, the overlay and the stored
     expect(harness.frameTargetCalls - resolvedBefore).toBe(1);
     // Practice names the same target at once and gives its verdict after a stable 0.25 s (redesign §5-3
     // R1-2); the overlay keeps judging each frame.
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Target A4');
     const overlayTexts: string[] = [];
     const context = {
       fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: 'left',
@@ -1352,13 +1343,13 @@ describe('main.ts: one target per frame for Practice, the overlay and the stored
       }
     };
     recordingOptions.drawPitchOverlay?.(context as unknown as CanvasRenderingContext2D, 640, 360);
-    expect(overlayTexts).toContain('Estimated reference A4 · high');
+    expect(overlayTexts).toContain('Target A4 · high');
 
     harness.songPassEnds.at(-1)?.();
     await takeSheetShown(root);
 
     const stored = await (recordingOptions.sink as LocalPracticeStore).getRecording(recordingOptions.recordingId);
-    expect(stored?.pitchSamples).toEqual([expect.objectContaining({ note: 'A4', cents: 48, target: { midi: 69, kind: 'estimate' } })]);
+    expect(stored?.pitchSamples).toEqual([expect.objectContaining({ note: 'A4', cents: 48, target: { midi: 69, kind: 'manual' } })]);
   });
 
   function songAudio() {
@@ -1393,21 +1384,21 @@ describe('main.ts: one target per frame for Practice, the overlay and the stored
   it('follows the song source position from one reference note to the next', async () => {
     vi.stubGlobal('Blob', NodeBlob);
     harness.templates = [warmupTemplate(), songTemplate({
-      referencePitches: [{ timeSec: 0, midi: 69, origin: 'analysis', confidence: 0.9 }, { timeSec: 1, midi: 71, origin: 'analysis', confidence: 0.9 }]
+      referencePitches: [{ timeSec: 0, midi: 69, origin: 'manual' }, { timeSec: 1, midi: 71, origin: 'manual' }]
     })];
     const root = await boot();
     const report = await openSong(root);
 
     songAudio().playbackPositionSec = 0.2;
     reportHeld(report, 5_000, 'A4');
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4 · on pitch');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Target A4 · on pitch');
 
     songAudio().playbackPositionSec = 1.5;
     report(voicedFrame(5_300, 'A4'));
     // A new target clears the verdict at once.
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Target B4');
     reportHeld(report, 5_350, 'A4');
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4 · other note');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Target B4 · other note');
 
     songAudio().playbackPositionSec = null;
     report(voicedFrame(5_650, 'A4'));
@@ -1421,7 +1412,7 @@ describe('main.ts: one target per frame for Practice, the overlay and the stored
     vi.stubGlobal('Blob', NodeBlob);
     harness.templates = [warmupTemplate(), songTemplate({
       tempoRate: 0.5,
-      referencePitches: [{ timeSec: 0, midi: 69, origin: 'analysis', confidence: 0.9 }, { timeSec: 1, midi: 71, origin: 'analysis', confidence: 0.9 }]
+      referencePitches: [{ timeSec: 0, midi: 69, origin: 'manual' }, { timeSec: 1, midi: 71, origin: 'manual' }]
     })];
     const root = await boot();
     const report = await openSong(root);
@@ -1453,7 +1444,7 @@ describe('main.ts: one target per frame for Practice, the overlay and the stored
     reportHeld(report, 6_000, 'B4');
 
     // Active +2 on A4 is B4; the queued +3 (C5) applies only from the next pass.
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4 · on pitch');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Target B4 · on pitch');
   });
 });
 
@@ -1602,7 +1593,7 @@ describe('main.ts: the practice range fine-tune (Practice range fine-tune 3, 4, 
     vi.stubGlobal('Blob', NodeBlob);
     harness.templates = [warmupTemplate(), songTemplate({
       segment: { startSec: 0.5, endSec: 3, sourceDurationSec: 30 },
-      referencePitches: [{ timeSec: 0, midi: 69, origin: 'analysis', confidence: 0.9 }, { timeSec: 1, midi: 71, origin: 'analysis', confidence: 0.9 }]
+      referencePitches: [{ timeSec: 0, midi: 69, origin: 'manual' }, { timeSec: 1, midi: 71, origin: 'manual' }]
     })];
     const root = await boot();
     await openSongPractice(root);
@@ -1620,17 +1611,17 @@ describe('main.ts: the practice range fine-tune (Practice range fine-tune 3, 4, 
 
     harness.audioEngines[0].playbackPositionSec = 1.05;
     reportHeld(9_000, 494, 'B4');
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4 · on pitch');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Target B4 · on pitch');
     harness.audioEngines[0].playbackPositionSec = 0.95;
     reportHeld(9_300, 440, 'A4');
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4 · on pitch');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Target A4 · on pitch');
   });
 
   it('keeps reference notes at their absolute source times after a move', async () => {
     vi.stubGlobal('Blob', NodeBlob);
     harness.templates = [warmupTemplate(), songTemplate({
       segment: { startSec: 0.5, endSec: 3, sourceDurationSec: 30 },
-      referencePitches: [{ timeSec: 0, midi: 69, origin: 'analysis', confidence: 0.9 }, { timeSec: 1, midi: 71, origin: 'analysis', confidence: 0.9 }]
+      referencePitches: [{ timeSec: 0, midi: 69, origin: 'manual' }, { timeSec: 1, midi: 71, origin: 'manual' }]
     })];
     const root = await boot();
     await openSongPractice(root);
@@ -1648,13 +1639,13 @@ describe('main.ts: the practice range fine-tune (Practice range fine-tune 3, 4, 
     harness.audioEngines[0].playbackPositionSec = 1.5;
     reportHeld(report, 7_000, 494, 'B4');
 
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference B4 · on pitch');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Target B4 · on pitch');
     await goHome(root);
     await openSongPractice(root);
     await vi.waitFor(() => expect(startedMonitor().onPitch).not.toBeNull());
     harness.audioEngines[0].playbackPositionSec = 0.7;
     reportHeld(startedMonitor().onPitch, 8_000, 440, 'A4');
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference A4 · on pitch');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Target A4 · on pitch');
   });
 });
 
@@ -3009,16 +3000,101 @@ describe('main.ts: the Android app shell wiring (Redesign 2026-11 §9.1, §9.2)'
   });
 });
 
-// Redesign 2026-11 §4 "R1-4 구현 기준": through the real app and wiring, an opened song without a reference is
-// analysed with progress on the status line, its result is saved and shown at once, leaving Practice stops it, the
-// recent practice time is saved for songs and warm-ups, and free sing records a take without a song.
-describe('main.ts: the automatic reference, the recent practice time and free sing (redesign §4 R1-4)', () => {
-  const MELODY: ReferencePitchEvent[] = [
-    { timeSec: 1, midi: 60, origin: 'analysis', confidence: 0.9 },
-    { timeSec: 2, midi: 62, origin: 'analysis', confidence: 0.9 },
-    { timeSec: 3, midi: null, origin: 'analysis' }
+// Redesign 2026-11 §4 "R1-4 구현 기준" 자동 기준 분석 제거: through the real store, wiring and app, no song is analysed,
+// and a song whose stored events were all automatic ones is a song without a reference.
+describe('main.ts: no automatic reference (redesign §4 R1-4)', () => {
+  const ANALYSED: ReferencePitchEvent[] = [
+    { timeSec: 0, midi: 69, origin: 'analysis', confidence: 0.9 },
+    { timeSec: 1, midi: 71, origin: 'analysis', confidence: 0.9 }
   ];
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function openSongOf(referencePitches: ReferencePitchEvent[]): Promise<{ root: HTMLElement; report: (pitch: DetectedPitch) => void }> {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ referencePitches })];
+    const root = await boot();
+    click(root, '[data-action="open-template"][data-template-id="s1"]');
+    await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
+    await vi.waitFor(() => expect(startedMonitor().onPitch).not.toBeNull());
+    const report = startedMonitor().onPitch;
+    if (!report) {
+      throw new Error('the pitch monitor was started without a frame callback');
+    }
+    return { root, report };
+  }
+
+  function heldFrame(timestampMs: number): DetectedPitch {
+    return { timestampMs, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true };
+  }
+
+  it('starts no analysis and shows no progress for a song without a reference, even once it plays', async () => {
+    const { root } = await openSongOf([]);
+    await settle();
+    expect(practiceMessage(root)).toBe('');
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
+    click(root, '[data-action="toggle-playback"]');
+    await vi.waitFor(() => expect(root.querySelector<HTMLElement>('[data-action="toggle-playback"]')?.dataset.playbackState).toBe('playing'));
+    await settle();
+
+    expect(harness.analyses).toEqual([]);
+    expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'playing', { pass: 1 }));
+    expect(root.querySelector('[data-practice-failure]')?.textContent ?? '').toBe('');
+  });
+
+  it('offers no rerun of an analysis in the practice settings', async () => {
+    const { root } = await openSongOf([]);
+
+    click(root, '[data-action="open-practice-settings"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-sheet="practice-settings"]')).not.toBeNull());
+
+    expect(root.querySelector('[data-action="rerun-reference-analysis"]')).toBeNull();
+    expect(root.querySelector('[data-rerun-progress]')).toBeNull();
+  });
+
+  it('treats a song whose stored events were all automatic ones as a song without a reference', async () => {
+    const { root, report } = await openSongOf(ANALYSED);
+    songAudioOf().playbackPositionSec = 0.2;
+    for (let offsetMs = 0; offsetMs <= 250; offsetMs += 50) {
+      report(heldFrame(5_000 + offsetMs));
+    }
+
+    expect(harness.analyses).toEqual([]);
+    expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
+    expect(root.querySelector('[data-reference-blocks] [data-reference-block]')).toBeNull();
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('');
+    click(root, '[data-action="open-practice-settings"]');
+    await vi.waitFor(() => expect(root.querySelector('[data-sheet="practice-settings"]')).not.toBeNull());
+    expect(root.querySelector('[data-action="rerun-reference-analysis"]')).toBeNull();
+    // The stored record is not rewritten.
+    expect(await harness.realStore?.getTemplate('s1')).toMatchObject({ referencePitches: [] });
+  });
+
+  it('still judges a song against its manual reference', async () => {
+    const { root, report } = await openSongOf([{ timeSec: 0, midi: 69, origin: 'manual' }, ...ANALYSED]);
+    songAudioOf().playbackPositionSec = 0.2;
+    for (let offsetMs = 0; offsetMs <= 250; offsetMs += 50) {
+      report(heldFrame(5_000 + offsetMs));
+    }
+
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Target A4 · on pitch');
+    expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
+  });
+
+  function songAudioOf() {
+    if (harness.audioEngines.length !== 1) {
+      throw new Error(`expected one song audio engine, found ${harness.audioEngines.length}`);
+    }
+    return harness.audioEngines[0];
+  }
+});
+
+// Redesign 2026-11 §4 "R1-4 구현 기준": through the real app and wiring, the recent practice time is saved for songs and
+// warm-ups, and free sing records a take without a song.
+describe('main.ts: the recent practice time and free sing (redesign §4 R1-4)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -3033,122 +3109,7 @@ describe('main.ts: the automatic reference, the recent practice time and free si
   async function openFreshSong(root: HTMLElement): Promise<void> {
     click(root, '[data-action="open-template"][data-template-id="s1"]');
     await vi.waitFor(() => expect(currentView(root)).toBe('practice'));
-    await vi.waitFor(() => expect(harness.analyses).toHaveLength(1));
   }
-
-  async function play(root: HTMLElement): Promise<void> {
-    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-playback"]')?.disabled).toBe(false));
-    click(root, '[data-action="toggle-playback"]');
-    await vi.waitFor(() => expect(root.querySelector<HTMLElement>('[data-action="toggle-playback"]')?.dataset.playbackState).toBe('playing'));
-  }
-
-  function analysis(index = 0) {
-    const started = harness.analyses[index];
-    if (!started?.onProgress || !started.signal) {
-      throw new Error(`analysis ${index} was not started with progress and an abort signal`);
-    }
-    return { ...started, onProgress: started.onProgress, signal: started.signal };
-  }
-
-  function progressText(percent: number): string {
-    return uiFeedbackMessage('en', 'reference-analysis-progress', { percent });
-  }
-
-  async function storedReference(): Promise<ReferencePitchEvent[] | undefined> {
-    return (await harness.realStore?.getTemplate('s1'))?.referencePitches;
-  }
-
-  function voicedFrame(timestampMs: number, note: string): DetectedPitch {
-    return { timestampMs, frequencyHz: 262, note, cents: 0, confidence: 0.9, voiced: true };
-  }
-
-  it('shows the progress on the status line, lets the playing notice win, and shows it again when a microphone failure stops playback without stopping the analysis (k, o)', async () => {
-    const root = await bootWithFreshSong();
-    await openFreshSong(root);
-    expect(practiceMessage(root)).toBe(progressText(0));
-
-    analysis().onProgress({ completedFrames: 25, totalFrames: 100, ratio: 0.25 });
-    expect(practiceMessage(root)).toBe(progressText(25));
-    await play(root);
-    expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'playing', { pass: 1 }));
-    analysis().onProgress({ completedFrames: 50, totalFrames: 100, ratio: 0.5 });
-    expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'playing', { pass: 1 }));
-
-    startedMonitor().onFailure?.(new Error(INTERNAL_ERROR_TEXT));
-    await vi.waitFor(() => expect(root.querySelector<HTMLElement>('[data-action="toggle-playback"]')?.dataset.playbackState).toBe('idle'));
-
-    expect(practiceMessage(root)).toBe(progressText(50));
-    expect(analysis().signal.aborted).toBe(false);
-  });
-
-  it('saves the result and shows the estimate badge, the reference and the target of the pass playing now (b)', async () => {
-    const root = await bootWithFreshSong();
-    await openFreshSong(root);
-    await play(root);
-    expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
-    expect(root.querySelector('[data-reference-blocks]')).toBeNull();
-
-    analysis().resolve(MELODY);
-
-    await vi.waitFor(() => expect(root.querySelector('[data-reference-estimate-badge]')).not.toBeNull());
-    expect(root.querySelector('[data-reference-blocks]')).not.toBeNull();
-    expect(root.querySelector<HTMLElement>('[data-action="toggle-playback"]')?.dataset.playbackState).toBe('playing');
-    await vi.waitFor(async () => expect(await storedReference()).toEqual(MELODY));
-    harness.audioEngines[0].playbackPositionSec = 1.5;
-    startedMonitor().onPitch?.(voicedFrame(7_000, 'C4'));
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference C4');
-  });
-
-  it('saves a result of gaps only and shows the song as one without a reference (n)', async () => {
-    const root = await bootWithFreshSong();
-    await openFreshSong(root);
-    const gaps: ReferencePitchEvent[] = [{ timeSec: 1, midi: null, origin: 'analysis' }, { timeSec: 2, midi: null, origin: 'analysis' }];
-
-    analysis().resolve(gaps);
-
-    await vi.waitFor(async () => expect(await storedReference()).toEqual(gaps));
-    expect(practiceMessage(root)).toBe('');
-    expect(root.querySelector('[data-reference-estimate-badge]')).toBeNull();
-    expect(root.querySelector('[data-reference-blocks]')).toBeNull();
-  });
-
-  it('keeps the shown reference when its save fails and says so on the failure line, through two repeat saves (j)', async () => {
-    const root = await bootWithFreshSong();
-    harness.failReferenceSaves = true;
-    await openFreshSong(root);
-
-    analysis().resolve(MELODY);
-    await vi.waitFor(() => expect(root.querySelector('[data-practice-failure]')?.textContent).toBe(uiFeedbackMessage('en', 'reference-save-failed')));
-    expect(root.querySelector('[data-reference-estimate-badge]')).not.toBeNull();
-    await pickLoopCount(root, 2);
-    await vi.waitFor(async () => expect((await harness.realStore?.getTemplate('s1'))?.loopCount).toBe(2));
-    await pickLoopCount(root, 3);
-    await vi.waitFor(async () => expect((await harness.realStore?.getTemplate('s1'))?.loopCount).toBe(3));
-    await settle();
-
-    expect(root.querySelector('[data-reference-estimate-badge]')).not.toBeNull();
-    expect(root.querySelector('[data-reference-blocks]')).not.toBeNull();
-    harness.audioEngines[0].playbackPositionSec = 1.5;
-    startedMonitor().onPitch?.(voicedFrame(7_000, 'C4'));
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Estimated reference C4');
-    // The lane still draws the upcoming notes of the reference in use (D4 at 2 s).
-    expect([...root.querySelectorAll('[data-reference-blocks] [data-reference-block]')].map((block) => block.getAttribute('data-midi'))).toContain('62');
-    expect(await storedReference()).toEqual([]);
-    expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
-  });
-
-  it('stops the analysis and saves nothing when the student ends practice (k)', async () => {
-    const root = await bootWithFreshSong();
-    await openFreshSong(root);
-
-    click(root, '[data-action="open-library"]');
-    await vi.waitFor(() => expect(currentView(root)).toBe('home'));
-    expect(analysis().signal.aborted).toBe(true);
-    analysis().resolve(MELODY);
-    await settle();
-
-    expect(await storedReference()).toEqual([]);
-  });
 
   it('saves the recent practice time of an opened warm-up and of an opened song (m)', async () => {
     const root = await bootWithFreshSong();
@@ -3163,6 +3124,9 @@ describe('main.ts: the automatic reference, the recent practice time and free si
     await openFreshSong(root);
 
     await vi.waitFor(async () => expect((await harness.realStore?.getTemplate('s1'))?.lastPracticedAt).toBe(9_000));
+    // A song without a reference is not analysed, and it keeps none.
+    expect(harness.analyses).toEqual([]);
+    expect((await harness.realStore?.getTemplate('s1'))?.referencePitches).toEqual([]);
   });
 
   it('says on the warm-up\'s failure line that the recent practice time was not saved', async () => {
@@ -4317,10 +4281,10 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
 describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
   const SECTION = { startSec: 5, endSec: 12, sourceDurationSec: 30 };
   const REFERENCE: ReferencePitchEvent[] = [
-    { timeSec: 0, midi: 60, origin: 'analysis', confidence: 0.9 },
-    { timeSec: 6, midi: 62, origin: 'analysis', confidence: 0.9 },
-    { timeSec: 9, midi: 64, origin: 'analysis', confidence: 0.9 },
-    { timeSec: 15, midi: 65, origin: 'analysis', confidence: 0.9 }
+    { timeSec: 0, midi: 60, origin: 'manual' },
+    { timeSec: 6, midi: 62, origin: 'manual' },
+    { timeSec: 9, midi: 64, origin: 'manual' },
+    { timeSec: 15, midi: 65, origin: 'manual' }
   ];
   const NOT_SAVED = practiceRuntimeMessage('en', 'take-not-saved');
   const ON_IDLE = practiceRuntimeMessage('en', 'record-on-idle');
@@ -4592,20 +4556,6 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
       tempoRate: 0.75,
       reference: [expect.objectContaining({ timeSec: 6 }), expect.objectContaining({ timeSec: 9 })]
     });
-  });
-
-  it('keeps the reference of the take as it was when the take started, though the reference is rebuilt during it', async () => {
-    const root = await boot();
-    await recordTake(root);
-
-    harness.appOptions?.onRerunReferenceAnalysis?.();
-    await vi.waitFor(() => expect(harness.analyses).toHaveLength(1));
-    harness.analyses[0].resolve([{ timeSec: 5.5, midi: 40, origin: 'analysis', confidence: 0.9 }]);
-    await settle();
-    endPass();
-    await takeSheetShown(root);
-
-    expect((await savedTake()).take?.reference.map((event) => event.midi)).toEqual([60, 62, 64]);
   });
 
   it('measures where the pass started in the audio from the start of the recording', async () => {
