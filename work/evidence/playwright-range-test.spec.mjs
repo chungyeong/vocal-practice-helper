@@ -852,6 +852,9 @@ test.describe('six languages at 320 px', () => {
       await singComfortable(page, G4, 67);
       await page.evaluate((hz) => window.__tone(hz), A4);
       await expect(page.locator('[data-range-strain]')).toBeVisible({ timeout: 10_000 });
+      // Silence at once: A4 held 1.0 s would become comfortable and the page would change under the checks below.
+      await page.evaluate(() => window.__tone(0));
+      await expect(page.locator('[data-range-strain]')).toBeVisible();
       await check('stage 2 with a note and a strain note', { one: ['.range-now-note', '.range-now-hold'], two: ['.range-summary-value'] });
       const done = await page.locator('[data-action="range-done"]').boundingBox();
       expect(done.y + done.height, `${locale}: the button is in view without scrolling`).toBeLessThanOrEqual(568);
