@@ -1,4 +1,4 @@
-import { isUnplayableTemplate, type PracticeTemplate } from '../storage/local-store';
+import type { PracticeTemplate } from '../storage/local-store';
 import { truncateCodePoints } from './sections';
 
 /** The longest song name in code points (redesign §4 R1-4 곡 추가, 이름 바꾸기). */
@@ -20,6 +20,12 @@ export function recentOrder(templates: readonly PracticeTemplate[]): PracticeTem
   return [...templates].sort((left, right) =>
     recentTime(right) - recentTime(left) || left.name.localeCompare(right.name)
   );
+}
+
+/** Whether the player last could not play the video of a template: a YouTube song with the unplayable mark. */
+export function isUnplayableTemplate(template: PracticeTemplate): boolean {
+  const source = template.source;
+  return source.kind === 'youtube' && (source.unplayable === 'removed' || source.unplayable === 'blocked');
 }
 
 /**

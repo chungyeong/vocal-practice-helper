@@ -1,8 +1,8 @@
 import { filterMrCatalog, type MrCatalogItem } from '../catalog/mr-catalog';
-import { recentOrder, relativeDayLabel } from '../domain/library';
+import { isUnplayableTemplate, recentOrder, relativeDayLabel } from '../domain/library';
 import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
 import { libraryCopy, mrCatalogCopy, practiceScreenCopy, youtubeCopy, type AppLocale, type LibraryCopy } from '../i18n/catalog';
-import { isUnplayableTemplate, isYouTubeTemplate, type PracticeTemplate, type RecordingSummary } from '../storage/local-store';
+import { isYouTubeTemplate, type PracticeTemplate, type RecordingSummary } from '../storage/local-store';
 import { bottomSheetMarkup } from './bottom-sheet';
 import { songFileInputMarkup, sourceBadgeText } from './home-screen';
 import { emptyStateMarkup } from './empty-state';

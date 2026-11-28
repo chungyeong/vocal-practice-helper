@@ -1,8 +1,8 @@
 import { findMatchingSection } from '../domain/sections';
-import { recentSongs } from '../domain/library';
+import { isUnplayableTemplate, recentSongs } from '../domain/library';
 import { practiceRange } from '../domain/models';
 import { libraryCopy, nativeAdCopy, sectionCopy, uiFeedbackMessage, youtubeCopy, type AppLocale, type LibraryCopy } from '../i18n/catalog';
-import { isUnplayableTemplate, isYouTubeTemplate, type PracticeTemplate } from '../storage/local-store';
+import { isYouTubeTemplate, type PracticeTemplate } from '../storage/local-store';
 import { bottomSheetMarkup } from './bottom-sheet';
 import { emptyStateMarkup } from './empty-state';
 import { escapeAttribute, escapeHtml, rangeText } from './practice-screen';
