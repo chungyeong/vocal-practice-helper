@@ -25,7 +25,7 @@ export interface PracticeWiringDependencies {
   store: TemplateLoaderDependencies['store'] & Pick<
     LocalPracticeStore,
     | 'listTemplates' | 'deleteTemplate' | 'updateTemplateSegment' | 'updateTemplateSections' | 'updateTemplatePlayback'
-    | 'setLastPracticeTemplateId' | 'updateTemplateLastPracticedAt' | 'updateYouTubeSource'
+    | 'setLastPracticeTemplateId' | 'updateTemplateLastPracticedAt' | 'updateYouTubeSource' | 'updateTemplateWaveformPeaks'
     | 'replaceTemplateReferenceInSection' | 'removeTemplateReferenceOrigin'
   >;
   audio: TemplateLoaderDependencies['audio'];
@@ -108,7 +108,7 @@ export interface PracticeWiring {
  * What a change saves to its template: the range, the saved sections, the key or the tempo (redesign §5-5 R1-3), the
  * recent practice time (redesign §4 R1-4) or what the YouTube player or oEmbed told of a song.
  */
-type SaveKind = 'range' | 'sections' | 'key' | 'tempo' | 'last-practiced' | 'duration' | 'title';
+type SaveKind = 'range' | 'sections' | 'key' | 'tempo' | 'last-practiced' | 'duration' | 'title' | 'waveform';
 
 type SaveResult = PracticeTemplate | SavedWithStaleList | 'superseded';
 
@@ -142,7 +142,7 @@ function templateSavesOf(template: PracticeTemplate): TemplateSaves {
     storedSegment: template.segment,
     storedSemitoneShift: template.semitoneShift,
     storedTempoRate: template.tempoRate ?? 1,
-    latest: { range: 0, sections: 0, key: 0, tempo: 0, 'last-practiced': 0, duration: 0, title: 0 },
+    latest: { range: 0, sections: 0, key: 0, tempo: 0, 'last-practiced': 0, duration: 0, title: 0, waveform: 0 },
     pending: 0,
     settled: Promise.resolve()
   };
@@ -207,6 +207,14 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     audio: dependencies.audio,
     startPractice: dependencies.startPractice,
     locale: () => dependencies.runtimeLocale.current(),
+    // The loudness waveform of a song stored with another one (redesign §5-5 파형): saved through the song's saves; a
+    // failed save is not shown, and the next open saves it again.
+    saveWaveformPeaks: (template, peaks) => {
+      void queueSave(template.id, savesOf(template), 'waveform', () => store.updateTemplateWaveformPeaks(template.id, peaks), () => undefined, () => undefined)
+        .catch((error: unknown) => {
+          console.warn('Vocal Drill: the waveform of a song could not be saved', error);
+        });
+    },
     activateSong: (template, capability) => {
       view().setPitchShiftCapability(capability);
       requestedSemitone = template.semitoneShift;

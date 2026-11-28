@@ -674,6 +674,8 @@ input, select {
 .practice-temporary-back { flex: none; min-block-size: var(--control-height); padding-inline: var(--space-3); white-space: nowrap; }
 .practice-waveform { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; color: var(--color-focus-muted); }
 .practice-waveform rect { fill: currentColor; }
+/* Bars outside A–B are dimmed, so the range shows on the waveform (redesign §5-5 파형, 2026-11-28). */
+.practice-waveform rect[data-outside] { opacity: 0.3; }
 .practice-range-bar { position: absolute; inset-inline: 0; inset-block-start: 50%; block-size: 0.25rem; margin-block-start: -0.125rem; background: var(--color-focus-line); }
 .practice-range-window { position: absolute; inset-block: 0; border-inline: 0.125rem solid var(--color-focus-text); }
 .practice-range-window::before { position: absolute; inset: 0; background: var(--color-focus-graph); content: ""; opacity: 0.16; }

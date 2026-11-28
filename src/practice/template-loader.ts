@@ -13,7 +13,12 @@ export interface TemplateLoaderDependencies {
     /** Returns the stored YouTube song of the template's video, creating it from the given one when none is stored. */
     ensureYouTubeTemplate(template: PracticeTemplate): Promise<{ template: PracticeTemplate; created: boolean }>;
   };
-  audio: Pick<LocalAudioEngine, 'load' | 'unload' | 'getPitchShiftCapability'>;
+  audio: Pick<LocalAudioEngine, 'load' | 'unload' | 'getPitchShiftCapability'> & Partial<Pick<LocalAudioEngine, 'getWaveformPeaks'>>;
+  /**
+   * Saves the waveform of a decoded song whose stored waveform differs from it (redesign §5-5 파형, 2026-11-28), such
+   * as the peak waveform stored before the loudness waveform. A failed save is the saver's to report.
+   */
+  saveWaveformPeaks?(template: PracticeTemplate, peaks: number[]): void;
   /** Decodes, validates and saves a new song template (createStartPracticeHandler). */
   startPractice(input: PracticeStartInput): Promise<PracticeTemplate>;
   /** Makes a song template current: its decoded source and key/tempo capability are already loaded. */
@@ -91,12 +96,24 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
     dependencies.activateYouTubeSong(template);
   };
   // A decoded song opens at once with the static capability of the device; a render failing later disables key and tempo then.
-  const activateDecodedSong = (template: PracticeTemplate, isCurrent: () => boolean): PracticeTemplate | null => {
+  const activateDecodedSong = (template: PracticeTemplate, isCurrent: () => boolean, checkWaveform: boolean): PracticeTemplate | null => {
     if (!isCurrent()) {
       return null;
     }
-    dependencies.activateSong(template, dependencies.audio.getPitchShiftCapability());
-    return template;
+    const peaks = checkWaveform ? changedWaveform(template) : null;
+    const shown = peaks ? withWaveform(template, peaks) : template;
+    dependencies.activateSong(shown, dependencies.audio.getPitchShiftCapability());
+    // Saved after the activation, which starts the song's saves from what is stored.
+    if (peaks) {
+      dependencies.saveWaveformPeaks?.(template, peaks);
+    }
+    return shown;
+  };
+  // The waveform of a saved file song's decode when the stored one differs, such as the old peak waveform; else null.
+  const changedWaveform = (template: PracticeTemplate): number[] | null => {
+    const source = template.source;
+    const peaks = dependencies.audio.getWaveformPeaks?.();
+    return !peaks || source.kind === 'youtube' || samePeaks(source.waveformPeaks, peaks) ? null : peaks;
   };
 
   return {
@@ -133,14 +150,14 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
       if (!isCurrent()) {
         return null;
       }
-      return activateDecodedSong(template, isCurrent);
+      return activateDecodedSong(template, isCurrent, true);
     }),
     startPractice: (input) => runLatest(null, async (isCurrent) => {
       const template = await dependencies.startPractice(input);
       if (!isCurrent()) {
         return null;
       }
-      return activateDecodedSong(template, isCurrent);
+      return activateDecodedSong(template, isCurrent, false);
     }),
     addYouTubeSong: (song) => runLatest(null, async (isCurrent) => {
       const { template } = await dependencies.store.ensureYouTubeTemplate(song);
@@ -158,4 +175,13 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
       }
     }
   };
+}
+
+function samePeaks(stored: readonly number[] | undefined, decoded: readonly number[]): boolean {
+  return stored !== undefined && stored.length === decoded.length && stored.every((peak, index) => peak === decoded[index]);
+}
+
+function withWaveform(template: PracticeTemplate, peaks: number[]): PracticeTemplate {
+  const source = template.source;
+  return source.kind === 'youtube' ? template : { ...template, source: { ...source, waveformPeaks: peaks } };
 }

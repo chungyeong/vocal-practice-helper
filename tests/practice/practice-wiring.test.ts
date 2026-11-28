@@ -144,7 +144,8 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
       },
       ensureTemplate: async (template) => byId.get(template.id) ?? template,
       ensureYouTubeTemplate: noYouTubeSong,
-      updateYouTubeSource: noYouTubeSong
+      updateYouTubeSource: noYouTubeSong,
+      updateTemplateWaveformPeaks: noYouTubeSong
     },
     audio,
     session: options.session ?? session,
@@ -644,7 +645,8 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
         },
         ensureTemplate: async () => template,
         ensureYouTubeTemplate: noYouTubeSong,
-        updateYouTubeSource: noYouTubeSong
+        updateYouTubeSource: noYouTubeSong,
+        updateTemplateWaveformPeaks: noYouTubeSong
       },
       audio: { load: vi.fn(async () => 0), unload: vi.fn(), getPitchShiftCapability: vi.fn(() => ENABLED) },
       session: {
@@ -1512,7 +1514,8 @@ describe('saved sections, key and tempo saves and the last practice song (redesi
       },
       ensureTemplate: async (template) => records.get(template.id) ?? template,
       ensureYouTubeTemplate: noYouTubeSong,
-      updateYouTubeSource: noYouTubeSong
+      updateYouTubeSource: noYouTubeSong,
+      updateTemplateWaveformPeaks: noYouTubeSong
     };
     return {
       store,
@@ -2013,6 +2016,7 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       },
       ensureYouTubeTemplate: noYouTubeSong,
       updateYouTubeSource: noYouTubeSong,
+      updateTemplateWaveformPeaks: noYouTubeSong,
       listTemplates: async () => {
         if (options.failListTemplates) {
           throw new Error('list failed');

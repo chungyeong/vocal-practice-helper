@@ -305,6 +305,12 @@ export function updatePracticeMedia(root: HTMLElement, range: Segment | null, pl
   if (playhead) {
     playhead.style.left = share(playheadSec ?? range.startSec);
   }
+  // A bar outside A–B is dimmed (redesign §5-5 waveform, 2026-11-28); its middle decides.
+  const bars = root.querySelectorAll<SVGElement>('[data-waveform-peak]');
+  bars.forEach((bar, index) => {
+    const middleSec = ((index + 0.5) / bars.length) * range.sourceDurationSec;
+    bar.toggleAttribute('data-outside', middleSec < range.startSec || middleSec > range.endSec);
+  });
   for (const edge of ['start', 'end'] as const) {
     root.querySelector<HTMLElement>(`[data-range-handle="${edge}"]`)?.style.setProperty('--handle-at', share(edge === 'start' ? range.startSec : range.endSec));
     const tap = root.querySelector<HTMLElement>(`[data-action="tap-range-${edge}"]`);

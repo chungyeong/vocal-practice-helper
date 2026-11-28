@@ -208,7 +208,8 @@ function createPracticeFlow(templates: readonly PracticeTemplate[], options: Pra
     },
     ensureTemplate: async (template: PracticeTemplate): Promise<PracticeTemplate> => byId.get(template.id) ?? template,
     ensureYouTubeTemplate: noYouTubeSong,
-    updateYouTubeSource: noYouTubeSong
+    updateYouTubeSource: noYouTubeSong,
+    updateTemplateWaveformPeaks: noYouTubeSong
   };
   const audio = new LocalAudioEngine();
   let createdTemplates = 0;
