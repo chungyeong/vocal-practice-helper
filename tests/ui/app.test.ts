@@ -947,11 +947,11 @@ describe('local practice app views', () => {
     app.setPlaybackState('paused');
     expect(root.querySelector('[data-action="toggle-playback"]')?.textContent).toBe('Resume');
 
-    expect(root.querySelector('[data-live-note]')?.textContent).toBe('No pitch');
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Listening');
+    expect(root.querySelector('[data-live-note]')?.textContent).toBe('—');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Sing to see your pitch');
     app.setLivePitch({ note: '—', cents: 0, confidence: 0, voiced: false });
-    expect(root.querySelector('[data-live-note]')?.textContent).toBe('No pitch');
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Listening');
+    expect(root.querySelector('[data-live-note]')?.textContent).toBe('—');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Sing to see your pitch');
     app.setLivePitch({ note: '—', cents: 0, confidence: 0, voiced: false, inputLevel: 0.2 });
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Analysing');
     app.setLivePitch({ note: 'C4', cents: 5, confidence: 0.9, voiced: true });
@@ -978,13 +978,13 @@ describe('local practice app views', () => {
     const app = renderApp(root, { locale: 'es', languagePreference: 'es' } as Parameters<typeof renderApp>[1]);
     app.navigate('practice');
 
-    expect(root.querySelector('[data-live-note]')?.textContent).toBe('Sin tono');
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Esperando');
+    expect(root.querySelector('[data-live-note]')?.textContent).toBe('—');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Canta para ver tu tono');
     app.setLivePitch({ note: '—', cents: 0, confidence: 0, voiced: false, inputLevel: 0.2 });
-    expect(root.querySelector('[data-live-note]')?.textContent).toBe('Sin tono');
+    expect(root.querySelector('[data-live-note]')?.textContent).toBe('—');
     expect(root.querySelector('[data-live-status]')?.textContent).toBe('Analizando');
     app.setLivePitch({ note: '—', cents: 0, confidence: 0, voiced: false });
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Esperando');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('Canta para ver tu tono');
   });
 
   it('keeps the practice key labels in English after shift and reset actions', () => {
@@ -1198,7 +1198,7 @@ describe('local practice app views', () => {
 
     app.setLivePitch({ note: '—', cents: 0, confidence: 0, voiced: false });
 
-    expect(root.querySelector('[data-live-status]')?.textContent).toBe('입력 대기');
+    expect(root.querySelector('[data-live-status]')?.textContent).toBe('부르면 음이 보여요');
   });
 
   it('states that audible input is being analysed when no stable pitch is available yet', () => {

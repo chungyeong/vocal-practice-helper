@@ -96,7 +96,8 @@ import {
   type PracticeMicrophoneState,
   type PracticeSheet,
   type SectionPanelState,
-  BACK_ICON
+  BACK_ICON,
+  LANE_NO_NOTE
 } from './practice-screen';
 import { isShownThumbnail, requestThumbnails } from './song-artwork';
 import { adChoiceSheetMarkup, homeScreenMarkup, homeShowsYouTubeTitle, resumeSongOf, tabBarMarkup, type TabView } from './home-screen';
@@ -7325,13 +7326,13 @@ function updateLivePitch(
     return;
   }
   if (!pitch.voiced) {
-    note.textContent = localizeAppCopy(locale, S.notDetected);
+    showLaneNote(note, null, locale);
     if (status) {
-      status.textContent = localizeAppCopy(locale, (pitch.inputLevel ?? 0) >= 0.01 ? S.analysingPitch : S.waitingForInput);
+      status.textContent = localizeAppCopy(locale, (pitch.inputLevel ?? 0) >= 0.01 ? S.analysingPitch : S.singToSeePitch);
     }
     return;
   }
-  note.textContent = shownNote === null ? localizeAppCopy(locale, S.notDetected) : noteLabelInNotation(shownNote, locale, notation);
+  showLaneNote(note, shownNote === null ? null : noteLabelInNotation(shownNote, locale, notation), locale);
   if (!status) {
     return;
   }
@@ -7341,6 +7342,16 @@ function updateLivePitch(
     verdict: judgement.verdict,
     octave: judgement.octaveNotice
   });
+}
+
+/**
+ * Writes the note's name, or none: the Practice lane shows the muted dash (redesign §12-4 H3), any other note place
+ * (the warm-up program) still shows the catalog's not-detected word.
+ */
+function showLaneNote(note: HTMLElement, label: string | null, locale: AppLocale): void {
+  const lane = note.classList.contains('lane-note');
+  note.textContent = label ?? (lane ? LANE_NO_NOTE : localizeAppCopy(locale, S.notDetected));
+  note.toggleAttribute('data-live-note-empty', lane && label === null);
 }
 
 // The target note is projected like a live sample at the chart's current

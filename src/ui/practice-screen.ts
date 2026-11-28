@@ -333,6 +333,9 @@ export interface PracticeLaneOptions {
   microphone: PracticeMicrophoneState;
 }
 
+/** The note place of the lane while no note shows (redesign §12-4 H3): a dash, drawn muted, not a word. */
+export const LANE_NO_NOTE = '—';
+
 /**
  * The pitch lane: the heading with the big current note and the verdict, the chart
  * below it with the now line at two thirds, the rest display in its centre and, until the microphone is ready, the
@@ -344,7 +347,7 @@ export function practiceLaneMarkup(options: PracticeLaneOptions): string {
   const reference = options.drawsReference ? '<g data-reference-curve></g><g data-reference-blocks></g>' : '';
   const chart = `<div class="lane-chart-box" data-lane-chart-box><svg class="live-pitch-chart" data-lane-chart viewBox="0 0 ${options.laneSize.width} ${options.laneSize.height}" role="img" aria-label="${escapeAttribute(copy.laneAria)}"><g data-pitch-axis data-axis-viewport="${options.axisKey}">${options.axis}</g>${options.targetLane}${reference}<g data-live-curve></g><line class="lane-now" data-lane-now x1="${nowX}" x2="${nowX}" y1="${options.frame.top}" y2="${options.frame.top + options.frame.height}"/></svg></div>`;
   const rest = '<div class="lane-rest" data-rest-countdown hidden aria-live="polite"><strong class="lane-rest-note" data-rest-first-note hidden></strong><p data-rest-label></p></div>';
-  return `<section class="practice-lane" data-practice-lane><div class="lane-heading"><div class="lane-note-row"><strong class="lane-note" data-live-note>${S.notDetected}</strong></div><span class="status-pill" data-live-status>${S.waitingForInput}</span></div>${chart}${rest}${microphoneGateMarkup(options.locale, options.microphone)}</section>`;
+  return `<section class="practice-lane" data-practice-lane><div class="lane-heading"><div class="lane-note-row"><strong class="lane-note" data-live-note data-live-note-empty>${LANE_NO_NOTE}</strong></div><span class="status-pill" data-live-status>${S.singToSeePitch}</span></div>${chart}${rest}${microphoneGateMarkup(options.locale, options.microphone)}</section>`;
 }
 
 /**

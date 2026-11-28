@@ -310,6 +310,19 @@ describe('the warm-up program S9 in the app (redesign §6 R4)', () => {
       expect(emptyAfterMs).toBeLessThanOrEqual(540);
     });
 
+    // Redesign §12-4 H3 leaves the warm-up as it was: a voice that stops in the response says "감지 전" again, with no
+    // muted-dash mark of the Practice lane (review F1).
+    it('keeps saying "감지 전" after the voice stops in the response, unlike the Practice lane', async () => {
+      await intoFirstKey();
+      const responseFrom = await toResponse();
+      sing(0, responseFrom, responseFrom, responseFrom + 1_500);
+      for (let at = responseFrom + 1_500; at < responseFrom + 2_500; at += 20) {
+        starts[0].onPitch({ timestampMs: at, frequencyHz: 0, note: '—', cents: 0, confidence: 0, voiced: false });
+      }
+      expect(text('[data-live-note]')).toBe('감지 전');
+      expect(root.querySelector('[data-live-note]')?.hasAttribute('data-live-note-empty')).toBe(false);
+    });
+
     // Review finding: each note starts its verdict and octave count again, so the octave has to be read at once.
     it.each([[12, 'octave-above', 'high'], [-12, 'octave-below', 'low']] as const)('says a key sung %i semitones off is that octave, never on pitch or only a direction', async (offset, octave, direction) => {
       await intoFirstKey();

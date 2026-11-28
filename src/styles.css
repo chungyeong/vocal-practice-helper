@@ -719,12 +719,17 @@ input, select {
    A video that cannot play shows why in its place, wrapped and as high as its text and buttons need. */
 .practice-media-youtube { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 /* The column and the place take the screen's width; their 16:9 height never widens them past it. */
-.youtube-slot { display: grid; inline-size: calc(100% + 2 * var(--space-4)); min-inline-size: 0; min-block-size: 12.5rem; margin-inline: calc(var(--space-4) * -1); aspect-ratio: 16 / 9; background: var(--color-focus-status); }
-.practice-media-youtube:not([data-youtube-status="loading"]):not([data-youtube-status="ready"]) .youtube-slot { aspect-ratio: auto; }
+.youtube-slot { display: grid; inline-size: calc(100% + 2 * var(--space-4)); min-inline-size: 0; min-block-size: 12.5rem; margin-inline: calc(var(--space-4) * -1); aspect-ratio: 16 / 9; background: var(--color-focus-card); }
+/* Redesign §12-4 H3: a panel keeps the video's 16:9 slot, so nothing below moves; a longer sentence (a narrow screen,
+   a wider language) grows the slot to its content instead of overflowing it. */
+.practice-media-youtube:not([data-youtube-status="loading"]):not([data-youtube-status="ready"]) .youtube-slot { min-block-size: auto; }
 .youtube-panel { display: grid; align-content: center; gap: var(--space-3); padding: var(--space-4); }
 .youtube-panel-message { margin: 0; color: var(--color-ink); font-weight: 600; line-height: var(--leading-body); }
 .youtube-panel-hint, .practice-media-hint { margin: 0; color: var(--color-ink-muted); line-height: var(--leading-body); }
-.youtube-panel-actions { display: grid; gap: var(--space-2); }
+/* Redesign §12-4 H3: the MR search (or the re-paste hint, or the retry) spans the panel; another link and the own file
+   share the row below it. */
+.youtube-panel-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.youtube-panel-actions > :first-child { grid-column: 1 / -1; }
 .youtube-panel-actions .button { padding-block: var(--space-2); line-height: 1.3; }
 .youtube-player-host { position: fixed; z-index: 1; overflow: hidden; background: var(--color-focus-status); }
 .youtube-player-host[hidden] { display: none; }
@@ -757,6 +762,8 @@ input, select {
   .lane-heading .lane-note-row { flex: 0 0 auto; }
 }
 .lane-note { max-inline-size: 100%; overflow: hidden; font-size: var(--lane-note-size); font-weight: 700; letter-spacing: -0.04em; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+/* Redesign §12-4 H3: while no note shows the note place holds a muted dash, not a word. */
+.lane-note[data-live-note-empty] { color: var(--color-focus-muted); }
 /* A fixed line height keeps fallback glyphs such as ♯ from changing the pill height. */
 .lane-heading .status-pill { flex: 0 1 auto; max-inline-size: 100%; min-block-size: calc(1.4em + 2 * var(--space-2)); line-height: 1.4; white-space: normal; }
 /* A voiced frame without a target has no status (redesign §5-3 R1-2): the pill keeps its one-line height, unseen. */
