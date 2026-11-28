@@ -1334,12 +1334,12 @@ test('keeps a long song name on the top line in one line', async ({ page }) => {
   await createSongPractice(page, { source: { ...MELODY, name: 'A very long song name that would never fit on one line of a narrow phone screen.wav' } });
   await expect(page.locator('[data-practice-title]')).toHaveText('A very long song name that would never fit on one line of a narrow phone screen');
 
-  const lines = await page.locator('[data-practice-title]').evaluate((title) => {
+  // Polled: a render right after the open can replace the title, and a replaced one has no line boxes.
+  await expect.poll(() => page.locator('[data-practice-title]').evaluate((title) => {
     const range = document.createRange();
     range.selectNodeContents(title);
     return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
-  });
-  expect(lines).toBe(1);
+  })).toBe(1);
   const header = await page.locator('.practice-header').boundingBox();
   const back = await page.locator('.practice-header [data-action="open-library"]').boundingBox();
   expect(Math.abs(header.y + header.height / 2 - (back.y + back.height / 2))).toBeLessThanOrEqual(8);
