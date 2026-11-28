@@ -119,7 +119,7 @@ export function isYouTubeTemplate(template: PracticeTemplate): template is YouTu
 
 /** Whether the player last could not play the video of a template: a YouTube song with the unplayable mark. */
 export function isUnplayableTemplate(template: PracticeTemplate): boolean {
-  return isYouTubeTemplate(template) && template.source.unplayable !== undefined;
+  return isYouTubeTemplate(template) && (template.source.unplayable === 'removed' || template.source.unplayable === 'blocked');
 }
 
 export interface PracticeTemplate {

@@ -44,6 +44,11 @@ export interface PracticeWiringDependencies {
    * cut off (owner decision 2026-11-28). Without it no move waits.
    */
   takeInProgress?: () => boolean;
+  /**
+   * Whether a recording is held in Practice: a take that is prepared (the record mode on), starting or recording, or a
+   * recording of the whole song. A song is not deleted meanwhile, since its recording draft is deleted with it.
+   */
+  recordingOpen?: () => boolean;
   /** The current interface locale (warm-up default names). */
   runtimeLocale: Pick<RuntimeLocale, 'current'>;
   // The app view and the progress presenter are created after the handlers they
@@ -167,7 +172,8 @@ interface PracticeVisit {
 }
 
 function templateSavesOf(template: PracticeTemplate): TemplateSaves {
-  const unplayable = isYouTubeTemplate(template) ? template.source.unplayable ?? null : null;
+  const mark = isYouTubeTemplate(template) ? template.source.unplayable : undefined;
+  const unplayable = mark === 'removed' || mark === 'blocked' ? mark : null;
   return {
     storedSegment: template.segment,
     storedSemitoneShift: template.semitoneShift,
@@ -251,6 +257,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
         });
     },
     activateSong: (template, capability) => {
+      leaveNewSong((song) => song.templateId === template.id);
       view().setPitchShiftCapability(capability);
       requestedSemitone = template.semitoneShift;
       currentTemplate = template;
@@ -262,10 +269,12 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       }
     },
     activateWarmup: (template) => {
+      leaveNewSong();
       currentTemplate = template;
       setWarmupTarget(null);
     },
     activateYouTubeSong: (template, created) => {
+      leaveNewSong((song) => song.templateId === template.id);
       requestedSemitone = template.semitoneShift;
       currentTemplate = template;
       setWarmupTarget(null);
@@ -275,8 +284,6 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       }
       if (created && isYouTubeTemplate(template)) {
         newSong = { templateId: template.id, videoId: template.source.videoId, everPlayed: false };
-      } else if (newSong?.templateId !== template.id) {
-        newSong = null;
       }
     }
   });
@@ -543,10 +550,9 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     return true;
   };
   /**
-   * Ends the current Practice visit, if any, with the temporary range of it. A YouTube song this open stored whose video
-   * never started playing and became unplayable is deleted then (redesign §7 R2-1), unless `continues` says that the song is the
-   * one the student goes on with (the same song or video opened again); such a song is not deleted by an earlier end that
-   * is still waiting for its saves.
+   * Ends the current Practice visit, if any, with the temporary range of it, when an open of another thing begins. A song
+   * that `continues` names (the same song or video opened again) is no longer one to delete by an earlier end that is
+   * still waiting for its saves.
    */
   const endVisit = (continues?: (song: NewYouTubeSong) => boolean) => {
     visit = null;
@@ -558,13 +564,21 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
         }
       }
     }
+  };
+  /**
+   * Practice has left the YouTube song this open stored: it was left, or another song, a warm-up or free sing is
+   * open now (an open that only begins, and may fail, leaves nothing). The song whose video never started playing and
+   * became unplayable is deleted then (redesign §7 R2-1), unless `continues` names it as the one the student goes on with.
+   */
+  const leaveNewSong = (continues?: (song: NewYouTubeSong) => boolean) => {
     const ended = newSong;
-    if (ended && !continues?.(ended)) {
-      newSong = null;
-      const saves = templateSaves.get(ended.templateId);
-      if (saves?.requestedUnplayable && !ended.everPlayed) {
-        void discardUnplayableSong(ended, saves);
-      }
+    if (!ended || continues?.(ended)) {
+      return;
+    }
+    newSong = null;
+    const saves = templateSaves.get(ended.templateId);
+    if (saves?.requestedUnplayable && !ended.everPlayed) {
+      void discardUnplayableSong(ended, saves);
     }
   };
   /**
@@ -582,8 +596,8 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
         return;
       }
       const recordings = await store.listRecordings();
-      // A take still starting or recording may become a saved take of the song.
-      if (!discarding.has(templateId) || dependencies.takeInProgress?.() || recordings.some((recording) => recording.templateId === templateId)) {
+      // A recording held in Practice has its draft deleted with the song, and a take may become a saved take of it.
+      if (!discarding.has(templateId) || dependencies.recordingOpen?.() || recordings.some((recording) => recording.templateId === templateId)) {
         return;
       }
       await store.deleteTemplate(templateId);
@@ -819,6 +833,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     // Free sing has no song (redesign §4 R1-4 그냥 불러 보기): no frame gets a target and a take is saved without a song.
     onStartFreeSing: () => {
       endVisit();
+      leaveNewSong();
       loader.cancelPending();
       currentTemplate = null;
       setWarmupTarget(null);
@@ -856,6 +871,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
         return;
       }
       endVisit((song) => song.templateId === templateId);
+      leaveNewSong((song) => song.templateId === templateId);
       const opened: PracticeVisit = { templateId };
       visit = opened;
       saveLastPracticedAt(template, opened);
@@ -863,7 +879,10 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
         fetchMissingTitle(template);
       }
     },
-    onPracticeVisitEnded: () => endVisit(),
+    onPracticeVisitEnded: () => {
+      endVisit();
+      leaveNewSong();
+    },
     onSemitoneChange: (delta) => changeKey(Math.max(-12, Math.min(12, requestedSemitone + delta))),
     onResetSemitone: () => changeKey(0),
     onSemitoneSet: (semitoneShift) => changeKey(Math.max(-12, Math.min(12, Math.round(semitoneShift)))),

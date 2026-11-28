@@ -102,6 +102,12 @@ describe('recent songs without the unplayable ones (redesign §7 R2-1, 2026-11-2
     expect(recentSongs([youtube('ok', 5), template({ id: 'file', lastPracticedAt: 4 })], 3).map((entry) => entry.id)).toEqual(['ok', 'file']);
   });
 
+  it.each([null, 'unknown', 0, ''])('counts a stored mark of %j as no mark: only removed and blocked leave the recent songs', (garbage) => {
+    const marked = template({ id: 'odd', lastPracticedAt: 9, source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: '', durationSec: 0, blobKey: null, unplayable: garbage as never } });
+
+    expect(recentSongs([marked], 3).map((entry) => entry.id)).toEqual(['odd']);
+  });
+
   it('lists nothing when every song is unplayable', () => {
     expect(recentSongs([youtube('x', 5, 'blocked'), youtube('y', 4, 'removed')], 3)).toEqual([]);
   });

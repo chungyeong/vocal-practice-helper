@@ -792,6 +792,29 @@ describe('a pass from A to B', () => {
     expect(harness.playings).toBeGreaterThan(0);
   });
 
+  it('tells playing of a pass the app started with play(), not only of the student\'s taps', async () => {
+    const harness = await readyPlayer();
+    expect(harness.playings).toBe(0);
+
+    const started = harness.player.play({ segment: range(10, 20), tempoRate: 1, onEnded: vi.fn() });
+    await advance(1_000);
+
+    await expect(started).resolves.toBe('started');
+    expect(harness.playings).toBeGreaterThan(0);
+  });
+
+  it('tells no playing while another video than the song\'s plays in the player', async () => {
+    const harness = await readyPlayer();
+    void harness.player.play({ segment: range(10, 20), tempoRate: 1, onEnded: vi.fn() });
+    await advance(1_000);
+    const before = harness.playings;
+
+    harness.fake.last.switchTo(OTHER_VIDEO);
+    harness.fake.last.emit(YT_STATE.PLAYING);
+
+    expect(harness.playings).toBe(before);
+  });
+
   it('tells no playing for a video that tells ready and then an error, and none of an earlier mount', async () => {
     const harness = setup({ apiLoaded: true });
     harness.player.mount(harness.host, VIDEO, 'YouTube player');

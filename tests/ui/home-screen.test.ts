@@ -813,6 +813,18 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
       expect(element('[data-resume-card] [data-resume-name]').textContent).toBe('Video yt-1');
     });
 
+    it('shows no resume card, and not the next recent song, when the last practice song is unplayable and another song is playable', () => {
+      const app = mount({ lastPracticeTemplateId: 'bad' });
+      app.setTemplates([
+        youtubeSong('bad', { lastPracticedAt: 100, source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: 'T', durationSec: 200, blobKey: null, unplayable: 'blocked' } }),
+        createTemplate({ id: 'file', name: 'File', lastPracticedAt: 90 })
+      ]);
+
+      expect(root.querySelector('[data-resume-card]')).toBeNull();
+      expect(root.querySelector('[data-resume-empty]')).not.toBeNull();
+      expect(root.querySelector('[data-recent-songs] [data-template-id="file"]')).not.toBeNull();
+    });
+
     it('leaves an unplayable song out of the recent songs, the next songs fill in, and the song stays in the list it came from', () => {
       const app = mount({ lastPracticeTemplateId: 'file' });
       const unplayable = youtubeSong('bad', { lastPracticedAt: 100, source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: 'T', durationSec: 200, blobKey: null, unplayable: 'blocked' } });

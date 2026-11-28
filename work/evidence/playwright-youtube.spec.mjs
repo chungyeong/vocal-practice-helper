@@ -436,10 +436,23 @@ test('keeps a song that played before and was blocked later: out of Home, marked
   await page.locator('[data-song-row="yt-1"] [data-action="open-whole-song"]').click();
   await expect(page.locator('[data-youtube-player-host] iframe')).toHaveCount(1);
   await expect(page.locator('[data-youtube-panel]')).toHaveCount(0);
-  // Ready is not playing: the mark stays until the video plays.
+  // Ready is not playing: the mark stays in the store until the video plays.
   await waitForMicrophone(page);
+  const storedMark = () => page.evaluate(() => new Promise((resolve) => {
+    const opening = indexedDB.open('vocal-practice-helper');
+    opening.onsuccess = () => {
+      const reading = opening.result.transaction('templates').objectStore('templates').get('yt-1');
+      reading.onsuccess = () => {
+        opening.result.close();
+        resolve(reading.result.source.unplayable ?? null);
+      };
+    };
+  }));
+  await page.waitForTimeout(500);
+  expect(await storedMark()).toBe('blocked');
   await page.locator('[data-action="toggle-playback"]').click();
   await expect.poll(() => page.evaluate(() => window.__fakeYouTubePlayers.at(-1)?.state)).toBe(1);
+  await expect.poll(storedMark).toBeNull();
   await page.locator('[data-action="open-library"]').click();
   await expect(page.locator('[data-song-row="yt-1"] [data-song-summary]')).not.toHaveText(/재생 불가/);
   await page.locator('[data-tab-bar] [data-action="open-home"]').click();
