@@ -74,7 +74,7 @@ for (const [width, height] of [[390, 844], [320, 640]]) {
     expect(open.top).toBe(field.top);
     expect(open.left).toBeGreaterThan(field.right);
     expect(field.right - field.left).toBeGreaterThan(150);
-    expect({ background: field.background, radius: field.radius }).toEqual({ background: 'rgb(246, 245, 241)', radius: '12px' });
+    expect({ background: field.background, radius: field.radius }).toEqual({ background: 'rgb(242, 244, 246)', radius: '12px' });
     expect({ background: open.background, borderWidth: open.borderWidth }).toEqual({ background: 'rgb(255, 255, 255)', borderWidth: '1px' });
   });
 }
@@ -84,14 +84,14 @@ test('shows the karaoke hint as a callout with an icon and the file as a row wit
   const hint = page.locator('[data-sheet="add-song"] [data-karaoke-hint]');
   await expect(hint).toHaveText('노래방 공식 채널 영상은 대부분 다른 앱에서 재생이 막혀 있어요');
   await expect(hint.locator('svg')).toHaveCount(1);
-  expect((await box(hint)).background).toBe('rgb(246, 245, 241)');
+  expect((await box(hint)).background).toBe('rgb(242, 244, 246)');
 
   const file = page.locator('[data-sheet="add-song"] [data-action="pick-song-file"]');
   const row = await box(file);
   expect(row.height).toBe(64);
   expect(row.background).toBe('rgba(0, 0, 0, 0)');
   const well = await box(file.locator('.song-icon'));
-  expect({ height: well.height, background: well.background }).toEqual({ height: 44, background: 'rgb(240, 238, 232)' });
+  expect({ height: well.height, background: well.background }).toEqual({ height: 44, background: 'rgb(242, 244, 246)' });
   await expect(file.locator('.sheet-option-chevron')).toHaveCount(1);
   await expect(file).toHaveText('내 파일 고르기');
 });

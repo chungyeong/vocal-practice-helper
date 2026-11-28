@@ -13,7 +13,7 @@ const YT = {
   segment: { startSec: 40, endSec: 70, sourceDurationSec: 180 }, semitoneShift: 0, tempoRate: 1, loopCount: 3, restSeconds: 2,
   referencePitches: [], sections: [{ id: 's1', name: '후렴', startSec: 40, endSec: 70, memo: '' }], createdAt: 1, updatedAt: 1, lastPracticedAt: 30
 };
-const INK = 'rgb(23, 35, 52)';
+const INK = 'rgb(25, 31, 40)';
 
 test.use({ viewport: { width: 390, height: 844 }, colorScheme: 'light' });
 
@@ -84,6 +84,6 @@ test('sets every group title of Home, My songs, History and Settings in one 15 p
   // The resume card's label, then "구간" and "테이크".
   expect(labels.map((label) => label.where)).toEqual(['Home', 'My songs', 'My songs']);
   for (const label of labels) {
-    expect({ fontSize: label.fontSize, fontWeight: label.fontWeight }, `${label.where} "${label.text}"`).toEqual({ fontSize: '12px', fontWeight: '750' });
+    expect({ fontSize: label.fontSize, fontWeight: label.fontWeight }, `${label.where} "${label.text}"`).toEqual({ fontSize: '12px', fontWeight: '600' });
   }
 });

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vocal-practice-shell-v9';
+const CACHE_NAME = 'vocal-practice-shell-v10';
 const PITCH_CAPTURE_WORKLET = '/pitch-frame-capture.worklet.js';
 const PITCH_DETECTOR_WORKER = '/assets/pitch-detector.worker.js';
 const PIANO_SAMPLE_BANK = [
@@ -20,7 +20,7 @@ const APP_SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/fonts/NanumSquareNeo-Variable.woff2',
+  '/fonts/PretendardVariable.woff2',
   '/icon.svg',
   PITCH_CAPTURE_WORKLET,
   PITCH_DETECTOR_WORKER,

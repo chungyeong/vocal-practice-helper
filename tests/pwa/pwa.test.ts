@@ -31,6 +31,7 @@ async function loadServiceWorkerHarness(origin = 'https://vocal.test') {
       'vocal-practice-shell-v7',
       'vocal-practice-shell-v8',
       'vocal-practice-shell-v9',
+      'vocal-practice-shell-v10',
       'third-party-cache'
     ]),
     match: vi.fn(async () => supersededResponse),
@@ -152,7 +153,7 @@ const STABLE_APP_REQUESTS = [
   ['manifest', '/manifest.webmanifest'],
   ['icon', '/icon.svg'],
   ['piano audio', '/audio/piano/kawai-c3.mp3'],
-  ['font', '/fonts/NanumSquareNeo-Variable.woff2'],
+  ['font', '/fonts/PretendardVariable.woff2'],
   ['privacy policy stylesheet', '/privacy/privacy.css']
 ] as const;
 
@@ -216,7 +217,7 @@ describe('PWA registration', () => {
       '/',
       '/index.html',
       '/manifest.webmanifest',
-      '/fonts/NanumSquareNeo-Variable.woff2',
+      '/fonts/PretendardVariable.woff2',
       '/icon.svg',
       '/pitch-frame-capture.worklet.js',
       '/assets/pitch-detector.worker.js',
@@ -250,7 +251,7 @@ describe('PWA registration', () => {
     expect(claim).not.toHaveBeenCalled();
     resolveDeletion?.(true);
     await activationWork;
-    expect(caches.delete).toHaveBeenCalledTimes(7);
+    expect(caches.delete).toHaveBeenCalledTimes(8);
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v2');
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v3');
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v4');
@@ -258,7 +259,8 @@ describe('PWA registration', () => {
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v6');
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v7');
     expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v8');
-    expect(caches.delete).not.toHaveBeenCalledWith('vocal-practice-shell-v9');
+    expect(caches.delete).toHaveBeenCalledWith('vocal-practice-shell-v9');
+    expect(caches.delete).not.toHaveBeenCalledWith('vocal-practice-shell-v10');
     expect(caches.delete).not.toHaveBeenCalledWith('third-party-cache');
     expect(claim).toHaveBeenCalledOnce();
   });
@@ -277,7 +279,7 @@ describe('PWA registration', () => {
     };
 
     await expect(dispatchFetch(handlers, request)).resolves.toBe(currentResponse);
-    expect(caches.open).toHaveBeenCalledWith('vocal-practice-shell-v9');
+    expect(caches.open).toHaveBeenCalledWith('vocal-practice-shell-v10');
     expect(currentCache.match).toHaveBeenCalledWith(request);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(caches.match).not.toHaveBeenCalled();
@@ -616,7 +618,9 @@ describe('PWA registration', () => {
     expect(notices).toContain('fft.js 4.0.4');
     expect(notices).toContain('Copyright Fedor Indutny, 2017.');
     // MIT texts of Pitchy, fft.js, @capacitor/core and @capacitor-community/admob (Native app ads 10), and of
-    // @capacitor/share, @capacitor/filesystem and ionfilesystem-android (redesign 2026-11 share amendment).
-    expect(notices.match(/Permission is hereby granted/g)).toHaveLength(7);
+    // @capacitor/share, @capacitor/filesystem and ionfilesystem-android (redesign 2026-11 share amendment), plus the
+    // SIL Open Font License text of Pretendard (redesign §12-1), which carries the same phrase.
+    expect(notices.match(/Permission is hereby granted/g)).toHaveLength(8);
+    expect(notices).toContain('SIL OPEN FONT LICENSE Version 1.1');
   });
 });

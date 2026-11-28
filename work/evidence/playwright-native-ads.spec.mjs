@@ -124,8 +124,8 @@ test.describe('the ad choice look', () => {
     });
     expect(look.choices).toHaveLength(2);
     expect(look.choices[0]).toEqual(look.choices[1]);
-    expect(look.choices[0].background).toBe('rgb(45, 94, 198)');
-    expect(look.well).toEqual({ background: 'rgb(246, 245, 241)', radius: '12px' });
+    expect(look.choices[0].background).toBe('rgb(32, 104, 232)');
+    expect(look.well).toEqual({ background: 'rgb(242, 244, 246)', radius: '12px' });
     expect(look.privacy).toBe('center');
   });
 });

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { entrancesEnded } from './entrances.mjs';
 
 // Redesign 2026-11 §4 S7 "시안 반영" (redesign-mockups/png/MySongs.png), read from computed style and layout boxes in
-// the light theme: the 22 px title with its muted count line, no gap under the title line, the songs in one white card
+// the light theme: the 24 px title with its muted count line, no gap under the title line, the songs in one white card
 // of 64 px rows with a source icon well and a source pill, an open song's sections as rows with an accent bar and a play
 // triangle, and an empty list said in a quiet well.
 
@@ -65,13 +65,13 @@ async function openMySongs(page, { templates = [], width = 390, height = 844 } =
   await entrancesEnded(page);
 }
 
-test('sets the 22 px title with its muted count line, and the list right under the title line', async ({ page }) => {
+test('sets the 24 px title with its muted count line, and the list right under the title line', async ({ page }) => {
   await openMySongs(page, { templates: [YT, FILE] });
   const title = await look(page.locator('#my-songs-title > span:first-child'));
-  expect({ fontSize: title.fontSize, fontWeight: title.fontWeight }).toEqual({ fontSize: '22px', fontWeight: '800' });
+  expect({ fontSize: title.fontSize, fontWeight: title.fontWeight }).toEqual({ fontSize: '24px', fontWeight: '700' });
   const meta = page.locator('#my-songs-title .tab-title-meta');
   await expect(meta).toHaveText('2곡 · 최근 연습 순');
-  expect(await look(meta)).toMatchObject({ fontSize: '13px', color: 'rgb(91, 102, 118)' });
+  expect(await look(meta)).toMatchObject({ fontSize: '13px', color: 'rgb(78, 89, 104)' });
   const header = await look(page.locator('.my-songs-screen .tab-header'));
   const list = await look(page.locator('[data-song-list]'));
   expect(list.top - header.bottom).toBeGreaterThanOrEqual(0);
@@ -81,37 +81,40 @@ test('sets the 22 px title with its muted count line, and the list right under t
 test('lists the songs in one white card of 64 px rows with a source icon well and a source pill', async ({ page }) => {
   await openMySongs(page, { templates: [YT, FILE] });
   const list = await look(page.locator('[data-song-list]'));
-  expect({ background: list.background, radius: list.radius, border: list.border }).toEqual({ background: 'rgb(255, 255, 255)', radius: '16px', border: 'rgb(227, 224, 216)' });
+  expect({ background: list.background, radius: list.radius, border: list.border }).toEqual({ background: 'rgb(255, 255, 255)', radius: '20px', border: 'rgba(0, 0, 0, 0)' });
   const rows = page.locator('[data-song-row] [data-action="toggle-song-row"]');
   await expect(rows).toHaveCount(2);
   for (let index = 0; index < 2; index += 1) {
     expect((await look(rows.nth(index))).height).toBe(64);
-    expect(await look(rows.nth(index).locator('.song-icon'))).toMatchObject({ width: 40, height: 40, background: 'rgb(240, 238, 232)' });
+    expect(await look(rows.nth(index).locator('.song-icon'))).toMatchObject({ width: 40, height: 40, background: 'rgb(242, 244, 246)' });
   }
   // The YouTube song shows the video frame and a blue pill; the file song the note and a grey pill.
   await expect(rows.nth(0).locator('.song-icon rect')).toHaveCount(1);
   await expect(rows.nth(1).locator('.song-icon circle')).toHaveCount(2);
-  expect((await look(rows.nth(0).locator('[data-source-badge]'))).color).toBe('rgb(45, 94, 198)');
-  expect((await look(rows.nth(1).locator('[data-source-badge]'))).color).not.toBe('rgb(45, 94, 198)');
+  expect((await look(rows.nth(0).locator('[data-source-badge]'))).color).toBe('rgb(32, 104, 232)');
+  expect((await look(rows.nth(1).locator('[data-source-badge]'))).color).not.toBe('rgb(32, 104, 232)');
+  // Redesign §12-1: the file pill is grey, the YouTube pill blue.
+  expect(await look(rows.nth(1).locator('[data-source-badge]'))).toMatchObject({ background: 'rgb(242, 244, 246)', color: 'rgb(78, 89, 104)' });
+  expect((await look(rows.nth(0).locator('[data-source-badge]'))).background).toBe('rgb(232, 243, 255)');
 });
 
 test('shows an open song\'s sections as rows with an accent bar and a play triangle on a quiet ground', async ({ page }) => {
   await openMySongs(page, { templates: [YT, FILE] });
   await page.locator('[data-song-row="yt-1"] [data-action="toggle-song-row"]').click();
   await expect(page.locator('[data-song-detail]')).toBeVisible();
-  expect((await look(page.locator('[data-song-detail]'))).background).toBe('rgb(246, 245, 241)');
+  expect((await look(page.locator('[data-song-detail]'))).background).toBe('rgb(242, 244, 246)');
   const section = page.locator('[data-action="open-section"]');
   await expect(section).toHaveCount(1);
   expect(await look(section)).toMatchObject({ background: 'rgba(0, 0, 0, 0)', height: 52 });
-  expect(await look(section.locator('.detail-row-bar'))).toMatchObject({ width: 3, height: 28, background: 'rgb(45, 94, 198)' });
-  expect((await look(section.locator('.detail-row-play'))).color).toBe('rgb(45, 94, 198)');
+  expect(await look(section.locator('.detail-row-bar'))).toMatchObject({ width: 3, height: 28, background: 'rgb(32, 104, 232)' });
+  expect((await look(section.locator('.detail-row-play'))).color).toBe('rgb(32, 104, 232)');
   await expect(section.locator('[data-section-name]')).toHaveText('후렴');
 });
 
 test('says an empty list in a quiet well', async ({ page }) => {
   await openMySongs(page);
   const empty = await look(page.locator('[data-my-songs-empty]'));
-  expect(empty.background).toBe('rgb(240, 238, 232)');
+  expect(empty.background).toBe('rgb(242, 244, 246)');
   expect(empty.height).toBeGreaterThanOrEqual(56);
 });
 

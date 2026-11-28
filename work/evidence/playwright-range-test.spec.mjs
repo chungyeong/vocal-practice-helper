@@ -391,6 +391,8 @@ test.describe('the range test look', () => {
         line: style('.range-cell[data-current] .range-cell-bar', '::before').content,
         summary: style('[data-range-summary]').borderTopLeftRadius,
         safety: style('.range-safety').backgroundColor,
+        emptyBar: style('.range-cell[data-mark="none"] .range-cell-bar').backgroundColor,
+        page: style('.app-shell').backgroundColor,
         icon: style('.range-safety svg').color
       };
     });
@@ -399,8 +401,11 @@ test.describe('the range test look', () => {
     expect(Number.parseFloat(look.bottom)).toBeGreaterThan(100);
     expect(look.dot).toBe('50%');
     expect(look.line).toBe('""');
-    expect(look.summary).toBe('16px');
-    expect(look.safety).toBe('rgb(251, 238, 227)');
+    expect(look.summary).toBe('20px');
+    expect(look.safety).toBe('rgb(255, 244, 230)');
+    // Redesign §12-1: a cell not sung yet is a line-coloured bar, so the ladder stays visible on the grey page.
+    expect(look.emptyBar).toBe('rgb(229, 232, 235)');
+    expect(look.emptyBar).not.toBe(look.page);
     expect(look.icon).toBe('rgb(168, 106, 0)');
   });
 });

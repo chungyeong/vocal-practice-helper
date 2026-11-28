@@ -399,5 +399,6 @@ test('a mouse hovering the same control still shows its hover style', async ({ p
   const hovered = await settledLook(handle);
 
   expect(hovered.backgroundColor).not.toBe(resting.backgroundColor);
-  expect(hovered.transform).not.toBe(resting.transform);
+  // Redesign §12-1: a hovered button changes colour but no longer lifts.
+  expect(hovered.transform).toBe(resting.transform);
 });

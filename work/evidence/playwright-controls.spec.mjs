@@ -73,7 +73,7 @@ const controls = (page, where) => page.evaluate((where) => {
 }, where);
 
 const RULES = {
-  'main button': { minHeight: '52px', radius: '14px', fontSize: '16px', fontWeight: '700' },
+  'main button': { minHeight: '52px', radius: '16px', fontSize: '16px', fontWeight: '700' },
   button: { minHeight: '44px', radius: '12px', fontSize: '14px' },
   field: { minHeight: '44px', radius: '12px', fontSize: '15px', fontWeight: '400', padding: '12px 12px' }
 };

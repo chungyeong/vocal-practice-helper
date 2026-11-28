@@ -736,7 +736,7 @@ describe('the background', () => {
   it('lays out the font with the app stack and no text over 640 px wide on a card', () => {
     const { texts } = frameOf(timelineOf());
     for (const text of texts) {
-      expect(text.font).toMatch(/NanumSquareNeo/);
+      expect(text.font).toMatch(/Pretendard Variable/);
     }
   });
 });

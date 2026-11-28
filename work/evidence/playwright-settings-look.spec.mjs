@@ -60,7 +60,7 @@ test('goes back with a chevron named by where it goes, and sets the page name be
   await expect(back.locator('svg path')).toHaveAttribute('d', 'M15 18l-6-6 6-6');
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.notebook-header > .button-quiet'), '::before').content)).toBe('none');
   const title = await look(page, '.notebook-header .page-label');
-  expect({ fontSize: title.fontSize, fontWeight: title.fontWeight, color: title.color }).toEqual({ fontSize: '17px', fontWeight: '800', color: 'rgb(23, 35, 52)' });
+  expect({ fontSize: title.fontSize, fontWeight: title.fontWeight, color: title.color }).toEqual({ fontSize: '17px', fontWeight: '700', color: 'rgb(25, 31, 40)' });
   const backBox = await back.boundingBox();
   expect(title.left).toBeGreaterThanOrEqual(Math.round(backBox.x + backBox.width));
 });
@@ -86,20 +86,30 @@ test('keeps the back button and the page name apart at 320 px with the longest n
 // Redesign §4 "같은 역할 컴포넌트 — 그룹 제목" (2026-11-22): a group title of Settings is a group title like Home's.
 test('sets each group as a 15 px bold title over one white card whose parts have no frames of their own', async ({ page }) => {
   const title = await look(page, '#settings-group-general');
-  expect({ fontSize: title.fontSize, color: title.color }).toEqual({ fontSize: '15px', color: 'rgb(23, 35, 52)' });
+  expect({ fontSize: title.fontSize, color: title.color }).toEqual({ fontSize: '15px', color: 'rgb(25, 31, 40)' });
   const first = await look(page, '[data-settings-group="general"] > .language-settings');
-  expect({ background: first.background, radius: first.radius, borderWidth: first.borderWidth }).toEqual({ background: 'rgb(255, 255, 255)', radius: '16px', borderWidth: '1px' });
+  expect({ background: first.background, radius: first.radius, borderWidth: first.borderWidth }).toEqual({ background: 'rgb(255, 255, 255)', radius: '20px', borderWidth: '1px' });
   // The second part continues the card: no top border of its own and square corners; the hairline above it divides.
   const second = await look(page, '[data-settings-group="general"] > .theme-settings');
   expect({ background: second.background, radius: second.radius }).toEqual({ background: 'rgb(255, 255, 255)', radius: '0px' });
+  // Redesign §12-1: the card's own edge is not drawn, but a hairline still divides its parts, and none closes the last.
+  const edges = await page.evaluate(() => Array.from(document.querySelectorAll('[data-settings-group="general"] > :not(.settings-group-title)'), (part) => {
+    const style = getComputedStyle(part);
+    return { side: style.borderLeftColor, bottom: style.borderBottomColor };
+  }));
+  expect(edges.length).toBeGreaterThan(1);
+  for (const edge of edges.slice(0, -1)) {
+    expect(edge).toEqual({ side: 'rgba(0, 0, 0, 0)', bottom: 'rgb(229, 232, 235)' });
+  }
+  expect(edges.at(-1)).toEqual({ side: 'rgba(0, 0, 0, 0)', bottom: 'rgba(0, 0, 0, 0)' });
   const legend = await look(page, '.language-settings legend');
   expect({ fontSize: legend.fontSize, fontWeight: legend.fontWeight }).toEqual({ fontSize: '15px', fontWeight: '700' });
 });
 
 test('shows a choice of a few as one light strip with the chosen part white and outlined in blue, the three themes in one row', async ({ page }) => {
-  expect((await look(page, '.theme-settings .theme-options')).background).toBe('rgb(240, 238, 232)');
+  expect((await look(page, '.theme-settings .theme-options')).background).toBe('rgb(242, 244, 246)');
   const chosen = await look(page, '.theme-settings [aria-pressed="true"]');
-  expect({ background: chosen.background, border: chosen.border, color: chosen.color }).toEqual({ background: 'rgb(255, 255, 255)', border: 'rgb(45, 94, 198)', color: 'rgb(45, 94, 198)' });
+  expect({ background: chosen.background, border: chosen.border, color: chosen.color }).toEqual({ background: 'rgb(255, 255, 255)', border: 'rgba(0, 0, 0, 0)', color: 'rgb(25, 31, 40)' });
   const tops = await page.evaluate(() => Array.from(document.querySelectorAll('.theme-settings [data-theme-option]'), (option) => Math.round(option.getBoundingClientRect().top)));
   expect(new Set(tops).size).toBe(1);
 });

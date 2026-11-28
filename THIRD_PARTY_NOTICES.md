@@ -85,6 +85,16 @@ Commercial use and redistribution with the license notice are permitted; selling
 the font file itself is not permitted. Official source and license information:
 https://campaign.naver.com/nanumsquare_neo/
 
+## Pretendard Variable
+
+This project bundles the unmodified `PretendardVariable.woff2` webfont from the
+Pretendard 1.3.9 release (https://github.com/orioncactus/pretendard). It is the
+typeface of the app UI, the privacy page and the shared take video and range card.
+
+Copyright (c) 2021, Kil Hyung-jin, with Reserved Font Name Pretendard. Licensed
+under the SIL Open Font License, Version 1.1; the full license text ships in
+`public/THIRD_PARTY_NOTICES.txt`.
+
 ## Kawai piano sample bank (VCSL)
 
 CC0-1.0 public domain dedication. The nine bundled MP3 files under
