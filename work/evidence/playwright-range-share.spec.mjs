@@ -217,6 +217,8 @@ async function measure(page, { strain = false, beforeSave } = {}) {
   if (strain) {
     await page.evaluate((value) => window.__tone(value), A4);
     await expect(page.locator('[data-range-strain]')).toBeVisible({ timeout: 10_000 });
+    // Silence at once: A4 held 1.0 s would become comfortable, so a slow runner would lose the strain note.
+    await page.evaluate(() => window.__tone(0));
   }
   await beforeSave?.();
   await page.locator('[data-action="range-done"]').click();
