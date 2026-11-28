@@ -1340,9 +1340,12 @@ test('keeps a long song name on the top line in one line', async ({ page }) => {
     range.selectNodeContents(title);
     return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
   })).toBe(1);
-  const header = await page.locator('.practice-header').boundingBox();
-  const back = await page.locator('.practice-header [data-action="open-library"]').boundingBox();
-  expect(Math.abs(header.y + header.height / 2 - (back.y + back.height / 2))).toBeLessThanOrEqual(8);
+  // Both boxes are read in one pass: a render between two separate reads can replace the header (null box).
+  await expect.poll(() => page.evaluate(() => {
+    const header = document.querySelector('.practice-header')?.getBoundingClientRect();
+    const back = document.querySelector('.practice-header [data-action="open-library"]')?.getBoundingClientRect();
+    return header && back ? Math.abs(header.y + header.height / 2 - (back.y + back.height / 2)) : Infinity;
+  })).toBeLessThanOrEqual(8);
 });
 
 // Redesign §5-1 R1-1 bottom sheet: while a sheet is open the screen behind it does not take a tap. A tap where the

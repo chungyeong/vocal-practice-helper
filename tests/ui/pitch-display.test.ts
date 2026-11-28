@@ -460,7 +460,7 @@ describe('practice pitch display', () => {
       // 0.5 s after the last voiced frame, so the held note lets go (§5-3 "큰 현재 음 붙잡기").
       app.setLivePitch(unvoiced(950, { sourceTimeSec: 0.95, inputLevel: 0.2 }));
       const before = snapshot(root);
-      expect(before.note).toBe('감지 전');
+      expect(before.note).toBe('—');
       expect(before.status).toBe('음높이 분석 중');
 
       click(root, '[data-action="set-recording-mode"][data-recording-mode="camera"]');
@@ -474,7 +474,7 @@ describe('practice pitch display', () => {
 
       click(root, '[data-action="set-recording-mode"][data-recording-mode="camera"]');
 
-      expect(snapshot(root)).toMatchObject({ note: '감지 전', status: '입력 대기', curve: '', low: '—', high: '—' });
+      expect(snapshot(root)).toMatchObject({ note: '—', status: '부르면 음이 보여요', curve: '', low: '—', high: '—' });
     });
 
     it('writes the held note and status again on a redraw during a short unvoiced gap', async () => {
@@ -499,7 +499,7 @@ describe('practice pitch display', () => {
       app.setPlaybackState('idle');
       app.setPlaybackState('playing');
 
-      expect(snapshot(root)).toMatchObject({ note: '감지 전', status: '입력 대기', curve: '', reference: '', low: '—', high: '—' });
+      expect(snapshot(root)).toMatchObject({ note: '—', status: '부르면 음이 보여요', curve: '', reference: '', low: '—', high: '—' });
       app.setLivePitch(voiced(5_000, 'A4', { sourceTimeSec: 0.1 }));
       expect(snapshot(root).note).toBe('2옥 라 · A4');
       expect(snapshot(root).status).toBe('');
@@ -518,7 +518,7 @@ describe('practice pitch display', () => {
       click(root, '[data-action="retry-microphone"]');
 
       expect(root.querySelector('[data-microphone-gate]')).toBeNull();
-      expect(snapshot(root)).toMatchObject({ note: '감지 전', status: '입력 대기', curve: '', low: '2옥 솔 · G4', high: '3옥 도 · C5' });
+      expect(snapshot(root)).toMatchObject({ note: '—', status: '부르면 음이 보여요', curve: '', low: '2옥 솔 · G4', high: '3옥 도 · C5' });
       expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis('ko', D4_TO_D5));
       app.setLivePitch(voiced(500, 'A4'));
       expect(snapshot(root).note).toBe('2옥 라 · A4');
@@ -537,7 +537,7 @@ describe('practice pitch display', () => {
 
       expect(root.querySelector('[data-pitch-viewport-highest]')?.textContent).toBe(fixedHighestText(72));
       expect(axisLabels(root, '[data-pitch-axis]')).toEqual(expectedAxis('ko', C4_TO_C5));
-      expect(snapshot(root)).toMatchObject({ note: '감지 전', curve: '' });
+      expect(snapshot(root)).toMatchObject({ note: '—', curve: '' });
     });
   });
 
@@ -664,14 +664,27 @@ describe('practice pitch display', () => {
       expect([note(), status()]).toEqual(['2옥 라 · A4', '목표 2옥 라 · A4 · 맞아요']);
       app.setLivePitch(unvoiced(800, { target: A4_WARMUP }));
 
-      expect([note(), status()]).toEqual(['감지 전', '입력 대기']);
+      expect([note(), status()]).toEqual(['—', '부르면 음이 보여요']);
+    });
+
+    // Redesign §12-4 H3: the dash is drawn muted, marked on the note; a shown note drops the mark.
+    it('marks the dash of no note as empty and drops the mark while a note shows', () => {
+      const app = practice();
+      const noteElement = () => document.querySelector('[data-live-note]');
+      expect(noteElement()?.hasAttribute('data-live-note-empty')).toBe(true);
+      hold(app, 0, 300, 'A4', 0, A4_WARMUP);
+      expect(note()).toBe('2옥 라 · A4');
+      expect(noteElement()?.hasAttribute('data-live-note-empty')).toBe(false);
+      app.setLivePitch(unvoiced(800, { target: A4_WARMUP }));
+      expect(note()).toBe('—');
+      expect(noteElement()?.hasAttribute('data-live-note-empty')).toBe(true);
     });
 
     it('keeps the waiting and analysing statuses for an unvoiced frame with or without a target', () => {
       const app = practice();
 
       app.setLivePitch(unvoiced(0, { target: A4_WARMUP }));
-      expect(status()).toBe('입력 대기');
+      expect(status()).toBe('부르면 음이 보여요');
       app.setLivePitch(unvoiced(100, { target: A4_WARMUP, inputLevel: 0.2 }));
       expect(status()).toBe('음높이 분석 중');
       app.setLivePitch(unvoiced(200, { inputLevel: 0.2 }));

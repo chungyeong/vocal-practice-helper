@@ -787,7 +787,8 @@ const KOREAN_NOTE_NAMES = { 'A♯4': '2옥 라♯ · A♯4', 'C♯6': '4옥 도�
 // the status never makes the heading taller than the note (Practice feedback 14), so there the octave notices
 // keep the height too; stacked, a notice wider than the column may wrap onto further lines.
 function pitchHeadingStates(copy, notes) {
-  const states = [[copy.notDetected, copy.waitingForInput], [copy.notDetected, copy.analysingPitch]];
+  // Redesign §12-4 H3: with no sound the note place shows a dash and the pill the one guide line.
+  const states = [['—', copy.singToSeePitch], ['—', copy.analysingPitch]];
   const steps = [copy.verdictOn, copy.verdictSlightlyHigh, copy.verdictSlightlyLow, copy.verdictSemitoneHigh, copy.verdictSemitoneLow, copy.verdictOther];
   const steady = [...states];
   const octaves = [];
@@ -926,8 +927,8 @@ for (const [locale, copy] of Object.entries(pitchHeadingCopy.locales)) {
     await page.waitForFunction(() => typeof window.__completeMicrophoneRequest === 'function');
     await page.evaluate(() => window.__completeMicrophoneRequest());
     await expect(page.locator('[data-microphone-gate]')).toHaveCount(0);
-    await expect(page.locator('[data-live-note]')).toHaveText(copy.notDetected);
-    await expect(page.locator('[data-live-status]')).toHaveText(copy.waitingForInput);
+    await expect(page.locator('[data-live-note]')).toHaveText('—');
+    await expect(page.locator('[data-live-status]')).toHaveText(copy.singToSeePitch);
     problems.push(...(await oneLinePillProblems()).map((problem) => `${locale} practice: ${problem}`));
     await page.mouse.move(0, 0);
     const notes = locale === 'ko' ? pitchHeadingCopy.notes.map((note) => KOREAN_NOTE_NAMES[note]) : pitchHeadingCopy.notes;

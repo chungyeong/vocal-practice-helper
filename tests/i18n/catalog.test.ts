@@ -247,11 +247,12 @@ describe('local interface translations', () => {
     // tests/i18n/pitch-heading-copy.json feeds the pitch heading fit e2e (Practice feedback and recorded review 14).
     const shared = JSON.parse(readFileSync('tests/i18n/pitch-heading-copy.json', 'utf8')) as {
       notes: string[];
-      locales: Record<AppLocale, Record<'notDetected' | 'waitingForInput' | 'analysingPitch' | 'nearlyInTune' | 'slightlySharp' | 'slightlyFlat' | 'target' | 'onTarget' | 'high' | 'low' | 'octaveAbove' | 'octaveBelow', string>>;
+      locales: Record<AppLocale, Record<'notDetected' | 'waitingForInput' | 'singToSeePitch' | 'analysingPitch' | 'nearlyInTune' | 'slightlySharp' | 'slightlyFlat' | 'target' | 'onTarget' | 'high' | 'low' | 'octaveAbove' | 'octaveBelow', string>>;
     };
     const runtimeKeys = {
       notDetected: '감지 전',
       waitingForInput: '입력 대기',
+      singToSeePitch: '부르면 음이 보여요',
       analysingPitch: '음높이 분석 중',
       nearlyInTune: '거의 맞음',
       slightlySharp: '조금 높음',

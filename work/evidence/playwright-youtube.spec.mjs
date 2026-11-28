@@ -381,6 +381,50 @@ test('shows why an embed-blocked video does not play, with the MR search, anothe
   await chooser;
 });
 
+// Redesign 2026-11 §12-4 H3: the panel sits on the lane card colour inside the video-sized slot; the MR search spans the
+// width and the other two share one row below it, every button at least 44 px tall.
+test('lays the blocked-video panel out within the video slot, the two other ways on one row', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeYouTube(page, { config: { errors: { [BLOCKED_VIDEO]: 150 } } });
+  await seedStore(page, { templates: [youtubeSong('yt-blocked', {}, { videoId: BLOCKED_VIDEO, title: '노래 제목 [MV] (Official)', durationSec: 0 })] });
+  await page.goto('/');
+  await openFromHome(page, 'yt-blocked', { player: false });
+  const panel = page.locator('[data-youtube-panel="blocked"]');
+  await expect(panel).toBeVisible();
+
+  const layout = await page.evaluate(() => {
+    const slot = document.querySelector('[data-youtube-slot]');
+    const box = (selector) => document.querySelector(`[data-youtube-panel] ${selector}`).getBoundingClientRect();
+    const card = getComputedStyle(document.querySelector('.app-shell')).getPropertyValue('--color-focus-card').trim();
+    const probe = document.createElement('i');
+    probe.style.color = card;
+    document.body.append(probe);
+    const cardRgb = getComputedStyle(probe).color;
+    probe.remove();
+    return {
+      slotBackground: getComputedStyle(slot).backgroundColor,
+      cardRgb,
+      slotHeight: slot.getBoundingClientRect().height,
+      slotWidth: slot.getBoundingClientRect().width,
+      panelHeight: document.querySelector('[data-youtube-panel]').getBoundingClientRect().height,
+      search: box('[data-youtube-search]'),
+      other: box('[data-action="open-add-song-sheet"]'),
+      file: box('[data-action="pick-song-file"]')
+    };
+  });
+  expect(layout.slotBackground).toBe(layout.cardRgb);
+  // The slot keeps the video's 16:9 height (at least 200 px), so nothing below moves when the panel replaces the
+  // player, and the panel fits inside it (review F2).
+  expect(Math.abs(layout.slotHeight - Math.max(200, (layout.slotWidth * 9) / 16))).toBeLessThan(1);
+  expect(layout.panelHeight).toBeLessThanOrEqual(layout.slotHeight + 0.5);
+  for (const button of [layout.search, layout.other, layout.file]) {
+    expect(button.height).toBeGreaterThanOrEqual(44);
+  }
+  expect(Math.abs(layout.other.top - layout.file.top)).toBeLessThan(1);
+  expect(layout.other.right).toBeLessThanOrEqual(layout.file.left);
+  expect(layout.other.top).toBeGreaterThanOrEqual(layout.search.bottom);
+});
+
 // Redesign 2026-11 §7 R2-1 재생 불가 YouTube 곡 (2026-11-28): a video that was blocked from the first open is not kept.
 test('does not keep a song whose video was blocked from its first open, once Practice is left', async ({ page }) => {
   await routeYouTube(page, { config: { errors: { [BLOCKED_VIDEO]: 150 } } });

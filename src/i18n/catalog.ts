@@ -2706,7 +2706,7 @@ export function createTranslator(locale: AppLocale) {
 const runtimeCopy: Record<AppLocale, Record<string, string>> = {
   ko: {},
   en: {
-    '일시정지': 'Pause', '이어 재생': 'Resume', '재생': 'Play', '감지 전': 'No pitch', '입력 대기': 'Listening', '음높이 분석 중': 'Analysing',
+    '일시정지': 'Pause', '이어 재생': 'Resume', '재생': 'Play', '감지 전': 'No pitch', '입력 대기': 'Listening', '부르면 음이 보여요': 'Sing to see your pitch', '음높이 분석 중': 'Analysing',
     '거의 맞음': 'Nearly in tune', '조금 높음': 'Slightly sharp', '조금 낮음': 'Slightly flat', '대기': 'Waiting',
     '녹음 켜기': 'Turn recording on', '녹음 끄기': 'Turn recording off',
     '녹음 저장': 'Save recording', '녹음 시작': 'Start recording',
@@ -2719,7 +2719,7 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
     '이 결과는 이 기기에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': 'This device cannot preview the result. Try exporting it and keep the result instead of deleting it.'
   },
   ja: {
-    '일시정지': '一時停止', '이어 재생': '再開', '재생': '再生', '감지 전': '未検出', '입력 대기': '入力待ち', '음높이 분석 중': 'ピッチを分析中',
+    '일시정지': '一時停止', '이어 재생': '再開', '재생': '再生', '감지 전': '未検出', '입력 대기': '入力待ち', '부르면 음이 보여요': '歌うと音程が見えます', '음높이 분석 중': 'ピッチを分析中',
     '거의 맞음': 'ほぼ合っています', '조금 높음': '少し高め', '조금 낮음': '少し低め', '대기': '待機中',
     '녹음 켜기': '録音をオンにする', '녹음 끄기': '録音をオフにする',
     '녹음 저장': '録音を保存', '녹음 시작': '録音開始',
@@ -2731,7 +2731,7 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
     '이 결과는 이 기기에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': 'このデバイスでは結果をプレビューできません。書き出しを試し、削除せず保管してください。'
   },
   'zh-CN': {
-    '일시정지': '暂停', '이어 재생': '继续播放', '재생': '播放', '감지 전': '尚未检测', '입력 대기': '等待输入', '음높이 분석 중': '正在分析音高',
+    '일시정지': '暂停', '이어 재생': '继续播放', '재생': '播放', '감지 전': '尚未检测', '입력 대기': '等待输入', '부르면 음이 보여요': '唱歌时显示音高', '음높이 분석 중': '正在分析音高',
     '거의 맞음': '音准接近', '조금 높음': '稍高', '조금 낮음': '稍低', '대기': '等待',
     '녹음 켜기': '开启录音', '녹음 끄기': '关闭录音',
     '녹음 저장': '保存录音', '녹음 시작': '开始录音',
@@ -2743,7 +2743,7 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
     '이 결과는 이 기기에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': '此设备无法预览该结果。请尝试导出文件并保留结果，不要删除。'
   },
   'zh-TW': {
-    '일시정지': '暫停', '이어 재생': '繼續播放', '재생': '播放', '감지 전': '尚未偵測', '입력 대기': '等待輸入', '음높이 분석 중': '正在分析音高',
+    '일시정지': '暫停', '이어 재생': '繼續播放', '재생': '播放', '감지 전': '尚未偵測', '입력 대기': '等待輸入', '부르면 음이 보여요': '唱歌時顯示音高', '음높이 분석 중': '正在分析音高',
     '거의 맞음': '音準接近', '조금 높음': '稍高', '조금 낮음': '稍低', '대기': '等待',
     '녹음 켜기': '開啟錄音', '녹음 끄기': '關閉錄音',
     '녹음 저장': '儲存錄音', '녹음 시작': '開始錄音',
@@ -2755,7 +2755,7 @@ const runtimeCopy: Record<AppLocale, Record<string, string>> = {
     '이 결과는 이 기기에서 미리 재생할 수 없습니다. 파일로 내보내기를 시도하거나 결과를 삭제하지 말고 보관하세요.': '此裝置無法預覽該結果。請嘗試匯出檔案並保留結果，不要刪除。'
   },
   es: {
-    '일시정지': 'Pausar', '이어 재생': 'Reanudar', '재생': 'Reproducir', '감지 전': 'Sin tono', '입력 대기': 'Esperando', '음높이 분석 중': 'Analizando',
+    '일시정지': 'Pausar', '이어 재생': 'Reanudar', '재생': 'Reproducir', '감지 전': 'Sin tono', '입력 대기': 'Esperando', '부르면 음이 보여요': 'Canta para ver tu tono', '음높이 분석 중': 'Analizando',
     '거의 맞음': 'Casi afinado', '조금 높음': 'Un poco alto', '조금 낮음': 'Un poco bajo', '대기': 'En espera',
     '녹음 켜기': 'Activar la grabación', '녹음 끄기': 'Desactivar la grabación',
     '녹음 저장': 'Guardar grabación', '녹음 시작': 'Iniciar grabación',
@@ -3528,6 +3528,7 @@ export const appSourceCopy = {
   waiting: '대기',
   notDetected: '감지 전',
   waitingForInput: '입력 대기',
+  singToSeePitch: '부르면 음이 보여요',
   analysingPitch: '음높이 분석 중',
   nearlyInTune: '거의 맞음',
   slightlySharp: '조금 높음',
