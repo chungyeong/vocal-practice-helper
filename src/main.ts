@@ -332,7 +332,7 @@ function createSongPlayback(
   holdPlayback: () => Promise<void> | null
 ) {
   const startSong = (request: PlayRequest & { tempoRate: number }) => (youtubeSongCurrent()
-    ? youtube.play({ segment: request.segment, tempoRate: request.tempoRate, onEnded: request.onEnded })
+    ? youtube.play({ segment: request.segment, startSec: request.startSec, tempoRate: request.tempoRate, onEnded: request.onEnded })
     : audio.play(request));
   const pauseSong = () => (youtubeSongCurrent() ? youtube.pause() : audio.pause());
   // The pass of a take waits for its recorder (redesign §6 R3-1). While it waits this object is the one owner of what the
@@ -550,6 +550,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     warmup: warmupAudio,
     pitchMonitor,
     startPractice: createStartPracticeHandler({ store, audio }),
+    // A take whose pass is held for its recorder or being recorded is not cut off by a moved range.
+    takeInProgress: () => takeRecorder.state === 'starting' || takeRecorder.state === 'recording',
     stopRecordingIfActive: async () => {
       // Leaving the screen turns the record mode off and ends a take that records without saving it, and no result opens
       // over the screen left (redesign §6 "R3-1 개정: 녹음 모드").

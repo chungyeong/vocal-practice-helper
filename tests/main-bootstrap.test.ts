@@ -83,6 +83,7 @@ const harness = vi.hoisted(() => ({
   audioEngines: [] as Array<{ playbackPositionSec: number | null }>,
   /** The range of every song pass main.ts asked the audio engine to play. */
   playedSegments: [] as unknown[],
+  playedStartSecs: [] as Array<number | undefined>,
   /** The key and tempo of every song pass main.ts asked the audio engine to play. */
   playedKeys: [] as Array<{ semitoneShift: number; tempoRate: number }>,
   failSegmentSaves: false,
@@ -226,8 +227,9 @@ vi.mock('../src/audio/engine', () => ({
       return undefined;
     }
     // A started pass keeps playing until the test ends; it never reports its end.
-    async play(request: { segment: unknown; semitoneShift: number; tempoRate: number; onEnded: () => void }) {
+    async play(request: { segment: unknown; startSec?: number; semitoneShift: number; tempoRate: number; onEnded: () => void }) {
       harness.playedSegments.push(request.segment);
+      harness.playedStartSecs.push(request.startSec);
       harness.playedKeys.push({ semitoneShift: request.semitoneShift, tempoRate: request.tempoRate });
       harness.songPassEnds.push(request.onEnded);
       harness.songSounding = true;
@@ -842,6 +844,7 @@ beforeEach(() => {
   harness.frameTargetCalls = 0;
   harness.audioEngines = [];
   harness.playedSegments = [];
+  harness.playedStartSecs = [];
   harness.playedKeys = [];
   harness.failSegmentSaves = false;
   harness.segmentSaveGate = null;
@@ -1483,7 +1486,7 @@ describe('main.ts: the practice range fine-tune (Practice range fine-tune 3, 4, 
     expect(shownRange(root)).toEqual(['00:10.0', '00:19.9']);
   });
 
-  it('starts a stopped song on the moved range even before its save finished', async () => {
+  it('starts a stopped song on the moved range right away, even before its save finished', async () => {
     vi.stubGlobal('Blob', NodeBlob);
     harness.templates = [warmupTemplate(), songTemplate({ segment: RANGE })];
     let release: () => void = () => undefined;
@@ -1494,16 +1497,33 @@ describe('main.ts: the practice range fine-tune (Practice range fine-tune 3, 4, 
     await openSongPractice(root);
 
     click(root, '[data-action="range-start-later"]');
-    click(root, '[data-action="toggle-playback"]');
 
     await vi.waitFor(() => expect(harness.playedSegments).toHaveLength(1));
     expect(harness.playedSegments[0]).toEqual({ startSec: 10.1, endSec: 20, sourceDurationSec: 30 });
+    expect(harness.playedStartSecs).toEqual([10.1]);
+    await vi.waitFor(() => expect(root.querySelector<HTMLElement>('[data-action="toggle-playback"]')?.dataset.playbackState).toBe('playing'));
     release();
   });
 
-  it('reverts the shown and played range and says the range was not saved when the store rejects it', async () => {
+  it('plays a moved end from five seconds before it, and the next pass from A', async () => {
     vi.stubGlobal('Blob', NodeBlob);
-    harness.templates = [warmupTemplate(), songTemplate({ segment: RANGE })];
+    harness.templates = [warmupTemplate(), songTemplate({ segment: RANGE, loopCount: 2 })];
+    const root = await boot();
+    await openSongPractice(root);
+
+    click(root, '[data-action="range-end-earlier"]');
+
+    await vi.waitFor(() => expect(harness.playedSegments).toHaveLength(1));
+    expect(harness.playedStartSecs[0]).toBeCloseTo(14.9, 6);
+    harness.songPassEnds.at(-1)?.();
+    await vi.waitFor(() => expect(harness.playedSegments).toHaveLength(2));
+    expect(harness.playedStartSecs[1]).toBeUndefined();
+    expect(harness.playedSegments[1]).toEqual({ startSec: 10, endSec: 19.9, sourceDurationSec: 30 });
+  });
+
+  it('reverts the shown range and says the range was not saved when the store rejects it, without moving the playing pass back', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    harness.templates = [warmupTemplate(), songTemplate({ segment: RANGE, loopCount: 2 })];
     harness.failSegmentSaves = true;
     const root = await boot();
     await openSongPractice(root);
@@ -1513,9 +1533,11 @@ describe('main.ts: the practice range fine-tune (Practice range fine-tune 3, 4, 
     await vi.waitFor(() => expect(root.querySelector('[data-practice-range-message]')?.textContent).toBe(uiFeedbackMessage('en', 'practice-range-save-failed')));
     expect(shownRange(root)).toEqual(['00:10.0', '00:20.0']);
     expect(root.textContent).not.toContain(INTERNAL_ERROR_TEXT);
-    click(root, '[data-action="toggle-playback"]');
-    await vi.waitFor(() => expect(harness.playedSegments).toHaveLength(1));
-    expect(harness.playedSegments[0]).toEqual(RANGE);
+    // The pass the move started goes on; the revert does not play it again, and the next pass takes the stored range.
+    expect(harness.playedSegments).toEqual([{ startSec: 10, endSec: 19.9, sourceDurationSec: 30 }]);
+    harness.songPassEnds.at(-1)?.();
+    await vi.waitFor(() => expect(harness.playedSegments).toHaveLength(2));
+    expect(harness.playedSegments[1]).toEqual(RANGE);
   });
 
   it('opens Practice again on the moved range when the student opens the song from Home while the save is pending', async () => {
@@ -1539,7 +1561,7 @@ describe('main.ts: the practice range fine-tune (Practice range fine-tune 3, 4, 
     expect(shownRange(root)).toEqual(['00:10.0', '00:19.9']);
   });
 
-  it('starts on the moved range after two repeat saves while its range save is pending', async () => {
+  it('keeps the moved range through two repeat saves while its range save is pending', async () => {
     vi.stubGlobal('Blob', NodeBlob);
     harness.templates = [warmupTemplate(), songTemplate({ segment: RANGE })];
     let release: () => void = () => undefined;
@@ -1554,10 +1576,12 @@ describe('main.ts: the practice range fine-tune (Practice range fine-tune 3, 4, 
     await settle();
     await pickLoopCount(root, 3);
     await settle();
-    click(root, '[data-action="toggle-playback"]');
 
     await vi.waitFor(() => expect(harness.playedSegments).toHaveLength(1));
     expect(harness.playedSegments[0]).toEqual({ startSec: 10, endSec: 19.9, sourceDurationSec: 30 });
+    harness.songPassEnds.at(-1)?.();
+    await vi.waitFor(() => expect(harness.playedSegments).toHaveLength(2));
+    expect(harness.playedSegments[1]).toEqual({ startSec: 10, endSec: 19.9, sourceDurationSec: 30 });
     expect(shownRange(root)).toEqual(['00:10.0', '00:19.9']);
     release();
   });
@@ -4460,6 +4484,60 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     // The source time is the song's own, whatever the key and tempo it was sung at.
     expect(take.pitchSamples).toEqual([expect.objectContaining({ sourceTimeSec: 7.5 })]);
     expect(await leftDrafts()).toEqual([]);
+  });
+
+  // Owner decision 2026-11-28: a moved range plays right there, but a take being recorded is not cut off.
+  it('keeps the take recording when the range moves meanwhile, and the next pass plays the moved range', async () => {
+    harness.templates = [warmupTemplate(), songTemplate({ segment: SECTION, referencePitches: REFERENCE, loopCount: 2, restSeconds: 0 })];
+    const root = await boot();
+    await recordTake(root);
+    const played = harness.playedSegments.length;
+
+    click(root, '[data-action="range-end-earlier"]');
+    await settle();
+
+    expect(harness.playedSegments).toHaveLength(played);
+    expect(buttonState(root)).toBe('take-recording');
+    expect(harness.recordingStarts).toHaveLength(1);
+    // The note wins over the record line while it lasts (no record mode state change reveals it).
+    expect(practiceMessage(root)).toBe(uiFeedbackMessage('en', 'queued-range'));
+    endPass();
+    await vi.waitFor(() => expect(harness.playedSegments).toHaveLength(played + 1));
+    // The next take starts and the record line comes back over the note.
+    await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(2));
+    await vi.waitFor(() => expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'take-recording', { video: false })));
+    expect(harness.playedSegments.at(-1)).toEqual({ startSec: 5, endSec: 11.9, sourceDurationSec: 30 });
+    await vi.waitFor(async () => expect(await savedRecordings()).toHaveLength(1));
+    expect(harness.playedStartSecs.at(-1)).toBeUndefined();
+  });
+
+  it('plays the moved range at once when the record mode is on but no take is recording, and records that pass', async () => {
+    harness.templates = [warmupTemplate(), songTemplate({ segment: SECTION, referencePitches: REFERENCE, loopCount: 2 })];
+    const root = await boot();
+    await openSong(root);
+    await armTake(root);
+    expect(harness.playedSegments).toHaveLength(0);
+
+    click(root, '[data-action="range-start-later"]');
+
+    await vi.waitFor(() => expect(harness.playedSegments).toHaveLength(1));
+    expect(harness.playedStartSecs[0]).toBeCloseTo(5.1, 6);
+    await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
+  });
+
+  it('plays a moved end from A, not from five seconds before it, when the record mode is on, and saves the pass as a take of the moved section', async () => {
+    harness.templates = [warmupTemplate(), songTemplate({ segment: { startSec: 5, endSec: 20, sourceDurationSec: 30 }, referencePitches: REFERENCE, loopCount: 2 })];
+    const root = await boot();
+    await openSong(root);
+    await armTake(root);
+
+    click(root, '[data-action="range-end-earlier"]');
+
+    await vi.waitFor(() => expect(harness.playedSegments).toHaveLength(1));
+    expect(harness.playedStartSecs).toEqual([5]);
+    await vi.waitFor(() => expect(buttonState(root)).toBe('take-recording'));
+    endPass();
+    expect((await savedTake()).take?.section).toMatchObject({ startSec: 5, endSec: 19.9 });
   });
 
   it('plays the pass again from A and records it when the mode is turned on in the middle of a pass', async () => {

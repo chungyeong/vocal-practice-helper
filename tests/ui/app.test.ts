@@ -2177,7 +2177,8 @@ describe('saved sections, the resume row and the key and tempo saves (redesign Â
       expect(field('section-name').value).toBe('1ì ˆ');
       expect(root.querySelector('[data-practice-range-start]')?.textContent).toBe('00:10.0');
       expect(root.querySelector('[data-action="tap-range-start"]')?.textContent).toBe('A 0:10.0');
-      expect(root.querySelector('.practice-message')?.textContent).toBe(uiFeedbackMessage('ko', 'queued-range'));
+      // The moved range plays right there: nothing waits for the next pass.
+      expect(root.querySelector('.practice-message')?.textContent).not.toBe(uiFeedbackMessage('ko', 'queued-range'));
       expect(sheetOpen()).toBe(true);
       expect(onTogglePlayback).not.toHaveBeenCalled();
       expect(root.querySelector('[data-action="toggle-playback"]')?.getAttribute('data-playback-state')).toBe('playing');

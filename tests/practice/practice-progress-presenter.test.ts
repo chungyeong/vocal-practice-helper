@@ -162,7 +162,8 @@ async function openWarmupThroughWiring(root: HTMLElement) {
       stop: vi.fn(),
       changeSemitone: vi.fn(),
       changeTempo: vi.fn(),
-      updateSegment: vi.fn()
+      updateSegment: vi.fn(),
+      moveRange: vi.fn(async () => false)
     },
     warmup,
     pitchMonitor: { stop: vi.fn(async () => undefined) },

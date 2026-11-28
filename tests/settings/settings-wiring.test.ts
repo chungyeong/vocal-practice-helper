@@ -322,7 +322,8 @@ describe('one runtime locale shared by the settings and practice wiring', () => 
         stop: () => undefined,
         changeSemitone: () => undefined,
         changeTempo: () => undefined,
-        updateSegment: () => undefined
+        updateSegment: () => undefined,
+        moveRange: async () => false
       },
       warmup: { play: async () => undefined, stop: () => undefined, stopForBackground: () => undefined },
       pitchMonitor: { stop: async () => undefined },

@@ -404,8 +404,11 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
   describe('status line when a queued key returns to the playing pass key', () => {
     const status = () => control('.practice-message').textContent;
 
+    let openedApp: Awaited<ReturnType<typeof openPractice>> | null = null;
+
     async function openWithPresenter(template: PracticeTemplate = createTemplate(), options: RenderAppOptions = {}) {
       const app = await openPractice(template, { onSemitoneChange: vi.fn(), onResetSemitone: vi.fn(), onTempoRateChange: vi.fn(), ...options });
+      openedApp = app;
       openSettings();
       const presenter = createPracticeProgressPresenter({
         view: app,
@@ -500,12 +503,18 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
         rejectSave = reject;
       });
 
+      // A move plays right there; only one the wiring says waits (a take is being recorded) shows the next-pass note.
       async function moveRangeWhilePlaying() {
         const presenter = await openWithPresenter(createTemplate(), { onPracticeRangeChange });
+        const app = openedApp;
+        if (!app) {
+          throw new Error('Practice was not opened');
+        }
         presenter.handleSessionEvent({ type: 'playback-started', pass: 1 });
         control<HTMLElement>('[data-sheet-layer="practice-settings"] .sheet-backdrop').click();
         control('[data-action="open-range-sheet"]').click();
         control('[data-action="range-end-later"]').click();
+        app.showQueuedRangeNote();
         expect(status()).toBe(queuedRange);
         control('[data-action="close-sheet"]').click();
       }
@@ -698,11 +707,12 @@ describe('practice sheets (redesign §5-1 S4a and range sheet, §4 back)', () =>
       expect(status()).toBe('');
     });
 
-    it('withdraws the queued range notice when playback stops while a moved range waits', async () => {
+    it('withdraws the queued range notice when playback stops while a range moved during a take waits', async () => {
       const { app } = await playWithPresenter({ onPracticeRangeChange: () => new Promise<never>(() => undefined) });
       control<HTMLElement>('[data-sheet-layer="practice-settings"] .sheet-backdrop').click();
       control('[data-action="open-range-sheet"]').click();
       control('[data-action="range-end-later"]').click();
+      app.showQueuedRangeNote();
       expect(status()).toBe('바꾼 구간은 다음 반복부터 적용됩니다.');
 
       app.setPlaybackState('idle');

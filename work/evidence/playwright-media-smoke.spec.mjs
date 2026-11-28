@@ -1080,7 +1080,7 @@ function labelSeconds(label) {
   return Number(minutes) * 60 + Number(seconds);
 }
 
-test('sets the range end with B while the song plays, keeps the playing pass and plays the new range from the next pass', async ({ page }) => {
+test('sets the range end with B while the song plays, replays the pass right there from the start of the short range and ends it at the new end', async ({ page }) => {
   test.setTimeout(90_000);
   await createTonePractice(page, 6);
   const tapEnd = page.locator('[data-action="tap-range-end"]');
@@ -1090,22 +1090,50 @@ test('sets the range end with B while the song plays, keeps the playing pass and
   await page.locator('[data-action="toggle-playback"]').click();
   await expect(tapEnd).toBeEnabled();
   await expect.poll(() => playheadShare(page), { timeout: 10_000 }).toBeGreaterThan(30);
+  const shareAtTap = await playheadShare(page);
   await tapEnd.click();
+  const tappedAt = Date.now();
 
   const endSec = labelSeconds((await tapEnd.textContent()) ?? '');
   expect(endSec).toBeGreaterThan(1.7);
   expect(endSec).toBeLessThan(4);
   await expect(page.locator('[data-transport-range]')).toHaveText(`0:00.0–${((await tapEnd.textContent()) ?? '').slice(2)}`);
-  await expect(page.locator('.practice-message')).toHaveText('바꾼 구간은 다음 반복부터 적용됩니다.');
-  // The pass that plays keeps its range and goes on past the new end.
-  await expect.poll(() => playheadShare(page), { timeout: 10_000 }).toBeGreaterThan((endSec / 6) * 100 + 15);
+  // The move plays right there: no next-pass note, and the playhead goes back to the start of the range (B is less
+  // than five seconds from A, so the pass plays from A).
+  await expect(page.locator('.practice-message')).not.toHaveText('바꾼 구간은 다음 반복부터 적용됩니다.');
+  await expect.poll(() => playheadShare(page), { timeout: 10_000 }).toBeLessThan(shareAtTap - 10);
+  // The replayed pass ends at the new end and rests, with the pass number unchanged.
   const rest = page.locator('[data-rest-countdown]');
-  await expect(rest).toBeVisible({ timeout: 10_000 });
+  await expect(rest).toBeVisible({ timeout: (endSec + 3) * 1_000 });
+  expect(Date.now() - tappedAt).toBeLessThan((endSec + 3) * 1_000);
+  await expect(page.locator('.practice-stage')).toContainText(/1\/\d/);
   await expect(rest).toBeHidden({ timeout: 10_000 });
   const secondPassStart = Date.now();
   // The next pass plays only up to the new end before its rest.
   await expect(rest).toBeVisible({ timeout: (endSec + 4) * 1_000 });
   expect(Date.now() - secondPassStart).toBeLessThan((endSec + 1.5) * 1_000);
+});
+
+test('sets the range end with B late in a long song and replays from five seconds before it', async ({ page }) => {
+  test.setTimeout(90_000);
+  await createTonePractice(page, 20);
+  const tapEnd = page.locator('[data-action="tap-range-end"]');
+
+  await page.locator('[data-action="toggle-playback"]').click();
+  await expect(tapEnd).toBeEnabled();
+  // The song is 20 s long: 40 % is 8 s in.
+  await expect.poll(() => playheadShare(page), { timeout: 15_000 }).toBeGreaterThan(40);
+  await tapEnd.click();
+
+  const endSec = labelSeconds((await tapEnd.textContent()) ?? '');
+  expect(endSec).toBeGreaterThan(7.9);
+  // The pass plays again from five seconds before the new end, not from A: the playhead is near (end - 5) s, which is
+  // well after the start of the range and well before the end.
+  const restartShare = ((endSec - 5) / 20) * 100;
+  await expect.poll(() => playheadShare(page), { timeout: 10_000 }).toBeLessThan(restartShare + 8);
+  expect(await playheadShare(page)).toBeGreaterThan(restartShare - 3);
+  const rest = page.locator('[data-rest-countdown]');
+  await expect(rest).toBeVisible({ timeout: 10_000 });
 });
 
 /**

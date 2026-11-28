@@ -335,8 +335,8 @@ describe('Practice range fine-tune on the Practice page', () => {
     });
   });
 
-  describe('the next-pass note (clause 3)', () => {
-    it('says the moved range applies from the next pass while playing or paused, and nothing while stopped', async () => {
+  describe('the next-pass note (clause 3; a move plays right there, only a take being recorded waits)', () => {
+    it('says nothing while stopped, playing or paused: the moved range plays right there', async () => {
       const { onPracticeRangeChange } = createRangeSaves();
       const { app } = await openPractice(songTemplate(), { onPracticeRangeChange, locale: 'en' });
 
@@ -345,22 +345,46 @@ describe('Practice range fine-tune on the Practice page', () => {
 
       app.setPlaybackState('playing');
       rangeButton(root, 'range-end-earlier').click();
-      expect(statusMessage(root)).toBe(uiFeedbackMessage('en', 'queued-range'));
+      expect(statusMessage(root)).not.toBe(uiFeedbackMessage('en', 'queued-range'));
 
-      app.setPracticeMessage('');
       app.setPlaybackState('paused');
       rangeButton(root, 'range-end-earlier').click();
-      expect(statusMessage(root)).toBe(uiFeedbackMessage('en', 'queued-range'));
+      expect(statusMessage(root)).not.toBe(uiFeedbackMessage('en', 'queued-range'));
       expect(rangeMessage(root)).toBe('');
+      expect(onPracticeRangeChange).toHaveBeenCalledTimes(3);
+    });
+
+    it('shows the next-pass note when the wiring says the move waits, and never by itself', async () => {
+      const { onPracticeRangeChange } = createRangeSaves();
+      const { app } = await openPractice(songTemplate(), { onPracticeRangeChange, locale: 'en' });
+      app.setPlaybackState('playing');
+      app.setRecordingState('take-recording');
+      rangeButton(root, 'range-end-earlier').click();
+      expect(statusMessage(root)).not.toBe(uiFeedbackMessage('en', 'queued-range'));
+
+      // With the record mode on, the note wins over the record line, and the next take brings the line back.
+      app.showQueuedRangeNote();
+      expect(statusMessage(root)).toBe(uiFeedbackMessage('en', 'queued-range'));
+      app.setRecordingState('on');
+      expect(statusMessage(root)).toBe(uiFeedbackMessage('en', 'queued-range'));
+      app.setRecordingState('take-recording');
+      expect(statusMessage(root)).not.toBe(uiFeedbackMessage('en', 'queued-range'));
+      expect(rangeMessage(root)).toBe('');
+
+      // Stopping withdraws a note that is still there.
+      app.showQueuedRangeNote();
+      app.setPlaybackState('idle');
+      expect(statusMessage(root)).not.toBe(uiFeedbackMessage('en', 'queued-range'));
     });
   });
 
   describe('saves (clause 4)', () => {
-    it('withdraws the next-pass note when a failed save reverts the range during playback', async () => {
+    it('withdraws the next-pass note when a failed save reverts the range during a take', async () => {
       const { saves, onPracticeRangeChange } = createRangeSaves();
       const { app } = await openPractice(songTemplate(), { onPracticeRangeChange, locale: 'en' });
       app.setPlaybackState('playing');
       rangeButton(root, 'range-end-earlier').click();
+      app.showQueuedRangeNote();
       expect(statusMessage(root)).toBe(uiFeedbackMessage('en', 'queued-range'));
 
       saves[0]?.reject(new Error('quota'));
@@ -376,6 +400,7 @@ describe('Practice range fine-tune on the Practice page', () => {
       const { app } = await openPractice(songTemplate(), { onPracticeRangeChange, locale: 'en' });
       app.setPlaybackState('playing');
       rangeButton(root, 'range-end-earlier').click();
+      app.showQueuedRangeNote();
       app.setPracticeMessage('Playing pass 2');
 
       saves[0]?.reject(new Error('quota'));

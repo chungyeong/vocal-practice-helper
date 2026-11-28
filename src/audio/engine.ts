@@ -108,6 +108,8 @@ export class PlaybackIntentGate {
 
 export interface PlayRequest {
   segment: Segment | null;
+  /** Where in the source the pass starts, inside its range; the start of the range without it. */
+  startSec?: number;
   semitoneShift: number;
   playbackRate?: number;
   onEnded: () => void;
@@ -343,7 +345,8 @@ export class LocalAudioEngine {
     // The intent and pending playback exist before the first await so a Pause
     // or Stop issued while the context resumes always cancels this start.
     const intent = this.playbackIntents.begin();
-    const pending = { request, segment, offsetSec: 0 };
+    const offsetSec = request.startSec === undefined ? 0 : Math.max(0, Math.min(segment.durationSec, request.startSec - segment.startSec));
+    const pending = { request, segment, offsetSec };
     this.pendingPlayback = pending;
     return this.startWhenAudible(pending, intent);
   }

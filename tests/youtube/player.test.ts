@@ -652,6 +652,30 @@ describe('a pass from A to B', () => {
     expect(harness.fake.last.calls.slice(3)).toEqual(['pause']);
   });
 
+  it('seeks to the point the pass plays from instead of A, and still ends it at B', async () => {
+    const harness = await readyPlayer();
+    const onEnded = vi.fn();
+    const started = harness.player.play({ segment: range(10, 20), startSec: 15, tempoRate: 1, onEnded });
+
+    expect(harness.fake.last.calls).toEqual([['rate', 1], ['seek', 15], 'play']);
+    await advance(100);
+    await expect(started).resolves.toBe('started');
+    await advance(4_500);
+    expect(onEnded).not.toHaveBeenCalled();
+    await advance(700);
+    expect(onEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays from A again once the next pass is asked without a point', async () => {
+    const harness = await readyPlayer();
+    void harness.player.play({ segment: range(10, 20), startSec: 15, tempoRate: 1, onEnded: vi.fn() });
+    await advance(100);
+
+    void harness.player.play({ segment: range(10, 20), tempoRate: 1, onEnded: vi.fn() });
+
+    expect(harness.fake.last.calls.slice(-3)).toEqual([['rate', 1], ['seek', 10], 'play']);
+  });
+
   it('never ends a pass on the old time the player tells just after the seek', async () => {
     const harness = await readyPlayer();
     const firstEnd = vi.fn();
@@ -1240,6 +1264,26 @@ describe('the song session over the YouTube player', () => {
     expect(session.playbackState).toBe('idle');
     expect(harness.fake.last.calls.filter((call) => Array.isArray(call) && call[0] === 'seek')).toEqual([['seek', 10], ['seek', 10], ['seek', 10]]);
     expect(harness.studentPauses).toBe(0);
+  });
+
+  it('plays the pass again from the moved point when the range moves, and the passes after it from A', async () => {
+    const harness = await readyPlayer();
+    const events: PracticeProgressEvent[] = [];
+    const session = new LocalPracticeSession(harness.player, vi.fn(), (event) => events.push(event));
+    session.setTemplate(youtubeSong({ segment: range(10, 20), restSeconds: 0 }));
+    await session.start();
+    await advance(500);
+
+    await session.moveRange(range(10, 18));
+    await advance(100);
+
+    expect(harness.fake.last.calls.filter((call) => Array.isArray(call) && call[0] === 'seek')).toEqual([['seek', 10], ['seek', 13]]);
+    expect(events.filter((event) => event.type === 'play')).toEqual([{ type: 'play', pass: 1 }, { type: 'play', pass: 1 }]);
+    await advance(5_300);
+    await advance(300);
+    expect(harness.fake.last.calls.filter((call) => Array.isArray(call) && call[0] === 'seek').at(-1)).toEqual(['seek', 10]);
+    expect(events.filter((event) => event.type === 'play').at(-1)).toEqual({ type: 'play', pass: 2 });
+    session.stop();
   });
 
   it('pauses for the background and resumes to finish the same pass count', async () => {

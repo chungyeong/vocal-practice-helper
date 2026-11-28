@@ -58,6 +58,19 @@ export class PracticeScheduler {
     return true;
   }
 
+  /**
+   * Ends a rest, also a paused one, and plays its next pass at once. Nothing happens outside a rest. Returns whether
+   * it ended a rest.
+   */
+  endRest(): boolean {
+    if (!this.running || this.nextPass === null) {
+      return false;
+    }
+    this.paused = false;
+    this.advanceRest();
+    return true;
+  }
+
   completePass(): void {
     if (!this.running || this.paused || this.restTimer) {
       return;

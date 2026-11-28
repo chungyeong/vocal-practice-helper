@@ -203,6 +203,7 @@ interface StubAudioContext {
 
 interface SlowPlayRequest {
   segment: Segment | null;
+  startSec?: number;
   semitoneShift: number;
   playbackRate: number;
   onEnded: () => void;
@@ -510,6 +511,7 @@ interface LifecycleEngine {
   pausedPlayback: { offsetSec: number } | null;
   preparedShift: PreparedShiftCache<FakeAudioBuffer>;
   durationSec: number | null;
+  playbackPositionSec: number | null;
   play(request: SlowPlayRequest): Promise<'started' | 'cancelled'>;
   pause(): Promise<void>;
   resume(): Promise<'started' | 'cancelled'>;
@@ -1286,6 +1288,69 @@ describe('a moved practice range gets its own render (Practice range fine-tune 3
     await vi.waitFor(() => expect(harness.startedSources()).toHaveLength(3));
     expect(vi.mocked(processOffline)).toHaveBeenCalledTimes(2);
     session.stop();
+  });
+});
+
+describe('a pass played from a point inside its range (a moved range plays right there)', () => {
+  const RANGE: Segment = { startSec: 4, endSec: 14, sourceDurationSec: 30 };
+
+  beforeEach(() => {
+    vi.mocked(processOffline).mockClear();
+    vi.stubGlobal('navigator', { deviceMemory: 8 });
+    vi.stubGlobal('window', globalThis);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('starts the source at that point and plays to the end of the range', async () => {
+    const harness = createLifecycleHarness();
+
+    await expect(harness.engine.play(songRequest({ segment: RANGE, startSec: 9 }))).resolves.toBe('started');
+
+    expect(harness.startedSources()[0]?.startArgs).toEqual({ when: 0, offsetSec: 9, durationSec: 5 });
+  });
+
+  it('reports the position from that point and pauses and resumes there', async () => {
+    const harness = createLifecycleHarness();
+    await harness.engine.play(songRequest({ segment: RANGE, startSec: 9 }));
+    expect(harness.engine.playbackPositionSec).toBeCloseTo(9);
+
+    harness.advanceSec(2);
+    await harness.engine.pause();
+    await harness.engine.resume();
+
+    expect(harness.audibleSources()[0]?.startArgs?.offsetSec).toBeCloseTo(11);
+  });
+
+  it('starts a shifted pass inside its own render, offset from the start of the range', async () => {
+    const harness = createLifecycleHarness();
+
+    await harness.engine.play(songRequest({ segment: RANGE, startSec: 9, semitoneShift: -2 }));
+
+    expect(harness.startedSources()[0]?.startArgs?.offsetSec).toBeCloseTo(5);
+  });
+
+  it('plays from the start of the range for a point before it, and ends at once for a point after it', async () => {
+    const harness = createLifecycleHarness();
+
+    await harness.engine.play(songRequest({ segment: RANGE, startSec: 1 }));
+    harness.engine.stop();
+    const onEnded = vi.fn();
+    await expect(harness.engine.play(songRequest({ segment: RANGE, startSec: 20, onEnded }))).resolves.toBe('cancelled');
+
+    expect(harness.startedSources()).toHaveLength(1);
+    expect(harness.startedSources()[0]?.startArgs?.offsetSec).toBe(4);
+    expect(onEnded).toHaveBeenCalledOnce();
+  });
+
+  it('starts from the start of the range without a point', async () => {
+    const harness = createLifecycleHarness();
+
+    await harness.engine.play(songRequest({ segment: RANGE }));
+
+    expect(harness.startedSources()[0]?.startArgs).toEqual({ when: 0, offsetSec: 4, durationSec: 10 });
   });
 });
 

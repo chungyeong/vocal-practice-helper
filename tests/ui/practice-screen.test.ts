@@ -877,7 +877,7 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
       expect(abButton('end').disabled).toBe(true);
     });
 
-    it('sets the start at the play position rounded to 0.1 s, saves it, says it applies next pass and relabels A', async () => {
+    it('sets the start at the play position rounded to 0.1 s, saves it, plays it right there without a next-pass note and relabels A', async () => {
       const { app, onPracticeRangeChange } = await openSong();
       app.setPlaybackState('playing');
       position = 40.04;
@@ -887,7 +887,7 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
       expect(onPracticeRangeChange).toHaveBeenCalledOnce();
       expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 40, endSec: 60, sourceDurationSec: 120 });
       expect(abButton('start').textContent).toBe('A 0:40.0');
-      expect(root.querySelector('.practice-message')?.textContent).toBe(uiFeedbackMessage('en', 'queued-range'));
+      expect(root.querySelector('.practice-message')?.textContent).not.toBe(uiFeedbackMessage('en', 'queued-range'));
       expect(root.querySelector('[data-transport-range]')?.textContent).toBe('0:40.0–1:00.0');
     });
 
@@ -1093,7 +1093,7 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
       expect(onPracticeRangeChange).toHaveBeenLastCalledWith('song-1', { startSec: 40, endSec: 60, sourceDurationSec: 120 });
     });
 
-    it('drags while the song plays, keeps the preview through pitch frames and saves once, for the next pass', async () => {
+    it('drags while the song plays, keeps the preview through pitch frames and moves the range once, on release', async () => {
       const { app, onPracticeRangeChange } = await openSong();
       app.setPlaybackState('playing');
       layOutTrack();
@@ -1108,7 +1108,7 @@ describe('the media area A/B taps and range handles (redesign §5-5 R1-3)', () =
 
       expect(onPracticeRangeChange).toHaveBeenCalledOnce();
       expect(onPracticeRangeChange).toHaveBeenCalledWith('song-1', { startSec: 30, endSec: 70.2, sourceDurationSec: 120 });
-      expect(root.querySelector('.practice-message')?.textContent).toBe(uiFeedbackMessage('en', 'queued-range'));
+      expect(root.querySelector('.practice-message')?.textContent).not.toBe(uiFeedbackMessage('en', 'queued-range'));
     });
 
     it('ends a drag whose pointer capture is lost, going back without saving, and saves nothing for a later press', async () => {

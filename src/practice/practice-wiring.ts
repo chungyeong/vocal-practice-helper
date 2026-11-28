@@ -16,7 +16,7 @@ import { createTemplateLoader, type TemplateLoaderDependencies } from './templat
 
 export type PracticeWiringView = Pick<
   LocalPracticeApp,
-  | 'setPitchShiftCapability' | 'setPlaybackFailure' | 'setPlaybackState' | 'setPracticePass' | 'setRestCountdown' | 'setTemplates' | 'setWarmupTargetNote'
+  | 'setPitchShiftCapability' | 'setPlaybackFailure' | 'setPlaybackState' | 'showQueuedRangeNote' | 'setPracticePass' | 'setRestCountdown' | 'setTemplates' | 'setWarmupTargetNote'
   | 'setWarmupRunActive' | 'setLastPracticeTemplateId' | 'showLastPracticeSaveFailure'
   | 'setPracticeReference' | 'showPracticeVisitFailure' | 'updatePracticeSong'
 >;
@@ -31,13 +31,18 @@ export interface PracticeWiringDependencies {
   audio: TemplateLoaderDependencies['audio'];
   session: Pick<
     LocalPracticeSession,
-    'playbackState' | 'setTemplate' | 'start' | 'pause' | 'resume' | 'pauseForBackground' | 'stop' | 'changeSemitone' | 'changeTempo' | 'updateSegment'
+    'playbackState' | 'setTemplate' | 'start' | 'pause' | 'resume' | 'pauseForBackground' | 'stop' | 'changeSemitone' | 'changeTempo' | 'updateSegment' | 'moveRange'
   >;
   warmup: Pick<WarmupAudioEngine, 'play' | 'stop' | 'stopForBackground'>;
   pitchMonitor: { stop(): Promise<void> };
   startPractice: TemplateLoaderDependencies['startPractice'];
   /** Stops the active recording, if any; resolves whether one was active. */
   stopRecordingIfActive(): Promise<boolean>;
+  /**
+   * Whether a take is being recorded or about to be: a range moved then applies from the next pass, so the take is not
+   * cut off (owner decision 2026-11-28). Without it no move waits.
+   */
+  takeInProgress?: () => boolean;
   /** The current interface locale (warm-up default names). */
   runtimeLocale: Pick<RuntimeLocale, 'current'>;
   // The app view and the progress presenter are created after the handlers they
@@ -450,11 +455,49 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
   };
 
   let visit: PracticeVisit | null = null;
-  /** The range played from the next pass instead of the stored one; it lives in this visit and is never saved (redesign §6 R3-2). */
+  /** The range played instead of the stored one; it lives in this visit and is never saved (redesign §6 R3-2). */
   let temporary: { templateId: string; segment: Segment } | null = null;
-  /** Moves the session to the temporary range of the template, else to its stored range. */
+  /** The temporary range of the template, else its stored range. */
+  const rangeOf = (templateId: string, stored: Segment | null) => (temporary?.templateId === templateId ? temporary.segment : stored);
+  /** Puts the session on the range, without playing: the next pass takes it (a failed save went back to the stored range). */
   const applySegment = (templateId: string, stored: Segment | null) => {
-    session.updateSegment(temporary?.templateId === templateId ? temporary.segment : stored);
+    session.updateSegment(rangeOf(templateId, stored));
+  };
+  /**
+   * Moves the session to the range the student moved, and plays right there (owner decision 2026-11-28, redesign §5-5
+   * "옮기면 바로 재생"): the session says from where. While a take is being recorded the range applies from the next pass.
+   */
+  const moveToRange = (templateId: string, stored: Segment | null) => {
+    const segment = rangeOf(templateId, stored);
+    if (currentTemplate?.type !== 'song') {
+      session.updateSegment(segment);
+      return;
+    }
+    if (dependencies.takeInProgress?.()) {
+      // The one place that tells the move waits: the view says so exactly then.
+      session.updateSegment(segment);
+      view().showQueuedRangeNote();
+      return;
+    }
+    const startsRun = session.playbackState === 'idle';
+    if (startsRun) {
+      progress().beginSongRun(currentTemplate.loopCount);
+    }
+    const templateOfMove = currentTemplate;
+    void session.moveRange(segment).then(
+      (played) => {
+        if (played) {
+          view().setPlaybackState(session.playbackState);
+        } else if (startsRun) {
+          progress().endSongRun();
+        }
+      },
+      () => {
+        if (currentTemplate === templateOfMove) {
+          view().setPlaybackFailure('unknown');
+        }
+      }
+    );
   };
   /** Replaces the current template with a saved revision of it; false when another template is current. */
   const updateCurrentTemplate = (template: PracticeTemplate): boolean => {
@@ -568,9 +611,9 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       if (!saves) {
         return Promise.reject(new Error('연습 템플릿을 먼저 열어주세요.'));
       }
-      // The moved range governs the next pass boundary even before its save finished.
+      // The moved range plays at once, even before its save finished.
       if (currentTemplate?.id === templateId) {
-        applySegment(templateId, segment);
+        moveToRange(templateId, segment);
       }
       return queueSave(
         templateId,
@@ -583,13 +626,18 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
         () => applySegment(templateId, saves.storedSegment)
       );
     },
-    // A temporary range moves the session only; ending it (null) puts the given range back (redesign §6 R3-2).
-    onTemporaryRangeChange: (templateId, segment, restore) => {
+    // A temporary range moves the session only; ending it (null) puts the given range back (redesign §6 R3-2). A song
+    // that was just opened with one does not start by itself (`playsNow` false).
+    onTemporaryRangeChange: (templateId, segment, restore, playsNow = true) => {
       if (currentTemplate?.id !== templateId) {
         return;
       }
       temporary = segment ? { templateId, segment } : null;
-      session.updateSegment(segment ?? restore);
+      if (playsNow) {
+        moveToRange(templateId, segment ?? restore);
+      } else {
+        session.updateSegment(segment ?? restore);
+      }
     },
     onSaveTakeGuide: async (templateId, section, guide, confirmed) => {
       const saves = savesOf(await songOfGuide(templateId));

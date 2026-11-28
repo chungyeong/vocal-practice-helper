@@ -69,6 +69,8 @@ export interface YouTubePlayerDependencies {
 
 export interface YouTubePlayRequest {
   segment: Segment | null;
+  /** Where in the video the pass starts, inside its range; the start of the range without it. */
+  startSec?: number;
   tempoRate: number;
   onEnded: () => void;
 }
@@ -80,7 +82,7 @@ export interface YouTubePlayer {
   unmount(): void;
   /** Loads the IFrame API again after it could not be loaded, and shows the video again. */
   retry(): void;
-  /** Plays a pass of the request's range from its start: it ends at its end or the video's end. */
+  /** Plays a pass of the request's range from its start, or from the point asked: it ends at its end or the video's end. */
   play(request: YouTubePlayRequest): Promise<YouTubeStartResult>;
   pause(): void;
   resume(): Promise<YouTubeStartResult>;
@@ -562,7 +564,7 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
         return Promise.reject(new Error('The YouTube video cannot be played'));
       }
       pass = {
-        startSec: request.segment?.startSec ?? 0,
+        startSec: request.startSec ?? request.segment?.startSec ?? 0,
         endSec: request.segment?.endSec ?? null,
         tempoRate: request.tempoRate,
         onEnded: request.onEnded,
