@@ -159,6 +159,8 @@ test('closes the My songs deletion dialog without deleting the song, then goes H
 
 // Redesign §4 R1-4: Practice goes back to the tab it was opened from, and a take opened in My songs goes back there.
 test('goes back to My songs from a song opened there and from a take opened there', async ({ page, context }, testInfo) => {
+  // It records a whole pass of the song: about 18 s on an idle Linux runner, too close to the default 30 s on a loaded one.
+  test.setTimeout(60_000);
   const errors = trackPageErrors(page);
   await grantMicrophone(context, testInfo);
   await page.goto('/');
