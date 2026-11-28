@@ -1151,7 +1151,9 @@ describe('practice pitch display', () => {
       expect(afterShortSession).toBeGreaterThan(0);
       expect(afterLongSession, `${afterLongSession} elements after 24 s vs ${afterShortSession} after 8 s`)
         .toBeLessThanOrEqual(afterShortSession);
-    }, 60_000);
+    // It counts array work, not time: about 4 s on a dev Mac, but 35–72 s on the shared CI runner (2026-11-22…28), so
+    // 60 s failed it at random there.
+    }, 180_000);
 
     it('moves the viewport over a long voiced run with array work bounded by the edge-frame count', () => {
       const edgeFrames = 4;

@@ -70,29 +70,41 @@ describe('local source playback segments', () => {
     expect(engine.playbackPositionSec).toBeNull();
   });
 
-  it('creates stable local waveform peaks from every decoded channel', () => {
-    const createWaveformPeaks = (audioEngine as unknown as {
-      createWaveformPeaks?: (source: { numberOfChannels: number; length: number; getChannelData(channel: number): Float32Array }, peakCount: number) => number[];
-    }).createWaveformPeaks;
+  // Redesign §5-5 "파형"(2026-11-28): the waveform shows how loud each part is, not its peak, so a song mastered to full
+  // scale still shows its chorus taller than its verse.
+  const waveform = (channels: number[][]) => ({
+    numberOfChannels: channels.length,
+    length: channels[0]!.length,
+    getChannelData: (channel: number) => new Float32Array(channels[channel]!)
+  });
 
-    expect(typeof createWaveformPeaks).toBe('function');
-    if (!createWaveformPeaks) {
-      return;
-    }
+  it('draws a loud part taller than a quiet part whose peaks also reach full scale', () => {
+    const loud = Array.from({ length: 100 }, (_, index) => (index % 2 === 0 ? 0.9 : -0.9));
+    const quietWithSpikes = Array.from({ length: 100 }, (_, index) => (index % 25 === 0 ? 1 : index % 2 === 0 ? 0.1 : -0.1));
+    const levels = audioEngine.createWaveformPeaks(waveform([[...loud, ...quietWithSpikes]]), 2);
+    expect(levels[0]).toBe(1);
+    expect(levels[1]).toBeLessThan(0.6);
+    expect(levels[1]).toBeGreaterThan(0);
+  });
 
-    const peaks = createWaveformPeaks(
-      {
-        numberOfChannels: 2,
-        length: 8,
-        getChannelData: (channel) =>
-          channel === 0
-            ? new Float32Array([0.1, -0.4, 0.3, 0.2, -0.8, 0.2, 0.1, 0.2])
-            : new Float32Array([0.2, 0.1, -0.6, 0.1, 0.5, 0.4, -0.9, 0.3])
-      },
-      4
-    );
+  it('maps 18 dB below the loudest part to the floor, linearly in decibels, over every channel', () => {
+    const levels = audioEngine.createWaveformPeaks(waveform([
+      [0.8, 0.8, 0.4, 0.4, 0.8 / 8, 0.8 / 8, 0.8 / 16, 0.8 / 16],
+      [-0.8, -0.8, -0.4, -0.4, -0.8 / 8, -0.8 / 8, -0.8 / 16, -0.8 / 16]
+    ]), 4);
+    // Half the amplitude is 6.02 dB down; an eighth is 18.06 dB down (below the floor); a sixteenth is further down.
+    expect(levels).toEqual([1, Number((1 - (20 * Math.log10(2)) / 18).toFixed(4)), 0, 0]);
+  });
 
-    expect(peaks).toEqual([0.4, 0.6, 0.8, 0.9]);
+  it('leaves a sample that is not a finite number out of its bucket', () => {
+    const steady = (bad: number) => Array.from({ length: 40 }, (_, index) => (index === 5 ? bad : 0.5));
+    expect(audioEngine.createWaveformPeaks(waveform([steady(Number.POSITIVE_INFINITY)]), 4)).toEqual([1, 1, 1, 1]);
+    expect(audioEngine.createWaveformPeaks(waveform([steady(Number.NaN)]), 4)).toEqual([1, 1, 1, 1]);
+  });
+
+  it('gives silence no height, and a silent song no height anywhere', () => {
+    expect(audioEngine.createWaveformPeaks(waveform([[0.5, 0.5, 0, 0]]), 2)).toEqual([1, 0]);
+    expect(audioEngine.createWaveformPeaks(waveform([[0, 0, 0, 0]]), 2)).toEqual([0, 0]);
   });
 
   it('keeps only the current local shifted render and rejects an invalid render before playback', () => {

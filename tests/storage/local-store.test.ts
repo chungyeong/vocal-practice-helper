@@ -1251,6 +1251,28 @@ describe('LocalPracticeStore', () => {
       });
     }
 
+    describe('waveform (redesign §5-5 파형, 2026-11-28)', () => {
+      it('writes only the waveform of a file song, not the update time or any other field', async () => {
+        await store.saveTemplate({ ...createTemplate({ createdAt: 5, updatedAt: 5, referencePitches: sortedEvents }), tempoRate: 0.8 });
+        await store.updateTemplateLastPracticedAt('song-template', 50);
+
+        const updated = await store.updateTemplateWaveformPeaks('song-template', [0.1, 1, 0.4]);
+
+        const base = createTemplate({ createdAt: 5, updatedAt: 5, referencePitches: sortedEvents });
+        const expected = { ...base, tempoRate: 0.8, lastPracticedAt: 50, source: { ...base.source, waveformPeaks: [0.1, 1, 0.4] } };
+        expect(updated).toEqual(expected);
+        expect(await readStoredRecord('song-template')).toEqual(expected);
+      });
+
+      it('rejects a missing template and a warm-up without writing', async () => {
+        await expect(store.updateTemplateWaveformPeaks('missing-song', [1])).rejects.toSatisfy(isTemplateNotFoundError);
+        await expect(store.getTemplate('missing-song')).resolves.toBeNull();
+        await store.saveTemplate(createWarmup());
+        await expect(store.updateTemplateWaveformPeaks('warmup-template', [1])).rejects.toSatisfy(isTemplateNotFoundError);
+        expect(await readStoredRecord('warmup-template')).toEqual(createWarmup());
+      });
+    });
+
     describe('recent practice time', () => {
       it('writes only the recent practice time, not the update time or any other field', async () => {
         await store.saveTemplate({ ...createTemplate({ createdAt: 5, updatedAt: 5, referencePitches: sortedEvents }), tempoRate: 0.8 });

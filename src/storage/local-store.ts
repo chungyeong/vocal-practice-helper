@@ -579,6 +579,24 @@ export class LocalPracticeStore {
   }
 
   /**
+   * Writes the waveform of a stored file song (redesign §5-5 파형, 2026-11-28), keeping every other field and the update
+   * time. A missing template, a warm-up or a YouTube song is rejected (TemplateNotFoundError).
+   */
+  async updateTemplateWaveformPeaks(templateId: string, peaks: number[]): Promise<PracticeTemplate> {
+    const transaction = this.database.transaction(TEMPLATE_STORE, 'readwrite');
+    const templateStore = transaction.objectStore(TEMPLATE_STORE);
+    const template = (await requestAsPromise(templateStore.get(templateId))) as PracticeTemplate | undefined;
+    if (template?.type !== 'song' || template.source.kind === 'youtube') {
+      transaction.abort();
+      throw createTemplateNotFoundError();
+    }
+    const updatedTemplate: PracticeTemplate = { ...template, source: { ...template.source, waveformPeaks: peaks } };
+    templateStore.put(updatedTemplate);
+    await transactionAsPromise(transaction);
+    return normalizeTemplate(updatedTemplate);
+  }
+
+  /**
    * Saves when a song or warm-up last opened in Practice, writing only that
    * field (not the update time). A missing template is rejected
    * (TemplateNotFoundError) instead of created.

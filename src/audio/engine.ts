@@ -181,6 +181,15 @@ export function isUsableShiftRender(rendered: ShiftRenderSource, expectedSourceD
   return true;
 }
 
+/** How far below the loudest part of a song the waveform reaches its floor (redesign §5-5 파형, 2026-11-28). */
+const WAVEFORM_LEVEL_RANGE_DB = 18;
+
+/**
+ * The loudness contour of a source in `peakCount` buckets, each 0–1 (redesign §5-5 파형, 2026-11-28): the RMS level
+ * of the bucket over every channel in decibels, the loudest bucket at 1 and WAVEFORM_LEVEL_RANGE_DB below it at 0.
+ * Peaks are not used: a song mastered to full scale reaches them almost everywhere, so its chorus would look like
+ * its verse.
+ */
 export function createWaveformPeaks(source: WaveformSource, peakCount: number): number[] {
   if (!Number.isInteger(peakCount) || peakCount < 1) {
     throw new Error('파형 해상도는 1 이상이어야 합니다.');
@@ -189,18 +198,32 @@ export function createWaveformPeaks(source: WaveformSource, peakCount: number): 
     return Array.from({ length: peakCount }, () => 0);
   }
 
+  const channels = Array.from({ length: source.numberOfChannels }, (_, channel) => source.getChannelData(channel));
   const bucketSize = source.length / peakCount;
-  return Array.from({ length: peakCount }, (_, bucket) => {
+  const decibels = Array.from({ length: peakCount }, (_, bucket) => {
     const start = Math.floor(bucket * bucketSize);
     const end = Math.max(start + 1, Math.floor((bucket + 1) * bucketSize));
-    let peak = 0;
-    for (let channel = 0; channel < source.numberOfChannels; channel += 1) {
-      const samples = source.getChannelData(channel);
+    let sum = 0;
+    let count = 0;
+    for (const samples of channels) {
       for (let index = start; index < Math.min(end, samples.length); index += 1) {
-        peak = Math.max(peak, Math.abs(samples[index] ?? 0));
+        const sample = samples[index] ?? 0;
+        // A sample that is not a finite number (a broken float file) says nothing of the loudness.
+        if (Number.isFinite(sample)) {
+          sum += sample * sample;
+          count += 1;
+        }
       }
     }
-    return Number(peak.toFixed(4));
+    return count > 0 && sum > 0 ? 10 * Math.log10(sum / count) : Number.NEGATIVE_INFINITY;
+  });
+  const loudest = Math.max(...decibels);
+  if (!Number.isFinite(loudest)) {
+    return Array.from({ length: peakCount }, () => 0);
+  }
+  return decibels.map((level) => {
+    const height = (level - (loudest - WAVEFORM_LEVEL_RANGE_DB)) / WAVEFORM_LEVEL_RANGE_DB;
+    return Number(Math.min(1, Math.max(0, height)).toFixed(4));
   });
 }
 

@@ -1,7 +1,7 @@
 import { createTemplateLoader, type TemplateLoaderDependencies } from '../../src/practice/template-loader';
 import type { PitchShiftCapability } from '../../src/audio/pitch-shift';
 import type { PracticeStartInput } from '../../src/app-runtime';
-import { isYouTubeTemplate, type PracticeTemplate } from '../../src/storage/local-store';
+import { isYouTubeTemplate, type FileTemplateSource, type PracticeTemplate } from '../../src/storage/local-store';
 import { CatalogCopyError } from '../../src/i18n/catalog';
 
 interface Deferred<T> {
@@ -424,5 +424,58 @@ describe('an open whose awaited work fails (redesign §4 R1-4 내 곡 구간 열
     saved.reject(new Error('range not saved'));
 
     await expect(openA).resolves.toBeNull();
+  });
+});
+
+const fileSource = (id: string): FileTemplateSource => ({ name: `${id}.mp3`, mimeType: 'audio/mpeg', durationSec: 120, sizeBytes: 1, decodeStatus: 'ready', blobKey: `${id}:source` });
+
+// Redesign §5-5 파형(2026-11-28): a song stored with the old peak waveform shows the loudness waveform of its decode, and
+// keeps it from then on.
+describe('the waveform of an opened song', () => {
+  it('shows and saves the waveform of the decode when the stored one differs', async () => {
+    const harness = createLoaderHarness();
+    harness.templates.set('a', { ...songTemplate('a'), source: { ...fileSource('a'), waveformPeaks: [1, 1, 1] } });
+    const saveWaveformPeaks = vi.fn();
+    const loader = createTemplateLoader({ ...harness.dependencies, audio: { ...harness.dependencies.audio, getWaveformPeaks: () => [0.2, 1, 0.5] }, saveWaveformPeaks });
+
+    const open = loader.openTemplate('a');
+    await flush();
+    harness.loadDeferred('a').resolve(120);
+
+    const opened = await open;
+    expect(opened?.source).toMatchObject({ waveformPeaks: [0.2, 1, 0.5] });
+    expect(harness.dependencies.activateSong).toHaveBeenCalledWith(expect.objectContaining({ source: expect.objectContaining({ waveformPeaks: [0.2, 1, 0.5] }) }), ENABLED);
+    expect(saveWaveformPeaks).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'a' }), [0.2, 1, 0.5]);
+  });
+
+  it('saves nothing when the stored waveform is the one of the decode', async () => {
+    const harness = createLoaderHarness();
+    harness.templates.set('a', { ...songTemplate('a'), source: { ...fileSource('a'), waveformPeaks: [0.2, 1, 0.5] } });
+    const saveWaveformPeaks = vi.fn();
+    const loader = createTemplateLoader({ ...harness.dependencies, audio: { ...harness.dependencies.audio, getWaveformPeaks: () => [0.2, 1, 0.5] }, saveWaveformPeaks });
+
+    const open = loader.openTemplate('a');
+    await flush();
+    harness.loadDeferred('a').resolve(120);
+
+    await expect(open).resolves.toMatchObject({ id: 'a' });
+    expect(saveWaveformPeaks).not.toHaveBeenCalled();
+  });
+
+  it('neither shows nor saves the waveform of an open that a later open superseded', async () => {
+    const harness = createLoaderHarness();
+    const saveWaveformPeaks = vi.fn();
+    const loader = createTemplateLoader({ ...harness.dependencies, audio: { ...harness.dependencies.audio, getWaveformPeaks: () => [0.3] }, saveWaveformPeaks });
+
+    const openA = loader.openTemplate('a');
+    await flush();
+    const openB = loader.openTemplate('b');
+    harness.loadDeferred('a').resolve(120);
+    await expect(openA).resolves.toBeNull();
+    await flush();
+    harness.loadDeferred('b').resolve(120);
+    await expect(openB).resolves.toMatchObject({ id: 'b' });
+
+    expect(saveWaveformPeaks).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'b' }), [0.3]);
   });
 });
