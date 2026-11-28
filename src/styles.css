@@ -1012,10 +1012,13 @@ input, select {
 .take-review-title { margin: 0 0 var(--space-3); font-size: var(--text-lg); font-weight: 600; overflow-wrap: anywhere; }
 
 /* Redesign 2026-11 §4 R1-5: onboarding (S1), three steps with the step marker and a skip on each. */
-.onboarding { display: grid; align-content: start; gap: var(--space-6); }
+/* Redesign §12-5 H4: onboarding fills the screen below the shell's top and bottom space, and each step keeps its
+   buttons at the bottom, in thumb reach; the text stays at the top. */
+.onboarding { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: var(--space-6); min-block-size: calc(100vh - var(--space-6) - var(--space-12)); min-block-size: calc(100dvh - var(--space-6) - var(--space-12)); }
 .onboarding-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-block-size: var(--control-height); }
 .onboarding-progress { color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
-.onboarding-body { display: grid; gap: var(--space-4); }
+.onboarding-body { display: flex; flex-direction: column; gap: var(--space-4); }
+.onboarding-body > .onboarding-actions { margin-block-start: auto; padding-block-start: var(--space-4); }
 .onboarding-body h1 { max-inline-size: none; margin: 0; overflow: hidden; font-size: clamp(1rem, 5.2vw, 2.25rem); letter-spacing: -0.02em; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 .onboarding-body .page-copy { margin: 0; }
 .onboarding-reasons { display: grid; gap: var(--space-2); margin: 0; padding-inline-start: var(--space-5); color: var(--color-ink); font-size: var(--text-base); line-height: var(--leading-body); }
@@ -1185,9 +1188,15 @@ button.compare-card { cursor: pointer; }
 .warmup-step[data-state="current"] .warmup-step-name { color: var(--color-ink); font-weight: 700; }
 .warmup-step-title, .warmup-section-title, .warmup-finished-title { font-size: var(--text-xl); line-height: 1.3; }
 .warmup-step-hint { color: var(--color-ink-muted); }
-.warmup-plan { display: grid; gap: var(--space-1); margin: 0; padding-inline-start: var(--space-6); }
-.warmup-plan-step { display: grid; gap: 0; overflow-wrap: anywhere; }
-.warmup-plan-skipped { color: var(--color-ink-muted); font-size: var(--text-sm); }
+/* Redesign §12-5 H4: the plan is one plane of numbered rows, like the start rows of Home; a left-out step is muted. */
+.warmup-plan { display: grid; margin: 0; padding: 0 var(--space-4); border-radius: var(--radius-lg); background: var(--color-surface-raised); list-style: none; counter-reset: warmup-step; }
+.warmup-plan-step { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); align-items: center; column-gap: var(--space-3); min-block-size: 3rem; padding-block: var(--space-2); overflow-wrap: anywhere; counter-increment: warmup-step; }
+.warmup-plan-step + .warmup-plan-step { border-block-start: var(--border-hairline) solid var(--color-surface); }
+.warmup-plan-step::before { display: grid; place-items: center; inline-size: 1.75rem; block-size: 1.75rem; border-radius: 50%; background: var(--color-surface); color: var(--color-ink-muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; font-weight: 700; content: counter(warmup-step); }
+.warmup-plan-name { grid-column: 2; font-weight: 600; }
+.warmup-plan-step[data-skipped="true"]::before { grid-row: 1 / span 2; }
+.warmup-plan-step[data-skipped="true"] .warmup-plan-name { color: var(--color-ink-muted); }
+.warmup-plan-skipped { grid-column: 2; color: var(--color-ink-muted); font-size: var(--text-sm); }
 .warmup-range-row { display: grid; gap: var(--space-2); justify-items: start; }
 .warmup-range { color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
 .warmup-range-button { min-block-size: var(--control-height); }
