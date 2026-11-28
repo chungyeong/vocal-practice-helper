@@ -6321,7 +6321,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       playbackStateEvents += 1;
       applyPlaybackState(state);
     },
-    showQueuedRangeNote: () => setPracticeMessage(uiFeedbackMessage(locale, 'queued-range'), true),
+    // A regular message, not a held notice: while the record mode is on it wins over the record line until the next take
+    // starts (redesign §6 R3-1 record mode amendment, its display rule). It is a waiting notice all the same, so a stop withdraws it.
+    showQueuedRangeNote: () => {
+      const note = uiFeedbackMessage(locale, 'queued-range');
+      practiceNoticeTexts.add(note);
+      showViewMessage(['practice'], note);
+    },
     setPracticePass: (pass, totalPasses) => {
       activePracticeTotalPasses = totalPasses === undefined ? null : normalizePracticeTotalPasses(totalPasses);
       const visibleTotalPasses = activePracticeTotalPasses ?? practiceTemplate.loopCount;

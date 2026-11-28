@@ -360,13 +360,21 @@ describe('Practice range fine-tune on the Practice page', () => {
       app.setPlaybackState('playing');
       app.setRecordingState('take-recording');
       rangeButton(root, 'range-end-earlier').click();
-      app.setRecordingState('idle');
       expect(statusMessage(root)).not.toBe(uiFeedbackMessage('en', 'queued-range'));
 
+      // With the record mode on, the note wins over the record line, and the next take brings the line back.
       app.showQueuedRangeNote();
-
       expect(statusMessage(root)).toBe(uiFeedbackMessage('en', 'queued-range'));
+      app.setRecordingState('on');
+      expect(statusMessage(root)).toBe(uiFeedbackMessage('en', 'queued-range'));
+      app.setRecordingState('take-recording');
+      expect(statusMessage(root)).not.toBe(uiFeedbackMessage('en', 'queued-range'));
       expect(rangeMessage(root)).toBe('');
+
+      // Stopping withdraws a note that is still there.
+      app.showQueuedRangeNote();
+      app.setPlaybackState('idle');
+      expect(statusMessage(root)).not.toBe(uiFeedbackMessage('en', 'queued-range'));
     });
   });
 

@@ -4499,8 +4499,13 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     expect(harness.playedSegments).toHaveLength(played);
     expect(buttonState(root)).toBe('take-recording');
     expect(harness.recordingStarts).toHaveLength(1);
+    // The note wins over the record line while it lasts (no record mode state change reveals it).
+    expect(practiceMessage(root)).toBe(uiFeedbackMessage('en', 'queued-range'));
     endPass();
     await vi.waitFor(() => expect(harness.playedSegments).toHaveLength(played + 1));
+    // The next take starts and the record line comes back over the note.
+    await vi.waitFor(() => expect(harness.recordingStarts).toHaveLength(2));
+    await vi.waitFor(() => expect(practiceMessage(root)).toBe(practiceRuntimeMessage('en', 'take-recording', { video: false })));
     expect(harness.playedSegments.at(-1)).toEqual({ startSec: 5, endSec: 11.9, sourceDurationSec: 30 });
     await vi.waitFor(async () => expect(await savedRecordings()).toHaveLength(1));
     expect(harness.playedStartSecs.at(-1)).toBeUndefined();

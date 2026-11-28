@@ -1269,7 +1269,7 @@ describe('practice range moves in the wiring (Practice range fine-tune 3, 4)', (
 
       await expect(moved).resolves.toMatchObject({ segment: S1 });
       expect(harness.view.showPracticeVisitFailure).not.toHaveBeenCalled();
-      expect(harness.session.updateSegment.mock.calls.map(([segment]) => segment)).toEqual([S1]);
+      expect(harness.segmentLog).toEqual([S1]);
       warn.mockRestore();
     });
   });
