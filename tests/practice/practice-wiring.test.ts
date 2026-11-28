@@ -158,7 +158,9 @@ function createWiringHarness(templates: readonly PracticeTemplate[], options: Wi
       ensureTemplate: async (template) => byId.get(template.id) ?? template,
       ensureYouTubeTemplate: noYouTubeSong,
       updateYouTubeSource: noYouTubeSong,
-      updateTemplateWaveformPeaks: options.updateTemplateWaveformPeaks ?? noYouTubeSong
+      updateTemplateWaveformPeaks: options.updateTemplateWaveformPeaks ?? noYouTubeSong,
+      updateYouTubeUnplayable: noYouTubeSong,
+      listRecordings: async () => []
     },
     audio,
     session: options.session ?? session,
@@ -665,7 +667,9 @@ describe('a superseded warm-up play with the real warm-up engine (§9.2)', () =>
         ensureTemplate: async () => template,
         ensureYouTubeTemplate: noYouTubeSong,
         updateYouTubeSource: noYouTubeSong,
-        updateTemplateWaveformPeaks: noYouTubeSong
+        updateTemplateWaveformPeaks: noYouTubeSong,
+        updateYouTubeUnplayable: noYouTubeSong,
+        listRecordings: async () => []
       },
       audio: { load: vi.fn(async () => 0), unload: vi.fn(), getPitchShiftCapability: vi.fn(() => ENABLED) },
       session: {
@@ -1781,7 +1785,9 @@ describe('saved sections, key and tempo saves and the last practice song (redesi
       ensureTemplate: async (template) => records.get(template.id) ?? template,
       ensureYouTubeTemplate: noYouTubeSong,
       updateYouTubeSource: noYouTubeSong,
-      updateTemplateWaveformPeaks: noYouTubeSong
+      updateTemplateWaveformPeaks: noYouTubeSong,
+      updateYouTubeUnplayable: noYouTubeSong,
+      listRecordings: async () => []
     };
     return {
       store,
@@ -2283,6 +2289,8 @@ describe('R1-4 wiring (redesign §4 R1-4)', () => {
       ensureYouTubeTemplate: noYouTubeSong,
       updateYouTubeSource: noYouTubeSong,
       updateTemplateWaveformPeaks: noYouTubeSong,
+      updateYouTubeUnplayable: noYouTubeSong,
+      listRecordings: async () => [],
       listTemplates: async () => {
         if (options.failListTemplates) {
           throw new Error('list failed');
@@ -2762,7 +2770,7 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
     return 'template' in result ? result.template : result;
   };
 
-  async function createYouTubeHarness(options: { locale?: AppLocale; fetchTitle?: (videoId: string) => Promise<string | null> } = {}) {
+  async function createYouTubeHarness(options: { locale?: AppLocale; fetchTitle?: (videoId: string) => Promise<string | null>; takeInProgress?: () => boolean } = {}) {
     const store = await LocalPracticeStore.open(`wiring-youtube-${crypto.randomUUID()}`);
     const view = {
       setPitchShiftCapability: vi.fn(),
@@ -2808,6 +2816,7 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
       pitchMonitor: { stop: vi.fn(async () => undefined) },
       startPractice: createStartPracticeHandler({ store, audio }),
       stopRecordingIfActive: async () => false,
+      takeInProgress: options.takeInProgress,
       runtimeLocale: { current: () => options.locale ?? 'en' },
       fetchYouTubeTitle,
       view: () => view,
@@ -3141,6 +3150,483 @@ describe('YouTube songs in the practice wiring (redesign §7 R2-1)', () => {
 
     expect((await harness.store.getTemplate('file'))?.source.durationSec).toBe(120);
     expect(harness.view.updatePracticeSong).not.toHaveBeenCalled();
+  });
+
+  // Redesign 2026-11 §7 "R2-1 구현 기준" 재생 불가 YouTube 곡 (2026-11-28): the player's blocked and removed reports mark the song;
+  // a song stored by this open that never played and became unplayable is deleted when its Practice visit ends.
+  describe('a video the player cannot play (2026-11-28)', () => {
+    const BAD_STATUSES = [['blocked', 'blocked'], ['removed', 'removed']] as const;
+    const unplayableOf = async (harness: Awaited<ReturnType<typeof createYouTubeHarness>>, templateId: string) => (await harness.stored(templateId)).source.unplayable;
+    const storedIds = async (harness: Awaited<ReturnType<typeof createYouTubeHarness>>) => (await harness.store.listTemplates()).map((song) => song.id);
+    const recordTake = async (store: LocalPracticeStore, templateId: string, id = 'take-1') => {
+      await store.startRecordingDraft({ id, templateId, mimeType: 'audio/webm', hasVideo: false, width: null, height: null, frameRate: null, audioBitrate: 128_000, durationMs: 0, createdAt: 1 });
+      await store.appendRecordingChunk(id, new Blob([id], { type: 'audio/webm' }));
+      await store.finalizeRecording(id, 1_000);
+    };
+    // Holds the writes of a store method until released; the real method runs then.
+    const hold = <K extends 'updateYouTubeUnplayable' | 'updateYouTubeSource'>(store: LocalPracticeStore, method: K) => {
+      let release = () => undefined as void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const real = store[method].bind(store) as (...args: unknown[]) => Promise<PracticeTemplate>;
+      vi.spyOn(store, method).mockImplementation((async (...args: unknown[]) => {
+        await gate;
+        return real(...args);
+      }) as never);
+      return release;
+    };
+
+    describe('the mark', () => {
+      it.each(BAD_STATUSES)('marks the current song %s through its saves, shows it in the list and the current song, and keeps the rest of the song', async (status, mark) => {
+        const harness = await createYouTubeHarness();
+        const song = await harness.add(VIDEO);
+        void harness.handlers.onTempoRateChange(0.75);
+
+        harness.wiring.youtubeStatus(status);
+
+        await vi.waitFor(async () => expect(await unplayableOf(harness, song.id)).toBe(mark));
+        expect(await harness.stored(song.id)).toMatchObject({ tempoRate: 0.75, name: song.name });
+        expect(harness.wiring.currentTemplate()).toMatchObject({ source: { unplayable: mark } });
+        await vi.waitFor(() => expect(harness.view.setTemplates).toHaveBeenLastCalledWith([expect.objectContaining({ id: song.id, source: expect.objectContaining({ unplayable: mark }) })]));
+      });
+
+      it.each(['failed', 'unreachable', 'loading'] as const)('never marks a song for %s, a failure that says nothing of the video', async (status) => {
+        const harness = await createYouTubeHarness();
+        const song = await harness.add(VIDEO);
+        const mark = vi.spyOn(harness.store, 'updateYouTubeUnplayable');
+
+        harness.wiring.youtubeStatus(status);
+        await flushPromises();
+
+        expect(mark).not.toHaveBeenCalled();
+        expect(await unplayableOf(harness, song.id)).toBeUndefined();
+      });
+
+      it('clears the mark when the video of that song starts playing, and writes nothing when there is no mark', async () => {
+        const harness = await createYouTubeHarness();
+        const song = await harness.add(VIDEO);
+        const mark = vi.spyOn(harness.store, 'updateYouTubeUnplayable');
+        harness.wiring.youtubeStatus('ready');
+        harness.wiring.youtubePlaying();
+        await flushPromises();
+        expect(mark).not.toHaveBeenCalled();
+
+        harness.wiring.youtubeStatus('blocked');
+        await vi.waitFor(async () => expect(await unplayableOf(harness, song.id)).toBe('blocked'));
+        harness.wiring.youtubePlaying();
+
+        await vi.waitFor(async () => expect(await unplayableOf(harness, song.id)).toBeUndefined());
+        expect(harness.wiring.currentTemplate()?.source).not.toHaveProperty('unplayable');
+        await vi.waitFor(() => expect(harness.view.setTemplates).toHaveBeenLastCalledWith([expect.objectContaining({ id: song.id, source: expect.not.objectContaining({ unplayable: expect.anything() }) })]));
+      });
+
+      it('leaves the mark of a stored song when its player is ready, since a blocked video tells ready and then its error', async () => {
+        const harness = await createYouTubeHarness();
+        const added = await harness.add(VIDEO);
+        await harness.store.updateYouTubeUnplayable(added.id, 'blocked');
+        await harness.open(added.id);
+        const mark = vi.spyOn(harness.store, 'updateYouTubeUnplayable');
+
+        harness.wiring.youtubeStatus('ready');
+        await flushPromises();
+        harness.wiring.youtubeStatus('blocked');
+        await flushPromises();
+
+        expect(mark).not.toHaveBeenCalled();
+        expect(await unplayableOf(harness, added.id)).toBe('blocked');
+      });
+
+      it('clears the mark of a stored song that opens and plays, and ends with the later report when the two come at once', async () => {
+        const harness = await createYouTubeHarness();
+        const added = await harness.add(VIDEO);
+        await harness.store.updateYouTubeUnplayable(added.id, 'removed');
+        await harness.open(added.id);
+        expect(harness.wiring.currentTemplate()).toMatchObject({ source: { unplayable: 'removed' } });
+
+        harness.wiring.youtubePlaying();
+        await vi.waitFor(async () => expect(await unplayableOf(harness, added.id)).toBeUndefined());
+
+        // A mark and the playing that follows at once: the mark is not left behind the clear.
+        harness.wiring.youtubeStatus('blocked');
+        harness.wiring.youtubePlaying();
+        await flushPromises();
+        expect(await unplayableOf(harness, added.id)).toBeUndefined();
+        harness.wiring.youtubePlaying();
+        harness.wiring.youtubeStatus('removed');
+        await vi.waitFor(async () => expect(await unplayableOf(harness, added.id)).toBe('removed'));
+      });
+
+      it('marks a song after its earlier saves, in the order they were asked for', async () => {
+        const harness = await createYouTubeHarness();
+        const song = await harness.add(VIDEO);
+        const release = hold(harness.store, 'updateYouTubeSource');
+        harness.wiring.youtubeDurationKnown(200);
+        const mark = vi.spyOn(harness.store, 'updateYouTubeUnplayable');
+
+        harness.wiring.youtubeStatus('blocked');
+        await flushPromises();
+        expect(mark).not.toHaveBeenCalled();
+
+        release();
+        await vi.waitFor(async () => expect(await harness.stored(song.id)).toMatchObject({ source: { durationSec: 200, unplayable: 'blocked' } }));
+      });
+
+      it('says nothing when the mark cannot be saved, and the song stays playable', async () => {
+        const harness = await createYouTubeHarness();
+        const song = await harness.add(VIDEO);
+        const mark = vi.spyOn(harness.store, 'updateYouTubeUnplayable').mockRejectedValue(new Error('disk full'));
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        harness.wiring.youtubeStatus('blocked');
+        await flushPromises();
+
+        expect(mark).toHaveBeenCalledOnce();
+        expect(harness.view.showPracticeVisitFailure).not.toHaveBeenCalled();
+        expect(harness.view.setPlaybackFailure).not.toHaveBeenCalled();
+        expect(await unplayableOf(harness, song.id)).toBeUndefined();
+      });
+
+      it('marks nothing for a file song, a warm-up or free sing, which have no video', async () => {
+        const harness = await createYouTubeHarness();
+        await harness.store.saveTemplate(songTemplate('file'), new Blob(['file'], { type: 'audio/mpeg' }));
+        const mark = vi.spyOn(harness.store, 'updateYouTubeUnplayable');
+        await harness.open('file');
+        harness.wiring.youtubeStatus('blocked');
+        harness.handlers.onStartFreeSing();
+        harness.wiring.youtubeStatus('removed');
+        await flushPromises();
+
+        expect(mark).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('deleting a song stored by this open that never played', () => {
+      const endsVisitBy: Array<[string, (harness: Awaited<ReturnType<typeof createYouTubeHarness>>) => Promise<unknown> | unknown]> = [
+        ['leaving Practice (back, or going to a result screen)', (harness) => harness.handlers.onPracticeVisitEnded()],
+        ['opening another song', (harness) => harness.handlers.onOpenTemplate('file')],
+        ['opening another song at a range of My songs', (harness) => harness.handlers.onOpenTemplateWithRange('file', null)],
+        ['opening a warm-up', (harness) => harness.handlers.onOpenTemplate('warmup')],
+        ['free sing', (harness) => harness.handlers.onStartFreeSing()],
+        ['adding another video', (harness) => harness.handlers.onAddYouTubeSong(OTHER_VIDEO)],
+        ['adding a song file', (harness) => harness.handlers.onAddSongFile(new File(['bytes'], 'Own song.mp3', { type: 'audio/mpeg' }))]
+      ];
+
+      async function firstOpen(status: 'blocked' | 'removed' | 'failed' = 'blocked') {
+        const harness = await createYouTubeHarness();
+        await harness.store.saveTemplate(songTemplate('file'), new Blob(['file'], { type: 'audio/mpeg' }));
+        await harness.store.saveTemplate(warmupTemplate('warmup'));
+        const song = await harness.add(VIDEO);
+        // The order of a video that cannot be played: the player tells ready, and then the error.
+        harness.wiring.youtubeStatus('ready');
+        harness.wiring.youtubeStatus(status);
+        await vi.waitFor(async () => expect(await unplayableOf(harness, song.id)).toBe(status === 'failed' ? undefined : status));
+        return { harness, song };
+      }
+
+      it.each(endsVisitBy)('deletes it when the visit ends by %s, and lists the songs again', async (_path, end) => {
+        const { harness, song } = await firstOpen();
+        harness.view.setTemplates.mockClear();
+
+        await end(harness);
+
+        await vi.waitFor(async () => expect(await storedIds(harness)).not.toContain(song.id));
+        await vi.waitFor(() => expect(harness.view.setTemplates).toHaveBeenLastCalledWith(expect.not.arrayContaining([expect.objectContaining({ id: song.id })])));
+        expect(await harness.store.listTemplates()).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'file' })]));
+      });
+
+      it('deletes a song reported removed as well', async () => {
+        const { harness, song } = await firstOpen('removed');
+
+        harness.handlers.onPracticeVisitEnded();
+
+        await vi.waitFor(async () => expect(await storedIds(harness)).not.toContain(song.id));
+      });
+
+      it('deletes nothing while the visit goes on, not even after the mark is saved and the visit is shown again', async () => {
+        const { harness, song } = await firstOpen();
+        const remove = vi.spyOn(harness.store, 'deleteTemplate');
+        await flushPromises();
+
+        harness.handlers.onPracticeTemplateOpened(song.id);
+        await flushPromises();
+
+        expect(remove).not.toHaveBeenCalled();
+        expect(await storedIds(harness)).toContain(song.id);
+        expect(harness.wiring.currentTemplate()?.id).toBe(song.id);
+      });
+
+      it('deletes it once, however many ways end the visit', async () => {
+        const { harness, song } = await firstOpen();
+        const remove = vi.spyOn(harness.store, 'deleteTemplate');
+
+        harness.handlers.onPracticeVisitEnded();
+        harness.handlers.onPracticeVisitEnded();
+        harness.handlers.onStartFreeSing();
+        await vi.waitFor(async () => expect(await storedIds(harness)).not.toContain(song.id));
+        await flushPromises();
+
+        expect(remove).toHaveBeenCalledExactlyOnceWith(song.id);
+      });
+
+      it('deletes a song whose error came before any ready, and one that told ready and then its error', async () => {
+        const early = await firstOpen();
+        early.harness.handlers.onPracticeVisitEnded();
+        await vi.waitFor(async () => expect(await storedIds(early.harness)).not.toContain(early.song.id));
+        const harness = await createYouTubeHarness();
+        const song = await harness.add(VIDEO);
+        harness.wiring.youtubeStatus('removed');
+        await vi.waitFor(async () => expect(await unplayableOf(harness, song.id)).toBe('removed'));
+
+        harness.handlers.onPracticeVisitEnded();
+
+        await vi.waitFor(async () => expect(await storedIds(harness)).not.toContain(song.id));
+      });
+
+      it('keeps a song that played once in the visit, even when it was blocked afterwards, and it is marked', async () => {
+        const harness = await createYouTubeHarness();
+        const song = await harness.add(VIDEO);
+        harness.wiring.youtubeStatus('ready');
+        harness.wiring.youtubePlaying();
+        harness.wiring.youtubeStatus('blocked');
+        await vi.waitFor(async () => expect(await unplayableOf(harness, song.id)).toBe('blocked'));
+        const remove = vi.spyOn(harness.store, 'deleteTemplate');
+
+        harness.handlers.onPracticeVisitEnded();
+        await flushPromises();
+
+        expect(remove).not.toHaveBeenCalled();
+        expect(await unplayableOf(harness, song.id)).toBe('blocked');
+      });
+
+      it('keeps a song that was blocked, played on a retry and was blocked again', async () => {
+        const harness = await createYouTubeHarness();
+        const song = await harness.add(VIDEO);
+        harness.wiring.youtubeStatus('blocked');
+        harness.wiring.youtubeStatus('ready');
+        harness.wiring.youtubePlaying();
+        harness.wiring.youtubeStatus('removed');
+        await vi.waitFor(async () => expect(await unplayableOf(harness, song.id)).toBe('removed'));
+        const remove = vi.spyOn(harness.store, 'deleteTemplate');
+
+        harness.handlers.onPracticeVisitEnded();
+        await flushPromises();
+
+        expect(remove).not.toHaveBeenCalled();
+      });
+
+      it('keeps a song that failed only on the network, which is no mark', async () => {
+        const { harness, song } = await firstOpen('failed');
+        const remove = vi.spyOn(harness.store, 'deleteTemplate');
+
+        harness.handlers.onPracticeVisitEnded();
+        await flushPromises();
+
+        expect(remove).not.toHaveBeenCalled();
+        expect(await storedIds(harness)).toContain(song.id);
+      });
+
+      it('keeps a song that was stored before this open, and marked unplayable it stays marked', async () => {
+        const harness = await createYouTubeHarness();
+        const before = await harness.add(VIDEO);
+        harness.handlers.onPracticeVisitEnded();
+        await flushPromises();
+
+        const again = await harness.add(VIDEO);
+        expect(again.id).toBe(before.id);
+        harness.wiring.youtubeStatus('blocked');
+        await vi.waitFor(async () => expect(await unplayableOf(harness, again.id)).toBe('blocked'));
+        const remove = vi.spyOn(harness.store, 'deleteTemplate');
+        harness.handlers.onPracticeVisitEnded();
+        await flushPromises();
+
+        expect(remove).not.toHaveBeenCalled();
+        expect(await unplayableOf(harness, again.id)).toBe('blocked');
+      });
+
+      it('keeps a song opened from the list, which this open did not store', async () => {
+        const harness = await createYouTubeHarness();
+        const stored = await harness.add(VIDEO);
+        harness.wiring.youtubePlaying();
+        harness.handlers.onPracticeVisitEnded();
+        await flushPromises();
+        await harness.open(stored.id);
+        harness.wiring.youtubeStatus('removed');
+        await vi.waitFor(async () => expect(await unplayableOf(harness, stored.id)).toBe('removed'));
+        const remove = vi.spyOn(harness.store, 'deleteTemplate');
+
+        harness.handlers.onPracticeVisitEnded();
+        await flushPromises();
+
+        expect(remove).not.toHaveBeenCalled();
+      });
+
+      it('keeps a song that has a saved take, marked unplayable', async () => {
+        const { harness, song } = await firstOpen();
+        await recordTake(harness.store, song.id);
+        const remove = vi.spyOn(harness.store, 'deleteTemplate');
+
+        harness.handlers.onPracticeVisitEnded();
+        await flushPromises();
+
+        expect(remove).not.toHaveBeenCalled();
+        expect(await unplayableOf(harness, song.id)).toBe('blocked');
+        expect(await harness.store.listRecordings()).toHaveLength(1);
+      });
+
+      it('deletes a song when the only take belongs to another song', async () => {
+        const { harness, song } = await firstOpen();
+        await recordTake(harness.store, 'file');
+
+        harness.handlers.onPracticeVisitEnded();
+
+        await vi.waitFor(async () => expect(await storedIds(harness)).not.toContain(song.id));
+        expect(await harness.store.listRecordings()).toHaveLength(1);
+      });
+
+      it('keeps a song while a take is still starting or recording, which may become its saved take', async () => {
+        const recording = true;
+        const harness = await createYouTubeHarness({ takeInProgress: () => recording });
+        const song = await harness.add(VIDEO);
+        harness.wiring.youtubeStatus('ready');
+        harness.wiring.youtubeStatus('blocked');
+        await vi.waitFor(async () => expect(await unplayableOf(harness, song.id)).toBe('blocked'));
+        const remove = vi.spyOn(harness.store, 'deleteTemplate');
+
+        harness.handlers.onPracticeVisitEnded();
+        await flushPromises();
+
+        expect(recording).toBe(true);
+        expect(remove).not.toHaveBeenCalled();
+        expect(await unplayableOf(harness, song.id)).toBe('blocked');
+      });
+
+      it('keeps a song when its takes cannot be read, since it cannot tell none exist', async () => {
+        const { harness, song } = await firstOpen();
+        vi.spyOn(harness.store, 'listRecordings').mockRejectedValue(new Error('read failed'));
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const remove = vi.spyOn(harness.store, 'deleteTemplate');
+
+        harness.handlers.onPracticeVisitEnded();
+        await flushPromises();
+
+        expect(remove).not.toHaveBeenCalled();
+        expect(await unplayableOf(harness, song.id)).toBe('blocked');
+      });
+
+      it.each(['the mark', 'an earlier save'] as const)('waits for %s to settle before it deletes', async (held) => {
+        const harness = await createYouTubeHarness();
+        const song = await harness.add(VIDEO);
+        const release = held === 'the mark' ? hold(harness.store, 'updateYouTubeUnplayable') : hold(harness.store, 'updateYouTubeSource');
+        if (held === 'an earlier save') {
+          harness.wiring.youtubeDurationKnown(200);
+        }
+        const remove = vi.spyOn(harness.store, 'deleteTemplate');
+        harness.wiring.youtubeStatus('blocked');
+
+        harness.handlers.onPracticeVisitEnded();
+        await flushPromises();
+        expect(remove).not.toHaveBeenCalled();
+
+        release();
+        await vi.waitFor(async () => expect(await storedIds(harness)).not.toContain(song.id));
+        expect(remove).toHaveBeenCalledOnce();
+      });
+
+      it('keeps a song whose mark could not be saved, since the store does not say its video cannot be played', async () => {
+        const harness = await createYouTubeHarness();
+        const song = await harness.add(VIDEO);
+        let fail = () => undefined as void;
+        const gate = new Promise<void>((resolve) => {
+          fail = resolve;
+        });
+        vi.spyOn(harness.store, 'updateYouTubeUnplayable').mockImplementation(async () => {
+          await gate;
+          throw new Error('disk full');
+        });
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const remove = vi.spyOn(harness.store, 'deleteTemplate');
+        harness.wiring.youtubeStatus('blocked');
+        harness.handlers.onPracticeVisitEnded();
+
+        fail();
+        await flushPromises();
+
+        expect(remove).not.toHaveBeenCalled();
+        expect(await storedIds(harness)).toContain(song.id);
+      });
+
+      it.each([
+        ['the song from the list', (harness: Awaited<ReturnType<typeof createYouTubeHarness>>, song: PracticeTemplate) => harness.handlers.onOpenTemplate(song.id)],
+        ['the song at a range of My songs', (harness: Awaited<ReturnType<typeof createYouTubeHarness>>, song: PracticeTemplate) => harness.handlers.onOpenTemplateWithRange(song.id, null)],
+        ['the same video added again', (harness: Awaited<ReturnType<typeof createYouTubeHarness>>) => harness.handlers.onAddYouTubeSong(VIDEO)]
+      ])('does not delete a song that is opened again while its saves still settle (%s)', async (_how, reopen) => {
+        const harness = await createYouTubeHarness();
+        const song = await harness.add(VIDEO);
+        const release = hold(harness.store, 'updateYouTubeUnplayable');
+        const remove = vi.spyOn(harness.store, 'deleteTemplate');
+        harness.wiring.youtubeStatus('blocked');
+        harness.handlers.onPracticeVisitEnded();
+
+        const reopening = reopen(harness, song);
+        release();
+        await reopening;
+        await flushPromises();
+
+        expect(remove).not.toHaveBeenCalled();
+        expect(await storedIds(harness)).toContain(song.id);
+      });
+
+      it('says nothing and leaves the song marked when the delete fails', async () => {
+        const { harness, song } = await firstOpen();
+        vi.spyOn(harness.store, 'deleteTemplate').mockRejectedValue(new Error('delete failed'));
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        harness.view.setTemplates.mockClear();
+
+        harness.handlers.onPracticeVisitEnded();
+        await flushPromises();
+
+        expect(await unplayableOf(harness, song.id)).toBe('blocked');
+        expect(harness.view.showPracticeVisitFailure).not.toHaveBeenCalled();
+        expect(harness.view.setTemplates).not.toHaveBeenCalled();
+      });
+
+      it('says nothing when the list cannot be read again after the delete', async () => {
+        const { harness, song } = await firstOpen();
+        vi.spyOn(harness.store, 'listTemplates').mockRejectedValue(new Error('list failed'));
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        harness.handlers.onPracticeVisitEnded();
+
+        await vi.waitFor(async () => expect(await harness.store.getTemplate(song.id)).toBeNull());
+        await flushPromises();
+        expect(harness.view.showPracticeVisitFailure).not.toHaveBeenCalled();
+      });
+
+      it('keeps the song when the same video is added again while its visit ends', async () => {
+        const { harness, song } = await firstOpen();
+        const remove = vi.spyOn(harness.store, 'deleteTemplate');
+
+        const again = templateOf(await harness.handlers.onAddYouTubeSong(VIDEO));
+        harness.wiring.youtubeStatus('ready');
+        await flushPromises();
+
+        expect(again.id).toBe(song.id);
+        expect(remove).not.toHaveBeenCalled();
+        expect(await storedIds(harness)).toContain(song.id);
+      });
+
+      it('deletes the song of the visit that ended, not the song that is open now', async () => {
+        const { harness, song } = await firstOpen();
+        const next = await harness.open('file');
+        harness.wiring.youtubeStatus('blocked');
+        await flushPromises();
+
+        expect(next.id).toBe('file');
+        await vi.waitFor(async () => expect(await storedIds(harness)).not.toContain(song.id));
+        expect(await storedIds(harness)).toContain('file');
+      });
+    });
   });
 });
 

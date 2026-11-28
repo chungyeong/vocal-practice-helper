@@ -7,8 +7,9 @@
 // video first played, a seek from ENDED or CUED plays, the end of the video is told with a late ENDED, and a tap inside
 // the embed (the fake embed page posts 'fake-youtube-tap') pauses or plays it as the student's own action. A test
 // configures it through window.__fakeYouTube before the app loads:
-// { durationSec, rates, errors: { [videoId]: code }, readyDelayMs, stallAtSec } (stallAtSec: the video buffers once
-// there in the middle of playing); every call lands in window.__fakeYouTubeLog.
+// { durationSec, rates, errors: { [videoId]: code }, readyDelayMs, stallAtSec } (errors: onReady, then the error a
+// moment later, the order of a video that cannot be played; stallAtSec: the video buffers once there in the middle of
+// playing); every call lands in window.__fakeYouTubeLog.
 (() => {
   const STATE = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
   const LATENCY_MS = 30;

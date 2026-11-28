@@ -481,8 +481,10 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         session.stop();
         onSessionEvent({ type: 'playback-failed', reason: 'unknown' });
       }
+      practice.youtubeStatus(status);
       app.setYouTubePlayerStatus(status, youtube.playbackRates);
     },
+    onPlaying: () => practice.youtubePlaying(),
     onDuration: (durationSec) => {
       latestYoutubeDurationSec = durationSec;
       practice.youtubeDurationKnown(durationSec);

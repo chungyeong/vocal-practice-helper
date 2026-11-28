@@ -52,6 +52,11 @@ export interface YouTubePlayerDependencies {
   onStatus(status: YouTubePlayerStatus): void;
   /** The player told the video's length for the first time on this mount (above 0). */
   onDuration(durationSec: number): void;
+  /**
+   * The mounted video reported the PLAYING state: it plays. Ready is no evidence of that, since a video that cannot be
+   * played in other apps tells ready and then its error.
+   */
+  onPlaying(): void;
   /** The student paused the video by tapping it during a pass, or it changed to another video. */
   onStudentPause(): void;
   /**
@@ -401,6 +406,9 @@ export function createYouTubePlayer(dependencies: YouTubePlayerDependencies): Yo
     // Only a video that moves is checked: the CUED of the app's own cue may still tell the video before it.
     if (isPlayingState(state) && restoreVideo()) {
       return;
+    }
+    if (state === YT_STATE.PLAYING) {
+      dependencies.onPlaying();
     }
     const fromApp = tellsApp(state);
     if (isSettled(state) && !isPlayingState(state)) {

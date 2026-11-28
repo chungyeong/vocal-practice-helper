@@ -1682,6 +1682,62 @@ describe('LocalPracticeStore', () => {
         await expect(store.getTemplate('song-template')).resolves.toEqual(createTemplate());
       });
 
+      // Redesign §7 R2-1 (2026-11-28): a video the player cannot play is marked on its song; the mark is its own field.
+      describe('the unplayable mark', () => {
+        it.each(['removed', 'blocked'] as const)('stores %s on the song and nothing else of it', async (reason) => {
+          await store.saveTemplate(createYouTubeSong({ tempoRate: 0.75, loopCount: 5, updatedAt: 9 }));
+
+          const updated = await store.updateYouTubeUnplayable('youtube-song', reason);
+
+          expect(updated).toEqual(createYouTubeSong({
+            tempoRate: 0.75,
+            loopCount: 5,
+            updatedAt: 9,
+            source: { kind: 'youtube', videoId: VIDEO_ID, title: '', durationSec: 0, blobKey: null, unplayable: reason }
+          }));
+          await expect(store.getTemplate('youtube-song')).resolves.toEqual(updated);
+        });
+
+        it('clears the mark with null, leaving the song as it was before the mark', async () => {
+          await store.saveTemplate(createYouTubeSong());
+          await store.updateYouTubeUnplayable('youtube-song', 'blocked');
+
+          const cleared = await store.updateYouTubeUnplayable('youtube-song', null);
+
+          expect(cleared).toEqual(createYouTubeSong());
+          expect('unplayable' in cleared.source).toBe(false);
+          await expect(store.getTemplate('youtube-song')).resolves.toEqual(createYouTubeSong());
+        });
+
+        it('reads a song stored without the field as playable and keeps the other fields of the source when marking', async () => {
+          await store.saveTemplate(createYouTubeSong({ source: { kind: 'youtube', videoId: VIDEO_ID, title: 'Title', durationSec: 200, blobKey: null } }));
+
+          await store.updateYouTubeUnplayable('youtube-song', 'removed');
+
+          await expect(store.getTemplate('youtube-song')).resolves.toMatchObject({ source: { title: 'Title', durationSec: 200, unplayable: 'removed' } });
+        });
+
+        it('keeps a section, tempo and name save racing the mark, whichever comes first', async () => {
+          await store.saveTemplate(createYouTubeSong());
+
+          await Promise.all([
+            store.updateTemplatePlayback('youtube-song', { tempoRate: 0.5 }, 11),
+            store.updateYouTubeUnplayable('youtube-song', 'blocked'),
+            store.updateTemplateTitle('youtube-song', 'Renamed', 12)
+          ]);
+
+          await expect(store.getTemplate('youtube-song')).resolves.toMatchObject({ name: 'Renamed', tempoRate: 0.5, source: { unplayable: 'blocked' } });
+        });
+
+        it('refuses a missing song and a song that is no YouTube song, and changes nothing', async () => {
+          await store.saveTemplate(createTemplate());
+          await expect(store.updateYouTubeUnplayable('missing', 'blocked')).rejects.toSatisfy(isTemplateNotFoundError);
+          await expect(store.updateYouTubeUnplayable('song-template', 'blocked')).rejects.toSatisfy(isTemplateNotFoundError);
+          await expect(store.getTemplate('song-template')).resolves.toEqual(createTemplate());
+          await expect(store.listTemplates()).resolves.toHaveLength(1);
+        });
+      });
+
       // Redesign §7 R2-1: the length is a partial save; a section, tempo or name save racing it keeps both.
       it.each(['length first', 'other save first'] as const)('keeps a section, tempo and name save racing the length save (%s)', async (order) => {
         await store.saveTemplate(createYouTubeSong({ source: { kind: 'youtube', videoId: VIDEO_ID, title: '', durationSec: 0, blobKey: null } }));

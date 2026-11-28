@@ -377,6 +377,75 @@ test('shows why an embed-blocked video does not play, with the MR search, anothe
   await chooser;
 });
 
+// Redesign 2026-11 §7 R2-1 재생 불가 YouTube 곡 (2026-11-28): a video that was blocked from the first open is not kept.
+test('does not keep a song whose video was blocked from its first open, once Practice is left', async ({ page }) => {
+  await routeYouTube(page, { config: { errors: { [BLOCKED_VIDEO]: 150 } } });
+  await seedStore(page);
+  await page.goto('/');
+
+  await pasteLink(page, `https://youtu.be/${BLOCKED_VIDEO}`);
+  await expect(page.locator('[data-youtube-panel="blocked"]')).toBeVisible();
+  await page.locator('[data-action="open-library"]').click();
+  await expect(page.locator('[data-view="home"]')).toBeVisible();
+  await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
+
+  await expect(page.locator('[data-my-songs-empty]')).toBeVisible();
+  await expect(page.locator('[data-song-row]')).toHaveCount(0);
+  await page.reload();
+  await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
+  await expect(page.locator('[data-my-songs-empty]')).toBeVisible();
+});
+
+test('keeps a song that played before and was blocked later: out of Home, marked in My songs, and unmarked once it plays again', async ({ page }) => {
+  await routeYouTube(page, { config: { errors: {} } });
+  await seedStore(page, {
+    templates: [youtubeSong('yt-1', { lastPracticedAt: 100 }), fileSong('f1', 90), fileSong('f2', 80), fileSong('f3', 70)]
+  });
+  await page.goto('/');
+  const setVideoError = (code) => page.evaluate((errorCode) => {
+    window.__fakeYouTube.errors = errorCode === null ? {} : { dQw4w9WgXcQ: errorCode };
+  }, code);
+  const recentIds = () => page.locator('[data-recent-songs] [data-action="open-template"]').evaluateAll((buttons) => buttons.map((button) => button.dataset.templateId));
+  await expect.poll(recentIds).toEqual(['yt-1', 'f1', 'f2']);
+
+  await openFromHome(page, 'yt-1');
+  await expect(page.locator('[data-youtube-panel]')).toHaveCount(0);
+  await page.locator('[data-action="open-library"]').click();
+  await expect(page.locator('[data-resume-card] [data-resume-name]')).toHaveText('Seeded Song');
+
+  await setVideoError(101);
+  await openFromHome(page, 'yt-1', { player: false });
+  await expect(page.locator('[data-youtube-panel="blocked"]')).toBeVisible();
+  await page.locator('[data-action="open-library"]').click();
+  await expect(page.locator('[data-view="home"]')).toBeVisible();
+
+  await expect.poll(recentIds).toEqual(['f1', 'f2', 'f3']);
+  await expect(page.locator('[data-resume-card]')).toHaveCount(0);
+  await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
+  await expect(page.locator('[data-song-row="yt-1"] [data-song-summary]')).toHaveText(/^재생 불가 · /);
+  await page.locator('[data-song-row="yt-1"] [data-action="toggle-song-row"]').click();
+  await page.locator('[data-song-row="yt-1"] [data-action="open-whole-song"]').click();
+  await expect(page.locator('[data-youtube-panel="blocked"]')).toBeVisible();
+  await page.locator('[data-action="open-library"]').click();
+  await page.reload();
+  await page.locator('[data-tab-bar] [data-action="open-my-songs"]').click();
+  await expect(page.locator('[data-song-row="yt-1"] [data-song-summary]')).toHaveText(/^재생 불가 · /);
+
+  await setVideoError(null);
+  await page.locator('[data-song-row="yt-1"] [data-action="toggle-song-row"]').click();
+  await page.locator('[data-song-row="yt-1"] [data-action="open-whole-song"]').click();
+  await expect(page.locator('[data-youtube-player-host] iframe')).toHaveCount(1);
+  await expect(page.locator('[data-youtube-panel]')).toHaveCount(0);
+  // Ready is not playing: the mark stays until the video plays.
+  await waitForMicrophone(page);
+  await page.locator('[data-action="toggle-playback"]').click();
+  await expect.poll(() => page.evaluate(() => window.__fakeYouTubePlayers.at(-1)?.state)).toBe(1);
+  await page.locator('[data-action="open-library"]').click();
+  await expect(page.locator('[data-song-row="yt-1"] [data-song-summary]')).not.toHaveText(/재생 불가/);
+  await page.locator('[data-tab-bar] [data-action="open-home"]').click();
+  await expect.poll(recentIds).toEqual(['yt-1', 'f1', 'f2']);
+});
+
 test('says YouTube could not be reached, and loads the player again on retry', async ({ page }) => {
   const api = { fails: true };
   await routeYouTube(page, { api });

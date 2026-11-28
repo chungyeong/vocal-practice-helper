@@ -479,3 +479,31 @@ describe('the waveform of an opened song', () => {
     expect(saveWaveformPeaks).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'b' }), [0.3]);
   });
 });
+
+// Redesign 2026-11 §7 R2-1 (2026-11-28): the wiring deletes a song this open stored when the video cannot be played, so
+// the loader tells whether the song it activates was stored by this very open.
+describe('YouTube songs told as stored by this open or not', () => {
+  const youtubeTemplate = (id: string): PracticeTemplate => ({
+    ...songTemplate(id),
+    source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: '', durationSec: 0, blobKey: null }
+  });
+
+  it('tells a song added for a new video as created, and the song of a video stored before as not created', async () => {
+    const harness = createLoaderHarness();
+
+    await expect(harness.loader.addYouTubeSong(youtubeTemplate('new'))).resolves.toMatchObject({ id: 'new' });
+    await expect(harness.loader.addYouTubeSong(youtubeTemplate('again'))).resolves.toMatchObject({ id: 'new' });
+
+    expect(harness.dependencies.activateYouTubeSong).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: 'new' }), true);
+    expect(harness.dependencies.activateYouTubeSong).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: 'new' }), false);
+  });
+
+  it('tells a YouTube song opened from the list as not created', async () => {
+    const harness = createLoaderHarness();
+    harness.templates.set('stored', youtubeTemplate('stored'));
+
+    await expect(harness.loader.openTemplate('stored')).resolves.toMatchObject({ id: 'stored' });
+
+    expect(harness.dependencies.activateYouTubeSong).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'stored' }), false);
+  });
+});

@@ -2,7 +2,7 @@ import { findMatchingSection } from '../domain/sections';
 import { recentSongs } from '../domain/library';
 import { practiceRange } from '../domain/models';
 import { libraryCopy, nativeAdCopy, sectionCopy, uiFeedbackMessage, youtubeCopy, type AppLocale, type LibraryCopy } from '../i18n/catalog';
-import { isYouTubeTemplate, type PracticeTemplate } from '../storage/local-store';
+import { isUnplayableTemplate, isYouTubeTemplate, type PracticeTemplate } from '../storage/local-store';
 import { bottomSheetMarkup } from './bottom-sheet';
 import { emptyStateMarkup } from './empty-state';
 import { escapeAttribute, escapeHtml, rangeText } from './practice-screen';
@@ -84,12 +84,15 @@ export function keyAndTempoSummary(template: PracticeTemplate, copy: LibraryCopy
   return tempoPercent === 100 ? key : `${key} · ${copy.tempoSummary(tempoPercent)}`;
 }
 
-/** The song of the resume card: the last practice song when it is listed, none when it could not be read. */
+/**
+ * The song of the resume card: the last practice song when it is listed and the player can play it, none when it could
+ * not be read.
+ */
 export function resumeSongOf(templates: readonly PracticeTemplate[], lastPractice: LastPracticeState): PracticeTemplate | null {
   if (lastPractice.lastPracticeReadFailed) {
     return null;
   }
-  return templates.find((listed) => listed.id === lastPractice.lastPracticeTemplateId && listed.type === 'song') ?? null;
+  return templates.find((listed) => listed.id === lastPractice.lastPracticeTemplateId && listed.type === 'song' && !isUnplayableTemplate(listed)) ?? null;
 }
 
 /** The resume card's summary: a YouTube song has no key, only its tempo when it is not 100% (redesign §7 R2-1). */

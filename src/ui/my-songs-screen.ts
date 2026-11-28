@@ -2,7 +2,7 @@ import { filterMrCatalog, type MrCatalogItem } from '../catalog/mr-catalog';
 import { recentOrder, relativeDayLabel } from '../domain/library';
 import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
 import { libraryCopy, mrCatalogCopy, practiceScreenCopy, youtubeCopy, type AppLocale, type LibraryCopy } from '../i18n/catalog';
-import { isYouTubeTemplate, type PracticeTemplate, type RecordingSummary } from '../storage/local-store';
+import { isUnplayableTemplate, isYouTubeTemplate, type PracticeTemplate, type RecordingSummary } from '../storage/local-store';
 import { bottomSheetMarkup } from './bottom-sheet';
 import { songFileInputMarkup, sourceBadgeText } from './home-screen';
 import { emptyStateMarkup } from './empty-state';
@@ -181,7 +181,9 @@ function songRowMarkup(song: PracticeTemplate, state: MySongsScreenState, copy: 
   const expanded = state.expandedTemplateId === song.id;
   const takes = Array.isArray(state.takes) ? state.takes.filter((take) => take.templateId === song.id) : null;
   const takeCount = takes ? copy.takeCount(takes.length) : copy.takeCountUnknown;
-  const summary = `${copy.sectionCount(song.sections?.length ?? 0)} · ${takeCount} · ${dayLabel(song.lastPracticedAt, state.now, state.locale, copy)}`;
+  const rowSummary = `${copy.sectionCount(song.sections?.length ?? 0)} · ${takeCount} · ${dayLabel(song.lastPracticedAt, state.now, state.locale, copy)}`;
+  // A song the player cannot play stays listed, marked before its summary (redesign §7 R2-1, unplayable songs).
+  const summary = isUnplayableTemplate(song) ? `${copy.unplayable} · ${rowSummary}` : rowSummary;
   const badge = `<span class="source-badge${isYouTubeTemplate(song) ? ' source-badge-youtube' : ''}" data-source-badge>${escapeHtml(sourceBadgeText(song, state.locale))}</span>`;
   const meta = `<span class="song-row-meta"><span data-song-summary>${escapeHtml(summary)}</span></span>`;
   const icon = `<span class="song-icon" aria-hidden="true">${isYouTubeTemplate(song) ? ICONS.youtube : ICONS.file}</span>`;

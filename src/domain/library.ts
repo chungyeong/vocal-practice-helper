@@ -1,4 +1,4 @@
-import type { PracticeTemplate } from '../storage/local-store';
+import { isUnplayableTemplate, type PracticeTemplate } from '../storage/local-store';
 import { truncateCodePoints } from './sections';
 
 /** The longest song name in code points (redesign §4 R1-4 곡 추가, 이름 바꾸기). */
@@ -22,9 +22,12 @@ export function recentOrder(templates: readonly PracticeTemplate[]): PracticeTem
   );
 }
 
-/** The first `n` songs in recent practice order, without warm-ups. */
+/**
+ * The first `n` songs in recent practice order, without warm-ups and without the songs the player cannot play (redesign
+ * §7 R2-1, unplayable songs): the next songs fill in.
+ */
 export function recentSongs(templates: readonly PracticeTemplate[], n: number): PracticeTemplate[] {
-  return recentOrder(templates.filter((template) => template.type === 'song')).slice(0, Math.max(0, n));
+  return recentOrder(templates.filter((template) => template.type === 'song' && !isUnplayableTemplate(template))).slice(0, Math.max(0, n));
 }
 
 // An extension is 1–5 ASCII letters or digits after the last dot; "Mr. Brightside" has none.

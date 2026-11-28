@@ -291,6 +291,8 @@ interface Harness {
   host: HTMLElement;
   statuses: YouTubePlayerStatus[];
   durations: number[];
+  /** How many times the player told that the video plays (the PLAYING state). */
+  playings: number;
   studentPauses: number;
   studentPlays: number;
   /** How many times the player told a student play made with no run going (a start, as the play button would). */
@@ -309,7 +311,7 @@ function setup(options: { apiLoaded?: boolean } = {}): Harness {
   const win: YouTubeApiWindow = {};
   const host = document.createElement('div');
   document.body.append(host);
-  const counts = { pauses: 0, plays: 0, starts: 0, resumes: true };
+  const counts = { pauses: 0, plays: 0, starts: 0, playings: 0, resumes: true };
   const statuses: YouTubePlayerStatus[] = [];
   const durations: number[] = [];
   if (options.apiLoaded) {
@@ -321,6 +323,9 @@ function setup(options: { apiLoaded?: boolean } = {}): Harness {
     origin: ORIGIN,
     onStatus: (status) => statuses.push(status),
     onDuration: (durationSec) => durations.push(durationSec),
+    onPlaying: () => {
+      counts.playings += 1;
+    },
     onStudentPause: () => {
       counts.pauses += 1;
     },
@@ -340,6 +345,9 @@ function setup(options: { apiLoaded?: boolean } = {}): Harness {
     host,
     statuses,
     durations,
+    get playings() {
+      return counts.playings;
+    },
     get studentPauses() {
       return counts.pauses;
     },
@@ -769,6 +777,34 @@ describe('a pass from A to B', () => {
     await expect(first).resolves.toBe('cancelled');
     await expect(second).resolves.toBe('started');
     expect(harness.fake.last.calls).toEqual([['rate', 1], ['seek', 6], 'play']);
+  });
+
+  // Redesign §7 R2-1 (2026-11-28): a blocked video tells ready and then the error, so only the PLAYING state tells that it plays.
+  it('tells that the video plays at its PLAYING state, and not at ready, buffering or a pause', async () => {
+    const harness = await readyPlayer();
+    expect(harness.playings).toBe(0);
+
+    harness.fake.last.emit(YT_STATE.BUFFERING);
+    harness.fake.last.emit(YT_STATE.PAUSED);
+    expect(harness.playings).toBe(0);
+
+    harness.fake.last.emit(YT_STATE.PLAYING);
+    expect(harness.playings).toBeGreaterThan(0);
+  });
+
+  it('tells no playing for a video that tells ready and then an error, and none of an earlier mount', async () => {
+    const harness = setup({ apiLoaded: true });
+    harness.player.mount(harness.host, VIDEO, 'YouTube player');
+    await flushMicrotasks();
+    const first = harness.fake.last;
+    first.ready();
+    first.error(150);
+    first.emit(YT_STATE.PLAYING);
+    harness.player.unmount();
+    first.emit(YT_STATE.PLAYING);
+
+    expect(harness.statuses).toEqual(['loading', 'ready', 'blocked']);
+    expect(harness.playings).toBe(0);
   });
 
   it('tells the length once the player knows it, after the first PLAYING', async () => {

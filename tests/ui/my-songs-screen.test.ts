@@ -238,6 +238,31 @@ describe('My songs and the add-song sheet (redesign §4 R1-4, S7 and S3)', () =>
       expect(summaries.every((summary) => summary.split(' · ')[1] === labels.unknownTakes)).toBe(true);
     });
 
+    // Redesign §7 R2-1 (2026-11-28): an unplayable YouTube song stays in My songs, marked before the row summary.
+    it.each(LOCALES)('puts "unplayable" before the summary of a song the player cannot play, in %s', async (locale) => {
+      const unplayableLabel: Record<Locale, string> = { ko: '재생 불가', en: "Can't play", ja: '再生不可', 'zh-CN': '无法播放', 'zh-TW': '無法播放', es: 'No se puede reproducir' };
+      const youtube = (id: string, unplayable?: 'removed' | 'blocked') => createTemplate({
+        id,
+        name: id,
+        createdAt: id === 'removed' ? 4 : id === 'blocked' ? 3 : id === 'fine' ? 2 : 1,
+        source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: '', durationSec: 0, blobKey: null, ...(unplayable ? { unplayable } : {}) }
+      });
+      await openMySongs([youtube('removed', 'removed'), youtube('blocked', 'blocked'), youtube('fine'), createTemplate({ id: 'file', name: 'file' })], {
+        locale,
+        languagePreference: locale,
+        onListRecordings: async () => []
+      });
+
+      const summary = (id: string) => element(`[data-song-row="${id}"] [data-song-summary]`).textContent ?? '';
+      const label = unplayableLabel[locale];
+      expect(summary('removed').startsWith(`${label} · `)).toBe(true);
+      expect(summary('blocked').startsWith(`${label} · `)).toBe(true);
+      expect(summary('fine')).not.toContain(label);
+      expect(summary('file')).not.toContain(label);
+      expect(libraryCopy(locale).unplayable).toBe(label);
+      expect(root.querySelector('[data-song-row="removed"] [data-action="toggle-song-row"]')).not.toBeNull();
+    });
+
     it('shows the empty hint and the add button only when there are no songs', async () => {
       await openMySongs([]);
 

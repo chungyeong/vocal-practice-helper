@@ -3712,6 +3712,8 @@ export interface LibraryCopy {
   seeAll: string;
   openSong(name: string): string;
   fileBadge: string;
+  /** Said before the summary of a YouTube song in My songs when the player cannot play its video. */
+  unplayable: string;
   sectionCount(count: number): string;
   takeCount(count: number): string;
   /** The take count when the takes could not be read: never 0. */
@@ -3765,6 +3767,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     seeAll: '전체 보기',
     openSong: (name) => `${name} 열기`,
     fileBadge: '파일',
+    unplayable: '재생 불가',
     sectionCount: (count) => `구간 ${count}개`,
     takeCount: (count) => `테이크 ${count}개`,
     takeCountUnknown: '테이크 —',
@@ -3810,6 +3813,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     seeAll: 'See all',
     openSong: (name) => `Open ${name}`,
     fileBadge: 'File',
+    unplayable: "Can't play",
     sectionCount: (count) => `${count} ${pluralOf('en', count) === 'one' ? 'section' : 'sections'}`,
     takeCount: (count) => `${count} ${pluralOf('en', count) === 'one' ? 'take' : 'takes'}`,
     takeCountUnknown: '— takes',
@@ -3855,6 +3859,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     seeAll: 'すべて表示',
     openSong: (name) => `${name}を開く`,
     fileBadge: 'ファイル',
+    unplayable: '再生不可',
     sectionCount: (count) => `区間${count}個`,
     takeCount: (count) => `テイク${count}件`,
     takeCountUnknown: 'テイク—件',
@@ -3900,6 +3905,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     seeAll: '查看全部',
     openSong: (name) => `打开 ${name}`,
     fileBadge: '文件',
+    unplayable: '无法播放',
     sectionCount: (count) => `${count} 个片段`,
     takeCount: (count) => `${count} 条录音/录像`,
     takeCountUnknown: '— 条录音/录像',
@@ -3945,6 +3951,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     seeAll: '查看全部',
     openSong: (name) => `開啟 ${name}`,
     fileBadge: '檔案',
+    unplayable: '無法播放',
     sectionCount: (count) => `${count} 個片段`,
     takeCount: (count) => `${count} 條錄音/錄影`,
     takeCountUnknown: '— 條錄音/錄影',
@@ -3990,6 +3997,7 @@ const libraryMessages: Record<AppLocale, LibraryCopy> = {
     seeAll: 'Ver todas',
     openSong: (name) => `Abrir ${name}`,
     fileBadge: 'Archivo',
+    unplayable: 'No se puede reproducir',
     sectionCount: (count) => `${count} ${pluralOf('es', count) === 'one' ? 'tramo' : 'tramos'}`,
     takeCount: (count) => `${count} ${pluralOf('es', count) === 'one' ? 'toma' : 'tomas'}`,
     takeCountUnknown: '— tomas',

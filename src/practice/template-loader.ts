@@ -24,8 +24,11 @@ export interface TemplateLoaderDependencies {
   /** Makes a song template current: its decoded source and key/tempo capability are already loaded. */
   activateSong(template: PracticeTemplate, capability: PitchShiftCapability): void;
   activateWarmup(template: PracticeTemplate): void;
-  /** Makes a YouTube song current (redesign §7 R2-1): it has no file to decode and no key capability to read. */
-  activateYouTubeSong(template: PracticeTemplate): void;
+  /**
+   * Makes a YouTube song current (redesign §7 R2-1): it has no file to decode and no key capability to read. `created`
+   * tells that this very open stored the song (a link, share or popular MR of a video not stored before).
+   */
+  activateYouTubeSong(template: PracticeTemplate, created: boolean): void;
   /** The current interface locale; a failure message is worded in it. */
   locale(): AppLocale;
 }
@@ -90,10 +93,10 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
     dependencies.audio.unload();
     dependencies.activateWarmup(template);
   };
-  const activateYouTubeSong = (template: PracticeTemplate) => {
+  const activateYouTubeSong = (template: PracticeTemplate, created: boolean) => {
     // A file song decoded before must not stay the engine source, nor be analysed for this song (redesign §7 R2-1).
     dependencies.audio.unload();
-    dependencies.activateYouTubeSong(template);
+    dependencies.activateYouTubeSong(template, created);
   };
   // A decoded song opens at once with the static capability of the device; a render failing later disables key and tempo then.
   const activateDecodedSong = (template: PracticeTemplate, isCurrent: () => boolean, checkWaveform: boolean): PracticeTemplate | null => {
@@ -136,7 +139,7 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
         return template;
       }
       if (isYouTubeTemplate(template)) {
-        activateYouTubeSong(template);
+        activateYouTubeSong(template, false);
         return template;
       }
       const source = await dependencies.store.getSourceBlob(templateId);
@@ -160,11 +163,11 @@ export function createTemplateLoader(dependencies: TemplateLoaderDependencies): 
       return activateDecodedSong(template, isCurrent, false);
     }),
     addYouTubeSong: (song) => runLatest(null, async (isCurrent) => {
-      const { template } = await dependencies.store.ensureYouTubeTemplate(song);
+      const { template, created } = await dependencies.store.ensureYouTubeTemplate(song);
       if (!isCurrent()) {
         return null;
       }
-      activateYouTubeSong(template);
+      activateYouTubeSong(template, created);
       return template;
     }),
     cancelPending: (templateId) => {

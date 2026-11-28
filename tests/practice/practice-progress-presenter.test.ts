@@ -145,7 +145,9 @@ async function openWarmupThroughWiring(root: HTMLElement) {
       ensureTemplate: async () => template,
       ensureYouTubeTemplate: noYouTubeSong,
       updateYouTubeSource: noYouTubeSong,
-      updateTemplateWaveformPeaks: noYouTubeSong
+      updateTemplateWaveformPeaks: noYouTubeSong,
+      updateYouTubeUnplayable: noYouTubeSong,
+      listRecordings: async () => []
     },
     audio: {
       load: vi.fn(async () => 0),

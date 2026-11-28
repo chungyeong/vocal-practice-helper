@@ -6,10 +6,11 @@ import type { Segment } from '../domain/models';
 import type { SavedSection } from '../domain/sections';
 import { CatalogCopyError, newSongName, uiFeedbackMessage, youtubeVideoName } from '../i18n/catalog';
 import type { RuntimeLocale } from '../i18n/runtime-locale';
-import { isYouTubeTemplate, type LocalPracticeStore, type PracticeTemplate } from '../storage/local-store';
+import { isYouTubeTemplate, type LocalPracticeStore, type PracticeTemplate, type YouTubeUnplayableReason } from '../storage/local-store';
 import type { LocalPracticeApp, RenderAppOptions, SavedWithStaleList } from '../ui/app';
 import { stopPracticeLifecycle } from './lifecycle';
 import type { PracticeProgressPresenter } from './practice-progress-presenter';
+import type { YouTubePlayerStatus } from '../youtube/player';
 import { hasReferenceNoteInSection } from './reference-pitch';
 import { resolveFrameTarget } from './target-pitch';
 import { createTemplateLoader, type TemplateLoaderDependencies } from './template-loader';
@@ -25,7 +26,7 @@ export interface PracticeWiringDependencies {
   store: TemplateLoaderDependencies['store'] & Pick<
     LocalPracticeStore,
     | 'listTemplates' | 'deleteTemplate' | 'updateTemplateSegment' | 'updateTemplateSections' | 'updateTemplatePlayback'
-    | 'setLastPracticeTemplateId' | 'updateTemplateLastPracticedAt' | 'updateYouTubeSource' | 'updateTemplateWaveformPeaks'
+    | 'setLastPracticeTemplateId' | 'updateTemplateLastPracticedAt' | 'updateYouTubeSource' | 'updateYouTubeUnplayable' | 'updateTemplateWaveformPeaks' | 'listRecordings'
     | 'replaceTemplateReferenceInSection' | 'removeTemplateReferenceOrigin'
   >;
   audio: TemplateLoaderDependencies['audio'];
@@ -107,13 +108,22 @@ export interface PracticeWiring {
    * saved yet saves it, and Practice offers its range controls once it is saved.
    */
   youtubeDurationKnown(durationSec: number): void;
+  /**
+   * The status of the YouTube player of the current song (redesign §7 R2-1, unplayable songs): a video that is removed or
+   * blocked marks its song unplayable, and a failure to reach YouTube is no judgement of the video. Ready says nothing:
+   * a blocked video tells ready and then its error.
+   */
+  youtubeStatus(status: YouTubePlayerStatus): void;
+  /** The video of the current song started playing: its unplayable mark is cleared, and it is no song to delete. */
+  youtubePlaying(): void;
 }
 
 /**
  * What a change saves to its template: the range, the saved sections, the key or the tempo (redesign §5-5 R1-3), the
- * recent practice time (redesign §4 R1-4) or what the YouTube player or oEmbed told of a song.
+ * recent practice time (redesign §4 R1-4) or what the YouTube player or oEmbed told of a song, as its length, its title
+ * or that its video cannot be played.
  */
-type SaveKind = 'range' | 'sections' | 'key' | 'tempo' | 'last-practiced' | 'duration' | 'title' | 'waveform';
+type SaveKind = 'range' | 'sections' | 'key' | 'tempo' | 'last-practiced' | 'duration' | 'title' | 'waveform' | 'unplayable';
 
 type SaveResult = PracticeTemplate | SavedWithStaleList | 'superseded';
 
@@ -126,12 +136,26 @@ interface TemplateSaves {
   storedSegment: Segment | null;
   storedSemitoneShift: number;
   storedTempoRate: number;
+  /** The unplayable mark of a YouTube song last stored, and the one last asked for (null: none); they differ while a save is pending or after it failed. */
+  storedUnplayable: YouTubeUnplayableReason | null;
+  requestedUnplayable: YouTubeUnplayableReason | null;
   /** Counts the changes of each kind; a queued save that is no longer the latest of its kind is skipped. */
   latest: Record<SaveKind, number>;
   /** Saves that have not settled yet. */
   pending: number;
   /** Settles once every save requested so far has settled; it never rejects. */
   settled: Promise<void>;
+}
+
+/**
+ * A YouTube song that the open now in Practice stored (a link, share or popular MR of a video not stored before),
+ * until its Practice visit ends. When its video never started playing, it is deleted at the end if it became unplayable.
+ */
+interface NewYouTubeSong {
+  templateId: string;
+  videoId: string;
+  /** The video of the song started playing at least once in the visit. */
+  everPlayed: boolean;
 }
 
 /**
@@ -143,11 +167,14 @@ interface PracticeVisit {
 }
 
 function templateSavesOf(template: PracticeTemplate): TemplateSaves {
+  const unplayable = isYouTubeTemplate(template) ? template.source.unplayable ?? null : null;
   return {
     storedSegment: template.segment,
     storedSemitoneShift: template.semitoneShift,
     storedTempoRate: template.tempoRate ?? 1,
-    latest: { range: 0, sections: 0, key: 0, tempo: 0, 'last-practiced': 0, duration: 0, title: 0, waveform: 0 },
+    storedUnplayable: unplayable,
+    requestedUnplayable: unplayable,
+    latest: { range: 0, sections: 0, key: 0, tempo: 0, 'last-practiced': 0, duration: 0, title: 0, waveform: 0, unplayable: 0 },
     pending: 0,
     settled: Promise.resolve()
   };
@@ -192,6 +219,9 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     warmupRestTimer = setInterval(show, 100);
   };
   const templateSaves = new Map<string, TemplateSaves>();
+  // The YouTube song the open now in Practice stored, and the songs whose deletion waits for their saves to settle.
+  let newSong: NewYouTubeSong | null = null;
+  const discarding = new Map<string, NewYouTubeSong>();
   // An open of a template waits for its pending saves, so it reads the saved range, sections, key and tempo.
   const pendingSaves = (templateId: string) => {
     const saves = templateSaves.get(templateId);
@@ -235,13 +265,18 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       currentTemplate = template;
       setWarmupTarget(null);
     },
-    activateYouTubeSong: (template) => {
+    activateYouTubeSong: (template, created) => {
       requestedSemitone = template.semitoneShift;
       currentTemplate = template;
       setWarmupTarget(null);
       session.setTemplate(template);
       if (!templateSaves.get(template.id)?.pending) {
         templateSaves.set(template.id, templateSavesOf(template));
+      }
+      if (created && isYouTubeTemplate(template)) {
+        newSong = { templateId: template.id, videoId: template.source.videoId, everPlayed: false };
+      } else if (newSong?.templateId !== template.id) {
+        newSong = null;
       }
     }
   });
@@ -507,10 +542,62 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     currentTemplate = template;
     return true;
   };
-  /** Ends the current Practice visit, if any, with the temporary range of it. */
-  const endVisit = () => {
+  /**
+   * Ends the current Practice visit, if any, with the temporary range of it. A YouTube song this open stored whose video
+   * never started playing and became unplayable is deleted then (redesign §7 R2-1), unless `continues` says that the song is the
+   * one the student goes on with (the same song or video opened again); such a song is not deleted by an earlier end that
+   * is still waiting for its saves.
+   */
+  const endVisit = (continues?: (song: NewYouTubeSong) => boolean) => {
     visit = null;
     temporary = null;
+    if (continues) {
+      for (const [templateId, discarded] of discarding) {
+        if (continues(discarded)) {
+          discarding.delete(templateId);
+        }
+      }
+    }
+    const ended = newSong;
+    if (ended && !continues?.(ended)) {
+      newSong = null;
+      const saves = templateSaves.get(ended.templateId);
+      if (saves?.requestedUnplayable && !ended.everPlayed) {
+        void discardUnplayableSong(ended, saves);
+      }
+    }
+  };
+  /**
+   * Deletes a song that never played once its pending saves settled, the mark among them, and lists the songs again.
+   * A song with a saved take stays marked, and a failure is not shown: the song stays marked (redesign §7 R2-1).
+   */
+  const discardUnplayableSong = async (song: NewYouTubeSong, saves: TemplateSaves): Promise<void> => {
+    const templateId = song.templateId;
+    discarding.set(templateId, song);
+    try {
+      while (saves.pending > 0) {
+        await saves.settled;
+      }
+      if (saves.storedUnplayable === null) {
+        return;
+      }
+      const recordings = await store.listRecordings();
+      // A take still starting or recording may become a saved take of the song.
+      if (!discarding.has(templateId) || dependencies.takeInProgress?.() || recordings.some((recording) => recording.templateId === templateId)) {
+        return;
+      }
+      await store.deleteTemplate(templateId);
+    } catch (error) {
+      console.warn('Vocal Drill: a YouTube song that cannot be played was not deleted', error);
+      return;
+    } finally {
+      discarding.delete(templateId);
+    }
+    try {
+      view().setTemplates(await store.listTemplates());
+    } catch (error) {
+      console.warn('Vocal Drill: the songs could not be listed again after a song that cannot be played was deleted', error);
+    }
   };
   /** Saves when the template of a visit was opened, writing only that field (redesign §4 R1-4 최근 연습 시각). */
   const saveLastPracticedAt = (template: PracticeTemplate, opened: PracticeVisit) => {
@@ -533,6 +620,26 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       }
     }, () => undefined).catch((error: unknown) => {
       console.warn(`Vocal Drill: the YouTube ${kind} of a song could not be saved`, error);
+    });
+  };
+  /**
+   * Saves that the player cannot play the video of the current song, or clears the mark (null) once its video plays,
+   * through the song's saves (redesign §7 R2-1, unplayable songs); a failure is not shown and the next report writes again.
+   */
+  const saveUnplayable = (song: PracticeTemplate, unplayable: YouTubeUnplayableReason | null) => {
+    const saves = savesOf(song);
+    if (saves.requestedUnplayable === unplayable) {
+      return;
+    }
+    saves.requestedUnplayable = unplayable;
+    void queueSave(song.id, saves, 'unplayable', () => store.updateYouTubeUnplayable(song.id, unplayable), (updated) => {
+      saves.storedUnplayable = isYouTubeTemplate(updated) ? updated.source.unplayable ?? null : null;
+      updateCurrentTemplate(updated);
+    }, () => undefined).catch((error: unknown) => {
+      if (saves.requestedUnplayable === unplayable) {
+        saves.requestedUnplayable = saves.storedUnplayable;
+      }
+      console.warn('Vocal Drill: the unplayable mark of a song could not be saved', error);
     });
   };
   /** Reads the title of a YouTube song opened without one, once for this open; a late title goes to that song only. */
@@ -568,7 +675,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
 
   const handlers: PracticeWiringHandlers = {
     onOpenTemplate: (templateId) => {
-      endVisit();
+      endVisit((song) => song.templateId === templateId);
       return loader.openTemplate(templateId, pendingSaves(templateId));
     },
     onCancelPendingTemplateLoad: (templateId) => loader.cancelPending(templateId),
@@ -687,7 +794,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     // A link opens the song of its video, a new one named "YouTube video" in the language until its title is read
     // (redesign §7 R2-1 진입, 제목); a song already stored for the video opens as stored.
     onAddYouTubeSong: async (videoId) => {
-      endVisit();
+      endVisit((song) => song.videoId === videoId);
       const createdAt = Date.now();
       const template = await loader.addYouTubeSong({
         id: crypto.randomUUID(),
@@ -719,7 +826,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
     // A section or the whole song picked in 내 곡 is saved as the current range first; the open waits for it and for
     // the song's other pending saves, and a failed save opens nothing (redesign §4 R1-4 내 곡).
     onOpenTemplateWithRange: (templateId, segment) => {
-      endVisit();
+      endVisit((song) => song.templateId === templateId);
       const rangeSaved = (async () => {
         const saves = templateSaves.get(templateId) ?? savesOf(await storedTemplate(templateId));
         try {
@@ -748,7 +855,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       if (template?.id !== templateId) {
         return;
       }
-      endVisit();
+      endVisit((song) => song.templateId === templateId);
       const opened: PracticeVisit = { templateId };
       visit = opened;
       saveLastPracticedAt(template, opened);
@@ -756,7 +863,7 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
         fetchMissingTitle(template);
       }
     },
-    onPracticeVisitEnded: endVisit,
+    onPracticeVisitEnded: () => endVisit(),
     onSemitoneChange: (delta) => changeKey(Math.max(-12, Math.min(12, requestedSemitone + delta))),
     onResetSemitone: () => changeKey(0),
     onSemitoneSet: (semitoneShift) => changeKey(Math.max(-12, Math.min(12, Math.round(semitoneShift)))),
@@ -794,6 +901,25 @@ export function createPracticeWiring(dependencies: PracticeWiringDependencies): 
       if (song && isYouTubeTemplate(song) && song.source.durationSec <= 0) {
         saveYouTubeSource(song, 'duration', { durationSec });
       }
+    },
+    youtubeStatus: (status) => {
+      const song = currentTemplate;
+      if (!song || !isYouTubeTemplate(song)) {
+        return;
+      }
+      if (status === 'blocked' || status === 'removed') {
+        saveUnplayable(song, status);
+      }
+    },
+    youtubePlaying: () => {
+      const song = currentTemplate;
+      if (!song || !isYouTubeTemplate(song)) {
+        return;
+      }
+      if (newSong?.templateId === song.id) {
+        newSong.everPlayed = true;
+      }
+      saveUnplayable(song, null);
     },
     frameTarget: (sourceTimeSec) => {
       const activeShift = dependencies.activeSemitoneShift;

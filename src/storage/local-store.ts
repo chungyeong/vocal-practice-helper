@@ -94,7 +94,8 @@ export interface FileTemplateSource {
 
 /**
  * The source of a song added from a YouTube link (redesign §7 R2-1): the video id, the oEmbed title ('' until one
- * was read) and the length the player told (0 until it played once). No file, thumbnail or audio is kept.
+ * was read) and the length the player told (0 until it played once). No file, thumbnail or audio is kept. `unplayable`
+ * is why the player last could not play the video (removed, or blocked in other apps); a song stored without it is playable.
  */
 export interface YouTubeTemplateSource {
   kind: 'youtube';
@@ -102,7 +103,10 @@ export interface YouTubeTemplateSource {
   title: string;
   durationSec: number;
   blobKey: null;
+  unplayable?: YouTubeUnplayableReason;
 }
+
+export type YouTubeUnplayableReason = 'removed' | 'blocked';
 
 export type TemplateSource = FileTemplateSource | YouTubeTemplateSource;
 
@@ -111,6 +115,11 @@ export type YouTubePracticeTemplate = PracticeTemplate & { source: YouTubeTempla
 /** Whether a template is a song added from a YouTube link. */
 export function isYouTubeTemplate(template: PracticeTemplate): template is YouTubePracticeTemplate {
   return template.source.kind === 'youtube';
+}
+
+/** Whether the player last could not play the video of a template: a YouTube song with the unplayable mark. */
+export function isUnplayableTemplate(template: PracticeTemplate): boolean {
+  return isYouTubeTemplate(template) && template.source.unplayable !== undefined;
 }
 
 export interface PracticeTemplate {
@@ -453,6 +462,29 @@ export class LocalPracticeStore {
       }
     }
     const updatedTemplate: PracticeTemplate = { ...template, name, source };
+    templateStore.put(updatedTemplate);
+    await transactionAsPromise(transaction);
+    return normalizeTemplate(updatedTemplate);
+  }
+
+  /**
+   * Stores why the player could not play a YouTube song's video, or clears the mark with null (redesign §7 R2-1
+   * unplayable songs), writing only this field. A missing song or a file song is rejected (TemplateNotFoundError).
+   */
+  async updateYouTubeUnplayable(templateId: string, unplayable: YouTubeUnplayableReason | null): Promise<PracticeTemplate> {
+    const transaction = this.database.transaction(TEMPLATE_STORE, 'readwrite');
+    const templateStore = transaction.objectStore(TEMPLATE_STORE);
+    const template = (await requestAsPromise(templateStore.get(templateId))) as PracticeTemplate | undefined;
+    if (!template || !isYouTubeTemplate(template)) {
+      transaction.abort();
+      throw createTemplateNotFoundError();
+    }
+    const source = { ...template.source };
+    delete source.unplayable;
+    if (unplayable !== null) {
+      source.unplayable = unplayable;
+    }
+    const updatedTemplate: PracticeTemplate = { ...template, source };
     templateStore.put(updatedTemplate);
     await transactionAsPromise(transaction);
     return normalizeTemplate(updatedTemplate);
