@@ -22,9 +22,18 @@ export function recentOrder(templates: readonly PracticeTemplate[]): PracticeTem
   );
 }
 
-/** The first `n` songs in recent practice order, without warm-ups. */
+/** Whether the player last could not play the video of a template: a YouTube song with the unplayable mark. */
+export function isUnplayableTemplate(template: PracticeTemplate): boolean {
+  const source = template.source;
+  return source.kind === 'youtube' && (source.unplayable === 'removed' || source.unplayable === 'blocked');
+}
+
+/**
+ * The first `n` songs in recent practice order, without warm-ups and without the songs the player cannot play (redesign
+ * §7 R2-1, unplayable songs): the next songs fill in.
+ */
 export function recentSongs(templates: readonly PracticeTemplate[], n: number): PracticeTemplate[] {
-  return recentOrder(templates.filter((template) => template.type === 'song')).slice(0, Math.max(0, n));
+  return recentOrder(templates.filter((template) => template.type === 'song' && !isUnplayableTemplate(template))).slice(0, Math.max(0, n));
 }
 
 // An extension is 1–5 ASCII letters or digits after the last dot; "Mr. Brightside" has none.

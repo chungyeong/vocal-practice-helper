@@ -703,7 +703,9 @@ describe('the practice activity signal (§9.2)', () => {
           ensureTemplate: async () => template,
           ensureYouTubeTemplate: noYouTubeSong,
           updateYouTubeSource: noYouTubeSong,
-          updateTemplateWaveformPeaks: noYouTubeSong
+          updateTemplateWaveformPeaks: noYouTubeSong,
+          updateYouTubeUnplayable: noYouTubeSong,
+          listRecordings: async () => []
         },
         audio: {
           load: vi.fn(async () => 0),
@@ -846,7 +848,9 @@ describe('the practice activity signal (§9.2)', () => {
           ensureTemplate: async () => template,
           ensureYouTubeTemplate: noYouTubeSong,
           updateYouTubeSource: noYouTubeSong,
-          updateTemplateWaveformPeaks: noYouTubeSong
+          updateTemplateWaveformPeaks: noYouTubeSong,
+          updateYouTubeUnplayable: noYouTubeSong,
+          listRecordings: async () => []
         },
         audio: {
           load: vi.fn(async () => 180),

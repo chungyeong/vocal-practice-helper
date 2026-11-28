@@ -481,8 +481,10 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
         session.stop();
         onSessionEvent({ type: 'playback-failed', reason: 'unknown' });
       }
+      practice.youtubeStatus(status);
       app.setYouTubePlayerStatus(status, youtube.playbackRates);
     },
+    onPlaying: () => practice.youtubePlaying(),
     onDuration: (durationSec) => {
       latestYoutubeDurationSec = durationSec;
       practice.youtubeDurationKnown(durationSec);
@@ -552,6 +554,8 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     startPractice: createStartPracticeHandler({ store, audio }),
     // A take whose pass is held for its recorder or being recorded is not cut off by a moved range.
     takeInProgress: () => takeRecorder.state === 'starting' || takeRecorder.state === 'recording',
+    // A prepared take (the record mode on) holds a recording draft of the song, and a whole-song recording holds a token.
+    recordingOpen: () => takeRecorder.state !== 'idle' || currentRecordingToken !== null,
     stopRecordingIfActive: async () => {
       // Leaving the screen turns the record mode off and ends a take that records without saving it, and no result opens
       // over the screen left (redesign §6 "R3-1 개정: 녹음 모드").

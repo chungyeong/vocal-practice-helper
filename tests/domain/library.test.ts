@@ -85,6 +85,34 @@ describe('recent songs', () => {
   });
 });
 
+describe('recent songs without the unplayable ones (redesign §7 R2-1, 2026-11-28)', () => {
+  const youtube = (id: string, lastPracticedAt: number, unplayable?: 'removed' | 'blocked'): PracticeTemplate => template({
+    id,
+    lastPracticedAt,
+    source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: '', durationSec: 0, blobKey: null, ...(unplayable ? { unplayable } : {}) }
+  });
+
+  it.each(['removed', 'blocked'] as const)('leaves out a song marked %s, and the next songs fill in', (reason) => {
+    const templates = [youtube('bad', 100, reason), template({ id: 'a', lastPracticedAt: 90 }), youtube('b', 80), template({ id: 'c', lastPracticedAt: 70 }), template({ id: 'd', lastPracticedAt: 60 })];
+
+    expect(recentSongs(templates, 3).map((entry) => entry.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('lists a YouTube song without a mark, and a file song that carries no such field', () => {
+    expect(recentSongs([youtube('ok', 5), template({ id: 'file', lastPracticedAt: 4 })], 3).map((entry) => entry.id)).toEqual(['ok', 'file']);
+  });
+
+  it.each([null, 'unknown', 0, ''])('counts a stored mark of %j as no mark: only removed and blocked leave the recent songs', (garbage) => {
+    const marked = template({ id: 'odd', lastPracticedAt: 9, source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: '', durationSec: 0, blobKey: null, unplayable: garbage as never } });
+
+    expect(recentSongs([marked], 3).map((entry) => entry.id)).toEqual(['odd']);
+  });
+
+  it('lists nothing when every song is unplayable', () => {
+    expect(recentSongs([youtube('x', 5, 'blocked'), youtube('y', 4, 'removed')], 3)).toEqual([]);
+  });
+});
+
 describe('song name from a file name', () => {
   // Redesign §4 R1-4 곡 추가: the extension is the part after the last dot only when it is 1–5 ASCII letters or digits.
   it.each([

@@ -801,6 +801,55 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
       expect(element<HTMLElement>('[data-resume-summary]').textContent).toBe('');
     });
 
+    // Redesign §7 R2-1 (2026-11-28): a song the player cannot play is no resume card and no recent row.
+    it.each(['removed', 'blocked'] as const)('hides the resume card when the last practice song is unplayable (%s), and shows it again once the mark is gone', (reason) => {
+      const app = mount({ lastPracticeTemplateId: 'yt-1' });
+      app.setTemplates([youtubeSong('yt-1', { lastPracticedAt: 30, source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: 'T', durationSec: 200, blobKey: null, unplayable: reason } })]);
+
+      expect(root.querySelector('[data-resume-card]')).toBeNull();
+      expect(root.querySelector('[data-resume-empty]')).not.toBeNull();
+
+      app.setTemplates([youtubeSong('yt-1', { lastPracticedAt: 30 })]);
+      expect(element('[data-resume-card] [data-resume-name]').textContent).toBe('Video yt-1');
+    });
+
+    it('shows no resume card, and not the next recent song, when the last practice song is unplayable and another song is playable', () => {
+      const app = mount({ lastPracticeTemplateId: 'bad' });
+      app.setTemplates([
+        youtubeSong('bad', { lastPracticedAt: 100, source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: 'T', durationSec: 200, blobKey: null, unplayable: 'blocked' } }),
+        createTemplate({ id: 'file', name: 'File', lastPracticedAt: 90 })
+      ]);
+
+      expect(root.querySelector('[data-resume-card]')).toBeNull();
+      expect(root.querySelector('[data-resume-empty]')).not.toBeNull();
+      expect(root.querySelector('[data-recent-songs] [data-template-id="file"]')).not.toBeNull();
+    });
+
+    it('leaves an unplayable song out of the recent songs, the next songs fill in, and the song stays in the list it came from', () => {
+      const app = mount({ lastPracticeTemplateId: 'file' });
+      const unplayable = youtubeSong('bad', { lastPracticedAt: 100, source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: 'T', durationSec: 200, blobKey: null, unplayable: 'blocked' } });
+      app.setTemplates([
+        unplayable,
+        createTemplate({ id: 'file', name: 'File', lastPracticedAt: 90 }),
+        youtubeSong('fine', { lastPracticedAt: 80 }),
+        createTemplate({ id: 'c', name: 'C', lastPracticedAt: 70 }),
+        createTemplate({ id: 'd', name: 'D', lastPracticedAt: 60 })
+      ]);
+
+      const rows = Array.from(root.querySelectorAll<HTMLElement>('[data-recent-song] [data-action="open-template"]'));
+      expect(rows.map((row) => row.dataset.templateId)).toEqual(['file', 'fine', 'c']);
+      expect(element('[data-resume-card] [data-resume-name]').textContent).toBe('File');
+    });
+
+    it('reports no YouTube title on Home for an unplayable song that is the resume card or a recent row', () => {
+      const shown: boolean[] = [];
+      const app = mount({ lastPracticeTemplateId: 'bad', onHomeYouTubeTitleChange: (value) => shown.push(value) });
+
+      app.setTemplates([youtubeSong('bad', { lastPracticedAt: 30, source: { kind: 'youtube', videoId: 'dQw4w9WgXcQ', title: 'T', durationSec: 200, blobKey: null, unplayable: 'removed' } })]);
+
+      expect(shown).toEqual([true, false]);
+    });
+
     it('reports a YouTube title on Home before the list is read, and while the resume card or a recent row shows one', () => {
       const shown: boolean[] = [];
       const app = mount({ lastPracticeTemplateId: 'resume', onHomeYouTubeTitleChange: (value) => shown.push(value) });

@@ -5885,7 +5885,8 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
 
       endPass();
 
-      await vi.waitFor(() => expect(practiceMessage(root)).toBe(expected));
+      // The failed save deletes the pieces in the store first: about 0.25 s here, past the default 1 s wait on a loaded CI runner.
+      await vi.waitFor(() => expect(practiceMessage(root)).toBe(expected), { timeout: 5_000 });
     });
   });
 });
