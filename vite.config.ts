@@ -147,7 +147,10 @@ export function createViteConfig(env: { command: string; mode: string }, admobCo
       environment: 'node',
       globals: true,
       include: ['tests/**/*.test.ts'],
-      setupFiles: ['tests/setup.ts']
+      setupFiles: ['tests/setup.ts'],
+      // The shared CI runner ran a worker per core and timed waits failed at random under that load (owner decision
+      // 2026-11-28, as for Playwright): CI runs four. Local runs keep Vitest's default.
+      maxWorkers: process.env.CI ? 4 : undefined
     }
   };
 }
