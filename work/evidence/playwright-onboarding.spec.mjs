@@ -536,3 +536,20 @@ test('keeps every onboarding step inside the safe area', async ({ page }) => {
   }
   expect(problems).toEqual([]);
 });
+
+// Redesign §12-5 H4: each step keeps its buttons at the bottom of the screen, in thumb reach.
+test('keeps the buttons of steps 1 and 2 at the bottom of the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await useLanguage(page, 'ko-KR');
+  await instrumentMicrophone(page);
+  await page.goto('/');
+  await expect(onboardingStep(page, 1)).toBeVisible();
+  const lastButtonBottom = () => page.evaluate(() => {
+    const buttons = [...document.querySelectorAll('.onboarding-actions .button')];
+    return buttons[buttons.length - 1].getBoundingClientRect().bottom;
+  });
+  expect(844 - await lastButtonBottom()).toBeLessThanOrEqual(140);
+  await page.locator('[data-action="onboarding-next"]').click();
+  await expect(onboardingStep(page, 2)).toBeVisible();
+  expect(844 - await lastButtonBottom()).toBeLessThanOrEqual(140);
+});

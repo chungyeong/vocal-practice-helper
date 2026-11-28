@@ -653,3 +653,25 @@ test('keeps the outline of the find-range button on the dark start screen', asyn
   await expect(button).toBeVisible();
   expect(await button.evaluate((element) => getComputedStyle(element).borderTopColor)).toBe('rgb(92, 117, 145)');
 });
+
+// Redesign §12-5 H4: the plan is one card of numbered rows, each at least 48 px, its number and name on one centre line.
+test('lays the plan out as numbered rows in one card', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedStore(page, { settings: {} });
+  await page.goto('/');
+  await page.locator('[data-action="open-warmup-program"]').click();
+  await expect(page.locator('.warmup-plan-step')).toHaveCount(6);
+  const rows = await page.locator('.warmup-plan-step').evaluateAll((steps) => steps.map((step) => {
+    const box = step.getBoundingClientRect();
+    const number = getComputedStyle(step, '::before');
+    const name = step.querySelector('.warmup-plan-name').getBoundingClientRect();
+    return { height: box.height, content: number.content, top: box.top, nameCentre: name.top + name.height / 2 };
+  }));
+  rows.forEach((row) => {
+    expect(row.height).toBeGreaterThanOrEqual(48);
+    expect(row.content).toBe('counter(warmup-step)');
+    // The number circle is centred in the row; the name must be too.
+    expect(Math.abs(row.nameCentre - (row.top + row.height / 2))).toBeLessThanOrEqual(4);
+  });
+  expect(await page.locator('.warmup-plan').evaluate((plan) => getComputedStyle(plan).listStyleType)).toBe('none');
+});
