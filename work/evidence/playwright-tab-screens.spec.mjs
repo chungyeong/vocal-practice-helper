@@ -112,6 +112,7 @@ async function addSong(page, source = BUNDLED_AUDIO) {
 
 async function chooseLanguage(page, locale) {
   await page.locator('[data-action="open-settings"]').click();
+  await page.locator('[data-action="open-language-sheet"]').click();
   await page.locator(`[data-language-option="${locale}"]`).click();
   await expect(page.locator('html')).toHaveAttribute('lang', locale);
   await page.locator('[data-action="open-library"]').click();

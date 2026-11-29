@@ -329,6 +329,7 @@ test('advances an English three-pass warm-up header only at the next first-note 
   await page.goto('/');
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
   await page.locator('[data-action="open-settings"]').click();
+  await page.locator('[data-action="open-language-sheet"]').click();
   await page.locator('[data-language-option="en"]').click();
   await page.locator('[data-action="open-library"]').click();
   await openSavedWarmupPractice(page);
@@ -558,6 +559,7 @@ test('switches and persists every supported interface locale without changing lo
   await page.locator('[data-action="open-settings"]').click();
 
   for (const [locale, settingsLabel] of locales) {
+    await page.locator('[data-action="open-language-sheet"]').click();
     await page.locator(`[data-language-option="${locale}"]`).click();
     await expect(page.locator('html')).toHaveAttribute('lang', locale);
     await expect(page.locator('.page-label')).toHaveText(settingsLabel);
@@ -620,6 +622,7 @@ test('fine-tunes the practice range by 0.1 s with 44 px controls at 320 px in Ko
 
   await page.locator('[data-action="open-library"]').click();
   await page.locator('[data-action="open-settings"]').click();
+  await page.locator('[data-action="open-language-sheet"]').click();
   await page.locator('[data-language-option="es"]').click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'es');
   await page.locator('[data-action="open-library"]').click();
@@ -681,6 +684,7 @@ test('keeps the practice range controls 44 px high and clear of each other from 
       await closeSheet(page);
       await page.locator('[data-action="open-library"]').click();
       await page.locator('[data-action="open-settings"]').click();
+      await page.locator('[data-action="open-language-sheet"]').click();
       await page.locator(`[data-language-option="${locale}"]`).click();
       await expect(page.locator('html')).toHaveAttribute('lang', locale);
       await page.locator('[data-action="open-library"]').click();
@@ -917,6 +921,7 @@ for (const [locale, copy] of Object.entries(pitchHeadingCopy.locales)) {
     await page.setViewportSize({ width: 414, height: 900 });
     await page.goto('/');
     await page.locator('[data-action="open-settings"]').click();
+    await page.locator('[data-action="open-language-sheet"]').click();
     await page.locator(`[data-language-option="${locale}"]`).click();
     await expect(page.locator('html')).toHaveAttribute('lang', locale);
     await page.locator('[data-action="open-library"]').click();
@@ -1035,6 +1040,7 @@ test('starts the lane chart and everything it draws below the heading from 320 p
     await page.setViewportSize({ width: 414, height: 900 });
     await page.goto('/');
     await page.locator('[data-action="open-settings"]').click();
+    await page.locator('[data-action="open-language-sheet"]').click();
     await page.locator(`[data-language-option="${locale}"]`).click();
     await expect(page.locator('html')).toHaveAttribute('lang', locale);
     await page.locator('[data-action="open-library"]').click();

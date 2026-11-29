@@ -309,6 +309,7 @@ test('fits a song with a reference, its S4a and its range sheet in every viewpor
 async function chooseLanguage(page, locale) {
   await page.goto('/');
   await page.locator('[data-action="open-settings"]').click();
+  await page.locator('[data-action="open-language-sheet"]').click();
   await page.locator(`[data-language-option="${locale}"]`).click();
   await expect(page.locator('html')).toHaveAttribute('lang', locale);
 }
@@ -1149,6 +1150,7 @@ test('fits the longest copy of every locale in the transport and S4a at 320 px, 
     if (locale !== 'ko') {
       await page.locator('[data-action="open-library"]').click();
       await page.locator('[data-action="open-settings"]').click();
+      await page.locator('[data-action="open-language-sheet"]').click();
       await page.locator(`[data-language-option="${locale}"]`).click();
       await expect(page.locator('html')).toHaveAttribute('lang', locale);
       await page.locator('[data-action="open-library"]').click();
@@ -1404,6 +1406,7 @@ test('says on one status line that a key changed during a pass is prepared for t
     if (locale !== 'ko') {
       await page.locator('[data-action="open-library"]').click();
       await page.locator('[data-action="open-settings"]').click();
+      await page.locator('[data-action="open-language-sheet"]').click();
       await page.locator(`[data-language-option="${locale}"]`).click();
       await expect(page.locator('html')).toHaveAttribute('lang', locale);
       await page.locator('[data-action="open-library"]').click();

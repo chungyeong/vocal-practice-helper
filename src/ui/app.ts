@@ -734,8 +734,8 @@ interface NativeAdsViewState {
 }
 
 /** What Settings renders beyond the settings renderView already takes (redesign §4 R1-5 S11). */
-/** The sheets Settings opens over itself (redesign §4 R1-5 S11): the earphone guide and the open-source notices. */
-const SETTINGS_SHEETS = ['earphone', 'notices'] as const;
+/** The sheets Settings opens over itself (redesign §4 R1-5 S11, §12-8): the earphone guide, the open-source notices and the language choice. */
+const SETTINGS_SHEETS = ['earphone', 'notices', 'language'] as const;
 type SettingsSheet = typeof SETTINGS_SHEETS[number];
 
 interface SettingsViewState {
@@ -1235,6 +1235,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const sheetShown = openSheet !== null || (isTabView(view) && addSongSheetOpen);
     const focusedSheetControl = sheetShown ? focusedSheetControlOf(root) : null;
     const focusedSelection = sheetShown ? focusedTextSelectionOf(root) : null;
+    const focusedSettingsControl = view === 'settings' && settingsSheet !== null ? focusedSheetControlOf(root) : null;
     releaseYouTubePlayer();
     replacingPage = true;
     const keptScroll = showView(renderView(view, locale, theme, languagePreference, calibrationCents, adConsent, pitchShiftEnabled, pitchShiftReason, practiceMicrophoneState, playbackState, practiceTempoPercent, practiceTemplate, pitchViewport, fixedPitchHighestMidi, warmupTargetNote, recording, recordingActive, recordingMode, recordingPreflightVisible, templates, pendingTemplateDeletion, pendingRecordingDeletion, recoverableRecordings, savedRecordings, pendingSavedRecordingDeletion, allDataDeletionPending, options.launchAdFrame ?? null, templateDeletionFailure, recoveryListUnavailable, resultOrigin === 'settings', {
@@ -1268,7 +1269,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       applyTabScreenState(focusedSheetControl, focusedSelection);
     }
     if (view === 'settings') {
-      applySettingsSheetState();
+      applySettingsSheetState(focusedSettingsControl);
     }
     if (view === 'practice') {
       observeLane();
@@ -1467,7 +1468,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   };
 
   /** The earphone guide and the notices sheets show over an inert Settings (redesign §4 R1-5 S11). */
-  const applySettingsSheetState = () => {
+  const applySettingsSheetState = (focusedControl: string | null = null) => {
     for (const sheet of SETTINGS_SHEETS) {
       const layer = root.querySelector<HTMLElement>(`[data-sheet-layer="${sheet}"]`);
       if (layer) {
@@ -1476,6 +1477,12 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     for (const behind of root.querySelectorAll('.notebook-header, .settings-page')) {
       behind.toggleAttribute('inert', settingsSheet !== null);
+    }
+    // A redraw replaces the open sheet's controls: focus stays in the sheet, on the control that had it where it can.
+    const opened = settingsSheet ? root.querySelector<HTMLElement>(`[data-sheet="${settingsSheet}"]`) : null;
+    if (opened && !opened.contains(root.ownerDocument.activeElement)) {
+      const control = focusedControl ? opened.querySelector<HTMLElement>(`[data-sheet-control="${focusedControl}"]`) : null;
+      (control ?? sheetFocusables(opened)[0])?.focus();
     }
   };
 
@@ -1493,7 +1500,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     const closed = settingsSheet;
     settingsSheet = null;
     render();
-    root.querySelector<HTMLElement>(closed === 'notices' ? '[data-third-party-notices]' : '[data-action="open-earphone-guide"]')?.focus();
+    const opener = closed === 'notices' ? '[data-third-party-notices]' : closed === 'language' ? '[data-action="open-language-sheet"]' : '[data-action="open-earphone-guide"]';
+    root.querySelector<HTMLElement>(opener)?.focus();
   };
 
   /** Reads the notices file unless it was read in this run or a read runs; the sheet shows each step. */
@@ -1599,6 +1607,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     const message = uiFeedbackMessage(locale, SETTINGS_SAVE_FAILURE_KEYS[field]);
+    // The message line of Settings is behind an open sheet, inert: the sheet closes so the message can be read.
+    if (view === 'settings' && settingsSheet !== null) {
+      closeSettingsSheet();
+    }
     // The finished onboarding may have opened Practice: Practice says it on its failure line (redesign §4 R1-5).
     if (view === 'practice' && (field === 'onboardingCompleted' || field === 'practiceVisited')) {
       showPracticeFailure(message);
@@ -4915,6 +4927,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       openSettingsSheet('earphone');
       return;
     }
+    if (action === 'open-language-sheet') {
+      openSettingsSheet('language');
+      return;
+    }
     if (action === 'open-third-party-notices') {
       // The link names the file; the app shows it in a sheet and never leaves the page (redesign §4 S11 about group).
       event.preventDefault();
@@ -5103,7 +5119,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         clearViewMessage();
         const selected = languagePreference;
         persistSetting('language', () => options.onLanguageChange?.(selected));
+        // A choice made in the language sheet closes it and hands focus back to the row that opened it.
+        const fromSheet = settingsSheet === 'language';
+        settingsSheet = null;
         render();
+        if (fromSheet) {
+          root.querySelector<HTMLElement>('[data-action="open-language-sheet"]')?.focus();
+        }
       }
       return;
     }
@@ -6870,7 +6892,7 @@ function renderView(
   if (view === 'settings') {
     container.innerHTML = `
       ${subpageHeader(S.settings, 'open-library', tabLabel)}
-      <section class="settings-page" aria-labelledby="settings-title"><h1 class="visually-hidden" id="settings-title">${S.settings}</h1>${settingsGroupsMarkup({ locale, theme, languagePreference, calibrationCents, adConsent, nativeAds, notation: practiceDisplay.notation, savedRecordings, savedRecordingControls, savedRecordingsFailed: settingsView.savedRecordingsFailed, rangeTests: settingsView.rangeTests })}<p class="settings-message" role="status"></p></section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale), locale) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}${earphoneSheetMarkup(locale)}${noticesSheetMarkup(locale, settingsView.notices)}
+      <section class="settings-page" aria-labelledby="settings-title"><h1 class="visually-hidden" id="settings-title">${S.settings}</h1>${settingsGroupsMarkup({ locale, theme, languagePreference, calibrationCents, adConsent, nativeAds, notation: practiceDisplay.notation, savedRecordings, savedRecordingControls, savedRecordingsFailed: settingsView.savedRecordingsFailed, rangeTests: settingsView.rangeTests })}<p class="settings-message" role="status"></p></section>${pendingSavedRecordingDeletion ? savedRecordingDeletionDialog(pendingSavedRecordingDeletion, settingsDataCopy(locale), locale) : ''}${allDataDeletionPending ? allDataDeletionDialog(settingsDataCopy(locale)) : ''}${earphoneSheetMarkup(locale)}${noticesSheetMarkup(locale, settingsView.notices)}${languageSheetMarkup(languagePreference, locale)}
     `;
   }
 
@@ -6945,7 +6967,7 @@ function settingsGroupsMarkup(state: SettingsGroupsState): string {
   const copy = settingsGroupCopy(locale);
   const data = settingsDataCopy(locale);
   const group = (name: string, title: string, rows: string) => `<section class="settings-group" data-settings-group="${name}" aria-labelledby="settings-group-${name}"><h2 class="settings-group-title" id="settings-group-${name}">${escapeHtml(title)}</h2>${rows}</section>`;
-  const language = `<fieldset class="language-settings"><legend>${S.languageLegend}</legend><div class="theme-options" role="group" aria-label="${S.languageLegend}">${languageOption('system', S.deviceLanguageOption, state.languagePreference)}${languageOption('ko', S.koreanLanguageName, state.languagePreference)}${languageOption('en', 'English', state.languagePreference)}${languageOption('ja', '日本語', state.languagePreference)}${languageOption('zh-CN', '简体中文', state.languagePreference)}${languageOption('zh-TW', '繁體中文', state.languagePreference)}${languageOption('es', 'Español', state.languagePreference)}</div></fieldset>`;
+  const language = languageRowMarkup(state.languagePreference, locale);
   const theme = `<fieldset class="theme-settings"><legend>${S.themeLegend}</legend><div class="theme-options" role="group" aria-label="${S.themeLegend}"><button class="theme-option" type="button" data-action="set-theme" data-theme-option="system" aria-pressed="${state.theme === 'system'}">${S.themeSystem}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="light" aria-pressed="${state.theme === 'light'}">${S.themeLight}</button><button class="theme-option" type="button" data-action="set-theme" data-theme-option="dark" aria-pressed="${state.theme === 'dark'}">${S.themeDark}</button></div></fieldset>`;
   const calibration = `<fieldset class="calibration-settings"><legend>${S.microphoneCalibrationLegend}</legend><p>${S.microphoneCalibrationHint}</p><label>${S.calibrationValueLabel} <output data-calibration-value>${formatCalibration(state.calibrationCents)}</output><input name="microphone-calibration" type="range" min="-100" max="100" step="1" value="${state.calibrationCents}" aria-label="${S.microphoneCalibrationAria}"></label></fieldset>`;
   const earphone = `<div class="settings-row"><button class="button button-secondary" type="button" data-action="open-earphone-guide">${escapeHtml(copy.earphoneGuideAction)}</button></div>`;
@@ -7101,8 +7123,46 @@ function rangeSettingsRow(state: SettingsGroupsState): string {
   return `<fieldset class="range-settings" data-range-settings><legend>${escapeHtml(copy.groupTitle)}</legend>${summary}<button class="button button-secondary" type="button" data-action="open-range-test" data-range-origin="settings">${escapeHtml(current === null ? copy.find : copy.again)}</button></fieldset>`;
 }
 
-function languageOption(language: LanguagePreference, label: string, currentLanguage: LanguagePreference): string {
-  return `<button class="theme-option" type="button" data-action="set-language" data-language-option="${language}" aria-pressed="${language === currentLanguage}">${label}</button>`;
+const LANGUAGE_OPTIONS: readonly LanguagePreference[] = ['system', 'ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'];
+const LANGUAGE_ROW_CHEVRON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+const LANGUAGE_CHECK_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+/** A language's own name, the same in every interface language. */
+function languageOwnName(language: AppLocale): string {
+  switch (language) {
+    case 'ko': return S.koreanLanguageName;
+    case 'en': return 'English';
+    case 'ja': return '日本語';
+    case 'zh-CN': return '简体中文';
+    case 'zh-TW': return '繁體中文';
+    case 'es': return 'Español';
+  }
+}
+
+/**
+ * The language row of Settings (redesign §12-8): its name and the current value, one line that opens the language
+ * sheet. The device-language option reads with the language it resolves to ("Device language · English" in English).
+ */
+function languageRowMarkup(preference: LanguagePreference, locale: AppLocale): string {
+  const value = preference === 'system'
+    ? `<span>${S.deviceLanguageOption}</span> · <span>${languageOwnName(locale)}</span>`
+    : `<span>${languageOwnName(preference)}</span>`;
+  return `<button class="language-settings" type="button" data-action="open-language-sheet" aria-haspopup="dialog"><span class="language-settings-text"><span class="language-settings-label" data-language-label>${S.languageLegend}</span> <span class="language-settings-value" data-language-value>${value}</span></span><span class="language-settings-chevron" aria-hidden="true">${LANGUAGE_ROW_CHEVRON}</span></button>`;
+}
+
+/** The language sheet over Settings (redesign §12-8): the seven choices one per row, the current one checked. */
+function languageSheetMarkup(preference: LanguagePreference, locale: AppLocale): string {
+  const choice = (language: LanguagePreference) => {
+    const current = language === preference;
+    const label = language === 'system' ? S.deviceLanguageOption : languageOwnName(language);
+    return `<button class="language-choice" type="button" data-action="set-language" data-language-option="${language}" data-sheet-control="language-${language}" aria-pressed="${current}"><span class="language-choice-label">${label}</span>${current ? `<span class="language-choice-check" aria-hidden="true">${LANGUAGE_CHECK_ICON}</span>` : ''}</button>`;
+  };
+  return bottomSheetMarkup({
+    id: 'language',
+    title: S.languageLegend,
+    closeLabel: escapeAttribute(practiceScreenCopy(locale).closeSheet),
+    body: `<div class="language-choices" role="group" aria-label="${S.languageLegend}">${LANGUAGE_OPTIONS.map(choice).join('')}</div>`
+  });
 }
 
 function localizeRenderedCopy(root: HTMLElement, locale: AppLocale): void {

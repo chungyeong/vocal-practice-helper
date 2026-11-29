@@ -6,12 +6,12 @@ import { entrancesEnded } from './entrances.mjs';
 // title over one white card, the parts without frames of their own, and a choice of a few as one light strip with the
 // chosen part white and outlined in blue (the theme's three in one row).
 
-function seed(page, { templates = [], last = null } = {}) {
-  return page.addInitScript(([templates, last]) => {
+function seed(page, { templates = [], last = null, languages = ['ko-KR'] } = {}) {
+  return page.addInitScript(([templates, last, languages]) => {
     if (location.protocol === 'about:') {
       return;
     }
-    Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['ko-KR'] });
+    Object.defineProperty(navigator, 'languages', { configurable: true, get: () => languages });
     const request = indexedDB.open('vocal-practice-helper', 3);
     request.addEventListener('upgradeneeded', () => {
       const database = request.result;
@@ -29,7 +29,7 @@ function seed(page, { templates = [], last = null } = {}) {
       }
     });
     request.addEventListener('success', () => request.result.close());
-  }, [templates, last]);
+  }, [templates, last, languages]);
 }
 
 test.use({ colorScheme: 'light' });
@@ -112,7 +112,7 @@ test('sets each group as a 15 px bold title over one white card whose parts have
     expect(edge).toEqual({ side: 'rgba(0, 0, 0, 0)', bottom: 'rgb(229, 232, 235)' });
   }
   expect(edges.at(-1)).toEqual({ side: 'rgba(0, 0, 0, 0)', bottom: 'rgba(0, 0, 0, 0)' });
-  const legend = await look(page, '.language-settings legend');
+  const legend = await look(page, '.language-settings .language-settings-label');
   expect({ fontSize: legend.fontSize, fontWeight: legend.fontWeight }).toEqual({ fontSize: '15px', fontWeight: '700' });
 });
 
@@ -122,4 +122,145 @@ test('shows a choice of a few as one light strip with the chosen part white and 
   expect({ background: chosen.background, border: chosen.border, color: chosen.color }).toEqual({ background: 'rgb(255, 255, 255)', border: 'rgba(0, 0, 0, 0)', color: 'rgb(25, 31, 40)' });
   const tops = await page.evaluate(() => Array.from(document.querySelectorAll('.theme-settings [data-theme-option]'), (option) => Math.round(option.getBoundingClientRect().top)));
   expect(new Set(tops).size).toBe(1);
+});
+
+// Redesign §12-8 (H5c): the language is one row, its name over its value, that opens a sheet of the seven choices.
+const LANGUAGE_ROW = '[data-action="open-language-sheet"]';
+
+test('sets the language as one row of at least 44 px with its name over its value and a chevron', async ({ page }) => {
+  const row = page.locator(LANGUAGE_ROW);
+  await expect(row).toHaveAttribute('aria-haspopup', 'dialog');
+  await expect(row.locator('[data-language-label]')).toHaveText('언어');
+  await expect(row.locator('[data-language-value]')).toHaveText('기기 언어 · 한국어');
+  const boxes = await page.evaluate(() => {
+    const row = document.querySelector('[data-action="open-language-sheet"]');
+    const label = row.querySelector('[data-language-label]').getBoundingClientRect();
+    const value = row.querySelector('[data-language-value]').getBoundingClientRect();
+    const chevron = row.querySelector('.language-settings-chevron').getBoundingClientRect();
+    return { row: row.getBoundingClientRect().toJSON(), label: label.toJSON(), value: value.toJSON(), chevron: chevron.toJSON(), legends: document.querySelectorAll('.language-settings legend').length };
+  });
+  expect(boxes.row.height).toBeGreaterThanOrEqual(44);
+  expect(boxes.value.top).toBeGreaterThanOrEqual(boxes.label.bottom);
+  expect(boxes.chevron.left).toBeGreaterThanOrEqual(Math.max(boxes.label.right, boxes.value.right) - 1);
+  expect(boxes.chevron.right).toBeLessThanOrEqual(boxes.row.right);
+  expect(boxes.legends).toBe(0);
+  const value = await look(page, '[data-language-value]');
+  expect({ fontSize: value.fontSize, color: value.color }).toEqual({ fontSize: '14px', color: 'rgb(78, 89, 104)' });
+});
+
+test('opens the sheet from the bottom with seven rows of at least 44 px, checks the current one, and applies a choice at once', async ({ page }) => {
+  await page.locator(LANGUAGE_ROW).click();
+  const sheet = page.locator('[data-sheet="language"]');
+  await expect(sheet).toBeVisible();
+  await entrancesEnded(page);
+  const options = page.locator('[data-sheet="language"] [data-language-option]');
+  await expect(options).toHaveCount(7);
+  await expect(options.first()).toHaveAttribute('data-language-option', 'system');
+  const found = await page.evaluate(() => {
+    const sheet = document.querySelector('[data-sheet="language"]').getBoundingClientRect();
+    const rows = Array.from(document.querySelectorAll('[data-sheet="language"] [data-language-option]'), (option) => ({
+      height: option.getBoundingClientRect().height, width: option.getBoundingClientRect().width, checked: option.querySelector('svg') !== null, pressed: option.getAttribute('aria-pressed')
+    }));
+    return { bottom: Math.round(sheet.bottom), viewport: innerHeight, sheetWidth: sheet.width, rows };
+  });
+  expect(found.bottom).toBe(found.viewport);
+  expect(found.rows.every((row) => row.height >= 44)).toBe(true);
+  expect(found.rows.map((row) => row.checked)).toEqual([true, false, false, false, false, false, false]);
+  expect(found.rows.map((row) => row.pressed)).toEqual(['true', 'false', 'false', 'false', 'false', 'false', 'false']);
+
+  await page.locator('[data-sheet="language"] [data-language-option="en"]').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(sheet).toBeHidden();
+  await expect(page.locator(LANGUAGE_ROW)).toBeFocused();
+  await expect(page.locator('[data-language-value]')).toHaveText('English');
+  await expect(page.locator('[data-language-label]')).toHaveText('Language');
+});
+
+test('closes the language sheet by its close button, a tap on the backdrop and back without a change', async ({ page }) => {
+  const sheet = page.locator('[data-sheet="language"]');
+  await page.locator(LANGUAGE_ROW).click();
+  await page.locator('[data-sheet="language"] [data-action="close-sheet"]').click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator(LANGUAGE_ROW)).toBeFocused();
+
+  await page.locator(LANGUAGE_ROW).click();
+  await entrancesEnded(page);
+  await page.mouse.click(195, 40);
+  await expect(sheet).toBeHidden();
+  await expect(page.locator(LANGUAGE_ROW)).toBeFocused();
+
+  await page.locator(LANGUAGE_ROW).click();
+  await page.goBack();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('.settings-page')).toBeVisible();
+  await expect(page.locator('[data-language-value]')).toHaveText('기기 언어 · 한국어');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
+});
+
+// The longest value is the device language in es: "Idioma del dispositivo · Español".
+test('fits the row and the sheet at 320 px with the longest values', async ({ page }) => {
+  await seed(page, { languages: ['es-ES'] });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.reload();
+  await page.locator('[data-action="open-settings"]').click();
+  await entrancesEnded(page);
+  await expect(page.locator('[data-language-value]')).toHaveText('Idioma del dispositivo · Español');
+  const fit = (selector) => page.evaluate((selector) => {
+    const element = document.querySelector(selector);
+    const box = element.getBoundingClientRect();
+    return { right: box.right, height: box.height, clipped: element.scrollWidth > element.clientWidth, pageWide: document.documentElement.scrollWidth > innerWidth };
+  }, selector);
+  const row = await fit(LANGUAGE_ROW);
+  expect(row.right).toBeLessThanOrEqual(320);
+  expect(row.height).toBeGreaterThanOrEqual(44);
+  expect(row.clipped).toBe(false);
+  expect(row.pageWide).toBe(false);
+
+  await page.locator(LANGUAGE_ROW).click();
+  await entrancesEnded(page);
+  const sheet = await page.evaluate(() => {
+    const frame = document.querySelector('[data-sheet="language"]').getBoundingClientRect();
+    return Array.from(document.querySelectorAll('[data-sheet="language"] [data-language-option]'), (option) => {
+      const box = option.getBoundingClientRect();
+      return { left: box.left, right: box.right, height: box.height, clipped: option.scrollWidth > option.clientWidth, inside: box.left >= frame.left && box.right <= frame.right };
+    });
+  });
+  expect(sheet).toHaveLength(7);
+  for (const option of sheet) {
+    expect(option.height).toBeGreaterThanOrEqual(44);
+    expect(option.clipped).toBe(false);
+    expect(option.inside).toBe(true);
+  }
+  // The sheet's rows are all reachable: its body scrolls, so the last row can be brought into view.
+  await page.locator('[data-sheet="language"] [data-language-option="es"]').scrollIntoViewIfNeeded();
+  await expect(page.locator('[data-sheet="language"] [data-language-option="es"]')).toBeInViewport();
+});
+
+// The row sits in a card whose next row would hide an outer ring: the focus ring is drawn inside the row.
+test('draws the keyboard focus ring of the language row inside the row', async ({ page }) => {
+  await page.locator(LANGUAGE_ROW).focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(page.locator(LANGUAGE_ROW)).toBeFocused();
+  const ring = await page.evaluate(() => getComputedStyle(document.querySelector('[data-action="open-language-sheet"]')).boxShadow);
+  expect(ring).toContain('inset');
+  expect(ring).toMatch(/rgb\(\d+, \d+, \d+\) 0px 0px 0px 2px inset|inset 0px 0px 0px 2px/);
+});
+
+test('lines the language rows, their dividers and their hover up with the title column of the sheet', async ({ page }) => {
+  await page.locator(LANGUAGE_ROW).click();
+  await entrancesEnded(page);
+  const edges = await page.evaluate(() => {
+    const title = document.querySelector('[data-sheet="language"] h2').getBoundingClientRect();
+    const body = document.querySelector('[data-sheet="language"] .sheet-body').getBoundingClientRect();
+    const rows = Array.from(document.querySelectorAll('[data-sheet="language"] [data-language-option]'), (option) => option.getBoundingClientRect());
+    return { titleLeft: title.left, bodyLeft: body.left, bodyRight: body.right, rowLefts: rows.map((box) => box.left), rowRights: rows.map((box) => box.right) };
+  });
+  // The rows span the sheet body's content box, as the add-song sheet's do: nothing sticks out past the title column.
+  for (const left of edges.rowLefts) {
+    expect(left).toBeGreaterThanOrEqual(edges.titleLeft - 1);
+  }
+  for (const right of edges.rowRights) {
+    expect(right).toBeLessThanOrEqual(edges.bodyRight - (edges.titleLeft - edges.bodyLeft) + 1);
+  }
 });
