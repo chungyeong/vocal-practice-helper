@@ -1,0 +1,1164 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-29T06:07:40.665Z",
+  "title": "Design System: Vocal Drill",
+  "extensions": {
+    "colorMeta": {
+      "page": {
+        "role": "neutral",
+        "displayName": "Cool Grey Ground",
+        "canonical": "#f2f4f6",
+        "tonalRamp": [
+          "oklch(15.0% 0.001 0)",
+          "oklch(26.0% 0.001 0)",
+          "oklch(37.0% 0.002 247.9)",
+          "oklch(48.0% 0.003 247.9)",
+          "oklch(60.0% 0.003 247.9)",
+          "oklch(72.0% 0.002 247.9)",
+          "oklch(84.0% 0.001 0)",
+          "oklch(95.0% 0.001 0)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Cool Grey Well",
+        "canonical": "#f2f4f6",
+        "tonalRamp": [
+          "oklch(15.0% 0.001 0)",
+          "oklch(26.0% 0.001 0)",
+          "oklch(37.0% 0.002 247.9)",
+          "oklch(48.0% 0.003 247.9)",
+          "oklch(60.0% 0.003 247.9)",
+          "oklch(72.0% 0.002 247.9)",
+          "oklch(84.0% 0.001 0)",
+          "oklch(95.0% 0.001 0)"
+        ]
+      },
+      "surface-raised": {
+        "role": "neutral",
+        "displayName": "Paper White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15.0% 0.000 0)",
+          "oklch(26.0% 0.000 0)",
+          "oklch(37.0% 0.000 0)",
+          "oklch(48.0% 0.000 0)",
+          "oklch(60.0% 0.000 0)",
+          "oklch(72.0% 0.000 0)",
+          "oklch(84.0% 0.000 0)",
+          "oklch(95.0% 0.000 0)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#191f28",
+        "tonalRamp": [
+          "oklch(15.0% 0.003 258.4)",
+          "oklch(26.0% 0.008 258.4)",
+          "oklch(37.0% 0.013 258.4)",
+          "oklch(48.0% 0.019 258.4)",
+          "oklch(60.0% 0.020 258.4)",
+          "oklch(72.0% 0.014 258.4)",
+          "oklch(84.0% 0.008 258.4)",
+          "oklch(95.0% 0.003 258.4)"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Slate",
+        "canonical": "#4e5968",
+        "tonalRamp": [
+          "oklch(15.0% 0.004 256.2)",
+          "oklch(26.0% 0.011 256.2)",
+          "oklch(37.0% 0.019 256.2)",
+          "oklch(48.0% 0.027 256.2)",
+          "oklch(60.0% 0.028 256.2)",
+          "oklch(72.0% 0.020 256.2)",
+          "oklch(84.0% 0.011 256.2)",
+          "oklch(95.0% 0.004 256.2)"
+        ]
+      },
+      "ink-tertiary": {
+        "role": "neutral",
+        "displayName": "Mist",
+        "canonical": "#8b95a1",
+        "tonalRamp": [
+          "oklch(15.0% 0.003 252.9)",
+          "oklch(26.0% 0.008 252.9)",
+          "oklch(37.0% 0.014 252.9)",
+          "oklch(48.0% 0.020 252.9)",
+          "oklch(60.0% 0.021 252.9)",
+          "oklch(72.0% 0.015 252.9)",
+          "oklch(84.0% 0.008 252.9)",
+          "oklch(95.0% 0.003 252.9)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#e5e8eb",
+        "tonalRamp": [
+          "oklch(15.0% 0.001 0)",
+          "oklch(26.0% 0.002 247.9)",
+          "oklch(37.0% 0.004 247.9)",
+          "oklch(48.0% 0.005 247.9)",
+          "oklch(60.0% 0.005 247.9)",
+          "oklch(72.0% 0.004 247.9)",
+          "oklch(84.0% 0.002 247.9)",
+          "oklch(95.0% 0.001 0)"
+        ]
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Strong Hairline",
+        "canonical": "#b0b8c1",
+        "tonalRamp": [
+          "oklch(15.0% 0.002 251.2)",
+          "oklch(26.0% 0.006 251.2)",
+          "oklch(37.0% 0.011 251.2)",
+          "oklch(48.0% 0.015 251.2)",
+          "oklch(60.0% 0.016 251.2)",
+          "oklch(72.0% 0.011 251.2)",
+          "oklch(84.0% 0.006 251.2)",
+          "oklch(95.0% 0.002 251.2)"
+        ]
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "Action Blue",
+        "canonical": "#2068e8",
+        "tonalRamp": [
+          "oklch(15.0% 0.031 261.1)",
+          "oklch(26.0% 0.083 261.1)",
+          "oklch(37.0% 0.139 261.1)",
+          "oklch(48.0% 0.196 261.1)",
+          "oklch(60.0% 0.207 261.1)",
+          "oklch(72.0% 0.145 261.1)",
+          "oklch(84.0% 0.083 261.1)",
+          "oklch(95.0% 0.031 261.1)"
+        ]
+      },
+      "primary-hover": {
+        "role": "primary",
+        "displayName": "Pressed Blue",
+        "canonical": "#1b5bd0",
+        "tonalRamp": [
+          "oklch(15.0% 0.029 261.3)",
+          "oklch(26.0% 0.077 261.3)",
+          "oklch(37.0% 0.130 261.3)",
+          "oklch(48.0% 0.182 261.3)",
+          "oklch(60.0% 0.192 261.3)",
+          "oklch(72.0% 0.134 261.3)",
+          "oklch(84.0% 0.077 261.3)",
+          "oklch(95.0% 0.029 261.3)"
+        ]
+      },
+      "on-primary": {
+        "role": "primary",
+        "displayName": "On Action White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15.0% 0.000 0)",
+          "oklch(26.0% 0.000 0)",
+          "oklch(37.0% 0.000 0)",
+          "oklch(48.0% 0.000 0)",
+          "oklch(60.0% 0.000 0)",
+          "oklch(72.0% 0.000 0)",
+          "oklch(84.0% 0.000 0)",
+          "oklch(95.0% 0.000 0)"
+        ]
+      },
+      "secondary": {
+        "role": "secondary",
+        "displayName": "Ice Blue Wash",
+        "canonical": "#e8f3ff",
+        "tonalRamp": [
+          "oklch(15.0% 0.003 250.4)",
+          "oklch(26.0% 0.008 250.4)",
+          "oklch(37.0% 0.013 250.4)",
+          "oklch(48.0% 0.019 250.4)",
+          "oklch(60.0% 0.020 250.4)",
+          "oklch(72.0% 0.014 250.4)",
+          "oklch(84.0% 0.008 250.4)",
+          "oklch(95.0% 0.003 250.4)"
+        ]
+      },
+      "secondary-hover": {
+        "role": "secondary",
+        "displayName": "Ice Blue Wash Pressed",
+        "canonical": "#d6e8ff",
+        "tonalRamp": [
+          "oklch(15.0% 0.006 254.6)",
+          "oklch(26.0% 0.015 254.6)",
+          "oklch(37.0% 0.025 254.6)",
+          "oklch(48.0% 0.035 254.6)",
+          "oklch(60.0% 0.037 254.6)",
+          "oklch(72.0% 0.026 254.6)",
+          "oklch(84.0% 0.015 254.6)",
+          "oklch(95.0% 0.006 254.6)"
+        ]
+      },
+      "on-secondary": {
+        "role": "secondary",
+        "displayName": "Deep Link Blue",
+        "canonical": "#1b64da",
+        "tonalRamp": [
+          "oklch(15.0% 0.029 260.2)",
+          "oklch(26.0% 0.078 260.2)",
+          "oklch(37.0% 0.131 260.2)",
+          "oklch(48.0% 0.185 260.2)",
+          "oklch(60.0% 0.194 260.2)",
+          "oklch(72.0% 0.136 260.2)",
+          "oklch(84.0% 0.078 260.2)",
+          "oklch(95.0% 0.029 260.2)"
+        ]
+      },
+      "record": {
+        "role": "tertiary",
+        "displayName": "Record Red",
+        "canonical": "#d92b3a",
+        "tonalRamp": [
+          "oklch(15.0% 0.031 22.9)",
+          "oklch(26.0% 0.083 22.9)",
+          "oklch(37.0% 0.140 22.9)",
+          "oklch(48.0% 0.197 22.9)",
+          "oklch(60.0% 0.207 22.9)",
+          "oklch(72.0% 0.145 22.9)",
+          "oklch(84.0% 0.083 22.9)",
+          "oklch(95.0% 0.031 22.9)"
+        ]
+      },
+      "record-hover": {
+        "role": "tertiary",
+        "displayName": "Record Red Pressed",
+        "canonical": "#bd2231",
+        "tonalRamp": [
+          "oklch(15.0% 0.028 22.6)",
+          "oklch(26.0% 0.075 22.6)",
+          "oklch(37.0% 0.127 22.6)",
+          "oklch(48.0% 0.179 22.6)",
+          "oklch(60.0% 0.189 22.6)",
+          "oklch(72.0% 0.132 22.6)",
+          "oklch(84.0% 0.075 22.6)",
+          "oklch(95.0% 0.028 22.6)"
+        ]
+      },
+      "danger": {
+        "role": "tertiary",
+        "displayName": "Danger Red",
+        "canonical": "#c9252f",
+        "tonalRamp": [
+          "oklch(15.0% 0.030 24.4)",
+          "oklch(26.0% 0.079 24.4)",
+          "oklch(37.0% 0.133 24.4)",
+          "oklch(48.0% 0.188 24.4)",
+          "oklch(60.0% 0.198 24.4)",
+          "oklch(72.0% 0.138 24.4)",
+          "oklch(84.0% 0.079 24.4)",
+          "oklch(95.0% 0.030 24.4)"
+        ]
+      },
+      "danger-hover": {
+        "role": "tertiary",
+        "displayName": "Danger Red Pressed",
+        "canonical": "#a91e27",
+        "tonalRamp": [
+          "oklch(15.0% 0.026 24.1)",
+          "oklch(26.0% 0.069 24.1)",
+          "oklch(37.0% 0.117 24.1)",
+          "oklch(48.0% 0.165 24.1)",
+          "oklch(60.0% 0.173 24.1)",
+          "oklch(72.0% 0.121 24.1)",
+          "oklch(84.0% 0.069 24.1)",
+          "oklch(95.0% 0.026 24.1)"
+        ]
+      },
+      "caution-surface": {
+        "role": "tertiary",
+        "displayName": "Caution Cream",
+        "canonical": "#fff4e6",
+        "tonalRamp": [
+          "oklch(15.0% 0.003 74.1)",
+          "oklch(26.0% 0.009 74.1)",
+          "oklch(37.0% 0.015 74.1)",
+          "oklch(48.0% 0.021 74.1)",
+          "oklch(60.0% 0.022 74.1)",
+          "oklch(72.0% 0.015 74.1)",
+          "oklch(84.0% 0.009 74.1)",
+          "oklch(95.0% 0.003 74.1)"
+        ]
+      },
+      "review-high": {
+        "role": "tertiary",
+        "displayName": "Warm Amber",
+        "canonical": "#a86a00",
+        "tonalRamp": [
+          "oklch(15.0% 0.019 69.8)",
+          "oklch(26.0% 0.050 69.8)",
+          "oklch(37.0% 0.085 69.8)",
+          "oklch(48.0% 0.119 69.8)",
+          "oklch(60.0% 0.125 69.8)",
+          "oklch(72.0% 0.088 69.8)",
+          "oklch(84.0% 0.050 69.8)",
+          "oklch(95.0% 0.019 69.8)"
+        ]
+      },
+      "review-better": {
+        "role": "tertiary",
+        "displayName": "Pitch Green",
+        "canonical": "#0b7a5c",
+        "tonalRamp": [
+          "oklch(15.0% 0.015 167.7)",
+          "oklch(26.0% 0.041 167.7)",
+          "oklch(37.0% 0.069 167.7)",
+          "oklch(48.0% 0.097 167.7)",
+          "oklch(60.0% 0.102 167.7)",
+          "oklch(72.0% 0.071 167.7)",
+          "oklch(84.0% 0.041 167.7)",
+          "oklch(95.0% 0.015 167.7)"
+        ]
+      },
+      "range-comfort": {
+        "role": "tertiary",
+        "displayName": "Comfort Green",
+        "canonical": "#0f8a6a",
+        "tonalRamp": [
+          "oklch(15.0% 0.017 168.7)",
+          "oklch(26.0% 0.044 168.7)",
+          "oklch(37.0% 0.074 168.7)",
+          "oklch(48.0% 0.105 168.7)",
+          "oklch(60.0% 0.110 168.7)",
+          "oklch(72.0% 0.077 168.7)",
+          "oklch(84.0% 0.044 168.7)",
+          "oklch(95.0% 0.017 168.7)"
+        ]
+      },
+      "range-strain": {
+        "role": "tertiary",
+        "displayName": "Strain Mint",
+        "canonical": "#b6e0d2",
+        "tonalRamp": [
+          "oklch(15.0% 0.007 172.9)",
+          "oklch(26.0% 0.019 172.9)",
+          "oklch(37.0% 0.032 172.9)",
+          "oklch(48.0% 0.045 172.9)",
+          "oklch(60.0% 0.048 172.9)",
+          "oklch(72.0% 0.034 172.9)",
+          "oklch(84.0% 0.019 172.9)",
+          "oklch(95.0% 0.007 172.9)"
+        ]
+      },
+      "scrim": {
+        "role": "neutral",
+        "displayName": "Scrim",
+        "canonical": "#10161f",
+        "tonalRamp": [
+          "oklch(15.0% 0.003 258.3)",
+          "oklch(26.0% 0.008 258.3)",
+          "oklch(37.0% 0.014 258.3)",
+          "oklch(48.0% 0.019 258.3)",
+          "oklch(60.0% 0.020 258.3)",
+          "oklch(72.0% 0.014 258.3)",
+          "oklch(84.0% 0.008 258.3)",
+          "oklch(95.0% 0.003 258.3)"
+        ]
+      },
+      "dark-page": {
+        "role": "neutral",
+        "displayName": "Charcoal",
+        "canonical": "#17171c",
+        "tonalRamp": [
+          "oklch(15.0% 0.001 0)",
+          "oklch(26.0% 0.004 285.5)",
+          "oklch(37.0% 0.007 285.5)",
+          "oklch(48.0% 0.009 285.5)",
+          "oklch(60.0% 0.010 285.5)",
+          "oklch(72.0% 0.007 285.5)",
+          "oklch(84.0% 0.004 285.5)",
+          "oklch(95.0% 0.001 0)"
+        ]
+      },
+      "dark-surface": {
+        "role": "neutral",
+        "displayName": "Graphite Well",
+        "canonical": "#2c2c35",
+        "tonalRamp": [
+          "oklch(15.0% 0.002 285.4)",
+          "oklch(26.0% 0.006 285.4)",
+          "oklch(37.0% 0.011 285.4)",
+          "oklch(48.0% 0.015 285.4)",
+          "oklch(60.0% 0.016 285.4)",
+          "oklch(72.0% 0.011 285.4)",
+          "oklch(84.0% 0.006 285.4)",
+          "oklch(95.0% 0.002 285.4)"
+        ]
+      },
+      "dark-surface-raised": {
+        "role": "neutral",
+        "displayName": "Graphite Plane",
+        "canonical": "#202027",
+        "tonalRamp": [
+          "oklch(15.0% 0.002 0)",
+          "oklch(26.0% 0.005 285.4)",
+          "oklch(37.0% 0.009 285.4)",
+          "oklch(48.0% 0.013 285.4)",
+          "oklch(60.0% 0.013 285.4)",
+          "oklch(72.0% 0.009 285.4)",
+          "oklch(84.0% 0.005 285.4)",
+          "oklch(95.0% 0.002 0)"
+        ]
+      },
+      "dark-ink": {
+        "role": "neutral",
+        "displayName": "Dark Ink",
+        "canonical": "#f2f2f4",
+        "tonalRamp": [
+          "oklch(15.0% 0.000 0)",
+          "oklch(26.0% 0.001 0)",
+          "oklch(37.0% 0.002 0)",
+          "oklch(48.0% 0.003 286.3)",
+          "oklch(60.0% 0.003 286.3)",
+          "oklch(72.0% 0.002 0)",
+          "oklch(84.0% 0.001 0)",
+          "oklch(95.0% 0.000 0)"
+        ]
+      },
+      "dark-ink-muted": {
+        "role": "neutral",
+        "displayName": "Dark Slate",
+        "canonical": "#a8a8b3",
+        "tonalRamp": [
+          "oklch(15.0% 0.002 286.0)",
+          "oklch(26.0% 0.006 286.0)",
+          "oklch(37.0% 0.011 286.0)",
+          "oklch(48.0% 0.015 286.0)",
+          "oklch(60.0% 0.016 286.0)",
+          "oklch(72.0% 0.011 286.0)",
+          "oklch(84.0% 0.006 286.0)",
+          "oklch(95.0% 0.002 286.0)"
+        ]
+      },
+      "dark-ink-tertiary": {
+        "role": "neutral",
+        "displayName": "Dark Mist",
+        "canonical": "#8b8b96",
+        "tonalRamp": [
+          "oklch(15.0% 0.002 285.9)",
+          "oklch(26.0% 0.007 285.9)",
+          "oklch(37.0% 0.011 285.9)",
+          "oklch(48.0% 0.015 285.9)",
+          "oklch(60.0% 0.016 285.9)",
+          "oklch(72.0% 0.011 285.9)",
+          "oklch(84.0% 0.007 285.9)",
+          "oklch(95.0% 0.002 285.9)"
+        ]
+      },
+      "dark-line": {
+        "role": "neutral",
+        "displayName": "Dark Hairline",
+        "canonical": "#33333d",
+        "tonalRamp": [
+          "oklch(15.0% 0.003 285.4)",
+          "oklch(26.0% 0.007 285.4)",
+          "oklch(37.0% 0.012 285.4)",
+          "oklch(48.0% 0.017 285.4)",
+          "oklch(60.0% 0.018 285.4)",
+          "oklch(72.0% 0.012 285.4)",
+          "oklch(84.0% 0.007 285.4)",
+          "oklch(95.0% 0.003 285.4)"
+        ]
+      },
+      "dark-line-strong": {
+        "role": "neutral",
+        "displayName": "Dark Strong Hairline",
+        "canonical": "#6b6b78",
+        "tonalRamp": [
+          "oklch(15.0% 0.003 285.7)",
+          "oklch(26.0% 0.008 285.7)",
+          "oklch(37.0% 0.014 285.7)",
+          "oklch(48.0% 0.019 285.7)",
+          "oklch(60.0% 0.020 285.7)",
+          "oklch(72.0% 0.014 285.7)",
+          "oklch(84.0% 0.008 285.7)",
+          "oklch(95.0% 0.003 285.7)"
+        ]
+      },
+      "dark-primary": {
+        "role": "primary",
+        "displayName": "Soft Action Blue",
+        "canonical": "#7ea8ff",
+        "tonalRamp": [
+          "oklch(15.0% 0.020 263.8)",
+          "oklch(26.0% 0.054 263.8)",
+          "oklch(37.0% 0.091 263.8)",
+          "oklch(48.0% 0.128 263.8)",
+          "oklch(60.0% 0.135 263.8)",
+          "oklch(72.0% 0.094 263.8)",
+          "oklch(84.0% 0.054 263.8)",
+          "oklch(95.0% 0.020 263.8)"
+        ]
+      },
+      "dark-primary-hover": {
+        "role": "primary",
+        "displayName": "Soft Action Blue Pressed",
+        "canonical": "#a6c3ff",
+        "tonalRamp": [
+          "oklch(15.0% 0.014 264.5)",
+          "oklch(26.0% 0.036 264.5)",
+          "oklch(37.0% 0.061 264.5)",
+          "oklch(48.0% 0.086 264.5)",
+          "oklch(60.0% 0.091 264.5)",
+          "oklch(72.0% 0.064 264.5)",
+          "oklch(84.0% 0.036 264.5)",
+          "oklch(95.0% 0.014 264.5)"
+        ]
+      },
+      "dark-on-primary": {
+        "role": "primary",
+        "displayName": "Dark Navy",
+        "canonical": "#0b1a33",
+        "tonalRamp": [
+          "oklch(15.0% 0.008 260.0)",
+          "oklch(26.0% 0.021 260.0)",
+          "oklch(37.0% 0.036 260.0)",
+          "oklch(48.0% 0.051 260.0)",
+          "oklch(60.0% 0.053 260.0)",
+          "oklch(72.0% 0.037 260.0)",
+          "oklch(84.0% 0.021 260.0)",
+          "oklch(95.0% 0.008 260.0)"
+        ]
+      },
+      "dark-secondary": {
+        "role": "secondary",
+        "displayName": "Night Blue Wash",
+        "canonical": "#23324d",
+        "tonalRamp": [
+          "oklch(15.0% 0.008 261.6)",
+          "oklch(26.0% 0.021 261.6)",
+          "oklch(37.0% 0.036 261.6)",
+          "oklch(48.0% 0.050 261.6)",
+          "oklch(60.0% 0.053 261.6)",
+          "oklch(72.0% 0.037 261.6)",
+          "oklch(84.0% 0.021 261.6)",
+          "oklch(95.0% 0.008 261.6)"
+        ]
+      },
+      "dark-on-secondary": {
+        "role": "secondary",
+        "displayName": "Pale Link Blue",
+        "canonical": "#c9dbff",
+        "tonalRamp": [
+          "oklch(15.0% 0.008 264.3)",
+          "oklch(26.0% 0.021 264.3)",
+          "oklch(37.0% 0.036 264.3)",
+          "oklch(48.0% 0.051 264.3)",
+          "oklch(60.0% 0.053 264.3)",
+          "oklch(72.0% 0.037 264.3)",
+          "oklch(84.0% 0.021 264.3)",
+          "oklch(95.0% 0.008 264.3)"
+        ]
+      },
+      "dark-record": {
+        "role": "tertiary",
+        "displayName": "Dark Record Coral",
+        "canonical": "#ef9975",
+        "tonalRamp": [
+          "oklch(15.0% 0.017 43.4)",
+          "oklch(26.0% 0.046 43.4)",
+          "oklch(37.0% 0.078 43.4)",
+          "oklch(48.0% 0.109 43.4)",
+          "oklch(60.0% 0.115 43.4)",
+          "oklch(72.0% 0.080 43.4)",
+          "oklch(84.0% 0.046 43.4)",
+          "oklch(95.0% 0.017 43.4)"
+        ]
+      },
+      "dark-danger": {
+        "role": "tertiary",
+        "displayName": "Dark Danger Rose",
+        "canonical": "#e7868a",
+        "tonalRamp": [
+          "oklch(15.0% 0.018 17.8)",
+          "oklch(26.0% 0.048 17.8)",
+          "oklch(37.0% 0.080 17.8)",
+          "oklch(48.0% 0.113 17.8)",
+          "oklch(60.0% 0.119 17.8)",
+          "oklch(72.0% 0.083 17.8)",
+          "oklch(84.0% 0.048 17.8)",
+          "oklch(95.0% 0.018 17.8)"
+        ]
+      },
+      "dark-review-high": {
+        "role": "tertiary",
+        "displayName": "Dark Warm Amber",
+        "canonical": "#f0b13e",
+        "tonalRamp": [
+          "oklch(15.0% 0.022 78.5)",
+          "oklch(26.0% 0.058 78.5)",
+          "oklch(37.0% 0.098 78.5)",
+          "oklch(48.0% 0.138 78.5)",
+          "oklch(60.0% 0.145 78.5)",
+          "oklch(72.0% 0.102 78.5)",
+          "oklch(84.0% 0.058 78.5)",
+          "oklch(95.0% 0.022 78.5)"
+        ]
+      },
+      "dark-review-better": {
+        "role": "tertiary",
+        "displayName": "Dark Pitch Green",
+        "canonical": "#5ccf8e",
+        "tonalRamp": [
+          "oklch(15.0% 0.021 156.0)",
+          "oklch(26.0% 0.057 156.0)",
+          "oklch(37.0% 0.095 156.0)",
+          "oklch(48.0% 0.134 156.0)",
+          "oklch(60.0% 0.141 156.0)",
+          "oklch(72.0% 0.099 156.0)",
+          "oklch(84.0% 0.057 156.0)",
+          "oklch(95.0% 0.021 156.0)"
+        ]
+      },
+      "dark-caution-surface": {
+        "role": "tertiary",
+        "displayName": "Dark Caution Brown",
+        "canonical": "#3a2e22",
+        "tonalRamp": [
+          "oklch(15.0% 0.004 66.6)",
+          "oklch(26.0% 0.011 66.6)",
+          "oklch(37.0% 0.018 66.6)",
+          "oklch(48.0% 0.026 66.6)",
+          "oklch(60.0% 0.027 66.6)",
+          "oklch(72.0% 0.019 66.6)",
+          "oklch(84.0% 0.011 66.6)",
+          "oklch(95.0% 0.004 66.6)"
+        ]
+      },
+      "focus-surface": {
+        "role": "neutral",
+        "displayName": "Stage Black",
+        "canonical": "#0e1116",
+        "tonalRamp": [
+          "oklch(15.0% 0.002 0)",
+          "oklch(26.0% 0.005 260.6)",
+          "oklch(37.0% 0.008 260.6)",
+          "oklch(48.0% 0.011 260.6)",
+          "oklch(60.0% 0.011 260.6)",
+          "oklch(72.0% 0.008 260.6)",
+          "oklch(84.0% 0.005 260.6)",
+          "oklch(95.0% 0.002 0)"
+        ]
+      },
+      "focus-card": {
+        "role": "neutral",
+        "displayName": "Stage Card",
+        "canonical": "#18202b",
+        "tonalRamp": [
+          "oklch(15.0% 0.004 256.4)",
+          "oklch(26.0% 0.010 256.4)",
+          "oklch(37.0% 0.016 256.4)",
+          "oklch(48.0% 0.023 256.4)",
+          "oklch(60.0% 0.024 256.4)",
+          "oklch(72.0% 0.017 256.4)",
+          "oklch(84.0% 0.010 256.4)",
+          "oklch(95.0% 0.004 256.4)"
+        ]
+      },
+      "focus-bar": {
+        "role": "neutral",
+        "displayName": "Stage Bar",
+        "canonical": "#151c26",
+        "tonalRamp": [
+          "oklch(15.0% 0.003 257.3)",
+          "oklch(26.0% 0.009 257.3)",
+          "oklch(37.0% 0.015 257.3)",
+          "oklch(48.0% 0.021 257.3)",
+          "oklch(60.0% 0.022 257.3)",
+          "oklch(72.0% 0.016 257.3)",
+          "oklch(84.0% 0.009 257.3)",
+          "oklch(95.0% 0.003 257.3)"
+        ]
+      },
+      "focus-well": {
+        "role": "neutral",
+        "displayName": "Stage Well",
+        "canonical": "#222b38",
+        "tonalRamp": [
+          "oklch(15.0% 0.004 257.5)",
+          "oklch(26.0% 0.011 257.5)",
+          "oklch(37.0% 0.018 257.5)",
+          "oklch(48.0% 0.026 257.5)",
+          "oklch(60.0% 0.027 257.5)",
+          "oklch(72.0% 0.019 257.5)",
+          "oklch(84.0% 0.011 257.5)",
+          "oklch(95.0% 0.004 257.5)"
+        ]
+      },
+      "focus-lit": {
+        "role": "neutral",
+        "displayName": "Stage Lit",
+        "canonical": "#2f3a4b",
+        "tonalRamp": [
+          "oklch(15.0% 0.005 259.0)",
+          "oklch(26.0% 0.013 259.0)",
+          "oklch(37.0% 0.023 259.0)",
+          "oklch(48.0% 0.032 259.0)",
+          "oklch(60.0% 0.033 259.0)",
+          "oklch(72.0% 0.023 259.0)",
+          "oklch(84.0% 0.013 259.0)",
+          "oklch(95.0% 0.005 259.0)"
+        ]
+      },
+      "focus-play": {
+        "role": "primary",
+        "displayName": "Stage Blue",
+        "canonical": "#5b84f0",
+        "tonalRamp": [
+          "oklch(15.0% 0.025 266.1)",
+          "oklch(26.0% 0.067 266.1)",
+          "oklch(37.0% 0.113 266.1)",
+          "oklch(48.0% 0.160 266.1)",
+          "oklch(60.0% 0.168 266.1)",
+          "oklch(72.0% 0.118 266.1)",
+          "oklch(84.0% 0.067 266.1)",
+          "oklch(95.0% 0.025 266.1)"
+        ]
+      },
+      "focus-text": {
+        "role": "neutral",
+        "displayName": "Stage Text",
+        "canonical": "#f7f8fa",
+        "tonalRamp": [
+          "oklch(15.0% 0.000 0)",
+          "oklch(26.0% 0.001 0)",
+          "oklch(37.0% 0.002 0)",
+          "oklch(48.0% 0.003 264.5)",
+          "oklch(60.0% 0.003 264.5)",
+          "oklch(72.0% 0.002 264.5)",
+          "oklch(84.0% 0.001 0)",
+          "oklch(95.0% 0.000 0)"
+        ]
+      },
+      "focus-muted": {
+        "role": "neutral",
+        "displayName": "Stage Muted",
+        "canonical": "#bdc9d7",
+        "tonalRamp": [
+          "oklch(15.0% 0.004 252.2)",
+          "oklch(26.0% 0.009 252.2)",
+          "oklch(37.0% 0.016 252.2)",
+          "oklch(48.0% 0.022 252.2)",
+          "oklch(60.0% 0.024 252.2)",
+          "oklch(72.0% 0.017 252.2)",
+          "oklch(84.0% 0.009 252.2)",
+          "oklch(95.0% 0.004 252.2)"
+        ]
+      },
+      "focus-line": {
+        "role": "neutral",
+        "displayName": "Stage Line",
+        "canonical": "#5c7591",
+        "tonalRamp": [
+          "oklch(15.0% 0.008 251.6)",
+          "oklch(26.0% 0.021 251.6)",
+          "oklch(37.0% 0.036 251.6)",
+          "oklch(48.0% 0.050 251.6)",
+          "oklch(60.0% 0.053 251.6)",
+          "oklch(72.0% 0.037 251.6)",
+          "oklch(84.0% 0.021 251.6)",
+          "oklch(95.0% 0.008 251.6)"
+        ]
+      },
+      "focus-graph": {
+        "role": "secondary",
+        "displayName": "Graph Blue",
+        "canonical": "#90b7ff",
+        "tonalRamp": [
+          "oklch(15.0% 0.017 262.2)",
+          "oklch(26.0% 0.045 262.2)",
+          "oklch(37.0% 0.076 262.2)",
+          "oklch(48.0% 0.106 262.2)",
+          "oklch(60.0% 0.112 262.2)",
+          "oklch(72.0% 0.078 262.2)",
+          "oklch(84.0% 0.045 262.2)",
+          "oklch(95.0% 0.017 262.2)"
+        ]
+      },
+      "focus-record": {
+        "role": "tertiary",
+        "displayName": "Stage Coral",
+        "canonical": "#efa07a",
+        "tonalRamp": [
+          "oklch(15.0% 0.016 46.4)",
+          "oklch(26.0% 0.043 46.4)",
+          "oklch(37.0% 0.073 46.4)",
+          "oklch(48.0% 0.102 46.4)",
+          "oklch(60.0% 0.108 46.4)",
+          "oklch(72.0% 0.075 46.4)",
+          "oklch(84.0% 0.043 46.4)",
+          "oklch(95.0% 0.016 46.4)"
+        ]
+      },
+      "focus-status": {
+        "role": "secondary",
+        "displayName": "Stage Status",
+        "canonical": "#254362",
+        "tonalRamp": [
+          "oklch(15.0% 0.010 250.6)",
+          "oklch(26.0% 0.026 250.6)",
+          "oklch(37.0% 0.044 250.6)",
+          "oklch(48.0% 0.061 250.6)",
+          "oklch(60.0% 0.065 250.6)",
+          "oklch(72.0% 0.045 250.6)",
+          "oklch(84.0% 0.026 250.6)",
+          "oklch(95.0% 0.010 250.6)"
+        ]
+      },
+      "focus-status-text": {
+        "role": "secondary",
+        "displayName": "Stage Status Text",
+        "canonical": "#e0eeff",
+        "tonalRamp": [
+          "oklch(15.0% 0.004 253.2)",
+          "oklch(26.0% 0.011 253.2)",
+          "oklch(37.0% 0.019 253.2)",
+          "oklch(48.0% 0.026 253.2)",
+          "oklch(60.0% 0.027 253.2)",
+          "oklch(72.0% 0.019 253.2)",
+          "oklch(84.0% 0.011 253.2)",
+          "oklch(95.0% 0.004 253.2)"
+        ]
+      },
+      "focus-curve-on": {
+        "role": "tertiary",
+        "displayName": "Stage Pitch Green",
+        "canonical": "#4cc38a",
+        "tonalRamp": [
+          "oklch(15.0% 0.020 159.3)",
+          "oklch(26.0% 0.054 159.3)",
+          "oklch(37.0% 0.092 159.3)",
+          "oklch(48.0% 0.129 159.3)",
+          "oklch(60.0% 0.136 159.3)",
+          "oklch(72.0% 0.095 159.3)",
+          "oklch(84.0% 0.054 159.3)",
+          "oklch(95.0% 0.020 159.3)"
+        ]
+      },
+      "focus-curve-off": {
+        "role": "tertiary",
+        "displayName": "Stage Amber",
+        "canonical": "#f0b13e",
+        "tonalRamp": [
+          "oklch(15.0% 0.022 78.5)",
+          "oklch(26.0% 0.058 78.5)",
+          "oklch(37.0% 0.098 78.5)",
+          "oklch(48.0% 0.138 78.5)",
+          "oklch(60.0% 0.145 78.5)",
+          "oklch(72.0% 0.102 78.5)",
+          "oklch(84.0% 0.058 78.5)",
+          "oklch(95.0% 0.022 78.5)"
+        ]
+      },
+      "focus-reference": {
+        "role": "neutral",
+        "displayName": "Reference Grey",
+        "canonical": "#8f98a3",
+        "tonalRamp": [
+          "oklch(15.0% 0.003 253.4)",
+          "oklch(26.0% 0.008 253.4)",
+          "oklch(37.0% 0.013 253.4)",
+          "oklch(48.0% 0.018 253.4)",
+          "oklch(60.0% 0.019 253.4)",
+          "oklch(72.0% 0.013 253.4)",
+          "oklch(84.0% 0.008 253.4)",
+          "oklch(95.0% 0.003 253.4)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The boot screen and launch gate only."
+      },
+      "note": {
+        "displayName": "Note",
+        "purpose": "A sung or target note set large: take-result figure, warm-up target, range-test note (48 px), live lane note (clamp 24-40 px)."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Tab titles, the Settings title, onboarding titles, the newest range in History. Korean -0.025em."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Resume song name, sheet titles, warm-up and range-test step titles (22 px there)."
+      },
+      "title-sm": {
+        "displayName": "Title Small",
+        "purpose": "Practice, warm-up and range-test screen titles; stepper and summary values."
+      },
+      "row-title": {
+        "displayName": "Row Title",
+        "purpose": "Every list-row title, group titles over a plane, settings field titles."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Explanatory copy, about 37ch."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Button text (600), error and status messages, field labels."
+      },
+      "hint": {
+        "displayName": "Hint",
+        "purpose": "Grey hint sentences, tab-title meta, resume meta."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Row second lines and times, tab labels, status pill, sheet field names."
+      }
+    },
+    "shadows": [
+      {
+        "name": "float",
+        "value": "0 0.5rem 1.5rem rgb(0 23 51 / 8%)",
+        "purpose": "Bottom sheets, the confirm dialog, the launch ad frame (light theme)."
+      },
+      {
+        "name": "float-dark",
+        "value": "0 0.75rem 2rem rgb(0 0 0 / 22%)",
+        "purpose": "The same floating layers in the dark app theme."
+      },
+      {
+        "name": "chip-lift",
+        "value": "0 1px 3px rgb(0 23 51 / 12%)",
+        "purpose": "The chosen part of a Settings segmented strip."
+      },
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 0.125rem var(--color-surface-raised), 0 0 0 0.25rem var(--color-primary)",
+        "purpose": "Every focusable control; rows inside a clipped plane use inset 0 0 0 0.125rem var(--color-primary)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "duration-fast",
+        "value": "150ms",
+        "purpose": "State transitions: colour, border, switch thumb, chevron rotation, press scale."
+      },
+      {
+        "name": "easing-standard",
+        "value": "ease-out",
+        "purpose": "Default easing for state transitions."
+      },
+      {
+        "name": "press-scale",
+        "value": "scale(0.98)",
+        "purpose": "A button while pressed; none with reduced motion; no hover lift."
+      },
+      {
+        "name": "duration-enter-view",
+        "value": "220ms",
+        "purpose": "A page fades in; a tab content fades and rises 8 px."
+      },
+      {
+        "name": "duration-enter-overlay",
+        "value": "260ms",
+        "purpose": "A sheet rises from the bottom; backdrops fade; the comparison rises; a dialog rises 12 px. Closing is instant."
+      },
+      {
+        "name": "easing-enter",
+        "value": "cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "All entrances."
+      },
+      {
+        "name": "record-blink",
+        "value": "1.2s steps(2, jump-none) infinite",
+        "purpose": "The record dot and recording status dot while a take records; off with reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "narrow",
+        "value": "25rem",
+        "purpose": "Below 400 px side padding drops to 16 px."
+      },
+      {
+        "name": "warmup-header",
+        "value": "26rem",
+        "purpose": "From 416 px the warm-up remaining time joins the title row."
+      },
+      {
+        "name": "wide",
+        "value": "44rem",
+        "purpose": "From 704 px: 40 px side padding, wide buttons auto width (min 208 px), lane verdict beside the note."
+      },
+      {
+        "name": "page-width",
+        "value": "45rem",
+        "purpose": "Maximum column width."
+      },
+      {
+        "name": "lane-tall",
+        "value": "(min-height: 43.75rem)",
+        "purpose": "The scrolling Practice lane keeps 200 px minimum from 700 px tall."
+      },
+      {
+        "name": "container-short",
+        "value": "(max-height: 41.25rem) / (max-height: 37.5rem)",
+        "purpose": "Warm-up and range test tighten spacing and ladder rows on short screens."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The solid action-blue button; 44 px, 12 px corners, 14/600.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">구간 저장</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 1rem; border: 1px solid transparent; border-radius: 0.75rem; font-family: 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1; cursor: pointer; transition: background-color 150ms ease-out, color 150ms ease-out, transform 150ms ease-out; background: var(--color-primary, #2068e8); color: var(--color-on-primary, #ffffff); } .ds-btn-primary:hover { background: var(--color-primary-hover, #1b5bd0); } .ds-btn-primary:focus-visible { outline: none; box-shadow: 0 0 0 0.125rem var(--color-surface-raised, #ffffff), 0 0 0 0.25rem var(--color-primary, #2068e8); } .ds-btn-primary:active { transform: scale(0.98); }"
+    },
+    {
+      "name": "Main Button (wide primary)",
+      "kind": "button",
+      "refersTo": "button-primary-wide",
+      "description": "A screen's one main action: full width, 52 px, 16 px corners, 16/700.",
+      "html": "<button class=\"ds-btn-main\" type=\"button\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M8 5.5v13l11-6.5z\"/></svg><span>이어서 부르기</span></button>",
+      "css": ".ds-btn-main { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 1rem; border: 1px solid transparent; border-radius: 0.75rem; font-family: 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1; cursor: pointer; transition: background-color 150ms ease-out, color 150ms ease-out, transform 150ms ease-out; width: 100%; min-height: 3.25rem; border-radius: 1rem; background: var(--color-primary, #2068e8); color: var(--color-on-primary, #ffffff); font-size: 1rem; font-weight: 700; } .ds-btn-main:hover { background: var(--color-primary-hover, #1b5bd0); } .ds-btn-main:focus-visible { outline: none; box-shadow: 0 0 0 0.125rem var(--color-surface-raised, #ffffff), 0 0 0 0.25rem var(--color-primary, #2068e8); } .ds-btn-main:active { transform: scale(0.98); }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Ice-blue wash with deep link-blue text and no visible border.",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">열기</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 1rem; border: 1px solid transparent; border-radius: 0.75rem; font-family: 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1; cursor: pointer; transition: background-color 150ms ease-out, color 150ms ease-out, transform 150ms ease-out; background: var(--color-secondary, #e8f3ff); color: var(--color-on-secondary, #1b64da); } .ds-btn-secondary:hover { background: var(--color-secondary-hover, #d6e8ff); } .ds-btn-secondary:focus-visible { outline: none; box-shadow: 0 0 0 0.125rem var(--color-surface-raised, #ffffff), 0 0 0 0.25rem var(--color-primary, #2068e8); } .ds-btn-secondary:active { transform: scale(0.98); }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "44 px field, 12 px corners, strong hairline border, 15/400; focus is the double ring.",
+      "html": "<input class=\"ds-input\" type=\"url\" placeholder=\"링크를 붙여넣으세요\">",
+      "css": ".ds-input { width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border: 1px solid var(--color-line-strong, #b0b8c1); border-radius: 0.75rem; background: var(--color-surface-raised, #ffffff); color: var(--color-ink, #191f28); font-family: 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; font-size: 0.9375rem; font-weight: 400; } .ds-input::placeholder { color: var(--color-ink-muted, #4e5968); } .ds-input:focus-visible { outline: none; box-shadow: 0 0 0 0.125rem var(--color-surface-raised, #ffffff), 0 0 0 0.25rem var(--color-primary, #2068e8); }"
+    },
+    {
+      "name": "Tab Bar",
+      "kind": "nav",
+      "refersTo": "tab-bar",
+      "description": "Three equal tabs on white with a top hairline; 24 px line icon over a 12/600 label; current tab in action blue.",
+      "html": "<nav class=\"ds-tabbar\"><button class=\"ds-tab\" type=\"button\" aria-current=\"page\"><svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 11l9-7 9 7\"/><path d=\"M5 10v10h14V10\"/></svg><span>홈</span></button><button class=\"ds-tab\" type=\"button\"><svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01\"/></svg><span>내 곡</span></button><button class=\"ds-tab\" type=\"button\"><svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 3-6.7\"/><path d=\"M3 4v5h5\"/><path d=\"M12 7.5V12l3 2\"/></svg><span>기록</span></button></nav>",
+      "css": ".ds-tabbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); min-height: 3.75rem; border-top: 1px solid var(--color-line, #e5e8eb); background: var(--color-surface-raised, #ffffff); } .ds-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem; min-height: 3.75rem; border: 0; background: transparent; color: var(--color-ink-muted, #4e5968); font-family: 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; font-size: 0.75rem; font-weight: 600; cursor: pointer; } .ds-tab[aria-current=\"page\"] { color: var(--color-primary, #2068e8); } .ds-tab:focus-visible { outline: none; box-shadow: inset 0 0 0 0.125rem var(--color-primary, #2068e8); }"
+    },
+    {
+      "name": "Source Pill",
+      "kind": "chip",
+      "refersTo": "source-badge-youtube",
+      "description": "Round source pill beside a song name: YouTube in blue, a file in grey.",
+      "html": "<span class=\"ds-pill ds-pill-yt\">YouTube</span> <span class=\"ds-pill\">파일</span>",
+      "css": ".ds-pill { display: inline-block; padding: 0.0625rem 0.4375rem; border-radius: 62.5rem; background: var(--color-surface, #f2f4f6); color: var(--color-ink-muted, #4e5968); font-family: 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; font-size: 0.6875rem; font-weight: 700; } .ds-pill-yt { background: var(--color-secondary, #e8f3ff); color: var(--color-primary, #2068e8); }"
+    },
+    {
+      "name": "Row Plane",
+      "kind": "card",
+      "refersTo": "plane",
+      "description": "One white plane of 64 px rows divided by hairlines: icon or thumbnail well, 15/700 title over a 12 px second line, trailing action.",
+      "html": "<ul class=\"ds-plane\"><li><button class=\"ds-row\" type=\"button\"><span class=\"ds-well\"><svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"2.5\" y=\"5\" width=\"19\" height=\"14\" rx=\"4\"/><path d=\"M10 9.5v5l4.5-2.5z\" fill=\"currentColor\"/></svg></span><span class=\"ds-row-text\"><strong>밤양갱</strong><small>YouTube · 구간 1개</small></span><span class=\"ds-row-play\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M8 5.5v13l11-6.5z\"/></svg></span></button></li><li><button class=\"ds-row\" type=\"button\"><span class=\"ds-well\"><svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 18V5l12-2v13\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/><circle cx=\"18\" cy=\"16\" r=\"3\"/></svg></span><span class=\"ds-row-text\"><strong>너의 모든 순간</strong><small>파일 · 구간 0개 · 키 −3</small></span><span class=\"ds-row-play\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M8 5.5v13l11-6.5z\"/></svg></span></button></li></ul>",
+      "css": ".ds-plane { margin: 0; padding: 0; overflow: hidden; list-style: none; border-radius: 1.25rem; background: var(--color-surface-raised, #ffffff); font-family: 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; } .ds-plane li + li .ds-row { border-top: 1px solid var(--color-line, #e5e8eb); } .ds-row { display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 4rem; padding: 0.5rem 0.5rem 0.5rem 0.875rem; border: 0; background: transparent; color: var(--color-ink, #191f28); font: inherit; text-align: start; cursor: pointer; } .ds-row:hover { background: var(--color-secondary, #e8f3ff); } .ds-row:focus-visible { outline: none; box-shadow: inset 0 0 0 0.125rem var(--color-primary, #2068e8); } .ds-well { display: grid; flex: 0 0 3rem; place-items: center; width: 3rem; height: 3rem; border-radius: 0.75rem; background: var(--color-surface, #f2f4f6); color: var(--color-ink-muted, #4e5968); } .ds-row-text { display: grid; flex: 1 1 auto; gap: 0.125rem; min-width: 0; } .ds-row-text strong { overflow: hidden; font-size: 0.9375rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; } .ds-row-text small { overflow: hidden; color: var(--color-ink-muted, #4e5968); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; } .ds-row-play { display: grid; flex: 0 0 2.75rem; place-items: center; height: 2.75rem; color: var(--color-primary, #2068e8); }"
+    },
+    {
+      "name": "Start Rows",
+      "kind": "custom",
+      "refersTo": "list-row",
+      "description": "Ways to start: 64 px rows in one plane, bare 24 px line icon in tertiary ink, 15/600 label, chevron. Never tiles or coloured wells.",
+      "html": "<ul class=\"ds-start\"><li><button class=\"ds-start-row\" type=\"button\"><span class=\"ds-start-icon\"><svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"2.5\" y=\"5\" width=\"19\" height=\"14\" rx=\"4\"/><path d=\"M10 9.5v5l4.5-2.5z\" fill=\"currentColor\"/></svg></span><span class=\"ds-start-label\">YouTube 링크</span><span class=\"ds-start-chev\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 6l6 6-6 6\"/></svg></span></button></li><li><button class=\"ds-start-row\" type=\"button\"><span class=\"ds-start-icon\"><svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 18V5l12-2v13\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/><circle cx=\"18\" cy=\"16\" r=\"3\"/></svg></span><span class=\"ds-start-label\">내 파일</span><span class=\"ds-start-chev\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 6l6 6-6 6\"/></svg></span></button></li></ul>",
+      "css": ".ds-start { margin: 0; padding: 0; overflow: hidden; list-style: none; border-radius: 1.25rem; background: var(--color-surface-raised, #ffffff); font-family: 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; } .ds-start li + li { border-top: 1px solid var(--color-line, #e5e8eb); } .ds-start-row { display: flex; align-items: center; gap: 1rem; width: 100%; min-height: 4rem; padding: 0.75rem 0.75rem 0.75rem 1rem; border: 0; background: transparent; color: var(--color-ink, #191f28); font: inherit; font-size: 0.9375rem; font-weight: 600; text-align: start; cursor: pointer; } .ds-start-row:hover { background: var(--color-secondary, #e8f3ff); } .ds-start-row:focus-visible { outline: none; box-shadow: inset 0 0 0 0.125rem var(--color-primary, #2068e8); } .ds-start-icon { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; color: var(--color-ink-tertiary, #8b95a1); } .ds-start-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-start-chev { display: grid; color: var(--color-ink-muted, #4e5968); }"
+    },
+    {
+      "name": "Segmented Strip (Settings)",
+      "kind": "custom",
+      "refersTo": "segmented-option-selected",
+      "description": "A choice of a few on a grey track; the chosen part is a white chip in ink 700 with a faint lift.",
+      "html": "<div class=\"ds-seg\" role=\"group\"><button class=\"ds-seg-opt\" type=\"button\" aria-pressed=\"true\">시스템</button><button class=\"ds-seg-opt\" type=\"button\" aria-pressed=\"false\">라이트</button><button class=\"ds-seg-opt\" type=\"button\" aria-pressed=\"false\">다크</button></div>",
+      "css": ".ds-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.25rem; padding: 0.25rem; border-radius: 0.75rem; background: var(--color-surface, #f2f4f6); font-family: 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; } .ds-seg-opt { min-height: 2.75rem; border: 1px solid transparent; border-radius: 0.5rem; background: transparent; color: var(--color-ink-muted, #4e5968); font: inherit; font-size: 0.875rem; font-weight: 400; cursor: pointer; } .ds-seg-opt:hover { color: var(--color-ink, #191f28); } .ds-seg-opt[aria-pressed=\"true\"] { background: var(--color-surface-raised, #ffffff); color: var(--color-ink, #191f28); font-weight: 700; box-shadow: 0 1px 3px rgb(0 23 51 / 12%); } .ds-seg-opt:focus-visible { outline: none; box-shadow: 0 0 0 0.125rem var(--color-surface-raised, #ffffff), 0 0 0 0.25rem var(--color-primary, #2068e8); }"
+    },
+    {
+      "name": "Practice Transport (stage)",
+      "kind": "custom",
+      "refersTo": "stage-play",
+      "description": "The dark stage bottom bar: section and repeats, the 56 px stage-blue play circle, record and settings.",
+      "html": "<div class=\"ds-transport\"><span class=\"ds-t-sec\"><span>0:00.0–0:03.0</span><span>1/3회</span></span><button class=\"ds-t-play\" type=\"button\" aria-label=\"재생\"><svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M8 5.5v13l11-6.5z\"/></svg></button><button class=\"ds-t-btn\" type=\"button\"><span class=\"ds-t-dot\"></span><span>녹음</span></button><button class=\"ds-t-btn\" type=\"button\"><svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M4 8h16M4 16h16\"/><circle cx=\"15\" cy=\"8\" r=\"2\" fill=\"currentColor\"/><circle cx=\"9\" cy=\"16\" r=\"2\" fill=\"currentColor\"/></svg><span>설정</span></button></div>",
+      "css": ".ds-transport { display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr) minmax(0, 1fr); align-items: center; justify-items: center; gap: 0.25rem; padding: 0.5rem; border-top: 1px solid var(--color-focus-line, #5c7591); background: var(--color-focus-bar, #151c26); color: var(--color-focus-text, #f7f8fa); font-family: 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; } .ds-t-sec { display: grid; justify-items: center; font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; } .ds-t-play { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; padding: 0; border: 0; border-radius: 62.5rem; background: var(--color-focus-play, #5b84f0); color: var(--color-focus-surface, #0e1116); cursor: pointer; } .ds-t-play:hover { filter: brightness(1.08); } .ds-t-play:focus-visible, .ds-t-btn:focus-visible { outline: none; box-shadow: 0 0 0 0.125rem var(--color-focus-card, #18202b), 0 0 0 0.25rem var(--color-focus-play, #5b84f0); } .ds-t-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem; width: 100%; min-height: 2.75rem; padding: 0.25rem; border: 0; border-radius: 0.75rem; background: transparent; color: inherit; font: inherit; font-size: 0.75rem; font-weight: 600; cursor: pointer; } .ds-t-btn:hover { background: var(--color-focus-well, #222b38); } .ds-t-dot { width: 0.875rem; height: 0.875rem; margin: 0.3125rem; border-radius: 62.5rem; background: var(--color-focus-record, #efa07a); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Practice Room",
+    "overview": "Every screen outside the stage reads like a trusted Korean consumer app: a cool grey ground, white planes laid on it without drawn edges, big confident Korean type, and one blue that marks what can be pressed. Nothing decorates. The screens are calm, dense enough to be useful on a 320 px phone, and fixed to the height of the device: titles stay at the top, bars stay at the bottom, only the content between them scrolls.\n\nPractice and the warm-up program are a near-black stage that keeps the same type, the same shapes and its own fixed blue. There the subject is the student's pitch line, drawn live against the music, green where it is in tune and amber where it is not. The same line appears once more off stage, thin and green, on the Home resume card, as the record of the latest take.\n\nThe system rejects the template look it replaced: no 2×2 icon tiles, no bordered cards, no dark hero card on a light screen, no coloured icon wells, no kicker lines above headings, no heavy uniform weights.",
+    "keyCharacteristics": [
+      "Grey ground, white planes, no drawn plane edges; hairlines only between rows inside a plane.",
+      "Pretendard Variable in three weights (400, 600, 700), with Korean set tighter and broken only between words.",
+      "One action blue per theme; green belongs to pitch; amber says \"high\" or \"stop\".",
+      "Rounded but not soft: 12 px controls, 20 px planes, 16 px main button, 24 px sheet tops, round icon buttons.",
+      "Flat by default; a soft shadow only on what floats (sheets, dialogs).",
+      "44 px minimum touch targets everywhere; the main button is the one 52 px button of a screen.",
+      "A full light, dark and system app theme; the stage is dark in every theme."
+    ],
+    "rules": [
+      {
+        "name": "The One Blue Rule",
+        "body": "Blue marks what you can press, what is chosen, or a YouTube source. It is never a decorative fill and never an icon tint on a non-interactive element.",
+        "section": "colors"
+      },
+      {
+        "name": "The Pitch Green Rule",
+        "body": "Green means pitch: the voice line, in-tune and steadier states, comfortable range. It is never a brand accent, a success toast or a decorative icon colour.",
+        "section": "colors"
+      },
+      {
+        "name": "The Fixed Stage Rule",
+        "body": "The stage palette does not follow the app theme: Stage Black, Stage Card and Stage Blue are the same in light, dark and system.",
+        "section": "colors"
+      },
+      {
+        "name": "The Three Weights Rule",
+        "body": "Only 400, 600 and 700. Bold `<strong>` is 700, never the browser's `bolder`.",
+        "section": "typography"
+      },
+      {
+        "name": "The Same Role, Same Size Rule",
+        "body": "A row title is 15/700, its second line 12; a hint is 13; a message is 14, on every screen. A context changes colour, weight or place, not size.",
+        "section": "typography"
+      },
+      {
+        "name": "The Korean Setting Rule",
+        "body": "Korean text is set at -0.02em and breaks only between words (keep-all); Korean titles tighten to -0.025em; small labels never get extra tracking.",
+        "section": "typography"
+      },
+      {
+        "name": "The Lift Only What Floats Rule",
+        "body": "Planes, cards and buttons have no shadow at rest or on hover. A shadow means \"this is above the page\".",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** lay white planes (`surface-raised`) on the grey ground (`page`) with transparent edges, and divide rows inside a plane with 1 px Hairline (`line`).",
+      "**Do** keep every touch target at least 44 px, and give a screen exactly one 52 px wide primary button.",
+      "**Do** use only weights 400, 600 and 700, and the fixed role sizes: row titles 15/700, second lines 12, hints 13, messages 14.",
+      "**Do** use authored 24 px SVG line icons with a 2 px round stroke; bare icons in rows are Mist (`ink-tertiary`).",
+      "**Do** keep Practice and the warm-up on the stage palette in every app theme, with Stage Blue (`focus-play`) as their one primary colour.",
+      "**Do** pair every pitch colour with text or direction; colour is never the only signal.",
+      "**Do** make screens exactly the device height and scroll only the content box between the fixed header and bottom bar.",
+      "**Do** respect reduced motion: no press scale, no entrances, no blink."
+    ],
+    "donts": [
+      "**Don't** draw borders around light planes, cards or secondary buttons.",
+      "**Don't** use 2×2 icon tiles or coloured icon wells for start actions; they are rows with bare line icons.",
+      "**Don't** put a kicker or eyebrow line above a heading; a section's name that is not shown lives in its aria-label.",
+      "**Don't** use Unicode glyphs or emoji as icons.",
+      "**Don't** use a dark hero card on a light screen.",
+      "**Don't** use weights 500 or 800, or the browser's `bolder`.",
+      "**Don't** use blue as decoration or green for anything but pitch.",
+      "**Don't** give planes or buttons a shadow at rest or on hover."
+    ]
+  }
+}
