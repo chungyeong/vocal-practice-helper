@@ -90,8 +90,12 @@ function rangeGroupMarkup(state: HistoryScreenState): string {
   const name = (midi: number) => formatNoteName(midi, { locale: state.locale, notation: state.notation });
   const rows = state.ranges.slice(0, RANGE_ROWS).map((test) => {
     const range = copy.range(name(test.comfortLow), name(test.comfortHigh));
-    const line = copy.historyLine(rangeDateLabel(test.measuredAt, state.now, state.locale), range, test.strainHigh === null ? null : name(test.strainHigh));
-    return `<li class="history-range-row" data-history-range>${escapeHtml(line)}</li>`;
+    const date = rangeDateLabel(test.measuredAt, state.now, state.locale);
+    const line = copy.historyLine(date, range, test.strainHigh === null ? null : name(test.strainHigh));
+    // Redesign §12-6: the same words in another shape. The one-line wording is "date · range" with the effort note after
+    // the range in every language, so the range becomes the main line and the date and what follows the range the line under it.
+    const supporting = `${date}${line.slice(line.indexOf(range) + range.length)}`;
+    return `<li class="history-range-row" data-history-range><span class="history-range-main" data-history-range-main>${escapeHtml(range)}</span><span class="history-range-sub" data-history-range-sub>${escapeHtml(supporting)}</span></li>`;
   }).join('');
   const body = state.ranges.length === 0
     ? emptyStateMarkup('data-history-range-empty', 'history', [copy.historyEmpty])
@@ -114,8 +118,11 @@ function groupsMarkup(state: HistoryScreenState): string {
 export function historyScreenMarkup(state: HistoryScreenState): string {
   const copy = historyCopy(state.locale);
   const ready = state.load === 'ready';
-  const title = ready ? copy.title(state.total) : libraryCopy(state.locale).historyTab;
-  const header = `<header class="tab-header"><h1 id="history-title" class="tab-title" data-history-title>${escapeHtml(title)}</h1></header>`;
+  // Redesign §12-6: the title's own words "History · N takes" in a new shape, the name and, once the takes are read,
+  // the count as a small meta beside it, as in My songs. Every locale's title is "<name> · <count>".
+  const [name, count = ''] = copy.title(state.total).split(' · ');
+  const meta = ready ? ` <span class="tab-title-meta">${escapeHtml(count)}</span>` : '';
+  const header = `<header class="tab-header"><h1 id="history-title" class="tab-title" data-history-title><span>${escapeHtml(name)}</span>${meta}</h1></header>`;
   const message = '<p class="history-message" role="status"></p>';
   let body = '';
   if (ready && state.total === 0) {

@@ -162,6 +162,19 @@ describe('Home, the tabs and the new entry points (redesign §4 R1-4)', () => {
       expect(element('[data-action="open-settings"]').closest('header')?.contains(element('#home-title'))).toBe(true);
     });
 
+    // Redesign §12-6: no colour well; each start row has one bare 24 px line icon, whose ink the stylesheet sets.
+    it('gives each new start row one bare 24 px icon and no colour tone', () => {
+      mount();
+
+      const icons = Array.from(root.querySelectorAll<HTMLElement>('[data-new-start] .start-row-icon'));
+      expect(icons).toHaveLength(4);
+      for (const icon of icons) {
+        expect(icon.hasAttribute('data-tone')).toBe(false);
+        expect(icon.getAttribute('aria-hidden')).toBe('true');
+        expect(icon.querySelector('svg')?.getAttribute('width')).toBe('24');
+      }
+    });
+
     it('has none of the old list, its filters, the new practice or the scale buttons', () => {
       const app = mount();
       app.setTemplates([createTemplate(), createWarmup({ id: 'user-warmup', name: 'Scale' })]);

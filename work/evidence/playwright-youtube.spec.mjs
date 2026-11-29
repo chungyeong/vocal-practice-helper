@@ -425,6 +425,54 @@ test('lays the blocked-video panel out within the video slot, the two other ways
   expect(layout.other.top).toBeGreaterThanOrEqual(layout.search.bottom);
 });
 
+// Redesign §12-6: the stage's buttons are one blue (the play circle's) with the stage ground as their text, and the stage
+// itself is #0E1116, whatever the theme of the app. The offline panel's retry button was the one that differed.
+for (const colorScheme of ['light', 'dark']) {
+  test(`draws the offline panel's retry button in the stage blue on the stage ground in the ${colorScheme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await routeYouTube(page, { api: { fails: true } });
+    await seedStore(page, { templates: [youtubeSong('yt-retry')] });
+    await page.goto('/');
+    await page.locator('[data-action="open-template"][data-template-id="yt-retry"]').click();
+    await expect(page.locator('[data-youtube-panel="unreachable"]')).toBeVisible();
+    // The panel appears under the pointer that opened the song: read the resting colours, which settle after the 150 ms
+    // transition, so they are polled.
+    await page.mouse.move(0, 0);
+    await expect.poll(() => page.evaluate(() => {
+      const style = (selector) => getComputedStyle(document.querySelector(selector));
+      return { shell: style('.app-shell').backgroundColor, retry: style('[data-action="retry-youtube-player"]').backgroundColor, text: style('[data-action="retry-youtube-player"]').color, play: style('[data-action="toggle-playback"]').backgroundColor };
+    })).toEqual({ shell: 'rgb(14, 17, 22)', retry: 'rgb(91, 132, 240)', text: 'rgb(14, 17, 22)', play: 'rgb(91, 132, 240)' });
+  });
+}
+
+// Redesign §12-6: where one semitone of the lane is shorter than a line of axis text, the axis names only the C, E and G
+// of each octave, and no two names overlap (the 320 px lane under a blocked-video panel).
+test('names only the C, E and G on the axis of the 320 px lane under the blocked-video panel, with no names overlapping', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await routeYouTube(page, { config: { errors: { [BLOCKED_VIDEO]: 150 } } });
+  await seedStore(page, { templates: [youtubeSong('yt-blocked', {}, { videoId: BLOCKED_VIDEO, title: '노래 제목 [MV] (Official)', durationSec: 0 })] });
+  await page.goto('/');
+  await openFromHome(page, 'yt-blocked', { player: false });
+  await expect(page.locator('[data-youtube-panel="blocked"]')).toBeVisible();
+  const axis = await page.evaluate(() => {
+    const ticks = [...document.querySelectorAll('[data-pitch-axis] [data-pitch-semitone-tick]')].map((tick) => tick.getBoundingClientRect());
+    const perSemitone = Math.abs(ticks[0].top - ticks[1].top);
+    const names = [...document.querySelectorAll('[data-pitch-axis] [data-pitch-octave-label]')].map((label) => {
+      const box = label.getBoundingClientRect();
+      return { note: label.getAttribute('data-pitch-octave-label'), top: box.top, bottom: box.bottom };
+    });
+    return { perSemitone, names };
+  });
+  // The lane is the case under test: a semitone is shorter than the 12 px line of the axis text.
+  expect(axis.perSemitone).toBeLessThan(12);
+  expect(axis.names.length).toBeGreaterThanOrEqual(2);
+  expect(axis.names.map((name) => name.note[0]).filter((letter) => !'CEG'.includes(letter))).toEqual([]);
+  const sorted = [...axis.names].sort((first, second) => first.top - second.top);
+  for (let index = 1; index < sorted.length; index += 1) {
+    expect(sorted[index].top, `${sorted[index - 1].note} and ${sorted[index].note}`).toBeGreaterThanOrEqual(sorted[index - 1].bottom - 0.5);
+  }
+});
+
 // Redesign 2026-11 §7 R2-1 재생 불가 YouTube 곡 (2026-11-28): a video that was blocked from the first open is not kept.
 test('does not keep a song whose video was blocked from its first open, once Practice is left', async ({ page }) => {
   await routeYouTube(page, { config: { errors: { [BLOCKED_VIDEO]: 150 } } });

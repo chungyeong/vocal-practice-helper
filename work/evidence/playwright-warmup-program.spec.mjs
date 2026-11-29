@@ -175,7 +175,7 @@ test.describe('the warm-up look', () => {
       };
     });
     expect(look).toEqual({
-      shell: 'rgb(16, 22, 31)',
+      shell: 'rgb(14, 17, 22)',
       card: { border: '0px', radius: '20px', background: 'rgb(24, 32, 43)' },
       title: '22px',
       target: '40px',
@@ -461,6 +461,9 @@ test.describe('a refused microphone', () => {
     await phase(page, 'mic-denied');
     await expect(page.locator('[data-warmup-gate]')).toBeVisible();
     await expect(page.locator('[data-action="warmup-skip"]')).toBeVisible();
+    // Redesign §12-6: no kicker line; the gate keeps the name of the region as its aria-label.
+    await expect(page.locator('.kicker')).toHaveCount(0);
+    expect(await page.locator('[data-warmup-gate]').getAttribute('aria-label')).toBeTruthy();
 
     await page.evaluate(() => {
       window.__micDenied = false;
@@ -639,7 +642,7 @@ test.describe('six languages at 320 px', () => {
       await page.locator('[data-action="warmup-start"]').click();
       await page.locator('[data-action="warmup-skip"]').click();
       await phase(page, 'mic-denied');
-      expect(await fitProblems(page, { one: ['.warmup-gate .button', '.warmup-footer .button'], two: ['.warmup-gate h2', '.warmup-gate p:not(.kicker)'] }, cjk)).toEqual([]);
+      expect(await fitProblems(page, { one: ['.warmup-gate .button', '.warmup-footer .button'], two: ['.warmup-gate h2', '.warmup-gate p'] }, cjk)).toEqual([]);
     });
   }
 });
@@ -675,3 +678,20 @@ test('lays the plan out as numbered rows in one card', async ({ page }) => {
   });
   expect(await page.locator('.warmup-plan').evaluate((plan) => getComputedStyle(plan).listStyleType)).toBe('none');
 });
+
+// Redesign §12-6: the stage is #0E1116 and its main button is the one blue of the play circle with the stage ground as its
+// text, whatever the theme of the app.
+for (const colorScheme of ['light', 'dark']) {
+  test(`draws the start screen's main button in the stage blue on the stage ground in the ${colorScheme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await seedStore(page, { settings: {} });
+    await page.goto('/');
+    await page.locator('[data-action="open-warmup-program"]').click();
+    await expect(page.locator('[data-action="warmup-start"]')).toBeVisible();
+    const look = await page.evaluate(() => {
+      const style = (selector) => getComputedStyle(document.querySelector(selector));
+      return { shell: style('.app-shell').backgroundColor, start: style('[data-action="warmup-start"]').backgroundColor, text: style('[data-action="warmup-start"]').color, kickers: document.querySelectorAll('.kicker').length };
+    });
+    expect(look).toEqual({ shell: 'rgb(14, 17, 22)', start: 'rgb(91, 132, 240)', text: 'rgb(14, 17, 22)', kickers: 0 });
+  });
+}

@@ -3,6 +3,7 @@
 import { libraryCopy, onboardingCopy, uiFeedbackMessage, type AppLocale } from '../../src/i18n/catalog';
 import type { PracticeTemplate } from '../../src/storage/local-store';
 import { renderApp as renderProductionApp, type LocalPracticeApp, type RenderAppOptions } from '../../src/ui/app';
+import { onboardingScreenMarkup } from '../../src/ui/onboarding-screen';
 
 // Redesign 2026-11 §4 "R1-5 구현 기준", 온보딩 (S1): shown once on the first launch (after the web launch gate), three
 // steps with a skip and n/3 on each; ② asks for the microphone only when the student allows it and closes it at once;
@@ -569,5 +570,34 @@ describe('onboarding (redesign §4 R1-5 S1)', () => {
       expect(window.history.length).toBe(length);
       expect(window.history.state).toBeNull();
     });
+  });
+});
+
+// Redesign 2026-11 §12-6 (H5a): no "Vocal Drill" kicker over the first title, and the microphone reasons of ② are rows with
+// an icon in place of round bullets.
+describe('the markup of onboarding (redesign §12-6)', () => {
+  const screen = (step: 1 | 2 | 3, locale: AppLocale) => {
+    const host = document.createElement('div');
+    host.innerHTML = onboardingScreenMarkup({ locale, step, microphone: 'idle', busy: false });
+    return host;
+  };
+
+  it('draws no kicker line over the title of any step', () => {
+    for (const step of [1, 2, 3] as const) {
+      const host = screen(step, 'ko');
+      expect(host.querySelector('.kicker'), `step ${step}`).toBeNull();
+      expect(host.textContent).not.toContain('Vocal Drill');
+    }
+  });
+
+  it('lists the reasons of the microphone step as rows with a hidden icon beside the unchanged text', () => {
+    for (const locale of LOCALES) {
+      const reasons = Array.from(screen(2, locale).querySelectorAll('.onboarding-reasons > li'));
+      expect(reasons.map((row) => row.querySelector('span')?.textContent), locale).toEqual([...onboardingCopy(locale).microphoneReasons]);
+      for (const row of reasons) {
+        expect(row.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+        expect(row.querySelector('svg')?.getAttribute('width')).toBe('24');
+      }
+    }
   });
 });

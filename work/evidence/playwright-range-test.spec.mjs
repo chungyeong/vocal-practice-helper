@@ -390,6 +390,7 @@ test.describe('the range test look', () => {
         dot: style('.range-cell[data-current] .range-cell-bar', '::after').borderTopLeftRadius,
         line: style('.range-cell[data-current] .range-cell-bar', '::before').content,
         summary: style('[data-range-summary]').borderTopLeftRadius,
+        summaryEdge: style('[data-range-summary]').borderTopWidth === '0px' ? 'none' : style('[data-range-summary]').borderTopColor,
         safety: style('.range-safety').backgroundColor,
         emptyBar: style('.range-cell[data-mark="none"] .range-cell-bar').backgroundColor,
         page: style('.app-shell').backgroundColor,
@@ -402,6 +403,8 @@ test.describe('the range test look', () => {
     expect(look.dot).toBe('50%');
     expect(look.line).toBe('""');
     expect(look.summary).toBe('20px');
+    // Redesign §12-6: the summary plane has no drawn edge.
+    expect(['none', 'rgba(0, 0, 0, 0)']).toContain(look.summaryEdge);
     expect(look.safety).toBe('rgb(255, 244, 230)');
     // Redesign §12-1: a cell not sung yet is a line-coloured bar, so the ladder stays visible on the grey page.
     expect(look.emptyBar).toBe('rgb(229, 232, 235)');
@@ -562,6 +565,9 @@ test.describe('from Settings', () => {
     await page.locator('[data-action="open-range-test"]').click();
 
     await expect(page.locator('[data-range-gate] h2')).toHaveText('마이크 권한이 필요합니다');
+    // Redesign §12-6: no kicker line; the gate keeps the name of the region as its aria-label.
+    await expect(page.locator('.kicker')).toHaveCount(0);
+    expect(await page.locator('[data-range-gate]').getAttribute('aria-label')).toBeTruthy();
     await expect(page.locator('[data-range-ladder]')).toHaveCount(0);
     await page.evaluate(() => {
       window.__micDenied = false;
@@ -645,11 +651,12 @@ test.describe('from History', () => {
     await page.locator('[data-tab-bar] [data-action="open-history"]').click();
 
     await expect(page.locator('[data-history-ranges] h2')).toHaveText('음역');
-    const rows = await page.locator('[data-history-range]').allTextContents();
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toBe('6월 10일 · 1옥 미 · E3 ~ 2옥 미 · E4');
-    expect(rows[1]).toBe(`${YEAR - 1}년 11월 16일 · 1옥 솔 · G3 ~ 2옥 솔 · G4 · 힘주면 ~2옥 라 · A4`);
-    expect(rows[0]).not.toMatch(/오늘|어제/);
+    // Redesign §12-6: each range is its comfortable range as the main line and the date, with the effort note, under it.
+    const main = await page.locator('[data-history-range] [data-history-range-main]').allTextContents();
+    const sub = await page.locator('[data-history-range] [data-history-range-sub]').allTextContents();
+    expect(main).toEqual(['1옥 미 · E3 ~ 2옥 미 · E4', '1옥 솔 · G3 ~ 2옥 솔 · G4']);
+    expect(sub).toEqual(['6월 10일', `${YEAR - 1}년 11월 16일 · 힘주면 ~2옥 라 · A4`]);
+    expect(sub[0]).not.toMatch(/오늘|어제/);
     await expect(page.locator('[data-history-ranges] [data-action="open-range-test"]')).toHaveText('다시 찾기');
     await expect(page.locator('[data-history-empty]')).toBeVisible();
 
@@ -672,7 +679,8 @@ test.describe('from History', () => {
     await expect(view(page)).toHaveAttribute('data-view', 'history');
     await expect(page.locator('[data-history-range]')).toHaveCount(1);
     const today = await page.evaluate(() => ({ month: new Date().getMonth() + 1, day: new Date().getDate() }));
-    await expect(page.locator('[data-history-range]')).toHaveText(`${today.month}월 ${today.day}일 · 1옥 솔 · G3 ~ 2옥 솔 · G4`);
+    await expect(page.locator('[data-history-range] [data-history-range-main]')).toHaveText('1옥 솔 · G3 ~ 2옥 솔 · G4');
+    await expect(page.locator('[data-history-range] [data-history-range-sub]')).toHaveText(`${today.month}월 ${today.day}일`);
   });
 });
 
@@ -888,7 +896,7 @@ test.describe('six languages at 320 px', () => {
       await check('Settings', { one: ['.range-settings legend', '.range-settings .button'], two: ['.range-settings-summary'] });
       await page.locator('[data-action="open-library"]').click();
       await page.locator('[data-tab-bar] [data-action="open-history"]').click();
-      await check('History', { one: ['.history-ranges .tab-section-title', '.history-ranges .button'], two: ['.history-range-row'] });
+      await check('History', { one: ['.history-ranges .tab-section-title', '.history-ranges .button'], two: ['.history-range-main', '.history-range-sub'] });
       expect(problems).toEqual([]);
     });
 

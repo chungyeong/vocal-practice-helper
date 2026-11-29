@@ -202,6 +202,27 @@ describe('the graph, the long notes and the details', () => {
     expect(text(root, '[data-review-droop]')).toBe('0:00 끝에서 처졌어요');
   });
 
+  // Redesign §12-6: the long-note marks are drawn icons, never the characters ✓ and •.
+  it('marks the long-note line with a drawn icon, a check when every long note held and a dot when not', () => {
+    const rig = new TakeRig({ reference: [{ timeSec: A, midi: 60 }, { timeSec: A + 2.1, midi: 62 }, { timeSec: A + 4.2, midi: 64 }] });
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, -40].forEach((dev, index) => rig.frame(A + index * 0.21, 60, dev));
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0].forEach((dev, index) => rig.frame(A + 2.1 + index * 0.21, 62, dev));
+    rig.mark(A + 4.2);
+    const mixed = render(modelOf(reviewTake(rig.take())));
+    const dot = mixed.querySelector('[data-note-mark="mixed"]');
+    expect(dot?.querySelector('svg')).not.toBeNull();
+    expect(dot?.textContent).toBe('');
+    expect(mixed.textContent).not.toMatch(/[✓•]/u);
+
+    const steady = render(modelOf(reviewTake(new TakeRig({ reference: [] }).sing(A, A + 2, 60, 0).mark(A + 2).take())));
+    const check = steady.querySelector('[data-note-mark="steady"]');
+    expect(check?.querySelector('svg')).not.toBeNull();
+    expect(check?.textContent).toBe('');
+    expect(steady.textContent).not.toMatch(/[✓•]/u);
+    // The icons are decoration: the line's own text carries the meaning.
+    expect(check?.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('has no long-note line when no long note was sung', () => {
     expect(render(modelOf(reviewOf([]))).querySelector('[data-review-long-notes]')).toBeNull();
     expect(render(modelOf(reviewOf([], { reference: [{ timeSec: A, midi: 60 }, { timeSec: A + 0.5, midi: 62 }, { timeSec: A + 1, midi: 60 }, { timeSec: A + 1.5, midi: 62 }] }))).querySelector('[data-review-long-notes]')).toBeNull();

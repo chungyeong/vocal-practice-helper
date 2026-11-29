@@ -337,14 +337,19 @@ test('reloads into onboarding on an empty store after all data was deleted in Se
 });
 
 for (const [locale, language] of LOCALES) {
-  test(`keeps the onboarding titles and the step marker on one line at 320 px in ${locale}`, async ({ page }) => {
+  // Redesign §12-6: the 26 px titles may wrap, so they only have to stay inside the screen; the marker stays on one line.
+  test(`keeps the onboarding titles inside the screen and the step marker on one line at 320 px in ${locale}`, async ({ page }) => {
     await useLanguage(page, language);
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto('/');
     const problems = [];
     for (const step of [1, 2, 3]) {
       await expect(onboardingStep(page, step)).toBeVisible();
-      problems.push(...(await oneLineProblems(page, ['#onboarding-title', '[data-onboarding-progress]'])).map((problem) => `step ${step}: ${problem}`));
+      problems.push(...(await oneLineProblems(page, ['[data-onboarding-progress]'])).map((problem) => `step ${step}: ${problem}`));
+      const title = await page.locator('#onboarding-title').evaluate((element) => ({ right: element.getBoundingClientRect().right, left: element.getBoundingClientRect().left, clipped: element.scrollWidth > element.clientWidth + 0.5 }));
+      if (title.left < 0 || title.right > 320 || title.clipped) {
+        problems.push(`step ${step}: the title leaves the screen or is clipped ${JSON.stringify(title)}`);
+      }
       if (step === 1) {
         await page.locator('[data-action="onboarding-next"]').click();
       } else if (step === 2) {
@@ -464,12 +469,12 @@ function textFitProblems(page, { oneLine = [], wraps = [] }) {
   }, { oneLineSelectors: oneLine, wrapSelectors: wraps });
 }
 
-// The buttons of ① and ② are wide buttons; the ways to start of ③ are the names on its cards and rows (S1 mockup).
-const ONBOARDING_ONE_LINE = ['#onboarding-title', '[data-onboarding-progress]', '[data-action="onboarding-skip"]', '[data-view="onboarding"] .button-wide, [data-view="onboarding"] .onboarding-option-button'];
+// The buttons of ① and ② are wide buttons; the titles (26 px, §12-6) may wrap; the ways to start of ③ are the names on its cards and rows (S1 mockup).
+const ONBOARDING_ONE_LINE = ['[data-onboarding-progress]', '[data-action="onboarding-skip"]', '[data-view="onboarding"] .button-wide, [data-view="onboarding"] .onboarding-option-button'];
 const ONBOARDING_WRAPS = {
-  1: ['[data-view="onboarding"] .kicker', '[data-onboarding-line]'],
-  2: ['.onboarding-reasons li', '.onboarding-earphone'],
-  3: ['[data-onboarding-microphone-denied]', '[data-onboarding-youtube-note]', '.onboarding-option-note', '[data-onboarding-earphone]']
+  1: ['#onboarding-title', '[data-onboarding-line]'],
+  2: ['#onboarding-title', '.onboarding-reasons li', '.onboarding-earphone'],
+  3: ['#onboarding-title', '[data-onboarding-microphone-denied]', '[data-onboarding-youtube-note]', '.onboarding-option-note', '[data-onboarding-earphone]']
 };
 
 // Redesign §4 R1-6 6개 언어 문구 맞춤: every step's body and buttons at 320 and 360 px, with the refused-microphone line.
@@ -552,4 +557,44 @@ test('keeps the buttons of steps 1 and 2 at the bottom of the screen', async ({ 
   await page.locator('[data-action="onboarding-next"]').click();
   await expect(onboardingStep(page, 2)).toBeVisible();
   expect(844 - await lastButtonBottom()).toBeLessThanOrEqual(140);
+});
+
+// Redesign §12-6: the titles are 26 px bold and may wrap, no "Vocal Drill" kicker line is drawn, and the reasons of step 2
+// are icon rows in one white plane in place of round bullets.
+test('sets the titles at 26 px bold, draws no kicker line, and gives step 2 its reasons as icon rows in a white plane', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await useLanguage(page, 'ko-KR');
+  await instrumentMicrophone(page);
+  await page.goto('/');
+  for (const step of [1, 2]) {
+    await expect(onboardingStep(page, step)).toBeVisible();
+    const title = await page.locator('#onboarding-title').evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { fontSize: style.fontSize, fontWeight: style.fontWeight, whiteSpace: style.whiteSpace };
+    });
+    expect(title).toEqual({ fontSize: '26px', fontWeight: '700', whiteSpace: 'normal' });
+    expect(await page.locator('.kicker').count()).toBe(0);
+    if (step === 1) {
+      await page.locator('[data-action="onboarding-next"]').click();
+    }
+  }
+  const plane = await page.locator('.onboarding-reasons').evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, radius: style.borderTopLeftRadius, edge: style.borderTopColor, bullet: style.listStyleType };
+  });
+  expect(plane).toEqual({ background: 'rgb(255, 255, 255)', radius: '20px', edge: 'rgba(0, 0, 0, 0)', bullet: 'none' });
+  const rows = await page.locator('.onboarding-reasons li').evaluateAll((all) => all.map((row) => {
+    const icon = row.querySelector('svg').getBoundingClientRect();
+    const text = document.createRange();
+    text.selectNodeContents(row.querySelector('span') ?? row);
+    const words = text.getBoundingClientRect();
+    return { glyph: [Math.round(icon.width), Math.round(icon.height)], beforeText: icon.right <= words.left + 0.5, bullet: getComputedStyle(row).listStyleType, height: Math.round(row.getBoundingClientRect().height) };
+  }));
+  expect(rows).toHaveLength(2);
+  for (const row of rows) {
+    expect(row.glyph).toEqual([24, 24]);
+    expect(row.beforeText).toBe(true);
+    expect(row.bullet).toBe('none');
+    expect(row.height).toBeGreaterThanOrEqual(48);
+  }
 });

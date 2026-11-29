@@ -66,7 +66,8 @@ for (const colorScheme of ['light', 'dark']) {
       await expect(page.locator('[data-practice-screen]')).toBeVisible();
       await entrancesEnded(page);
 
-      expect((await look(page, '.app-shell')).background).toBe('rgb(16, 22, 31)');
+      // Redesign §12-6: the stage is #0E1116 in both themes.
+      expect((await look(page, '.app-shell')).background).toBe('rgb(14, 17, 22)');
       expect(await look(page, '.practice-lane')).toMatchObject({ background: 'rgb(24, 32, 43)', borderWidth: '0px', radius: '20px' });
       expect((await look(page, '[data-practice-transport]')).background).toBe('rgb(21, 28, 38)');
       expect((await look(page, '[data-action="toggle-playback"]')).background).toBe('rgb(91, 132, 240)');

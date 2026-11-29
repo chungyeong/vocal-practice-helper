@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer';
 import { deflateSync } from 'node:zlib';
 import { entrancesEnded } from './entrances.mjs';
 
-// Redesign 2026-11 §12-3 (H2b): the 40 px icon well of a YouTube song on Home (recent songs) and in My songs is filled
+// Redesign 2026-11 §12-3 (H2b): the 48 px icon well of a YouTube song on Home (recent songs) and in My songs is filled
 // with the video's thumbnail, https://i.ytimg.com/vi/<id>/mqdefault.jpg, asked for once per video id and without a
 // referrer. Only a 320×180 picture counts; an error, a block or the grey 120×90 picture of a 404 leaves the icon. The
 // pictures are routed (nothing leaves the machine) and made here in Node: a solid-colour PNG of any size.
@@ -164,8 +164,8 @@ async function expectThumbnailFilling(well, videoId) {
     objectFit: 'cover',
     objectPosition: '50% 50%',
     overflow: 'hidden',
-    picture: { width: 40, height: 40 },
-    well: { width: 40, height: 40 },
+    picture: { width: 48, height: 48 },
+    well: { width: 48, height: 48 },
     natural: { width: 320, height: 180 },
     src: thumbnailUrl(videoId),
     alt: '',
@@ -180,7 +180,7 @@ async function expectIconOnly(well) {
   await expect(well.locator('svg')).toBeVisible();
 }
 
-test('fills the 40 px well of a YouTube song on Home with its thumbnail, cropped to cover', async ({ page }) => {
+test('fills the 48 px well of a YouTube song on Home with its thumbnail, cropped to cover', async ({ page }) => {
   const seen = await routeThumbnails(page, served);
   await seed(page, { templates: [youtubeSong('yt-1', VIDEO_A, 30)] });
   await page.goto('/');
@@ -191,7 +191,7 @@ test('fills the 40 px well of a YouTube song on Home with its thumbnail, cropped
   expect(urlsOf(seen)).toEqual([thumbnailUrl(VIDEO_A)]);
 });
 
-test('fills the 40 px well of a YouTube song in My songs with its thumbnail, cropped to cover', async ({ page }) => {
+test('fills the 48 px well of a YouTube song in My songs with its thumbnail, cropped to cover', async ({ page }) => {
   const seen = await routeThumbnails(page, served);
   await seed(page, { templates: [youtubeSong('yt-1', VIDEO_A, 30), fileSong('f-1', 20)] });
   await page.goto('/');

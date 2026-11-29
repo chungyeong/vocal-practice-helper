@@ -120,7 +120,8 @@ for (const locale of ['ko', 'en']) {
     expect(read.home).toMatchObject({ padding: '16px 16px 16px 16px', textAlign: 'start', textRightOfIcon: true, textLines: 1 });
     const { height: homeHeight, textLines: _homeLines, ...homeLook } = read.home;
     for (const [name, { height, textLines, ...look }] of Object.entries(read)) {
-      expect(look, name).toEqual(homeLook);
+      // Redesign §12-6: the note of a History without takes sits in a white plane; every other detail is the shared card's.
+      expect(look, name).toEqual(name === 'history' ? { ...homeLook, background: 'rgb(255, 255, 255)' } : homeLook);
       // A card is two lines of text tall: one line or two give the same height, only a third line makes it taller.
       if (textLines <= 2) {
         expect(height, `${name}: ${textLines} lines`).toBe(homeHeight);

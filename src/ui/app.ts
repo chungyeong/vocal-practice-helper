@@ -6681,7 +6681,6 @@ function renderView(
   if (view === 'launch' && launchAdFrame) {
     container.innerHTML = `
       <section class="launch-gate" aria-labelledby="launch-title">
-        <p class="kicker">${S.launchKicker}</p>
         <h1 id="launch-title">${S.launchTitle}</h1>
         <p class="page-copy">${S.launchPrivacy}</p>
         <div class="launch-ad-frame"><p class="frame-label">${S.adFrameLabel}</p><iframe data-launch-ad-frame src="${escapeAttribute(launchAdFrame.src)}" sandbox="${launchAdFrame.sandbox}" referrerpolicy="no-referrer" title="${launchAdFrame.title}"></iframe></div>
@@ -6755,7 +6754,7 @@ function renderView(
     const header = resultBackToSettings ? subpageHeader(S.practiceResultHeader, 'open-settings', S.settings) : subpageHeader(S.practiceResultHeader, 'open-library', tabLabel);
     const page = view === 'take-review'
       ? `<section class="result-page take-review-page" data-result-scroll data-result-state="${mediaState}" aria-labelledby="result-title"><div data-take-review-screen>${practiceDisplay.takeReviewScreen}</div>${media}${actions}</section>`
-      : `<section class="result-page" data-result-scroll data-result-state="${mediaState}" aria-labelledby="result-title"><p class="kicker">${hasVideo ? S.cameraPitchResultKicker : S.audioOnlyResultKicker}</p><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${recordedPitchReviewMarkup(recording?.pitchSamples ?? [], locale, practiceDisplay.notation)}${recording ? takeSummaryMarkup(recording.takeSummary, locale) : ''}${practiceDisplay.takeShare}${actions}</section>`;
+      : `<section class="result-page" data-result-scroll data-result-state="${mediaState}" aria-labelledby="result-title"><h1 id="result-title">${S.resultTitle}</h1><p class="page-copy">${hasVideo ? S.resultVideoIntro : S.resultAudioIntro}</p>${media}${recordedPitchReviewMarkup(recording?.pitchSamples ?? [], locale, practiceDisplay.notation)}${recording ? takeSummaryMarkup(recording.takeSummary, locale) : ''}${practiceDisplay.takeShare}${actions}</section>`;
     container.innerHTML = `
       ${header}
       ${page}${pendingRecordingDeletion ? recordingDeletionDialog(pendingRecordingDeletion.hasVideo) : ''}${view === 'take-review' ? practiceDisplay.takeCompare : ''}
@@ -7042,24 +7041,23 @@ function localizeRenderedCopy(root: HTMLElement, locale: AppLocale): void {
 
 function templateDeletionDialog(template: PracticeTemplate, failure: string | null): string {
   const failureLine = failure ? `<p class="dialog-message" role="alert">${escapeHtml(failure)}</p>` : '';
-  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-template-title" aria-describedby="delete-template-copy"><p class="kicker">${S.deleteLocalFileKicker}</p><h2 id="delete-template-title">${S.deleteTemplateTitle}</h2><p id="delete-template-copy"><span data-user-copy>${escapeHtml(template.name)}</span> ${S.deleteTemplateBody}</p>${failureLine}<div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-template">${S.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-template">${S.deleteAction}</button></div></section>`;
+  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-template-title" aria-describedby="delete-template-copy"><h2 id="delete-template-title">${S.deleteTemplateTitle}</h2><p id="delete-template-copy"><span data-user-copy>${escapeHtml(template.name)}</span> ${S.deleteTemplateBody}</p>${failureLine}<div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-template">${S.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-template">${S.deleteAction}</button></div></section>`;
 }
 
 /** The window that asks before one recording is deleted; it uses the video wording for a recording that has video (redesign §6, the video wording amendment). */
 function recordingDeletionDialog(hasVideo: boolean): string {
-  const kicker = hasVideo ? S.deleteVideoRecordingKicker : S.deleteLocalRecordingKicker;
   const title = hasVideo ? S.deleteVideoRecordingTitle : S.deleteRecordingTitle;
   const body = hasVideo ? S.deleteVideoRecordingBody : S.deleteRecordingBody;
-  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-recording-title" aria-describedby="delete-recording-copy"><p class="kicker">${kicker}</p><h2 id="delete-recording-title">${title}</h2><p id="delete-recording-copy">${body}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-recording">${S.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-recording">${S.deleteAction}</button></div></section>`;
+  return `<section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-recording-title" aria-describedby="delete-recording-copy"><h2 id="delete-recording-title">${title}</h2><p id="delete-recording-copy">${body}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-delete-recording">${S.cancelAction}</button><button class="button button-danger" type="button" data-action="confirm-delete-recording">${S.deleteAction}</button></div></section>`;
 }
 
 function recoverySection(recordings: readonly LocalRecording[], locale: AppLocale): string {
-  return `<section class="recovery-section" aria-labelledby="recovery-title"><div><p class="kicker">${S.safeRecoveryKicker}</p><h2 id="recovery-title">${S.interruptedRecordings}</h2><p>${S.recoveryIntro}</p></div>${recordings.map((recording) => `<div class="recovery-row" data-recording-id="${escapeAttribute(recording.id)}"><span>${formatDuration(recording.durationMs / 1_000 || 0)} · ${localizeAppCopy(locale, recording.hasVideo ? S.videoLabel : S.audioLabel)}</span><div><button class="button button-secondary" type="button" data-action="recover-recording" data-recording-id="${escapeAttribute(recording.id)}">${S.recoverAction}</button><button class="button button-quiet" type="button" data-action="discard-recoverable-recording" data-recording-id="${escapeAttribute(recording.id)}">${S.deleteAction}</button></div></div>`).join('')}</section>`;
+  return `<section class="recovery-section" aria-labelledby="recovery-title"><div><h2 id="recovery-title">${S.interruptedRecordings}</h2><p>${S.recoveryIntro}</p></div>${recordings.map((recording) => `<div class="recovery-row" data-recording-id="${escapeAttribute(recording.id)}"><span>${formatDuration(recording.durationMs / 1_000 || 0)} · ${localizeAppCopy(locale, recording.hasVideo ? S.videoLabel : S.audioLabel)}</span><div><button class="button button-secondary" type="button" data-action="recover-recording" data-recording-id="${escapeAttribute(recording.id)}">${S.recoverAction}</button><button class="button button-quiet" type="button" data-action="discard-recoverable-recording" data-recording-id="${escapeAttribute(recording.id)}">${S.deleteAction}</button></div></div>`).join('')}</section>`;
 }
 
 // Shown instead of the recovery rows while the recovery list cannot be loaded (Failure visibility 4).
 function recoveryUnavailableSection(locale: AppLocale): string {
-  return `<section class="recovery-section" data-recovery-unavailable aria-labelledby="recovery-title"><div><p class="kicker">${S.safeRecoveryKicker}</p><h2 id="recovery-title">${S.interruptedRecordings}</h2><p role="status">${escapeHtml(uiFeedbackMessage(locale, 'recovery-list-failed'))}</p></div></section>`;
+  return `<section class="recovery-section" data-recovery-unavailable aria-labelledby="recovery-title"><div><h2 id="recovery-title">${S.interruptedRecordings}</h2><p role="status">${escapeHtml(uiFeedbackMessage(locale, 'recovery-list-failed'))}</p></div></section>`;
 }
 
 const CONTACT_MAILTO_HREF = `mailto:owner@example.com?subject=${encodeURIComponent('[Vocal Drill] Feedback')}`;
@@ -7168,7 +7166,7 @@ function formatRecordingDate(createdAt: number, locale: AppLocale): string {
 }
 
 function recordingPreflightDialog(video: boolean): string {
-  return `<section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="recording-notice-title" aria-describedby="recording-notice-copy"><p class="kicker">${S.recordingNoticeKicker}</p><h2 id="recording-notice-title">${S.headphonesQuestion}</h2><p id="recording-notice-copy">${S.headphonesBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-recording-preflight">${S.cancelAction}</button><button class="button button-record" type="button" data-action="confirm-start-recording">${video ? S.startRecordingVideoAction : S.startRecordingAction}</button></div></section>`;
+  return `<section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="recording-notice-title" aria-describedby="recording-notice-copy"><h2 id="recording-notice-title">${S.headphonesQuestion}</h2><p id="recording-notice-copy">${S.headphonesBody}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-recording-preflight">${S.cancelAction}</button><button class="button button-record" type="button" data-action="confirm-start-recording">${video ? S.startRecordingVideoAction : S.startRecordingAction}</button></div></section>`;
 }
 
 /** The caret or selection of a focused text field, kept across a re-render of its sheet. */
@@ -7681,7 +7679,7 @@ function recordedPitchReviewMarkup(pitches: readonly LivePitchView[], locale: Ap
   const noteName = (midi: number) => formatNoteName(midi, { locale, notation });
   const low = summary.lowNote === null ? '—' : escapeHtml(noteLabelInNotation(summary.lowNote, locale, notation));
   const high = summary.highNote === null ? '—' : escapeHtml(noteLabelInNotation(summary.highNote, locale, notation));
-  return `<section class="recorded-pitch-review" aria-labelledby="recorded-pitch-title"><div><p class="kicker">${S.myPitchHistory}</p><h2 id="recorded-pitch-title">${S.pitchOverTime}</h2></div><svg class="result-pitch-curve" viewBox="0 0 400 180" role="img" aria-label="${S.recordedPitchAria}"><g data-result-pitch-axis>${pitchAxisMarkup(viewport, RESULT_PITCH_CHART_FRAME, noteName)}</g><g data-result-pitch-curve>${curveMarkup}</g></svg><p class="pitch-range-summary"><span>${S.detectedRange}</span><strong data-result-pitch-low>${low}</strong><span>${S.rangeConnector}</span><strong data-result-pitch-high>${high}</strong></p></section>`;
+  return `<section class="recorded-pitch-review" aria-labelledby="recorded-pitch-title"><div><h2 id="recorded-pitch-title">${S.pitchOverTime}</h2></div><svg class="result-pitch-curve" viewBox="0 0 400 180" role="img" aria-label="${S.recordedPitchAria}"><g data-result-pitch-axis>${pitchAxisMarkup(viewport, RESULT_PITCH_CHART_FRAME, noteName)}</g><g data-result-pitch-curve>${curveMarkup}</g></svg><p class="pitch-range-summary"><span>${S.detectedRange}</span><strong data-result-pitch-low>${low}</strong><span>${S.rangeConnector}</span><strong data-result-pitch-high>${high}</strong></p></section>`;
 }
 
 // The take summary of a result (Target-note feedback 3-4), in the current locale.

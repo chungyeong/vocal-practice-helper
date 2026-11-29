@@ -441,11 +441,12 @@ describe('the range test (redesign §6 R3-4)', () => {
       const tests = Array.from({ length: 7 }, (_, index) => ({ comfortLow: 50 + index, comfortHigh: 62, strainHigh: index === 0 ? 65 : null, measuredAt: new Date(2026, 10, 16 - index, 10).getTime() }));
       mount({ rangeTests: tests, onListHistory: async () => [] });
       control('[data-tab-bar] [data-action="open-history"]').click();
-      const rows = Array.from(root.querySelectorAll('[data-history-range]')).map((row) => row.textContent);
+      // Redesign §12-6: the comfortable range is the main line of a row, its date and effort note the line under it.
+      const rows = Array.from(root.querySelectorAll('[data-history-range]')).map((row) => [row.querySelector('[data-history-range-main]')?.textContent, row.querySelector('[data-history-range-sub]')?.textContent]);
       expect(rows).toHaveLength(5);
-      expect(rows[0]).toBe('11월 16일 · 1옥 레 · D3 ~ 2옥 레 · D4 · 힘주면 ~2옥 파 · F4');
-      expect(rows[1]).toBe('11월 15일 · 1옥 레♯ · D♯3 ~ 2옥 레 · D4');
-      expect(rows[4]).toBe('11월 12일 · 1옥 파♯ · F♯3 ~ 2옥 레 · D4');
+      expect(rows[0]).toEqual(['1옥 레 · D3 ~ 2옥 레 · D4', '11월 16일 · 힘주면 ~2옥 파 · F4']);
+      expect(rows[1]).toEqual(['1옥 레♯ · D♯3 ~ 2옥 레 · D4', '11월 15일']);
+      expect(rows[4]).toEqual(['1옥 파♯ · F♯3 ~ 2옥 레 · D4', '11월 12일']);
       expect(text('[data-history-ranges] [data-action="open-range-test"]')).toBe('다시 찾기');
       expect(root.querySelector('[data-history-range-empty]')).toBeNull();
     });
@@ -1061,7 +1062,8 @@ describe('the range test (redesign §6 R3-4)', () => {
       expect(text('[data-range-summary-text]')).toBe('편한 음역 G3 ~ G4');
       control('[data-action="open-library"]').click();
       control('[data-tab-bar] [data-action="open-history"]').click();
-      expect(text('[data-history-range]')).toBe('11월 16일 · G3 ~ G4 · 힘주면 ~A4');
+      expect(text('[data-history-range] [data-history-range-main]')).toBe('G3 ~ G4');
+      expect(text('[data-history-range] [data-history-range-sub]')).toBe('11월 16일 · 힘주면 ~A4');
     });
 
     it('writes the lines of Settings and History with the Korean names when that is the setting', () => {
@@ -1073,7 +1075,8 @@ describe('the range test (redesign §6 R3-4)', () => {
       expect(text('[data-range-summary-text]')).toBe('편한 음역 1옥 솔 ~ 2옥 솔');
       control('[data-action="open-library"]').click();
       control('[data-tab-bar] [data-action="open-history"]').click();
-      expect(text('[data-history-range]')).toBe('11월 16일 · 1옥 솔 ~ 2옥 솔 · 힘주면 ~2옥 라');
+      expect(text('[data-history-range] [data-history-range-main]')).toBe('1옥 솔 ~ 2옥 솔');
+      expect(text('[data-history-range] [data-history-range-sub]')).toBe('11월 16일 · 힘주면 ~2옥 라');
     });
 
     it('shows the History group again when the list of ranges is put back after a save that failed', async () => {

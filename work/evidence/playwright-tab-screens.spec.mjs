@@ -323,7 +323,7 @@ test('keeps the Home title, the tiles, the tabs and the My songs heading on one 
     problems.push(...(await oneLineProblems(page, ['#my-songs-title > span', '.tab-button > span'])).map((problem) => `${locale} my songs: ${problem}`));
     await tab(page, 'open-history').click();
     await expect(page.locator('[data-history-screen]')).toBeVisible();
-    problems.push(...(await oneLineProblems(page, ['#history-title', '.tab-button > span', '.history-ranges .tab-section-title', '.history-ranges .button'])).map((problem) => `${locale} history: ${problem}`));
+    problems.push(...(await oneLineProblems(page, ['#history-title > span', '#history-title .tab-title-meta', '.tab-button > span', '.history-ranges .tab-section-title', '.history-ranges .button'])).map((problem) => `${locale} history: ${problem}`));
     await tab(page, 'open-home').click();
   }
   expect(problems).toEqual([]);
@@ -731,7 +731,7 @@ const SETTINGS_ONE_LINE = [
 ];
 const SETTINGS_WRAPS = ['.settings-group fieldset > p', '.settings-group .privacy-note p', '.settings-group label', '[data-saved-recording-id] .row-main small'];
 const RESULT_ONE_LINE = ['.notebook-header .button', '.notebook-header .page-label', '#result-title', '.result-actions .button'];
-const RESULT_WRAPS = ['.result-page .kicker', '.result-page .page-copy', '[data-result-media-status]'];
+const RESULT_WRAPS = ['.result-page .page-copy', '[data-result-media-status]'];
 
 // Redesign §4 R1-6 6개 언어 문구 맞춤 at 320 and 360 px: every Settings row title and button, with a saved recording
 // listed and, in Korean, the notation row (also at 412 px); the result screen of that take opened from Settings.

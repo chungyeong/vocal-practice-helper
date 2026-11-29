@@ -3,8 +3,8 @@ import { entrancesEnded } from './entrances.mjs';
 
 // Redesign 2026-11 §4 S2 "시안 반영" (redesign-mockups/png/Home.png), read from computed style and layout boxes at
 // 390×844 in the light theme (visual language §12-1 over the 시안 colours): the white resume card with its blue button, the quiet empty line that is no field,
-// white start tiles two by two with the icon above the label, recent songs in one white card of 64 px rows with a
-// source icon and a plain play triangle, a white tab bar, and no gap left by an empty message line.
+// the ways to start as rows with a bare tertiary icon (§12-6), recent songs in one white card of 64 px rows with a
+// 48 px source icon well and a plain play triangle, a white tab bar, and no gap left by an empty message line.
 
 const YT = {
   id: 'yt-1', name: '밤양갱', type: 'song',
@@ -46,6 +46,13 @@ function seed(page, { templates = [], last = null } = {}) {
 
 test.use({ colorScheme: 'light' });
 
+// The icon of each start row: its own ground, its ink and the size of the glyph inside it.
+const startIcons = (page) => page.locator('.start-row-icon').evaluateAll((all) => all.map((icon) => {
+  const style = getComputedStyle(icon);
+  const glyph = icon.querySelector('svg').getBoundingClientRect();
+  return { background: style.backgroundColor, color: style.color, glyph: Math.round(glyph.width) === Math.round(glyph.height) ? Math.round(glyph.width) : -1 };
+}));
+
 test.beforeEach(async ({ page }) => {
   await page.route('https://i.ytimg.com/**', (route) => route.abort());
   await page.setViewportSize({ width: 390, height: 844 });
@@ -61,14 +68,14 @@ const look = (locator) => locator.evaluate((element) => {
   };
 });
 
-test('draws the resume card white with its blue resume button and the 24 px title line', async ({ page }) => {
+test('draws the resume card white with its blue resume button and the 26 px title line', async ({ page }) => {
   await seed(page, { templates: [YT, FILE], last: 'yt-1' });
   await page.goto('/');
   await expect(page.locator('[data-resume-card]')).toBeVisible();
   await entrancesEnded(page);
 
   const title = await look(page.locator('#home-title'));
-  expect({ fontSize: title.fontSize, fontWeight: title.fontWeight }).toEqual({ fontSize: '24px', fontWeight: '700' });
+  expect({ fontSize: title.fontSize, fontWeight: title.fontWeight }).toEqual({ fontSize: '26px', fontWeight: '700' });
   const card = await look(page.locator('[data-resume-card]'));
   expect({ background: card.background, color: card.color, radius: card.radius }).toEqual({ background: 'rgb(255, 255, 255)', color: 'rgb(25, 31, 40)', radius: '20px' });
   const button = await look(page.locator('[data-action="resume-practice"]'));
@@ -81,9 +88,10 @@ test('draws the resume card white with its blue resume button and the 24 px titl
   expect(card.top - header.bottom).toBeLessThanOrEqual(10);
 });
 
-// Redesign §12-2: the ways to start are four 64 px rows in one white plane with no drawn edge, each a tinted 40 px
-// well, a one-line 15 px label and a chevron, divided by hairlines; they come after the recent songs.
-test('lists the four ways to start as rows in one white plane, each with its own tinted icon well', async ({ page }) => {
+// Redesign §12-2, icons §12-6: the ways to start are four 64 px rows in one white plane with no drawn edge, each a bare
+// 24 px tertiary-ink line icon (no coloured well), a one-line 15 px label and a chevron, divided by hairlines; they
+// come after the recent songs.
+test('lists the four ways to start as rows in one white plane, each with a bare tertiary icon and no colour well', async ({ page }) => {
   await seed(page, { templates: [YT, FILE], last: 'yt-1' });
   await page.goto('/');
   const rows = page.locator('[data-new-start] .start-row');
@@ -105,17 +113,7 @@ test('lists the four ways to start as rows in one white plane, each with its own
       expect(boxes[index].top).toBeGreaterThanOrEqual(boxes[index - 1].bottom);
     }
   }
-  const wells = await page.locator('.start-row-icon').evaluateAll((all) => all.map((well) => {
-    const style = getComputedStyle(well);
-    const box = well.getBoundingClientRect();
-    return { background: style.backgroundColor, color: style.color, radius: style.borderTopLeftRadius, width: Math.round(box.width), height: Math.round(box.height) };
-  }));
-  expect(wells).toEqual([
-    { background: 'rgb(232, 243, 255)', color: 'rgb(32, 104, 232)', radius: '12px', width: 40, height: 40 },
-    { background: 'rgb(240, 235, 255)', color: 'rgb(103, 65, 217)', radius: '12px', width: 40, height: 40 },
-    { background: 'rgb(230, 247, 239)', color: 'rgb(12, 138, 92)', radius: '12px', width: 40, height: 40 },
-    { background: 'rgb(255, 240, 229)', color: 'rgb(217, 72, 15)', radius: '12px', width: 40, height: 40 }
-  ]);
+  expect(await startIcons(page)).toEqual(Array(4).fill({ background: 'rgba(0, 0, 0, 0)', color: 'rgb(139, 149, 161)', glyph: 24 }));
   // A hairline divides the rows, none above the first.
   const dividers = await page.locator('.start-rows > li').evaluateAll((all) => all.map((item) => getComputedStyle(item).borderTopWidth));
   expect(dividers).toEqual(['0px', '1px', '1px', '1px']);
@@ -124,6 +122,27 @@ test('lists the four ways to start as rows in one white plane, each with its own
   const recent = await look(page.locator('[data-recent-songs]'));
   const start = await look(page.locator('[data-new-start]'));
   expect(start.top).toBeGreaterThan(recent.bottom);
+});
+
+// Redesign §12-6: the same bare icons on the empty Home, and the dark theme's tertiary ink.
+test('draws the icons of the empty Home bare in tertiary ink', async ({ page }) => {
+  await seed(page);
+  await page.goto('/');
+  await expect(page.locator('[data-new-start] .start-row')).toHaveCount(4);
+  await entrancesEnded(page);
+  expect(await startIcons(page)).toEqual(Array(4).fill({ background: 'rgba(0, 0, 0, 0)', color: 'rgb(139, 149, 161)', glyph: 24 }));
+});
+
+test.describe('dark theme', () => {
+  test.use({ colorScheme: 'dark' });
+
+  test('draws the icons of the ways to start bare in the dark tertiary ink', async ({ page }) => {
+    await seed(page, { templates: [YT, FILE], last: 'yt-1' });
+    await page.goto('/');
+    await expect(page.locator('[data-new-start] .start-row')).toHaveCount(4);
+    await entrancesEnded(page);
+    expect(await startIcons(page)).toEqual(Array(4).fill({ background: 'rgba(0, 0, 0, 0)', color: 'rgb(139, 139, 150)', glyph: 24 }));
+  });
 });
 
 test('says where to start in a quiet line with an icon that looks like no field', async ({ page }) => {
@@ -138,7 +157,7 @@ test('says where to start in a quiet line with an icon that looks like no field'
   await expect(page.locator('[data-resume-empty] input, input[data-resume-empty]')).toHaveCount(0);
 });
 
-test('lists recent songs in one white card of 64 px rows, each with a source icon and a plain play triangle', async ({ page }) => {
+test('lists recent songs in one white card of 64 px rows, each with a 48 px source icon well and a plain play triangle', async ({ page }) => {
   await seed(page, { templates: [YT, FILE], last: 'yt-1' });
   await page.goto('/');
   const rows = page.locator('[data-recent-song]');
@@ -150,7 +169,7 @@ test('lists recent songs in one white card of 64 px rows, each with a source ico
   for (let index = 0; index < 2; index += 1) {
     expect((await look(rows.nth(index))).height).toBe(64);
     const well = await look(rows.nth(index).locator('.song-icon'));
-    expect({ background: well.background, width: well.width, height: well.height }).toEqual({ background: 'rgb(242, 244, 246)', width: 40, height: 40 });
+    expect({ background: well.background, width: well.width, height: well.height }).toEqual({ background: 'rgb(242, 244, 246)', width: 48, height: 48 });
     const play = await look(rows.nth(index).locator('.round-play'));
     expect({ background: play.background, color: play.color }).toEqual({ background: 'rgba(0, 0, 0, 0)', color: 'rgb(32, 104, 232)' });
   }
@@ -160,6 +179,19 @@ test('lists recent songs in one white card of 64 px rows, each with a source ico
   const seeAll = await look(page.locator('.recent-songs [data-action="open-my-songs"]'));
   expect(seeAll.color).toBe('rgb(32, 104, 232)');
 });
+
+// Redesign §12-6: only the weights 400, 600 and 700 are used, and no kicker line sits over any title.
+for (const [name, seeded] of [['Home', { templates: [YT, FILE], last: 'yt-1' }], ['the empty Home', {}]]) {
+  test(`uses only the weights 400, 600 and 700 and draws no kicker line on ${name}`, async ({ page }) => {
+    await seed(page, seeded);
+    await page.goto('/');
+    await expect(page.locator('[data-tab-screen]')).toBeVisible();
+    await entrancesEnded(page);
+    const weights = await page.evaluate(() => [...new Set(Array.from(document.querySelectorAll('.app-shell, .app-shell *'), (element) => getComputedStyle(element).fontWeight))].sort());
+    expect(weights.filter((weight) => !['400', '600', '700'].includes(weight))).toEqual([]);
+    expect(await page.locator('.kicker').count()).toBe(0);
+  });
+}
 
 test('puts the tab bar on white', async ({ page }) => {
   await seed(page);

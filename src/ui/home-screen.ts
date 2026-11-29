@@ -151,16 +151,16 @@ function resumeCardMarkup(templates: readonly PracticeTemplate[], lastPractice: 
 /**
  * The four new start rows in one list (redesign §12-2): a YouTube link opens the add-song sheet at its link row
  * (redesign §7 R2-1, entry), a file opens the system file picker at once, a warm-up or free sing opens Practice. Each
- * row has its own tinted icon well.
+ * row has a bare line icon in tertiary ink, no colour well (§12-6).
  */
 function newStartMarkup(copy: LibraryCopy, locale: AppLocale, addingSong: boolean): string {
-  const row = (action: string, tone: string, icon: string, label: string, busy = false) => `<li><button class="start-row" type="button" data-action="${action}"${busy ? ' aria-busy="true"' : ''}>`
-    + `<span class="start-row-icon" data-tone="${tone}" aria-hidden="true">${icon}</span><span class="start-row-label">${escapeHtml(label)}</span><span class="start-row-chevron" aria-hidden="true">${ICONS.chevron}</span></button></li>`;
+  const row = (action: string, icon: string, label: string, busy = false) => `<li><button class="start-row" type="button" data-action="${action}"${busy ? ' aria-busy="true"' : ''}>`
+    + `<span class="start-row-icon" aria-hidden="true">${icon}</span><span class="start-row-label">${escapeHtml(label)}</span><span class="start-row-chevron" aria-hidden="true">${ICONS.chevron}</span></button></li>`;
   return `<section class="new-start" data-new-start aria-labelledby="new-start-title"><h2 id="new-start-title" class="tab-section-title">${escapeHtml(copy.newStartTitle)}</h2><ul class="start-rows">`
-    + row('open-youtube-link-sheet', 'blue', ICONS.youtube, youtubeCopy(locale).linkTile)
-    + row('pick-song-file', 'violet', ICONS.file, copy.fileTile, addingSong)
-    + row('open-warmup-program', 'green', ICONS.warmup, copy.warmupTile)
-    + row('start-free-sing', 'orange', ICONS.freeSing, copy.freeSingTile)
+    + row('open-youtube-link-sheet', ICONS.youtube, youtubeCopy(locale).linkTile)
+    + row('pick-song-file', ICONS.file, copy.fileTile, addingSong)
+    + row('open-warmup-program', ICONS.warmup, copy.warmupTile)
+    + row('start-free-sing', ICONS.freeSing, copy.freeSingTile)
     + `</ul>${songFileInputMarkup()}</section>`;
 }
 

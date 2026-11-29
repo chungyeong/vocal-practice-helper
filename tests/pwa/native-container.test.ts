@@ -1134,8 +1134,9 @@ describe('native Capacitor delivery', () => {
     expect(iosPlist).toContain('<string>Vocal Drill</string>');
     expect(androidStrings).toContain('<string name="app_name">Vocal Drill</string>');
     expect(androidStrings).toContain('<string name="title_activity_main">Vocal Drill</string>');
-    // Home's title line is "Today's practice" since redesign §4 R1-4; the first onboarding step names the product (R1-5).
-    expect(appUi).toContain('<p class="kicker">Vocal Drill</p>');
+    // Home's title line is "Today's practice" since redesign §4 R1-4; the first onboarding step no longer draws the product
+    // name as a kicker line (redesign §12-6), which the launch screens and the app names above still carry.
+    expect(appUi).not.toContain('class="kicker"');
     expect(launchScreen).not.toContain('image="Splash"');
     expect(bridgeViewController).toContain('backgroundColor');
     expect(bridgeViewController).toContain('isOpaque = false');
