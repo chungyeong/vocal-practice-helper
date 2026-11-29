@@ -122,8 +122,8 @@ test.describe('Korean type', () => {
     expect(button.letterSpacing).toBe(body.letterSpacing);
     const title = await spacing(page.locator('#onboarding-title'));
     expect(px(title.letterSpacing)).toBeCloseTo(-0.025 * title.fontSize, 2);
-    const kicker = await spacing(page.locator('.onboarding-body .kicker'));
-    expect(px(kicker.letterSpacing)).toBe(0);
+    // Redesign §12-6: no kicker line is drawn over the onboarding title.
+    await expect(page.locator('.onboarding-body .kicker')).toHaveCount(0);
   });
 });
 
@@ -146,9 +146,7 @@ test.describe('the type of another language', () => {
     const body = await spacing(page.locator('body'));
     expect(body.letterSpacing).toBe('normal');
     expect(body.wordBreak).toBe('normal');
-    const kicker = await spacing(page.locator('.onboarding-body .kicker'));
-    // Redesign §12-1: a small heading is not tracked out in any language.
-    expect(px(kicker.letterSpacing)).toBeCloseTo(0, 2);
+    await expect(page.locator('.onboarding-body .kicker')).toHaveCount(0);
     const title = await spacing(page.locator('#onboarding-title'));
     expect(px(title.letterSpacing)).toBeCloseTo(-0.02 * title.fontSize, 2);
   });

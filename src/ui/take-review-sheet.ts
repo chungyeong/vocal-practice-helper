@@ -60,6 +60,9 @@ const GRAPH_RIGHT_MARGIN = 8;
 
 const PLAY_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
 const STOP_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>';
+/** The marks of the long-note line (redesign §12-6): a check when every long note held, a dot when some did not. */
+const CHECK_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const DOT_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="4"/></svg>';
 
 export function takeReviewSheetMarkup(model: TakeReviewModel): string {
   return bottomSheetMarkup({
@@ -175,7 +178,7 @@ function longNotesMarkup(model: TakeReviewModel): string {
   const copy = takeReviewCopy(model.locale);
   // Rows in the columns of the spot rows: the mark sits under the spot symbols, a check only when every long note held.
   const row = (mark: string, kind: string, text: string, attribute: string) => `<li class="take-review-note-row"><span class="spot-time"></span><span class="note-mark" data-note-mark="${kind}" aria-hidden="true">${mark}</span><p ${attribute}>${escapeHtml(text)}</p></li>`;
-  const steady = notes.steady === notes.counted ? row('✓', 'steady', copy.longNotes(notes.counted, notes.steady), 'data-review-long-notes') : row('•', 'mixed', copy.longNotes(notes.counted, notes.steady), 'data-review-long-notes');
+  const steady = notes.steady === notes.counted ? row(CHECK_ICON, 'steady', copy.longNotes(notes.counted, notes.steady), 'data-review-long-notes') : row(DOT_ICON, 'mixed', copy.longNotes(notes.counted, notes.steady), 'data-review-long-notes');
   const droop = notes.firstDroop ? row('▼', 'droop', copy.droop(formatReviewTime(notes.firstDroop.offsetSec)), 'data-review-droop') : '';
   return `<ul class="take-review-long-notes">${steady}${droop}</ul>`;
 }

@@ -383,12 +383,27 @@ function microphoneGateMarkup(locale: AppLocale, state: PracticeMicrophoneState)
   const action = requesting
     ? `<span class="status-pill">${escapeHtml(copy.busy)}</span>`
     : `<button class="button button-primary" type="button" data-action="retry-microphone">${escapeHtml(copy.retry)}</button>`;
-  return `<div class="lane-gate" data-microphone-gate aria-live="polite" aria-label="${escapeAttribute(copy.stage)}"><p class="kicker">${escapeHtml(copy.kicker)}</p><h2>${escapeHtml(copy.title)}</h2><p>${escapeHtml(copy.description)}</p>${action}</div>`;
+  return `<div class="lane-gate" data-microphone-gate aria-live="polite" aria-label="${escapeAttribute(copy.stage)}"><h2>${escapeHtml(copy.title)}</h2><p>${escapeHtml(copy.description)}</p>${action}</div>`;
 }
+
+/** One line of axis text in the chart's own units: the 0.625rem text of `.live-pitch-chart text` at a 1.2 line height. */
+const AXIS_LABEL_LINE_HEIGHT = 12;
+/**
+ * The pitch classes the axis keeps as a semitone gets shorter (redesign §12-6), each with the fewest semitones between
+ * two of its names: every natural note (E–F, 1), C·E·G (E–G, 3), C·G (G–C, 5), C alone (an octave, 12). The axis uses
+ * the first set whose closest names are still a line of text apart, or C alone.
+ */
+const AXIS_LABEL_SETS: ReadonlyArray<{ pitchClasses: readonly number[] | null; closestSemitones: number }> = [
+  { pitchClasses: null, closestSemitones: 1 },
+  { pitchClasses: [0, 4, 7], closestSemitones: 3 },
+  { pitchClasses: [0, 7], closestSemitones: 5 },
+  { pitchClasses: [0], closestSemitones: 12 }
+];
 
 /**
  * The axis of a pitch chart: a line per semitone across the plot and the natural notes named at its left
- * edge in the notation of the screen.
+ * edge in the notation of the screen. Where one semitone is shorter than a line of axis text the names would overlap,
+ * so only the C, E and G are named (redesign §12-6).
  */
 export function pitchAxisMarkup(viewport: PitchViewport, frame: LaneFrame, noteName: (midi: number) => string): string {
   const span = viewport.highMidi - viewport.lowMidi;
@@ -399,8 +414,11 @@ export function pitchAxisMarkup(viewport: PitchViewport, frame: LaneFrame, noteN
     const y = yOf(midi).toFixed(1);
     return `<line data-pitch-semitone-tick="${midi}" x1="${frame.left}" x2="${right.toFixed(1)}" y1="${y}" y2="${y}" stroke="currentColor" opacity="${index % 12 === 0 ? '.34' : '.12'}"/>`;
   }).join('');
+  const semitoneHeight = frame.height / span;
+  const kept = (AXIS_LABEL_SETS.find((set) => set.closestSemitones * semitoneHeight >= AXIS_LABEL_LINE_HEIGHT) ?? AXIS_LABEL_SETS[AXIS_LABEL_SETS.length - 1]).pitchClasses;
   const labels = pitchAxisLabels(viewport)
     .filter((label) => label.midi >= viewport.lowMidi && label.midi <= viewport.highMidi)
+    .filter((label) => kept === null || kept.includes(label.midi % 12))
     .map((label) => `<text data-pitch-octave-label="${label.note}" x="0" y="${(yOf(label.midi) + 4).toFixed(1)}" fill="currentColor">${escapeHtml(noteName(label.midi))}</text>`)
     .join('');
   return `${ticks}${labels}`;

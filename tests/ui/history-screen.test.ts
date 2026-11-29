@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { APP_LOCALES, historyCopy, keyLabel, libraryCopy, type AppLocale } from '../../src/i18n/catalog';
+import { APP_LOCALES, historyCopy, keyLabel, libraryCopy, rangeTestCopy, type AppLocale } from '../../src/i18n/catalog';
 import { historyRowOf, type HistorySummary } from '../../src/practice/history-list';
 import { FREE_TAKE, type HistoryRecord, type TakeInfo } from '../../src/storage/local-store';
 import { historyScreenMarkup, type HistoryEntry, type HistoryScreenState } from '../../src/ui/history-screen';
@@ -32,9 +32,12 @@ function render(model: HistoryScreenState): HTMLElement {
 const text = (root: ParentNode, selector: string) => root.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
 
 describe('the History tab screen', () => {
+  // Redesign §12-6: the title is "History" with the number of all stored takes as a small meta beside it, like My songs.
   it('titles it with the number of all stored takes, not of the shown rows', () => {
     const root = render(state([entry()], { total: 137, hasMore: true }));
-    expect(text(root, '[data-history-title]')).toBe('기록 · 테이크 137개');
+    expect(text(root, '[data-history-title]')).toBe('기록 테이크 137개');
+    expect(text(root, '[data-history-title] > span:first-child')).toBe('기록');
+    expect(text(root, '[data-history-title] > .tab-title-meta')).toBe('테이크 137개');
   });
 
   it('groups the rows by day, newest first, labelled as My songs labels a day', () => {
@@ -104,7 +107,7 @@ describe('the History tab screen', () => {
   it('says there are no takes yet and where to make one, with no list and no more button', () => {
     const root = render(state([], { total: 0 }));
     expect(Array.from(root.querySelectorAll('[data-history-empty] p')).map((line) => line.textContent)).toEqual(['아직 녹음·녹화한 테이크가 없어요', '연습 화면에서 녹음 버튼을 눌러 보세요']);
-    expect(text(root, '[data-history-title]')).toBe('기록 · 테이크 0개');
+    expect(text(root, '[data-history-title]')).toBe('기록 테이크 0개');
     expect(root.querySelector('[data-history-row]')).toBeNull();
   });
 
@@ -119,7 +122,13 @@ describe('the History tab screen', () => {
 
   it.each(APP_LOCALES)('is in %s: the title, the empty state and the rows come from the language', (locale) => {
     const copy = historyCopy(locale);
-    expect(text(render(state([entry()], { total: 3 }, locale)), '[data-history-title]')).toBe(copy.title(3));
+    const library = libraryCopy(locale);
+    const title = render(state([entry()], { total: 3 }, locale));
+    // Redesign §12-6 shows the History title's own words in a new shape (adversarial review C2: zh-TW counts with 筆).
+    const [head, meta] = copy.title(3).split(' · ');
+    expect(text(title, '[data-history-title] > span:first-child')).toBe(head);
+    expect(text(title, '[data-history-title] > .tab-title-meta')).toBe(meta);
+    expect(head).toBe(library.historyTab);
     expect(Array.from(render(state([], { total: 0 }, locale)).querySelectorAll('[data-history-empty] p')).map((line) => line.textContent)).toEqual([copy.empty, copy.emptyHint]);
     const row = render(state([entry()], {}, locale));
     expect(text(row, '.history-second')).toBe(copy.sectionLine('후렴', keyLabel(locale, -2), copy.spots(2)));
@@ -143,40 +152,54 @@ describe('the range group of the History tab', () => {
     expect(root.querySelector('[data-history-empty]')).not.toBeNull();
   });
 
-  it('lists one range with its date, and the button to find again', () => {
+  /** Each range row as its main line (the comfortable range) and its supporting line (the date and the effort note). */
+  const rangeLines = (root: ParentNode) => Array.from(root.querySelectorAll('[data-history-range]'), (row) => [text(row, '[data-history-range-main]'), text(row, '[data-history-range-sub]')]);
+
+  it('lists one range as the comfortable range over its date, and the button to find again', () => {
     const root = render(state([entry()], { ranges: [range(16)] }));
-    expect(Array.from(root.querySelectorAll('[data-history-range]')).map((row) => row.textContent)).toEqual(['11월 16일 · 1옥 솔 · G3 ~ 2옥 솔 · G4']);
+    expect(rangeLines(root)).toEqual([['1옥 솔 · G3 ~ 2옥 솔 · G4', '11월 16일']]);
     expect(root.querySelector('[data-history-range-empty]')).toBeNull();
     expect(text(root, '[data-history-ranges] [data-action="open-range-test"]')).toBe('다시 찾기');
   });
 
   it('adds the strain note only when the range has one', () => {
     const root = render(state([], { total: 0, ranges: [range(16, { strainHigh: 69 }), range(15)] }));
-    expect(Array.from(root.querySelectorAll('[data-history-range]')).map((row) => row.textContent)).toEqual([
-      '11월 16일 · 1옥 솔 · G3 ~ 2옥 솔 · G4 · 힘주면 ~2옥 라 · A4',
-      '11월 15일 · 1옥 솔 · G3 ~ 2옥 솔 · G4'
+    expect(rangeLines(root)).toEqual([
+      ['1옥 솔 · G3 ~ 2옥 솔 · G4', '11월 16일 · 힘주면 ~2옥 라 · A4'],
+      ['1옥 솔 · G3 ~ 2옥 솔 · G4', '11월 15일']
     ]);
   });
 
   it.each([[5, 5], [6, 5], [7, 5]])('shows the latest five of %i ranges: %i rows, the newest first', (count, rows) => {
     const ranges = Array.from({ length: count }, (_value, index) => range(16 - index));
     const root = render(state([], { total: 0, ranges }));
-    const shown = Array.from(root.querySelectorAll('[data-history-range]')).map((row) => row.textContent?.slice(0, 7));
+    const shown = rangeLines(root).map(([, date]) => date?.slice(0, 7));
     expect(shown).toHaveLength(rows);
     expect(shown[0]).toBe('11월 16일');
     expect(shown.at(-1)).toBe('11월 12일');
   });
 
   it('writes the names with the notation of the setting, and says the year of another year but never today or yesterday', () => {
-    const lines = (notation: 'korean' | 'scientific') => Array.from(render(state([], { total: 0, notation, ranges: [range(16, { strainHigh: 69 }), { ...range(16), measuredAt: new Date(2025, 10, 16, 10).getTime() }] })).querySelectorAll('[data-history-range]')).map((row) => row.textContent);
-    expect(lines('korean')).toEqual(['11월 16일 · 1옥 솔 ~ 2옥 솔 · 힘주면 ~2옥 라', '2025년 11월 16일 · 1옥 솔 ~ 2옥 솔']);
-    expect(lines('scientific')).toEqual(['11월 16일 · G3 ~ G4 · 힘주면 ~A4', '2025년 11월 16일 · G3 ~ G4']);
+    const lines = (notation: 'korean' | 'scientific') => rangeLines(render(state([], { total: 0, notation, ranges: [range(16, { strainHigh: 69 }), { ...range(16), measuredAt: new Date(2025, 10, 16, 10).getTime() }] })));
+    expect(lines('korean')).toEqual([['1옥 솔 ~ 2옥 솔', '11월 16일 · 힘주면 ~2옥 라'], ['1옥 솔 ~ 2옥 솔', '2025년 11월 16일']]);
+    expect(lines('scientific')).toEqual([['G3 ~ G4', '11월 16일 · 힘주면 ~A4'], ['G3 ~ G4', '2025년 11월 16일']]);
   });
 
   it('is shown also when the takes could not be read', () => {
     const root = render(state([], { total: 0, load: 'failed', ranges: [range(16)] }));
     expect(root.querySelector('[data-history-range]')).not.toBeNull();
     expect(text(root, '[data-history-ranges] [data-action="open-range-test"]')).toBe('다시 찾기');
+  });
+
+  it.each(APP_LOCALES)('keeps the words of the range line in %s: the range as the main line, the date and effort note under it', (locale) => {
+    const copy = rangeTestCopy(locale);
+    const root = render(state([], { total: 0, notation: 'scientific', ranges: [range(16, { strainHigh: 69 })] }, locale));
+    const [[main, sub]] = rangeLines(root);
+    expect(main).toBe(copy.range('G3', 'G4'));
+    // Everything the one-line wording said after the range is still said, word for word, after the date.
+    const afterRange = copy.historyLine('\u0001', '\u0002', 'A4').split('\u0002')[1];
+    expect(afterRange).toContain('A4');
+    expect(sub?.endsWith(afterRange)).toBe(true);
   });
 
   it('is above the rows of the takes', () => {

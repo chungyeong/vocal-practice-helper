@@ -51,7 +51,7 @@ const titles = (page, where, selector) => page.evaluate(([where, selector]) => [
   }), [where, selector]);
 
 const GROUP_TITLE = '.tab-section-title, .settings-group-title';
-const CARD_LABEL = '.resume-card .kicker, .detail-group h3';
+const CARD_LABEL = '.detail-group h3';
 
 test('sets every group title of Home, My songs, History and Settings in one 15 px bold ink style, and every card label at 12 px', async ({ page }) => {
   const groups = [];

@@ -76,7 +76,7 @@ function seedStore(page, seed) {
       request.transaction.objectStore('recordings').createIndex('byTemplateId', 'templateId');
       database.createObjectStore('recordingChunks', { keyPath: 'id' }).createIndex('byRecordingId', 'recordingId');
       const transaction = request.transaction;
-      transaction.objectStore('appSettings').put({ id: 'app-settings', onboardingCompleted: true });
+      transaction.objectStore('appSettings').put({ id: 'app-settings', onboardingCompleted: true, ...(data.settings ?? {}) });
       for (const template of data.templates) {
         transaction.objectStore('templates').put(template);
       }
@@ -150,5 +150,58 @@ test.describe('the History look', () => {
     expect(look.rowHeight).toBeGreaterThanOrEqual(60);
     expect(look.gap).toBeGreaterThanOrEqual(0);
     expect(look.gap).toBeLessThanOrEqual(10);
+  });
+
+  // Redesign §12-6: the title is "History" with the small take count beside it, like My songs; the range card shows the
+  // comfortable range as a big 26 px number with the date and the effort note under it; the takes' empty note sits in
+  // a white plane.
+  test('splits the title from its take count, and shows the comfortable range as a big number over a supporting line', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const measuredAt = Date.now() - 60_000;
+    await seedStore(page, { ...mixedLibrary(), settings: { rangeTests: [{ comfortLow: 55, comfortHigh: 67, strainHigh: 69, measuredAt }] } });
+    await page.goto('/');
+    await page.locator('[data-tab-bar] [data-action="open-history"]').click();
+    await expect(page.locator('.history-list').first()).toBeVisible();
+    await entrancesEnded(page);
+    const look = await page.evaluate(() => {
+      const style = (element) => getComputedStyle(element);
+      const first = (selector) => document.querySelector(selector);
+      const title = first('#history-title > span:first-child');
+      const meta = first('#history-title .tab-title-meta');
+      const main = first('[data-history-range] [data-history-range-main]');
+      const sub = first('[data-history-range] [data-history-range-sub]');
+      return {
+        title: { text: title.textContent, fontSize: style(title).fontSize, fontWeight: style(title).fontWeight },
+        meta: { text: meta.textContent, fontSize: style(meta).fontSize, fontWeight: style(meta).fontWeight, color: style(meta).color },
+        main: { text: main.textContent, fontSize: style(main).fontSize, fontWeight: style(main).fontWeight },
+        sub: { text: sub.textContent, fontSize: style(sub).fontSize, color: style(sub).color },
+        below: sub.getBoundingClientRect().top >= main.getBoundingClientRect().bottom - 1
+      };
+    });
+    expect(look.title).toEqual({ text: '기록', fontSize: '26px', fontWeight: '700' });
+    expect(look.meta).toEqual({ text: '테이크 5개', fontSize: '13px', fontWeight: '400', color: 'rgb(78, 89, 104)' });
+    expect(look.main).toEqual({ text: '1옥 솔 · G3 ~ 2옥 솔 · G4', fontSize: '26px', fontWeight: '700' });
+    expect(look.sub.text).toContain('힘주면 ~');
+    expect(look.sub.fontSize).toBe('13px');
+    expect(look.below).toBe(true);
+  });
+
+  test('puts the note of an empty History in a white plane, and uses only the weights 400, 600 and 700 with no kicker line', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedStore(page, library([]));
+    await page.goto('/');
+    await page.locator('[data-tab-bar] [data-action="open-history"]').click();
+    await expect(page.locator('[data-history-empty]')).toBeVisible();
+    await entrancesEnded(page);
+    const found = await page.evaluate(() => ({
+      empty: getComputedStyle(document.querySelector('[data-history-empty]')).backgroundColor,
+      title: document.querySelector('#history-title').textContent,
+      weights: [...new Set(Array.from(document.querySelectorAll('.app-shell, .app-shell *'), (element) => getComputedStyle(element).fontWeight))].sort(),
+      kickers: document.querySelectorAll('.kicker').length
+    }));
+    expect(found.empty).toBe('rgb(255, 255, 255)');
+    expect(found.title).toBe('기록 테이크 0개');
+    expect(found.weights.filter((weight) => !['400', '600', '700'].includes(weight))).toEqual([]);
+    expect(found.kickers).toBe(0);
   });
 });

@@ -53,16 +53,26 @@ test.beforeEach(async ({ page }) => {
   await entrancesEnded(page);
 });
 
-test('goes back with a chevron named by where it goes, and sets the page name beside it as a 17 px title', async ({ page }) => {
+test('goes back with a chevron named by where it goes, and sets the page name beside it as a 26 px title', async ({ page }) => {
   const back = page.locator('.notebook-header > .button-quiet');
   await expect(back).toHaveAccessibleName('홈');
   // Redesign §4 "같은 역할 컴포넌트 — 아이콘 버튼" (2026-11-22): the same back arrow as Practice's, not a drawn chevron.
   await expect(back.locator('svg path')).toHaveAttribute('d', 'M15 18l-6-6 6-6');
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.notebook-header > .button-quiet'), '::before').content)).toBe('none');
   const title = await look(page, '.notebook-header .page-label');
-  expect({ fontSize: title.fontSize, fontWeight: title.fontWeight, color: title.color }).toEqual({ fontSize: '17px', fontWeight: '700', color: 'rgb(25, 31, 40)' });
+  expect({ fontSize: title.fontSize, fontWeight: title.fontWeight, color: title.color }).toEqual({ fontSize: '26px', fontWeight: '700', color: 'rgb(25, 31, 40)' });
   const backBox = await back.boundingBox();
   expect(title.left).toBeGreaterThanOrEqual(Math.round(backBox.x + backBox.width));
+});
+
+// Redesign §12-6: only the weights 400, 600 and 700 are used (an unchosen theme option is 400), and no kicker line is drawn.
+test('uses only the weights 400, 600 and 700 and draws no kicker line in Settings', async ({ page }) => {
+  const found = await page.evaluate(() => ({
+    weights: [...new Set(Array.from(document.querySelectorAll('.app-shell, .app-shell *'), (element) => getComputedStyle(element).fontWeight))].sort(),
+    kickers: document.querySelectorAll('.kicker').length
+  }));
+  expect(found.weights.filter((weight) => !['400', '600', '700'].includes(weight))).toEqual([]);
+  expect(found.kickers).toBe(0);
 });
 
 // The longest back and page names of a subpage are those of a saved take opened from Settings in es: back to

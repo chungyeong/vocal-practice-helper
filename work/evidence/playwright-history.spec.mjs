@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { Buffer } from 'node:buffer';
-import { historyCopy } from '../../src/i18n/catalog.ts';
+import { historyCopy, libraryCopy } from '../../src/i18n/catalog.ts';
 import { reviewTake } from '../../src/practice/take-review.ts';
 import { TakeRig } from '../../tests/practice/fixtures/take-review-rig.ts';
 
@@ -126,7 +126,7 @@ test.describe('the History tab', () => {
     await page.locator('[data-tab-bar] [data-action="open-history"]').click();
 
     await expect(currentView(page)).toHaveAttribute('data-view', 'history');
-    await expect(page.locator('[data-history-title]')).toHaveText(historyCopy('ko').title(5));
+    await expect(page.locator('[data-history-title]')).toHaveText(`${libraryCopy('ko').historyTab} ${libraryCopy('ko').takeCount(5)}`);
     await expect(page.locator('[data-action="open-history"]')).toHaveAttribute('aria-current', 'page');
     const days = await page.locator('.history-day').allTextContents();
     expect(days.slice(0, 3)).toEqual(['오늘', '어제', '3일 전']);
@@ -193,7 +193,7 @@ test.describe('the History tab', () => {
 
     await expect(page.locator('[data-history-empty]')).toContainText(historyCopy('ko').empty);
     await expect(page.locator('[data-history-empty]')).toContainText(historyCopy('ko').emptyHint);
-    await expect(page.locator('[data-history-title]')).toHaveText(historyCopy('ko').title(0));
+    await expect(page.locator('[data-history-title]')).toHaveText(`${libraryCopy('ko').historyTab} ${libraryCopy('ko').takeCount(0)}`);
   });
 
   test('shows the first 100 takes and 100 more with "more", counting every take in the title', async ({ page }) => {
@@ -204,7 +204,7 @@ test.describe('the History tab', () => {
     await page.locator('[data-tab-bar] [data-action="open-history"]').click();
 
     await expect(rows(page)).toHaveCount(100);
-    await expect(page.locator('[data-history-title]')).toHaveText(historyCopy('ko').title(230));
+    await expect(page.locator('[data-history-title]')).toHaveText(`${libraryCopy('ko').historyTab} ${libraryCopy('ko').takeCount(230)}`);
     await page.locator('[data-action="history-more"]').click();
     await expect(rows(page)).toHaveCount(200);
     await page.locator('[data-action="history-more"]').click();
@@ -236,7 +236,7 @@ test.describe('the History tab', () => {
           found.push(`the page is ${overflow} px too wide`);
         }
         // The name of a song ellipsizes by the spec; everything the app writes must stay whole on one line.
-        for (const element of document.querySelectorAll('[data-history-title], .history-day, .history-second, .history-time, .tab-button span, .history-first:not([data-user-copy])')) {
+        for (const element of document.querySelectorAll('[data-history-title] > span:first-child, [data-history-title] .tab-title-meta, .history-day, .history-second, .history-time, .tab-button span, .history-first:not([data-user-copy])')) {
           if (lineCount(element) > 1 || element.scrollWidth > element.clientWidth + 1) {
             found.push(`${element.className || element.tagName} takes ${lineCount(element)} lines or is cut: ${element.textContent.trim()}`);
           }

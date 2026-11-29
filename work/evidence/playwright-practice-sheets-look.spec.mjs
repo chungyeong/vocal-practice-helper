@@ -53,7 +53,7 @@ test('lights only the chosen part of a segmented strip, and draws fields as fram
   await entrancesEnded(page);
   const sheet = '[data-sheet="practice-settings"]';
   expect((await look(page, sheet)).background).toBe('rgb(24, 32, 43)');
-  expect((await look(page, `${sheet} [data-youtube-tempo]`)).background).toBe('rgb(16, 22, 31)');
+  expect((await look(page, `${sheet} [data-youtube-tempo]`)).background).toBe('rgb(14, 17, 22)');
   expect((await look(page, `${sheet} [data-youtube-tempo] [aria-pressed="true"]`)).background).toBe('rgb(47, 58, 75)');
   expect((await look(page, `${sheet} [data-youtube-tempo] .theme-option`)).borderWidth).toBe('0px');
   // The −/+ steppers of the repeats and the rest are frameless dark wells like the key and tempo steps (owner feedback 10).
@@ -66,7 +66,7 @@ test('lights the chosen section chip in blue and draws the section card as a fra
   await page.locator('[data-action="open-range-sheet"]').click();
   await expect(page.locator('[data-sheet="range"]')).toBeVisible();
   await entrancesEnded(page);
-  expect(await look(page, '.section-chip[aria-pressed="true"]')).toMatchObject({ background: 'rgb(34, 48, 74)', border: 'rgb(144, 183, 255)' });
+  expect(await look(page, '.section-chip[aria-pressed="true"]')).toMatchObject({ background: 'rgb(34, 48, 74)', border: 'rgb(91, 132, 240)' });
   expect(await look(page, '.section-chip[aria-pressed="false"]')).toMatchObject({ background: 'rgb(34, 43, 56)' });
   expect(await look(page, '.section-card')).toMatchObject({ background: 'rgb(34, 43, 56)', borderWidth: '0px' });
   expect((await look(page, '[data-sheet="range"] .sheet-body .button-secondary')).border).toBe('rgba(0, 0, 0, 0)');
@@ -99,5 +99,5 @@ test('keeps the blue border of a pressed key chip among the frameless secondary 
     return { pressed: border('pressed-chip'), plain: border('plain-chip') };
   });
   expect(borders.plain).toBe('rgba(0, 0, 0, 0)');
-  expect(borders.pressed).toBe('rgb(144, 183, 255)');
+  expect(borders.pressed).toBe('rgb(91, 132, 240)');
 });

@@ -1442,7 +1442,9 @@ describe('local practice app views', () => {
     root.querySelector<HTMLButtonElement>('[data-action="toggle-recording"]')?.click();
 
     const dialog = root.querySelector<HTMLElement>('.confirm-dialog[role="dialog"]');
-    expect(dialog?.textContent).toContain('Local recording notice');
+    // Redesign §12-6: no kicker line over the title.
+    expect(dialog?.textContent).not.toContain('Local recording notice');
+    expect(dialog?.querySelector('.kicker')).toBeNull();
     expect(dialog?.textContent).toContain('Are you using headphones?');
     expect(dialog?.textContent).toContain('source audio from your speakers');
     expect(dialog?.textContent).toContain('your voice and the pitch display');
@@ -1550,7 +1552,9 @@ describe('local practice app views', () => {
 
     app.navigate('result-audio');
 
-    expect(root.textContent).toContain('오디오 전용 결과');
+    // Redesign §12-6: no kicker line over the title.
+    expect(root.textContent).not.toContain('오디오 전용 결과');
+    expect(root.querySelector('.kicker')).toBeNull();
     expect(root.querySelector('video')).toBeNull();
   });
 

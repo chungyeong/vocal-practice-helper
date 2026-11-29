@@ -129,13 +129,13 @@ describe('the History tab through the app (redesign §6 R3-3)', () => {
 
     expect(onListHistory).toHaveBeenCalledOnce();
     expect(view()).toBe('history');
-    expect(text('[data-history-title]')).toBe('기록 · 테이크 2개');
+    expect(text('[data-history-title]')).toBe('기록 테이크 2개');
     expect(control('[data-action="open-history"]').getAttribute('aria-current')).toBe('page');
   });
 
   it('shows the empty state for no takes', async () => {
     await openHistory([]);
-    expect(text('[data-history-title]')).toBe('기록 · 테이크 0개');
+    expect(text('[data-history-title]')).toBe('기록 테이크 0개');
     expect(root.querySelector('[data-history-empty]')).not.toBeNull();
   });
 
@@ -200,7 +200,7 @@ describe('the History tab through the app (redesign §6 R3-3)', () => {
       await vi.waitFor(() => expect(text('.history-message')).toContain('찾을 수 없습니다'));
       expect(view()).toBe('history');
       expect(root.querySelectorAll('[data-history-row]')).toHaveLength(1);
-      expect(text('[data-history-title]')).toBe('기록 · 테이크 1개');
+      expect(text('[data-history-title]')).toBe('기록 테이크 1개');
     });
 
     it('shows the failure notice when the take cannot be read', async () => {
@@ -221,7 +221,7 @@ describe('the History tab through the app (redesign §6 R3-3)', () => {
     it('shows the first 100 rows and adds 100 with "more", counting all takes in the title', async () => {
       await openHistory(many(230));
       expect(root.querySelectorAll('[data-history-row]')).toHaveLength(100);
-      expect(text('[data-history-title]')).toBe('기록 · 테이크 230개');
+      expect(text('[data-history-title]')).toBe('기록 테이크 230개');
 
       control('[data-action="history-more"]').click();
       expect(root.querySelectorAll('[data-history-row]')).toHaveLength(200);
@@ -286,7 +286,7 @@ describe('the History tab through the app (redesign §6 R3-3)', () => {
     expect(root.querySelector('[data-history-empty]')).toBeNull();
     reads[0]([sectionRecord('b', 1_000)]);
     await vi.waitFor(() => expect(root.querySelectorAll('[data-history-row]')).toHaveLength(1));
-    expect(text('[data-history-title]')).toBe('기록 · 테이크 1개');
+    expect(text('[data-history-title]')).toBe('기록 테이크 1개');
   });
 
   it('does not read the audio of any take to list them', async () => {
@@ -305,7 +305,7 @@ describe('the History tab through the app (redesign §6 R3-3)', () => {
   it('draws the tab in the language that is set', async () => {
     const app = await openHistory([sectionRecord('a', 2_000)]);
     app.setLanguagePreference('en');
-    expect(text('[data-history-title]')).toBe('History · 1 take');
+    expect(text('[data-history-title]')).toBe('History 1 take');
     expect(text('[data-action="open-history"]')).toBe('History');
   });
 });

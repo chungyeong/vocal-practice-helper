@@ -15,6 +15,8 @@ const LINK_ICON = `<svg ${STROKE}><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-
 const NOTE_ICON = `<svg ${STROKE}><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>`;
 const WAVE_ICON = `<svg ${STROKE}><path d="M3 12c2-4 4-4 6 0s4 4 6 0 4-4 6 0"/></svg>`;
 const CHEVRON_ICON = `<svg ${STROKE}><path d="M9 6l6 6-6 6"/></svg>`;
+const MICROPHONE_ICON = `<svg ${STROKE}><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
+const LOCK_ICON = `<svg ${STROKE}><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
 const HEADPHONES_ICON = `<svg ${STROKE}><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/></svg>`;
 
 export type OnboardingStep = 1 | 2 | 3;
@@ -44,14 +46,15 @@ export function onboardingScreenMarkup(state: OnboardingScreenState): string {
 
 /** The microphone reasons and the earphone guide of ②, shared with the Settings sheet. */
 function microphoneGuideMarkup(copy: OnboardingCopy): string {
-  const reasons = copy.microphoneReasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join('');
+  // Redesign §12-6: each reason is a row with a line icon (the microphone, then the lock), in one white plane.
+  const icons = [MICROPHONE_ICON, LOCK_ICON];
+  const reasons = copy.microphoneReasons.map((reason, index) => `<li>${icons[index]}<span>${escapeHtml(reason)}</span></li>`).join('');
   return `<ul class="onboarding-reasons">${reasons}</ul><p class="onboarding-earphone">${escapeHtml(copy.earphoneGuide)}</p>`;
 }
 
 function valueStepMarkup(copy: OnboardingCopy, disabled: string): string {
   const lines = copy.valueLines.map((line) => `<p class="page-copy" data-onboarding-line>${escapeHtml(line)}</p>`).join('');
-  return '<p class="kicker">Vocal Drill</p>'
-    + `<h1 id="onboarding-title">${escapeHtml(copy.valueTitle)}</h1>${lines}`
+  return `<h1 id="onboarding-title">${escapeHtml(copy.valueTitle)}</h1>${lines}`
     + `<div class="onboarding-actions"><button class="button button-primary button-wide" type="button" data-action="onboarding-next"${disabled}>${escapeHtml(copy.next)}</button></div>`;
 }
 

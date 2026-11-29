@@ -142,7 +142,7 @@ export function rangeTestKey(state: RangeTestScreenState): string {
 
 function gateMarkup(state: RangeTestScreenState): string {
   const copy = microphoneGateCopy(state.locale, state.test.phase === 'denied' ? 'denied' : 'failed');
-  return `<div class="range-gate" data-range-gate role="alert"><p class="kicker">${escapeHtml(copy.kicker)}</p><h2>${escapeHtml(copy.title)}</h2><p>${escapeHtml(copy.description)}</p><button class="button button-primary" type="button" data-action="range-retry-microphone">${escapeHtml(copy.retry)}</button></div>`;
+  return `<div class="range-gate" data-range-gate role="alert" aria-label="${escapeAttribute(copy.kicker)}"><h2>${escapeHtml(copy.title)}</h2><p>${escapeHtml(copy.description)}</p><button class="button button-primary" type="button" data-action="range-retry-microphone">${escapeHtml(copy.retry)}</button></div>`;
 }
 
 function measuringBody(state: RangeTestScreenState): string {

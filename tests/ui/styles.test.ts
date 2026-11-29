@@ -24,6 +24,48 @@ describe('responsive style contract', () => {
     expect(css).not.toContain('Noto Serif KR');
   });
 
+  // Redesign 2026-11 §12-6 (H5a): the tertiary ink, the stage ground and a stage that no app theme changes.
+  describe('the tertiary ink and the stage (redesign §12-6)', () => {
+    const read = async () => (await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
+    const value = (body: string, token: string) => new RegExp(`${token}:\\s*([^;]+);`).exec(body)?.[1]?.trim();
+    const blocks = (css: string) => ({
+      light: /(?:^|\})\s*:root\s*\{([^}]*--color-focus-surface[^}]*)\}/.exec(css)?.[1] ?? '',
+      dark: /\.app-shell\[data-theme="dark"\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? '',
+      'system-dark': /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*\.app-shell\[data-theme="system"\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? '',
+      stage: /\.app-shell\[data-view="practice"\],\s*\.app-shell\[data-view="warmup-program"\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    });
+
+    it('defines the tertiary ink as #8B95A1 in the light theme and #8B8B96 in both dark blocks', async () => {
+      const found = blocks(await read());
+      expect(value(found.light, '--color-ink-tertiary')).toBe('#8b95a1');
+      expect(value(found.dark, '--color-ink-tertiary')).toBe('#8b8b96');
+      expect(value(found['system-dark'], '--color-ink-tertiary')).toBe('#8b8b96');
+    });
+
+    it('sets the stage ground #0E1116 in every block that defines it', async () => {
+      const found = blocks(await read());
+      for (const theme of ['light', 'dark', 'system-dark'] as const) {
+        expect(value(found[theme], '--color-focus-surface'), theme).toBe('#0e1116');
+      }
+    });
+
+    it('uses no weight but 400, 600 and 700', async () => {
+      const weights = Array.from((await read()).replace(/@font-face\s*\{[^}]*\}/, '').matchAll(/font-weight:\s*([^;}]+)[;}]/g), (match) => match[1].trim());
+      expect(weights.length).toBeGreaterThan(20);
+      expect(weights.filter((weight) => !['400', '600', '700'].includes(weight))).toEqual([]);
+    });
+
+    it('makes the stage button the play blue with the stage ground as its text, both of them tokens no theme block tunes', async () => {
+      const found = blocks(await read());
+      expect(value(found.stage, '--color-primary')).toBe('var(--color-focus-play)');
+      expect(value(found.stage, '--color-on-primary')).toBe('var(--color-focus-surface)');
+      // The play blue is defined once, in the root, and the stage ground is one value in every block, so no app theme moves them.
+      expect(value(found.light, '--color-focus-play')).toBe('#5b84f0');
+      expect(value(found.dark, '--color-focus-play')).toBeUndefined();
+      expect(value(found['system-dark'], '--color-focus-play')).toBeUndefined();
+    });
+  });
+
   // Redesign §4 R1-4: the song editor's analysis panel went with the editor and the automatic analysis went with S4a's rerun row.
   it('carries no styles for the removed manual reference-note editor and the song editor analysis panel', async () => {
     const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');

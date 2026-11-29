@@ -1240,3 +1240,14 @@ test('drags a range handle, saves and picks named sections, and resumes the song
   await expect(page.locator('[data-practice-key]')).toHaveText('+1 반음');
   await expect(page.locator('[data-practice-tempo]')).toHaveText('90%');
 });
+
+// Redesign §12-6: weights are 400, 600 and 700 only; a <strong> inside 600 text must not compute to 900 (review C3).
+test('computes no weight outside 400, 600 and 700 in a saved warm-up practice', async ({ page }) => {
+  await page.goto('/');
+  await openSavedWarmupPractice(page);
+  await expect(page.locator('.warmup-target strong')).toBeVisible();
+  const weights = await page.evaluate(() => [...new Set([...document.querySelectorAll('[data-practice-screen] *')]
+    .filter((element) => element.childNodes.length > 0 && [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim()))
+    .map((element) => getComputedStyle(element).fontWeight))]);
+  expect(weights.filter((weight) => !['400', '600', '700'].includes(weight))).toEqual([]);
+});

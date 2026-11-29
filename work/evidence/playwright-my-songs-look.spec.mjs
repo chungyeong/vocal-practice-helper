@@ -69,20 +69,20 @@ test.beforeEach(async ({ page }) => {
   await page.route('https://i.ytimg.com/**', (route) => route.abort());
 });
 
-test('sets the 24 px title with its muted count line, and the list right under the title line', async ({ page }) => {
+test('sets the 26 px title with its muted count line, and the list right under the title line', async ({ page }) => {
   await openMySongs(page, { templates: [YT, FILE] });
   const title = await look(page.locator('#my-songs-title > span:first-child'));
-  expect({ fontSize: title.fontSize, fontWeight: title.fontWeight }).toEqual({ fontSize: '24px', fontWeight: '700' });
+  expect({ fontSize: title.fontSize, fontWeight: title.fontWeight }).toEqual({ fontSize: '26px', fontWeight: '700' });
   const meta = page.locator('#my-songs-title .tab-title-meta');
   await expect(meta).toHaveText('2곡 · 최근 연습 순');
-  expect(await look(meta)).toMatchObject({ fontSize: '13px', color: 'rgb(78, 89, 104)' });
+  expect(await look(meta)).toMatchObject({ fontSize: '13px', fontWeight: '400', color: 'rgb(78, 89, 104)' });
   const header = await look(page.locator('.my-songs-screen .tab-header'));
   const list = await look(page.locator('[data-song-list]'));
   expect(list.top - header.bottom).toBeGreaterThanOrEqual(0);
   expect(list.top - header.bottom).toBeLessThanOrEqual(10);
 });
 
-test('lists the songs in one white card of 64 px rows with a source icon well and a source pill', async ({ page }) => {
+test('lists the songs in one white card of 64 px rows with a 48 px source icon well and a source pill', async ({ page }) => {
   await openMySongs(page, { templates: [YT, FILE] });
   const list = await look(page.locator('[data-song-list]'));
   expect({ background: list.background, radius: list.radius, border: list.border }).toEqual({ background: 'rgb(255, 255, 255)', radius: '20px', border: 'rgba(0, 0, 0, 0)' });
@@ -90,7 +90,7 @@ test('lists the songs in one white card of 64 px rows with a source icon well an
   await expect(rows).toHaveCount(2);
   for (let index = 0; index < 2; index += 1) {
     expect((await look(rows.nth(index))).height).toBe(64);
-    expect(await look(rows.nth(index).locator('.song-icon'))).toMatchObject({ width: 40, height: 40, background: 'rgb(242, 244, 246)' });
+    expect(await look(rows.nth(index).locator('.song-icon'))).toMatchObject({ width: 48, height: 48, background: 'rgb(242, 244, 246)' });
   }
   // The YouTube song shows the video frame and a blue pill; the file song the note and a grey pill.
   await expect(rows.nth(0).locator('.song-icon rect')).toHaveCount(1);
@@ -113,6 +113,16 @@ test('shows an open song\'s sections as rows with an accent bar and a play trian
   expect(await look(section.locator('.detail-row-bar'))).toMatchObject({ width: 3, height: 28, background: 'rgb(32, 104, 232)' });
   expect((await look(section.locator('.detail-row-play'))).color).toBe('rgb(32, 104, 232)');
   await expect(section.locator('[data-section-name]')).toHaveText('후렴');
+});
+
+// Redesign §12-6: only the weights 400, 600 and 700 are used (the count line is 400), and no kicker line is drawn.
+test('uses only the weights 400, 600 and 700 and draws no kicker line in My songs', async ({ page }) => {
+  await openMySongs(page, { templates: [YT, FILE] });
+  await page.locator('[data-song-row="yt-1"] [data-action="toggle-song-row"]').click();
+  await expect(page.locator('[data-song-detail]')).toBeVisible();
+  const weights = await page.evaluate(() => [...new Set(Array.from(document.querySelectorAll('.app-shell, .app-shell *'), (element) => getComputedStyle(element).fontWeight))].sort());
+  expect(weights.filter((weight) => !['400', '600', '700'].includes(weight))).toEqual([]);
+  expect(await page.locator('.kicker').count()).toBe(0);
 });
 
 test('says an empty list in a quiet well', async ({ page }) => {
