@@ -2,9 +2,10 @@ import { findMatchingSection } from '../domain/sections';
 import { isUnplayableTemplate, recentSongs } from '../domain/library';
 import { practiceRange } from '../domain/models';
 import { libraryCopy, nativeAdCopy, sectionCopy, uiFeedbackMessage, youtubeCopy, type AppLocale, type LibraryCopy } from '../i18n/catalog';
-import { isYouTubeTemplate, type PracticeTemplate } from '../storage/local-store';
+import { isYouTubeTemplate, type PracticeTemplate, type StoredTake } from '../storage/local-store';
 import { bottomSheetMarkup } from './bottom-sheet';
 import { emptyStateMarkup } from './empty-state';
+import { noteToMidi, projectPitchWindow, type PitchChartSample } from './pitch-chart';
 import { escapeAttribute, escapeHtml, rangeText } from './practice-screen';
 import { songArtworkMarkup } from './song-artwork';
 
@@ -32,7 +33,12 @@ export interface HomeScreenState {
   recovery: string;
   /** A song is being prepared from a picked file: the file tile shows it is busy. */
   addingSong: boolean;
+  /** The stored takes the resume card's pitch line is drawn from; null until they are read or when they could not be. */
+  takes: readonly ResumeTake[] | null;
 }
+
+/** What the resume card needs of a stored take (redesign §12-7). */
+export type ResumeTake = StoredTake;
 
 const ICONS = {
   settings: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
@@ -57,7 +63,7 @@ export function homeScreenMarkup(state: HomeScreenState): string {
     // Redesign 2026-11 §4 screen height amendment: only the content box under the title line scrolls.
     + '<div class="tab-scroll" data-tab-scroll>'
     + '<p class="home-message" role="status"></p>'
-    + resumeCardMarkup(state.templates, state.lastPractice, state.locale)
+    + resumeCardMarkup(state.templates, state.lastPractice, state.locale, state.takes)
     // Redesign §12-2: the songs the student comes back to come before the ways to start a new one.
     + recentSongsMarkup(state.templates, state.locale, copy)
     + newStartMarkup(copy, state.locale, state.addingSong)
@@ -129,7 +135,7 @@ export function homeShowsYouTubeTitle(templates: readonly PracticeTemplate[] | n
  * whole song, or by its times, its key and tempo, and the button that opens it. Without such a song a short hint
  * takes its place; a last practice song that could not be read is said there instead.
  */
-function resumeCardMarkup(templates: readonly PracticeTemplate[], lastPractice: LastPracticeState, locale: AppLocale): string {
+function resumeCardMarkup(templates: readonly PracticeTemplate[], lastPractice: LastPracticeState, locale: AppLocale, takes: readonly ResumeTake[] | null): string {
   if (lastPractice.lastPracticeReadFailed) {
     return `<p class="resume-card resume-card-failure" data-resume-read-failure role="status">${escapeHtml(uiFeedbackMessage(locale, 'last-practice-read-failed'))}</p>`;
   }
@@ -145,7 +151,76 @@ function resumeCardMarkup(templates: readonly PracticeTemplate[], lastPractice: 
   return `<section class="resume-card" data-resume-card aria-label="${escapeAttribute(copy.resumeTitle)}">`
     + `<strong class="resume-name" data-resume-name data-user-copy>${escapeHtml(template.name)}</strong>`
     + `<p class="resume-meta"><span data-resume-range data-user-copy>${escapeHtml(range)}</span><span data-resume-summary>${escapeHtml(resumeSummary(template, copy))}</span></p>`
+    + resumePitchLineMarkup(template, takes)
     + `<button class="button button-primary button-wide" type="button" data-action="resume-practice" data-resume-template-id="${escapeAttribute(template.id)}">${ICONS.resume}${escapeHtml(copy.resumeAction)}</button></section>`;
+}
+
+const toMs = (seconds: number): number => Math.round(seconds * 1000);
+
+/**
+ * The take the resume card draws (redesign §12-7): the newest take of the song sung over the section the card
+ * resumes at millisecond precision. A card that resumes the whole song draws the newest take that has no section or
+ * one over the whole song, which is how a take of a song with no range is stored.
+ */
+export function resumeTakeOf(template: PracticeTemplate, takes: readonly ResumeTake[]): ResumeTake | null {
+  const range = template.segment ?? { startSec: 0, endSec: template.source.durationSec };
+  let newest: ResumeTake | null = null;
+  for (const candidate of takes) {
+    const section = candidate.take.section;
+    const overRange = section !== null && toMs(section.startSec) === toMs(range.startSec) && toMs(section.endSec) === toMs(range.endSec);
+    const sungOver = candidate.templateId === template.id && (overRange || (template.segment === null && section === null));
+    if (sungOver && (newest === null || candidate.createdAt > newest.createdAt)) {
+      newest = candidate;
+    }
+  }
+  return newest;
+}
+
+const PITCH_LINE_WIDTH = 300;
+const PITCH_LINE_HEIGHT = 32;
+/** Room kept above and below the line so its 2 px stroke is never cut at the lowest and highest pitch. */
+const PITCH_LINE_PADDING = 3;
+
+/**
+ * The real pitch line of the newest take of the resume card's section (redesign §12-7): one decorative path of the
+ * voiced frames, with a gap where the take was unvoiced, scaled to the take's own lowest and highest pitch. Empty
+ * without a take and for a take with fewer than two voiced frames: no placeholder curve is ever drawn.
+ */
+export function resumePitchLineMarkup(template: PracticeTemplate, takes: readonly ResumeTake[] | null): string {
+  const take = takes === null ? null : resumeTakeOf(template, takes);
+  if (take === null) {
+    return '';
+  }
+  const frames: PitchChartSample[] = take.pitchSamples.map((sample) => ({ timestampMs: sample.timestampMs, note: sample.note, cents: sample.cents, voiced: sample.voiced }));
+  const voiced = frames.flatMap((frame) => {
+    const midi = frame.voiced ? noteToMidi(frame.note) : null;
+    return midi === null ? [] : [{ timestampMs: frame.timestampMs, midi: midi + frame.cents / 100 }];
+  });
+  if (voiced.length < 2) {
+    return '';
+  }
+  const lowest = Math.min(...voiced.map((frame) => frame.midi));
+  const highest = Math.max(...voiced.map((frame) => frame.midi));
+  // A take sung on one pitch is a flat line in the middle.
+  const viewport = lowest === highest ? { lowMidi: lowest - 1, highMidi: highest + 1 } : { lowMidi: lowest, highMidi: highest };
+  const firstMs = voiced[0].timestampMs;
+  const lastMs = voiced[voiced.length - 1].timestampMs;
+  const { segments } = projectPitchWindow(frames, {
+    viewport,
+    nowMs: lastMs,
+    windowMs: Math.max(1, lastMs - firstMs),
+    width: PITCH_LINE_WIDTH,
+    height: PITCH_LINE_HEIGHT - 2 * PITCH_LINE_PADDING,
+    left: 0,
+    top: PITCH_LINE_PADDING
+  });
+  const point = (frame: { x: number; y: number }, command: 'M' | 'L') => `${command} ${frame.x.toFixed(1)} ${frame.y.toFixed(1)}`;
+  // A lone frame is drawn as a zero-length stroke, which the round cap makes a dot.
+  const path = segments
+    .map(({ points }) => (points.length === 1 ? `${point(points[0], 'M')} ${point(points[0], 'L')}` : points.map((frame, index) => point(frame, index === 0 ? 'M' : 'L')).join(' ')))
+    .join(' ');
+  return `<svg class="resume-pitch-line" data-resume-pitch-line="${escapeAttribute(take.id)}" viewBox="0 0 ${PITCH_LINE_WIDTH} ${PITCH_LINE_HEIGHT}" width="${PITCH_LINE_WIDTH}" height="${PITCH_LINE_HEIGHT}" preserveAspectRatio="none" aria-hidden="true" focusable="false">`
+    + `<path d="${path}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
 }
 
 /**

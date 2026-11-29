@@ -18,7 +18,7 @@ import { MAX_SONG_NAME_LENGTH } from '../domain/library';
 import { BUILTIN_WARMUP_ID } from '../practice/warmup-template';
 import { EMPTY_WARMUP_PROGRAM_STATE, localDateKey, type WarmupProgramState } from '../practice/warmup-program';
 import type { SettingsField } from '../settings/settings-persistence';
-import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isYouTubeTemplate, takeOf, type AdConsent, type HistoryRecord, type LocalRecording, type PracticeTemplate, type RecordingSummary, type ThemePreference } from '../storage/local-store';
+import { isDeleteDatabaseBlockedError, isRecordingNotFoundError, isYouTubeTemplate, takeOf, type AdConsent, type HistoryRecord, type LocalRecording, type PracticeTemplate, type RecordingSummary, type StoredTake, type ThemePreference } from '../storage/local-store';
 import type { DetectedPitch, PitchTarget } from '../audio/pitch';
 import type { PitchShiftCapability, PitchShiftFailureReason } from '../audio/pitch-shift';
 import { hasReferenceNoteInSection, heldReferenceMidiAt, type ReferencePitchEvent } from '../practice/reference-pitch';
@@ -100,7 +100,7 @@ import {
   LANE_NO_NOTE
 } from './practice-screen';
 import { isShownThumbnail, requestThumbnails } from './song-artwork';
-import { adChoiceSheetMarkup, homeScreenMarkup, homeShowsYouTubeTitle, resumeSongOf, tabBarMarkup, type TabView } from './home-screen';
+import { adChoiceSheetMarkup, homeScreenMarkup, homeShowsYouTubeTitle, resumePitchLineMarkup, resumeSongOf, resumeTakeOf, tabBarMarkup, type ResumeTake, type TabView } from './home-screen';
 import { earphoneSheetMarkup, onboardingScreenMarkup, type OnboardingMicrophone, type OnboardingScreenState, type OnboardingStep } from './onboarding-screen';
 import { createWebBackHistory } from './web-back-history';
 import { createTakeReviewController, type ReviewAudio } from './take-review-controller';
@@ -365,6 +365,8 @@ export interface LocalPracticeApp {
    */
   setWarmupRunActive(isActive: boolean): void;
   showRecording(recording: LocalRecording): void;
+  /** A take was stored, shown or not (also one saved in a rest and never opened): Home's resume card reads its takes again. */
+  takesChanged(): void;
   /**
    * The result of a saved section take (redesign §6 R3-2): the S5 sheet over Practice, which is paused, with the takes
    * of the song (this one included or not; null when they could not be read) for its number and its comparison. A sheet
@@ -686,6 +688,8 @@ export interface RenderAppOptions {
    * its audio. A rejection says so on the tab.
    */
   onListHistory?: () => Promise<readonly HistoryRecord[]> | readonly HistoryRecord[];
+  /** The takes of one song with their pitch samples, for Home's resume card (redesign §12-7); the card keeps only one. */
+  onListTemplateTakes?: (templateId: string) => Promise<readonly StoredTake[]> | readonly StoredTake[];
   // Reads a saved recording from local storage for its result view; null means it is missing.
   onOpenSavedRecording?: (recordingId: string) => Promise<LocalRecording | null> | LocalRecording | null;
   /**
@@ -842,6 +846,8 @@ interface LibraryViewState {
   renaming: { templateId: string; draft: string } | null;
   songTakes: SongTakes;
   history: HistoryScreenState | null;
+  /** The take Home's resume card draws its pitch line from (none in the list when it has none); null until read. */
+  homeTakes: readonly ResumeTake[] | null;
 }
 
 /** A read of the popular-song list that takes longer counts as a failure (redesign §7 R2-3, read). */
@@ -970,6 +976,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let historyRecords: readonly HistoryRecord[] | 'failed' | null = null;
   let historyPages = 1;
   const historySummaries = new Map<string, HistorySummary>();
+  // Home's resume card (redesign §12-7): the one take its pitch line is drawn from, read from the takes of the resume
+  // song when Home first needs it and again after a take is stored or deleted or the card resumes another range. Only
+  // that take is kept, under the key of the song and range it was chosen for. A failed read keeps the card without a
+  // line and says nothing.
+  let homeTakes: { key: string; takes: readonly ResumeTake[] } | null = null;
+  let homeTakesGeneration = 0;
+  let homeTakesReading = false;
+  let homeTakesTimer: ReturnType<typeof setTimeout> | null = null;
   // The source position the media area's playhead shows; a frame without one leaves it.
   let playheadSourceSec: number | null = null;
   // The measured lane chart box; the lane is drawn in its pixels.
@@ -1197,7 +1211,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     expandedTemplateId,
     renaming,
     songTakes,
-    history: view === 'history' ? historyState() : null
+    history: view === 'history' ? historyState() : null,
+    homeTakes: homeTakes?.takes ?? null
   });
 
   /** What the add-song sheet shows of the popular-song MR list; null when the build has none. */
@@ -1284,6 +1299,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (isTabView(view)) {
       requestThumbnails(root);
     }
+    loadHomeTakes();
   };
 
   const restoreBoxScroll = (scrollTop: number) => {
@@ -3220,6 +3236,77 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       });
   };
 
+  /** Puts the pitch line of the take the resume card draws into the card in place, or takes it out; no page render. */
+  const syncResumePitchLine = () => {
+    const card = view === 'home' ? root.querySelector<HTMLElement>('[data-resume-card]') : null;
+    if (!card) {
+      return;
+    }
+    const song = resumeSongOf(templates, { lastPracticeTemplateId, lastPracticeReadFailed });
+    const markup = song ? resumePitchLineMarkup(song, homeTakes?.takes ?? null) : '';
+    const shown = card.querySelector('[data-resume-pitch-line]');
+    if (markup === '') {
+      shown?.remove();
+    } else if (shown) {
+      shown.outerHTML = markup;
+    } else {
+      card.querySelector('.resume-meta')?.insertAdjacentHTML('afterend', markup);
+    }
+  };
+
+  /** The song and range a resume card line is chosen for: a line read for another one is not this card's. */
+  const resumeLineKey = (song: PracticeTemplate) => [song.id, song.segment?.startSec ?? '', song.segment?.endSec ?? '', song.source.durationSec].join('|');
+
+  /**
+   * Reads the takes of the resume song for the card's pitch line when Home shows a resume card that has none read for
+   * its song and range. The read starts after the render, so the card is painted first, and the line is added in place
+   * when the take arrives. Only the newest take of the card's section is kept.
+   */
+  const loadHomeTakes = () => {
+    const listTemplateTakes = options.onListTemplateTakes;
+    const song = view === 'home' ? resumeSongOf(templates, { lastPracticeTemplateId, lastPracticeReadFailed }) : null;
+    if (!listTemplateTakes || !song || homeTakesReading || homeTakes?.key === resumeLineKey(song)) {
+      return;
+    }
+    const generation = homeTakesGeneration;
+    const key = resumeLineKey(song);
+    homeTakesReading = true;
+    const settleRead = (records: readonly StoredTake[]) => {
+      if (generation === homeTakesGeneration) {
+        const newest = resumeTakeOf(song, records);
+        homeTakes = { key, takes: newest ? [newest] : [] };
+        homeTakesReading = false;
+        syncResumePitchLine();
+        // The card may resume another range by now.
+        loadHomeTakes();
+      }
+    };
+    homeTakesTimer = setTimeout(() => {
+      homeTakesTimer = null;
+      if (view !== 'home') {
+        // Not on Home any more: the next visit reads.
+        homeTakesReading = false;
+        return;
+      }
+      void new Promise<readonly StoredTake[]>((resolve) => {
+        resolve(listTemplateTakes(song.id));
+      }).then(settleRead, () => settleRead([]));
+    }, 0);
+  };
+
+  /** A take was saved or deleted: the takes of the resume card are read again the next time Home shows (or now, on Home). */
+  const invalidateHomeTakes = () => {
+    homeTakesGeneration += 1;
+    homeTakes = null;
+    homeTakesReading = false;
+    if (homeTakesTimer !== null) {
+      clearTimeout(homeTakesTimer);
+      homeTakesTimer = null;
+    }
+    syncResumePitchLine();
+    loadHomeTakes();
+  };
+
   // Every open of a stored template ends here: Practice shows it and its visit starts (redesign §4 R1-4).
   const openInPractice = (template: PracticeTemplate) => {
     const fromOnboarding = view === 'onboarding';
@@ -4924,6 +5011,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
           // Settled before rendering, so the row's Open is enabled again (truthfulness 6).
           recordingDeletionsInFlight.delete(deleting.id);
           savedRecordings = savedRecordings.filter((saved) => saved.id !== deleting.id);
+          invalidateHomeTakes();
           closeSavedRecordingDeletionDialog(deleting.id);
           if (view === 'settings') {
             render();
@@ -5113,6 +5201,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         const isLatestIntent = beginViewIntent();
         trackViewOpening(isLatestIntent, Promise.resolve(options.onRecoverRecording?.(recordingId))
           .then((partial) => {
+            if (partial) {
+              invalidateHomeTakes();
+            }
             if (partial && isLatestIntent()) {
               showRecording(partial, URL.createObjectURL(partial.blob), 'tab');
             }
@@ -5326,6 +5417,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         .then(() => {
           recordingDeletionsInFlight.delete(deleting.id);
           savedRecordings = savedRecordings.filter((saved) => saved.id !== deleting.id);
+          invalidateHomeTakes();
           // Leaving the result or showing another recording already released this one.
           if (recording === deleting) {
             releaseRecording();
@@ -6533,6 +6625,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
     },
     showTakeReview: (input) => {
+      invalidateHomeTakes();
       if (view !== 'practice') {
         return;
       }
@@ -6578,7 +6671,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       warmupRunActive = isActive;
       reportPracticeActivity();
     },
+    takesChanged: () => invalidateHomeTakes(),
     showRecording: (localRecording) => {
+      invalidateHomeTakes();
       beginViewIntent();
       showRecording(localRecording, URL.createObjectURL(localRecording.blob), 'tab');
     },
@@ -6619,6 +6714,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       }
       backHistory.dispose();
       endSectionDeleteConfirm();
+      if (homeTakesTimer !== null) {
+        clearTimeout(homeTakesTimer);
+      }
       laneObserver?.disconnect();
       rangeSheetFooterObserver?.disconnect();
       releaseRecording();
@@ -6698,7 +6796,7 @@ function renderView(
     const adChoice = nativeAds.adChoice
       ? adChoiceSheetMarkup({ locale, saving: nativeAds.adChoice.saving, message: nativeAds.adChoice.message, privacyLink: privacyPolicyLink(settingsDataCopy(locale)) })
       : '';
-    container.innerHTML = homeScreenMarkup({ locale, templates, lastPractice, recovery, addingSong: library.addingSong }) + tabBarMarkup(locale, 'home')
+    container.innerHTML = homeScreenMarkup({ locale, templates, lastPractice, recovery, addingSong: library.addingSong, takes: library.homeTakes }) + tabBarMarkup(locale, 'home')
       // Home renders the add-song sheet only while it is open, as its ad choice sheet; its file tile keeps its own input.
       + (library.addSongSheetOpen ? addSongSheetMarkup(addSongSheetState(locale, library, false)) : '') + adChoice;
   }
