@@ -22,7 +22,7 @@ STORY: The student sees what to sing next, starts in one tap, and every screen a
 
 FIRST VIEWPORT: Home — 26 px bold title row; a white resume plane with song title at 20 px, section and key in secondary ink, full-width blue 56 px button; then song list rows (48 px artwork well, 17 px title, 13 px meta) on one white plane; start actions as quiet text rows, not tiles; tab bar white with blue active label.
 
-FORM: canon path (category standard played straight), user-pinned; position n/a. seed: none (unavailable)
+FORM: canon path (category standard played straight), user-pinned; position n/a. seed: none (not rolled — the structure was user-pinned to the canon path before any roll; a later roll was not used)
 
 Signature move: the pitch line — the live voice curve in pitch green on the dark stage, and the same line motif as the only graphic accent elsewhere (resume plane, result sheet).
 
