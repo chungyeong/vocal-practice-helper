@@ -464,6 +464,8 @@ h2 {
 .resume-name { margin-block-start: 0; overflow: hidden; font-size: var(--text-xl); font-weight: 700; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 .resume-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; color: var(--color-hero-muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 .resume-meta span:empty { display: none; }
+/* Redesign §12-7: the real pitch line of the newest take, in the in-tune green of the theme (>= 3:1 on the card). */
+.resume-pitch-line { display: block; inline-size: 100%; block-size: 32px; margin-block: 0.5rem 0.125rem; color: var(--color-review-better); }
 .resume-card .button-primary { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin-block-start: 0.875rem; border: 0; background: var(--color-hero-action); color: var(--color-hero-on-action); }
 .resume-card .button-primary svg { flex: 0 0 auto; }
 @media (hover: hover) { .resume-card .button-primary:not(:disabled):hover { filter: brightness(1.08); background: var(--color-hero-action); } }

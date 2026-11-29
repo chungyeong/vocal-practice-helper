@@ -18,8 +18,8 @@ const FILE = {
   segment: null, semitoneShift: -3, loopCount: 3, restSeconds: 2, referencePitches: [], sections: [], createdAt: 1, updatedAt: 1, lastPracticedAt: 20
 };
 
-function seed(page, { templates = [], last = null } = {}) {
-  return page.addInitScript(([templates, last]) => {
+function seed(page, { templates = [], last = null, recordings = [] } = {}) {
+  return page.addInitScript(([templates, last, recordings]) => {
     if (location.protocol === 'about:') {
       return;
     }
@@ -39,10 +39,32 @@ function seed(page, { templates = [], last = null } = {}) {
       for (const template of templates) {
         request.transaction.objectStore('templates').put(template);
       }
+      for (const recording of recordings) {
+        request.transaction.objectStore('recordings').put({
+          width: null, height: null, frameRate: null, audioBitrate: 128_000, hasVideo: false, mimeType: 'audio/wav', isFinal: true,
+          ...recording, blob: new Blob(['take'], { type: 'audio/wav' })
+        });
+      }
     });
     request.addEventListener('success', () => request.result.close());
-  }, [templates, last]);
+  }, [templates, last, recordings]);
 }
+
+// A stored take of the YouTube song over its saved section, sung up a fifth with a gap in the middle (redesign §12-7).
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+function frames(midis) {
+  return midis.map((midi, index) => (midi === null
+    ? { timestampMs: index * 100, frequencyHz: 0, note: '', cents: 0, confidence: 0, voiced: false }
+    : { timestampMs: index * 100, frequencyHz: 440 * 2 ** ((midi - 69) / 12), note: `${NOTE_NAMES[midi % 12]}${Math.floor(midi / 12) - 1}`, cents: 0, confidence: 0.9, voiced: true }));
+}
+function sectionTake(id, createdAt, section, midis = [60, 62, 64, 65, null, null, 67, 66, 64]) {
+  return {
+    id, templateId: 'yt-1', createdAt, durationMs: 5_000,
+    take: { mode: 'section', section, semitones: 0, tempoRate: 1, source: 'youtube', reference: [], passStartAudioMs: 0 },
+    pitchSamples: frames(midis)
+  };
+}
+const HOOK = { startSec: 40, endSec: 70 };
 
 test.use({ colorScheme: 'light' });
 
@@ -211,4 +233,73 @@ test('keeps the empty message line a rendered live region, and shows a message w
   await message.evaluate((element) => { element.textContent = '곡을 저장하지 못했어요.'; });
   await expect(message).toBeVisible();
   expect((await look(message)).height).toBeGreaterThan(0);
+});
+
+// Redesign §12-7 (H5b): the resume card draws the real pitch line of the newest take of its section, a 32 px aria-hidden
+// SVG inside the card under the song name, one 2 px round path in the pitch green; the card grows by it only.
+for (const [scheme, stroke, ground] of [['light', 'rgb(11, 122, 92)', 'rgb(255, 255, 255)'], ['dark', 'rgb(92, 207, 142)', 'rgb(32, 32, 39)']]) {
+  test(`draws the pitch line of the newest take of the resume section on the card (${scheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const now = Date.now();
+    await seed(page, {
+      templates: [YT, FILE], last: 'yt-1',
+      recordings: [
+        sectionTake('hook-old', now - 20_000, HOOK, [60, 61, 62]),
+        sectionTake('hook-new', now - 10_000, HOOK),
+        sectionTake('other-newest', now - 1_000, { startSec: 100, endSec: 120 }, [50, 80, 55])
+      ]
+    });
+    await page.goto('/');
+    const line = page.locator('[data-resume-card] [data-resume-pitch-line]');
+    await expect(line).toHaveCount(1);
+    await expect(line).toHaveAttribute('data-resume-pitch-line', 'hook-new');
+    await entrancesEnded(page);
+
+    const card = await look(page.locator('[data-resume-card]'));
+    expect(card.background).toBe(ground);
+    const box = await line.evaluate((svg) => {
+      const rect = svg.getBoundingClientRect();
+      const path = svg.querySelector('path');
+      const style = getComputedStyle(path);
+      return {
+        top: rect.top, left: rect.left, width: rect.width, height: rect.height, ariaHidden: svg.getAttribute('aria-hidden'), paths: svg.querySelectorAll('path').length,
+        stroke: style.stroke, strokeWidth: style.strokeWidth, cap: style.strokeLinecap, fill: style.fill, d: path.getAttribute('d')
+      };
+    });
+    expect(box.height).toBe(32);
+    expect(box.ariaHidden).toBe('true');
+    expect(box.paths).toBe(1);
+    expect(box.stroke).toBe(stroke);
+    expect(box.strokeWidth).toBe('2px');
+    expect(box.cap).toBe('round');
+    expect(box.fill).toBe('none');
+    // One gap in the take: two parts in the one path.
+    expect(box.d.match(/M/g)).toHaveLength(2);
+    // Full card content width (the card's 18 px padding on both sides), inside the card, under the song name and above the button.
+    expect(Math.round(box.left)).toBe(card.left + 18);
+    expect(Math.round(box.width)).toBe(card.width - 36);
+    expect(box.top).toBeGreaterThanOrEqual(card.top);
+    expect(box.top + box.height).toBeLessThanOrEqual(card.bottom);
+    const name = await look(page.locator('[data-resume-name]'));
+    const button = await look(page.locator('[data-action="resume-practice"]'));
+    expect(box.top).toBeGreaterThanOrEqual(name.bottom);
+    expect(box.top + box.height).toBeLessThanOrEqual(button.top);
+
+    // Only the line makes the card taller.
+    await line.evaluate((svg) => svg.remove());
+    const bare = await look(page.locator('[data-resume-card]'));
+    expect(card.height - bare.height).toBeGreaterThanOrEqual(32);
+    expect(card.height - bare.height).toBeLessThanOrEqual(44);
+  });
+}
+
+test('draws no line and keeps the card height without a take of the resume section', async ({ page }) => {
+  await seed(page, { templates: [YT, FILE], last: 'yt-1', recordings: [sectionTake('verse', Date.now(), { startSec: 100, endSec: 120 }), sectionTake('one-frame', Date.now() - 5, HOOK, [null, 62, null])] });
+  await page.goto('/');
+  await expect(page.locator('[data-resume-card]')).toBeVisible();
+  await entrancesEnded(page);
+  await page.waitForTimeout(300);
+  await expect(page.locator('[data-resume-pitch-line]')).toHaveCount(0);
+  const children = await page.locator('[data-resume-card] > *').evaluateAll((all) => all.map((child) => child.tagName.toLowerCase()));
+  expect(children).toEqual(['strong', 'p', 'button']);
 });

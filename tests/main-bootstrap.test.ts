@@ -5894,6 +5894,59 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
     });
   });
 
+  // Redesign §12-7 (H5b): Home's resume card draws the line of the newest take of what it resumes, through the real take
+  // path, whatever way the take was stored and whenever the student comes back to Home.
+  describe('the pitch line of the resume card after a take', () => {
+    const resumeLine = (root: HTMLElement) => root.querySelector('[data-resume-card] [data-resume-pitch-line]');
+    const sing = () => {
+      const monitor = startedMonitor();
+      monitor.onPitch?.({ timestampMs: 1_000, frequencyHz: 440, note: 'A4', cents: 0, confidence: 0.9, voiced: true });
+      monitor.onPitch?.({ timestampMs: 1_100, frequencyHz: 494, note: 'B4', cents: 0, confidence: 0.9, voiced: true });
+    };
+
+    /** Home has read the takes of the resume song and found none, then the song opens in Practice and a take is sung. */
+    async function singTakeFromHome(): Promise<HTMLElement> {
+      harness.lastPractice = 's1';
+      const root = await boot();
+      // Home reads once the first paint is done: the resume card is there, its line is not, and the read is over.
+      expect(root.querySelector('[data-resume-card]')).not.toBeNull();
+      await settle(30);
+      expect(resumeLine(root)).toBeNull();
+      await recordTake(root);
+      sing();
+      return root;
+    }
+
+    it('draws the take of a song with no range, which is stored over the whole song', async () => {
+      harness.templates = [warmupTemplate(), songTemplate({ segment: null, referencePitches: REFERENCE })];
+      const root = await singTakeFromHome();
+
+      endPass();
+      const saved = await savedTake();
+      expect(saved.take?.section).toEqual({ startSec: 0, endSec: 30 });
+      await takeSheetShown(root);
+      click(root, '[data-sheet="take-review"] [data-action="close-sheet"]');
+      click(root, '[data-action="open-library"]');
+      await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+
+      await vi.waitFor(() => expect(resumeLine(root)).not.toBeNull());
+      expect(resumeLine(root)?.getAttribute('data-resume-pitch-line')).toBe(saved.id);
+    });
+
+    it('draws the take that was saved in a rest and never opened, after Practice was left in the middle of the run', async () => {
+      harness.templates = [warmupTemplate(), songTemplate({ segment: SECTION, referencePitches: REFERENCE, loopCount: 2, restSeconds: 2 })];
+      const root = await singTakeFromHome();
+
+      // Pass 1 ends: its take is saved in the rest and waits for a result that is never opened, because Practice is left.
+      endPass();
+      const saved = await savedTake();
+      click(root, '[data-action="open-library"]');
+      await vi.waitFor(() => expect(currentView(root)).toBe('home'));
+
+      await vi.waitFor(() => expect(resumeLine(root)?.getAttribute('data-resume-pitch-line')).toBe(saved.id));
+    });
+  });
+
   // Nothing disposes a booted app, so one that a test left in a rest would play its next pass into the test after it,
   // and that test would see a pass, a take and a prepared recording it never made. The two tests run one after the other.
   describe('an app left in a rest by the test before', () => {

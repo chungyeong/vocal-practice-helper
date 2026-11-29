@@ -678,6 +678,10 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     clearRecordingLimitTimer(token);
     const stopPromise = stopping
       .then((finished) => {
+        if (finished !== null) {
+          // Stored, shown or not: Home's resume card reads its takes again (redesign §12-7).
+          app.takesChanged();
+        }
         if (finished !== null && currentRecordingToken === token && !fatalRecordingTokens.has(token)) {
           return showSavedRecording(finished, recordModeTake);
         }
@@ -1067,6 +1071,7 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     // A past section take opened full screen: the takes of its song, and its song's sections and length (redesign §6 R3-2).
     // The History tab lists every stored take with its samples and song, never its audio (redesign §6 R3-3).
     onListHistory: () => store.listHistory(),
+    onListTemplateTakes: (templateId) => store.listTemplateTakes(templateId),
     onReadSongTakes: (templateId) => store.listSectionTakes(templateId),
     onReadTakeContext: async (templateId) => {
       const template = await store.getTemplate(templateId);

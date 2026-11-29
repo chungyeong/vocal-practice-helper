@@ -2285,6 +2285,71 @@ describe('LocalPracticeStore', () => {
       });
     });
 
+    describe('takes of one song for the resume card (redesign §12-7)', () => {
+      it('lists every recording of that song, newest first, with its take and samples, without the audio', async () => {
+        await store.saveTemplate(createTemplate());
+        await store.saveTemplate(createTemplate({ id: 'other-song' }));
+        await store.startRecordingDraft(createDraft({ id: 'early', createdAt: 100 }));
+        await store.finalizeRecording('early', 1_000, [sample(10, { sourceTimeSec: 41 })], SECTION_TAKE);
+        await store.startRecordingDraft(createDraft({ id: 'late', createdAt: 300 }));
+        await store.finalizeRecording('late', 1_000, [], { ...SECTION_TAKE, mode: 'whole', section: null, passStartAudioMs: null });
+        await saveTake(store, 'legacy', 'song-template');
+        await saveTake(store, 'other', 'other-song', SECTION_TAKE);
+        await saveTake(store, 'free', null, FREE_TAKE);
+
+        const takes = await store.listTemplateTakes('song-template');
+
+        expect(takes.map((take) => take.id)).toEqual(expect.arrayContaining(['early', 'late', 'legacy']));
+        expect(takes).toHaveLength(3);
+        expect(takes.find((take) => take.id === 'late')).toBeDefined();
+        const early = takes.find((take) => take.id === 'early');
+        expect(early).toEqual({ id: 'early', createdAt: 100, templateId: 'song-template', take: SECTION_TAKE, pitchSamples: [expect.objectContaining({ timestampMs: 10, sourceTimeSec: 41 })] });
+        expect(takes.find((take) => take.id === 'legacy')?.take).toEqual(FREE_TAKE);
+        for (const take of takes) {
+          expect(Object.keys(take)).not.toContain('blob');
+        }
+        const times = takes.map((take) => take.createdAt);
+        expect(times).toEqual([...times].sort((a, b) => b - a));
+      });
+
+      it('gives none for a song without takes or a deleted song', async () => {
+        await store.saveTemplate(createTemplate());
+        await expect(store.listTemplateTakes('song-template')).resolves.toEqual([]);
+        await expect(store.listTemplateTakes('no-such-song')).resolves.toEqual([]);
+      });
+
+      it('reads through the templateId index and never reads the audio', async () => {
+        await store.saveTemplate(createTemplate());
+        await saveTake(store, 'take-a', 'song-template', SECTION_TAKE);
+        await saveTake(store, 'take-b', 'other-song', SECTION_TAKE);
+        const used: string[] = [];
+        const original = IDBObjectStore.prototype.index;
+        IDBObjectStore.prototype.index = function indexSpy(this: IDBObjectStore, name: string) {
+          used.push(name);
+          return original.call(this, name);
+        };
+        const reads: string[] = [];
+        const spies = (['arrayBuffer', 'text', 'stream', 'slice'] as const).map((name) => {
+          const originalRead = Blob.prototype[name] as (...args: unknown[]) => unknown;
+          Blob.prototype[name] = function spied(this: Blob, ...args: unknown[]) {
+            reads.push(name);
+            return originalRead.apply(this, args);
+          } as never;
+          return () => {
+            Blob.prototype[name] = originalRead as never;
+          };
+        });
+        try {
+          await store.listTemplateTakes('song-template');
+        } finally {
+          IDBObjectStore.prototype.index = original;
+          spies.forEach((restore) => restore());
+        }
+        expect(used).toEqual(['byTemplateId']);
+        expect(reads).toEqual([]);
+      });
+    });
+
     describe('history of all recordings (R3-3)', () => {
       it('lists every recording newest first with its take, samples and song, and never reads the audio', async () => {
         await store.saveTemplate(createTemplate());

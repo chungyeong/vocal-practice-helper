@@ -223,6 +223,9 @@ export interface HistoryRecord {
   template: { name: string; kind: TemplateKind; sections: SavedSection[] } | null;
 }
 
+/** What Home's resume card reads of a stored take: when it was sung, how, and its pitch samples; never the audio. */
+export type StoredTake = Pick<HistoryRecord, 'id' | 'templateId' | 'createdAt' | 'take' | 'pitchSamples'>;
+
 interface BlobEntry {
   key: string;
   blob?: Blob;
@@ -887,6 +890,29 @@ export class LocalPracticeStore {
         pitchSamples: recording.pitchSamples
       }))
       .sort((left, right) => left.createdAt - right.createdAt);
+  }
+
+  /**
+   * Every recording of one song, newest first, with its take and pitch samples but without the audio (redesign §12-7,
+   * Home's resume card): whole, free and legacy recordings are listed with their take as it reads. Read through the
+   * templateId index, so the takes of other songs are never loaded.
+   */
+  async listTemplateTakes(templateId: string): Promise<StoredTake[]> {
+    const transaction = this.database.transaction(RECORDING_STORE, 'readonly');
+    const recordings = (await requestAsPromise(
+      transaction.objectStore(RECORDING_STORE).index(RECORDING_BY_TEMPLATE_INDEX).getAll(templateId)
+    )) as LocalRecording[];
+    await transactionAsPromise(transaction);
+    return recordings
+      .map(normalizeRecording)
+      .map((recording) => ({
+        id: recording.id,
+        templateId,
+        createdAt: recording.createdAt,
+        take: takeOf(recording),
+        pitchSamples: recording.pitchSamples
+      }))
+      .sort((left, right) => right.createdAt - left.createdAt);
   }
 
   /**
