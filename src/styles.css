@@ -925,8 +925,23 @@ input, select {
 .ad-consent-settings .theme-options { grid-template-columns: minmax(0, 1fr); }
 .theme-option { padding-inline: var(--space-1); }
 .theme-settings { padding-inline: var(--space-3); }
-.language-settings .theme-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.language-settings [data-language-option="system"] { grid-column: 1 / -1; }
+/* Redesign §12-8: the language is one row of Settings (name over its value, a chevron) that opens the language sheet. */
+.language-settings { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); inline-size: 100%; min-inline-size: 0; min-block-size: var(--control-height); color: var(--color-ink); font: inherit; text-align: start; }
+.language-settings-text { display: grid; flex: 1 1 auto; gap: 0.125rem; min-inline-size: 0; }
+.language-settings-label { font-size: 0.9375rem; font-weight: 700; }
+.language-settings-value { color: var(--color-ink-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.language-settings-chevron { display: grid; flex: 0 0 auto; color: var(--color-ink-muted); }
+/* The card's rows share the plane's clip, so the ring is drawn inside the row, as in the other lists. */
+.language-settings:focus-visible { box-shadow: inset 0 0 0 0.125rem var(--color-primary); }
+@media (hover: hover) { .settings-group > .language-settings:hover { background: var(--color-secondary); } }
+.language-choices { display: grid; }
+.language-choice { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); inline-size: 100%; min-inline-size: 0; min-block-size: var(--control-height-lg); padding: var(--space-2) var(--space-1); border: 0; border-block-start: var(--border-hairline) solid var(--color-line); background: transparent; color: var(--color-ink); font: inherit; font-size: var(--text-base); font-weight: 600; text-align: start; }
+.language-choice:first-child { border-block-start: 0; }
+.language-choice-label { min-inline-size: 0; overflow-wrap: anywhere; }
+.language-choice-check { display: grid; flex: 0 0 auto; color: var(--color-primary); }
+.language-choice[aria-pressed="true"] { font-weight: 700; }
+.language-choice:focus-visible { box-shadow: inset 0 0 0 0.125rem var(--color-primary); }
+@media (hover: hover) { .language-choice:hover { background: var(--color-secondary); } }
 .theme-options:has(> [data-theme-option]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 [data-theme-option="system"] { grid-column: 1 / -1; }
 .notation-options { grid-template-columns: minmax(0, 1fr); }

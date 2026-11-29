@@ -753,7 +753,7 @@ describe('the Settings groups (S11)', () => {
     renderApp(root, { locale: 'ko', languagePreference: 'ko' });
     openSettings(root);
 
-    expect(group('general')?.querySelector('.language-settings')).not.toBeNull();
+    expect(group('general')?.querySelector('button.language-settings[data-action="open-language-sheet"]')).not.toBeNull();
     expect(group('general')?.querySelector('.theme-settings [data-theme-option="dark"]')).not.toBeNull();
     expect(group('general')?.querySelector('.notation-settings')).not.toBeNull();
     expect(group('audio')?.querySelector('.calibration-settings input[name="microphone-calibration"]')).not.toBeNull();
@@ -765,8 +765,8 @@ describe('the Settings groups (S11)', () => {
     expect(group('data')?.querySelector('[data-action="request-delete-all-data"]')).not.toBeNull();
     expect(group('about')?.querySelector('[data-third-party-notices]')).not.toBeNull();
     expect(group('about')?.querySelector('[data-contact-link]')).not.toBeNull();
-    // The language, theme and notation come first, in this order.
-    const general = Array.from(group('general')?.querySelectorAll('fieldset') ?? [], (fieldset) => fieldset.className);
+    // The language row (redesign §12-8), then the theme and the notation, come first, in this order.
+    const general = Array.from(group('general')?.children ?? [], (part) => part.className).filter((name) => !name.includes('settings-group-title'));
     expect(general).toEqual(['language-settings', 'theme-settings', 'theme-settings notation-settings']);
   });
 
