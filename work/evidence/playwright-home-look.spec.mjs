@@ -167,14 +167,14 @@ test.describe('dark theme', () => {
   });
 });
 
-test('says where to start in a quiet line with an icon that looks like no field', async ({ page }) => {
+test('says where to start in a white plane with an icon that looks like no field', async ({ page }) => {
   await seed(page);
   await page.goto('/');
   const empty = page.locator('[data-resume-empty]');
   await expect(empty).toHaveText('곡을 추가하거나 그냥 불러 보세요');
   await entrancesEnded(page);
   const box = await look(empty);
-  expect({ background: box.background, borderWidth: box.borderWidth }).toEqual({ background: 'rgb(242, 244, 246)', borderWidth: '0px' });
+  expect({ background: box.background, borderWidth: box.borderWidth }).toEqual({ background: 'rgb(255, 255, 255)', borderWidth: '0px' });
   await expect(empty.locator('svg')).toHaveCount(1);
   await expect(page.locator('[data-resume-empty] input, input[data-resume-empty]')).toHaveCount(0);
 });

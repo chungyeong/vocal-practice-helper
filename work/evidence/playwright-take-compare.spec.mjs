@@ -361,13 +361,14 @@ test.describe('over the full screen result of a past take (seeded takes)', () =>
     expect(expected.map((line) => line.kind)).toEqual(['spot-fixed', 'spot-still']);
     const shown = await page.locator('[data-compare-change]').evaluateAll((items) => items.map((item) => ({
       kind: item.getAttribute('data-compare-change'),
-      mark: item.querySelector('.compare-change-mark').textContent,
+      mark: item.getAttribute('data-change-mark'),
+      drawn: item.querySelector('.compare-change-mark svg') !== null && item.querySelector('.compare-change-mark').textContent === '',
       text: item.querySelector('.compare-change-text').textContent
     })));
     const copy = takeCompareCopy('ko');
     expect(shown).toEqual([
-      { kind: 'spot-fixed', mark: '✓', text: `${expected[0].time} ${expected[0].note} — ${copy.spotFixed('', '', 'semitone', 'low').split('— ')[1]}` },
-      { kind: 'spot-still', mark: '▲', text: `${expected[1].time} ${expected[1].note} — ${copy.spotStill('', '', 'semitone', 'high').split('— ')[1]}` }
+      { kind: 'spot-fixed', mark: 'check', drawn: true, text: `${expected[0].time} ${expected[0].note} — ${copy.spotFixed('', '', 'semitone', 'low').split('— ')[1]}` },
+      { kind: 'spot-still', mark: 'up', drawn: true, text: `${expected[1].time} ${expected[1].note} — ${copy.spotStill('', '', 'semitone', 'high').split('— ')[1]}` }
     ]);
     expect(shown[0].text).toMatch(/^0:00 .* — 반음쯤 낮았던 곳이 맞았어요$/);
     expect(shown[1].text).toMatch(/^0:02 .* — 아직 반음쯤 높았어요$/);
@@ -577,7 +578,7 @@ const compareLook = (page) => page.evaluate(() => {
   const box = (selector) => element(selector).getBoundingClientRect();
   const graph = getComputedStyle(element('[data-compare-graph]'));
   const change = element('.compare-change-text');
-  const check = element('[data-change-mark="✓"] .compare-change-mark');
+  const check = element('[data-change-mark="check"] .compare-change-mark');
   return {
     graph: { height: Math.round(box('[data-compare-graph]').height), radius: graph.borderTopLeftRadius, background: graph.backgroundColor, border: graph.borderTopColor },
     cardRadius: getComputedStyle(element('[data-compare-card="now"]')).borderTopLeftRadius,

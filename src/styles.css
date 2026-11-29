@@ -53,6 +53,7 @@
   /* Wells, fields and secondary buttons of Practice, and a chosen part of a segmented strip. */
   --color-focus-well: #222b38;
   --color-focus-lit: #2f3a4b;
+  --color-focus-chosen: #22304a;
   --color-focus-text: #f7f8fa;
   --color-focus-muted: #bdc9d7;
   --color-focus-line: #5c7591;
@@ -590,8 +591,10 @@ h2 {
 .home-message, .my-songs-message, .practice-message, .sheet-message, .sheet-pending, .youtube-panel-message, .take-guide-message, .take-guide-saved, .practice-range-message, .range-message, .range-share-status, .warmup-message, .onboarding-message, .onboarding-denied, .result-message, .settings-message { font-size: var(--text-sm); }
 /* Redesign §4 "같은 역할 컴포넌트" (owner feedback 16): every empty state is this one card, a 24 px icon on the left and
    left-aligned text, at least two lines of text tall so a one-line and a two-line card are the same height. */
-.empty-state { display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; min-block-size: calc(2 * var(--text-sm) * var(--leading-body) + 2 * var(--space-4)); margin: 0; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--color-icon-well); color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); text-align: start; }
-.empty-state > svg { flex: 0 0 auto; inline-size: 24px; block-size: 24px; color: var(--color-primary); }
+.empty-state { display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; min-block-size: calc(2 * var(--text-sm) * var(--leading-body) + 2 * var(--space-4)); margin: 0; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--color-surface-raised); color: var(--color-ink-muted); font-size: var(--text-sm); line-height: var(--leading-body); text-align: start; }
+/* A raised card on the page grey is a plane (the open song's detail is page grey too); on a white sheet or plane it flips to the page grey so it still reads. */
+.bottom-sheet .empty-state, .history-ranges .empty-state, .settings-group .empty-state { background: var(--color-icon-well); }
+.empty-state > svg { flex: 0 0 auto; inline-size: 24px; block-size: 24px; color: var(--color-ink-tertiary); }
 .empty-state-text { min-inline-size: 0; overflow-wrap: anywhere; text-align: start; }
 .empty-state-text > p { margin: 0; }
 .recovery-section { display: grid; gap: var(--space-4); margin-block: var(--space-8); padding: var(--space-5); border: var(--border-hairline) solid var(--color-line-strong); border-radius: var(--radius-lg); background: var(--color-surface); }
@@ -982,6 +985,7 @@ input, select {
 .take-review-spot { display: grid; grid-template-columns: 2.25rem 1rem minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); inline-size: 100%; min-block-size: var(--control-height); padding: var(--space-1) 0; border: 0; border-block-end: var(--border-hairline) solid var(--color-line); border-radius: 0; background: transparent; color: var(--color-ink); font: inherit; font-size: var(--text-sm); text-align: start; }
 .take-review-spots li:last-child .take-review-spot { border-block-end: 0; }
 .take-review-spot[aria-current="true"] { font-weight: 600; }
+.take-review-spot .spot-symbol { display: grid; place-items: center; }
 .take-review-spot .spot-time { color: var(--color-ink-muted); font-variant-numeric: tabular-nums; }
 .take-review-spot .spot-text { min-inline-size: 0; white-space: nowrap; }
 .take-review-spot[data-spot-direction="low"] .spot-symbol, .take-review-spot[data-spot-direction="low"] .spot-word { color: var(--color-primary); }
@@ -1107,9 +1111,9 @@ button.compare-card { cursor: pointer; }
 .compare-changes ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .compare-changes li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); align-items: start; gap: var(--space-2); }
 .compare-change-text { font-size: var(--text-sm); line-height: var(--leading-body); overflow-wrap: anywhere; }
-.compare-change-mark { text-align: center; }
-.compare-changes li[data-change-mark="✓"] .compare-change-mark { color: var(--color-primary); }
-.compare-changes li[data-change-mark="▲"] .compare-change-mark { color: var(--color-review-high); }
+.compare-change-mark { display: grid; place-items: center; }
+.compare-changes li[data-change-mark="check"] .compare-change-mark { color: var(--color-primary); }
+.compare-changes li[data-change-mark="up"] .compare-change-mark { color: var(--color-review-high); }
 .compare-transport { position: sticky; inset-block-end: 0; display: flex; align-items: center; justify-content: space-around; gap: var(--space-4); padding: var(--space-3) 0 max(var(--space-3), calc(var(--below-controls) + var(--bottom-gap))); border-block-start: var(--border-hairline) solid var(--color-line); background: var(--color-page); }
 .compare-transport-button { display: grid; place-items: center; inline-size: var(--control-height); block-size: var(--control-height); border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
 .compare-transport-button[aria-pressed="true"] { color: var(--color-primary); }
@@ -1194,7 +1198,7 @@ button.compare-card { cursor: pointer; }
 .warmup-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .warmup-step { display: grid; gap: var(--space-1); min-inline-size: 0; }
 .warmup-step-bar { block-size: 0.25rem; border-radius: var(--radius-round); background: var(--color-line); }
-.warmup-step[data-state="done"] .warmup-step-bar { background: var(--color-range-comfort); }
+.warmup-step[data-state="done"] .warmup-step-bar { background: var(--color-focus-muted); }
 .warmup-step[data-state="current"] .warmup-step-bar { background: var(--color-primary); }
 .warmup-step[data-state="skipped"] .warmup-step-bar { background: transparent; border: var(--border-hairline) dashed var(--color-line); }
 .warmup-step-name { color: var(--color-ink-muted); font-size: 0.6875rem; text-align: center; overflow-wrap: anywhere; line-height: 1.2; }
@@ -1426,7 +1430,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 /* S4b 시안 (redesign-mockups/png/Sections.png): the chosen section chip is lit blue, the section card is a well without a
    frame, and the secondary buttons of the Practice sheets have no frame either. */
 .app-shell[data-view="practice"] .section-chip { border-color: transparent; background: var(--color-focus-well); }
-.app-shell[data-view="practice"] .section-chip[aria-pressed="true"] { border-color: var(--color-primary); background: #22304a; box-shadow: none; }
+.app-shell[data-view="practice"] .section-chip[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-focus-chosen); box-shadow: none; }
 .app-shell[data-view="practice"] .section-card { border: 0; background: var(--color-focus-well); }
 .app-shell[data-view="practice"] .section-card input { border: 0; background: var(--color-focus-card); }
 .app-shell[data-view="practice"] .sheet-body .button-secondary:not(.key-chip-pressed) { border-color: transparent; }
@@ -1486,8 +1490,6 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .history-row:focus-visible { box-shadow: inset 0 0 0 0.125rem var(--color-primary); }
 @media (hover: hover) { .history-row:hover { background: var(--color-page); } }
 .history-ranges { padding: var(--space-4) var(--space-3); border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
-/* Redesign §12-6: the note of a History without takes sits in a white plane, not in a well of the page's own grey. */
-.history-screen [data-history-empty] { background: var(--color-surface-raised); }
 /* The time sits beside the song on the first line, so the second line takes the whole row width in the card. */
 .history-row { row-gap: 0.125rem; }
 .history-row-text { display: contents; }
@@ -1527,7 +1529,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .compare-graph { border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
 .app-shell[data-view="practice"] .compare-graph { border-color: transparent; }
 .compare-change-text { font-size: 0.9375rem; font-weight: 700; }
-.compare-changes li[data-change-mark="✓"] .compare-change-mark { color: var(--color-review-better); }
+.compare-changes li[data-change-mark="check"] .compare-change-mark { color: var(--color-review-better); }
 .app-shell[data-view="practice"] .compare-listen-option { color: var(--color-ink-muted); }
 .app-shell[data-view="practice"] .compare-listen-option[aria-checked="true"] { background: var(--color-focus-lit); color: var(--color-ink); }
 
@@ -1607,7 +1609,7 @@ body:lang(ko) { letter-spacing: -0.02em; word-break: keep-all; }
 .onboarding-option-row { grid-template-columns: minmax(0, 1fr) auto; min-block-size: 4rem; border-color: transparent; background: transparent; }
 .onboarding-option-chevron { display: grid; color: var(--color-ink-muted); }
 .onboarding-earphone-card { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: var(--border-hairline) solid var(--color-plane-edge); border-radius: var(--radius-lg); background: var(--color-surface-raised); color: var(--color-ink); }
-.onboarding-earphone-card svg { flex: none; color: var(--color-primary); }
+.onboarding-earphone-card svg { flex: none; color: var(--color-ink-tertiary); }
 
 /* Redesign 2026-11 §4 S12 시안 (redesign-mockups/png/AdChoice.png): what the two choices mean sits in a quiet 12 px well;
    the two choices are equal blue buttons side by side while their names fit (one per line otherwise); the privacy

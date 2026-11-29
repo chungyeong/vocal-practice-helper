@@ -49,6 +49,7 @@ colors:
   focus-bar: "#151c26"
   focus-well: "#222b38"
   focus-lit: "#2f3a4b"
+  focus-chosen: "#22304a"
   focus-play: "#5b84f0"
   focus-text: "#f7f8fa"
   focus-muted: "#bdc9d7"
@@ -215,7 +216,7 @@ components:
     rounded: "{rounded.round}"
     padding: "0.0625rem 0.4375rem"
   empty-state:
-    backgroundColor: "{colors.surface}"
+    backgroundColor: "{colors.surface-raised}"
     textColor: "{colors.ink-muted}"
     rounded: "{rounded.lg}"
     padding: "1rem"
@@ -290,16 +291,16 @@ A cool neutral grey-and-white palette with one saturated blue, a pitch green and
 ### Neutral
 - **Cool Grey Ground** (`page`): the page of every light screen, and also the well colour (`surface`) of fields' grounds, icon wells and segmented tracks.
 - **Paper White** (`surface-raised`): every plane: lists, resume card, settings groups, sheets, tab bar.
-- **Ink** (`ink`), **Slate** (`ink-muted`), **Mist** (`ink-tertiary`): text in three steps; Mist is for bare line icons in start rows, sheet rows and the onboarding reasons.
+- **Ink** (`ink`), **Slate** (`ink-muted`), **Mist** (`ink-tertiary`): text in three steps; Mist is for bare line icons in start rows, sheet rows, the onboarding reasons and earphone card, and the empty-state icon.
 - **Hairline** (`line`): the divider between rows inside a plane and the top edge of the tab bar. **Strong Hairline** (`line-strong`): field borders, the sheet grab line, the "then" curve in the comparison.
 - **Scrim** (`scrim`): the sheet backdrop at 48 % in every theme.
 - Dark app theme: **Charcoal** (`dark-page`), **Graphite Plane** (`dark-surface-raised`), **Graphite Well** (`dark-surface`), with the `dark-` text, line and accent values.
 
 ### Stage
 - **Stage Black** (`focus-surface`): Practice and warm-up page, and the text colour on the stage's blue.
-- **Stage Card** (`focus-card`) for the lane, sheets and the YouTube panel; **Stage Bar** (`focus-bar`) for the transport; **Stage Well** (`focus-well`) for fields, steppers and secondary buttons; **Stage Lit** (`focus-lit`) for the chosen part of a segmented strip.
+- **Stage Card** (`focus-card`) for the lane, sheets and the YouTube panel; **Stage Bar** (`focus-bar`) for the transport; **Stage Well** (`focus-well`) for fields, steppers and secondary buttons; **Stage Lit** (`focus-lit`) for the chosen part of a segmented strip; **Stage Chosen** (`focus-chosen`) for the ground of the chosen section chip, the same in every app theme.
 - **Stage Blue** (`focus-play`): the play circle, the pause circle and every primary button on the stage, identical in every app theme.
-- **Stage Text** / **Stage Muted** / **Stage Line**, **Graph Blue** (`focus-graph`) for axes, playhead and untargeted pitch, **Reference Grey** (`focus-reference`) for the dashed reference lines, **Stage Status** for the status pill.
+- **Stage Text** / **Stage Muted** (also the finished steps of the warm-up progress bar, never green) / **Stage Line**, **Graph Blue** (`focus-graph`) for axes, playhead and untargeted pitch, **Reference Grey** (`focus-reference`) for the dashed reference lines, **Stage Status** for the status pill.
 
 ### Named Rules
 **The One Blue Rule.** Blue marks what you can press, what is chosen, or a YouTube source. It is never a decorative fill and never an icon tint on a non-interactive element.
@@ -381,7 +382,7 @@ Confident and plain: solid colour, no outline, no lift.
 - **Border:** none visible; rows inside are divided by a 1 px Hairline.
 - **Internal Padding:** rows carry their own 12–16 px insets; settings parts 16 × 12 px.
 - **Resume card:** song name 20/700, meta 13 px Slate, the latest take's real pitch line (32 px, Pitch Green, only when a take exists), then the wide primary button.
-- **Empty state:** one card for every empty list, a 24 px icon left of left-aligned 14 px text, at least two lines tall.
+- **Empty state:** one card for every empty list, a 24 px Mist icon left of left-aligned 14 px text, at least two lines tall; Paper White on the page grey, and the page grey on a white sheet or plane so it still reads.
 
 ### Inputs / Fields
 - **Style:** 44 px tall, 12 px corners, 1 px Strong Hairline border on Paper White, 15/400 text, 12 px side padding. In the add-song sheet the field sits on the page grey with a Hairline border; on the stage fields are borderless Stage Well.

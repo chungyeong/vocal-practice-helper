@@ -125,10 +125,10 @@ test('uses only the weights 400, 600 and 700 and draws no kicker line in My song
   expect(await page.locator('.kicker').count()).toBe(0);
 });
 
-test('says an empty list in a quiet well', async ({ page }) => {
+test('says an empty list in a white plane', async ({ page }) => {
   await openMySongs(page);
   const empty = await look(page.locator('[data-my-songs-empty]'));
-  expect(empty.background).toBe('rgb(242, 244, 246)');
+  expect(empty.background).toBe('rgb(255, 255, 255)');
   expect(empty.height).toBeGreaterThanOrEqual(56);
 });
 

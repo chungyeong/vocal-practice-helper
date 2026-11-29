@@ -4,7 +4,7 @@ import type { ChangeLine, CompareCard } from '../practice/take-compare';
 import { formatNoteName } from './note-notation';
 import { projectCompareGraph } from './pitch-chart';
 import { escapeAttribute, escapeHtml } from './practice-screen';
-import { curveRunMarkup, graphFrame, GRAPH_WIDTH } from './take-review-sheet';
+import { ARROW_UP_ICON, CHECK_ICON, curveRunMarkup, graphFrame, GRAPH_WIDTH } from './take-review-sheet';
 import { guideMarkup } from './take-guide-markup';
 import type { TakeCompareModel } from './take-compare-controller';
 
@@ -117,7 +117,7 @@ function changesMarkup(model: TakeCompareModel): string {
     return '';
   }
   const copy = takeCompareCopy(model.locale);
-  const items = model.changes.map((line) => `<li data-compare-change="${line.kind}" data-change-mark="${line.mark}"><span class="compare-change-mark" aria-hidden="true">${line.mark}</span><span class="compare-change-text">${escapeHtml(lineText(model, line))}</span></li>`).join('');
+  const items = model.changes.map((line) => `<li data-compare-change="${line.kind}" data-change-mark="${line.mark === '✓' ? 'check' : 'up'}"><span class="compare-change-mark" aria-hidden="true">${line.mark === '✓' ? CHECK_ICON : ARROW_UP_ICON}</span><span class="compare-change-text">${escapeHtml(lineText(model, line))}</span></li>`).join('');
   return `<section class="compare-changes" aria-label="${escapeAttribute(copy.changesTitle)}"><ul data-compare-changes>${items}</ul></section>`;
 }
 

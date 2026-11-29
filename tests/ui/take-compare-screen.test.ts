@@ -57,12 +57,34 @@ describe('the change lines of the layer', () => {
     const root = render(modelOf({ now, songTakes: [earlier, now] }));
 
     expect(Array.from(root.querySelectorAll('[data-compare-change]')).map((item) => [item.getAttribute('data-compare-change'), item.getAttribute('data-change-mark'), text(item, '.compare-change-mark'), text(item, '.compare-change-text')])).toEqual([
-      ['spot-fixed', '✓', '✓', '0:01 2옥 도 · C4 — 반음쯤 낮았던 곳이 맞았어요'],
-      ['spot-still', '▲', '▲', '0:03 2옥 도 · C4 — 아직 반음쯤 높았어요']
+      ['spot-fixed', 'check', '', '0:01 2옥 도 · C4 — 반음쯤 낮았던 곳이 맞았어요'],
+      ['spot-still', 'up', '', '0:03 2옥 도 · C4 — 아직 반음쯤 높았어요']
     ]);
   });
 
-  it('writes the long-note lines with their marks: a gain is ✓ and a loss is ▲', () => {
+  // DESIGN.md: no Unicode glyph is an icon. The marks are drawn SVG, hidden from assistive technology, so every line's
+  // accessible text is the sentence alone.
+  it('draws the marks as hidden SVG icons and writes none of the characters ✓ ▲ ▼ anywhere in the layer', () => {
+    const root = render(modelOf({ now, songTakes: [earlier, now] }));
+
+    expect(root.innerHTML).not.toMatch(/[✓▲▼]/u);
+    const marks = Array.from(root.querySelectorAll('.compare-change-mark'));
+    expect(marks).toHaveLength(2);
+    for (const mark of marks) {
+      expect(mark.getAttribute('aria-hidden')).toBe('true');
+      const icon = mark.querySelector('svg');
+      expect(icon?.getAttribute('aria-hidden')).toBe('true');
+      expect(icon?.getAttribute('stroke')).toBe('currentColor');
+      expect(icon?.getAttribute('viewBox')).toBe('0 0 24 24');
+    }
+    expect(marks[0].querySelector('svg')?.innerHTML).not.toBe(marks[1].querySelector('svg')?.innerHTML);
+    expect(Array.from(root.querySelectorAll('[data-compare-change]'), (item) => item.textContent?.trim())).toEqual([
+      '0:01 2옥 도 · C4 — 반음쯤 낮았던 곳이 맞았어요',
+      '0:03 2옥 도 · C4 — 아직 반음쯤 높았어요'
+    ]);
+  });
+
+  it('writes the long-note lines with their marks: a gain is a check and a loss an arrow up', () => {
     const reference = [{ timeSec: A, midi: 60 }, { timeSec: A + 2, midi: 62 }, { timeSec: A + 4, midi: 64 }, { timeSec: A + 6, midi: 66 }, { timeSec: A + 8, midi: null }];
     const notes = (id: string, createdAt: number, kinds: readonly ('ok' | 'low')[]) => {
       const rig = new TakeRig({ id, createdAt, reference, endSec: A + 8 });
@@ -75,11 +97,13 @@ describe('the change lines of the layer', () => {
     const lows = notes('then', 100, ['low', 'low', 'ok', 'ok']);
     const oks = notes('now', 300, ['ok', 'ok', 'ok', 'ok']);
     const gain = render(modelOf({ now: oks, songTakes: [lows, oks] }));
-    expect(Array.from(gain.querySelectorAll('[data-compare-change="long-notes"]')).map((item) => text(item, '.compare-change-mark'))).toEqual(['✓']);
+    expect(Array.from(gain.querySelectorAll('[data-compare-change="long-notes"]')).map((item) => item.getAttribute('data-change-mark'))).toEqual(['check']);
+    expect(gain.querySelector('[data-compare-change="long-notes"] .compare-change-mark svg')).not.toBeNull();
     expect(text(gain, '[data-compare-change="long-notes"] .compare-change-text')).toBe('긴 음 안정 2개 → 4개');
     const worse = notes('now', 300, ['low', 'low', 'low', 'low']);
     const loss = render(modelOf({ now: worse, songTakes: [oks.id === 'now' ? { ...oks, id: 'then', createdAt: 100 } : oks, worse] }));
-    expect(text(loss, '[data-compare-change="long-notes"] .compare-change-mark')).toBe('▲');
+    expect(loss.querySelector('[data-compare-change="long-notes"]')?.getAttribute('data-change-mark')).toBe('up');
+    expect(loss.querySelector('[data-compare-change="long-notes"] .compare-change-mark svg')).not.toBeNull();
     expect(text(loss, '[data-compare-change="long-notes"] .compare-change-text')).toBe('긴 음 안정 4개 → 0개');
   });
 

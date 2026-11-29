@@ -695,3 +695,33 @@ for (const colorScheme of ['light', 'dark']) {
     expect(look).toEqual({ shell: 'rgb(14, 17, 22)', start: 'rgb(91, 132, 240)', text: 'rgb(14, 17, 22)', kickers: 0 });
   });
 }
+
+// DESIGN.md Pitch Green Rule + Fixed Stage Rule: a finished step of the progress bar is the stage's muted neutral, never the
+// green of pitch, and the same in both app themes. A step is only finished by singing it for real, so the bar is read from a
+// finished step placed in the running warm-up's own bar.
+for (const colorScheme of ['light', 'dark']) {
+  test(`draws a finished step of the progress bar in the stage neutral in the ${colorScheme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await seedStore(page, { settings: { rangeTests: [WIDE_RANGE] } });
+    await page.goto('/');
+    await page.locator('[data-action="open-warmup-program"]').click();
+    await page.locator('[data-action="warmup-start"]').click();
+    await phase(page, 'breathing');
+    const bars = await page.evaluate(() => {
+      const steps = document.querySelector('.warmup-steps');
+      const color = (state) => {
+        const item = steps.firstElementChild.cloneNode(true);
+        item.setAttribute('data-state', state);
+        steps.append(item);
+        const value = getComputedStyle(item.querySelector('.warmup-step-bar')).backgroundColor;
+        item.remove();
+        return value;
+      };
+      return { done: color('done'), current: color('current'), todo: color('todo') };
+    });
+    // Stage Muted, which the dark app theme tunes slightly (#BDC9D7 / #C3CDDB) like every other stage text colour.
+    expect(bars.done).toBe(colorScheme === 'light' ? 'rgb(189, 201, 215)' : 'rgb(195, 205, 219)');
+    expect(bars.done).not.toBe(bars.todo);
+    expect(bars.done).not.toBe(bars.current);
+  });
+}
