@@ -914,6 +914,10 @@ beforeEach(() => {
 
 afterEach(() => {
   Reflect.deleteProperty(navigator, 'storage');
+  // The booted app lives on after its test (nothing disposes it) and shares the harness with the next one. A practice the
+  // test left playing, in a rest, would play its next pass into that test when the rest ends: a pass it never started,
+  // a take it never armed. Pausing ends the rest timer, so the old app stays quiet.
+  document.querySelector<HTMLElement>('[data-action="toggle-playback"][data-playback-state="playing"]')?.click();
   document.body.innerHTML = '';
   // Each boot installs main.ts's background listener on the shared jsdom document; a later test never hears an earlier app.
   addDocumentListener?.mockRestore();
@@ -5887,6 +5891,31 @@ describe('main.ts: the take of one repeat (redesign §6 R3-1)', () => {
 
       // The failed save deletes the pieces in the store first: about 0.25 s here, past the default 1 s wait on a loaded CI runner.
       await vi.waitFor(() => expect(practiceMessage(root)).toBe(expected), { timeout: 5_000 });
+    });
+  });
+
+  // Nothing disposes a booted app, so one that a test left in a rest would play its next pass into the test after it,
+  // and that test would see a pass, a take and a prepared recording it never made. The two tests run one after the other.
+  describe('an app left in a rest by the test before', () => {
+    it('is left in a rest of a song of two repeats', async () => {
+      harness.templates = [warmupTemplate(), songTemplate({ segment: SECTION, referencePitches: REFERENCE, loopCount: 2, restSeconds: 1 })];
+      const root = await boot();
+      await openSong(root);
+      await playSong(root);
+      endPass();
+      await settle();
+      expect(transport(root)).toBe('playing');
+    });
+
+    it('does not play its next pass into the next test when the rest ends', async () => {
+      await boot();
+      // Longer than the rest of the test before, so its timer has fired by now if it still runs.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1_300);
+      });
+
+      expect(harness.songPassEnds).toHaveLength(0);
+      expect(harness.recordingPrepares).toHaveLength(0);
     });
   });
 });
