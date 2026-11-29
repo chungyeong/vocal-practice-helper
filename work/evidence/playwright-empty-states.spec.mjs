@@ -48,7 +48,13 @@ const card = (locator) => locator.evaluate((element) => {
   const text = element.querySelector(':scope > .empty-state-text');
   const iconBox = icon?.getBoundingClientRect();
   const textBox = text?.getBoundingClientRect();
+  // The ground the card lies on: the first ancestor that paints one (the page when none does).
+  let backdrop = element.parentElement;
+  while (backdrop && getComputedStyle(backdrop).backgroundColor === 'rgba(0, 0, 0, 0)') {
+    backdrop = backdrop.parentElement;
+  }
   return {
+    backdrop: backdrop ? getComputedStyle(backdrop).backgroundColor : 'rgba(0, 0, 0, 0)',
     padding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft].join(' '),
     radius: style.borderTopLeftRadius,
     background: style.backgroundColor,
@@ -64,10 +70,10 @@ const card = (locator) => locator.evaluate((element) => {
 });
 
 /** Reads the eight empty states of a fresh app (and of a song with no sections and no takes) in one language at 390×844. */
-async function emptyStates(browser, locale) {
+async function emptyStates(browser, locale, colorScheme = 'light') {
   const read = {};
   const open = async (templates = []) => {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: 'light' });
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
     const page = await context.newPage();
     await page.route('**/catalog/mr-catalog.json', (route) => route.fulfill({ contentType: 'application/json', body: CATALOG_TEXT }));
     await seed(page, locale, templates);
@@ -118,16 +124,42 @@ for (const locale of ['ko', 'en']) {
     // Home's card is the one the owner chose (icon on the left, left-aligned text): every empty state matches it.
     expect(read.home.icon).toMatchObject({ width: 24, height: 24, left: 16 });
     expect(read.home).toMatchObject({ padding: '16px 16px 16px 16px', textAlign: 'start', textRightOfIcon: true, textLines: 1 });
-    const { height: homeHeight, textLines: _homeLines, ...homeLook } = read.home;
-    for (const [name, { height, textLines, ...look }] of Object.entries(read)) {
-      // Redesign §12-6: the note of a History without takes sits in a white plane; every other detail is the shared card's.
-      expect(look, name).toEqual(name === 'history' ? { ...homeLook, background: 'rgb(255, 255, 255)' } : homeLook);
+    const { height: homeHeight, textLines: _homeLines, background: _homeBackground, backdrop: _homeBackdrop, ...homeLook } = read.home;
+    for (const [name, { height, textLines, background: _background, backdrop: _backdrop, ...look }] of Object.entries(read)) {
+      // Every detail but the ground is the shared card's; the ground is checked against what it lies on, below.
+      expect(look, name).toEqual({ ...homeLook, icon: { ...homeLook.icon, color: look.icon.color } });
       // A card is two lines of text tall: one line or two give the same height, only a third line makes it taller.
       if (textLines <= 2) {
         expect(height, `${name}: ${textLines} lines`).toBe(homeHeight);
       } else {
         expect(height, `${name}: ${textLines} lines`).toBeGreaterThan(homeHeight);
       }
+    }
+  });
+}
+
+// DESIGN.md "Cards / Containers": the empty state is a plane. It is Paper White on the page grey and the page grey on a white
+// sheet or plane, so in every place and both themes its ground differs from the one it lies on; its icon is the tertiary ink
+// (the One Blue Rule: blue is for what is pressed).
+const INK_TERTIARY = { light: 'rgb(139, 149, 161)', dark: 'rgb(139, 139, 150)' };
+const RAISED = { light: 'rgb(255, 255, 255)', dark: 'rgb(32, 32, 39)' };
+const PAGE_GREY = { light: 'rgb(242, 244, 246)', dark: 'rgb(44, 44, 53)' };
+
+for (const colorScheme of ['light', 'dark']) {
+  test(`lays every empty state as a visible plane with a tertiary icon in the ${colorScheme} theme`, async ({ browser }) => {
+    const read = await emptyStates(browser, 'ko', colorScheme);
+    expect(Object.keys(read)).toHaveLength(8);
+    for (const [name, card] of Object.entries(read)) {
+      expect(card.background, `${name} ground`).not.toBe(card.backdrop);
+      expect(card.icon.color, `${name} icon`).toBe(INK_TERTIARY[colorScheme]);
+    }
+    // On the page: raised. On a white plane or sheet: the page grey.
+    for (const name of ['home', 'mySongs', 'history', 'sections', 'takes']) {
+      expect(read[name].backdrop, `${name} backdrop`).toBe(colorScheme === 'light' ? 'rgb(242, 244, 246)' : 'rgb(23, 23, 28)');
+      expect(read[name].background, `${name} ground`).toBe(RAISED[colorScheme]);
+    }
+    for (const name of ['mrSearch', 'historyRange', 'recordings']) {
+      expect(read[name].background, `${name} ground`).toBe(PAGE_GREY[colorScheme]);
     }
   });
 }

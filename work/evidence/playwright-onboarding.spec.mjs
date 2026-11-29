@@ -240,8 +240,9 @@ test.describe('the look of step 3', () => {
       expect({ background: row.background, icon: row.icon, chevron: row.chevron }).toEqual({ background: 'rgba(0, 0, 0, 0)', icon: null, chevron: true });
       expect(row.height).toBeGreaterThanOrEqual(44);
     }
-    const earphone = await page.locator('[data-onboarding-earphone]').evaluate((element) => ({ background: getComputedStyle(element).backgroundColor, icon: element.querySelector('svg') !== null }));
-    expect(earphone).toEqual({ background: 'rgb(255, 255, 255)', icon: true });
+    const earphone = await page.locator('[data-onboarding-earphone]').evaluate((element) => ({ background: getComputedStyle(element).backgroundColor, icon: element.querySelector('svg') !== null, iconColor: getComputedStyle(element.querySelector('svg')).color }));
+    // The One Blue Rule: the icon is decoration, so it is the tertiary ink, not the action blue.
+    expect(earphone).toEqual({ background: 'rgb(255, 255, 255)', icon: true, iconColor: 'rgb(139, 149, 161)' });
   });
 
   test('takes a press anywhere on a card: the right end of the warm-up card opens the warm-up program', async ({ page }) => {

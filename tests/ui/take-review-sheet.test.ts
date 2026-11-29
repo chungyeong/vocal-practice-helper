@@ -92,13 +92,32 @@ describe('the off-target spots list', () => {
     expect(text(rows[0], '[data-spot-name]')).toBe('2옥 도 · C4');
     expect(text(rows[0], '[data-spot-word]')).toBe('반음쯤 낮았어요');
     expect(rows[0].getAttribute('data-spot-direction')).toBe('low');
-    expect(text(rows[0], '[data-spot-symbol]')).toBe('▼');
+    expect(rows[0].querySelector('[data-spot-symbol] svg')).not.toBeNull();
     expect(text(rows[1], '[data-spot-word]')).toBe('반음쯤 높았어요');
-    expect(text(rows[1], '[data-spot-symbol]')).toBe('▲');
+    expect(rows[1].querySelector('[data-spot-symbol] svg')).not.toBeNull();
+    expect(rows[0].querySelector('[data-spot-symbol] svg')?.innerHTML).not.toBe(rows[1].querySelector('[data-spot-symbol] svg')?.innerHTML);
     expect(rows[1].getAttribute('data-spot-direction')).toBe('high');
     expect(text(rows[1], '[data-spot-time]')).toBe('0:02');
     expect(text(rows[2], '[data-spot-word]')).toBe('다른 음이었어요');
     expect(rows[2].getAttribute('data-spot-direction')).toBe('low');
+  });
+
+  // DESIGN.md: no Unicode glyph is an icon. The symbols are drawn SVG, hidden from assistive technology; a spot button's
+  // accessible name is its own label or its words, never a triangle.
+  it('draws the spot symbols as hidden SVG icons and writes none of the characters ▲ ▼ in the sheet', () => {
+    const root = render(modelOf(reviewOf(THREE)));
+
+    expect(root.innerHTML).not.toMatch(/[▲▼]/u);
+    const symbols = Array.from(root.querySelectorAll('[data-spot-symbol]'));
+    expect(symbols).toHaveLength(3);
+    for (const symbol of symbols) {
+      expect(symbol.getAttribute('aria-hidden')).toBe('true');
+      expect(symbol.textContent).toBe('');
+      const icon = symbol.querySelector('svg');
+      expect(icon?.getAttribute('aria-hidden')).toBe('true');
+      expect(icon?.getAttribute('stroke')).toBe('currentColor');
+    }
+    expect(root.querySelector('[data-review-spot]')?.textContent).toBe('0:002옥 도 · C4 — 반음쯤 낮았어요');
   });
 
   it('names the note as the screen notation says, and by letter outside Korean', () => {
@@ -200,6 +219,9 @@ describe('the graph, the long notes and the details', () => {
     const root = render(modelOf(reviewTake(rig.take())));
     expect(text(root, '[data-review-long-notes]')).toBe('긴 음 2개 중 1개 안정적이었어요');
     expect(text(root, '[data-review-droop]')).toBe('0:00 끝에서 처졌어요');
+    expect(root.querySelector('[data-note-mark="droop"] svg')).not.toBeNull();
+    expect(root.querySelector('[data-note-mark="droop"]')?.textContent).toBe('');
+    expect(root.innerHTML).not.toMatch(/[▲▼]/u);
   });
 
   // Redesign §12-6: the long-note marks are drawn icons, never the characters ✓ and •.

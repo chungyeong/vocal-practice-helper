@@ -61,7 +61,10 @@ const GRAPH_RIGHT_MARGIN = 8;
 const PLAY_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
 const STOP_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>';
 /** The marks of the long-note line (redesign §12-6): a check when every long note held, a dot when some did not. */
-const CHECK_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+export const CHECK_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+/** The direction marks of a spot (up is high, down is low) and of a change in the comparison, drawn like the check beside them. */
+export const ARROW_UP_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5.5 11.5L12 5l6.5 6.5"/></svg>';
+export const ARROW_DOWN_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5.5 12.5L12 19l6.5-6.5"/></svg>';
 const DOT_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="4"/></svg>';
 
 export function takeReviewSheetMarkup(model: TakeReviewModel): string {
@@ -164,7 +167,7 @@ function spotRowMarkup(model: TakeReviewModel, spot: OffSpot, index: number): st
   const name = formatNoteName(spot.targetMidi, { locale: model.locale, notation: model.notation });
   const label = model.canPlay ? ` aria-label="${escapeHtml(playing ? copy.stopPlaying : copy.playFrom(time))}"` : '';
   const play = model.canPlay ? `<span class="spot-play" data-spot-play data-icon="${playing ? 'stop' : 'play'}">${playing ? STOP_ICON : PLAY_ICON}</span>` : '';
-  const symbol = spot.direction === 'high' ? '▲' : '▼';
+  const symbol = spot.direction === 'high' ? ARROW_UP_ICON : ARROW_DOWN_ICON;
   return `<li><button class="take-review-spot" type="button" data-action="review-spot" data-review-spot data-spot-index="${index}" data-spot-direction="${spot.direction}" data-spot-playing="${playing}" aria-current="${model.selectedSpot === index}"${label}>`
     + `<span class="spot-time" data-spot-time>${time}</span><span class="spot-symbol" data-spot-symbol aria-hidden="true">${symbol}</span>`
     + `<span class="spot-text"><span data-spot-name>${escapeHtml(name)}</span> — <span class="spot-word" data-spot-word>${escapeHtml(copy.spotWord(spot.step, spot.direction))}</span></span>${play}</button></li>`;
@@ -179,7 +182,7 @@ function longNotesMarkup(model: TakeReviewModel): string {
   // Rows in the columns of the spot rows: the mark sits under the spot symbols, a check only when every long note held.
   const row = (mark: string, kind: string, text: string, attribute: string) => `<li class="take-review-note-row"><span class="spot-time"></span><span class="note-mark" data-note-mark="${kind}" aria-hidden="true">${mark}</span><p ${attribute}>${escapeHtml(text)}</p></li>`;
   const steady = notes.steady === notes.counted ? row(CHECK_ICON, 'steady', copy.longNotes(notes.counted, notes.steady), 'data-review-long-notes') : row(DOT_ICON, 'mixed', copy.longNotes(notes.counted, notes.steady), 'data-review-long-notes');
-  const droop = notes.firstDroop ? row('▼', 'droop', copy.droop(formatReviewTime(notes.firstDroop.offsetSec)), 'data-review-droop') : '';
+  const droop = notes.firstDroop ? row(ARROW_DOWN_ICON, 'droop', copy.droop(formatReviewTime(notes.firstDroop.offsetSec)), 'data-review-droop') : '';
   return `<ul class="take-review-long-notes">${steady}${droop}</ul>`;
 }
 
