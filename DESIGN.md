@@ -426,3 +426,4 @@ The lane is a borderless 20 px Stage Card filling the remaining height: a large 
 - **Don't** use weights 500 or 800, or the browser's `bolder`.
 - **Don't** use blue as decoration or green for anything but pitch.
 - **Don't** give planes or buttons a shadow at rest or on hover.
+- **Exception:** the range share card (`src/share/range-card.ts`, spec 12-9) is a share graphic outside the app, so it may use gradients, glow and a violet accent; none of that enters an app screen.
