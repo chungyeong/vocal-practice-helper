@@ -5007,6 +5007,37 @@ export function shareCopy(locale: AppLocale): ShareCopy {
   return shareMessages[locale];
 }
 
+/** The words of the song comparison on the range card (redesign 12-9). The benchmark songs are Korean songs, so only Korean has them. */
+export interface RangeSongCopy {
+  /** The song title in quotes: the first line of the headline. */
+  quotedTitle(title: string): string;
+  /** The second line of the headline. */
+  reachLine: string;
+  /** The first words of the share text: the quoted title and what it says. */
+  shareLead(title: string): string;
+  nextLabel: string;
+  /** How far the next song's top note is above the singer's, in the karaoke unit 키 (one 키 is one semitone). */
+  nextKey(semitones: number): string;
+  /** The line when the singer reaches the highest benchmark song and no song is above. */
+  highestLine: string;
+}
+
+const rangeSongMessages: Partial<Record<AppLocale, RangeSongCopy>> = {
+  ko: {
+    quotedTitle: (title) => `'${title}'`,
+    reachLine: '최고음까지 닿아요',
+    shareLead: (title) => `'${title}' 최고음까지 닿아요!`,
+    nextLabel: '다음 도전',
+    nextKey: (semitones) => `+${semitones}키`,
+    highestLine: '기준곡 중 가장 높은 곡까지'
+  }
+};
+
+/** The song comparison words of a language, or null when the language has none (every language but Korean). */
+export function rangeSongCopy(locale: AppLocale): RangeSongCopy | null {
+  return rangeSongMessages[locale] ?? null;
+}
+
 export interface TakeShareCopy {
   /** The progress text while the take video is made; `percent` is 0–100. */
   making: (percent: number) => string;

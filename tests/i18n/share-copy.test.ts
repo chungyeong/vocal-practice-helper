@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APP_LOCALES, rangeTestCopy, shareCopy, type AppLocale } from '../../src/i18n/catalog';
+import { APP_LOCALES, rangeSongCopy, rangeTestCopy, shareCopy, type AppLocale } from '../../src/i18n/catalog';
 
 // redesign-2026-11.md §6 "공유 개정" (공통 S1, 음역 카드): the share words in six languages.
 const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
@@ -92,6 +92,25 @@ describe('the share copy', () => {
       expect(copy.shareAction, locale).not.toBe(english.shareAction);
       expect(copy.failed, locale).not.toBe(english.failed);
       expect(copy.rangeCardTitle, locale).not.toBe(english.rangeCardTitle);
+    }
+  });
+});
+
+describe('the song comparison words of the range card (redesign 12-9)', () => {
+  it('words the Korean lines as the SDD says', () => {
+    const copy = rangeSongCopy('ko');
+    expect(copy?.quotedTitle('너를 위해')).toBe("'너를 위해'");
+    expect(copy?.reachLine).toBe('최고음까지 닿아요');
+    expect(copy?.shareLead('너를 위해')).toBe("'너를 위해' 최고음까지 닿아요!");
+    expect(copy?.nextLabel).toBe('다음 도전');
+    expect(copy?.nextKey(2)).toBe('+2키');
+    expect(copy?.nextKey(1)).toBe('+1키');
+    expect(copy?.highestLine).toBe('기준곡 중 가장 높은 곡까지');
+  });
+
+  it('has the words in Korean only, because the benchmark songs are Korean songs', () => {
+    for (const locale of NON_KOREAN) {
+      expect(rangeSongCopy(locale), locale).toBeNull();
     }
   });
 });

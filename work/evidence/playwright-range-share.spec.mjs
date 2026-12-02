@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer';
 import { shareCopy } from '../../src/i18n/catalog.ts';
 import { rangeCardKeyRect, rangeCardLayout } from '../../src/share/range-card.ts';
 import { PLAY_STORE_URL } from '../../src/share/share-port.ts';
+import { SONG_PEAKS } from '../../src/share/song-peaks.ts';
 import { bottomGapProblems } from './bottom-inset.mjs';
 
 // Redesign 2026-11 "공유 개정" (공통 S1, 음역 카드) in the production build: the share button of the range test result S10
@@ -16,9 +17,10 @@ const LOCALES = [['ko', 'ko-KR'], ['en', 'en-US'], ['ja', 'ja-JP'], ['zh-CN', 'z
 const G3 = 196;
 const G4 = 392;
 const A4 = 440;
-// The colours of the card (src/share/range-card.ts): the comfort blue and the amber of the note sung with effort.
-const BLUE = [91, 132, 240, 255];
-const AMBER = [240, 177, 62, 255];
+// The colours of the card (src/share/range-card.ts): the white of a comfortable key and of the tick under the reached song's top
+// note, and the amber of the note sung with effort.
+const LIT = [255, 255, 255, 255];
+const AMBER = [255, 200, 87, 255];
 
 function createWavBytes(durationSec, frequencyHz, sampleRate = 8_000) {
   const samples = sampleRate * durationSec;
@@ -278,8 +280,31 @@ function localDay() {
   return `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
 }
 
-// The range found by the two stages above, as the card draws it: G3 to G4 comfortable, A4 with effort.
-const MEASURED = { comfortLow: 55, comfortHigh: 67, measuredAt: Date.now() };
+// The range found by the two stages above, as the card draws it: G3 to G4 comfortable, A4 with effort. The songs of the Korean card
+// rotate with the time of the measurement, so the test reads that time from the saved result before it builds the layout.
+const MEASURED = { comfortLow: 55, comfortHigh: 67 };
+
+/** The measuredAt of the newest range test saved in the page's IndexedDB (the result is saved when it opens). */
+async function storedMeasuredAt(page) {
+  await expect.poll(() => readMeasuredAt(page), { timeout: 15_000 }).not.toBeNull();
+  return readMeasuredAt(page);
+}
+
+function readMeasuredAt(page) {
+  return page.evaluate(() => new Promise((resolve, reject) => {
+    const opening = indexedDB.open('vocal-practice-helper');
+    opening.addEventListener('error', () => reject(opening.error));
+    opening.addEventListener('success', () => {
+      const database = opening.result;
+      const reading = database.transaction('appSettings').objectStore('appSettings').get('app-settings');
+      reading.addEventListener('success', () => {
+        database.close();
+        resolve(reading.result?.rangeTests?.[0]?.measuredAt ?? null);
+      });
+      reading.addEventListener('error', () => reject(reading.error));
+    });
+  }));
+}
 
 /** The middle of a key's lower part, below the black keys; a black key is read in its middle. */
 function keyPoint(layout, midi) {
@@ -288,13 +313,18 @@ function keyPoint(layout, midi) {
   return [rect.x + rect.width / 2, black ? rect.y + rect.height / 2 : rect.y + rect.height - 40];
 }
 
+/** The middle of the tick the card puts under the key of the reached song's top note. */
+function tickPoint(layout) {
+  return [layout.tick.x, layout.tick.y + layout.tick.height - 4];
+}
+
 test.describe('the card the app shares', () => {
-  test('is a 1080×1920 PNG with the comfortable keys blue, the note sung with effort amber and the link in the text once', async ({ page }) => {
+  test('is a 1080×1920 PNG with the comfortable keys white, the note sung with effort amber, the song reached by the note with effort ticked and the link in the text once', async ({ page }) => {
     test.setTimeout(60_000);
     await fakeShare(page);
     await page.setViewportSize({ width: 360, height: 800 });
     await openFromSettings(page, 'ko-KR', { strain: true });
-    const layout = rangeCardLayout({ test: { ...MEASURED, strainHigh: 69 }, locale: 'ko', notation: 'both' });
+    const layout = rangeCardLayout({ test: { ...MEASURED, measuredAt: await storedMeasuredAt(page), strainHigh: 69 }, locale: 'ko', notation: 'both' });
     expect(layout.stripLow).toBe(48);
     expect(layout.stripHigh).toBe(72);
 
@@ -306,7 +336,7 @@ test.describe('the card the app shares', () => {
     // Comfortable: both ends, a middle key and a black key. Outside: below and above the range. Strain: A4.
     const inside = [55, 60, 64, 67, 56];
     const outside = [50, 54, 68, 71, 72];
-    const points = [...inside, ...outside, 69].map((midi) => keyPoint(layout, midi));
+    const points = [...[...inside, ...outside, 69].map((midi) => keyPoint(layout, midi)), tickPoint(layout)];
     const card = await readSharedCard(page, points);
 
     expect(card.count).toBe(1);
@@ -317,14 +347,19 @@ test.describe('the card the app shares', () => {
     const header = Buffer.from(card.header);
     expect([header.readUInt32BE(16), header.readUInt32BE(20)]).toEqual([1080, 1920]);
     expect([card.imageWidth, card.imageHeight]).toEqual([1080, 1920]);
-    inside.forEach((midi, index) => expect(card.pixels[index], `key ${midi} is comfortable`).toEqual(BLUE));
+    inside.forEach((midi, index) => expect(card.pixels[index], `key ${midi} is comfortable`).toEqual(LIT));
     outside.forEach((midi, index) => {
       const pixel = card.pixels[inside.length + index];
-      expect(pixel, `key ${midi} is outside the range`).not.toEqual(BLUE);
+      expect(pixel, `key ${midi} is outside the range`).not.toEqual(LIT);
       expect(pixel, `key ${midi} is not the strain key`).not.toEqual(AMBER);
     });
     expect(card.pixels[inside.length + outside.length], 'key 69 is the strain key').toEqual(AMBER);
+    // The note sung with effort (A4) reaches one of the A4 songs, by the time of the measurement: its tick is white under the key.
+    const title = layout.songs.reached.title;
+    expect(SONG_PEAKS.filter((entry) => entry.topMidi === 69).map((entry) => entry.title)).toContain(title);
+    expect(card.pixels[inside.length + outside.length + 1], 'the tick of the reached song').toEqual(LIT);
     expect(card.text.split(PLAY_STORE_URL)).toHaveLength(2);
+    expect(card.text.startsWith(`'${title}' 최고음까지 닿아요! 내 편한 음역: `)).toBe(true);
     expect(card.text).toContain('1옥 솔 · G3 ~ 2옥 솔 · G4');
   });
 
@@ -338,12 +373,37 @@ test.describe('the card the app shares', () => {
     await shareButton(page).click();
     await expect.poll(() => page.evaluate(() => window.__shared.length), { timeout: 15_000 }).toBe(1);
 
-    const layout = rangeCardLayout({ test: { ...MEASURED, strainHigh: null }, locale: 'ko', notation: 'both' });
+    const layout = rangeCardLayout({ test: { ...MEASURED, measuredAt: await storedMeasuredAt(page), strainHigh: null }, locale: 'ko', notation: 'both' });
     const card = await readSharedCard(page, [keyPoint(layout, 67), keyPoint(layout, 69)]);
-    expect(card.pixels[0]).toEqual(BLUE);
+    expect(card.pixels[0]).toEqual(LIT);
     expect(card.pixels[1]).not.toEqual(AMBER);
-    expect(card.pixels[1]).not.toEqual(BLUE);
+    expect(card.pixels[1]).not.toEqual(LIT);
     expect(card.text.split(PLAY_STORE_URL)).toHaveLength(2);
+    // Without a note sung with effort the highest comfortable note (G4) is compared: 사랑합니다 is the G4 song.
+    expect(layout.songs.reached.title).toBe('사랑합니다');
+    expect(card.text.startsWith("'사랑합니다' 최고음까지 닿아요! 내 편한 음역: ")).toBe(true);
+  });
+
+  test('has the range only, no song line and no tick, with the app name on the stub, in a language other than Korean', async ({ page }) => {
+    test.setTimeout(60_000);
+    await fakeShare(page);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await openFromSettings(page, 'en-US', { strain: true });
+
+    await shareButton(page).click();
+    await expect.poll(() => page.evaluate(() => window.__shared.length), { timeout: 15_000 }).toBe(1);
+
+    const layout = rangeCardLayout({ test: { ...MEASURED, measuredAt: await storedMeasuredAt(page), strainHigh: 69 }, locale: 'en', notation: 'both' });
+    expect(layout.tick).toBeNull();
+    expect(layout.stub).toBe('brand');
+    // Where the Korean card puts the tick (below the band) the English card has none: no white there.
+    const key = rangeCardKeyRect(layout, 69);
+    const card = await readSharedCard(page, [keyPoint(layout, 67), keyPoint(layout, 69), [key.x + key.width / 2, layout.band.y + layout.band.height + 30]]);
+    expect(card.pixels[0]).toEqual(LIT);
+    expect(card.pixels[1]).toEqual(AMBER);
+    expect(card.pixels[2]).not.toEqual(LIT);
+    expect(card.text).toBe(`${shareCopy('en').rangeShareText('G3 ~ G4')} ${PLAY_STORE_URL}`);
+    expect(card.text).not.toMatch(/[ㄱ-ㅎㅏ-ㅣ가-힣]/);
   });
 
   test('is downloaded with its file name, and the result says the image was saved, where files cannot be shared', async ({ page }) => {
@@ -394,10 +454,15 @@ test.describe('the share in the Android app', () => {
 
     await shareButton(page).click();
 
-    await expect.poll(() => nativeCalls(page), { timeout: 15_000 }).toEqual(['Filesystem.rmdir', 'Filesystem.writeFile', 'Share.share']);
+    // The card is a PNG of about a megabyte or more: the share port writes it in chunks, the first with writeFile and the rest with appendFile.
+    await expect.poll(async () => (await nativeCalls(page)).at(-1), { timeout: 15_000 }).toBe('Share.share');
+    const calls = await nativeCalls(page);
+    expect(calls.slice(0, 2)).toEqual(['Filesystem.rmdir', 'Filesystem.writeFile']);
+    expect(calls.slice(2, -1).every((call) => call === 'Filesystem.appendFile')).toBe(true);
     const native = await page.evaluate(() => window.__native);
-    expect(native[2].options.files).toEqual([`file:///cache/share/vocal-drill-range-${localDay()}.png`]);
-    expect(native[2].options.text.split(PLAY_STORE_URL)).toHaveLength(2);
+    const shared = native[native.length - 1];
+    expect(shared.options.files).toEqual([`file:///cache/share/vocal-drill-range-${localDay()}.png`]);
+    expect(shared.options.text.split(PLAY_STORE_URL)).toHaveLength(2);
   });
 
   // The app hands the abort signal of the result to the share port: a result closed while the file is being written shares nothing.
