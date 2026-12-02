@@ -324,6 +324,8 @@ test('keeps the Home title, the tiles, the tabs and the My songs heading on one 
     problems.push(...(await oneLineProblems(page, ['#my-songs-title > span', '.tab-button > span'])).map((problem) => `${locale} my songs: ${problem}`));
     await tab(page, 'open-history').click();
     await expect(page.locator('[data-history-screen]')).toBeVisible();
+    // The count meta appears once the stored takes are read (redesign §12-6); measure the title after it is there.
+    await expect(page.locator('#history-title .tab-title-meta')).toBeVisible();
     problems.push(...(await oneLineProblems(page, ['#history-title > span', '#history-title .tab-title-meta', '.tab-button > span', '.history-ranges .tab-section-title', '.history-ranges .button'])).map((problem) => `${locale} history: ${problem}`));
     await tab(page, 'open-home').click();
   }
