@@ -2,20 +2,20 @@ import { test, expect } from '@playwright/test';
 import { entrancesEnded } from './entrances.mjs';
 import { readFileSync } from 'node:fs';
 import { mrCatalogCopy } from '../../src/i18n/catalog.ts';
+import { CATALOG_URL, dateInDays, fixtureCatalogText, serveCatalog } from './mr-catalog-route.mjs';
 
-// Redesign 2026-11 §7 "R2-3 구현 기준" in the production build with the test list of tests/fixtures/mr-catalog.json
-// (playwright.config.ts builds with VOCAL_DRILL_MR_CATALOG): the entry under the link row of the add-song sheet, the
+// Redesign 2026-11 §7 "R2-3 구현 기준" and "R2-3d" in the production build with the test list of tests/fixtures/mr-catalog.json
+// (dated by the day it runs, see mr-catalog-route.mjs): the entry under the link row of the add-song sheet, the
 // list screen it opens, and what only a browser can show: rows of 44 px or more, a title cut to one line, only the
 // sheet body scrolling, a Korean composition that keeps the search field, the copy at 320 and 360 px in six
 // languages, the YouTube search opened outside the app, and back one step at a time. The list is served by a route:
-// the build never ships the file (public/ has none), so a request of it is answered here.
+// the build never ships the file and the app reads it from its own Pages project, so a request of it is answered here.
 
-const FIXTURE_TEXT = readFileSync(new URL('../../tests/fixtures/mr-catalog.json', import.meta.url), 'utf8');
+const FIXTURE_TEXT = fixtureCatalogText();
 const FIXTURE = JSON.parse(FIXTURE_TEXT);
 // The list shows only the songs with a video (owner feedback 2026-11-22); the fixture has one song without.
 const LINKED = FIXTURE.items.filter((item) => item.videoId !== undefined);
 const VIDEO = 'dQw4w9WgXcQ';
-const CATALOG_URL = '**/catalog/mr-catalog.json';
 const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'es'];
 const LANGUAGE_TAGS = { ko: 'ko-KR', en: 'en-US', ja: 'ja-JP', 'zh-CN': 'zh-CN', 'zh-TW': 'zh-TW', es: 'es-ES' };
 const FAKE_API = readFileSync(new URL('./fake-youtube-iframe-api.js', import.meta.url), 'utf8');
@@ -55,23 +55,13 @@ async function routeYouTube(page) {
   await page.route('https://www.youtube.com/oembed?**', (route) => route.fulfill({ status: 404, headers: { 'Access-Control-Allow-Origin': '*' }, body: 'Not Found' }));
 }
 
-/** Answers the list file with the body, counting every request of it. */
-async function serveCatalog(page, body = FIXTURE_TEXT, status = 200) {
-  const served = { requests: 0 };
-  await page.route(CATALOG_URL, (route) => {
-    served.requests += 1;
-    return route.fulfill({ status, contentType: 'application/json', body });
-  });
-  return served;
-}
-
 /** A list of 500 songs with a video: the first with a title and an artist too long for one line (and within the 80 characters the file allows), the next two with no artist. */
 function longCatalog() {
   const items = Array.from({ length: 500 }, (_, index) => ({ title: `Song number ${index + 1}`, artist: `Artist ${index + 1}`, videoId: VIDEO }));
   items[0] = { title: 'A title that is far too long to fit on one line of a narrow phone screen', artist: 'An artist whose name is also very long indeed, to be cut as well', videoId: VIDEO };
   items[1] = { title: 'A song with no artist', artist: '', videoId: VIDEO };
   items[2] = { title: 'Another song with no artist', artist: '', videoId: VIDEO };
-  return JSON.stringify({ version: 1, updated: '2026-11-14', items });
+  return JSON.stringify({ version: 1, updated: '2026-11-14', checked: dateInDays(), items });
 }
 
 const sheetLayer = (page) => page.locator('[data-sheet-layer="add-song"]');
@@ -271,6 +261,30 @@ test('says the list could not be loaded when the file is not a list, and reads a
   expect(served.requests).toBe(1);
 });
 
+test('reads the list from the Pages project with no credentials, and counts its 30 days from the day it was checked', async ({ page }) => {
+  const requests = [];
+  page.on('request', (request) => {
+    if (request.url() === CATALOG_URL) {
+      requests.push(request);
+    }
+  });
+  await serveCatalog(page, fixtureCatalogText(dateInDays(-30)));
+  await openList(page);
+
+  expect(requests).toHaveLength(1);
+  expect(await requests[0].headerValue('cookie')).toBeNull();
+  await expect(rows(page)).toHaveCount(LINKED.length);
+
+  await page.unroute(CATALOG_URL);
+  await serveCatalog(page, fixtureCatalogText(dateInDays(-31)));
+  await page.reload();
+  await page.locator('[data-action="open-youtube-link-sheet"]').click();
+  await entry(page).click();
+
+  await expect(page.locator('[data-mr-catalog-status]')).toHaveText(mrCatalogCopy('ko').loadFailed);
+  await expect(rows(page)).toHaveCount(0);
+});
+
 /** The copy checks, as the other specs make them: one line with 12 px to spare for labels, inside the box for text that wraps. */
 function textFitProblems(page, { oneLine = [], wraps = [] }) {
   return page.evaluate(({ oneLineSelectors, wrapSelectors }) => {
@@ -381,7 +395,7 @@ for (const locale of LOCALES) {
     const gate = new Promise((resolve) => { release = resolve; });
     await page.route(CATALOG_URL, async (route) => {
       await gate;
-      await route.fulfill({ contentType: 'application/json', body: FIXTURE_TEXT });
+      await route.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: FIXTURE_TEXT });
     });
 
     await openHomeSheet(page);

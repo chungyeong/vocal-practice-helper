@@ -1,8 +1,8 @@
 node_modules/
 dist/
 dist-e2e/
-dist-e2e-real/
 test-results/
+catalog-site/mr-catalog.json
 .native-build/
 android/.gradle/
 android/build/

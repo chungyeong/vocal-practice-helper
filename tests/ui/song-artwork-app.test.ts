@@ -14,9 +14,13 @@ const VIDEO_B = 'LoveWinsAll';
 const VIDEO_C = 'Dynamite_01';
 const thumbnailUrl = (id: string) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
 
+// Checked today, so the list is one the app uses (redesign §7 R2-3d): a test list is never dated by a fixed date.
+const TODAY = new Date();
+const CHECKED = `${TODAY.getFullYear()}-${String(TODAY.getMonth() + 1).padStart(2, '0')}-${String(TODAY.getDate()).padStart(2, '0')}`;
 const CATALOG: MrCatalog = {
   version: 1,
-  updated: '2026-11-14',
+  updated: CHECKED,
+  checked: CHECKED,
   items: [
     { title: '가을 아침', artist: '아이유', videoId: 'CatalogAAA1' },
     { title: '밤편지', artist: '아이유', videoId: 'CatalogBBB2' }
@@ -546,7 +550,7 @@ describe('YouTube thumbnails on Home and My songs (redesign §12-3, app level)',
     });
 
     it.each(['home', 'my-songs'] as const)('keeps the MR catalog list of the sheet on %s free of a well id, and asks for none of its ids', async (host) => {
-      const app = mount({ mrCatalogAvailable: true, loadMrCatalog: async () => CATALOG });
+      const app = mount({ loadMrCatalog: async () => CATALOG });
       app.setTemplates([fileSong('f', 20)]);
       if (host === 'my-songs') {
         await openMySongs();
@@ -565,7 +569,7 @@ describe('YouTube thumbnails on Home and My songs (redesign §12-3, app level)',
     });
 
     it('keeps the MR catalog list free of an image request even when the library lists YouTube songs', async () => {
-      const app = mount({ mrCatalogAvailable: true, loadMrCatalog: async () => CATALOG });
+      const app = mount({ loadMrCatalog: async () => CATALOG });
       app.setTemplates([youtubeSong('a', VIDEO_A, { lastPracticedAt: 30 })]);
       click('[data-action="open-youtube-link-sheet"]');
       click('[data-sheet="add-song"] [data-action="open-mr-catalog"]');

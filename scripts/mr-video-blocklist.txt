@@ -1,0 +1,3 @@
+# YouTube video ids the MR refresh never picks (redesign 2026-11 §7 R2-3d, 알려진 제한), one id per line.
+# The key of a video is judged from its title only. When a student finds a video that plays in another key than the
+# song's own with no mark in its title, add its id here (text after the id is a note); the next refresh picks another.

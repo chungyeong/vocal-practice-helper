@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test';
-import { readFileSync } from 'node:fs';
 import { entrancesEnded } from './entrances.mjs';
+import { fixtureCatalogText, serveCatalog } from './mr-catalog-route.mjs';
 
 // Redesign 2026-11 §4 "같은 역할 컴포넌트" (owner feedback 16, 2026-11-22): the eight empty states of the app are one
 // card, read from computed style and layout boxes in the production build. Each has an icon on the left and
 // left-aligned text, with the same padding, radius, background, type, icon and height, whether its text takes one
 // line or two.
 
-const CATALOG_TEXT = readFileSync(new URL('../../tests/fixtures/mr-catalog.json', import.meta.url), 'utf8');
+const CATALOG_TEXT = fixtureCatalogText();
 const LANGUAGE_TAGS = { ko: 'ko-KR', en: 'en-US' };
 
 // A file song with no sections and no takes, for the section and take lists of an open song.
@@ -75,7 +75,7 @@ async function emptyStates(browser, locale, colorScheme = 'light') {
   const open = async (templates = []) => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
     const page = await context.newPage();
-    await page.route('**/catalog/mr-catalog.json', (route) => route.fulfill({ contentType: 'application/json', body: CATALOG_TEXT }));
+    await serveCatalog(page, CATALOG_TEXT);
     await seed(page, locale, templates);
     await page.goto('/');
     await expect(page.locator('[data-tab-bar]')).toBeVisible();

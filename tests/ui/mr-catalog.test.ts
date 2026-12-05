@@ -6,9 +6,10 @@ import type { PracticeTemplate } from '../../src/storage/local-store';
 import { renderApp as renderProductionApp, type LocalPracticeApp, type NativeClipboard, type RenderAppOptions } from '../../src/ui/app';
 
 // Redesign 2026-11 §7 "R2-3 구현 기준" 진입, 읽기, 목록 화면, 문구: the popular-song MR list inside the add-song sheet (S3)
-// on Home, My songs and a YouTube song's Practice: the entry the build decides, the one read, the filter that keeps
+// on Home, My songs and a YouTube song's Practice: the entry that is always there, the one read, the filter that keeps
 // its field, a song with a video opening as S3's Open does, a song without one opening a YouTube search outside the
-// app, and back going one step to the link screen.
+// app, and back going one step to the link screen. Redesign §7 "R2-3d": a list whose ids were checked more than 30 days
+// ago is no list, also when it was fresh as it was read and aged while the app ran.
 
 const VIDEO = 'dQw4w9WgXcQ';
 const OTHER_VIDEO = 'abcDEF_-123';
@@ -21,7 +22,14 @@ const ITEMS: MrCatalogItem[] = [
   { title: 'Dynamite', artist: 'BTS', videoId: 'Dynamite_01' },
   { title: 'Spring Day', artist: '', videoId: 'SpringDay_1' }
 ];
-const CATALOG: MrCatalog = { version: 1, updated: '2026-11-14', items: ITEMS };
+const pad = (value: number) => String(value).padStart(2, '0');
+/** The device's calendar date `days` from today, as YYYY-MM-DD: a test list is never dated by a fixed date. */
+function dateInDays(days: number, from = new Date()): string {
+  const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + days, 12);
+  return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+}
+const catalogChecked = (checked: string): MrCatalog => ({ version: 1, updated: checked, checked, items: ITEMS });
+const CATALOG: MrCatalog = catalogChecked(dateInDays(0));
 
 function createTemplate(overrides: Partial<PracticeTemplate> = {}): PracticeTemplate {
   return {
@@ -95,7 +103,6 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       platform: 'web',
       adConsent: 'accepted',
       practiceVisited: true,
-      mrCatalogAvailable: true,
       loadMrCatalog: async () => CATALOG,
       onStartPitchMonitor: () => undefined,
       onListRecordings: async () => [],
@@ -184,26 +191,29 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       expect(linkInput()).not.toBeNull();
     });
 
-    it('has no entry when the build bundled no list, and a forced press of its action opens nothing and reads nothing', async () => {
+    it('shows the entry with no build flag and no option for it, and the app reads nothing until the entry is pressed', async () => {
       const loadMrCatalog = vi.fn(async () => CATALOG);
-      await openSheetOn(host, { mrCatalogAvailable: false, loadMrCatalog });
-      expect(entry()).toBeNull();
+      await openSheetOn(host, { loadMrCatalog });
+
+      expect(entry()?.hidden).toBe(false);
+      await settle();
+      expect(loadMrCatalog).not.toHaveBeenCalled();
+    });
+
+    it('does nothing for a forced press of the entry\'s action while the add-song sheet is not open', async () => {
+      const loadMrCatalog = vi.fn(async () => CATALOG);
+      await openSheetOn(host, { loadMrCatalog });
+      click('[data-sheet="add-song"] [data-action="close-sheet"]');
+      expect(sheetOpen()).toBe(false);
 
       const forged = document.createElement('button');
       forged.dataset.action = 'open-mr-catalog';
-      sheet()?.append(forged);
+      root.append(forged);
       forged.click();
       await settle();
 
       expect(listView()).toBeNull();
       expect(loadMrCatalog).not.toHaveBeenCalled();
-      expect(linkInput()).not.toBeNull();
-    });
-
-    it('has no entry when the option is left out', async () => {
-      await openSheetOn(host, { mrCatalogAvailable: undefined });
-
-      expect(entry()).toBeNull();
     });
 
     it('shows the loading line, then the songs, each with its title and artist only', async () => {
@@ -524,6 +534,117 @@ describe('the popular-song MR list (redesign §7 R2-3)', () => {
       click('[data-action="open-mr-catalog"]');
 
       await vi.waitFor(() => expect(status()?.textContent).toBe(COPY.loadFailed));
+    });
+  });
+
+  describe('the freshness of the list (redesign §7 R2-3d)', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([
+      ['today', 0],
+      ['30 days ago, the last day it is used', -30],
+      ['tomorrow, a date still to come', 1]
+    ])('lists the songs of a list checked %s', async (_name, days) => {
+      await openList('home', { loadMrCatalog: async () => catalogChecked(dateInDays(days)) });
+
+      expect(rows()).toHaveLength(5);
+    });
+
+    it.each([
+      ['31 days ago', -31],
+      ['a year ago', -365]
+    ])('says the list could not be loaded for a list checked %s, with the retry, and lists no song', async (_name, days) => {
+      await openSheetOn('home', { loadMrCatalog: async () => catalogChecked(dateInDays(days)) });
+
+      click('[data-action="open-mr-catalog"]');
+      await vi.waitFor(() => expect(status()?.textContent).toBe(COPY.loadFailed));
+
+      expect(element('[data-action="retry-mr-catalog"]').hidden).toBe(false);
+      expect(rows()).toHaveLength(0);
+    });
+
+    it('drops a list that aged past 30 days while the app ran and reads it again when the list screen opens', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date() });
+      const loadMrCatalog = vi.fn<() => Promise<MrCatalog | null>>().mockResolvedValue(CATALOG);
+      await openList('home', { loadMrCatalog });
+      click('[data-action="close-mr-catalog"]');
+      expect(loadMrCatalog).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + 31, 12));
+      loadMrCatalog.mockResolvedValue(catalogChecked(dateInDays(0)));
+      click('[data-action="open-mr-catalog"]');
+
+      expect(loadMrCatalog).toHaveBeenCalledTimes(2);
+      expect(status()?.textContent).toBe(COPY.loading);
+      expect(rows()).toHaveLength(0);
+      await vi.waitFor(() => expect(rows()).toHaveLength(5));
+    });
+
+    it('says the list could not be loaded when the list read again is itself past 30 days', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date() });
+      const loadMrCatalog = vi.fn<() => Promise<MrCatalog | null>>().mockResolvedValue(CATALOG);
+      await openList('home', { loadMrCatalog });
+      click('[data-action="close-mr-catalog"]');
+
+      vi.setSystemTime(new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + 31, 12));
+      click('[data-action="open-mr-catalog"]');
+      await vi.waitFor(() => expect(status()?.textContent).toBe(COPY.loadFailed));
+
+      expect(loadMrCatalog).toHaveBeenCalledTimes(2);
+      expect(rows()).toHaveLength(0);
+    });
+
+    const ageByDays = (days: number) => vi.setSystemTime(new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + days, 12));
+
+    it('uses no id of a list that aged past 30 days under an open list screen when a row is tapped, and reads it again', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date() });
+      const loadMrCatalog = vi.fn<() => Promise<MrCatalog | null>>().mockResolvedValue(CATALOG);
+      const onAddYouTubeSong = vi.fn(async (videoId: string) => youtubeSong('yt-new', videoId));
+      await openList('home', { loadMrCatalog, onAddYouTubeSong });
+
+      ageByDays(45);
+      loadMrCatalog.mockResolvedValue(catalogChecked(dateInDays(0)));
+      element<HTMLButtonElement>('[data-mr-catalog-row="0"]').focus();
+      click('[data-mr-catalog-row="0"]');
+
+      expect(onAddYouTubeSong).not.toHaveBeenCalled();
+      // The tapped row is gone with the old list: the focus stays in the sheet, on the search field, as after a retry.
+      expect(document.activeElement?.getAttribute('name')).toBe('mr-search');
+      expect(loadMrCatalog).toHaveBeenCalledTimes(2);
+      expect(status()?.textContent).toBe(COPY.loading);
+      expect(rows()).toHaveLength(0);
+      await vi.waitFor(() => expect(rows()).toHaveLength(5));
+      expect(onAddYouTubeSong).not.toHaveBeenCalled();
+    });
+
+    it('shows no row of a list that aged past 30 days under an open list screen when the search field redraws, and reads it again', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date() });
+      const loadMrCatalog = vi.fn<() => Promise<MrCatalog | null>>().mockResolvedValue(CATALOG);
+      await openList('home', { loadMrCatalog });
+
+      ageByDays(45);
+      loadMrCatalog.mockResolvedValue(catalogChecked(dateInDays(0)));
+      type(searchInput(), '아이유');
+
+      expect(rows()).toHaveLength(0);
+      expect(loadMrCatalog).toHaveBeenCalledTimes(2);
+      expect(status()?.textContent).toBe(COPY.loading);
+      await vi.waitFor(() => expect(rowTitles()).toEqual(['가을 아침', '밤편지']));
+    });
+
+    it('keeps a list that is exactly 30 days old without reading it again', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date() });
+      const loadMrCatalog = vi.fn<() => Promise<MrCatalog | null>>().mockResolvedValue(CATALOG);
+      await openList('home', { loadMrCatalog });
+      click('[data-action="close-mr-catalog"]');
+
+      vi.setSystemTime(new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + 30, 12));
+      click('[data-action="open-mr-catalog"]');
+
+      expect(rows()).toHaveLength(5);
+      expect(loadMrCatalog).toHaveBeenCalledTimes(1);
     });
   });
 

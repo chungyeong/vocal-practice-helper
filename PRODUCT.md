@@ -26,7 +26,7 @@ Section looping plus pitch checking, as practice rather than performance (owner 
 
 - Phone in one hand or propped up, earphones in, singing out loud; often at night, alone, in a room.
 - Hands are mostly off the screen while singing; the practice screen must work without scrolling and with large thumb-reach controls at the bottom.
-- Songs come from a YouTube MR link (shared from the YouTube app, pasted, or picked from the built-in popular-song MR list from the TJ chart) or a local audio file.
+- Songs come from a YouTube MR link (shared from the YouTube app, pasted, or picked from the popular-song MR list from the TJ chart, read from its own Cloudflare Pages project) or a local audio file.
 - Typical session: resume the last song → loop a section → sing several repeats → record a take → review where pitch drifted → sing again; occasionally a warm-up program or a range test.
 
 ## Capabilities and Constraints
@@ -50,7 +50,7 @@ Section looping plus pitch checking, as practice rather than performance (owner 
 
 ## Evidence on Hand
 
-- Real content: the bundled popular-song MR list (`public/catalog/mr-catalog.json`, TJ TOP100 + HOT100, about 196 songs, about half with verified playable MR links).
+- Real content: the popular-song MR list (TJ TOP100 + HOT100, about 196 songs), rebuilt twice a month by a batch with each video checked to play in the app and published to `https://vocal-drill-catalog.pages.dev/mr-catalog.json`; the app bundles none and uses no list checked more than 30 days ago.
 - No testimonials, user counts, ratings, press, or benchmarks exist; future work must not invent them.
 - Design review of the current UI: `.impeccable/critique/2026-11-28T10-48-45Z__src-ui.md` (23/40; template-like home, dated type and card style, empty practice lane).
 

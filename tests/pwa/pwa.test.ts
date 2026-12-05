@@ -1,3 +1,4 @@
+import { MR_CATALOG_URL } from '../../src/catalog/mr-catalog';
 import { registerPwa } from '../../src/pwa';
 import { access, readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
@@ -398,11 +399,11 @@ describe('PWA registration', () => {
     expect(currentCache.match).not.toHaveBeenCalledWith('/index.html');
   });
 
-  // Redesign 2026-11 §7 R2-3 읽기: the web app reads the popular-song list from its own origin and the worker passes it on.
+  // Redesign 2026-11 §7 R2-3d 앱 읽기: the app reads the popular-song list from the catalog Pages project, and the worker passes it on.
   it('leaves the popular-song list file to the network: the worker answers no request for it and caches none', async () => {
     const { currentCache, fetchMock, handlers } = await loadServiceWorkerHarness();
     let answered = 0;
-    const request = { method: 'GET', mode: 'cors', url: 'https://vocal.test/catalog/mr-catalog.json' };
+    const request = { method: 'GET', mode: 'cors', url: MR_CATALOG_URL };
 
     handlers.get('fetch')?.({ request, respondWith: () => { answered += 1; } });
     handlers.get('fetch')?.({ request: { ...request, url: `${request.url}?v=2` }, respondWith: () => { answered += 1; } });

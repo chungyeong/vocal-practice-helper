@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { readFileSync } from 'node:fs';
 import { Buffer } from 'node:buffer';
 import { entrancesEnded } from './entrances.mjs';
+import { fixtureCatalogText, serveCatalog } from './mr-catalog-route.mjs';
 import { SAVED_WARMUP } from './saved-warmup.mjs';
 
 // Redesign 2026-11 §4 "같은 역할 컴포넌트 — 목록 줄" (owner decision 2026-11-22), read from computed style and layout
@@ -17,7 +17,7 @@ const SONG = {
 };
 const WARMUP = { ...SAVED_WARMUP, name: 'A warm-up name long enough to need the wide column' };
 const TAKE = { mode: 'whole', section: null, semitones: 0, tempoRate: 1, source: 'youtube', reference: [], passStartAudioMs: null };
-const CATALOG = readFileSync(new URL('../../tests/fixtures/mr-catalog.json', import.meta.url), 'utf8');
+const CATALOG = fixtureCatalogText();
 
 function wavBase64() {
   const sampleRate = 8_000;
@@ -42,7 +42,7 @@ test.use({ viewport: { width: 390, height: 844 }, colorScheme: 'light' });
 
 test.beforeEach(async ({ page }) => {
   await page.route('https://i.ytimg.com/**', (route) => route.abort());
-  await page.route('**/catalog/mr-catalog.json', (route) => route.fulfill({ contentType: 'application/json', body: CATALOG }));
+  await serveCatalog(page, CATALOG);
   await page.addInitScript(([templates, take, audio]) => {
     if (location.protocol === 'about:') {
       return;

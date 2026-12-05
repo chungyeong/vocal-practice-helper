@@ -1,9 +1,9 @@
 import { parseYouTubeLink } from '../youtube/link';
 
 /**
- * The popular-song MR list (redesign 2026-11 §7 "R2-3 구현 기준"): the file the app bundles, its check, the filter of the
- * list screen, the YouTube search of a song without a video, and the chart text the build script turns into the file.
- * The build script runs this module under Node, so it imports nothing from the browser.
+ * The popular-song MR list (redesign 2026-11 §7 "R2-3 구현 기준", "R2-3d"): the file the app reads from its own Pages
+ * project, its check and freshness, the filter of the list screen, the YouTube search of a song without a video, and the
+ * chart text the scripts turn into the file. The scripts run this module under Node, so it imports nothing from the browser.
  */
 
 export interface MrCatalogItem {
@@ -17,10 +17,16 @@ export interface MrCatalog {
   readonly version: 1;
   /** The date the list was made, as YYYY-MM-DD. */
   readonly updated: string;
+  /** The date its video ids were last checked against the YouTube Data API, as YYYY-MM-DD (R2-3d 정책). */
+  readonly checked: string;
   readonly items: readonly MrCatalogItem[];
 }
 
 export const MR_CATALOG_MAX_ITEMS = 500;
+/** Where the app reads the list (R2-3d 목록 위치): its own Cloudflare Pages project, apart from the app's site. */
+export const MR_CATALOG_URL = 'https://vocal-drill-catalog.pages.dev/mr-catalog.json';
+/** The app uses no list whose ids were checked longer ago than this, in calendar days (YouTube API policy III.E.4). */
+export const MR_CATALOG_MAX_AGE_DAYS = 30;
 const MAX_TEXT_LENGTH = 80;
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -100,10 +106,13 @@ function inspectMrCatalog(value: unknown): Inspection {
   if (!isCalendarDate(value.updated)) {
     problems.push('updated is not a date as YYYY-MM-DD');
   }
+  if (!isCalendarDate(value.checked)) {
+    problems.push('checked is not a date as YYYY-MM-DD');
+  }
   if (!Array.isArray(value.items)) {
     problems.push('items is not an array');
   }
-  if (problems.length > 0 || !isCalendarDate(value.updated) || !Array.isArray(value.items)) {
+  if (problems.length > 0 || !isCalendarDate(value.updated) || !isCalendarDate(value.checked) || !Array.isArray(value.items)) {
     return { catalog: null, problems };
   }
   const items: MrCatalogItem[] = [];
@@ -124,7 +133,7 @@ function inspectMrCatalog(value: unknown): Inspection {
       problems.push(`items[${index}] and later songs are past the first ${MR_CATALOG_MAX_ITEMS}`);
     }
   });
-  return { catalog: { version: 1, updated: value.updated, items }, problems };
+  return { catalog: { version: 1, updated: value.updated, checked: value.checked, items }, problems };
 }
 
 /**
@@ -143,6 +152,21 @@ export function parseMrCatalog(value: unknown): MrCatalog | null {
  */
 export function checkMrCatalogStrict(value: unknown): string[] {
   return inspectMrCatalog(value).problems;
+}
+
+/**
+ * Whether the app may use the list's video ids (R2-3d 인수): its checked date is at most 30 calendar days before the
+ * device's local date of now; a date still to come is fresh. Days are counted on the calendar, so the time of day and a
+ * daylight-saving change move nothing.
+ */
+export function isMrCatalogFresh(catalog: MrCatalog, now: Date): boolean {
+  const parts = DATE.exec(catalog.checked);
+  if (!parts) {
+    return false;
+  }
+  const checkedDay = Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]));
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((today - checkedDay) / 86_400_000) <= MR_CATALOG_MAX_AGE_DAYS;
 }
 
 function searchForm(text: string): string {
@@ -164,33 +188,6 @@ export function filterMrCatalog(items: readonly MrCatalogItem[], query: string):
 /** The key two entries of the same song share: the title and the artist in the NFC form, trimmed, letter case ignored. */
 export function songKey(item: { readonly title: string; readonly artist: string }): string {
   return `${searchForm(item.title.trim())}\u0000${searchForm(item.artist.trim())}`;
-}
-
-/**
- * The songs of a new list with the video id the earlier list holds for the same song (redesign §7 스크립트). A video id a
- * chart link gave is kept over the earlier one; a song that is not in the earlier list, or is not in the new one, has
- * no id from it.
- */
-export function carryOverVideoIds(items: readonly MrCatalogItem[], earlier: readonly MrCatalogItem[]): MrCatalogItem[] {
-  const picked = new Map<string, string>();
-  for (const item of earlier) {
-    if (item.videoId !== undefined && !picked.has(songKey(item))) {
-      picked.set(songKey(item), item.videoId);
-    }
-  }
-  return items.map((item) => {
-    const videoId = item.videoId ?? picked.get(songKey(item));
-    return videoId === undefined ? item : { ...item, videoId };
-  });
-}
-
-/** Whether two lists hold the same songs in the same order with the same video ids; the date they were made is no difference. */
-export function sameCatalogContent(first: MrCatalog, second: MrCatalog): boolean {
-  return first.items.length === second.items.length
-    && first.items.every((item, index) => {
-      const other = second.items[index];
-      return other !== undefined && item.title === other.title && item.artist === other.artist && item.videoId === other.videoId;
-    });
 }
 
 /**

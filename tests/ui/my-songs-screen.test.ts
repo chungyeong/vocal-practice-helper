@@ -773,7 +773,7 @@ describe('My songs and the add-song sheet (redesign §4 R1-4, S7 and S3)', () =>
       expect(sheetLayer().hidden).toBe(false);
       expect(element('[data-sheet="add-song"]').getAttribute('role')).toBe('dialog');
       expect(element('#sheet-title-add-song').textContent).toBe('곡 추가');
-      expect(Array.from(root.querySelectorAll<HTMLElement>('[data-sheet="add-song"] .sheet-body button')).map((button) => button.dataset.action)).toEqual(['open-youtube-link', 'pick-song-file']);
+      expect(Array.from(root.querySelectorAll<HTMLElement>('[data-sheet="add-song"] .sheet-body button')).map((button) => button.dataset.action)).toEqual(['open-youtube-link', 'open-mr-catalog', 'pick-song-file']);
       expect(element<HTMLInputElement>('[data-sheet="add-song"] input[name="youtube-link"]').placeholder).toBe('링크를 붙여넣으세요');
       expect(element('[data-sheet="add-song"] [data-karaoke-hint]').textContent).toBe('노래방 공식 채널 영상은 대부분 다른 앱에서 재생이 막혀 있어요');
       expect(element('[data-sheet="add-song"] [data-action="pick-song-file"]').textContent?.trim()).toBe('내 파일 고르기');

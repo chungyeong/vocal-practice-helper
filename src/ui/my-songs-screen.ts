@@ -90,14 +90,14 @@ export interface AddSongSheetState {
   copiedLinkReading: boolean;
   /** Whether the sheet holds the page's one file input; Home's is beside its file tile. */
   fileInput: boolean;
-  /** The popular-song MR list; null when the build bundled none, and the sheet has no entry to it. */
+  /** The popular-song MR list; the app always gives it (R2-3d), and a sheet given null has no entry to it. */
   catalog: CatalogSheetState | null;
 }
 
 /**
  * The add-song sheet (S3, redesign §4 R1-4, §7 R2-1, entry): the copied video in one tap when the clipboard holds one,
- * the link row with why a link opens no video, the karaoke channel hint, the entry to the popular-song MR list (R2-3)
- * where the build has one, and the file row; its line says why a file was not added, or that a song is prepared. The
+ * the link row with why a link opens no video, the karaoke channel hint, the entry to the popular-song MR list (R2-3,
+ * R2-3d: always there), and the file row; its line says why a file was not added, or that a song is prepared. The
  * list screen takes the place of all of these while it is shown.
  */
 export function addSongSheetMarkup(state: AddSongSheetState): string {
