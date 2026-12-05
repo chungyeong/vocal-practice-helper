@@ -99,9 +99,14 @@ export function parseHot100(html) {
   });
 }
 
+// The TJ pages put zero-width spaces around and inside the words; they are not white space to trim(), and a title that
+// keeps them matches no video title, so they are dropped (zero-width space, non-joiner, joiner, word joiner, BOM).
+const ZERO_WIDTH = /[\u200b-\u200d\u2060\ufeff]/gu;
+const cleanWords = (text) => text.replace(ZERO_WIDTH, '').normalize('NFC').trim();
+
 /**
- * The songs of a chart's rows that can go into the list, in the NFC form and trimmed, and the ones left out with the
- * reason. A row with an empty title stops the refresh (the chart is not what it was), and so do more than 10 songs without
+ * The songs of a chart's rows that can go into the list, without zero-width characters, in the NFC form and trimmed, and
+ * the ones left out with the reason. A row with an empty title stops the refresh (the chart is not what it was), and so do more than 10 songs without
  * an artist in one chart (the page's markup may have changed so that no artist is found).
  */
 export function screenSongs(rows, chart) {
@@ -109,11 +114,11 @@ export function screenSongs(rows, chart) {
   const skipped = [];
   let withoutArtist = 0;
   for (const row of rows) {
-    const title = row.title.normalize('NFC').trim();
+    const title = cleanWords(row.title);
     if (title === '') {
       throw new ChartFetchError(`The ${chart} chart has a song with an empty title`);
     }
-    const artist = row.artist.normalize('NFC').trim();
+    const artist = cleanWords(row.artist);
     withoutArtist += artist === '' ? 1 : 0;
     const reason = chartSongRefusal(title, artist);
     if (reason === null) {

@@ -270,6 +270,15 @@ describe('screenSongs', () => {
     expect(skipped).toEqual([]);
   });
 
+  it('drops the zero-width characters the TJ pages put around and inside the words (the search could match nothing)', () => {
+    const { songs } = api.screenSongs([
+      { title: '\u200b좋니\u200b', artist: '\u200b윤종신\u200b' },
+      { title: 'MC\u2060THE\ufeff MAX', artist: 'A\u200cB\u200dC' }
+    ], 'TOP100');
+
+    expect(songs).toEqual([{ title: '좋니', artist: '윤종신' }, { title: 'MCTHE MAX', artist: 'ABC' }]);
+  });
+
   it.each([
     ['a title that starts with #', { title: '#1 Hit', artist: 'A' }, /"#"/],
     ['a title with " | "', { title: 'A | B', artist: 'A' }, /\|/],
