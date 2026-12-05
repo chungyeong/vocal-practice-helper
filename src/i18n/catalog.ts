@@ -92,6 +92,7 @@ export type UiFeedbackMessageKey =
   | 'last-practiced-save-failed'
   | 'take-list-failed'
   | 'song-add-list-stale'
+  | 'shared-video-audio-only'
   | 'song-rename-failed'
   | 'song-rename-list-stale'
   | 'range-open-save-failed'
@@ -3154,6 +3155,7 @@ export function uiFeedbackMessage(
       'last-practiced-save-failed': '최근 연습 시각을 저장하지 못했어요',
       'take-list-failed': '테이크 목록을 불러오지 못했어요',
       'song-add-list-stale': '곡을 추가했지만 목록을 새로 고치지 못했어요',
+      'shared-video-audio-only': '영상이 50MB를 넘어 소리만 가져왔어요',
       'song-rename-failed': '이름을 바꾸지 못했어요',
       'song-rename-list-stale': '이름을 바꿨지만 목록을 새로 고치지 못했어요',
       'range-open-save-failed': '구간을 저장하지 못해 열지 않았어요',
@@ -3211,6 +3213,7 @@ export function uiFeedbackMessage(
       'last-practiced-save-failed': 'Could not save when you last practiced',
       'take-list-failed': 'Could not load the takes',
       'song-add-list-stale': 'The song was added, but the list could not be refreshed',
+      'shared-video-audio-only': 'The video is over 50 MB, so only its sound was added',
       'song-rename-failed': 'Could not rename the song',
       'song-rename-list-stale': 'The song was renamed, but the list could not be refreshed',
       'range-open-save-failed': 'Could not save the section, so the song did not open',
@@ -3268,6 +3271,7 @@ export function uiFeedbackMessage(
       'last-practiced-save-failed': '最近の練習日時を保存できませんでした',
       'take-list-failed': 'テイクの一覧を読み込めませんでした',
       'song-add-list-stale': '曲を追加しましたが、一覧を更新できませんでした',
+      'shared-video-audio-only': '動画が50MBを超えるため、音声だけを取り込みました',
       'song-rename-failed': '名前を変更できませんでした',
       'song-rename-list-stale': '名前を変更しましたが、一覧を更新できませんでした',
       'range-open-save-failed': '区間を保存できなかったため、開きませんでした',
@@ -3325,6 +3329,7 @@ export function uiFeedbackMessage(
       'last-practiced-save-failed': '无法保存最近练习时间',
       'take-list-failed': '无法加载录音/录像列表',
       'song-add-list-stale': '已添加歌曲，但无法刷新列表',
+      'shared-video-audio-only': '视频超过 50MB，只导入了音频',
       'song-rename-failed': '无法重命名歌曲',
       'song-rename-list-stale': '已重命名，但无法刷新列表',
       'range-open-save-failed': '无法保存片段，因此未打开',
@@ -3382,6 +3387,7 @@ export function uiFeedbackMessage(
       'last-practiced-save-failed': '無法儲存最近練習時間',
       'take-list-failed': '無法載入錄音/錄影清單',
       'song-add-list-stale': '已新增歌曲，但無法重新整理清單',
+      'shared-video-audio-only': '影片超過 50MB，只匯入了音訊',
       'song-rename-failed': '無法重新命名歌曲',
       'song-rename-list-stale': '已重新命名，但無法重新整理清單',
       'range-open-save-failed': '無法儲存片段，因此未開啟',
@@ -3439,6 +3445,7 @@ export function uiFeedbackMessage(
       'last-practiced-save-failed': 'No se pudo guardar cuándo practicaste por última vez',
       'take-list-failed': 'No se pudieron cargar las tomas',
       'song-add-list-stale': 'Se añadió la canción, pero no se pudo actualizar la lista',
+      'shared-video-audio-only': 'El video supera los 50 MB, así que solo se añadió el audio',
       'song-rename-failed': 'No se pudo cambiar el nombre',
       'song-rename-list-stale': 'Se cambió el nombre, pero no se pudo actualizar la lista',
       'range-open-save-failed': 'No se pudo guardar el tramo, así que no se abrió',

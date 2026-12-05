@@ -422,9 +422,10 @@ export interface LocalPracticeApp {
   /**
    * An audio or video file shared to the Android app (redesign §7 R2-2b): added as a song from Home, as a picked file
    * is, at once where the app is free or once it is (the same waits as a shared text). 'too-large' says on Home that
-   * the file is past the size limit. Only the latest share of either kind waits.
+   * the file is past the size limit. audioOnly says, once its Practice opens, that only the sound of a video past the
+   * limit was taken. Only the latest share of either kind waits.
    */
-  receiveSharedFile(file: File | 'too-large'): void;
+  receiveSharedFile(file: File | 'too-large', audioOnly?: boolean): void;
   destroy(): void;
 }
 
@@ -952,7 +953,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // (redesign §7 R2-2).
   let pendingShare: string | null = null;
   // The file shared to the Android app that waits the same way (redesign §7 R2-2b); a share of either kind replaces both.
-  let pendingShareFile: File | 'too-large' | null = null;
+  let pendingShareFile: { file: File | 'too-large'; audioOnly: boolean } | null = null;
   let shareCheckQueued = false;
   // How often a share started End practice on this Practice page: one that failed or kept Practice is tried once more,
   // then the share waits for the next page.
@@ -3435,7 +3436,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
    * no other press, and no back, is taken; once saved its Practice opens without playing. A failure is said where the
    * file was picked, and the same file can be picked again.
    */
-  const addSongFromFile = (file: File, from: 'home' | 'sheet' | 'onboarding' | 'practice') => {
+  // notice: said in the Practice the song opens in (a shared video whose sound alone was taken, redesign §7 R2-2b).
+  const addSongFromFile = (file: File, from: 'home' | 'sheet' | 'onboarding' | 'practice', notice = '') => {
     clearViewMessage();
     const isLatestIntent = beginTemplateLoadIntent();
     const preparing = uiFeedbackMessage(locale, 'song-preparing');
@@ -3461,6 +3463,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         addingSong = false;
         addSongMessage = '';
         openAddedSong(added);
+        if (notice) {
+          setPracticeMessage(notice, true);
+        }
       })
       .catch((error: unknown) => {
         if (!isLatestIntent()) {
@@ -3863,10 +3868,10 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
     pendingShare = null;
     pendingShareFile = null;
-    if (file === 'too-large') {
+    if (file?.file === 'too-large') {
       setMessage(messageFromError(CatalogCopyError.keyed('source-too-large'), uiFeedbackMessage(locale, 'source-open-failed'), locale));
-    } else if (file !== null) {
-      addSongFromFile(file, 'home');
+    } else if (file) {
+      addSongFromFile(file.file, 'home', file.audioOnly ? uiFeedbackMessage(locale, 'shared-video-audio-only') : '');
     } else if (text !== null) {
       openAddSongSheet('first', text);
     }
@@ -6743,8 +6748,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       pendingShareFile = null;
       processPendingShare();
     },
-    receiveSharedFile: (file) => {
-      pendingShareFile = file;
+    receiveSharedFile: (file, audioOnly = false) => {
+      pendingShareFile = { file, audioOnly };
       pendingShare = null;
       processPendingShare();
     },

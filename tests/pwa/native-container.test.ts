@@ -867,8 +867,10 @@ function sharePluginViolations(plugin: string): string[] {
   const keepFile = bodyOf(plugin, 'private void keepSharedFile(Uri uri, String type)');
   if (!/copier\.execute\(\(\) -> \{\s*try \{\s*copySharedFile\(uri, type, name, share\);\s*\} catch \(RuntimeException error\) \{\s*Logger\.error\(getLogTag\(\), "[^"]+", error\);\s*\}\s*\}\);\s*$/.test(keepFile)
     || !/private static final long MAX_SHARED_FILE_BYTES = 50L \* 1024 \* 1024;/.test(plugin)
-    || !/if \(total > MAX_SHARED_FILE_BYTES\) \{\s*target\.delete\(\);\s*kept\.put\("tooLarge", true\);/.test(copy)) {
-    violations.push('a shared file is copied off the UI thread, lets no exception out, and stops one byte past 50 MB');
+    || !/pastLimit = total > MAX_SHARED_FILE_BYTES;/.test(copy)
+    || !/if \(type\.startsWith\("video\/"\) && takeSoundTrack\(uri, target\)\) \{[^}]*kept\.put\("audioOnly", true\);\s*\} else \{\s*target\.delete\(\);\s*kept\.put\("tooLarge", true\);\s*\}/.test(copy)
+    || !/if \(total > MAX_SHARED_FILE_BYTES\) \{\s*return false;\s*\}/.test(bodyOf(plugin, 'private boolean takeSoundTrack(Uri uri, File target)'))) {
+    violations.push('a shared file is copied off the UI thread, lets no exception out, stops one byte past 50 MB, and past it keeps only the sound track of a video, of at most 50 MB');
   }
   const take = /^\s*JSObject result = new JSObject\(\);\s*String text = sharedText\.getAndSet\(null\);\s*if \(text != null\) \{\s*result\.put\("text", text\);\s*\}\s*call\.resolve\(result\);\s*$/;
   if (!take.test(bodyOf(plugin, 'public void takeSharedText(PluginCall call)'))) {
@@ -1800,17 +1802,27 @@ describe('native Capacitor delivery', () => {
       {
         name: 'the copy runs on the UI thread',
         mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'copier.execute(() -> {', 'getActivity().runOnUiThread(() -> {') }),
-        violation: 'a shared file is copied off the UI thread, lets no exception out, and stops one byte past 50 MB'
+        violation: 'a shared file is copied off the UI thread, lets no exception out, stops one byte past 50 MB, and past it keeps only the sound track of a video, of at most 50 MB'
       },
       {
         name: 'an exception of the copy thread is let out, which ends the app',
         mutate: (s) => ({ ...s, plugin: replaced(s.plugin, '            } catch (RuntimeException error) {\n                Logger.error(getLogTag(), "The shared file could not be kept", error);\n            }', '            } finally {\n            }') }),
-        violation: 'a shared file is copied off the UI thread, lets no exception out, and stops one byte past 50 MB'
+        violation: 'a shared file is copied off the UI thread, lets no exception out, stops one byte past 50 MB, and past it keeps only the sound track of a video, of at most 50 MB'
       },
       {
         name: 'the copy limit is raised past the app limit',
         mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'MAX_SHARED_FILE_BYTES = 50L * 1024 * 1024;', 'MAX_SHARED_FILE_BYTES = 500L * 1024 * 1024;') }),
-        violation: 'a shared file is copied off the UI thread, lets no exception out, and stops one byte past 50 MB'
+        violation: 'a shared file is copied off the UI thread, lets no exception out, stops one byte past 50 MB, and past it keeps only the sound track of a video, of at most 50 MB'
+      },
+      {
+        name: 'an audio file past the limit is kept as its sound track instead of refused',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'if (type.startsWith("video/") && takeSoundTrack(uri, target)) {', 'if (takeSoundTrack(uri, target)) {') }),
+        violation: 'a shared file is copied off the UI thread, lets no exception out, stops one byte past 50 MB, and past it keeps only the sound track of a video, of at most 50 MB'
+      },
+      {
+        name: 'the sound track taken out of a video has no size limit',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, '                if (total > MAX_SHARED_FILE_BYTES) {\n                    return false;\n                }\n', '') }),
+        violation: 'a shared file is copied off the UI thread, lets no exception out, stops one byte past 50 MB, and past it keeps only the sound track of a video, of at most 50 MB'
       },
       {
         name: 'a kept file is never announced',

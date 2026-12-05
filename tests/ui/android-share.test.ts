@@ -913,6 +913,27 @@ describe('Android share and clipboard (redesign §7 R2-2)', () => {
       expect(onLeavePractice).toHaveBeenCalledOnce();
     });
 
+    it('says in the Practice it opens that only the sound of a large video was taken', async () => {
+      const onAddSongFile = vi.fn(async () => createTemplate());
+      const app = mount({ onAddSongFile });
+
+      app.receiveSharedFile(new File(['m4a'], 'Lyrics].m4a', { type: 'audio/mp4' }), true);
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+
+      await vi.waitFor(() => expect(root.querySelector('[data-view="practice"]')?.textContent).toContain('영상이 50MB를 넘어 소리만 가져왔어요'));
+    });
+
+    it('says nothing more for a file whose whole copy was taken', async () => {
+      const onAddSongFile = vi.fn(async () => createTemplate());
+      const app = mount({ onAddSongFile });
+
+      app.receiveSharedFile(MR());
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      await settle();
+
+      expect(root.textContent).not.toContain('소리만 가져왔어요');
+    });
+
     it('says on Home that a file past the limit cannot be used, and adds nothing', async () => {
       const onAddSongFile = vi.fn(async () => createTemplate());
       const app = mount({ onAddSongFile });

@@ -28,7 +28,8 @@ export interface AppShell {
   readClipboardText(): Promise<string | null>;
 }
 
-export type SharedFile = { readonly url: string; readonly name: string; readonly type: string } | 'too-large';
+/** audioOnly: the copy is the sound of a shared video past the size limit, taken out of it (redesign §7 R2-2b). */
+export type SharedFile = { readonly url: string; readonly name: string; readonly type: string; readonly audioOnly: boolean } | 'too-large';
 
 const PLUGIN_NAME = 'AppShell';
 
@@ -70,7 +71,7 @@ function fileSource(capacitor: unknown): ((path: string) => string) | null {
   return (path) => String(convert.call(capacitor, path));
 }
 
-// {file: {path, name, type}} or {file: {name, type, tooLarge: true}}; anything else is no file.
+// {file: {path, name, type, audioOnly?}} or {file: {name, type, tooLarge: true}}; anything else is no file.
 function sharedFileOf(answer: unknown, toUrl: ((path: string) => string) | null): SharedFile | null {
   if (typeof answer !== 'object' || answer === null || !('file' in answer) || typeof answer.file !== 'object' || answer.file === null) {
     return null;
@@ -85,7 +86,8 @@ function sharedFileOf(answer: unknown, toUrl: ((path: string) => string) | null)
   return {
     url: toUrl(file.path),
     name: typeof file.name === 'string' && file.name !== '' ? file.name : 'shared-audio',
-    type: typeof file.type === 'string' ? file.type : ''
+    type: typeof file.type === 'string' ? file.type : '',
+    audioOnly: file.audioOnly === true
   };
 }
 
