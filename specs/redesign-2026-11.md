@@ -824,9 +824,9 @@
     - 클립보드 알림과 실제 YouTube 앱 공유는 실기기 점검 항목으로 둔다.
 - R2-2b 파일 공유로 곡 추가(2026-12-05 소유자 요청: 다운로드 앱의 공유 시트에서 MP4를 앱으로 "공유하기에 반영하자") — R2-2의 `(SEND_MULTIPLE·다른 MIME·파일은 받지 않는다)` 가운데 오디오·영상 파일 하나는 이제 받는다.
   - 공유 받기(Android 앱만): MainActivity에 intent-filter를 하나 더 둔다: `ACTION_SEND` + `category.DEFAULT` + `mimeType` `audio/*`, `video/*`. `SEND_MULTIPLE`(여러 파일)은 받지 않는다. 새 의존성은 없다(AppShell 플러그인).
-  - 플러그인은 `EXTRA_STREAM`의 content URI를 UI 스레드 밖에서 앱 캐시 폴더 `shared/`에 복사한다(앞선 복사본은 지운다). 50MB(앱의 원곡 한도)를 1바이트라도 넘으면 복사를 멈추고 "너무 큼"만 보관한다. 읽지 못하면 아무것도 보관하지 않는다. 이름은 `OpenableColumns.DISPLAY_NAME`, 없으면 URI 마지막 조각이다. 복사 도중 새 공유(문구든 파일이든)가 오면 그 복사본은 버린다.
-  - 보관은 문구 공유와 같다: 하나만, 새 공유(어느 종류든)가 앞의 것을 덮고, `vocaldrill:share`로 알리고, `takeSharedFile`이 넘기면서 잊는다(`{file: {path, name, type}}` 또는 `{file: {name, type, tooLarge: true}}`).
-  - 웹: `Capacitor.convertFileSrc(path)` 주소에서 복사본을 읽어 `File`(이름·형식 유지)로 만들고, 앱은 그 파일을 홈에서 "파일로 곡 추가"와 똑같이 추가해 연습을 연다(시트 없이). 처리 시점·미루기·홈으로 가기 규칙은 R2-2 그대로다. "너무 큼"이면 홈에 원곡 50MB 안내를 보인다. 길이 10분 초과, 디코딩 실패는 파일 추가의 기존 안내다.
+  - 플러그인은 `EXTRA_STREAM`의 content URI를 UI 스레드 밖에서 앱 캐시 폴더 `shared/`에 복사한다(앞선 복사본은 지운다). 50MB(앱의 원곡 한도)를 1바이트라도 넘으면 복사를 멈춘다. 영상(`video/*`)이면 첫 오디오 트랙을 다시 인코딩 없이(MediaExtractor·MediaMuxer, MP4 오디오 `.m4a`) 뽑아 그것을 보관하고 "소리만"(`audioOnly`)으로 표시한다(2026-12-05 소유자 결정: "50MB 넘으면 소리만 뽑고 안내"). 오디오 트랙이 없거나 뽑지 못하거나 뽑은 소리도 50MB를 넘으면, 그리고 오디오 파일이 50MB를 넘으면 "너무 큼"만 보관한다. 읽지 못하면 아무것도 보관하지 않는다. 이름은 `OpenableColumns.DISPLAY_NAME`, 없으면 URI 마지막 조각이다. 복사 도중 새 공유(문구든 파일이든)가 오면 그 복사본은 버린다.
+  - 보관은 문구 공유와 같다: 하나만, 새 공유(어느 종류든)가 앞의 것을 덮고, `vocaldrill:share`로 알리고, `takeSharedFile`이 넘기면서 잊는다(`{file: {path, name, type, audioOnly?}}` 또는 `{file: {name, type, tooLarge: true}}`).
+  - 웹: `Capacitor.convertFileSrc(path)` 주소에서 복사본을 읽어 `File`(이름·형식 유지)로 만들고, 앱은 그 파일을 홈에서 "파일로 곡 추가"와 똑같이 추가해 연습을 연다(시트 없이). 처리 시점·미루기·홈으로 가기 규칙은 R2-2 그대로다. "너무 큼"이면 홈에 원곡 50MB 안내를 보인다. "소리만"이면 곡이 열린 연습 화면에 "영상이 50MB를 넘어 소리만 가져왔어요"(6개 언어)를 보인다. 길이 10분 초과, 디코딩 실패는 파일 추가의 기존 안내다.
   - 확인: 단위(웹 쪽 받기·미루기·최신 것만·너무 큼, AppShell 응답 읽기). 에뮬레이터에서 `am start -a android.intent.action.SEND -t video/mp4 --eu android.intent.extra.STREAM <content URI> com.vocaldrill.app`로 곡이 추가되는지 본다. 실제 다운로드 앱 공유 시트에 앱이 보이는지는 실기기 점검 항목이다.
 - R2-3 구현 기준(2026-11-14, 계획 리뷰 1·2, 감사 반영) — 인기곡 MR 목록(§11-5)
   - 정책 반영(2026-11-14): YouTube API 서비스 개발자 정책 III.E.4에 따르면 Data API로 받은 데이터(영상 ID 포함)는 30일까지만 저장할 수 있다. 그런데 API에서 고른 영상 ID는 저장소 기록, 배포 파일, APK, 그 목록으로 만든 곡에 기한 없이 남는다(계획 리뷰 1). 그래서 R2-3은 Data API를 쓰지 않는다.

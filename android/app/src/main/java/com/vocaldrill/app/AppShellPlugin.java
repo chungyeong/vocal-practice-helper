@@ -6,6 +6,10 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
 import android.net.Uri;
 import android.provider.OpenableColumns;
 import android.view.View;
@@ -23,6 +27,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
@@ -36,7 +41,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * A text shared to the app (ACTION_SEND of text/plain, redesign §7 R2-2) is kept, one at a time, until the web app
  * takes it; the window event "vocaldrill:share" tells the web app once it reports its share handler ready.
  * An audio or video file shared to the app (ACTION_SEND of audio/* or video/*, redesign §7 R2-2b) is copied, off the UI
- * thread, into the cache folder "shared" and kept the same way; a newer share of either kind replaces the kept one.
+ * thread, into the cache folder "shared" and kept the same way; a newer share of either kind replaces the kept one. A
+ * video past the size limit gives its sound track, taken out with no new encoding, marked "audioOnly".
  */
 @CapacitorPlugin(name = "AppShell")
 public class AppShellPlugin extends Plugin {
@@ -117,8 +123,9 @@ public class AppShellPlugin extends Plugin {
 
     /**
      * Copies a shared file into the cache folder "shared" off the UI thread, then keeps its path, name and type and tells
-     * the web app. Older copies are removed first. A file past the size limit keeps only its name and "tooLarge"; a file
-     * that cannot be read keeps nothing.
+     * the web app. Older copies are removed first. A video past the size limit keeps its sound track as "audioOnly"; any
+     * other file past it, or a video whose sound cannot be taken, keeps only its name and "tooLarge"; a file that cannot
+     * be read keeps nothing.
      */
     private void keepSharedFile(Uri uri, String type) {
         long share;
@@ -137,7 +144,7 @@ public class AppShellPlugin extends Plugin {
         });
     }
 
-    // The copy of keepSharedFile, on the copier thread.
+    // The copy of keepSharedFile, on the copier thread. A video past the limit gives its sound track instead (R2-2b).
     private void copySharedFile(Uri uri, String type, String name, long share) {
         File folder = new File(getContext().getCacheDir(), SHARED_FOLDER);
         File[] old = folder.listFiles();
@@ -154,6 +161,7 @@ public class AppShellPlugin extends Plugin {
         JSObject kept = new JSObject();
         kept.put("name", name);
         kept.put("type", type);
+        boolean pastLimit;
         try (InputStream in = getContext().getContentResolver().openInputStream(uri);
              OutputStream out = new FileOutputStream(target)) {
             if (in == null) {
@@ -169,16 +177,26 @@ public class AppShellPlugin extends Plugin {
                 }
                 out.write(buffer, 0, read);
             }
-            if (total > MAX_SHARED_FILE_BYTES) {
-                target.delete();
-                kept.put("tooLarge", true);
-            } else {
-                kept.put("path", target.getAbsolutePath());
-            }
+            pastLimit = total > MAX_SHARED_FILE_BYTES;
         } catch (IOException | RuntimeException error) {
             target.delete();
             Logger.error(getLogTag(), "The shared file could not be copied", error);
             return;
+        }
+        if (!pastLimit) {
+            kept.put("path", target.getAbsolutePath());
+        } else {
+            target.delete();
+            target = new File(folder, "share-" + share + ".m4a");
+            if (type.startsWith("video/") && takeSoundTrack(uri, target)) {
+                kept.put("path", target.getAbsolutePath());
+                kept.put("name", soundName(name));
+                kept.put("type", "audio/mp4");
+                kept.put("audioOnly", true);
+            } else {
+                target.delete();
+                kept.put("tooLarge", true);
+            }
         }
         synchronized (shareLock) {
             if (shareCount.get() != share) {
@@ -188,6 +206,73 @@ public class AppShellPlugin extends Plugin {
             sharedFile.set(kept);
         }
         getActivity().runOnUiThread(this::announceShare);
+    }
+
+    /**
+     * Writes the first sound track of a video into an MP4 audio file as it is, with no new encoding, and says whether it
+     * did: false for a video with no sound track, one the muxer cannot take, or a sound track past the size limit.
+     */
+    private boolean takeSoundTrack(Uri uri, File target) {
+        MediaExtractor extractor = new MediaExtractor();
+        MediaMuxer muxer = null;
+        boolean started = false;
+        try {
+            extractor.setDataSource(getContext(), uri, null);
+            MediaFormat format = null;
+            for (int index = 0; index < extractor.getTrackCount() && format == null; index++) {
+                MediaFormat candidate = extractor.getTrackFormat(index);
+                String mime = candidate.getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) {
+                    extractor.selectTrack(index);
+                    format = candidate;
+                }
+            }
+            if (format == null) {
+                return false;
+            }
+            muxer = new MediaMuxer(target.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int track = muxer.addTrack(format);
+            muxer.start();
+            started = true;
+            int size = format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE) ? format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) : 0;
+            ByteBuffer buffer = ByteBuffer.allocate(Math.max(size, 256 * 1024));
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            long total = 0;
+            int read;
+            while ((read = extractor.readSampleData(buffer, 0)) >= 0) {
+                total += read;
+                if (total > MAX_SHARED_FILE_BYTES) {
+                    return false;
+                }
+                int flags = (extractor.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                info.set(0, read, extractor.getSampleTime(), flags);
+                muxer.writeSampleData(track, buffer, info);
+                extractor.advance();
+            }
+            return total > 0;
+        } catch (IOException | RuntimeException error) {
+            Logger.error(getLogTag(), "The sound of the shared video could not be taken", error);
+            return false;
+        } finally {
+            extractor.release();
+            if (muxer != null) {
+                try {
+                    if (started) {
+                        muxer.stop();
+                    }
+                } catch (RuntimeException error) {
+                    Logger.error(getLogTag(), "The sound file of the shared video could not be finished", error);
+                } finally {
+                    muxer.release();
+                }
+            }
+        }
+    }
+
+    // "Song.mp4" becomes "Song.m4a"; a name with no extension gets one.
+    private static String soundName(String name) {
+        int dot = name.lastIndexOf('.');
+        return (dot > 0 ? name.substring(0, dot) : name) + ".m4a";
     }
 
     // The file name the sharing app gives, or a plain one.

@@ -323,7 +323,7 @@ function receiveShares(app: LocalPracticeApp): void {
             throw new Error(`the shared file copy answered ${response.status}`);
           }
           const blob = await response.blob();
-          app.receiveSharedFile(new File([blob], shared.name, { type: shared.type || blob.type }));
+          app.receiveSharedFile(new File([blob], shared.name, { type: shared.type || blob.type }), shared.audioOnly);
         }
       })
       .catch((error: unknown) => warnAppShellFailure('taking the shared file', error));

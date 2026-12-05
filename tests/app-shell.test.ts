@@ -139,14 +139,21 @@ describe('createAppShell', () => {
       it('asks the plugin and gives the WebView address of the copy, with its name and type', async () => {
         const { bridge, shell } = withFile({ file: { path: '/data/user/0/app/cache/shared/share-1', name: 'Lyrics].mp4', type: 'video/mp4' } });
 
-        await expect(shell.takeSharedFile()).resolves.toEqual({ url: 'https://localhost/_capacitor_file_/data/user/0/app/cache/shared/share-1', name: 'Lyrics].mp4', type: 'video/mp4' });
+        await expect(shell.takeSharedFile()).resolves.toEqual({ url: 'https://localhost/_capacitor_file_/data/user/0/app/cache/shared/share-1', name: 'Lyrics].mp4', type: 'video/mp4', audioOnly: false });
         expect(bridge.calls).toEqual([{ plugin: 'AppShell', method: 'takeSharedFile', options: {} }]);
       });
 
       it('gives a plain name for a file without one, and an empty type for one without a type', async () => {
         const { shell } = withFile({ file: { path: '/x', name: '' } });
 
-        await expect(shell.takeSharedFile()).resolves.toEqual({ url: 'https://localhost/_capacitor_file_/x', name: 'shared-audio', type: '' });
+        await expect(shell.takeSharedFile()).resolves.toEqual({ url: 'https://localhost/_capacitor_file_/x', name: 'shared-audio', type: '', audioOnly: false });
+      });
+
+      it('says audioOnly only when the plugin answers true for the sound taken out of a large video', async () => {
+        const answer = (audioOnly: unknown) => ({ file: { path: '/x', name: 'Lyrics].m4a', type: 'audio/mp4', audioOnly } });
+
+        await expect(withFile(answer(true)).shell.takeSharedFile()).resolves.toMatchObject({ name: 'Lyrics].m4a', type: 'audio/mp4', audioOnly: true });
+        await expect(withFile(answer('true')).shell.takeSharedFile()).resolves.toMatchObject({ audioOnly: false });
       });
 
       it('says too-large for a file past the limit, though it has no path', async () => {
