@@ -419,6 +419,12 @@ export interface LocalPracticeApp {
    * open in flight is over. Only the latest share waits; a blank one is ignored.
    */
   receiveSharedText(text: string): void;
+  /**
+   * An audio or video file shared to the Android app (redesign §7 R2-2b): added as a song from Home, as a picked file
+   * is, at once where the app is free or once it is (the same waits as a shared text). 'too-large' says on Home that
+   * the file is past the size limit. Only the latest share of either kind waits.
+   */
+  receiveSharedFile(file: File | 'too-large'): void;
   destroy(): void;
 }
 
@@ -945,6 +951,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   // The text shared to the Android app that waits until the app is free, and whether a check for it is queued
   // (redesign §7 R2-2).
   let pendingShare: string | null = null;
+  // The file shared to the Android app that waits the same way (redesign §7 R2-2b); a share of either kind replaces both.
+  let pendingShareFile: File | 'too-large' | null = null;
   let shareCheckQueued = false;
   // How often a share started End practice on this Practice page: one that failed or kept Practice is tried once more,
   // then the share waits for the next page.
@@ -3835,7 +3843,8 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
    */
   const processPendingShare = () => {
     const text = pendingShare;
-    if (text === null || shareWaits()) {
+    const file = pendingShareFile;
+    if ((text === null && file === null) || shareWaits()) {
       return;
     }
     if (view === 'practice') {
@@ -3853,12 +3862,19 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       return;
     }
     pendingShare = null;
-    openAddSongSheet('first', text);
+    pendingShareFile = null;
+    if (file === 'too-large') {
+      setMessage(messageFromError(CatalogCopyError.keyed('source-too-large'), uiFeedbackMessage(locale, 'source-open-failed'), locale));
+    } else if (file !== null) {
+      addSongFromFile(file, 'home');
+    } else if (text !== null) {
+      openAddSongSheet('first', text);
+    }
   };
 
   /** Checks for a waiting share once the action that just changed the app's state has finished. */
   const scheduleShareProcessing = () => {
-    if (pendingShare === null || shareCheckQueued) {
+    if ((pendingShare === null && pendingShareFile === null) || shareCheckQueued) {
       return;
     }
     shareCheckQueued = true;
@@ -6724,11 +6740,18 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
         return;
       }
       pendingShare = shared;
+      pendingShareFile = null;
+      processPendingShare();
+    },
+    receiveSharedFile: (file) => {
+      pendingShareFile = file;
+      pendingShare = null;
       processPendingShare();
     },
     destroy: () => {
       overlayEntrances.disconnect();
       pendingShare = null;
+      pendingShareFile = null;
       stopClipboardFocusCheck?.();
       root.removeEventListener('click', onClick);
       root.removeEventListener('toggle', onDetailsToggle, true);

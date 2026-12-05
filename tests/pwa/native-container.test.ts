@@ -677,8 +677,8 @@ function pluginMethodViolations(plugin: string): string[] {
     violations.push('AppShellPlugin is the Capacitor plugin named AppShell');
   }
   const methods = Array.from(plugin.matchAll(/@PluginMethod\s+public void (\w+)\(PluginCall call\)/g), (match) => match[1]);
-  if (methods.sort().join() !== 'hasClipboardText,moveToBackground,readClipboardText,setBackHandlerReady,setKeepScreenOn,setShareHandlerReady,takeSharedText') {
-    violations.push('AppShell exposes setBackHandlerReady, moveToBackground, setKeepScreenOn, setShareHandlerReady, takeSharedText, hasClipboardText and readClipboardText');
+  if (methods.sort().join() !== 'hasClipboardText,moveToBackground,readClipboardText,setBackHandlerReady,setKeepScreenOn,setShareHandlerReady,takeSharedFile,takeSharedText') {
+    violations.push('AppShell exposes setBackHandlerReady, moveToBackground, setKeepScreenOn, setShareHandlerReady, takeSharedText, takeSharedFile, hasClipboardText and readClipboardText');
   }
   for (const name of ['setBackHandlerReady', 'moveToBackground', 'setKeepScreenOn']) {
     if (!bodyOf(plugin, `public void ${name}(PluginCall call)`).includes('call.resolve();')) {
@@ -759,7 +759,7 @@ function dependencyViolations(sources: AppShellSources): string[] {
   return violations;
 }
 
-const SHARE_READY_CHECK = 'if (shareHandlerReady && sharedText.get() != null)';
+const SHARE_READY_CHECK = 'if (shareHandlerReady && (sharedText.get() != null || sharedFile.get() != null))';
 // The one catch a method that calls an Android API may end its try with: it logs the exception and lets nothing out.
 const LOGGED_CATCH = String.raw`\} catch \(RuntimeException error\) \{\s*Logger\.error\(getLogTag\(\), "[^"\\\n]*", error\);\s*\}`;
 
@@ -784,11 +784,12 @@ function shareManifestViolations(manifest: string): string[] {
   const filters = mainActivityIntentFilters(manifest).map((filter) => filter.join(' | ')).sort();
   const expected = [
     'action android:name=android.intent.action.MAIN | category android:name=android.intent.category.LAUNCHER',
+    'action android:name=android.intent.action.SEND | category android:name=android.intent.category.DEFAULT | data android:mimeType=audio/* | data android:mimeType=video/*',
     'action android:name=android.intent.action.SEND | category android:name=android.intent.category.DEFAULT | data android:mimeType=text/plain'
   ];
   const uncommented = manifest.replace(/<!--[\s\S]*?-->/g, '');
   if (filters.join('\n') !== expected.join('\n') || /SEND_MULTIPLE/.test(uncommented)) {
-    violations.push('MainActivity takes the launcher and one ACTION_SEND text/plain share in the DEFAULT category, nothing else');
+    violations.push('MainActivity takes the launcher, one ACTION_SEND text/plain share and one ACTION_SEND audio/* or video/* share in the DEFAULT category, nothing else');
   }
   const element = uncommented.match(/<activity\b([^>]*android:name="\.MainActivity"[^>]*)>[\s\S]*?<\/activity>/);
   const activity = xmlAttributes(element?.[1] ?? '');
@@ -820,20 +821,54 @@ function sharePluginViolations(plugin: string): string[] {
   if (tryBody === undefined) {
     violations.push('keepShare lets no runtime exception out');
   }
-  const keepSteps = /^\s*if \(intent == null \|\| !Intent\.ACTION_SEND\.equals\(intent\.getAction\(\)\)\) \{\s*return;\s*\}\s*getActivity\(\)\.setIntent\(new Intent\(Intent\.ACTION_MAIN\)\);\s*CharSequence text = intent\.getCharSequenceExtra\(Intent\.EXTRA_TEXT\);\s*if \(text == null\) \{\s*return;\s*\}\s*sharedText\.set\(text\.toString\(\)\);\s*announceShare\(\);\s*$/;
+  const keepSteps = new RegExp('^' + [
+    String.raw`if \(intent == null \|\| !Intent\.ACTION_SEND\.equals\(intent\.getAction\(\)\)\) \{\s*return;\s*\}`,
+    String.raw`getActivity\(\)\.setIntent\(new Intent\(Intent\.ACTION_MAIN\)\);`,
+    String.raw`String type = intent\.getType\(\);`,
+    String.raw`if \(type != null && \(type\.startsWith\("audio/"\) \|\| type\.startsWith\("video/"\)\)\) \{`,
+    String.raw`Uri uri = IntentCompat\.getParcelableExtra\(intent, Intent\.EXTRA_STREAM, Uri\.class\);`,
+    String.raw`if \(uri != null\) \{\s*keepSharedFile\(uri, type\);\s*\}\s*return;\s*\}`,
+    String.raw`CharSequence text = intent\.getCharSequenceExtra\(Intent\.EXTRA_TEXT\);\s*if \(text == null\) \{\s*return;\s*\}`,
+    String.raw`synchronized \(shareLock\) \{\s*shareCount\.incrementAndGet\(\);\s*sharedFile\.set\(null\);\s*sharedText\.set\(text\.toString\(\)\);\s*\}`,
+    String.raw`announceShare\(\);`
+  ].map((step) => String.raw`\s*${step}`).join('') + String.raw`\s*$`);
   if (!keepSteps.test(tryBody ?? keep)) {
     violations.push('keepShare takes only ACTION_SEND, replaces the activity intent with ACTION_MAIN, and keeps EXTRA_TEXT read as a CharSequence when there is one');
   }
-  if (/\bget\w*Extra(s)?\s*\(/.test(code.replace('intent.getCharSequenceExtra(Intent.EXTRA_TEXT)', '')) || /EXTRA_STREAM|setIntent\s*\(\s*null\s*\)/.test(code)) {
-    violations.push('the share is EXTRA_TEXT alone, and no intent is set to null');
+  const streamRead = 'IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri.class)';
+  if (/\bget\w*Extra(s)?\s*\(/.test(code.replace('intent.getCharSequenceExtra(Intent.EXTRA_TEXT)', '').replace(streamRead, ''))
+    || occurrences(code, /EXTRA_STREAM/g).length !== 1 || /setIntent\s*\(\s*null\s*\)/.test(code)) {
+    violations.push('the share is EXTRA_TEXT, or EXTRA_STREAM of an audio or video share, and no intent is set to null');
   }
+  const keepers = [bodySpan(plugin, 'private void keepShare(Intent intent)'), bodySpan(plugin, 'private void keepSharedFile(Uri uri, String type)')];
   const set = occurrences(code, /\bsharedText\.set\s*\(/g);
   const takes = occurrences(code, /\bsharedText\.getAndSet\(null\)/g);
   const reads = occurrences(code, /\bsharedText\b/g);
-  if (!/private final AtomicReference<String> sharedText = new AtomicReference<>\(null\);/.test(plugin) || set.length !== 1 || takes.length !== 1
-    || !within([bodySpan(plugin, 'private void keepShare(Intent intent)')], set[0]) || !within([bodySpan(plugin, 'public void takeSharedText(PluginCall call)')], takes[0])
-    || reads.length !== 4) {
+  if (!/private final AtomicReference<String> sharedText = new AtomicReference<>\(null\);/.test(plugin) || set.length !== 2 || takes.length !== 1
+    || set.some((index) => !within(keepers, index)) || !within([bodySpan(plugin, 'public void takeSharedText(PluginCall call)')], takes[0])
+    || reads.length !== 5) {
     violations.push('the kept share is one atomic slot: a share replaces it, and a take empties it as it reads it');
+  }
+  // Redesign §7 R2-2b: the kept file is a second slot, emptied by any newer share, filled only by a copy that is still the
+  // newest share, and taken once.
+  const fileSets = occurrences(code, /\bsharedFile\.set\s*\(/g);
+  const fileTakes = occurrences(code, /\bsharedFile\.getAndSet\(null\)/g);
+  const copy = bodyOf(plugin, 'private void copySharedFile(Uri uri, String type, String name, long share)');
+  if (!/private final AtomicReference<JSObject> sharedFile = new AtomicReference<>\(null\);/.test(plugin) || fileSets.length !== 3 || fileTakes.length !== 1
+    || fileSets.some((index) => !within([...keepers, bodySpan(plugin, 'private void copySharedFile(Uri uri, String type, String name, long share)')], index))
+    || !within([bodySpan(plugin, 'public void takeSharedFile(PluginCall call)')], fileTakes[0])
+    || !/synchronized \(shareLock\) \{\s*if \(shareCount\.get\(\) != share\) \{\s*target\.delete\(\);\s*return;\s*\}\s*sharedFile\.set\(kept\);\s*\}\s*getActivity\(\)\.runOnUiThread\(this::announceShare\);\s*$/.test(copy)) {
+    violations.push('the kept file is one atomic slot: a newer share empties it, only the newest copy fills it, and a take empties it');
+  }
+  const takeFile = /^\s*JSObject file = sharedFile\.getAndSet\(null\);\s*JSObject result = new JSObject\(\);\s*if \(file != null\) \{\s*result\.put\("file", file\);\s*\}\s*call\.resolve\(result\);\s*$/;
+  if (!takeFile.test(bodyOf(plugin, 'public void takeSharedFile(PluginCall call)'))) {
+    violations.push('takeSharedFile answers the kept file once, and no file without the key');
+  }
+  const keepFile = bodyOf(plugin, 'private void keepSharedFile(Uri uri, String type)');
+  if (!/copier\.execute\(\(\) -> \{\s*try \{\s*copySharedFile\(uri, type, name, share\);\s*\} catch \(RuntimeException error\) \{\s*Logger\.error\(getLogTag\(\), "[^"]+", error\);\s*\}\s*\}\);\s*$/.test(keepFile)
+    || !/private static final long MAX_SHARED_FILE_BYTES = 50L \* 1024 \* 1024;/.test(plugin)
+    || !/if \(total > MAX_SHARED_FILE_BYTES\) \{\s*target\.delete\(\);\s*kept\.put\("tooLarge", true\);/.test(copy)) {
+    violations.push('a shared file is copied off the UI thread, lets no exception out, and stops one byte past 50 MB');
   }
   const take = /^\s*JSObject result = new JSObject\(\);\s*String text = sharedText\.getAndSet\(null\);\s*if \(text != null\) \{\s*result\.put\("text", text\);\s*\}\s*call\.resolve\(result\);\s*$/;
   if (!take.test(bodyOf(plugin, 'public void takeSharedText(PluginCall call)'))) {
@@ -845,10 +880,10 @@ function sharePluginViolations(plugin: string): string[] {
     || !readyBody.test(bodyOf(plugin, 'public void setShareHandlerReady(PluginCall call)'))) {
     violations.push('shareHandlerReady starts false, only setShareHandlerReady changes it, and a share kept by then is announced');
   }
-  const announce = new RegExp(`^\\s*${SHARE_READY_CHECK.replace(/[()&!.]/g, '\\$&')} \\{\\s*bridge\\.triggerWindowJSEvent\\("vocaldrill:share"\\);\\s*\\}\\s*$`);
+  const announce = new RegExp(`^\\s*${SHARE_READY_CHECK.replace(/[()&!.|]/g, '\\$&')} \\{\\s*bridge\\.triggerWindowJSEvent\\("vocaldrill:share"\\);\\s*\\}\\s*$`);
   const announcements = occurrences(code, /\bannounceShare\(\);/g);
   if (!announce.test(bodyOf(plugin, 'private void announceShare()')) || occurrences(plugin, /vocaldrill:share/g).length !== 1
-    || announcements.length !== 2 || occurrences(code, /\bif \(shareHandlerReady\b/g).length !== 1) {
+    || announcements.length !== 2 || occurrences(code, /\bthis::announceShare\b/g).length !== 1 || occurrences(code, /\bif \(shareHandlerReady\b/g).length !== 1) {
     violations.push('vocaldrill:share is only emitted behind the share ready check, for a kept share');
   }
   return violations;
@@ -1643,7 +1678,7 @@ describe('native Capacitor delivery', () => {
       {
         name: 'the share filter leaves out the DEFAULT category, so no implicit share resolves to the app',
         mutate: (s) => ({ ...s, manifest: replaced(s.manifest, '<category android:name="android.intent.category.DEFAULT" />', '') }),
-        violation: 'MainActivity takes the launcher and one ACTION_SEND text/plain share in the DEFAULT category, nothing else'
+        violation: 'MainActivity takes the launcher, one ACTION_SEND text/plain share and one ACTION_SEND audio/* or video/* share in the DEFAULT category, nothing else'
       },
       {
         name: 'the share filter also takes SEND_MULTIPLE',
@@ -1651,12 +1686,12 @@ describe('native Capacitor delivery', () => {
           ...s,
           manifest: replaced(s.manifest, '<action android:name="android.intent.action.SEND" />', '<action android:name="android.intent.action.SEND" />\n                <action android:name="android.intent.action.SEND_MULTIPLE" />')
         }),
-        violation: 'MainActivity takes the launcher and one ACTION_SEND text/plain share in the DEFAULT category, nothing else'
+        violation: 'MainActivity takes the launcher, one ACTION_SEND text/plain share and one ACTION_SEND audio/* or video/* share in the DEFAULT category, nothing else'
       },
       {
         name: 'the share filter takes every MIME type',
         mutate: (s) => ({ ...s, manifest: replaced(s.manifest, 'android:mimeType="text/plain"', 'android:mimeType="*/*"') }),
-        violation: 'MainActivity takes the launcher and one ACTION_SEND text/plain share in the DEFAULT category, nothing else'
+        violation: 'MainActivity takes the launcher, one ACTION_SEND text/plain share and one ACTION_SEND audio/* or video/* share in the DEFAULT category, nothing else'
       },
       {
         name: 'the share filter also takes images',
@@ -1664,7 +1699,7 @@ describe('native Capacitor delivery', () => {
           ...s,
           manifest: replaced(s.manifest, '<data android:mimeType="text/plain" />', '<data android:mimeType="text/plain" />\n                <data android:mimeType="image/*" />')
         }),
-        violation: 'MainActivity takes the launcher and one ACTION_SEND text/plain share in the DEFAULT category, nothing else'
+        violation: 'MainActivity takes the launcher, one ACTION_SEND text/plain share and one ACTION_SEND audio/* or video/* share in the DEFAULT category, nothing else'
       },
       {
         name: 'MainActivity is no longer singleTask',
@@ -1689,7 +1724,7 @@ describe('native Capacitor delivery', () => {
       {
         name: 'the activity intent is set to null after a share',
         mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'getActivity().setIntent(new Intent(Intent.ACTION_MAIN));', 'getActivity().setIntent(null);') }),
-        violation: 'the share is EXTRA_TEXT alone, and no intent is set to null'
+        violation: 'the share is EXTRA_TEXT, or EXTRA_STREAM of an audio or video share, and no intent is set to null'
       },
       {
         name: 'the activity keeps the share intent, so a recreate hands it over again',
@@ -1702,9 +1737,9 @@ describe('native Capacitor delivery', () => {
         violation: 'keepShare takes only ACTION_SEND, replaces the activity intent with ACTION_MAIN, and keeps EXTRA_TEXT read as a CharSequence when there is one'
       },
       {
-        name: 'a shared file stream is read too',
-        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'announceShare();\n        } catch', 'announceShare();\n            intent.getParcelableExtra(Intent.EXTRA_STREAM);\n        } catch') }),
-        violation: 'the share is EXTRA_TEXT alone, and no intent is set to null'
+        name: 'a text share reads the stream too, with the deprecated getParcelableExtra',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, '            announceShare();\n        } catch', '            announceShare();\n            intent.getParcelableExtra(Intent.EXTRA_STREAM);\n        } catch') }),
+        violation: 'the share is EXTRA_TEXT, or EXTRA_STREAM of an audio or video share, and no intent is set to null'
       },
       {
         name: 'keepShare lets an exception out of onNewIntent',
@@ -1723,13 +1758,64 @@ describe('native Capacitor delivery', () => {
       },
       {
         name: 'a share is announced before the web app reports it listens',
-        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'if (shareHandlerReady && sharedText.get() != null) {', 'if (sharedText.get() != null) {') }),
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'if (shareHandlerReady && (sharedText.get() != null || sharedFile.get() != null)) {', 'if (sharedText.get() != null || sharedFile.get() != null) {') }),
         violation: 'vocaldrill:share is only emitted behind the share ready check, for a kept share'
       },
       {
         name: 'a new share is never announced',
-        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'sharedText.set(text.toString());\n            announceShare();', 'sharedText.set(text.toString());') }),
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, '            }\n            announceShare();\n        } catch', '            }\n        } catch') }),
         violation: 'keepShare takes only ACTION_SEND, replaces the activity intent with ACTION_MAIN, and keeps EXTRA_TEXT read as a CharSequence when there is one'
+      },
+      // Redesign §7 R2-2b: an audio or video file shared to the app.
+      {
+        name: 'the file filter takes every MIME type',
+        mutate: (s) => ({ ...s, manifest: replaced(s.manifest, '<data android:mimeType="audio/*" />', '<data android:mimeType="*/*" />') }),
+        violation: 'MainActivity takes the launcher, one ACTION_SEND text/plain share and one ACTION_SEND audio/* or video/* share in the DEFAULT category, nothing else'
+      },
+      {
+        name: 'the file filter also takes SEND_MULTIPLE',
+        mutate: (s) => ({ ...s, manifest: replaced(s.manifest, '<data android:mimeType="audio/*" />', '<data android:mimeType="audio/*" />\n                <action android:name="android.intent.action.SEND_MULTIPLE" />') }),
+        violation: 'MainActivity takes the launcher, one ACTION_SEND text/plain share and one ACTION_SEND audio/* or video/* share in the DEFAULT category, nothing else'
+      },
+      {
+        name: 'any type with a stream is copied as a song',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'if (type != null && (type.startsWith("audio/") || type.startsWith("video/"))) {', 'if (type != null) {') }),
+        violation: 'keepShare takes only ACTION_SEND, replaces the activity intent with ACTION_MAIN, and keeps EXTRA_TEXT read as a CharSequence when there is one'
+      },
+      {
+        name: 'a text share leaves a kept file in place',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, '                shareCount.incrementAndGet();\n                sharedFile.set(null);\n', '                shareCount.incrementAndGet();\n') }),
+        violation: 'keepShare takes only ACTION_SEND, replaces the activity intent with ACTION_MAIN, and keeps EXTRA_TEXT read as a CharSequence when there is one'
+      },
+      {
+        name: 'a copy that ends after a newer share keeps its file',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, '            if (shareCount.get() != share) {\n                target.delete();\n                return;\n            }\n', '') }),
+        violation: 'the kept file is one atomic slot: a newer share empties it, only the newest copy fills it, and a take empties it'
+      },
+      {
+        name: 'a file take leaves the file in place',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'JSObject file = sharedFile.getAndSet(null);', 'JSObject file = sharedFile.get();') }),
+        violation: 'the kept file is one atomic slot: a newer share empties it, only the newest copy fills it, and a take empties it'
+      },
+      {
+        name: 'the copy runs on the UI thread',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'copier.execute(() -> {', 'getActivity().runOnUiThread(() -> {') }),
+        violation: 'a shared file is copied off the UI thread, lets no exception out, and stops one byte past 50 MB'
+      },
+      {
+        name: 'an exception of the copy thread is let out, which ends the app',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, '            } catch (RuntimeException error) {\n                Logger.error(getLogTag(), "The shared file could not be kept", error);\n            }', '            } finally {\n            }') }),
+        violation: 'a shared file is copied off the UI thread, lets no exception out, and stops one byte past 50 MB'
+      },
+      {
+        name: 'the copy limit is raised past the app limit',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, 'MAX_SHARED_FILE_BYTES = 50L * 1024 * 1024;', 'MAX_SHARED_FILE_BYTES = 500L * 1024 * 1024;') }),
+        violation: 'a shared file is copied off the UI thread, lets no exception out, and stops one byte past 50 MB'
+      },
+      {
+        name: 'a kept file is never announced',
+        mutate: (s) => ({ ...s, plugin: replaced(s.plugin, '        getActivity().runOnUiThread(this::announceShare);\n', '') }),
+        violation: 'the kept file is one atomic slot: a newer share empties it, only the newest copy fills it, and a take empties it'
       },
       {
         name: 'a share kept before the web app was ready is not announced when it reports ready',

@@ -40,6 +40,14 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
 
+            <!-- An audio or video file shared to the app, such as a downloaded MR (redesign §7 R2-2b): one ACTION_SEND. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+
         </activity>
 
         <provider

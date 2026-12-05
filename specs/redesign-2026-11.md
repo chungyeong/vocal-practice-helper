@@ -822,6 +822,12 @@
       - 재처리 없음: 공유 뒤 font_scale을 실제로 바꿨다가 되돌려 Activity가 다시 만들어진 것(로그)을 확인한다. 그리고 백그라운드에서 프로세스를 죽인 뒤(pid가 바뀐 것을 확인) 최근 앱에서 복원해, 페이지가 준비된 뒤 S3가 다시 열리지 않는지 본다. 복원 직후 새 공유는 처리되는지 본다. `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`(`-f 0x00100000`)를 단 SEND는 처리하지 않는지 본다.
       - 클립보드: 에뮬레이터 WebView에서 AppShell의 클립보드 메서드를 브리지로 불러, 빈 클립보드와 글자가 있는 클립보드에서 응답 모양과 값을 확인한다.
     - 클립보드 알림과 실제 YouTube 앱 공유는 실기기 점검 항목으로 둔다.
+- R2-2b 파일 공유로 곡 추가(2026-12-05 소유자 요청: 다운로드 앱의 공유 시트에서 MP4를 앱으로 "공유하기에 반영하자") — R2-2의 `(SEND_MULTIPLE·다른 MIME·파일은 받지 않는다)` 가운데 오디오·영상 파일 하나는 이제 받는다.
+  - 공유 받기(Android 앱만): MainActivity에 intent-filter를 하나 더 둔다: `ACTION_SEND` + `category.DEFAULT` + `mimeType` `audio/*`, `video/*`. `SEND_MULTIPLE`(여러 파일)은 받지 않는다. 새 의존성은 없다(AppShell 플러그인).
+  - 플러그인은 `EXTRA_STREAM`의 content URI를 UI 스레드 밖에서 앱 캐시 폴더 `shared/`에 복사한다(앞선 복사본은 지운다). 50MB(앱의 원곡 한도)를 1바이트라도 넘으면 복사를 멈추고 "너무 큼"만 보관한다. 읽지 못하면 아무것도 보관하지 않는다. 이름은 `OpenableColumns.DISPLAY_NAME`, 없으면 URI 마지막 조각이다. 복사 도중 새 공유(문구든 파일이든)가 오면 그 복사본은 버린다.
+  - 보관은 문구 공유와 같다: 하나만, 새 공유(어느 종류든)가 앞의 것을 덮고, `vocaldrill:share`로 알리고, `takeSharedFile`이 넘기면서 잊는다(`{file: {path, name, type}}` 또는 `{file: {name, type, tooLarge: true}}`).
+  - 웹: `Capacitor.convertFileSrc(path)` 주소에서 복사본을 읽어 `File`(이름·형식 유지)로 만들고, 앱은 그 파일을 홈에서 "파일로 곡 추가"와 똑같이 추가해 연습을 연다(시트 없이). 처리 시점·미루기·홈으로 가기 규칙은 R2-2 그대로다. "너무 큼"이면 홈에 원곡 50MB 안내를 보인다. 길이 10분 초과, 디코딩 실패는 파일 추가의 기존 안내다.
+  - 확인: 단위(웹 쪽 받기·미루기·최신 것만·너무 큼, AppShell 응답 읽기). 에뮬레이터에서 `am start -a android.intent.action.SEND -t video/mp4 --eu android.intent.extra.STREAM <content URI> com.vocaldrill.app`로 곡이 추가되는지 본다. 실제 다운로드 앱 공유 시트에 앱이 보이는지는 실기기 점검 항목이다.
 - R2-3 구현 기준(2026-11-14, 계획 리뷰 1·2, 감사 반영) — 인기곡 MR 목록(§11-5)
   - 정책 반영(2026-11-14): YouTube API 서비스 개발자 정책 III.E.4에 따르면 Data API로 받은 데이터(영상 ID 포함)는 30일까지만 저장할 수 있다. 그런데 API에서 고른 영상 ID는 저장소 기록, 배포 파일, APK, 그 목록으로 만든 곡에 기한 없이 남는다(계획 리뷰 1). 그래서 R2-3은 Data API를 쓰지 않는다.
     - 목록은 노래방 차트(제목·가수)다. 처음 목록은 소유자가 승인한 TJ미디어 차트로 만들었고, 그 뒤로는 아래 월 1회 갱신이 같은 차트에서 다시 만든다.

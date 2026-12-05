@@ -297,7 +297,7 @@ function appShellClipboard(): NativeClipboard {
 }
 
 /**
- * Hands every text shared to the Android app to the booted app (redesign §7 R2-2): the listener is added before the
+ * Hands every text and audio or video file shared to the Android app to the booted app (redesign §7 R2-2, R2-2b): the listener is added before the
  * plugin hears the app is ready, and each announcement, and the ready answer, takes the one share the plugin keeps, so a
  * share kept before is taken once.
  */
@@ -310,6 +310,23 @@ function receiveShares(app: LocalPracticeApp): void {
         }
       })
       .catch((error: unknown) => warnAppShellFailure('taking the shared text', error));
+    // A shared audio or video file (redesign §7 R2-2b): its copy is read from the app's storage and added as a picked file.
+    void appShell.takeSharedFile()
+      .then(async (shared) => {
+        if (shared === 'too-large') {
+          app.receiveSharedFile('too-large');
+          return;
+        }
+        if (shared !== null) {
+          const response = await fetch(shared.url);
+          if (!response.ok) {
+            throw new Error(`the shared file copy answered ${response.status}`);
+          }
+          const blob = await response.blob();
+          app.receiveSharedFile(new File([blob], shared.name, { type: shared.type || blob.type }));
+        }
+      })
+      .catch((error: unknown) => warnAppShellFailure('taking the shared file', error));
   };
   window.addEventListener('vocaldrill:share', takeShare);
   void appShell.setShareHandlerReady(true)

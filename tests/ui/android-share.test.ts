@@ -850,6 +850,137 @@ describe('Android share and clipboard (redesign §7 R2-2)', () => {
     });
   });
 
+  describe('an audio or video file shared to the app (redesign §7 R2-2b)', () => {
+    const MR = () => new File(['mp4'], 'Lyrics].mp4', { type: 'video/mp4' });
+    const homeMessage = () => root.querySelector<HTMLElement>('.home-message')?.textContent ?? '';
+
+    it('adds it as a picked file at once on Home and opens its Practice, with no sheet', async () => {
+      const onAddSongFile = vi.fn(async () => createTemplate());
+      const app = mount({ onAddSongFile });
+      const file = MR();
+
+      app.receiveSharedFile(file);
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+
+      expect(onAddSongFile).toHaveBeenCalledExactlyOnceWith(file);
+      expect(sheetOpen()).toBe(false);
+    });
+
+    it('goes Home from My songs first, closing its open sheet', async () => {
+      const onAddSongFile = vi.fn(async () => createTemplate());
+      const app = mount({ onAddSongFile });
+      click('[data-action="open-my-songs"]');
+      click('[data-action="open-add-song-sheet"]');
+      expect(sheetOpen()).toBe(true);
+
+      app.receiveSharedFile(MR());
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+
+      expect(onAddSongFile).toHaveBeenCalledOnce();
+      expect(sheetOpen()).toBe(false);
+    });
+
+    it('waits through onboarding, and adds it once onboarding is skipped', async () => {
+      const onAddSongFile = vi.fn(async () => createTemplate());
+      const app = mount({ showOnboarding: true, onOnboardingCompleted: vi.fn(), onAddSongFile });
+
+      app.receiveSharedFile(MR());
+      await settle();
+      expect(onAddSongFile).not.toHaveBeenCalled();
+
+      click('[data-action="onboarding-skip"]');
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      expect(onAddSongFile).toHaveBeenCalledOnce();
+    });
+
+    it('waits while a song is prepared, and adds it after that song opened', async () => {
+      const first = createDeferred<PracticeTemplate>();
+      const onAddSongFile = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(createTemplate({ id: 'song-2' }));
+      const onLeavePractice = vi.fn(async () => true);
+      const app = mount({ onAddSongFile, onLeavePractice });
+      app.receiveSharedFile(MR());
+      await settle();
+      expect(onAddSongFile).toHaveBeenCalledOnce();
+
+      const second = new File(['b'], 'second.mp3', { type: 'audio/mpeg' });
+      app.receiveSharedFile(second);
+      await settle();
+      expect(onAddSongFile).toHaveBeenCalledOnce();
+
+      first.resolve(createTemplate());
+      await vi.waitFor(() => expect(onAddSongFile).toHaveBeenCalledTimes(2));
+      expect(onAddSongFile).toHaveBeenLastCalledWith(second);
+      expect(onLeavePractice).toHaveBeenCalledOnce();
+    });
+
+    it('says on Home that a file past the limit cannot be used, and adds nothing', async () => {
+      const onAddSongFile = vi.fn(async () => createTemplate());
+      const app = mount({ onAddSongFile });
+
+      app.receiveSharedFile('too-large');
+      await settle();
+
+      expect(view()).toBe('home');
+      expect(homeMessage()).toBe('원곡 파일은 50MB 이하만 사용할 수 있습니다.');
+      expect(onAddSongFile).not.toHaveBeenCalled();
+    });
+
+    it('ends a Practice for a file past the limit and says so on Home', async () => {
+      const onAddSongFile = vi.fn(async () => createTemplate());
+      const app = await openPracticeFrom('home', { onAddSongFile });
+
+      app.receiveSharedFile('too-large');
+      await vi.waitFor(() => expect(view()).toBe('home'));
+      await settle();
+
+      expect(homeMessage()).toBe('원곡 파일은 50MB 이하만 사용할 수 있습니다.');
+      expect(onAddSongFile).not.toHaveBeenCalled();
+    });
+
+    it('ends a Practice for a shared file and opens the new song', async () => {
+      const onAddSongFile = vi.fn(async () => createTemplate({ id: 'song-2', name: 'Shared' }));
+      const onLeavePractice = vi.fn(async () => true);
+      const app = await openPracticeFrom('home', { onAddSongFile, onLeavePractice });
+      const file = MR();
+
+      app.receiveSharedFile(file);
+      await vi.waitFor(() => expect(onAddSongFile).toHaveBeenCalledExactlyOnceWith(file));
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      expect(onLeavePractice).toHaveBeenCalledOnce();
+    });
+
+    it('keeps only the latest share of either kind that waited', async () => {
+      const onAddSongFile = vi.fn(async () => createTemplate());
+      const app = mount({ showOnboarding: true, onOnboardingCompleted: vi.fn(), onAddSongFile });
+
+      app.receiveSharedFile(MR());
+      app.receiveSharedText(LINK);
+      await settle();
+      click('[data-action="onboarding-skip"]');
+      await settle();
+
+      expectSharedSheet(LINK);
+      expect(onAddSongFile).not.toHaveBeenCalled();
+    });
+
+    it('drops a waiting text when a file comes after it', async () => {
+      const onAddSongFile = vi.fn(async () => createTemplate());
+      const app = mount({ showOnboarding: true, onOnboardingCompleted: vi.fn(), onAddSongFile });
+
+      app.receiveSharedText(LINK);
+      app.receiveSharedFile(MR());
+      await settle();
+      click('[data-action="onboarding-skip"]');
+      await vi.waitFor(() => expect(view()).toBe('practice'));
+      await settle();
+
+      expect(onAddSongFile).toHaveBeenCalledOnce();
+      // The dropped text does not come back to end that Practice for its sheet.
+      expect(view()).toBe('practice');
+      expect(sheetOpen()).toBe(false);
+    });
+  });
+
   describe('the Android clipboard in the add-song sheet', () => {
     function fakeClipboard(text: string | null = LINK, has = true) {
       const clipboard = {
