@@ -4,6 +4,7 @@ import { Blob as NodeBlob } from 'node:buffer';
 import { GOOGLE_TEST_IDS } from '../src/ads/admob-ids';
 import type { NativeAds, NativeAdsDeps } from '../src/ads/native-ads';
 import type { DetectedPitch } from '../src/audio/pitch';
+import { MR_CATALOG_URL } from '../src/catalog/mr-catalog';
 import { mrCatalogCopy, playbackFailureMessage, practiceRuntimeMessage, recordingRecoveryMessage, takeShareCopy, uiFeedbackMessage, youtubeVideoName } from '../src/i18n/catalog';
 import type { ActiveLocalRecording, StartRecordingOptions } from '../src/media/recording';
 import { isYouTubeTemplate, type AppSettings, type LocalPracticeStore, type LocalRecording, type PracticeTemplate } from '../src/storage/local-store';
@@ -4154,15 +4155,18 @@ describe('main.ts: the Android share and clipboard (redesign §7 R2-2)', () => {
   });
 });
 
-describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
-  const CATALOG_URL = '/catalog/mr-catalog.json';
+describe('main.ts: the popular-song MR list (redesign §7 R2-3, R2-3d)', () => {
+  const CATALOG_URL = MR_CATALOG_URL;
   const VIDEO = 'dQw4w9WgXcQ';
+  /** The device's calendar date `days` from today as YYYY-MM-DD: a test list is never dated by a fixed date. */
+  const dateInDays = (days: number): string => {
+    const now = new Date();
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 12);
+    return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+  };
   // Inline, since this file may read no file: the Docker build runs it without the folders its context leaves out.
-  const FIXTURE_TEXT = JSON.stringify({
-    version: 1,
-    updated: '2026-11-14',
-    items: [{ title: 'Song A', artist: 'Artist A', videoId: VIDEO }, { title: 'Song B', artist: 'Artist B' }, { title: 'Song C', artist: '' }]
-  });
+  const listText = (checked: unknown = dateInDays(0), items: unknown = [{ title: 'Song A', artist: 'Artist A', videoId: VIDEO }, { title: 'Song B', artist: 'Artist B' }, { title: 'Song C', artist: '' }]): string => JSON.stringify({ version: 1, updated: '2026-11-14', checked, items });
+  const FIXTURE_TEXT = listText();
   // Only the song with a video is listed (owner feedback 2026-11-22); the two without stay in the file.
   const FIXTURE_LISTED = 1;
 
@@ -4188,24 +4192,13 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
     vi.restoreAllMocks();
   });
 
-  it('passes the build\'s flag on: without a list in the build the app has no entry and reads nothing', async () => {
+  it('always has the entry, with no build flag, and reads the list of the catalog Pages project once for the whole run', async () => {
     const fetchSpy = serveCatalog();
 
     const root = await boot();
     click(root, '[data-action="open-youtube-link-sheet"]');
-
-    expect(harness.appOptions?.mrCatalogAvailable).toBe(false);
-    expect(entry(root)).toBeNull();
-    expect(catalogFetches(fetchSpy)).toEqual([]);
-  });
-
-  it('passes the build\'s flag on: with a list in the build the sheet has the entry, and it reads the list once for the whole run', async () => {
-    vi.stubGlobal('__MR_CATALOG_AVAILABLE__', true);
-    const fetchSpy = serveCatalog();
-
-    const root = await boot();
-    click(root, '[data-action="open-youtube-link-sheet"]');
-    expect(harness.appOptions?.mrCatalogAvailable).toBe(true);
+    expect(entry(root)).not.toBeNull();
+    expect(harness.appOptions).not.toHaveProperty('mrCatalogAvailable');
     expect(catalogFetches(fetchSpy)).toEqual([]);
     click(root, '[data-action="open-mr-catalog"]');
     await vi.waitFor(() => expect(rows(root)).toHaveLength(FIXTURE_LISTED), COLD_BOOT_WAIT);
@@ -4217,8 +4210,7 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
     expect(catalogFetches(fetchSpy)).toEqual([[CATALOG_URL, { credentials: 'omit' }]]);
   });
 
-  it('reads the list from the same origin on the Android app too, never from another address', async () => {
-    vi.stubGlobal('__MR_CATALOG_AVAILABLE__', true);
+  it('reads the list from the catalog Pages project on the Android app too, never from another address', async () => {
     vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => false });
     const fetchSpy = serveCatalog();
     await boot();
@@ -4229,11 +4221,21 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
   });
 
   it('gives the list the check the app reads it with: bad songs and bad ids are dropped, the rest stays', async () => {
-    vi.stubGlobal('__MR_CATALOG_AVAILABLE__', true);
-    serveCatalog(() => new Response(JSON.stringify({ version: 1, updated: '2026-11-14', items: [{ title: 'A', artist: 'B', videoId: 'short' }, { title: '', artist: '' }, { title: 'C', artist: '' }] })));
+    serveCatalog(() => new Response(listText(dateInDays(0), [{ title: 'A', artist: 'B', videoId: 'short' }, { title: '', artist: '' }, { title: 'C', artist: '' }])));
     await boot();
 
-    await expect(loader()()).resolves.toEqual({ version: 1, updated: '2026-11-14', items: [{ title: 'A', artist: 'B' }, { title: 'C', artist: '' }] });
+    await expect(loader()()).resolves.toEqual({ version: 1, updated: '2026-11-14', checked: dateInDays(0), items: [{ title: 'A', artist: 'B' }, { title: 'C', artist: '' }] });
+  });
+
+  it.each([
+    ['30 days ago, the last day it is used', -30],
+    ['today', 0],
+    ['tomorrow, a date still to come', 1]
+  ])('uses a list checked %s', async (_name, days) => {
+    serveCatalog(() => new Response(listText(dateInDays(days))));
+    await boot();
+
+    await expect(loader()()).resolves.toMatchObject({ checked: dateInDays(days), items: [{ title: 'Song A' }, { title: 'Song B' }, { title: 'Song C' }] });
   });
 
   it.each([
@@ -4242,11 +4244,13 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
     ['a server error', () => new Response('oops', { status: 500 })],
     ['a response that is not OK though its body is a good list', () => new Response(FIXTURE_TEXT, { status: 404 })],
     ['a body that is not JSON', () => new Response('<!doctype html><title>app</title>', { status: 200 })],
-    ['a list with another version', () => new Response(JSON.stringify({ version: 2, updated: '2026-11-14', items: [{ title: 'A', artist: '' }] }))],
-    ['a list with no items array', () => new Response(JSON.stringify({ version: 1, updated: '2026-11-14', items: {} }))],
+    ['a list with another version', () => new Response(JSON.stringify({ version: 2, updated: '2026-11-14', checked: dateInDays(0), items: [{ title: 'A', artist: '' }] }))],
+    ['a list with no items array', () => new Response(listText(dateInDays(0), {}))],
+    ['a list with no checked date', () => new Response(JSON.stringify({ version: 1, updated: '2026-11-14', items: [{ title: 'Song A', artist: '', videoId: VIDEO }] }))],
+    ['a list whose checked is not a date', () => new Response(listText('2026-02-30'))],
+    ['a list checked 31 days ago', () => new Response(listText(dateInDays(-31)))],
     ['JSON that is no list', () => new Response('null')]
   ])('reads as a list that could not be read for %s, and the list screen says so with its retry', async (_name, respond) => {
-    vi.stubGlobal('__MR_CATALOG_AVAILABLE__', true);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     serveCatalog(respond);
     const root = await boot();
@@ -4263,7 +4267,6 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
     ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
     ['a body that is not JSON', () => new Response('<!doctype html>', { status: 200 })]
   ])('reports %s on the console, which is no message for the student', async (_name, respond) => {
-    vi.stubGlobal('__MR_CATALOG_AVAILABLE__', true);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     serveCatalog(respond);
     await boot();
@@ -4275,7 +4278,6 @@ describe('main.ts: the popular-song MR list (redesign §7 R2-3)', () => {
   });
 
   it('adds the song of a row with a video to the store, and the same row finds that song again instead of adding another', async () => {
-    vi.stubGlobal('__MR_CATALOG_AVAILABLE__', true);
     serveCatalog();
     const root = await boot();
     click(root, '[data-action="open-youtube-link-sheet"]');

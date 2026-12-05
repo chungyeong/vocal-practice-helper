@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { entrancesEnded } from './entrances.mjs';
+import { serveCatalog } from './mr-catalog-route.mjs';
 
 // Redesign 2026-11 §4 "같은 역할 컴포넌트 — 버튼과 입력 칸" (owner decision 2026-11-22), read from computed style in the
 // production build on the screens and sheets a student meets: a wide primary button is 52 px tall at least with a
@@ -101,7 +102,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('sizes the buttons and fields of Home, the add-song sheet, the MR list, My songs, History and Settings by their role', async ({ page }) => {
-  await page.route('**/catalog/mr-catalog.json', (route) => route.fulfill({ contentType: 'application/json', body: CATALOG }));
+  await serveCatalog(page, CATALOG);
   await seed(page);
   await page.goto('/');
   const found = [];

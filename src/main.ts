@@ -10,7 +10,7 @@ import { NextLivePitchMonitor } from './audio/next-live-pitch-monitor';
 import { browserSupportsAudioWorklet, FallbackPitchMonitor } from './audio/pitch-monitor-fallback';
 import type { DetectedPitch } from './audio/pitch';
 import { WarmupAudioEngine } from './audio/warmup-engine';
-import { parseMrCatalog, type MrCatalog } from './catalog/mr-catalog';
+import { isMrCatalogFresh, MR_CATALOG_URL, parseMrCatalog, type MrCatalog } from './catalog/mr-catalog';
 import type { Segment } from './domain/models';
 import { assessRecordingStorage, prepareLocalRecording, startLocalRecording, type ActiveLocalRecording, type PreparedLocalRecording, type StartRecordingOptions } from './media/recording';
 import { createWebExportPort, exportLocalRecording } from './media/export';
@@ -53,8 +53,6 @@ if (!root) {
 
 // The AdMob IDs vite.config.ts bundles for the build mode: the config file's in android-release, Google's test IDs otherwise.
 declare const __ADMOB_IDS__: AdIds;
-// Whether vite.config.ts found a popular-song MR list to bundle (redesign §7 R2-3): the add-song sheet has its entry.
-declare const __MR_CATALOG_AVAILABLE__: boolean;
 
 // The Android app's ads controller (Native app ads); null in the web and iOS builds.
 let nativeAds: NativeAds | null = null;
@@ -235,17 +233,16 @@ async function fetchYouTubeTitle(videoId: string): Promise<string | null> {
   }
 }
 
-/** The popular-song MR list the build bundles, read from the app's own origin: the web app's and the Android app's alike. */
-const MR_CATALOG_URL = '/catalog/mr-catalog.json';
-
 /**
- * The popular-song MR list (redesign §7 R2-3, 읽기): null when it could not be read (offline, a response that is not OK,
- * text that is not JSON) or does not pass the list check as a whole.
+ * The popular-song MR list (redesign §7 R2-3d, 앱 읽기), read from its own Cloudflare Pages project, the web app's and the
+ * Android app's alike, with no cookie or credential: null when it could not be read (offline, a response that is not OK,
+ * text that is not JSON), does not pass the list check as a whole, or has video ids checked more than 30 days ago.
  */
 async function loadMrCatalog(): Promise<MrCatalog | null> {
   try {
     const response = await fetch(MR_CATALOG_URL, { credentials: 'omit' });
-    return response.ok ? parseMrCatalog(await response.json()) : null;
+    const catalog = response.ok ? parseMrCatalog(await response.json()) : null;
+    return catalog !== null && isMrCatalogFresh(catalog, new Date()) ? catalog : null;
   } catch (error) {
     console.warn('Vocal Drill: the popular-song list could not be read', error);
     return null;
@@ -1035,7 +1032,6 @@ async function bootstrap(rootElement: HTMLElement): Promise<void> {
     playbackSourceSec: playbackPositionSec,
     // The Android app reads its clipboard only through the plugin, never through the web clipboard (redesign §7 R2-2).
     ...(platform === 'android' ? { nativeClipboard: appShellClipboard() } : { onReadClipboardText: readGrantedClipboardText }),
-    mrCatalogAvailable: __MR_CATALOG_AVAILABLE__,
     loadMrCatalog,
     loadThirdPartyNotices,
     onYouTubePlayerMount: (host, videoId, frameTitle) => {

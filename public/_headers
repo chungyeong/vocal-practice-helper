@@ -15,7 +15,7 @@
 # Contract test — tests/ci/pages-headers.test.ts.
 
 /*
-  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' blob: https://www.youtube.com https://s.ytimg.com; style-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; font-src 'self'; media-src 'self' blob:; connect-src 'self' https://www.youtube.com; worker-src 'self' blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' blob: https://www.youtube.com https://s.ytimg.com; style-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; font-src 'self'; media-src 'self' blob:; connect-src 'self' https://www.youtube.com https://vocal-drill-catalog.pages.dev; worker-src 'self' blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; form-action 'self'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer

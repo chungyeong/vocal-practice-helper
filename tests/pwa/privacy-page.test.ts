@@ -16,8 +16,9 @@ const GOOGLE_PARTNER_POLICY = 'https://policies.google.com/technologies/partner-
 // Redesign §7 R2-1 개인정보처리방침: playing a YouTube video falls under these two (YouTube API Services developer policies).
 const YOUTUBE_TERMS = 'https://www.youtube.com/t/terms';
 const GOOGLE_PRIVACY_POLICY = 'https://policies.google.com/privacy';
-// Redesign 2026-11 §12-3 (H2b thumbnails): the thumbnail request changes the policy, so the effective date moves to the day it was added.
-const EFFECTIVE_DATE = '2026-11-29';
+// Redesign 2026-12-05 §7 R2-3d: the app fetches the popular-song list from Cloudflare, a new request, so the effective date
+// moves to the day it was added (after 2026-11-29, the thumbnail request of §12-3 H2b).
+const EFFECTIVE_DATE = '2026-12-05';
 const HANGUL = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
 
 type PolicyLanguage = 'ko' | 'en';
@@ -43,7 +44,10 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       // Redesign 2026-11 §12-3: Home and My songs fetch a YouTube song's thumbnail from Google's image server; no referrer is sent.
       // The whole sentences, so a page that says the opposite ("받지 않습니다") does not pass on loose fragments.
       '홈이나 내 곡에 YouTube 곡이 보이면 앱이 그 영상 ID로 YouTube(Google)의 이미지 서버(i.ytimg.com)에서 썸네일을 받아 옵니다.',
-      'Google은 기기의 IP 주소와 브라우저 정보를 받으며, 앱은 리퍼러를 보내지 않습니다.'
+      'Google은 기기의 IP 주소와 브라우저 정보를 받으며, 앱은 리퍼러를 보내지 않습니다.',
+      // Redesign 2026-12-05 §7 R2-3d: the popular-song list is a file the app fetches from Cloudflare Pages, which receives the request.
+      '인기곡 MR 목록 화면을 열면 앱이 Cloudflare Pages(vocal-drill-catalog.pages.dev)에서 목록 파일을 받아 옵니다.',
+      '이때 Cloudflare는 기기의 IP 주소와 브라우저 정보를 받으며, 앱은 쿠키나 로그인 정보를 보내지 않습니다.'
     ],
     3: [
       '마이크는 연습하는 목소리의 음높이를 분석',
@@ -108,7 +112,10 @@ const REQUIRED_PHRASES: Record<PolicyLanguage, Record<number, readonly string[]>
       // Redesign 2026-11 §12-3: Home and My songs fetch a YouTube song's thumbnail from Google's image server; no referrer is sent.
       // The whole sentences, so a page that says the opposite does not pass on loose fragments.
       'When Home or My songs shows a YouTube song, the app fetches that video’s thumbnail by its ID from YouTube’s (Google’s) image server, i.ytimg.com.',
-      'Google then receives your device’s IP address and browser information, and the app sends no referrer.'
+      'Google then receives your device’s IP address and browser information, and the app sends no referrer.',
+      // Redesign 2026-12-05 §7 R2-3d: the popular-song list is a file the app fetches from Cloudflare Pages, which receives the request.
+      'When you open the popular-song MR list screen, the app fetches the list file from Cloudflare Pages (vocal-drill-catalog.pages.dev).',
+      'Cloudflare then receives your device’s IP address and browser information, and the app sends no cookies or credentials.'
     ],
     3: [
       'requests the microphone to analyse the pitch of your voice',

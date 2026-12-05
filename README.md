@@ -16,7 +16,7 @@ npm run dev
 - MP3, M4A, WAV를 브라우저에서만 열고 IndexedDB에 로컬 템플릿으로 저장
 - YouTube 영상 링크로 곡 추가: 공식 IFrame 플레이어로 재생하고 구간 반복·휴식·0.5–1배 속도를 씁니다. 키 조절은 없습니다(자동 기준 분석은 2026-11-28 파일 곡에서도 없앴습니다). 영상 ID·제목(oEmbed)·길이·구간만 기기에 저장하고 영상·썸네일·오디오는 저장하지 않습니다. 홈 최근 곡과 내 곡의 곡 줄은 `i.ytimg.com`에서 썸네일을 받아 아이콘 칸에 보이고(리퍼러 없음, 실패하면 아이콘만), 기기에 저장하지 않습니다. 다른 앱 재생을 막아 둔 영상은 안내와 "MR 영상 찾기" 검색을 보입니다
 - Android 앱: YouTube 앱 등의 공유 메뉴에서 Vocal Drill을 고르면 홈의 곡 추가 시트가 공유한 링크를 채운 채 열립니다("열기" 한 번으로 연습). 곡 추가 시트는 클립보드에 글자가 있을 때 "복사한 링크로 열기" 버튼을 보이며, 버튼을 누를 때만 클립보드를 읽습니다
-- 인기곡 MR 목록: 곡 추가 시트의 "인기곡 MR에서 고르기"에서 앱에 들어 있는 곡 목록을 찾아 고릅니다. MR 링크가 있는 곡(앱 안에서 재생되는 것을 확인한 영상)은 바로 연습하고, 링크가 없는 곡은 YouTube에서 "제목 가수 MR"을 검색합니다. 목록 파일(`public/catalog/mr-catalog.json`)이 빌드에 없으면 이 항목은 보이지 않습니다
+- 인기곡 MR 목록: 곡 추가 시트의 "인기곡 MR에서 고르기"는 빌드 조건 없이 늘 보입니다(웹·Android). 목록 화면을 처음 열 때 Cloudflare Pages의 목록 파일(`https://vocal-drill-catalog.pages.dev/mr-catalog.json`)을 한 번 받아 찾아 고릅니다. 목록은 앱·APK에 들어 있지 않아 인터넷이 없으면 "목록을 불러오지 못했어요"가 보입니다. MR 링크가 있는 곡(앱 안에서 재생되는 것을 확인한 영상)만 목록에 보이고, 바로 연습합니다. 영상 ID를 확인한 날짜(`checked`)가 기기 날짜보다 30일을 넘게 지난 목록은 쓰지 않습니다
 - 전체 곡 또는 직접 지정한 시작/끝 구간을 1–20회 반복하고, 반복 사이에 0–10초 휴식
 - 연습 화면에서 구간 시작/끝을 0.1초씩 미세 조정(재생 중 조정은 다음 반복부터 적용, 템플릿에 바로 저장)
 - −12~+12반음 키 변경(재생 중 변경은 다음 반복부터 적용)
@@ -29,7 +29,7 @@ npm run dev
 ## 로컬/저작권 경계
 
 - 앱은 계정, 서버 API, 업로드, 유튜브 다운로드, 가사·음원 카탈로그를 사용하지 않습니다.
-- 선택한 원곡, 녹음, 비디오, 피치, 템플릿은 앱이 제어하는 네트워크 요청으로 전송하지 않습니다. 예외는 YouTube 곡의 영상 ID 하나로, 플레이어를 불러오고 oEmbed로 제목을 읽기 위해 `www.youtube.com`에, 홈과 내 곡의 썸네일을 받기 위해 `i.ytimg.com`에 보냅니다(리퍼러 없음).
+- 선택한 원곡, 녹음, 비디오, 피치, 템플릿은 앱이 제어하는 네트워크 요청으로 전송하지 않습니다. 예외는 YouTube 곡의 영상 ID 하나로, 플레이어를 불러오고 oEmbed로 제목을 읽기 위해 `www.youtube.com`에, 홈과 내 곡의 썸네일을 받기 위해 `i.ytimg.com`에 보냅니다(리퍼러 없음). 인기곡 MR 목록 화면을 열면 `vocal-drill-catalog.pages.dev`(Cloudflare Pages)에서 목록 파일을 받습니다(쿠키·자격 증명 없이 받기만 하며, 이때 Cloudflare가 기기의 IP 주소와 브라우저 정보를 받습니다).
 - YouTube 곡을 열면 YouTube(Google)가 영상 재생에 필요한 데이터를 받고, 앱은 oEmbed로 영상 제목을 가져옵니다(못 가져오면 다음에 열 때 한 번 더 시도). 홈이나 내 곡이 YouTube 곡을 보이면 `i.ytimg.com`(Google 이미지 서버)에서 썸네일을 받아 와 Google이 기기의 IP 주소와 브라우저 정보를 받지만, 썸네일은 저장하지 않습니다(브라우저 HTTP 캐시만). 영상 소리는 녹음하지 않습니다.
 - 사용자는 해당 원곡을 사용·보관할 권리가 있는지 직접 확인해야 합니다. 이 설계는 저작권에 관한 법률 자문이나 면책 보장이 아닙니다.
 - 웹 버전에는 광고 프레임이 연결되어 있지 않습니다. 웹 광고는 명시적 동의 후 별도 HTTPS 오리진의 샌드박스 프레임으로만 검토하며, 연습·녹음 화면에는 표시하지 않습니다. 웹 버전은 AdMob 플러그인을 불러오지 않습니다.
@@ -54,17 +54,11 @@ WebView는 확장자 없는 경로에 앱 셸을 응답하기 때문입니다. G
 가리키지 않아 Pages 기본 도메인을 씁니다. 배포와 검증은
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)의 "개인정보처리방침 페이지"를 참고하세요.
 
-## 인기곡 MR 목록 만들기
+## 인기곡 MR 목록
 
-노래방 차트를 한 줄에 한 곡씩 적은 텍스트 파일(`제목 - 가수` 또는 `제목<TAB>가수`, 직접 확인한 MR 링크가 있으면 뒤에 ` | https://youtu.be/...`)을 만든 뒤 아래를 실행합니다. 네트워크와 YouTube Data API는 쓰지 않습니다(API 데이터 30일 저장 한도 때문, `specs/redesign-2026-11.md` §7 R2-3).
+목록(`mr-catalog.json`)은 앱 저장소에도 앱 빌드에도 없습니다. 매월 1일·15일 배치(`.gitea/workflows/mr-catalog-refresh.yml`)가 TJ미디어 차트에서 목록을 다시 만들어, 별도 Cloudflare Pages 프로젝트 `vocal-drill-catalog`에만 올립니다. 목록은 `{"version": 1, "updated", "checked", "items"}` 모양이고, `checked`는 영상 ID를 YouTube Data API로 마지막으로 확인한 날짜입니다(API 데이터 30일 저장 한도). 배치가 멈춰도 30일이 지나면 앱이 그 목록을 쓰지 않습니다. 배치의 동작, 비밀값, 첫 배포, 수동 실행은 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)와 `specs/redesign-2026-11.md` §7 "R2-3d"를 보세요.
 
-```bash
-node scripts/build-mr-catalog.mjs chart.txt   # public/catalog/mr-catalog.json을 씁니다
-```
-
-틀린 줄이 있으면 줄 번호를 알리고 파일을 쓰지 않습니다. 빌드는 검사에 맞지 않는 목록 파일이 있으면 멈춥니다. 목록을 바꾸면 웹을 다시 배포하고 앱을 다시 출시해야 합니다. 지금 들어 있는 목록은 2026-11-15에 TJ미디어 TOP100·HOT100 차트로 만든 196곡이고 영상 링크가 아직 없어, 모든 줄이 YouTube 검색을 엽니다. 이 목록의 빌드는 `npm run test:e2e:real`(출력 `dist-e2e-real/`)로 브라우저에서 확인합니다.
-
-목록은 매월 1일(한국 시간 09:00)에 `.gitea/workflows/mr-catalog-refresh.yml`이 TJ미디어 TOP100·HOT100(`scripts/fetch-tj-chart.mjs`)에서 다시 만듭니다. 이미 목록에 있는 곡은 붙여 둔 영상 ID를 이어 받고, 바뀐 것이 있을 때만 이슈를 엽니다(`scripts/open-catalog-refresh-issue.mjs`). 이슈 제목은 "인기곡 MR 목록 갱신 YYYY-MM"이고 새 목록 전체가 들어 있습니다. 같은 달 이슈가 열려 있으면 본문만 바뀝니다. 코드를 올리는 일은 없고, 이슈의 목록으로 `public/catalog/mr-catalog.json`을 바꾸는 PR을 사람이 만들어 반영합니다. 목록에 넣을 수 없는 곡은 빼고 로그에 모두, 이슈 본문에 60곡까지 적습니다. 처음 한 번 저장소 secret `MR_CATALOG_REFRESH_TOKEN`(읽기 권한만 있는 봇의 토큰)을 넣어야 합니다(`docs/DEPLOYMENT.md`). 손으로 돌릴 때는 `node scripts/fetch-tj-chart.mjs chart.txt left-out.json` 다음 `node scripts/build-mr-catalog.mjs chart.txt`입니다.
+앱의 e2e는 목록 주소를 가로채(route) `tests/fixtures/mr-catalog.json`의 시험용 목록을 줍니다. 그 파일에는 `checked`가 없고, 시험이 실행하는 날짜로 채웁니다.
 
 ## 지원 범위와 권장 사항
 
@@ -80,7 +74,6 @@ npm test
 npm run typecheck
 npm run build
 npm run test:e2e
-npm run test:e2e:real
 npm run verify:ios
 ```
 

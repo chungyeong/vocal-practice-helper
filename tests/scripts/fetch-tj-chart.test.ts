@@ -1,8 +1,6 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseChartText } from '../../src/catalog/mr-catalog';
 // @ts-expect-error The script is plain JavaScript with no type declarations.
 import * as tj from '../../scripts/fetch-tj-chart.mjs';
@@ -35,7 +33,6 @@ const api = tj as {
   main(args: string[], options?: { fetch?: typeof fetch; now?: Date; stdout?: { write(text: string): void }; stderr?: { write(text: string): void } }): Promise<number>;
 };
 
-const BUILD_SCRIPT = fileURLToPath(new URL('../../scripts/build-mr-catalog.mjs', import.meta.url));
 const TOP_FIXTURE = readFileSync(new URL('../fixtures/tj/top100-excerpt.json', import.meta.url), 'utf8');
 const HOT_FIXTURE = readFileSync(new URL('../fixtures/tj/hot100-excerpt.html', import.meta.url), 'utf8');
 // Not the month the suite runs in, so that a run that asks the wall clock instead of the date it is given shows.
@@ -677,14 +674,13 @@ describe('main', () => {
     expect(io.err()).toContain('chart.txt');
   });
 
-  it('makes a chart that the list script turns into a list, with no bad line', async () => {
+  it('makes a chart that the chart reader turns into 200 songs, with no bad line', async () => {
     const chart = join(dir, 'chart.txt');
     await api.main([chart], { fetch: fakeFetch(goodAnswers()).fetch, now: NOW, stdout: output().stdout, stderr: output().stderr });
 
-    const built = spawnSync(process.execPath, [BUILD_SCRIPT, chart, join(dir, 'out', 'list.json')], { encoding: 'utf8', timeout: 30_000 });
+    const read = parseChartText(readFileSync(chart, 'utf8'));
 
-    expect(built.status).toBe(0);
-    expect(built.stderr).toBe('');
-    expect((JSON.parse(readFileSync(join(dir, 'out', 'list.json'), 'utf8')) as { items: unknown[] }).items).toHaveLength(200);
+    expect(read.errors).toEqual([]);
+    expect(read.items).toHaveLength(200);
   });
 });

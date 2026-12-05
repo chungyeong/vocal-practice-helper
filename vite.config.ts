@@ -1,11 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin, type ViteUserConfig } from 'vitest/config';
 import { GOOGLE_TEST_IDS, resolveAdIds, validateReleaseAdIds, type AdIds } from './src/ads/admob-ids';
-import { checkMrCatalogStrict, parseMrCatalog } from './src/catalog/mr-catalog';
 
-const PRODUCTION_CSP = "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' blob: https://www.youtube.com https://s.ytimg.com; style-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; font-src 'self'; media-src 'self' blob:; connect-src 'self' https://www.youtube.com; worker-src 'self' blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; form-action 'self'";
+// Beyond the app itself, the app connects to YouTube (the oEmbed title read) and to the popular-song list's own Pages project (redesign §7 R2-3d).
+const PRODUCTION_CSP = "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' blob: https://www.youtube.com https://s.ytimg.com; style-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; font-src 'self'; media-src 'self' blob:; connect-src 'self' https://www.youtube.com https://vocal-drill-catalog.pages.dev; worker-src 'self' blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; form-action 'self'";
 
 // Android asset packaging drops dot-named files, so a chunk named after a `.dist` directory loses its leading dots.
 export function chunkFileName(chunk: { name: string }): string {
@@ -35,43 +34,6 @@ function readAdmobConfig(path: string): AdIds {
     config[field] = value;
   }
   return config;
-}
-
-// Where the build looks for the list unless the path variable names another: the file scripts/build-mr-catalog.mjs writes by default.
-export const MR_CATALOG_PATH = fileURLToPath(new URL('./public/catalog/mr-catalog.json', import.meta.url));
-/** Names another popular-song list file than the bundled one; the e2e build uses it with a list under tests/. */
-const MR_CATALOG_PATH_ENV = 'VOCAL_DRILL_MR_CATALOG';
-
-/**
- * Whether the app shows its popular-song entry (redesign §7 R2-3, 진입): the list file exists and holds a song. A file
- * the app would not read whole stops the build, so a hand edit cannot ship a build without the entry or with a song
- * missing. The file is read as UTF-8 (a BOM is dropped); another encoding stops the build. The test mode never reads the
- * file, so the define of the unit tests stays false whatever the repository holds; a test that needs the real path passes it.
- */
-export function mrCatalogAvailable(env: { mode: string }, path: string): boolean {
-  if (env.mode === 'test') {
-    return false;
-  }
-  let text: string;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path));
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      return false;
-    }
-    throw new Error(`Could not read the popular-song list ${path} as UTF-8: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch (error) {
-    throw new Error(`The popular-song list ${path} is not JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-  }
-  const problems = checkMrCatalogStrict(parsed);
-  if (problems.length > 0) {
-    throw new Error(`The popular-song list ${path} would not be read whole by the app: ${problems.join('; ')}`);
-  }
-  return (parseMrCatalog(parsed)?.items.length ?? 0) > 0;
 }
 
 function contentSecurityPolicyPlugin(): Plugin {
@@ -115,18 +77,17 @@ export function assertAndroidReleaseAdIds(mode: string, configPath: string): voi
 
 /**
  * The build configuration for the given mode. The android-release mode reads its AdMob IDs from the config
- * file; every other mode bundles Google's test IDs. The bundle names its ad mode in AD_MODE_MARKER. The popular-song
- * entry shows when the list file at `mrCatalogPath` has songs.
+ * file; every other mode bundles Google's test IDs. The bundle names its ad mode in AD_MODE_MARKER. The build bundles no
+ * popular-song list and has no flag for one: the app reads it from its own Pages project (redesign §7 R2-3d).
  */
-export function createViteConfig(env: { command: string; mode: string }, admobConfigPath: string, mrCatalogPath = MR_CATALOG_PATH): ViteUserConfig {
+export function createViteConfig(env: { command: string; mode: string }, admobConfigPath: string): ViteUserConfig {
   assertAndroidReleaseAdIds(env.mode, admobConfigPath);
   const releaseIds = env.mode === ANDROID_RELEASE_MODE ? readAdmobConfig(admobConfigPath) : GOOGLE_TEST_IDS;
   const adIds = resolveAdIds(env.mode, releaseIds);
   const adMode = env.mode === ANDROID_RELEASE_MODE ? ANDROID_RELEASE_MODE : 'test';
   return {
     define: {
-      __ADMOB_IDS__: JSON.stringify(adIds),
-      __MR_CATALOG_AVAILABLE__: JSON.stringify(mrCatalogAvailable(env, mrCatalogPath))
+      __ADMOB_IDS__: JSON.stringify(adIds)
     },
     plugins: env.command === 'build' ? [contentSecurityPolicyPlugin(), adModeMarkerPlugin(adMode)] : [],
     build: {
@@ -155,4 +116,4 @@ export function createViteConfig(env: { command: string; mode: string }, admobCo
   };
 }
 
-export default defineConfig((env) => createViteConfig(env, ADMOB_CONFIG_PATH, process.env[MR_CATALOG_PATH_ENV] ? resolve(process.env[MR_CATALOG_PATH_ENV]) : MR_CATALOG_PATH));
+export default defineConfig((env) => createViteConfig(env, ADMOB_CONFIG_PATH));

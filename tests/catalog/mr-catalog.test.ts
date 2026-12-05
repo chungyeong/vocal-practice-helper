@@ -5,9 +5,11 @@ import { checkMrCatalogStrict, filterMrCatalog, parseChartText, parseMrCatalog, 
 // check that drops what is bad, the build's strict check, the filter, the search address and the chart text.
 
 const ID = 'dQw4w9WgXcQ';
-const FIXTURE: unknown = JSON.parse(readFileSync(new URL('../fixtures/mr-catalog.json', import.meta.url), 'utf8'));
+// The fixture file has no `checked`: the tests that serve it date it with the day they run (redesign §7 R2-3d), so this one
+// parses it with a date of its own, as a list of the batch would carry.
+const FIXTURE: unknown = { ...JSON.parse(readFileSync(new URL('../fixtures/mr-catalog.json', import.meta.url), 'utf8')), checked: '2026-12-01' };
 
-const catalog = (items: unknown, extra: Record<string, unknown> = {}) => ({ version: 1, updated: '2026-11-14', items, ...extra });
+const catalog = (items: unknown, extra: Record<string, unknown> = {}) => ({ version: 1, updated: '2026-11-14', checked: '2026-12-01', items, ...extra });
 const titles = (value: unknown) => parseMrCatalog(value)?.items.map((item) => item.title);
 
 describe('parseMrCatalog: the whole file', () => {
@@ -57,7 +59,7 @@ describe('parseMrCatalog: the whole file', () => {
   it('ignores keys it does not know, in the file and in a song', () => {
     const parsed = parseMrCatalog(catalog([{ title: 'A', artist: 'B', videoId: ID, views: 5, extra: { deep: true } }], { generator: 'x' }));
 
-    expect(parsed).toEqual({ version: 1, updated: '2026-11-14', items: [{ title: 'A', artist: 'B', videoId: ID }] });
+    expect(parsed).toEqual({ version: 1, updated: '2026-11-14', checked: '2026-12-01', items: [{ title: 'A', artist: 'B', videoId: ID }] });
   });
 });
 
@@ -185,6 +187,15 @@ describe('parseMrCatalog: the 500 song cap', () => {
   });
 });
 
+describe('the fixture file', () => {
+  it('carries no checked date, so every test that serves it dates it with the day it runs and never with a fixed one', () => {
+    const raw: unknown = JSON.parse(readFileSync(new URL('../fixtures/mr-catalog.json', import.meta.url), 'utf8'));
+
+    expect(raw).not.toHaveProperty('checked');
+    expect(parseMrCatalog(raw)).toBeNull();
+  });
+});
+
 describe('checkMrCatalogStrict: what the build stops for', () => {
   it('reports no problem for the fixture and for an empty list', () => {
     expect(checkMrCatalogStrict(FIXTURE)).toEqual([]);
@@ -225,21 +236,6 @@ describe('checkMrCatalogStrict: what the build stops for', () => {
 
   it('does not report keys it does not know, which the app ignores', () => {
     expect(checkMrCatalogStrict(catalog([{ title: 'A', artist: '', views: 5 }], { generator: 'x' }))).toEqual([]);
-  });
-});
-
-describe('the committed catalog file', () => {
-  const path = new URL('../../public/catalog/mr-catalog.json', import.meta.url);
-  let text: string | null = null;
-  try {
-    text = readFileSync(path, 'utf8');
-  } catch {
-    text = null;
-  }
-
-  // Skipped, and shown as skipped, while the owner has not added the file: the entry stays hidden until then.
-  it.skipIf(text === null)('passes the strict check (skipped while public/catalog/mr-catalog.json is absent), so a hand edit cannot ship a song the app drops', () => {
-    expect(checkMrCatalogStrict(JSON.parse(text ?? 'null'))).toEqual([]);
   });
 });
 
@@ -465,6 +461,6 @@ describe('parseChartText', () => {
   it('makes a catalog that the strict check accepts', () => {
     const { items } = parse(`밤편지 - 아이유 | https://youtu.be/${ID}\nDynamite\tBTS`);
 
-    expect(checkMrCatalogStrict({ version: 1, updated: '2026-11-14', items })).toEqual([]);
+    expect(checkMrCatalogStrict({ version: 1, updated: '2026-11-14', checked: '2026-12-01', items })).toEqual([]);
   });
 });

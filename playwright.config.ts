@@ -6,8 +6,6 @@ const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: './work/evidence',
   testMatch: 'playwright-*.spec.mjs',
-  // The build of the real list has its own config and server: npm run test:e2e:real.
-  testIgnore: 'playwright-real-catalog.spec.mjs',
   timeout: 30_000,
   // The shared CI runner ran six workers and timing-sensitive specs failed at random under that load (owner decision
   // 2026-11-28): CI runs three. Local runs keep Playwright's default.
@@ -23,10 +21,9 @@ export default defineConfig({
     }
   },
   webServer: {
-    // The test list of the popular-song entry is built in, into its own folder: the delivery workflow uploads dist/ after
-    // this run as the verified web bundle, and that is the build of the real list. The list's file is served by the spec
-    // that reads it, never by a build.
-    command: `VOCAL_DRILL_MR_CATALOG=tests/fixtures/mr-catalog.json npm run build -- --outDir dist-e2e && npm exec vite preview -- --outDir dist-e2e --host 127.0.0.1 --port ${port}`,
+    // Built into its own folder: the delivery workflow uploads dist/ after this run as the verified web bundle. The build
+    // holds no popular-song list: the spec that reads it answers the list's address by a route (redesign §7 R2-3d).
+    command: `npm run build -- --outDir dist-e2e && npm exec vite preview -- --outDir dist-e2e --host 127.0.0.1 --port ${port}`,
     url: baseURL,
     reuseExistingServer: false
   }

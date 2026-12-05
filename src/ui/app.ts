@@ -120,7 +120,7 @@ import { createWarmupProgramController, type ProgramFrame } from './warmup-progr
 import { setWarmupVerdict, updateWarmupProgramLive, warmupProgramMarkup, warmupVerdictState, type WarmupProgramScreenState, type WarmupVerdictState } from './warmup-program-screen';
 import { addSongSheetMarkup, copiedLinkButtonMarkup, mrCatalogBodyMarkup, mySongsScreenMarkup, type CatalogSheetState, type CopiedLink, type SongTakes } from './my-songs-screen';
 import { mrSearchUrl, parseYouTubeLink } from '../youtube/link';
-import type { MrCatalog, MrCatalogItem } from '../catalog/mr-catalog';
+import { isMrCatalogFresh, type MrCatalog } from '../catalog/mr-catalog';
 import type { YouTubePlayerStatus } from '../youtube/player';
 import { formatPracticeTime } from './time';
 import { emptyStateMarkup } from './empty-state';
@@ -630,13 +630,9 @@ export interface RenderAppOptions {
    */
   nativeClipboard?: NativeClipboard;
   /**
-   * The build bundled a popular-song MR list (redesign §7 R2-3): the add-song sheet offers its entry. Left out or false,
-   * the sheet has none.
-   */
-  mrCatalogAvailable?: boolean;
-  /**
-   * Reads the popular-song MR list, once when the list screen first opens in a run of the app and again after a failure;
-   * null means it could not be read or did not pass the check.
+   * Reads the popular-song MR list, once when the list screen first opens in a run of the app and again after a failure or
+   * once the list read has aged past 30 days (redesign §7 R2-3d); null means it could not be read or did not pass the check.
+   * The add-song sheet always offers its entry; an app with no loader says the list could not be loaded.
    */
   loadMrCatalog?: () => Promise<MrCatalog | null>;
   /**
@@ -935,10 +931,11 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   let copiedVideoId: string | null = null;
   let addSongSheetOpening = 0;
   // The popular-song MR list of the add-song sheet (redesign §7 R2-3): the screen the sheet shows, the words typed in the
-  // search field, and the list as read once in this run of the app, or the read in flight.
+  // search field, and the list as read once in this run of the app, or the read in flight. The list read is kept with the
+  // date its ids were checked, which is looked at again every time the list screen opens (redesign §7 R2-3d).
   let catalogScreen: 'link' | 'list' = 'link';
   let catalogQuery = '';
-  let catalogItems: readonly MrCatalogItem[] | null = null;
+  let catalogLoaded: MrCatalog | null = null;
   let catalogReading: Promise<void> | null = null;
   // The Android clipboard holds text for this open of the add-song sheet, and is being read for its tap; the focus
   // listener that asks it again for a sheet opened without the window focus (redesign §7 R2-2).
@@ -1215,17 +1212,15 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     homeTakes: homeTakes?.takes ?? null
   });
 
-  /** What the add-song sheet shows of the popular-song MR list; null when the build has none. */
-  const catalogSheetState = (): CatalogSheetState | null => (options.mrCatalogAvailable === true
-    ? {
-        screen: catalogScreen,
-        query: catalogQuery,
-        load: catalogItems !== null ? 'ready' : catalogReading !== null ? 'loading' : 'failed',
-        items: catalogItems ?? [],
-        busy: addingSong,
-        hint: platform === 'android' ? 'android' : 'web'
-      }
-    : null);
+  /** What the add-song sheet shows of the popular-song MR list. */
+  const catalogSheetState = (): CatalogSheetState => ({
+    screen: catalogScreen,
+    query: catalogQuery,
+    load: catalogLoaded !== null ? 'ready' : catalogReading !== null ? 'loading' : 'failed',
+    items: catalogLoaded?.items ?? [],
+    busy: addingSong,
+    hint: platform === 'android' ? 'android' : 'web'
+  });
 
   const render = () => {
     reportOverlayState();
@@ -3590,10 +3585,14 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   /**
    * Reads the popular-song MR list unless it is read or being read, so a list left and opened again during the read waits
    * for that one (redesign §7 R2-3, read). A failure is not kept: the next open or retry reads again. A read that ends
-   * after the list screen was left keeps the list for the next open and draws nothing.
+   * after the list screen was left keeps the list for the next open and draws nothing. A list read earlier is used only
+   * while its ids were checked at most 30 days before today's date: an older one is dropped and read again (R2-3d).
    */
   const startCatalogRead = () => {
-    if (catalogItems !== null || catalogReading !== null) {
+    if (catalogLoaded !== null && !isMrCatalogFresh(catalogLoaded, new Date())) {
+      catalogLoaded = null;
+    }
+    if (catalogLoaded !== null || catalogReading !== null) {
       return;
     }
     // A loader that throws or rejects reads as a list that could not be read, which the list screen says with its retry; so
@@ -3609,19 +3608,32 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
       .then((catalog) => {
         clearTimeout(limit);
         catalogReading = null;
-        catalogItems = catalog?.items ?? null;
+        catalogLoaded = catalog !== null && isMrCatalogFresh(catalog, new Date()) ? catalog : null;
         if (catalogScreen === 'list' && addSongSheetShown()) {
           redrawCatalogBody();
         }
       });
   };
 
+  /**
+   * Drops a list kept past 30 days of its check date and starts the next read, for what happens on a list screen that
+   * stays open: a row tapped or the search field typed in after the app ran on (redesign §7 R2-3d). A list that is not
+   * read, or was read and is fresh, stays as it is, so a failed read is not retried by typing. Tells whether the list
+   * was dropped.
+   */
+  const renewStaleCatalog = (): boolean => {
+    if (catalogLoaded === null || isMrCatalogFresh(catalogLoaded, new Date())) {
+      return false;
+    }
+    startCatalogRead();
+    return true;
+  };
+
   /** Draws the part of the list screen under its search field again; the field itself stays as it is. */
   const redrawCatalogBody = () => {
-    const state = catalogSheetState();
     const body = root.querySelector<HTMLElement>('[data-sheet="add-song"] [data-mr-catalog-body]');
-    if (state && body) {
-      body.innerHTML = mrCatalogBodyMarkup(locale, state);
+    if (body) {
+      body.innerHTML = mrCatalogBodyMarkup(locale, catalogSheetState());
     }
   };
 
@@ -3656,7 +3668,13 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
   /** Opens the song of a row of the list that has a video, as S3's Open does. */
   const openCatalogSong = (target: HTMLElement) => {
     const row = target.closest<HTMLElement>('[data-mr-catalog-row]');
-    const videoId = catalogItems?.[Number(row?.dataset.mrCatalogRow)]?.videoId;
+    if (renewStaleCatalog()) {
+      redrawCatalogBody();
+      // The tapped row went with the old list; keep the focus in the sheet, on the search field, as a retry does.
+      root.querySelector<HTMLInputElement>('[data-sheet="add-song"] input[name="mr-search"]')?.focus();
+      return;
+    }
+    const videoId = catalogLoaded?.items[Number(row?.dataset.mrCatalogRow)]?.videoId;
     if (videoId !== undefined) {
       addYouTubeSong(videoId);
     }
@@ -4747,9 +4765,9 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     }
   };
 
-  /** The presses of the popular-song MR list of the add-song sheet (redesign §7 R2-3); none does anything where the build has no list. */
+  /** The presses of the popular-song MR list of the add-song sheet (redesign §7 R2-3); none does anything while the sheet is not open. */
   const catalogAction = (action: string, target: HTMLElement): boolean => {
-    if (options.mrCatalogAvailable !== true || !addSongSheetShown()) {
+    if (!addSongSheetShown()) {
       return true;
     }
     switch (action) {
@@ -6267,6 +6285,7 @@ export function renderApp(root: HTMLElement, options: RenderAppOptions = {}): Lo
     if (input.name === 'mr-search') {
       // Only the list under the field is drawn again, so the field keeps its focus and a Korean composition.
       catalogQuery = input.value;
+      renewStaleCatalog();
       redrawCatalogBody();
     }
   };

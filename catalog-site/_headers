@@ -1,0 +1,8 @@
+# Headers of the Cloudflare Pages project vocal-drill-catalog, which holds only the popular-song MR list the refresh
+# batch makes (redesign 2026-11 §7 R2-3d 목록 위치). The app on another origin reads the list, so CORS is open; the list has
+# no personal data. The batch deploys this folder with mr-catalog.json; the contract test is
+# tests/ci/mr-catalog-refresh-workflow.test.ts.
+/mr-catalog.json
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=3600
+  Content-Type: application/json; charset=utf-8

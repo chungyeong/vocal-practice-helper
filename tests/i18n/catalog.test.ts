@@ -1645,11 +1645,16 @@ describe('the video recording wording (owner feedback 11)', () => {
     expect(localizeAppCopy('en', appSourceCopy.launchPrivacy)).toBe('Source audio, your voice, and recordings never leave this device.');
     expect(localizeAppCopy('es', appSourceCopy.launchPrivacy)).toBe('La canción, tu voz y las grabaciones nunca salen de este dispositivo.');
 
-    expect(appSourceCopy.localProcessingHint).toBe('업로드한 원곡, 녹음·녹화, 피치 기록은 이 기기의 저장 공간에만 남습니다.');
-    expect(localizeAppCopy('ja', appSourceCopy.localProcessingHint)).toBe('アップロードした原曲、録音・録画、ピッチ記録はこのデバイスの保存領域にのみ残ります。');
-    expect(localizeAppCopy('zh-CN', appSourceCopy.localProcessingHint)).toBe('上传的原曲、录音/录像和音高记录仅保留在此设备的存储空间中。');
-    expect(localizeAppCopy('zh-TW', appSourceCopy.localProcessingHint)).toBe('上傳的原曲、錄音/錄影與音高記錄僅保留在此裝置的儲存空間中。');
-    expect(localizeAppCopy('en', appSourceCopy.localProcessingHint)).toBe('Uploaded source audio, recordings, and pitch history stay only in this device’s storage.');
+    expect(appSourceCopy.localProcessingHint).toBe('업로드한 원곡, 녹음·녹화, 피치 기록은 이 기기의 저장 공간에만 남습니다. 인기곡 MR 목록을 열면 목록 파일을 받으려고 Cloudflare에 접속하며, 이때 Cloudflare가 이 기기의 IP 주소와 기기 정보를 받습니다.');
+    expect(localizeAppCopy('ja', appSourceCopy.localProcessingHint)).toBe('アップロードした原曲、録音・録画、ピッチ記録はこのデバイスの保存領域にのみ残ります。人気曲のMRリストを開くと、リストファイルを取得するためにCloudflareに接続し、Cloudflareはこのデバイスの IP アドレスとデバイス情報を受け取ります。');
+    expect(localizeAppCopy('zh-CN', appSourceCopy.localProcessingHint)).toBe('上传的原曲、录音/录像和音高记录仅保留在此设备的存储空间中。打开热门歌曲MR列表时，会连接到 Cloudflare 以获取列表文件，Cloudflare 会收到此设备的 IP 地址和设备信息。');
+    expect(localizeAppCopy('zh-TW', appSourceCopy.localProcessingHint)).toBe('上傳的原曲、錄音/錄影與音高記錄僅保留在此裝置的儲存空間中。開啟熱門歌曲MR清單時，會連線到 Cloudflare 取得清單檔案，Cloudflare 會收到此裝置的 IP 位址和裝置資訊。');
+    expect(localizeAppCopy('en', appSourceCopy.localProcessingHint)).toBe('Uploaded source audio, recordings, and pitch history stay only in this device’s storage. Opening the popular MR list connects to Cloudflare to fetch the list file, and Cloudflare then receives this device’s IP address and device information.');
+    expect(localizeAppCopy('es', appSourceCopy.localProcessingHint)).toBe('El audio de origen, las grabaciones y el historial de tono se conservan solo en el almacenamiento de este dispositivo. Al abrir la lista de MR populares, la app se conecta a Cloudflare para obtener el archivo de la lista, y Cloudflare recibe la dirección IP y la información de este dispositivo.');
+    // The app says what the list costs the student's privacy in every language: the request goes to Cloudflare (redesign §7 R2-3d).
+    for (const locale of ['ko', 'ja', 'zh-CN', 'zh-TW', 'en', 'es'] as const) {
+      expect(localizeAppCopy(locale, appSourceCopy.localProcessingHint)).toContain('Cloudflare');
+    }
 
     expect(settingsGroupCopy('ko').recordingCount(3)).toBe('녹음·녹화 3개');
     expect(settingsGroupCopy('ko').recordingCountUnknown).toBe('녹음·녹화 —');

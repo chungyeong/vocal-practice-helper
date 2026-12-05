@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Fetches the TJ Media charts for the monthly refresh of the popular-song MR list (redesign 2026-11 §7 "R2-3 구현 기준",
-// 월 1회 갱신):
+// Fetches the TJ Media charts for the refresh of the popular-song MR list on the 1st and the 15th (redesign 2026-11 §7
+// "R2-3d 원키 MR 자동 갱신과 원격 목록", 배치 1):
 //   node scripts/fetch-tj-chart.mjs [chart file] [left-out songs file]
 // It asks the HOT100 page and the TOP100 data (the month before the day it runs, in Korea time) once each, with no retry and
-// a 30 second limit per request, and writes the chart text scripts/build-mr-catalog.mjs reads: the TOP100 in rank order,
+// a 30 second limit per request, and writes the chart text scripts/pick-mr-videos.mjs reads: the TOP100 in rank order,
 // then the HOT100 songs the TOP100 lacks, as "title<TAB>artist" lines under one comment line. A song the list would refuse
 // is left out and named (printed, and written as JSON to the second file). It stops, writing nothing, for an answer that
 // is not 200, a TOP100 resultCode that is not "99", a chart with fewer than 90 songs left, a song with an empty title, or

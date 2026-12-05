@@ -897,6 +897,42 @@
     - 2026-11-17: 196곡 가운데 101곡에 영상 ID를 넣었다. 나머지 95곡은 지금처럼 YouTube 검색을 연다(그 세션의 웹 검색 한도로 더 찾지 못했다; 이어서 채운다).
     - 2026-11-22: 링크가 없는 96곡은 목록 화면에서 보이지 않는다(위 "목록 화면"). 링크를 넣으면 그 곡이 목록에 나타난다.
     - 알려진 제한: 영상이 지워지거나 막히면 그 줄은 연습 화면에서 차단 안내와 "MR 영상 찾기"를 보인다. 링크 점검(월 1회 갱신 때 재생 확인)은 아직 없다. 월 1회 갱신(R2-3c)은 `scripts/fetch-tj-chart.mjs`, `scripts/open-catalog-refresh-issue.mjs`, `.gitea/workflows/mr-catalog-refresh.yml`로 구현했다. 소유자가 secret `MR_CATALOG_REFRESH_TOKEN`을 넣기 전에는 워크플로가 그 이유를 말하고 실패하며, 넣는 방법과 첫 실행 점검은 docs/DEPLOYMENT.md에 있다.
+  - R2-3d 원키 MR 자동 갱신과 원격 목록(2026-12-05 소유자 결정: "영상 없는 96곡도 채우기", "서버에서 받기", "static file로 Cloudflare에, 홈 서버 말고", "인기곡 자동 갱신 배치", "Data API + 2주마다 다시 만들기"). 아래가 위 R2-3·R2-3c의 다음 항목을 대신한다: 목록 파일 위치와 읽기, 진입 조건, Data API를 쓰지 않는다는 정책, 월 1회 갱신의 이슈 알리기.
+    - 계기(소유자 지적 2026-12-05): 링크가 있는 100곡 가운데 15곡 이상이 원키가 아니었다(-1키·-2키·-3키, 남자키·여자키, 리믹스). 96곡은 링크가 없어 목록에 보이지 않았다. 목록은 앱 빌드에 들어 있어 고치려면 앱을 다시 내야 했다.
+    - 정책(YouTube API 서비스 개발자 정책 III.E.4, 30일 저장 한도): Data API로 고르거나 다시 확인한 영상 ID는 확인한 지 30일 안에만 목록에 둔다. 그래서
+      - 배치가 14일 안팎마다(매월 1일·15일, UTC cron `0 0 1,15 * *`, 최대 간격 17일) 목록 전체를 다시 만든다. 앞 목록의 영상 ID도 그때마다 `videos.list`로 다시 확인한다(확인하지 못한 ID는 쓰지 않는다).
+      - 목록 파일에는 `checked`(YYYY-MM-DD, 이번 확인 날짜)를 둔다. 앱은 기기 날짜 기준 `checked`가 30일보다 오래된 목록의 영상 ID를 쓰지 않는다(그 목록은 읽기 실패로 본다). 배치가 멈춰도 30일이 지나면 앱에서 저절로 빠진다.
+      - API로 고른 ID는 저장소에 커밋하지 않고, 앱 빌드·APK에도 넣지 않는다. Cloudflare Pages에만 둔다.
+      - 학생이 목록에서 골라 만든 곡은 학생의 곡이다(붙여넣은 링크와 같다). 그 곡의 영상 ID는 지우지 않는다.
+    - 목록 위치: Cloudflare Pages의 따로 된 프로젝트 `vocal-drill-catalog`(무료, 홈 서버와 무관), 주소 `https://vocal-drill-catalog.pages.dev/mr-catalog.json`. 앱·개인정보 페이지가 있는 `vocal-drill` 프로젝트와 나눠, 배치가 앱 사이트를 덮어쓰지 않게 한다. 응답 헤더: `Access-Control-Allow-Origin: *`, `Cache-Control: public, max-age=3600`, `Content-Type: application/json; charset=utf-8`(그 프로젝트의 `_headers`).
+    - 앱 읽기: 웹과 Android 모두 위 주소를 읽는다(R2-3 "읽기" 규칙 그대로: 목록 화면을 처음 열 때 한 번, 10초, 늦은 응답, 실패 기억 안 함, 요청 하나). 앱에 든 목록은 없다(YouTube 영상은 인터넷 없이 재생되지 않으므로 오프라인 대체 목록은 쓸모가 없다). 이미 받아 둔 목록도 목록 화면을 열 때마다 신선도를 다시 본다. 그새 30일이 지났으면 버리고 새로 읽는다(앱이 오래 떠 있어도 30일 지난 ID를 쓰지 않는다). CSP `connect-src`에 `https://vocal-drill-catalog.pages.dev`를 더한다(CSP를 적는 모든 곳: vite.config.ts의 `PRODUCTION_CSP`, public/_headers, docker/nginx.conf와 그 검사 스크립트). 요청은 쿠키·자격 증명 없이(`credentials: 'omit'`) 보낸다.
+    - 진입: "인기곡 MR에서 고르기"는 빌드 조건 없이 늘 보인다(웹·Android). 빌드 시 목록 파일 검사와 `__MR_CATALOG_AVAILABLE__`는 없앤다. e2e는 목록 주소를 가로채(route) 시험용 목록을 준다.
+    - 목록 모양: `{"version": 1, "updated": "YYYY-MM-DD", "checked": "YYYY-MM-DD", "items": [...]}`. `checked`가 날짜가 아니면 전체 검사 실패다. 나머지 항목 검사는 R2-3 그대로다.
+    - 배치(`.gitea/workflows/mr-catalog-refresh.yml`, 이름은 그대로, 일정만 위로): main에서만, 수동 실행(dry_run)도 된다.
+      1. TJ미디어 차트를 받는다(`scripts/fetch-tj-chart.mjs` 그대로).
+      2. 앞 목록을 Pages 주소에서 받는다. 404이면(첫 실행) 빈 목록으로 시작한다. 그 밖의 실패(네트워크, 404가 아닌 오류, 검사 실패)면 멈추고 아무것도 올리지 않는다.
+      3. `scripts/pick-mr-videos.mjs`가 곡마다 영상을 고른다: 앞 목록의 같은 곡(제목·가수, NFC·공백·대소문자 무시) ID가 다시 확인(아래 후보 검사 전부와 차단 목록, 앱 재생까지 — 검색만 빼고)을 통과하면 그대로 쓰고, 아니면 `search.list`(q="제목 가수 MR", type=video, videoEmbeddable=true, regionCode=KR, maxResults=10)로 후보를 찾는다. 후보 검사는 `videos.list`(snippet, contentDetails, status)로 한다:
+         - 원키: 제목에 키를 바꾼 표시가 없다 — `[+-]\s*\d+\s*(키|key)`, `원키\s*[+-]`, `(남자|여자|남|여)\s*키`, `키\s*(다운|업|down|up)`, `\b(male|female)\s*key\b`, `remix|리믹스|edm`, 샵·플랫이 붙은 조 이름(`F#`·`f#`·`F♯`·`B♭`, 또는 대문자 뒤 `b`인 `Bb`·`Eb`) 바로 앞이나 뒤의 부호 붙은 숫자(`F# -1`, `Bb -1`, `Eb+2`, `-1 (Bb)`; 다른 자리의 부호 숫자 `(F#m) MR 2017-09`는 아니다). `[+-]`는 U+2212(−)·en dash(–)·전각 ＋/－도 같은 것으로 본다. 제목은 NFKC로 맞춘 뒤 본다. `원키`·`original key`가 있는 후보를 먼저 고른다. 예: `원키-1/G`, `[-1키]`, `여자키Ab/+1`, `원키 +2`는 버리고, `원키F`, `원키 Ab`, `Original key`는 받는다.
+         - MR: 제목에 낱말로 `MR`(대문자), `반주`, `노래방`, 또는 대소문자 무시 낱말 `inst`·`instrumental`·`karaoke`가 있다(앞뒤가 어느 문자든 글자·숫자가 아님; 다만 `MR`은 앞뒤가 로마자·숫자만 아니면 된다). 그래서 `응급실MR`은 MR이고, `Mr. Chu`, `against`, `노래방에서`, `응급실반주곡`은 MR이 아니다. 같은 곡은 제목·가수의 모든 공백도 무시하고 맞춘다.
+         - 곡·가수: 제목에 곡 제목(괄호 속 OST 등 뺀 앞부분, 공백·대소문자 무시)이 있고, 제목이나 채널 이름에 가수(괄호 앞뒤 다른 표기 포함)가 있다. 가수 표기가 두 글자 이하이면 앞뒤가 글자·숫자가 아닌 낱말로만 맞춘다("비"가 "비밀"에 맞지 않게).
+         - 재생: `status.embeddable`이 true, `status.privacyStatus`가 public, 길이 60초 이상 900초 이하, 한국에서 막히지 않음(`contentDetails.regionRestriction`: `blocked`에 KR이 있거나, `allowed`가 있는데 KR이 없으면 막힘).
+         - 앱 재생: 위를 통과한 후보를 앱과 같은 공식 IFrame 플레이어로 `https://localhost` 오리진에서 음소거 재생해 PLAYING에 이른 것만 남긴다(onError 101/150이나 15초 안에 PLAYING이 아니면 버린다; Playwright Chromium).
+         - 후보는 순서대로 보고 첫 통과에서 멈춘다. 한 실행의 앱 재생 확인은 최대 400번이다(넘으면 남은 곡은 영상 없이 둔다). 워크플로 job 시간 한도는 120분이다.
+         - 통과한 후보가 없으면 그 곡은 영상 ID 없이 남는다(목록 화면에 보이지 않는다).
+         - API 오류: 앞 목록 ID를 다시 확인하는 `videos.list`가 실패하면 멈추고 올리지 않는다. `search.list`가 실패하면(할당량 초과 403 등) 그 뒤 검색은 하지 않고 남은 곡은 영상 없이 둔다(로그에 적는다).
+      4. 할당량: 기본 하루 10,000단위. `search.list` 100단위, `videos.list` 1단위(50개씩). 한 번에 `search.list`는 최대 90번이다. 다 못 채운 곡은 다음 실행에서 이어서 찾는다(첫 채우기는 수동 실행을 며칠에 나눠 한다).
+      5. 새 목록(차트 순서, 같은 곡은 처음 것만, `updated`·`checked`는 실행한 날의 한국 날짜)을 `checkMrCatalogStrict`로 확인한 뒤 `wrangler pages deploy`(배포 폴더 `catalog-site/`: `_headers`와 만든 `mr-catalog.json`)로 `vocal-drill-catalog`에 올린다. 검사에 실패하거나, 영상이 있는 곡이 0곡이거나, 영상이 있는 곡 수의 두 배가 앞 목록의 영상 있는 곡 수보다 작으면(정확히 절반은 올린다; API 오류·형식 변화로 본다) 올리지 않고 실패한다. 배포는 `wrangler pages deploy catalog-site --project-name vocal-drill-catalog --branch main`이다. 프로젝트는 첫 배포 전에 production branch `main`으로 만든다(개발 PC의 wrangler 로그인으로). 만든 `catalog-site/mr-catalog.json`은 .gitignore에 둔다.
+      6. 이슈 알리기와 `MR_CATALOG_REFRESH_TOKEN`은 없앤다. 실패는 Actions 실행 기록에 남는다. `scripts/build-mr-catalog.mjs`·`scripts/open-catalog-refresh-issue.mjs`와 그 테스트는 `scripts/pick-mr-videos.mjs`가 대신하므로 지운다. 실제 목록 빌드 e2e(`playwright.real.config.ts`, `npm run test:e2e:real`, CI 단계)도 앱에 든 목록이 없으므로 지운다.
+      7. 실행 로그: 곡 수, 영상 있는 곡 수, 다시 확인으로 이어 쓴 곡 수, 검색 횟수, 영상을 못 찾은 곡(제목 — 가수, 이유). API 키는 쿼리 문자열이 아닌 `X-Goog-Api-Key` 헤더로 보내 로그·오류 메시지에 남지 않게 한다.
+    - 비밀값: 저장소 secret `YOUTUBE_DATA_API_KEY`(YouTube Data API v3로만 제한한 키), `CLOUDFLARE_API_TOKEN`(Cloudflare Pages 편집 권한만), `CLOUDFLARE_ACCOUNT_ID`. 로그에 값이 나오지 않는다. 개발 PC에서는 `~/.config/vocal-drill-youtube/api-key`를 읽는다.
+    - 저장소의 `public/catalog/mr-catalog.json`은 지운다(손으로 고른 링크 목록, 원키가 아닌 링크 포함). 차트 순서와 링크는 배치가 다시 만든다.
+    - 개인정보: 앱이 목록을 받을 때 Cloudflare에 IP와 브라우저 정보가 간다. 개인정보처리방침 정적 페이지(한국어·영어 두 부분, 시행일 갱신), 앱 설정의 로컬 처리 안내(6개 언어), README에 적는다. Play 데이터 보안 양식은 소유자 할 일이다.
+    - 인수
+      - 앱은 목록을 `https://vocal-drill-catalog.pages.dev/mr-catalog.json`에서만 읽고, 빌드 결과(dist, APK 자산)에 목록 파일이 없다.
+      - `checked`가 기기 날짜보다 30일 넘게 지났거나 없거나 날짜가 아니면 목록 화면은 "목록을 불러오지 못했어요"다. 정확히 30일 된 목록은 쓴다. 미래 날짜의 `checked`는 쓴다. 날짜 차이는 기기 시간대의 달력 날짜로 센다(시각·서머타임과 무관). 시험용 목록의 `checked`는 시험 실행 때 오늘로 채운다(고정 날짜로 두지 않는다).
+      - 고르기 함수: 키 표시 후보(위 표현마다)를 버리고, `원키` 후보를 앞에 두고, 가수가 다른 같은 제목 후보를 버리고, 앞 목록 ID가 다시 확인을 통과하면 검색하지 않는다(할당량을 쓰지 않는다), 검색 횟수 한도를 넘지 않는다.
+      - 배치는 영상 있는 곡이 앞 목록의 절반 미만이면 올리지 않는다. dry_run은 아무 데도 올리지 않는다.
+      - 알려진 제한: 원키 판별은 제목으로만 한다. 제목에 표시 없이 키를 바꾼 영상은 걸러지지 않는다. 학생이 발견하면 소유자가 그 영상 ID를 `scripts/mr-video-blocklist.txt`(저장소, 한 줄에 ID 하나)에 더하고, 배치는 그 ID를 고르지 않는다.
 
 ## 8. 광고(Android)
 
