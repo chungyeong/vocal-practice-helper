@@ -17,11 +17,18 @@ export interface AppShell {
   setShareHandlerReady(ready: boolean): Promise<void>;
   /** The one share the plugin keeps, which it forgets as it hands it over; null when it keeps none. */
   takeSharedText(): Promise<string | null>;
+  /**
+   * The one shared audio or video file the plugin keeps (redesign §7 R2-2b), which it forgets as it hands it over: the
+   * address the WebView reads its copy at, or 'too-large' past the size limit; null when it keeps none.
+   */
+  takeSharedFile(): Promise<SharedFile | null>;
   /** Whether the clipboard holds text, asked without reading it, so Android shows no paste notice. */
   hasClipboardText(): Promise<boolean>;
   /** The text on the clipboard, or null; Android may show its paste notice. */
   readClipboardText(): Promise<string | null>;
 }
+
+export type SharedFile = { readonly url: string; readonly name: string; readonly type: string } | 'too-large';
 
 const PLUGIN_NAME = 'AppShell';
 
@@ -54,6 +61,34 @@ function textOf(answer: unknown): string | null {
   return typeof answer === 'object' && answer !== null && 'text' in answer && typeof answer.text === 'string' ? answer.text : null;
 }
 
+// window.Capacitor.convertFileSrc: the WebView's address for a file of the app's storage; null without it.
+function fileSource(capacitor: unknown): ((path: string) => string) | null {
+  if (typeof capacitor !== 'object' || capacitor === null || !('convertFileSrc' in capacitor) || typeof capacitor.convertFileSrc !== 'function') {
+    return null;
+  }
+  const convert = capacitor.convertFileSrc;
+  return (path) => String(convert.call(capacitor, path));
+}
+
+// {file: {path, name, type}} or {file: {name, type, tooLarge: true}}; anything else is no file.
+function sharedFileOf(answer: unknown, toUrl: ((path: string) => string) | null): SharedFile | null {
+  if (typeof answer !== 'object' || answer === null || !('file' in answer) || typeof answer.file !== 'object' || answer.file === null) {
+    return null;
+  }
+  const file = answer.file as Record<string, unknown>;
+  if (file.tooLarge === true) {
+    return 'too-large';
+  }
+  if (typeof file.path !== 'string' || file.path === '' || toUrl === null) {
+    return null;
+  }
+  return {
+    url: toUrl(file.path),
+    name: typeof file.name === 'string' && file.name !== '' ? file.name : 'shared-audio',
+    type: typeof file.type === 'string' ? file.type : ''
+  };
+}
+
 function valueOf(answer: unknown): boolean {
   return typeof answer === 'object' && answer !== null && 'value' in answer && answer.value === true;
 }
@@ -82,6 +117,7 @@ export function createAppShell(capacitor: unknown): AppShell {
     setKeepScreenOn: (on) => call('setKeepScreenOn', { on }),
     setShareHandlerReady: (ready) => call('setShareHandlerReady', { ready }),
     takeSharedText: async () => textOf(await ask('takeSharedText', {})),
+    takeSharedFile: async () => sharedFileOf(await ask('takeSharedFile', {}), fileSource(capacitor)),
     hasClipboardText: async () => valueOf(await ask('hasClipboardText', {})),
     readClipboardText: async () => textOf(await ask('readClipboardText', {}))
   };

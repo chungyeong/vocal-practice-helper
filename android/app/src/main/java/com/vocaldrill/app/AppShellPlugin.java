@@ -5,15 +5,27 @@ import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.view.View;
 import android.view.WindowManager;
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.content.IntentCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Logger;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -23,6 +35,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * before that, and whenever the web app has nothing to go back to, the task moves to the background.
  * A text shared to the app (ACTION_SEND of text/plain, redesign §7 R2-2) is kept, one at a time, until the web app
  * takes it; the window event "vocaldrill:share" tells the web app once it reports its share handler ready.
+ * An audio or video file shared to the app (ACTION_SEND of audio/* or video/*, redesign §7 R2-2b) is copied, off the UI
+ * thread, into the cache folder "shared" and kept the same way; a newer share of either kind replaces the kept one.
  */
 @CapacitorPlugin(name = "AppShell")
 public class AppShellPlugin extends Plugin {
@@ -34,6 +48,15 @@ public class AppShellPlugin extends Plugin {
     // The one share the web app has not taken: a newer share replaces it on the UI thread, a take on the plugin call
     // thread empties it as it reads it, so no share is lost or handed over twice.
     private final AtomicReference<String> sharedText = new AtomicReference<>(null);
+    private final AtomicReference<JSObject> sharedFile = new AtomicReference<>(null);
+    // Each share's number: a copy that ends after a newer share arrived keeps nothing.
+    private final AtomicLong shareCount = new AtomicLong(0);
+    private final ExecutorService copier = Executors.newSingleThreadExecutor();
+    // Guards a share's number with its slots, so a copy that ends as a newer share arrives cannot keep its file.
+    private final Object shareLock = new Object();
+    // The app takes no song file larger than this (app-runtime MAX_SOURCE_BYTES); a copy stops one byte past it.
+    private static final long MAX_SHARED_FILE_BYTES = 50L * 1024 * 1024;
+    private static final String SHARED_FOLDER = "shared";
 
     @Override
     public void load() {
@@ -69,20 +92,120 @@ public class AppShellPlugin extends Plugin {
                 return;
             }
             getActivity().setIntent(new Intent(Intent.ACTION_MAIN));
+            String type = intent.getType();
+            if (type != null && (type.startsWith("audio/") || type.startsWith("video/"))) {
+                Uri uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri.class);
+                if (uri != null) {
+                    keepSharedFile(uri, type);
+                }
+                return;
+            }
             CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
             if (text == null) {
                 return;
             }
-            sharedText.set(text.toString());
+            synchronized (shareLock) {
+                shareCount.incrementAndGet();
+                sharedFile.set(null);
+                sharedText.set(text.toString());
+            }
             announceShare();
         } catch (RuntimeException error) {
             Logger.error(getLogTag(), "The shared text could not be kept", error);
         }
     }
 
+    /**
+     * Copies a shared file into the cache folder "shared" off the UI thread, then keeps its path, name and type and tells
+     * the web app. Older copies are removed first. A file past the size limit keeps only its name and "tooLarge"; a file
+     * that cannot be read keeps nothing.
+     */
+    private void keepSharedFile(Uri uri, String type) {
+        long share;
+        synchronized (shareLock) {
+            share = shareCount.incrementAndGet();
+            sharedText.set(null);
+            sharedFile.set(null);
+        }
+        String name = displayName(uri);
+        copier.execute(() -> {
+            try {
+                copySharedFile(uri, type, name, share);
+            } catch (RuntimeException error) {
+                Logger.error(getLogTag(), "The shared file could not be kept", error);
+            }
+        });
+    }
+
+    // The copy of keepSharedFile, on the copier thread.
+    private void copySharedFile(Uri uri, String type, String name, long share) {
+        File folder = new File(getContext().getCacheDir(), SHARED_FOLDER);
+        File[] old = folder.listFiles();
+        if (old != null) {
+            for (File file : old) {
+                file.delete();
+            }
+        }
+        if (!folder.isDirectory() && !folder.mkdirs()) {
+            Logger.error(getLogTag(), "The shared file folder could not be made", null);
+            return;
+        }
+        File target = new File(folder, "share-" + share);
+        JSObject kept = new JSObject();
+        kept.put("name", name);
+        kept.put("type", type);
+        try (InputStream in = getContext().getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(target)) {
+            if (in == null) {
+                throw new IOException("no stream");
+            }
+            byte[] buffer = new byte[64 * 1024];
+            long total = 0;
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                total += read;
+                if (total > MAX_SHARED_FILE_BYTES) {
+                    break;
+                }
+                out.write(buffer, 0, read);
+            }
+            if (total > MAX_SHARED_FILE_BYTES) {
+                target.delete();
+                kept.put("tooLarge", true);
+            } else {
+                kept.put("path", target.getAbsolutePath());
+            }
+        } catch (IOException | RuntimeException error) {
+            target.delete();
+            Logger.error(getLogTag(), "The shared file could not be copied", error);
+            return;
+        }
+        synchronized (shareLock) {
+            if (shareCount.get() != share) {
+                target.delete();
+                return;
+            }
+            sharedFile.set(kept);
+        }
+        getActivity().runOnUiThread(this::announceShare);
+    }
+
+    // The file name the sharing app gives, or a plain one.
+    private String displayName(Uri uri) {
+        try (Cursor cursor = getContext().getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                return cursor.getString(0);
+            }
+        } catch (RuntimeException error) {
+            Logger.error(getLogTag(), "The shared file name could not be read", error);
+        }
+        String last = uri.getLastPathSegment();
+        return last == null || last.isEmpty() ? "shared-audio" : last;
+    }
+
     // Tells the web app a share waits, once it listens.
     private void announceShare() {
-        if (shareHandlerReady && sharedText.get() != null) {
+        if (shareHandlerReady && (sharedText.get() != null || sharedFile.get() != null)) {
             bridge.triggerWindowJSEvent("vocaldrill:share");
         }
     }
@@ -143,6 +266,17 @@ public class AppShellPlugin extends Plugin {
         String text = sharedText.getAndSet(null);
         if (text != null) {
             result.put("text", text);
+        }
+        call.resolve(result);
+    }
+
+    /** The one shared file the plugin keeps ({path, name, type} or {name, type, tooLarge}), forgotten as it is handed over. */
+    @PluginMethod
+    public void takeSharedFile(PluginCall call) {
+        JSObject file = sharedFile.getAndSet(null);
+        JSObject result = new JSObject();
+        if (file != null) {
+            result.put("file", file);
         }
         call.resolve(result);
     }

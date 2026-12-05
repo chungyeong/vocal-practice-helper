@@ -40,6 +40,7 @@ describe('createAppShell', () => {
     // Redesign §7 R2-2: the web build has no share and no app clipboard.
     await expect(shell.setShareHandlerReady(true)).resolves.toBeUndefined();
     await expect(shell.takeSharedText()).resolves.toBeNull();
+    await expect(shell.takeSharedFile()).resolves.toBeNull();
     await expect(shell.hasClipboardText()).resolves.toBe(false);
     await expect(shell.readClipboardText()).resolves.toBeNull();
   });
@@ -127,6 +128,51 @@ describe('createAppShell', () => {
       const shared = createAppShell(fakeBridge(async () => ({ text: 'https://youtu.be/dQw4w9WgXcQ' })).capacitor);
       await expect(shared.takeSharedText()).resolves.toBe('https://youtu.be/dQw4w9WgXcQ');
       await expect(shared.readClipboardText()).resolves.toBe('https://youtu.be/dQw4w9WgXcQ');
+    });
+
+    describe('takeSharedFile (redesign §7 R2-2b)', () => {
+      const withFile = (answer: unknown, convert: ((path: string) => string) | null = (path) => `https://localhost/_capacitor_file_${path}`) => {
+        const bridge = fakeBridge(async () => answer);
+        return { bridge, shell: createAppShell(convert ? { ...bridge.capacitor, convertFileSrc: convert } : bridge.capacitor) };
+      };
+
+      it('asks the plugin and gives the WebView address of the copy, with its name and type', async () => {
+        const { bridge, shell } = withFile({ file: { path: '/data/user/0/app/cache/shared/share-1', name: 'Lyrics].mp4', type: 'video/mp4' } });
+
+        await expect(shell.takeSharedFile()).resolves.toEqual({ url: 'https://localhost/_capacitor_file_/data/user/0/app/cache/shared/share-1', name: 'Lyrics].mp4', type: 'video/mp4' });
+        expect(bridge.calls).toEqual([{ plugin: 'AppShell', method: 'takeSharedFile', options: {} }]);
+      });
+
+      it('gives a plain name for a file without one, and an empty type for one without a type', async () => {
+        const { shell } = withFile({ file: { path: '/x', name: '' } });
+
+        await expect(shell.takeSharedFile()).resolves.toEqual({ url: 'https://localhost/_capacitor_file_/x', name: 'shared-audio', type: '' });
+      });
+
+      it('says too-large for a file past the limit, though it has no path', async () => {
+        const { shell } = withFile({ file: { name: 'big.mp4', type: 'video/mp4', tooLarge: true } });
+
+        await expect(shell.takeSharedFile()).resolves.toBe('too-large');
+      });
+
+      it.each([
+        ['no key', {}],
+        ['a null file', { file: null }],
+        ['a file without a path', { file: { name: 'a.mp3', type: 'audio/mpeg' } }],
+        ['an empty path', { file: { path: '', name: 'a.mp3' } }],
+        ['a string file', { file: '/x' }],
+        ['no object', undefined]
+      ])('reads %s as no file', async (_label, answer) => {
+        const { shell } = withFile(answer);
+
+        await expect(shell.takeSharedFile()).resolves.toBeNull();
+      });
+
+      it('gives no file when the bridge cannot give a file address', async () => {
+        const { shell } = withFile({ file: { path: '/x', name: 'a.mp3', type: 'audio/mpeg' } }, null);
+
+        await expect(shell.takeSharedFile()).resolves.toBeNull();
+      });
     });
 
     // The plugin leaves the key out for no text: JSObject drops a null value.
