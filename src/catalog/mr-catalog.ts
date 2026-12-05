@@ -22,7 +22,8 @@ export interface MrCatalog {
   readonly items: readonly MrCatalogItem[];
 }
 
-export const MR_CATALOG_MAX_ITEMS = 500;
+/** The most songs the list holds and the app reads (R2-3d 누적: the list keeps songs that left the chart). */
+export const MR_CATALOG_MAX_ITEMS = 2000;
 /** Where the app reads the list (R2-3d 목록 위치): its own Cloudflare Pages project, apart from the app's site. */
 export const MR_CATALOG_URL = 'https://vocal-drill-catalog.pages.dev/mr-catalog.json';
 /** The app uses no list whose ids were checked longer ago than this, in calendar days (YouTube API policy III.E.4). */
@@ -139,8 +140,8 @@ function inspectMrCatalog(value: unknown): Inspection {
 /**
  * Checks the file the app reads (redesign §7 목록 파일). A file with another version, a date that is not a date or
  * items that are no array is refused whole; a song with no title of 1-80 code points or an artist of more than 80 is
- * dropped, a video id that is not 11 characters of A-Z a-z 0-9 _ - is dropped alone, and only the first 500 songs
- * left are used. Titles and artists are counted in the NFC form after the trim.
+ * dropped, a video id that is not 11 characters of A-Z a-z 0-9 _ - is dropped alone, and only the first
+ * MR_CATALOG_MAX_ITEMS songs left are used. Titles and artists are counted in the NFC form after the trim.
  */
 export function parseMrCatalog(value: unknown): MrCatalog | null {
   return inspectMrCatalog(value).catalog;

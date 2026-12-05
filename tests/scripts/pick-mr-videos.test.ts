@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MR_CATALOG_URL, checkMrCatalogStrict, type MrCatalog } from '../../src/catalog/mr-catalog';
+import { MR_CATALOG_MAX_ITEMS, MR_CATALOG_URL, checkMrCatalogStrict, type MrCatalog } from '../../src/catalog/mr-catalog';
 // @ts-expect-error The script is plain JavaScript with no type declarations.
 import * as pickModule from '../../scripts/pick-mr-videos.mjs';
 // @ts-expect-error The script is plain JavaScript with no type declarations.
@@ -238,7 +238,7 @@ describe('the limits the spec names', () => {
     expect(result.list?.items[90]?.videoId).toBeUndefined();
   });
 
-  it('play-checks 400 times at most when no flag is given, over 450 earlier ids that all play', async () => {
+  it('play-checks 400 times at most when no flag is given, over 450 earlier ids, keeping 180 for the searches, and keeps the 230 it did not play', async () => {
     const world = newWorld();
     const songs = Array.from({ length: 450 }, (_, n) => ({ title: `Song${n}`, artist: 'Artist' }));
     const earlier = songs.map((song, n) => {
@@ -250,8 +250,10 @@ describe('the limits the spec names', () => {
 
     const result = await run(world, { songs });
 
-    expect(result.played).toHaveLength(400);
-    expect(result.list?.items.filter((item) => item.videoId !== undefined)).toHaveLength(400);
+    // 180 checks (2 for each of the 90 searches) stay for new picks; the 230 past the 220 passed videos.list again and
+    // stay unplayed (R2-3d 누적).
+    expect(result.played).toHaveLength(220);
+    expect(result.list?.items.filter((item) => item.videoId !== undefined)).toHaveLength(450);
     expect(searchCalls(world)).toHaveLength(0);
   });
 });
@@ -429,7 +431,7 @@ describe('an earlier id is checked again, and kept only if it passes', () => {
     expect(searchCalls(world)).toHaveLength(1);
   });
 
-  it('is not kept when the play-check limit was reached before it was checked', async () => {
+  it('is kept without a play check when the play-check limit was reached before it, as videos.list passed it again', async () => {
     const world = newWorld();
     const first = goodFacts(70, S1.title, S1.artist);
     const second = goodFacts(71, S2.title, S2.artist);
@@ -437,12 +439,12 @@ describe('an earlier id is checked again, and kept only if it passes', () => {
     world.videos.set(second.id, second);
     earlierWith(world, [{ ...S1, videoId: first.id }, { ...S2, videoId: second.id }]);
 
-    const result = await run(world, { songs: [S1, S2], args: ['--max-play-checks', '1'] });
+    const result = await run(world, { songs: [S1, S2], args: ['--max-play-checks', '1', '--max-searches', '0'] });
 
     expect(result.played).toEqual([first.id]);
-    expect(result.list?.items).toEqual([{ ...S1, videoId: first.id }, S2]);
+    expect(result.list?.items).toEqual([{ ...S1, videoId: first.id }, { ...S2, videoId: second.id }]);
     expect(searchCalls(world)).toHaveLength(0);
-    expect(result.out).toMatch(/좋은날 — 아이유 — .*limit/);
+    expect(result.out).toMatch(/Reused after a re-check: 2/);
   });
 
   it('stops with no output when videos.list fails during the re-check', async () => {
@@ -466,6 +468,96 @@ describe('an earlier id is checked again, and kept only if it passes', () => {
     const result = await run(world, { songs: [S1], chartText: `${S1.title} - ${S1.artist} | https://youtu.be/AAAAAAAAAAA\n` });
 
     expect(result.list?.items[0]?.videoId).toBe(kept.id);
+  });
+});
+
+describe('the list grows: songs that left the chart stay (R2-3d 누적, owner 2026-12-05)', () => {
+  it('keeps an earlier song that left the chart after the chart songs, with its id when the re-check passes, and searches only the new song', async () => {
+    const world = worldWithCandidates([S1, S2]);
+    const gone = goodFacts(90, S3.title, S3.artist);
+    const kept = goodFacts(91, S1.title, S1.artist);
+    world.videos.set(gone.id, gone);
+    world.videos.set(kept.id, kept);
+    world.earlier = { status: 200, body: catalogText([{ ...S3, videoId: gone.id }, { ...S1, videoId: kept.id }]) };
+
+    const result = await run(world, { songs: [S1, S2] });
+
+    expect(result.code).toBe(0);
+    expect(result.list?.items).toEqual([{ ...S1, videoId: kept.id }, { ...S2, videoId: id(2) }, { ...S3, videoId: gone.id }]);
+    expect(searchCalls(world).map((call) => call.url.searchParams.get('q'))).toEqual([query(S2.title, S2.artist)]);
+    expect(result.out).toMatch(/Songs in the chart: 2/);
+    expect(result.out).toMatch(/Songs kept from the earlier list: 1/);
+  });
+
+  it('searches an earlier song without a video only after every chart song, so the chart comes first under the search limit', async () => {
+    const world = worldWithCandidates([S1, S3]);
+    world.earlier = { status: 200, body: catalogText([S3]) };
+
+    const result = await run(world, { songs: [S1], args: ['--max-searches', '1'] });
+
+    expect(searchCalls(world).map((call) => call.url.searchParams.get('q'))).toEqual([query(S1.title, S1.artist)]);
+    expect(result.list?.items).toEqual([{ ...S1, videoId: id(1) }, S3]);
+  });
+
+  it('finds a video for an earlier song without one when searches are left', async () => {
+    const world = worldWithCandidates([S1, S3]);
+    world.earlier = { status: 200, body: catalogText([S3]) };
+
+    const result = await run(world, { songs: [S1] });
+
+    expect(result.list?.items).toEqual([{ ...S1, videoId: id(1) }, { ...S3, videoId: id(2) }]);
+  });
+
+  it('drops an earlier song whose id fails the re-check to a search, and keeps it without a video when nothing passes', async () => {
+    const world = worldWithCandidates([S1]);
+    world.videos.set(id(92), { ...goodFacts(92, S3.title, S3.artist), privacy: 'private' });
+    world.earlier = { status: 200, body: catalogText([{ ...S3, videoId: id(92) }]) };
+
+    const result = await run(world, { songs: [S1] });
+
+    expect(result.list?.items).toEqual([{ ...S1, videoId: id(1) }, S3]);
+    expect(searchCalls(world)).toHaveLength(2);
+  });
+
+  it('leaves the play checks a search needs to the new songs, however many earlier ids there are', async () => {
+    const world = worldWithCandidates([S1]);
+    const earlier = Array.from({ length: 5 }, (_, n) => {
+      const facts = goodFacts(200 + n, `Old${n}`, 'A');
+      world.videos.set(facts.id, facts);
+      return { title: `Old${n}`, artist: 'A', videoId: facts.id };
+    });
+    world.earlier = { status: 200, body: catalogText(earlier) };
+
+    const result = await run(world, { songs: [S1], args: ['--max-play-checks', '4', '--max-searches', '1'] });
+
+    expect(result.played).toEqual([id(200), id(201), id(1)]);
+    expect(result.list?.items.every((item) => item.videoId !== undefined)).toBe(true);
+  });
+
+  it.each([
+    ['the chart holds it with other spaces and letter case', [{ title: '밤 편지', artist: '아이유' }], [S1]],
+    ['the earlier list holds it twice', [S3, S3], [S1, S3]]
+  ])('keeps one entry when %s', async (_name, earlier, expected) => {
+    const world = worldWithCandidates([S1]);
+    world.earlier = { status: 200, body: catalogText(earlier) };
+
+    const result = await run(world, { songs: [S1], args: ['--max-searches', '1'] });
+
+    expect(result.list?.items.map((item) => item.title)).toEqual(expected.map((item) => item.title));
+  });
+
+  it('holds at most the cap: the chart songs first, then the earlier songs in their order, the last ones dropped', async () => {
+    const world = worldWithCandidates([S1]);
+    const earlier = Array.from({ length: MR_CATALOG_MAX_ITEMS }, (_, n) => ({ title: `Old${n}`, artist: 'A' }));
+    world.earlier = { status: 200, body: catalogText(earlier) };
+
+    const result = await run(world, { songs: [S1, S2], args: ['--max-searches', '1'] });
+
+    const titles = result.list?.items.map((item) => item.title) ?? [];
+    expect(titles).toHaveLength(MR_CATALOG_MAX_ITEMS);
+    expect(titles.slice(0, 3)).toEqual([S1.title, S2.title, 'Old0']);
+    expect(titles.at(-1)).toBe(`Old${MR_CATALOG_MAX_ITEMS - 3}`);
+    expect(result.out).toMatch(/2 earlier songs past the cap of 2000 were dropped/);
   });
 });
 

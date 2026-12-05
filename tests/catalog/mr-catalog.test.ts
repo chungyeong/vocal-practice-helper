@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { checkMrCatalogStrict, filterMrCatalog, parseChartText, parseMrCatalog, type MrCatalogItem } from '../../src/catalog/mr-catalog';
+import { MR_CATALOG_MAX_ITEMS, checkMrCatalogStrict, filterMrCatalog, parseChartText, parseMrCatalog, type MrCatalogItem } from '../../src/catalog/mr-catalog';
+
+// The cap of songs the app reads (R2-3d 누적, owner 2026-12-05: "500곡 넘겨"): written once, the tests below count from it.
+const CAP = MR_CATALOG_MAX_ITEMS;
 
 // Redesign 2026-11 §7 "R2-3 구현 기준" 목록 파일, 목록 화면 (찾기), 스크립트 (차트 파일): the whole-file check, the item
 // check that drops what is bad, the build's strict check, the filter, the search address and the chart text.
@@ -167,23 +170,29 @@ describe('parseMrCatalog: the video id', () => {
   });
 });
 
-describe('parseMrCatalog: the 500 song cap', () => {
+describe('parseMrCatalog: the song cap', () => {
+  it('is 2000 songs, past the 500 of the first lists', () => {
+    expect(CAP).toBe(2000);
+  });
+});
+
+describe('parseMrCatalog: the song cap', () => {
   const songs = (count: number) => Array.from({ length: count }, (_, index) => ({ title: `Song ${index}`, artist: 'A' }));
 
-  it('keeps 500 songs and refuses nothing at 501: the first 500 stay', () => {
-    expect(parseMrCatalog(catalog(songs(500)))?.items).toHaveLength(500);
-    const over = parseMrCatalog(catalog(songs(501)))?.items;
-    expect(over).toHaveLength(500);
-    expect(over?.[499]?.title).toBe('Song 499');
+  it('keeps CAP songs and refuses nothing at CAP + 1: the first CAP stay', () => {
+    expect(parseMrCatalog(catalog(songs(CAP)))?.items).toHaveLength(CAP);
+    const over = parseMrCatalog(catalog(songs(CAP + 1)))?.items;
+    expect(over).toHaveLength(CAP);
+    expect(over?.[CAP - 1]?.title).toBe(`Song ${CAP - 1}`);
   });
 
   it('caps after the bad songs are dropped, not before', () => {
-    const items = [...songs(520).slice(0, 10), { title: '', artist: '' }, ...songs(520).slice(10)];
+    const items = [...songs(CAP + 20).slice(0, 10), { title: '', artist: '' }, ...songs(CAP + 20).slice(10)];
 
     const parsed = parseMrCatalog(catalog(items))?.items;
 
-    expect(parsed).toHaveLength(500);
-    expect(parsed?.at(-1)?.title).toBe('Song 499');
+    expect(parsed).toHaveLength(CAP);
+    expect(parsed?.at(-1)?.title).toBe(`Song ${CAP - 1}`);
   });
 });
 
@@ -227,11 +236,11 @@ describe('checkMrCatalogStrict: what the build stops for', () => {
     expect(problems[0]).toContain('videoId');
   });
 
-  it('reports songs past the 500th, which the app would not show', () => {
-    const items = Array.from({ length: 501 }, (_, index) => ({ title: `Song ${index}`, artist: '' }));
+  it('reports songs past the CAP-th, which the app would not show', () => {
+    const items = Array.from({ length: CAP + 1 }, (_, index) => ({ title: `Song ${index}`, artist: '' }));
 
     expect(checkMrCatalogStrict(catalog(items)).length).toBeGreaterThan(0);
-    expect(checkMrCatalogStrict(catalog(items.slice(0, 500)))).toEqual([]);
+    expect(checkMrCatalogStrict(catalog(items.slice(0, CAP)))).toEqual([]);
   });
 
   it('does not report keys it does not know, which the app ignores', () => {
@@ -425,32 +434,32 @@ describe('parseChartText', () => {
     expect(result.errors[0]?.reason).not.toContain('title');
   });
 
-  it('counts 500 by songs, not by lines: a header, blank lines, comments and duplicates before them do not count', () => {
-    const songs = Array.from({ length: 500 }, (_, index) => `Song ${index} - Artist`);
+  it('counts CAP by songs, not by lines: a header, blank lines, comments and duplicates before them do not count', () => {
+    const songs = Array.from({ length: CAP }, (_, index) => `Song ${index} - Artist`);
     const text = ['# header', '', '   ', ...songs.slice(0, 10), ...songs.slice(0, 10), '# note', ...songs.slice(10)].join('\n');
 
     const result = parse(text);
 
     expect(result.errors).toEqual([]);
-    expect(result.items).toHaveLength(500);
+    expect(result.items).toHaveLength(CAP);
   });
 
-  it('reports more than 500 songs as an error and keeps the first 500', () => {
+  it('reports more than CAP songs as an error and keeps the first CAP', () => {
     const lines = (count: number) => Array.from({ length: count }, (_, index) => `Song ${index} - Artist`).join('\n');
 
-    expect(parse(lines(500)).errors).toEqual([]);
-    const over = parse(lines(501));
-    expect(over.items).toHaveLength(500);
+    expect(parse(lines(CAP)).errors).toEqual([]);
+    const over = parse(lines(CAP + 1));
+    expect(over.items).toHaveLength(CAP);
     expect(over.errors).toHaveLength(1);
-    expect(over.errors[0]?.line).toBe(501);
-    expect(over.errors[0]?.reason).toContain('500');
+    expect(over.errors[0]?.line).toBe(CAP + 1);
+    expect(over.errors[0]?.reason).toContain(String(CAP));
   });
 
-  it('counts the 500 after duplicates are dropped', () => {
-    const lines = Array.from({ length: 600 }, (_, index) => `Song ${index % 500} - Artist`).join('\n');
+  it('counts the CAP after duplicates are dropped', () => {
+    const lines = Array.from({ length: CAP + 100 }, (_, index) => `Song ${index % CAP} - Artist`).join('\n');
 
     expect(parse(lines).errors).toEqual([]);
-    expect(parse(lines).items).toHaveLength(500);
+    expect(parse(lines).items).toHaveLength(CAP);
   });
 
   it('gives an empty chart no songs and no errors', () => {

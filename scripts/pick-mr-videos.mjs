@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import './ts-resolve.mjs';
 import { koreaDate } from './fetch-tj-chart.mjs';
 
-const { MR_CATALOG_URL, checkMrCatalogStrict, parseChartText, parseMrCatalog, songKey } = await import('../src/catalog/mr-catalog.ts');
+const { MR_CATALOG_MAX_ITEMS, MR_CATALOG_URL, checkMrCatalogStrict, parseChartText, parseMrCatalog, songKey } = await import('../src/catalog/mr-catalog.ts');
 const { deployGuard, parseIsoDuration, rankCandidates } = await import('../src/catalog/mr-pick.ts');
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
@@ -255,17 +255,38 @@ async function pick({ parsed, key, fetchFunction, now, blocklistPath, say, compl
   const blocklist = readBlocklist(blocklistPath);
   const earlier = await fetchEarlierSongs(fetchFunction, parsed.earlierUrl);
 
-  // The chart's own links are ignored: a song is its words only.
-  const results = items.map((item) => ({ song: { title: item.title, artist: item.artist }, videoId: undefined, reason: 'no candidate passed', reused: false }));
+  // The chart's own links are ignored: a song is its words only. The list grows (R2-3d 누적): the earlier songs the chart
+  // no longer holds follow the chart's songs in their earlier order, and the last of them go past the cap.
+  const songs = items.map((item) => ({ title: item.title, artist: item.artist }));
+  const listed = new Set(songs.map(sameSongKey));
+  const kept = [];
+  for (const item of earlier) {
+    if (!listed.has(sameSongKey(item))) {
+      listed.add(sameSongKey(item));
+      kept.push({ title: item.title, artist: item.artist });
+    }
+  }
+  const room = Math.max(0, MR_CATALOG_MAX_ITEMS - songs.length);
+  const pastCap = Math.max(0, kept.length - room);
+  songs.push(...kept.slice(0, room));
+  const results = songs.map((song) => ({ song, videoId: undefined, reason: 'no candidate passed', reused: false }));
   const state = { searches: 0, playChecks: 0, playLimitReached: false, searchesStopped: null };
   const played = new Map();
-  /** Whether the video plays in the app; null when the limit of play checks is reached. A video is checked once a run. A browser that cannot run stops the run. */
-  const plays = async (videoId) => {
+  // The earlier ids may use the play checks but those kept for this run's searches (2 a search), so a long list never
+  // takes the checks the new songs need.
+  const reusePlayLimit = Math.max(0, parsed.maxPlayChecks - Math.min(parsed.maxPlayChecks, 2 * parsed.maxSearches));
+  /**
+   * Whether the video plays in the app; null when the limit of play checks is reached (the run's limit, or the lower one
+   * an earlier id is given). A video is checked once a run. A browser that cannot run stops the run.
+   */
+  const plays = async (videoId, limit = parsed.maxPlayChecks) => {
     if (played.has(videoId)) {
       return played.get(videoId);
     }
-    if (state.playChecks >= parsed.maxPlayChecks) {
-      state.playLimitReached = true;
+    if (state.playChecks >= limit) {
+      if (limit === parsed.maxPlayChecks) {
+        state.playLimitReached = true;
+      }
       return null;
     }
     state.playChecks += 1;
@@ -303,12 +324,13 @@ async function pick({ parsed, key, fetchFunction, now, blocklistPath, say, compl
       } else if (rankCandidates(result.song, [found], blocklist).length === 0) {
         result.reason = 'the earlier video no longer passes the checks';
       } else {
-        const playable = await plays(videoId);
-        if (playable === true) {
+        // Past the play-check limit an id that videos.list passed again stays unplayed, so a long list keeps its videos.
+        const playable = await plays(videoId, reusePlayLimit);
+        if (playable === false) {
+          result.reason = 'the earlier video does not play in the app';
+        } else {
           result.videoId = videoId;
           result.reused = true;
-        } else {
-          result.reason = playable === null ? 'play-check limit reached' : 'the earlier video does not play in the app';
         }
       }
     }
@@ -372,7 +394,11 @@ async function pick({ parsed, key, fetchFunction, now, blocklistPath, say, compl
 
   const listItems = results.map((result) => (result.videoId === undefined ? result.song : { ...result.song, videoId: result.videoId }));
   const withVideo = results.filter((result) => result.videoId !== undefined).length;
-  say(`Songs in the chart: ${results.length}`);
+  say(`Songs in the chart: ${items.length}`);
+  say(`Songs kept from the earlier list: ${results.length - items.length}`);
+  if (pastCap > 0) {
+    say(`${pastCap} earlier songs past the cap of ${MR_CATALOG_MAX_ITEMS} were dropped`);
+  }
   say(`Songs with a video: ${withVideo}`);
   say(`Reused after a re-check: ${results.filter((result) => result.reused).length}`);
   say(`Searches: ${state.searches}`);

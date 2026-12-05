@@ -835,7 +835,7 @@
       - artist가 문자열이면서 0–80 코드 포인트가 아니다. artist가 없거나 null이면 빈 문자열로 본다. 그 밖의 형식이면 항목을 버린다.
       - title이나 artist에 제어 문자(U+0000–U+001F, U+007F), 대체 문자(U+FFFD), 또는 `://`가 있다(인코딩이 깨졌거나 링크가 제목에 섞인 경우).
     - videoId가 `[A-Za-z0-9_-]{11}`이 아니면 그 값만 버린다.
-    - 버린 뒤 남은 항목을 500개까지만 쓴다.
+    - 버린 뒤 남은 항목을 500개까지만 쓴다(R2-3d 누적에서 2000개로 올림).
     - 빌드는 목록 파일이 있는데 검사에서 하나라도 버려지거나 전체 검사에 실패하면 멈춘다. 손으로 고친 파일의 실수가 진입 없는 빌드로 조용히 나가지 않게 한다. 앱 실행 중 검사는 위 규칙대로 버리고 계속한다.
   - 진입: S3 곡 추가 시트(src/ui/my-songs-screen.ts의 시트, 홈·내 곡·연습 화면 어디서 열어도 같다)의 링크 줄 아래에 "인기곡 MR에서 고르기"를 둔다(웹·Android).
     - 누르면 같은 시트 안에서 목록 화면으로 바뀐다. 목록 화면 맨 위에는 "← 링크로 추가"가 있다.
@@ -871,7 +871,7 @@
     - 차트 파일은 한 줄에 한 곡이다. `제목 - 가수` 또는 `제목<TAB>가수`이고, 뒤에 ` | <YouTube 링크>`를 붙일 수 있다.
       - 링크는 R2-1 링크 검사로 영상 ID를 꺼낸다(같은 코드를 쓴다).
       - 분리: ` | `는 마지막 것으로 나눈다. 남은 부분에 TAB이 있으면 첫 TAB으로, 없으면 첫 ` - `로 제목과 가수를 나눈다(제목에 ` - `가 있으면 TAB 형식을 쓴다). 구분자가 없으면 줄 전체가 제목이고 가수는 비어 있다.
-      - 파일은 UTF-8로 읽는다. UTF-8이 아니면(엑셀의 CP949, UTF-16 등) 오류다. 파일 앞의 BOM은 지운다. 줄은 CRLF·LF·CR 어느 것으로든 나눈다. 빈 줄과 (앞 공백을 지운 뒤) `#`으로 시작하는 줄은 건너뛴다. 곡이 500개를 넘으면 오류다.
+      - 파일은 UTF-8로 읽는다. UTF-8이 아니면(엑셀의 CP949, UTF-16 등) 오류다. 파일 앞의 BOM은 지운다. 줄은 CRLF·LF·CR 어느 것으로든 나눈다. 빈 줄과 (앞 공백을 지운 뒤) `#`으로 시작하는 줄은 건너뛴다. 곡이 500개를 넘으면 오류다(R2-3d 누적에서 2000개로 올림).
       - 곡이 0개이거나, 파일이 `{`나 `[`로 시작하거나(목록 파일을 차트로 잘못 넣음), 출력 파일이 차트 파일과 같으면 오류다.
       - 같은 제목·가수(NFC, 대소문자 무시)는 처음 것만 둔다.
     - 위 항목 검사에 맞지 않는 줄이나 링크가 틀린 줄은 줄 번호와 함께 stderr로 알린다. 그런 줄이 하나라도 있으면 파일을 쓰지 않고 0이 아닌 코드로 끝낸다(좋은 목록을 덮어쓰지 않는다).
@@ -909,9 +909,9 @@
     - 진입: "인기곡 MR에서 고르기"는 빌드 조건 없이 늘 보인다(웹·Android). 빌드 시 목록 파일 검사와 `__MR_CATALOG_AVAILABLE__`는 없앤다. e2e는 목록 주소를 가로채(route) 시험용 목록을 준다.
     - 목록 모양: `{"version": 1, "updated": "YYYY-MM-DD", "checked": "YYYY-MM-DD", "items": [...]}`. `checked`가 날짜가 아니면 전체 검사 실패다. 나머지 항목 검사는 R2-3 그대로다.
     - 배치(`.gitea/workflows/mr-catalog-refresh.yml`, 이름은 그대로, 일정만 위로): main에서만, 수동 실행(dry_run)도 된다.
-      1. TJ미디어 차트를 받는다(`scripts/fetch-tj-chart.mjs` 그대로).
+      1. TJ미디어 차트를 받는다(`scripts/fetch-tj-chart.mjs`; 제목·가수의 폭 없는 문자 U+200B–U+200D·U+2060·U+FEFF는 지운다 — TJ 페이지에 섞여 있어 모든 맞춤이 실패했다, 2026-12-05).
       2. 앞 목록을 Pages 주소에서 받는다. 404이면(첫 실행) 빈 목록으로 시작한다. 그 밖의 실패(네트워크, 404가 아닌 오류, 검사 실패)면 멈추고 아무것도 올리지 않는다.
-      3. `scripts/pick-mr-videos.mjs`가 곡마다 영상을 고른다: 앞 목록의 같은 곡(제목·가수, NFC·공백·대소문자 무시) ID가 다시 확인(아래 후보 검사 전부와 차단 목록, 앱 재생까지 — 검색만 빼고)을 통과하면 그대로 쓰고, 아니면 `search.list`(q="제목 가수 MR", type=video, videoEmbeddable=true, regionCode=KR, maxResults=10)로 후보를 찾는다. 후보 검사는 `videos.list`(snippet, contentDetails, status)로 한다:
+      3. `scripts/pick-mr-videos.mjs`가 곡마다 영상을 고른다: 앞 목록의 같은 곡(제목·가수, NFC·공백·대소문자 무시) ID가 다시 확인(아래 후보 검사 전부와 차단 목록, 앱 재생까지 — 검색만 빼고)을 통과하면 그대로 쓰고(앱 재생 확인은 이번 실행 검색 몫 `2 × 검색 한도`를 남긴 횟수까지만 하고, 그 뒤의 앞 목록 ID는 `videos.list` 확인만으로 이어 쓴다), 아니면 `search.list`(q="제목 가수 MR", type=video, videoEmbeddable=true, regionCode=KR, maxResults=10)로 후보를 찾는다. 후보 검사는 `videos.list`(snippet, contentDetails, status)로 한다:
          - 원키: 제목에 키를 바꾼 표시가 없다 — `[+-]\s*\d+\s*(키|key)`, `원키\s*[+-]`, `(남자|여자|남|여)\s*키`, `키\s*(다운|업|down|up)`, `\b(male|female)\s*key\b`, `remix|리믹스|edm`, 샵·플랫이 붙은 조 이름(`F#`·`f#`·`F♯`·`B♭`, 또는 대문자 뒤 `b`인 `Bb`·`Eb`) 바로 앞이나 뒤의 부호 붙은 숫자(`F# -1`, `Bb -1`, `Eb+2`, `-1 (Bb)`; 다른 자리의 부호 숫자 `(F#m) MR 2017-09`는 아니다). `[+-]`는 U+2212(−)·en dash(–)·전각 ＋/－도 같은 것으로 본다. 제목은 NFKC로 맞춘 뒤 본다. `원키`·`original key`가 있는 후보를 먼저 고른다. 예: `원키-1/G`, `[-1키]`, `여자키Ab/+1`, `원키 +2`는 버리고, `원키F`, `원키 Ab`, `Original key`는 받는다.
          - MR: 제목에 낱말로 `MR`(대문자), `반주`, `노래방`, 또는 대소문자 무시 낱말 `inst`·`instrumental`·`karaoke`가 있다(앞뒤가 어느 문자든 글자·숫자가 아님; 다만 `MR`은 앞뒤가 로마자·숫자만 아니면 된다). 그래서 `응급실MR`은 MR이고, `Mr. Chu`, `against`, `노래방에서`, `응급실반주곡`은 MR이 아니다. 같은 곡은 제목·가수의 모든 공백도 무시하고 맞춘다.
          - 곡·가수: 제목에 곡 제목(괄호 속 OST 등 뺀 앞부분, 공백·대소문자 무시)이 있고, 제목이나 채널 이름에 가수(괄호 앞뒤 다른 표기 포함)가 있다. 가수 표기가 두 글자 이하이면 앞뒤가 글자·숫자가 아닌 낱말로만 맞춘다("비"가 "비밀"에 맞지 않게).
@@ -921,9 +921,10 @@
          - 통과한 후보가 없으면 그 곡은 영상 ID 없이 남는다(목록 화면에 보이지 않는다).
          - API 오류: 앞 목록 ID를 다시 확인하는 `videos.list`가 실패하면 멈추고 올리지 않는다. `search.list`가 실패하면(할당량 초과 403 등) 그 뒤 검색은 하지 않고 남은 곡은 영상 없이 둔다(로그에 적는다).
       4. 할당량: 기본 하루 10,000단위. `search.list` 100단위, `videos.list` 1단위(50개씩). 한 번에 `search.list`는 최대 90번이다. 다 못 채운 곡은 다음 실행에서 이어서 찾는다(첫 채우기는 수동 실행을 며칠에 나눠 한다).
-      5. 새 목록(차트 순서, 같은 곡은 처음 것만, `updated`·`checked`는 실행한 날의 한국 날짜)을 `checkMrCatalogStrict`로 확인한 뒤 `wrangler pages deploy`(배포 폴더 `catalog-site/`: `_headers`와 만든 `mr-catalog.json`)로 `vocal-drill-catalog`에 올린다. 검사에 실패하거나, 영상이 있는 곡이 0곡이거나, 영상이 있는 곡 수의 두 배가 앞 목록의 영상 있는 곡 수보다 작으면(정확히 절반은 올린다; API 오류·형식 변화로 본다) 올리지 않고 실패한다. 배포는 `wrangler pages deploy catalog-site --project-name vocal-drill-catalog --branch main`이다. 프로젝트는 첫 배포 전에 production branch `main`으로 만든다(개발 PC의 wrangler 로그인으로). 만든 `catalog-site/mr-catalog.json`은 .gitignore에 둔다.
+      5. 새 목록(차트 순서 뒤에 차트에 없는 앞 목록 곡을 앞 목록 순서대로 — 누적, 같은 곡은 처음 것만, 최대 2000곡이고 넘으면 끝의 앞 목록 곡부터 뺀다(로그에 적는다), 검색은 차트 곡부터 한다, `updated`·`checked`는 실행한 날의 한국 날짜)을 `checkMrCatalogStrict`로 확인한 뒤 `wrangler pages deploy`(배포 폴더 `catalog-site/`: `_headers`와 만든 `mr-catalog.json`)로 `vocal-drill-catalog`에 올린다. 검사에 실패하거나, 영상이 있는 곡이 0곡이거나, 영상이 있는 곡 수의 두 배가 앞 목록의 영상 있는 곡 수보다 작으면(정확히 절반은 올린다; API 오류·형식 변화로 본다) 올리지 않고 실패한다. 배포는 `wrangler pages deploy catalog-site --project-name vocal-drill-catalog --branch main`이다. 프로젝트는 첫 배포 전에 production branch `main`으로 만든다(개발 PC의 wrangler 로그인으로). 만든 `catalog-site/mr-catalog.json`은 .gitignore에 둔다.
       6. 이슈 알리기와 `MR_CATALOG_REFRESH_TOKEN`은 없앤다. 실패는 Actions 실행 기록에 남는다. `scripts/build-mr-catalog.mjs`·`scripts/open-catalog-refresh-issue.mjs`와 그 테스트는 `scripts/pick-mr-videos.mjs`가 대신하므로 지운다. 실제 목록 빌드 e2e(`playwright.real.config.ts`, `npm run test:e2e:real`, CI 단계)도 앱에 든 목록이 없으므로 지운다.
       7. 실행 로그: 곡 수, 영상 있는 곡 수, 다시 확인으로 이어 쓴 곡 수, 검색 횟수, 영상을 못 찾은 곡(제목 — 가수, 이유). API 키는 쿼리 문자열이 아닌 `X-Goog-Api-Key` 헤더로 보내 로그·오류 메시지에 남지 않게 한다.
+    - 누적(2026-12-05 소유자 결정: "기존에 있던 것 없애는 게 아니라 기존에서 계속 추가", "500곡 넘겨"): 차트에서 빠진 곡도 목록에 남는다. 한 번 찾은 영상은 다시 확인을 통과하는 동안 이어 쓰고, 영상이 없는 곡만 다시 검색한다. 앱이 읽는 목록 한도(`MR_CATALOG_MAX_ITEMS`)는 500에서 2000으로 올린다(앱 읽기·`checkMrCatalogStrict`·차트 읽기 같이). 실행 로그에 "앞 목록에서 이어 둔 곡 수"를 더한다.
     - 비밀값: 저장소 secret `YOUTUBE_DATA_API_KEY`(YouTube Data API v3로만 제한한 키), `CLOUDFLARE_API_TOKEN`(Cloudflare Pages 편집 권한만), `CLOUDFLARE_ACCOUNT_ID`. 로그에 값이 나오지 않는다. 개발 PC에서는 `~/.config/vocal-drill-youtube/api-key`를 읽는다.
     - 저장소의 `public/catalog/mr-catalog.json`은 지운다(손으로 고른 링크 목록, 원키가 아닌 링크 포함). 차트 순서와 링크는 배치가 다시 만든다.
     - 개인정보: 앱이 목록을 받을 때 Cloudflare에 IP와 브라우저 정보가 간다. 개인정보처리방침 정적 페이지(한국어·영어 두 부분, 시행일 갱신), 앱 설정의 로컬 처리 안내(6개 언어), README에 적는다. Play 데이터 보안 양식은 소유자 할 일이다.
