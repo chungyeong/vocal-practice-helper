@@ -57,13 +57,6 @@ npm run dev
 - 웹 버전에는 광고 프레임이 연결되어 있지 않습니다. 웹 광고는 명시적 동의 후 별도 HTTPS 오리진의 샌드박스 프레임으로만 검토하며, 연습·녹음 화면에는 표시하지 않습니다. 웹 버전은 AdMob 플러그인을 불러오지 않습니다.
 - Android 앱은 Google AdMob(`@capacitor-community/admob` 8.2.1)으로 홈 화면 하단의 배너만 표시합니다. 첫 연습을 마치고 홈으로 돌아오면 광고 선택 시트가 열리고, 맞춤형/비맞춤형 광고를 고르기 전까지 SDK를 초기화하지도, 광고를 요청하지도 않습니다. 온보딩·내 곡·연습·녹음·결과·설정 화면에는 광고가 없습니다. Android 앱에서 기기 데이터를 보내는 네이티브 구성 요소는 Google Mobile Ads SDK와 User Messaging Platform(UMP) SDK, 그리고 이들이 의존하는 Google 측정 API뿐입니다. iOS 앱은 AdMob 플러그인을 포함하지 않습니다.
 
-## 문의/버그 신고
-
-버그 신고나 기능 제안은 이메일로 보내주세요: [owner@example.com](mailto:owner@example.com)
-
-앱의 설정 화면 하단에도 같은 주소로 연결되는 문의 링크가 있습니다. 녹음이나
-로컬 파일은 자동으로 첨부되지 않으며, 사용자가 직접 첨부한 내용만 전송됩니다.
-
 ## 개인정보처리방침
 
 개인정보처리방침은 스크립트가 없는 정적 페이지 `public/privacy/index.html`이며,
