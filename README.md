@@ -1,5 +1,27 @@
 # Vocal Drill
 
+**A local-first vocal practice PWA (web + Android).** Loop any section of a song from a local file or a YouTube link, see your pitch in real time, warm up with a piano scale, and record yourself with a pitch overlay — all on-device, no account, no server API.
+
+- Section looping (1–20 reps, rest between reps), 0.1 s boundary nudging, 50–100% time-stretch with pitch preserved
+- ±12 semitone key shift for local audio files
+- Real-time pitch detection (note, cents, pitch curve) in a Web Worker
+- Piano warm-up scales (C2–C6, 60–120 BPM) with bundled CC0 Kawai samples
+- Camera + mic recording with pitch overlay, `.webm` export
+- Android app (Capacitor): share a YouTube link or audio/video file into the app to start practicing
+- TypeScript, Vite, Vitest, Playwright; CI/CD with Docker deploys and automated catalog refresh
+
+```bash
+npm install
+npm run dev     # local dev server
+npm test        # unit tests
+```
+
+License: MIT (see `LICENSE`). Third-party notices: `THIRD_PARTY_NOTICES.md`.
+
+---
+
+## 한국어
+
 로컬 파일이나 YouTube 영상 링크로 구간 반복, 실시간 피치, 워밍업, 카메라/마이크 녹음을 하는 정적 PWA입니다. 로컬 파일 곡은 키 조절도 됩니다.
 
 ## 실행
